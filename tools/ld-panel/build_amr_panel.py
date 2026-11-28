@@ -49,7 +49,8 @@ from typing import TypeVar
 import numpy as np
 
 from acquire_hgdp1kgp import META
-from materialize_reference import VCF, conversion_command
+from materialize_reference import NEEDS_SEX, VCF, conversion_command
+from opengwasdb.variants.normalise import chromosome_sort_key
 # sample_blocks: the one sampling policy the gate, the repair and this build
 # share, imported so the identity is visible and testable here too (#348).
 from verify_block import ANCESTRY_REFERENCE, ANCESTRY_GROUPS, gate_panel, sample_blocks  # noqa: F401
@@ -57,6 +58,14 @@ from run_amr_pilot import (AMR, HERE, PILOT, Steps, calibration_summary, directo
                            preflight_sources, read_ids, reconcile_membership, revision, sha256, utc)
 
 T = TypeVar("T")
+#: The AMR build's chromosomes: the autosomes and X (#519). Y and MT follow the AFR/EAS/SAS/EUR panels'
+#: keeps (males, chrM-covered samples), which the AMR build does not derive yet.
+DEFAULT_CHROMOSOMES = [str(c) for c in range(1, 23)] + ["X"]
+
+
+def ordered_chromosomes(rows: Iterable[dict[str, str]]) -> list[str]:
+    """The chromosomes the rows name, in the engine's order: 1-22, X, Y, MT."""
+    return sorted({r["chr"] for r in rows}, key=chromosome_sort_key)
 
 
 def block_label(row: dict[str, str]) -> str: return f"{row['chr']}_{row['start']}-{row['end']}"
@@ -123,8 +132,8 @@ def freeze_membership(candidate_dir: Path, members_dir: Path) -> str:
         raise SystemExit(f"AMR membership differs from the one this panel was started with "
                          f"({candidate} != {frozen.read_text().strip()})")
     members_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("AMR.keep", "membership.json"):
-        shutil.copy(candidate_dir / name, members_dir / name)
+    for name in ("AMR.keep", "membership.json", "AMR.sex"):
+        if (candidate_dir / name).exists(): shutil.copy(candidate_dir / name, members_dir / name)
     frozen.write_text(candidate + "\n")
     return candidate
 
@@ -271,7 +280,7 @@ def main() -> int:
     ap.add_argument("--mapping", type=Path, default=AMR / "populations_to_superpop.tsv")
     ap.add_argument("--samples", type=Path, default=AMR / "phase3-amr-samples.tsv")
     ap.add_argument("--calibration-blocks", type=Path, default=PILOT / "blocks.tsv")
-    ap.add_argument("--chromosomes", nargs="+", default=[str(c) for c in range(1, 23)])
+    ap.add_argument("--chromosomes", nargs="+", default=DEFAULT_CHROMOSOMES)
     ap.add_argument("--maf", type=float, default=.01); ap.add_argument("--max-missing", type=float, default=.2)
     ap.add_argument("--readers", type=int, default=2, help="Chromosome VCFs read at once (the epic allows two)")
     ap.add_argument("--plink-threads", type=int, default=4); ap.add_argument("--plink-memory-mb", type=int, default=16000)
@@ -296,7 +305,7 @@ def main() -> int:
         regions = [r for r in csv.DictReader(fh, delimiter="\t") if r["chr"] in set(args.chromosomes)]
     with args.calibration_blocks.open(newline="") as fh:
         calibration = [r for r in csv.DictReader(fh, delimiter="\t") if r["chr"] in set(args.chromosomes)]
-    chromosomes = sorted({r["chr"] for r in regions}, key=int)
+    chromosomes = ordered_chromosomes(regions)
     # Everything that can refuse the run does so before anything is written.
     receipt: dict[str, object] = {
         "ticket": "opengwas/opengwasdb-stores#241", "started_utc": utc(), "argv": sys.argv,
@@ -351,7 +360,8 @@ def main() -> int:
             prefix = out / "pgen/AMR" / f"chr{chrom}"
             steps.run(f"convert_chr{chrom}", conversion_command(
                 Path("plink2"), source / VCF.format(chrom), members / "AMR.keep", prefix, 1,
-                threads=args.plink_threads, memory_mb=args.plink_memory_mb, pass_only=True))
+                threads=args.plink_threads, memory_mb=args.plink_memory_mb, pass_only=True,
+                sex=members / "AMR.sex" if chrom in NEEDS_SEX else None))
             for suffix in (".pgen", ".pvar.zst", ".psam"):
                 if not Path(f"{prefix}{suffix}").exists(): raise SystemExit(f"conversion wrote no {prefix}{suffix}")
             Path(f"{prefix}.complete").write_text(expected_marker)

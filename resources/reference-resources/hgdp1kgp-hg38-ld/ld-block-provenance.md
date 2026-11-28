@@ -56,3 +56,21 @@ what a rebuild or an in-place repair must reproduce (stores#348):
   the panel's `EAF` against the UKB ancestry mixture, one group per ancestry,
   and require `r > 0.9` on matched variants; all four refuse, rather than pass,
   a sample too few variants match to decide on.
+
+## X, Y and MT blocks (opengwas/opengwasdb#519, ADR 0109)
+
+`ld_regions_non_autosomal_hg38.tsv` (sha256 `1ad80ecf5b190da121a77c77f0efe4391453b690233344b9f938c14773a702db`,
+89 blocks) is written by `tools/ld-panel/make_non_autosomal_regions.py` and appended, for every ancestry, after
+that ancestry's autosomal rows in `ld_regions_hg38.tsv` and `ld_regions_hg38.amr.tsv` (the autosomal rows are
+byte-identical to before). Its input is Eagle's HapMap2 map with X,
+`reference/genetic-map/eagle-hapmap2-hg38/original/genetic_map_hg38_withX.txt.gz`
+(sha256 `01ebe9f1e40a9b7e0bc96ae26543ca54702fc78b05c0d8726d8eab608c2c76c9`, chromosome `23`).
+
+- PAR1 `X:10001-2781479` and PAR2 `X:155701383-156030895`: one block each, kept on `X`; no block crosses a PAR.
+- X outside the PARs, `X:2781480-155701382`: 85 blocks, median 1.82 Mb, cut at recombination-rate peaks, the
+  centromere cut at `X:59550000`; neighbours share their boundary position, as the autosomal blocks do.
+- Y `2781480-56887902` (male-specific region) and MT `1-16569`: one block each.
+
+Their variant tables count allele copies (a male outside X's PARs weighs 1/2; Y is males only; MT is haploid),
+and Y and MT use MAC >= 10 and complete variants only. Y is built from `<ancestry>.males.keep`, MT from
+`<ancestry>.mt.keep` (the unrelated keep minus the samples with no chrM call), X from `<ancestry>.keep`.

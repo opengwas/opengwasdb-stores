@@ -19,6 +19,41 @@ from pathlib import Path
 from verify_block import ANCESTRY_REFERENCE, gate_panel, sample_blocks  # noqa: F401
 
 DEFAULT_JOBS = 4  # memory-bound: each worker materialises one block
+#: Y and MT have one copy per individual, so a MAC floor of 50 would be 100 diploid copies' worth of
+#: rarity: they take 10 (owner ruling, opengwas/opengwasdb#428) and complete variants only. Their
+#: floor is recorded in each block's provenance (`mac_threshold`, `max_missing_rate`, `ploidy`).
+HAPLOID_MAC = 10
+HAPLOID = ("Y", "MT")
+
+
+def variant_floor(chrom: str, args: argparse.Namespace) -> tuple[int | None, float | None, float | None]:
+    """The (MAC, MAF, missingness ceiling) a chromosome's blocks are built under. A MAF floor
+    replaces the MAC floor everywhere, as before (#241); otherwise Y and MT take ``--haploid-mac``
+    and no missing call."""
+    if chrom in HAPLOID and args.maf is None:
+        return args.haploid_mac, None, 0.0
+    return (None, args.maf, args.max_missing) if args.maf is not None else (args.mac, None, args.max_missing)
+
+
+def keep_name(chrom: str, ancestry: str) -> str:
+    """Y is built from the ancestry's males alone, and MT from those with a chrM call (an LD Store has
+    one sample axis; ADR 0109, owner ruling on #519)."""
+    return {"Y": f"{ancestry}.males.keep", "MT": f"{ancestry}.mt.keep"}.get(chrom, f"{ancestry}.keep")
+
+
+def block_command(row: dict[str, str], genotype_root: Path, members: Path, reference_root: Path,
+                  args: argparse.Namespace, script: Path) -> tuple[str, ...]:
+    anc, chrom = row["ancestry"], row["chr"]
+    base = reference_root / anc / chrom / f'{row["start"]}-{row["end"]}'
+    ancestry_root = genotype_root / anc
+    source = (ancestry_root if ancestry_root.is_dir() else genotype_root) / f"chr{chrom}"
+    mac, maf, missing = variant_floor(chrom, args)
+    return (sys.executable, str(script), "--pfile", str(source),
+            "--keep", str(members / keep_name(chrom, anc)), "--chrom", chrom, "--start", row["start"],
+            "--end", row["end"], "--out", str(base),
+            *(("--maf", str(maf)) if maf is not None else ("--mac", str(mac))),
+            *(("--max-missing", str(missing)) if missing is not None else ()),
+            "--cumvar", str(args.cumvar), "--min-k", str(args.min_k))
 
 
 def valid(base: Path) -> bool:
@@ -58,6 +93,8 @@ def main() -> int:
     floor.add_argument("--mac", type=int, default=50)
     floor.add_argument("--maf", type=float, help="MAF floor over called individuals; replaces --mac")
     ap.add_argument("--max-missing", type=float, help="Drop variants with a larger share of individuals uncalled")
+    ap.add_argument("--haploid-mac", type=int, default=HAPLOID_MAC,
+                    help="MAC floor of Y and MT, whose one copy per individual makes 50 too strict (default 10)")
     ap.add_argument("--cumvar", type=float, default=.99); ap.add_argument("--min-k", type=int, default=250)
     ap.add_argument("--force", action="store_true", help="Rebuild blocks with valid existing outputs")
     ap.add_argument("--ancestry-reference", type=Path, default=ANCESTRY_REFERENCE,
@@ -67,8 +104,6 @@ def main() -> int:
     args = ap.parse_args()
     if args.jobs < 1: ap.error("--jobs must be >= 1")
     script = Path(__file__).with_name("construct_block.py")
-    floor = (((None, args.maf) if args.maf is not None else (args.mac, None))
-             + (args.max_missing, "keep_highest_maf", True))  # what construct_block.py now builds
     jobs, stale = [], []
     with args.regions.open() as fh:
         for row in csv.DictReader(fh, delimiter="\t"):
@@ -76,18 +111,12 @@ def main() -> int:
             if anc not in args.ancestries: continue
             base = args.reference_root / anc / row["chr"] / f'{row["start"]}-{row["end"]}'
             if valid(base) and not args.force:
-                if built_floor(base) != floor: stale.append(f"{anc}/{row['chr']}/{base.name}")
+                # what construct_block.py now builds: this chromosome's floor, the collision rule, source alleles
+                mac, maf, missing = variant_floor(row["chr"], args)
+                if built_floor(base) != (mac, maf, missing, "keep_highest_maf", True): stale.append(f"{anc}/{row['chr']}/{base.name}")
                 continue
-            keep = args.members / f"{anc}.keep"
-            ancestry_root = args.genotype_root / anc
-            source = (ancestry_root if ancestry_root.is_dir() else args.genotype_root) / f'chr{row["chr"]}'
-            cmd = (sys.executable, str(script), "--pfile", str(source),
-                   "--keep", str(keep), "--chrom", row["chr"], "--start", row["start"],
-                   "--end", row["end"], "--out", str(base),
-                   *(("--maf", str(args.maf)) if args.maf is not None else ("--mac", str(args.mac))),
-                   *(("--max-missing", str(args.max_missing)) if args.max_missing is not None else ()),
-                   "--cumvar", str(args.cumvar), "--min-k", str(args.min_k))
-            jobs.append((f"{anc}/{row['chr']}/{base.name}", *cmd))
+            jobs.append((f"{anc}/{row['chr']}/{base.name}",
+                         *block_command(row, args.genotype_root, args.members, args.reference_root, args, script)))
     if stale:
         ap.error(f"{len(stale)} built block(s) have a different variant floor (e.g. {stale[0]}); "
                  "rebuild them with --force or use another --reference-root")

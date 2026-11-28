@@ -6,12 +6,29 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 VCF = "gnomad.genomes.v3.1.2.hgdp_tgp.chr{}.vcf.bgz"
+#: What is converted: the autosomes, X and Y (#519). MT has no per-chromosome VCF; it comes from gnomAD's
+#: sparse MatrixTable and is converted by its own step into `pgen/<ancestry>/chrMT`.
+CHROMOSOMES = [str(i) for i in range(1, 23)] + ["X", "Y"]
+#: A one-copy chromosome's MAC floor counts copies, so 10 of them is as rare as 50 on a diploid (ruling, #428).
+HAPLOID_MAC = 10
+HAPLOID = ("Y", "MT")
+NEEDS_SEX = ("X", "Y")
+
+
+def chromosome_mac(chrom: str, mac: int) -> int:
+    return min(mac, HAPLOID_MAC) if chrom in HAPLOID else mac
 
 def conversion_command(plink2: Path, vcf: Path, keep: Path, out: Path, mac: int | None,
-                       threads: int = 8, memory_mb: int = 32768, pass_only: bool = False) -> list[str]:
+                       threads: int = 8, memory_mb: int = 32768, pass_only: bool = False,
+                       sex: Path | None = None, complete_only: bool = False) -> list[str]:
     """PLINK 2 conversion; ``mac=None`` keeps every biallelic site for a later floor, and
-    ``pass_only`` drops records whose VCF FILTER is not PASS (#241)."""
+    ``pass_only`` drops records whose VCF FILTER is not PASS (#241). ``sex`` is a plink2
+    ``--update-sex`` file, needed to code a male's one copy of X outside the PARs and Y (#519); X is
+    converted without ``--split-par``, so its PARs stay on chrX (ADR 0109, D3). ``complete_only``
+    drops a variant with any missing call, which Y and MT build from."""
     return [str(plink2), "--vcf", str(vcf), "--keep", str(keep), "--nonfounders",
+            *(["--update-sex", str(sex)] if sex is not None else []),
+            *(["--geno", "0"] if complete_only else []),
             *(["--mac", str(mac)] if mac is not None else []), *(["--var-filter"] if pass_only else []),
             "--threads", str(threads), "--memory", str(memory_mb),
             "--max-alleles", "2",
@@ -26,11 +43,12 @@ def region_vcf_command(bcftools: Path, vcf: Path, region: str, samples: Path, ou
 
 
 def convert_one(plink2: Path, vcf: Path, keep: Path, out: Path, mac: int,
-                threads: int, memory_mb: int) -> str:
+                threads: int, memory_mb: int, sex: Path | None = None, complete_only: bool = False) -> str:
     complete = Path(str(out) + ".complete")
     if complete.exists(): return f"skip {out}"
     out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(conversion_command(plink2, vcf, keep, out, mac, threads, memory_mb), check=True)
+    subprocess.run(conversion_command(plink2, vcf, keep, out, mac, threads, memory_mb,
+                                                    sex=sex, complete_only=complete_only), check=True)
     for suffix in (".pgen", ".pvar.zst", ".psam"):
         if not Path(str(out) + suffix).exists(): raise RuntimeError(f"missing {out}{suffix}")
     complete.write_text(f"plink2 biallelic conversion; MAC >= {mac}\n")
@@ -51,7 +69,11 @@ def main() -> int:
         ap.error("job, thread, and memory settings must be >= 1")
     pgen.mkdir(parents=True, exist_ok=True)
     plink2 = args.plink2
-    pending = [(chrom, ancestry) for chrom in range(1, 23) for ancestry in args.ancestries
+    for ancestry in args.ancestries:
+        for chrom in (c for c in CHROMOSOMES if c in NEEDS_SEX):
+            needed = args.root / "members" / (f"{ancestry}.sex")
+            if not needed.exists(): ap.error(f"chr{chrom} needs {needed} (membership writes it from the cohort's sex_karyotype)")
+    pending = [(chrom, ancestry) for chrom in CHROMOSOMES for ancestry in args.ancestries
                if not Path(str(pgen / ancestry / f"chr{chrom}") + ".complete").exists()]
     running = {}
     with ThreadPoolExecutor(max_workers=args.pgen_jobs) as pool:
@@ -61,9 +83,11 @@ def main() -> int:
                 chrom, ancestry = job; vcf = source / VCF.format(chrom)
                 if not Path(str(vcf) + ".complete").exists(): continue
                 out = pgen / ancestry / f"chr{chrom}"
+                members = args.root / "members"
                 future = pool.submit(convert_one, plink2, vcf,
-                    args.root / "members" / f"{ancestry}.keep", out, args.mac,
-                    args.plink_threads, args.plink_memory_mb)
+                    members / (f"{ancestry}.males.keep" if chrom == "Y" else f"{ancestry}.keep"), out,
+                    chromosome_mac(chrom, args.mac), args.plink_threads, args.plink_memory_mb,
+                    members / f"{ancestry}.sex" if chrom in NEEDS_SEX else None, chrom in HAPLOID)
                 running[future] = job; pending.remove(job)
             if not running:
                 print(f"waiting for downloads ({len(pending)} conversions pending)", flush=True)
