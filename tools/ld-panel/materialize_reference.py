@@ -7,40 +7,32 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 VCF = "gnomad.genomes.v3.1.2.hgdp_tgp.chr{}.vcf.bgz"
-#: What is converted: the autosomes, X and Y (#519). MT has no per-chromosome VCF; it comes from gnomAD's
-#: sparse MatrixTable and is converted by its own step into `pgen/<ancestry>/chrMT`.
-CHROMOSOMES = [str(i) for i in range(1, 23)] + ["X", "Y"]
-#: A one-copy chromosome's MAC floor counts copies, so 10 of them is as rare as 50 on a diploid (ruling, #428).
-HAPLOID_MAC = 10
+#: What is converted: the autosomes, X, Y and MT (#519). Autosomes and X are converted here. Y and MT are the
+#: engine's: `opengwasdb ld convert` applies the owner's rules (Y's site and male cuts, complete variants, MAC >= 10;
+#: MT's keep less the samples with no chrM call) and records what it dropped.
+CHROMOSOMES = [str(i) for i in range(1, 23)] + ["X", "Y", "MT"]
 HAPLOID = ("Y", "MT")
+#: MT has no per-chromosome VCF. Its dense chrM VCF (the sparse MatrixTable's reads, exported by Hail) is called
+#: haploid once by `opengwasdb ld mt-calls`, to `<root>/derived/MT_CALLS`; the conversion reads those calls.
+MT_DENSE = "gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz"
+MT_CALLS = "derived/chrM.hardcalls.vcf.gz"
 NEEDS_SEX = ("X", "Y")
 #: The hg38 shorthand of plink2's `--split-par`, which also names the bounds `--merge-par` undoes.
 SPLIT_BUILD = "hg38"
 
 
-def chromosome_mac(chrom: str, mac: int) -> int:
-    return min(mac, HAPLOID_MAC) if chrom in HAPLOID else mac
-
-
-def keep_name(chrom: str, ancestry: str) -> str:
-    """The keep file a chromosome is built from: Y from the ancestry's males alone, and MT from those
-    with a chrM call (an LD Store has one sample axis; ADR 0109, owner rulings on #519)."""
-    return {"Y": f"{ancestry}.males.keep", "MT": f"{ancestry}.mt.keep"}.get(chrom, f"{ancestry}.keep")
-
 def conversion_command(plink2: Path, vcf: Path, keep: Path, out: Path, mac: int | None,
                        threads: int = 8, memory_mb: int = 32768, pass_only: bool = False,
-                       sex: Path | None = None, complete_only: bool = False, x_par: bool = False) -> list[str]:
+                       sex: Path | None = None, x_par: bool = False) -> list[str]:
     """PLINK 2 conversion; ``mac=None`` keeps every biallelic site for a later floor, and
     ``pass_only`` drops records whose VCF FILTER is not PASS (#241). ``sex`` is a plink2
     ``--update-sex`` file, needed to code a male's one copy of X outside the PARs and Y (#519).
     ``x_par`` is for chrX: plink2 refuses a chrX VCF that holds PAR variants unless ``--split-par`` is
     given, so X is split here and its PARs are merged back onto X by ``merge_par_command`` (ADR 0109,
-    D3: a PAR variant is kept on X with its X position). ``complete_only`` drops a variant with any
-    missing call, which Y and MT build from."""
+    D3: a PAR variant is kept on X with its X position)."""
     return [str(plink2), "--vcf", str(vcf), "--keep", str(keep), "--nonfounders",
             *(["--update-sex", str(sex)] if sex is not None else []),
             *(["--split-par", SPLIT_BUILD] if x_par else []),
-            *(["--geno", "0"] if complete_only else []),
             *(["--mac", str(mac)] if mac is not None else []), *(["--var-filter"] if pass_only else []),
             "--threads", str(threads), "--memory", str(memory_mb),
             "--max-alleles", "2",
@@ -88,20 +80,19 @@ def region_vcf_command(bcftools: Path, vcf: Path, region: str, samples: Path, ou
 
 
 def convert_chromosome(plink2: Path, vcf: Path, keep: Path, out: Path, mac: int | None, threads: int, memory_mb: int, *,
-                       sex: Path | None = None, complete_only: bool = False, pass_only: bool = False,
+                       sex: Path | None = None, pass_only: bool = False,
                        x_par: bool = False, males: Path | None = None,
                        run: Callable[[Sequence[str]], object] = lambda cmd: subprocess.run(cmd, check=True)) -> int | None:
     """Convert one chromosome to a pfile at ``out``. X is split, its non-PAR male heterozygous calls are counted and
     set missing, and its PARs are merged back onto X; the count (``None`` for any other chromosome) is also written to
     ``<out>.haploid_het.json``. ``males`` is the ancestry's males-only keep file, which the count reads."""
     if not x_par:
-        run(conversion_command(plink2, vcf, keep, out, mac, threads, memory_mb, pass_only=pass_only, sex=sex,
-                               complete_only=complete_only))
+        run(conversion_command(plink2, vcf, keep, out, mac, threads, memory_mb, pass_only=pass_only, sex=sex))
         return None
     if sex is None or males is None: raise ValueError("chrX needs the sex file and the males' keep file")
     split, haploid = out.with_name(out.name + ".x1"), out.with_name(out.name + ".x2")
     run(conversion_command(plink2, vcf, keep, split, mac, threads, memory_mb, pass_only=pass_only, sex=sex,
-                           complete_only=complete_only, x_par=True))
+                           x_par=True))
     count = male_het_calls(plink2, split, males, out)
     run(haploid_command(plink2, split, haploid, threads, memory_mb))
     run(merge_par_command(plink2, haploid, out, threads, memory_mb))
@@ -112,13 +103,39 @@ def convert_chromosome(plink2: Path, vcf: Path, keep: Path, out: Path, mac: int 
     return count
 
 
+def haploid_convert_command(chrom: str, source: Path, keep: Path, out: Path, ancestry: str, sex: Path | None,
+                            plink2: Path | str, threads: int, memory_mb: int) -> list[str]:
+    """`opengwasdb ld convert Y|MT`: the engine's conversion, from the ancestry's full keep. Y takes the sex file
+    (it keeps the males and applies the 5% site and 2% male cuts); MT takes none."""
+    return ["opengwasdb", "ld", "convert", chrom, "--source", str(source), "--keep", str(keep), "--out", str(out),
+            "--panel", ancestry, *(["--sex", str(sex)] if sex is not None else []),
+            "--plink2", str(plink2), "--threads", str(threads), "--memory", str(memory_mb)]
+
+
+def mt_calls_command(dense: Path, out: Path) -> list[str]:
+    """`opengwasdb ld mt-calls`: the haploid hard calls (and the samples with no call, in `<out>.counts.json`)."""
+    return ["opengwasdb", "ld", "mt-calls", "--dense", str(dense), "--out", str(out)]
+
+
+def convert_haploid(chrom: str, source: Path, keep: Path, out: Path, ancestry: str, sex: Path | None,
+                    plink2: Path | str, threads: int, memory_mb: int) -> str:
+    """Y or MT by the engine's conversion. It stamps, records (`<out>.conversion.json`, `<out>.keep`) and skips
+    a fileset whose inputs are unchanged, so a rerun is cheap."""
+    complete = Path(str(out) + ".complete")
+    if complete.exists(): return f"skip {out}"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(haploid_convert_command(chrom, source, keep, out, ancestry, sex, plink2, threads, memory_mb), check=True)
+    complete.write_text(f"opengwasdb ld convert {chrom}; record {out.name}.conversion.json\n")
+    return f"built {out}"
+
+
 def convert_one(plink2: Path, vcf: Path, keep: Path, out: Path, mac: int,
-                threads: int, memory_mb: int, sex: Path | None = None, complete_only: bool = False,
+                threads: int, memory_mb: int, sex: Path | None = None,
                 x_par: bool = False, males: Path | None = None) -> str:
     complete = Path(str(out) + ".complete")
     if complete.exists(): return f"skip {out}"
     out.parent.mkdir(parents=True, exist_ok=True)
-    count = convert_chromosome(plink2, vcf, keep, out, mac, threads, memory_mb, sex=sex, complete_only=complete_only,
+    count = convert_chromosome(plink2, vcf, keep, out, mac, threads, memory_mb, sex=sex,
                                x_par=x_par, males=males)
     for suffix in (".pgen", ".pvar.zst", ".psam"):
         if not Path(str(out) + suffix).exists(): raise RuntimeError(f"missing {out}{suffix}")
@@ -141,10 +158,15 @@ def main() -> int:
         ap.error("job, thread, and memory settings must be >= 1")
     pgen.mkdir(parents=True, exist_ok=True)
     plink2 = args.plink2
+    mt_calls = args.root / MT_CALLS
     for ancestry in args.ancestries:
         for chrom in (c for c in CHROMOSOMES if c in NEEDS_SEX):
             needed = args.root / "members" / (f"{ancestry}.sex")
             if not needed.exists(): ap.error(f"chr{chrom} needs {needed} (membership writes it from the cohort's sex column)")
+    dense = source / MT_DENSE
+    if dense.exists() and not Path(f"{mt_calls}.counts.json").exists():
+        mt_calls.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(mt_calls_command(dense, mt_calls), check=True)
     pending = [(chrom, ancestry) for chrom in CHROMOSOMES for ancestry in args.ancestries
                if not Path(str(pgen / ancestry / f"chr{chrom}") + ".complete").exists()]
     running = {}
@@ -153,13 +175,20 @@ def main() -> int:
             for job in list(pending):
                 if len(running) >= args.pgen_jobs: break
                 chrom, ancestry = job; vcf = source / VCF.format(chrom)
-                if not Path(str(vcf) + ".complete").exists(): continue
-                out = pgen / ancestry / f"chr{chrom}"
-                members = args.root / "members"
-                future = pool.submit(convert_one, plink2, vcf, members / keep_name(chrom, ancestry), out,
-                    chromosome_mac(chrom, args.mac), args.plink_threads, args.plink_memory_mb,
-                    sex=members / f"{ancestry}.sex" if chrom in NEEDS_SEX else None, complete_only=chrom in HAPLOID,
-                    x_par=chrom == "X", males=members / f"{ancestry}.males.keep" if chrom == "X" else None)
+                members, out = args.root / "members", pgen / ancestry / f"chr{chrom}"
+                if chrom == "MT":
+                    if not dense.exists(): continue
+                    future = pool.submit(convert_haploid, chrom, mt_calls, members / f"{ancestry}.keep", out, ancestry,
+                                         None, plink2, args.plink_threads, args.plink_memory_mb)
+                elif not Path(str(vcf) + ".complete").exists(): continue
+                elif chrom == "Y":
+                    future = pool.submit(convert_haploid, chrom, vcf, members / f"{ancestry}.keep", out, ancestry,
+                                         members / f"{ancestry}.sex", plink2, args.plink_threads, args.plink_memory_mb)
+                else:
+                    future = pool.submit(convert_one, plink2, vcf, members / f"{ancestry}.keep", out,
+                        args.mac, args.plink_threads, args.plink_memory_mb,
+                        sex=members / f"{ancestry}.sex" if chrom in NEEDS_SEX else None,
+                        x_par=chrom == "X", males=members / f"{ancestry}.males.keep" if chrom == "X" else None)
                 running[future] = job; pending.remove(job)
             if not running:
                 print(f"waiting for downloads ({len(pending)} conversions pending)", flush=True)

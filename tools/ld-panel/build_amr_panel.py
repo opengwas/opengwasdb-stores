@@ -116,9 +116,9 @@ def run_all(fn: Callable[[T], object], items: Iterable[T], workers: int) -> None
             raise
 
 
-#: What each requested chromosome needs beside AMR.keep: X outside the PARs and Y the sex file, Y the males'
-#: keep file, MT the keep of samples with a chrM call (ADR 0109; owner rulings on #519).
-COMPANIONS = {"X": ("AMR.sex",), "Y": ("AMR.sex", "AMR.males.keep"), "MT": ("AMR.mt.keep",)}
+#: What each requested chromosome needs beside AMR.keep: X outside the PARs the sex file (ADR 0109). Y and MT are
+#: the engine's conversion (`opengwasdb ld convert`), which the AMR build does not run.
+COMPANIONS = {"X": ("AMR.sex",)}
 
 
 def companion_files(chromosomes: Iterable[str]) -> list[str]:
@@ -139,6 +139,10 @@ def freeze_membership(candidate_dir: Path, members_dir: Path, chromosomes: Itera
     every converted chromosome and built block of this panel was made from the
     members/ bytes the panel was started with.
     """
+    haploid = [c for c in chromosomes if c in ("Y", "MT")]
+    if haploid:
+        raise SystemExit(f"chromosome(s) {' '.join(haploid)}: Y and MT are converted by the engine's `opengwasdb ld convert` "
+                         "under the owner's rules, which this build does not run; build the autosomes and X")
     frozen = members_dir / "AMR.keep.sha256"
     candidate = sha256(candidate_dir / "AMR.keep")
     if frozen.exists() and frozen.read_text().strip() != candidate:

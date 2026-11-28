@@ -16,14 +16,15 @@ from pathlib import Path
 # sample_blocks is the one sampling policy the gate, the repair and this script
 # share; it is imported here so that is visible from the module that builds a
 # panel, and so a test can assert the identity (#348).
-from materialize_reference import HAPLOID, HAPLOID_MAC, keep_name
+from materialize_reference import HAPLOID
 from verify_block import ANCESTRY_REFERENCE, gate_panel, sample_blocks  # noqa: F401
 
 DEFAULT_JOBS = 4  # memory-bound: each worker materialises one block
 # Y and MT have one copy per individual, so a MAC floor of 50 would be 100 diploid copies' worth of
-# rarity: they take 10 (owner ruling, opengwas/opengwasdb#428; `materialize_reference.HAPLOID_MAC`) and
-# complete variants only. Their floor is recorded in each block's provenance (`mac_threshold`,
-# `max_missing_rate`, `ploidy`).
+# rarity: they take 10 (owner ruling, opengwas/opengwasdb#428) and complete variants only, as the engine's
+# conversion (`opengwasdb ld convert`) already made them. Their floor is recorded in each block's provenance
+# (`mac_threshold`, `max_missing_rate`, `ploidy`), with the conversion's drops (`conversion`).
+HAPLOID_MAC = 10
 
 
 def variant_floor(chrom: str, args: argparse.Namespace) -> tuple[int | None, float | None, float | None]:
@@ -42,12 +43,16 @@ def block_command(row: dict[str, str], genotype_root: Path, members: Path, refer
     ancestry_root = genotype_root / anc
     source = (ancestry_root if ancestry_root.is_dir() else genotype_root) / f"chr{chrom}"
     mac, maf, missing = variant_floor(chrom, args)
+    # Y and MT are built from the conversion's effective keep (the males and covered samples it kept), whose record
+    # carries what it dropped; the other chromosomes from the ancestry's keep.
+    keep = Path(f"{source}.keep") if chrom in HAPLOID else members / f"{anc}.keep"
     return (sys.executable, str(script), "--pfile", str(source),
-            "--keep", str(members / keep_name(chrom, anc)), "--chrom", chrom, "--start", row["start"],
+            "--keep", str(keep), "--chrom", chrom, "--start", row["start"],
             "--end", row["end"], "--out", str(base),
             *(("--maf", str(maf)) if maf is not None else ("--mac", str(mac))),
             *(("--max-missing", str(missing)) if missing is not None else ()),
-            "--cumvar", str(args.cumvar), "--min-k", str(args.min_k))
+            "--cumvar", str(args.cumvar), "--min-k", str(args.min_k),
+            *(("--conversion", f"{source}.conversion.json") if chrom in HAPLOID else ()))
 
 
 def valid(base: Path) -> bool:
