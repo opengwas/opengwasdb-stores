@@ -30,7 +30,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from construct_block import _plink_extract, canonical_alid, standardised_ea_dosages
+from construct_block import _plink_extract, canonical_alid, extracted_sexes, standardised_ea_dosages
 from find_underresolved_blocks import components_needed
 from scratch import scratch_dir
 
@@ -117,8 +117,12 @@ def repaired_failures(backup: Path | None, rows: list[dict[str, str]], *, base: 
 
 def verify_block(base: Path, genotypes: np.ndarray | None = None,
                  variants: list[dict[str, object]] | None = None, *,
-                 thresh: float = 0.9, rtol: float = 1e-6, backup: Path | None = None) -> dict[str, object]:
+                 thresh: float = 0.9, rtol: float = 1e-6, backup: Path | None = None,
+                 sexes: list[int] | None = None) -> dict[str, object]:
     """Return a report whose ``failures`` lists every failed check by name.
+
+    ``sexes`` is each genotyped individual's plink ``SEX``, which the EAF of a block outside the
+    PARs of X, or on Y, counts allele copies from (ADR 0109): without it such a block fails ``binding``.
 
     ``backup`` is the pre-repair copy of a block that carries a repair record,
     and such a block is checked **against it instead of the genotypes**: a
@@ -170,7 +174,7 @@ def verify_block(base: Path, genotypes: np.ndarray | None = None,
         require(False, "binding")  # an unrepaired block can only be checked against its genotypes
     else:
         try:
-            x, eaf = standardised_ea_dosages(genotypes, variants, rows)
+            x, eaf = standardised_ea_dosages(genotypes, variants, rows, sexes=sexes)
         except (KeyError, ValueError, TypeError, AttributeError):  # a row names no source record, or more than one
             x = None
             require(False, "binding")
@@ -377,13 +381,14 @@ def main() -> int:
         missing = [name for name in ("base", *needed) if getattr(args, name) is None]
         if missing:
             ap.error(f"a block check needs {', '.join('--' + m for m in missing)}")
-        genotypes = variants = None
+        genotypes = variants = sexes = None
         if not repaired:
             source = SimpleNamespace(plink2=args.plink2, pfile=args.pfile, bfile=None, chrom=args.chrom,
                                      start=args.start, end=args.end, keep=args.keep)
             with scratch_dir("ld-verify-") as tmp:
-                genotypes, variants, _ = _plink_extract(source, Path(tmp))
-        report = verify_block(args.base, genotypes, variants, thresh=args.thresh, backup=args.backup)
+                genotypes, variants, ids = _plink_extract(source, Path(tmp))
+                sexes = extracted_sexes(Path(tmp), ids)
+        report = verify_block(args.base, genotypes, variants, thresh=args.thresh, backup=args.backup, sexes=sexes)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(json.dumps({k: report[k] for k in ("failures", "r", "n_matched") if k in report}))

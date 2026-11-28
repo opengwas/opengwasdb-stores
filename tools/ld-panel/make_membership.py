@@ -33,15 +33,16 @@ def main() -> int:
     # assign FID=0, so writing sample/sample silently matches no individuals.
     # A #IID header makes this an unambiguous one-column IID list.
     for fh in handles.values(): fh.write("#IID\n")
-    # X outside the PARs and Y need every kept sample's sex (#519, ADR 0109), which acquisition keeps
-    # as gnomAD's `sex_karyotype`. A per-ancestry plink2 `--update-sex` file and, for Y, a males-only
-    # keep file are written when the cohort table carries it; a table without the column (written
-    # before #519) builds the autosomes as before, and X/Y conversion refuses without the files.
+    # X outside the PARs and Y need every kept sample's sex (#519, ADR 0109). Acquisition keeps gnomAD's
+    # `sex_karyotype` and its plink code (`sex`: XY is 1, XX is 2, anything else 0); this reads that column
+    # and does not map the karyotype again. A per-ancestry plink2 `--update-sex` file and, for Y, a males-only
+    # keep file are written when the cohort table carries it. Materialisation refuses an ancestry without
+    # the sex file, so a table written before #519 is acquired again, not built from.
     sexes = {p: [] for p in args.panels}; sex_known = False
     counts = {p: 0 for p in handles}; seen = set(); allowed_seen: set[str] = set()
     try:
         with args.cohort.open() as fh:
-            reader = csv.DictReader(fh, delimiter="\t"); sex_known = "sex_karyotype" in (reader.fieldnames or [])
+            reader = csv.DictReader(fh, delimiter="\t"); sex_known = "sex" in (reader.fieldnames or [])
             for row in reader:
                 pop = row["population"] or "synthetic_diploid_truth_sample"; seen.add(pop)
                 if pop not in policy: raise SystemExit(f"unmapped cohort population: {pop}")
@@ -53,10 +54,10 @@ def main() -> int:
                 rule = policy[pop]
                 if rule["status"] == "included" and row["high_quality"].lower() == "true":
                     if sex_known:
-                        if row["sex_karyotype"] not in ("XX", "XY"):
-                            raise SystemExit(f"kept sample {row['sample']} is {row['sex_karyotype'] or 'unannotated'}, "
+                        if row["sex"] not in ("1", "2"):
+                            raise SystemExit(f"kept sample {row['sample']} is {row.get('sex_karyotype') or 'unannotated'}, "
                                              "neither XX nor XY: X and Y need every kept sample's sex")
-                        sexes[rule["panel"]].append((row["sample"], "1" if row["sex_karyotype"] == "XY" else "2"))
+                        sexes[rule["panel"]].append((row["sample"], row["sex"]))
                     handles[rule["panel"]].write(f'{row["sample"]}\n')
                     counts[rule["panel"]] += 1
     finally:

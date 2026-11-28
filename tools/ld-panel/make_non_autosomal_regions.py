@@ -32,10 +32,13 @@ from pathlib import Path
 
 import numpy as np
 
-PAR1 = (10_001, 2_781_479)
-PAR2 = (155_701_383, 156_030_895)
+from opengwasdb.variants.ploidy import X_PARS, Y_PARS, span_zone
+
+#: The PARs are the engine's. PAR1 and PAR2 are one block each; X outside them lies between; Y's male-specific
+#: region lies between Y's own PARs.
+PAR1, PAR2 = X_PARS
 X_NON_PAR = (PAR1[1] + 1, PAR2[0] - 1)
-Y_MALE_SPECIFIC = (2_781_480, 56_887_902)
+Y_MALE_SPECIFIC = (Y_PARS[0][1] + 1, Y_PARS[1][0] - 1)
 MT = (1, 16_569)
 #: The midpoint of the centromere, X:58.1-61.0 Mb.
 CENTROMERE_CUT = 59_550_000
@@ -61,6 +64,14 @@ def _cuts(positions: np.ndarray, cm: np.ndarray, start: int, end: int) -> list[i
     return cuts
 
 
+def checked(blocks: list[Block]) -> list[Block]:
+    """The blocks, each shown to lie in one ploidy zone: ``span_zone`` refuses one that crosses a PAR boundary
+    or lies in a PAR of Y (ADR 0109), so no block is written that the panel build would refuse."""
+    for chrom, start, end in blocks:
+        span_zone(chrom, start, end)
+    return blocks
+
+
 def non_autosomal_blocks(positions: np.ndarray, cm: np.ndarray) -> list[Block]:
     """Every X, Y and MT block, in order, from the map's X positions (bp) and genetic positions (cM)."""
     positions = np.asarray(positions, dtype=float)
@@ -70,7 +81,7 @@ def non_autosomal_blocks(positions: np.ndarray, cm: np.ndarray) -> list[Block]:
     blocks: list[Block] = [("X", *PAR1)]
     blocks += [("X", a, b) for a, b in zip(edges, edges[1:])]
     blocks += [("X", *PAR2), ("Y", *Y_MALE_SPECIFIC), ("MT", *MT)]
-    return blocks
+    return checked(blocks)
 
 
 def read_map(path: Path) -> tuple[np.ndarray, np.ndarray]:

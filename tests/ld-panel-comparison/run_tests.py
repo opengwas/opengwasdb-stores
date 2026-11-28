@@ -76,6 +76,7 @@ def load(name: str):
     return module
 
 
+load("chromosomes")    # the tool imports its sibling by bare name, so it loads after it
 comparison = load("compare_eur_imputation")
 
 

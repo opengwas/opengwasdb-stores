@@ -16,29 +16,23 @@ from pathlib import Path
 # sample_blocks is the one sampling policy the gate, the repair and this script
 # share; it is imported here so that is visible from the module that builds a
 # panel, and so a test can assert the identity (#348).
+from materialize_reference import HAPLOID, HAPLOID_MAC, keep_name
 from verify_block import ANCESTRY_REFERENCE, gate_panel, sample_blocks  # noqa: F401
 
 DEFAULT_JOBS = 4  # memory-bound: each worker materialises one block
-#: Y and MT have one copy per individual, so a MAC floor of 50 would be 100 diploid copies' worth of
-#: rarity: they take 10 (owner ruling, opengwas/opengwasdb#428) and complete variants only. Their
-#: floor is recorded in each block's provenance (`mac_threshold`, `max_missing_rate`, `ploidy`).
-HAPLOID_MAC = 10
-HAPLOID = ("Y", "MT")
+# Y and MT have one copy per individual, so a MAC floor of 50 would be 100 diploid copies' worth of
+# rarity: they take 10 (owner ruling, opengwas/opengwasdb#428; `materialize_reference.HAPLOID_MAC`) and
+# complete variants only. Their floor is recorded in each block's provenance (`mac_threshold`,
+# `max_missing_rate`, `ploidy`).
 
 
 def variant_floor(chrom: str, args: argparse.Namespace) -> tuple[int | None, float | None, float | None]:
-    """The (MAC, MAF, missingness ceiling) a chromosome's blocks are built under. A MAF floor
-    replaces the MAC floor everywhere, as before (#241); otherwise Y and MT take ``--haploid-mac``
-    and no missing call."""
-    if chrom in HAPLOID and args.maf is None:
+    """The (MAC, MAF, missingness ceiling) a chromosome's blocks are built under. Y and MT always take
+    ``--haploid-mac`` and no missing call, whatever ``--maf`` says (owner rulings, #519 and #428); a MAF
+    floor replaces the MAC floor on the autosomes and X, as before (#241)."""
+    if chrom in HAPLOID:
         return args.haploid_mac, None, 0.0
     return (None, args.maf, args.max_missing) if args.maf is not None else (args.mac, None, args.max_missing)
-
-
-def keep_name(chrom: str, ancestry: str) -> str:
-    """Y is built from the ancestry's males alone, and MT from those with a chrM call (an LD Store has
-    one sample axis; ADR 0109, owner ruling on #519)."""
-    return {"Y": f"{ancestry}.males.keep", "MT": f"{ancestry}.mt.keep"}.get(chrom, f"{ancestry}.keep")
 
 
 def block_command(row: dict[str, str], genotype_root: Path, members: Path, reference_root: Path,
@@ -91,7 +85,7 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=DEFAULT_JOBS)
     floor = ap.add_mutually_exclusive_group()
     floor.add_argument("--mac", type=int, default=50)
-    floor.add_argument("--maf", type=float, help="MAF floor over called individuals; replaces --mac")
+    floor.add_argument("--maf", type=float, help="MAF floor over called individuals; replaces --mac on the autosomes and X (Y and MT keep MAC 10)")
     ap.add_argument("--max-missing", type=float, help="Drop variants with a larger share of individuals uncalled")
     ap.add_argument("--haploid-mac", type=int, default=HAPLOID_MAC,
                     help="MAC floor of Y and MT, whose one copy per individual makes 50 too strict (default 10)")

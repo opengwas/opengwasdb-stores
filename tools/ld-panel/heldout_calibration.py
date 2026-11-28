@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from construct_block import _plink_extract, construct_block, standardised_ea_dosages
+from construct_block import _plink_extract, construct_block, extracted_sexes, standardised_ea_dosages
 from find_underresolved_blocks import components_needed
 from scratch import scratch_dir
 
@@ -63,14 +63,17 @@ def calibrate_block(genotypes: np.ndarray, variants: list[dict[str, object]], po
                     maf_threshold: float, max_missing_rate: float | None = None,
                     test_fraction: float = 1 / 3, mask_fraction: float = .2,
                     replicates: int = 20, ncp: float = 8.0, thresh: float = .9, min_cor: float = .7,
-                    component_floor: int = 250, seed: int = 20261022) -> dict[str, object]:
+                    component_floor: int = 250, seed: int = 20261022,
+                    sexes: list[int] | None = None) -> dict[str, object]:
     from opengwasdb.completion.impute import impute_z_block
 
     g = np.asarray(genotypes, dtype=np.float64)
     test = split_individuals(populations, test_fraction=test_fraction, seed=seed)
     floor = {"maf_threshold": maf_threshold, "max_missing_rate": max_missing_rate, "component_floor": component_floor}
-    built = {"held_out": construct_block(g[~test], variants, **floor),
-             "test_in_sample": construct_block(g[test], variants, **floor)}
+    # Each half takes its own individuals' sexes: a block outside the PARs of X, or on Y, counts copies (ADR 0109).
+    sex = np.asarray(sexes) if sexes is not None else None
+    built = {"held_out": construct_block(g[~test], variants, sexes=None if sex is None else sex[~test].tolist(), **floor),
+             "test_in_sample": construct_block(g[test], variants, sexes=None if sex is None else sex[test].tolist(), **floor)}
     # z-scores exist only where the variant passes the floor in both halves.
     # Rows pair by source record: the halves may keep different records of a shared ALID (#348).
     shared, n_mismatched = pair_records(built["held_out"].variant_table, built["test_in_sample"].variant_table)
@@ -83,7 +86,7 @@ def calibrate_block(genotypes: np.ndarray, variants: list[dict[str, object]], po
     if len(shared) < 10:  # too few to draw causal variants and a masked set from
         return {**counts, "panels": {}, "settings": settings, "replicates": [],
                 "skipped": f"{len(shared)} variants pass the floor in both halves"}
-    x, _ = standardised_ea_dosages(g[test], variants, shared)
+    x, _ = standardised_ea_dosages(g[test], variants, shared, sexes=None if sex is None else sex[test].tolist())
     panels = {}
     for name, result in built.items():
         k = min(components_needed(result.eigenvalues, thresh), result.eigenvectors.shape[1])
@@ -138,9 +141,10 @@ def main() -> int:
                              start=args.start, end=args.end, keep=args.keep)
     with scratch_dir("ld-calibrate-") as tmp:
         genotypes, variants, ids = _plink_extract(source, Path(tmp))
+        sexes = extracted_sexes(Path(tmp), ids)
     result = calibrate_block(genotypes, variants, [population_of[i] for i in ids],
                              maf_threshold=args.maf, max_missing_rate=args.max_missing,
-                             replicates=args.replicates, seed=args.seed)
+                             replicates=args.replicates, seed=args.seed, sexes=sexes)
     result["block"] = f"{args.chrom}/{args.start}-{args.end}"
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")

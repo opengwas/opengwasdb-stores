@@ -49,8 +49,8 @@ from typing import TypeVar
 import numpy as np
 
 from acquire_hgdp1kgp import META
-from materialize_reference import NEEDS_SEX, VCF, conversion_command
-from opengwasdb.variants.normalise import chromosome_sort_key
+from materialize_reference import NEEDS_SEX, VCF, convert_chromosome
+from chromosomes import chromosome_rank
 # sample_blocks: the one sampling policy the gate, the repair and this build
 # share, imported so the identity is visible and testable here too (#348).
 from verify_block import ANCESTRY_REFERENCE, ANCESTRY_GROUPS, gate_panel, sample_blocks  # noqa: F401
@@ -65,7 +65,7 @@ DEFAULT_CHROMOSOMES = [str(c) for c in range(1, 23)] + ["X"]
 
 def ordered_chromosomes(rows: Iterable[dict[str, str]]) -> list[str]:
     """The chromosomes the rows name, in the engine's order: 1-22, X, Y, MT."""
-    return sorted({r["chr"] for r in rows}, key=chromosome_sort_key)
+    return sorted({r["chr"] for r in rows}, key=chromosome_rank)
 
 
 def block_label(row: dict[str, str]) -> str: return f"{row['chr']}_{row['start']}-{row['end']}"
@@ -116,8 +116,21 @@ def run_all(fn: Callable[[T], object], items: Iterable[T], workers: int) -> None
             raise
 
 
-def freeze_membership(candidate_dir: Path, members_dir: Path) -> str:
+#: What each requested chromosome needs beside AMR.keep: X outside the PARs and Y the sex file, Y the males'
+#: keep file, MT the keep of samples with a chrM call (ADR 0109; owner rulings on #519).
+COMPANIONS = {"X": ("AMR.sex",), "Y": ("AMR.sex", "AMR.males.keep"), "MT": ("AMR.mt.keep",)}
+
+
+def companion_files(chromosomes: Iterable[str]) -> list[str]:
+    return sorted({name for chrom in chromosomes for name in COMPANIONS.get(chrom, ())})
+
+
+def freeze_membership(candidate_dir: Path, members_dir: Path, chromosomes: Iterable[str] = ()) -> str:
     """Freeze the membership this panel was started with; return its SHA-256.
+
+    The files the requested ``chromosomes`` need beside AMR.keep (``COMPANIONS``) must exist, and are
+    frozen the same way, each against its own ``<name>.sha256``: a missing one is refused here, not as a
+    late plink2 error, and a changed one is refused as a changed keep is.
 
     make_membership writes a fresh copy into the run directory, so a rerun
     compares a candidate against members/ instead of against itself (#354). A
@@ -131,9 +144,18 @@ def freeze_membership(candidate_dir: Path, members_dir: Path) -> str:
     if frozen.exists() and frozen.read_text().strip() != candidate:
         raise SystemExit(f"AMR membership differs from the one this panel was started with "
                          f"({candidate} != {frozen.read_text().strip()})")
+    companions = companion_files(chromosomes)
+    for name in companions:
+        if not (candidate_dir / name).exists():
+            raise SystemExit(f"{name} is missing from {candidate_dir}: chromosomes {' '.join(chromosomes)} need it "
+                             "(make_membership writes it from the cohort's sex column)")
+        pinned = members_dir / f"{name}.sha256"
+        if pinned.exists() and pinned.read_text().strip() != sha256(candidate_dir / name):
+            raise SystemExit(f"{name} differs from the one this panel was started with")
     members_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("AMR.keep", "membership.json", "AMR.sex"):
+    for name in ("AMR.keep", "membership.json", *companions):
         if (candidate_dir / name).exists(): shutil.copy(candidate_dir / name, members_dir / name)
+    for name in companions: (members_dir / f"{name}.sha256").write_text(sha256(candidate_dir / name) + "\n")
     frozen.write_text(candidate + "\n")
     return candidate
 
@@ -264,6 +286,12 @@ def panel_summary(out: Path, regions_file: Path, calibration: list[dict[str, str
     }
 
 
+def conversion_log(prefix: Path) -> Path:
+    """The log that holds plink2's account of the VCF read: X's is its first step's (``.x1``)."""
+    first = Path(f"{prefix}.x1.log")
+    return first if first.exists() else Path(f"{prefix}.log")
+
+
 def conversion_counts(log: Path) -> list[str]:
     """plink2's own account of what conversion loaded, filtered and kept."""
     return [line.strip() for line in log.read_text().splitlines()
@@ -349,7 +377,7 @@ def main() -> int:
             if not marker_matches(marker.read_text(), expected_marker):
                 raise SystemExit(f"pgen/AMR/chr{chrom}.complete records a different conversion "
                                  f"({marker.read_text().strip()}); refusing to reconvert chr{chrom}")
-        keep_sha = freeze_membership(candidate, members)
+        keep_sha = freeze_membership(candidate, members, chromosomes)
         amr = read_ids(members / "AMR.keep")
         receipt["membership"] = {**reconcile_membership(amr, args.samples, source / "cohort_populations.tsv",
                                                         source / META), "amr_keep_sha256": keep_sha}
@@ -358,15 +386,24 @@ def main() -> int:
         # 2. Conversion, at most --readers chromosome VCFs at once.
         def convert(chrom: str) -> None:
             prefix = out / "pgen/AMR" / f"chr{chrom}"
-            steps.run(f"convert_chr{chrom}", conversion_command(
+            step = 0
+
+            def run(cmd) -> None:
+                nonlocal step
+                step += 1
+                steps.run(f"convert_chr{chrom}" if step == 1 else f"convert_chr{chrom}_{step}", list(cmd))
+            convert_chromosome(
                 Path("plink2"), source / VCF.format(chrom), members / "AMR.keep", prefix, 1,
-                threads=args.plink_threads, memory_mb=args.plink_memory_mb, pass_only=True,
-                sex=members / "AMR.sex" if chrom in NEEDS_SEX else None))
+                args.plink_threads, args.plink_memory_mb, pass_only=True,
+                sex=members / "AMR.sex" if chrom in NEEDS_SEX else None,
+                x_par=chrom == "X", males=members / "AMR.males.keep" if chrom == "X" else None, run=run)
             for suffix in (".pgen", ".pvar.zst", ".psam"):
                 if not Path(f"{prefix}{suffix}").exists(): raise SystemExit(f"conversion wrote no {prefix}{suffix}")
             Path(f"{prefix}.complete").write_text(expected_marker)
         run_all(convert, pending, args.readers)
-        receipt["conversion"] = {c: conversion_counts(out / "pgen/AMR" / f"chr{c}.log") for c in chromosomes}
+        receipt["conversion"] = {c: conversion_counts(conversion_log(out / "pgen/AMR" / f"chr{c}")) for c in chromosomes}
+        receipt["haploid_het"] = {c: json.loads(Path(f"{out}/pgen/AMR/chr{c}.haploid_het.json").read_text())
+                                  for c in chromosomes if Path(f"{out}/pgen/AMR/chr{c}.haploid_het.json").exists()}
 
         # 3. Construction.
         steps.run("construct", [py, str(HERE / "run_panels.py"), "--genotype-root", str(out / "pgen"),

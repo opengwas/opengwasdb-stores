@@ -43,6 +43,9 @@ assert pilot_spec.loader; pilot_spec.loader.exec_module(pilot)
 run_panels_spec = importlib.util.spec_from_file_location("run_panels", SCRIPT.with_name("run_panels.py"))
 run_panels_module = importlib.util.module_from_spec(run_panels_spec); sys.modules[run_panels_spec.name] = run_panels_module
 assert run_panels_spec.loader; run_panels_spec.loader.exec_module(run_panels_module)
+chromosomes_spec = importlib.util.spec_from_file_location("chromosomes", SCRIPT.with_name("chromosomes.py"))
+chromosomes = importlib.util.module_from_spec(chromosomes_spec); sys.modules[chromosomes_spec.name] = chromosomes
+assert chromosomes_spec.loader; chromosomes_spec.loader.exec_module(chromosomes)
 panel_spec = importlib.util.spec_from_file_location("build_amr_panel", SCRIPT.with_name("build_amr_panel.py"))
 panel = importlib.util.module_from_spec(panel_spec); sys.modules[panel_spec.name] = panel
 assert panel_spec.loader; panel_spec.loader.exec_module(panel)

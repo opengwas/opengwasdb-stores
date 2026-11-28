@@ -32,7 +32,7 @@ import pysam
 from scipy.stats import spearmanr
 from threadpoolctl import threadpool_limits
 
-from opengwasdb.variants.normalise import chromosome_rank
+from chromosomes import chromosome_rank
 from opengwasdb.completion.impute import impute_z_block, scalar_n_se
 from opengwasdb.encoding import DenseEafPlane, DenseSePlane, DenseZPlane
 from opengwasdb.store.open import open_store

@@ -31,8 +31,8 @@ for _thread_var in (
 import numpy as np
 import scipy.linalg
 
-from opengwasdb.variants.normalise import VariantNormalisationError, normalise_chromosome
-from opengwasdb.variants.ploidy import MALE_X_CODING, Zone, span_zone, zones
+from opengwasdb.variants.normalise import normalise_chromosome
+from opengwasdb.variants.ploidy import MALE_X_CODING, Zone, span_zone
 
 
 @dataclass(frozen=True)
@@ -44,12 +44,8 @@ class BlockResult:
 
 
 def chromosome_label(chrom: object) -> str:
-    """The canonical chromosome label: ``chrM`` is ``MT``, ``chrX`` is ``X`` (ADR 0052). A label
-    the engine cannot place keeps its old spelling (``chr`` stripped), as the autosomes' did."""
-    try:
-        return str(normalise_chromosome(str(chrom)))
-    except VariantNormalisationError:
-        return str(chrom).removeprefix("chr")
+    """The canonical chromosome label: ``chrM`` is ``MT``, ``chrX`` is ``X`` (ADR 0052)."""
+    return str(normalise_chromosome(str(chrom)))
 
 
 def canonical_alid(chrom: object, pos: object, allele1: str, allele2: str) -> str:
@@ -111,6 +107,11 @@ def psam_sexes(psam: Path, ids: list[str]) -> list[int]:
     return [int(found[i]) if found.get(i) in ("1", "2") else 0 for i in ids]
 
 
+def extracted_sexes(work: Path, ids: list[str]) -> list[int]:
+    """The sexes of the individuals ``_plink_extract`` wrote into ``work``, in the order of ``ids``."""
+    return psam_sexes(work / "block.psam", ids)
+
+
 def block_ploidy(variants: list[dict[str, object]], sexes: list[int] | None,
                  n: int) -> tuple[dict[str, object] | None, np.ndarray | None]:
     """The block's ploidy record and each individual's weight in allele copies.
@@ -131,12 +132,7 @@ def block_ploidy(variants: list[dict[str, object]], sexes: list[int] | None,
     if chrom not in ("X", "Y", "MT"):
         return None, None
     positions = np.array([int(v["pos"]) for v in variants], dtype=np.int64)
-    span_zone(chrom, int(positions.min()), int(positions.max()))     # refuses a PAR boundary crossing
-    found = {int(z) for z in zones(chrom, positions)}
-    if len(found) > 1:
-        raise ValueError(f"{chrom} variants lie in more than one ploidy zone: a block must not cross "
-                         "a pseudoautosomal boundary (ADR 0109)")
-    zone = Zone(found.pop())
+    zone = span_zone(chrom, int(positions.min()), int(positions.max()))     # refuses a PAR boundary crossing
     record: dict[str, object] = {"chromosome": chrom, "zone": zone.name}
     if sexes is not None and len(sexes) != n:
         raise ValueError("sexes length does not match genotypes")
@@ -504,7 +500,7 @@ def main() -> int:
     with scratch_dir("ld-block-") as tmp:
         g, variants, ids = _plink_extract(args, Path(tmp))
         # The psam of the extracted fileset carries SEX where conversion was given --update-sex.
-        sexes = psam_sexes(Path(tmp) / "block.psam", ids) if label in ("X", "Y") else None
+        sexes = extracted_sexes(Path(tmp), ids) if label in ("X", "Y") else None
         result = construct_block(g, variants, individual_ids=ids, sexes=sexes,
             interval=f"{args.chrom}:{args.start}-{args.end}", mac_threshold=args.mac,
             maf_threshold=args.maf, max_missing_rate=args.max_missing,

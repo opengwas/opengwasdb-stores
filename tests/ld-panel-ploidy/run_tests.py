@@ -13,11 +13,15 @@ copy of non-PAR X is coded 0/2) and 20 females are heterozygous. The ALT allele 
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import gzip
+import io
 import hashlib
-import importlib
+import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,7 +32,6 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools" / "ld-panel"
-sys.path.insert(0, str(TOOLS))
 
 checks = 0
 
@@ -49,10 +52,37 @@ def refuses(call, *needles: str) -> bool:
     return False
 
 
-construct_block = importlib.import_module("construct_block")
-acquire = importlib.import_module("acquire_hgdp1kgp")
-materialize = importlib.import_module("materialize_reference")
-run_panels = importlib.import_module("run_panels")
+def usage_error(call, *needles: str) -> bool:
+    """Whether `call()` exits through argparse's `error`, which prints to stderr, naming every needle."""
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            call()
+    except SystemExit:
+        return all(n in err.getvalue() for n in needles)
+    return False
+
+
+def load(name: str):
+    """A tool, loaded by file (nothing patches sys.path, #249). The tools import their siblings by bare
+    name, so each is registered under it, and a tool loads after the ones it imports."""
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, TOOLS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    assert spec.loader
+    spec.loader.exec_module(module)
+    return module
+
+
+for _name in ("chromosomes", "scratch", "construct_block", "find_underresolved_blocks", "acquire_hgdp1kgp", "materialize_reference", "verify_block",
+              "boundary_ld", "heldout_calibration", "pilot_qc_effect", "run_amr_pilot", "run_panels", "build_amr_panel",
+              "compare_eur_imputation", "make_non_autosomal_regions"):
+    load(_name)
+construct_block, acquire, materialize, run_panels = (sys.modules[n] for n in (
+    "construct_block", "acquire_hgdp1kgp", "materialize_reference", "run_panels"))
+PLINK2 = shutil.which("plink2")
 
 N = 771
 MALES = np.arange(N) % 2 == 0
@@ -94,6 +124,15 @@ def test_acquire() -> None:
         check([(r["sample"], r["sex_karyotype"], r["sex"]) for r in table]
               == [("M1", "XY", "1"), ("F1", "XX", "2"), ("A1", "ambiguous", "0"), ("N1", "", "0")],
               "the cohort table keeps the karyotype and its plink sex code")
+        # A cached table that already carries the sex columns is the cache: the metadata is not read again.
+        before = out.read_bytes()
+        acquire.labels(tmp / "absent-meta.tsv.bgz", out)
+        check(out.read_bytes() == before, "a current cohort table is reused, not regenerated")
+        # A table written before #519 has no sex columns, so a marker alone does not make it current.
+        out.write_text("sample\tpopulation\tproject\tgenetic_region\thigh_quality\nM1\tP\tHGDP\tAFR\ttrue\n")
+        acquire.labels(meta, out)
+        check("sex_karyotype" in out.read_text().splitlines()[0] and "XY" in out.read_text(),
+              "a cached table without the sex columns is regenerated")
 
 
 # --------------------------------------------------------------------------- 2. membership
@@ -128,6 +167,16 @@ def test_membership() -> None:
         check(refused.returncode != 0 and "A1" in refused.stderr and "ambiguous" in refused.stderr,
               f"a kept sample that is neither XX nor XY must be refused by name: {refused.stderr!r}")
         check(not (tmp / "out/AFR.keep").exists(), "a refused membership writes no keep file")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        # The XY->1, XX->2 rule lives in acquisition: membership reads the `sex` column it wrote.
+        done = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t2\nF1\tPOP\tHGDP\tAFR\ttrue\tXX\t1\n")
+        check(done.returncode == 0 and (tmp / "out/AFR.sex").read_text() == "#IID\tSEX\nM1\t2\nF1\t1\n",
+              "membership writes the cohort's sex column, not its own reading of the karyotype")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        refused = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t0\n")
+        check(refused.returncode != 0 and "M1" in refused.stderr, "a kept sample whose sex column is 0 is refused")
 
 
 def test_mt_keep() -> None:
@@ -155,15 +204,93 @@ def test_mt_keep() -> None:
 # --------------------------------------------------------------------------- 3. materialisation
 
 
+X_VCF = ("##fileformat=VCFv4.2\n##contig=<ID=chrX,length=156040895>\n"
+         '##FORMAT=<ID=GT,Number=1,Type=String,Description="GT">\n'
+         "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tM1\tM2\tF1\tF2\n"
+         "chrX\t100000\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\t1/1\t0/1\t0/0\n"
+         "chrX\t3000000\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\t1/1\t0/1\t0/0\n"
+         "chrX\t3000100\t.\tA\tG\t.\tPASS\t.\tGT\t0/0\t0/1\t1/1\t0/1\n"
+         "chrX\t155800000\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\t0/0\t0/0\t1/1\n")
+
+
+def test_x_conversion() -> None:
+    """plink2 refuses chrX with PAR variants unless --split-par is given, so X is split, its non-PAR
+    haploid heterozygous male calls are set missing (ADR 0109 section 13), and its PARs are merged
+    back onto X: the PARs end on chrX with their X positions (D3)."""
+    if PLINK2 is None:
+        print("skipped: plink2 is not on PATH"); return
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "x.vcf").write_text(X_VCF)
+        (tmp / "A.keep").write_text("#IID\nM1\nM2\nF1\nF2\n")
+        (tmp / "A.males.keep").write_text("#IID\nM1\nM2\n")
+        (tmp / "A.sex").write_text("#IID\tSEX\nM1\t1\nM2\t1\nF1\t2\nF2\t2\n")
+        out = tmp / "pgen" / "chrX"
+        materialize.convert_one(Path(PLINK2), tmp / "x.vcf", tmp / "A.keep", out, 1, 1, 1000,
+                                sex=tmp / "A.sex", x_par=True, males=tmp / "A.males.keep")
+        pvar = [l.split("\t")[:3] for l in subprocess.run(["zstdcat", str(out) + ".pvar.zst"], capture_output=True, text=True,
+                                                          check=True).stdout.splitlines() if not l.startswith("##")]
+        check(pvar == [["#CHROM", "POS", "ID"], ["X", "100000", "X:100000:A:G"], ["X", "3000000", "X:3000000:A:G"],
+                       ["X", "3000100", "X:3000100:A:G"], ["X", "155800000", "X:155800000:A:G"]],
+              f"every variant, PAR included, is on X with its own ID: {pvar}")
+        subprocess.run([PLINK2, "--pfile", str(out), "vzs", "--export", "A", "--out", str(tmp / "e")], check=True, capture_output=True)
+        raw = [l.split("\t")[1:2] + l.split("\t")[6:] for l in (tmp / "e.raw").read_text().splitlines()[1:]]
+        check(raw == [["M1", "1", "NA", "2", "1"], ["M2", "0", "0", "NA", "2"],
+                      ["F1", "1", "1", "0", "2"], ["F2", "2", "2", "1", "0"]],
+              f"PAR heterozygous males stay, non-PAR ones are set missing: {raw}")
+        record = json.loads(Path(str(out) + ".haploid_het.json").read_text())
+        check(record["male_non_par_het_calls_set_missing"] == 2,
+              f"the two non-PAR male heterozygous calls are counted: {record}")
+        check("male_non_par_het_calls_set_missing: 2" in Path(str(out) + ".complete").read_text(),
+              "the conversion's receipt names the count")
+        check(not list(out.parent.glob("chrX.x?.p*")), "the intermediate filesets are removed (their logs stay)")
+    cmd = materialize.conversion_command(Path("plink2"), Path("v"), Path("k"), Path("o"), 50, sex=Path("s"), x_par=True)
+    check(cmd[cmd.index("--split-par") + 1] == "hg38", "X is split on hg38's PAR bounds before it is merged back")
+    check("--merge-par" in materialize.merge_par_command(Path("plink2"), Path("a"), Path("b"), 1, 1000), "the merge step")
+    check("--set-invalid-haploid-missing" in materialize.haploid_command(Path("plink2"), Path("a"), Path("b"), 1, 1000),
+          "the haploid step")
+
+
+def test_materialise_main() -> None:
+    """The conversion loop gives Y the males-only keep, X and Y their sex file, and refuses a missing one."""
+    calls: list[tuple] = []
+    real = (materialize.convert_one, materialize.subprocess.run)
+    materialize.convert_one = lambda plink2, vcf, keep, out, mac, threads, memory, **kw: calls.append(
+        (out.name, keep.name, mac, kw.get("sex") and kw["sex"].name, kw.get("complete_only", False), kw.get("x_par", False))) or "ok"
+    materialize.subprocess.run = lambda *a, **k: SimpleNamespace(returncode=0)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "source").mkdir(); (root / "members").mkdir()
+            for chrom in materialize.CHROMOSOMES:
+                (root / "source" / f"{materialize.VCF.format(chrom)}.complete").write_text("")
+            argv = sys.argv
+            sys.argv = ["materialize_reference.py", "--root", str(root), "--ancestries", "AFR", "--poll-seconds", "0"]
+            try:
+                check(usage_error(materialize.main, "AFR.sex"), "X and Y without the ancestry's sex file are refused before any conversion")
+                check(calls == [], "nothing was converted before the refusal")
+                (root / "members" / "AFR.sex").write_text("#IID\tSEX\n")
+                materialize.main()
+            finally:
+                sys.argv = argv
+    finally:
+        materialize.convert_one, materialize.subprocess.run = real
+    by = {c[0]: c for c in calls}
+    check(by["chrY"][1:] == ("AFR.males.keep", 10, "AFR.sex", True, False), f"Y: males-only keep, MAC 10, sex file, complete: {by['chrY']}")
+    check(by["chrX"][1:] == ("AFR.keep", 50, "AFR.sex", False, True), f"X: ancestry keep, sex file, PAR split and merged: {by['chrX']}")
+    check(by["chr1"][1:] == ("AFR.keep", 50, None, False, False), f"an autosome is as before: {by['chr1']}")
+
+
 def test_materialise() -> None:
     plink, vcf, keep, sex = Path("plink2"), Path("x.vcf.bgz"), Path("A.keep"), Path("A.sex")
     for chrom in ("X", "Y"):
         cmd = materialize.conversion_command(plink, vcf, keep, Path("out"), 50, sex=sex)
         check("--update-sex" in cmd and cmd[cmd.index("--update-sex") + 1] == str(sex),
               f"chr{chrom}'s conversion carries --update-sex")
-        check("--split-par" not in cmd, "PAR stays on chrX: no --split-par")
+        check("--split-par" not in cmd, "Y's command has no --split-par (only X has PARs to keep)")
     plain = materialize.conversion_command(plink, vcf, keep, Path("out"), 50)
-    check("--update-sex" not in plain and "--split-par" not in plain, "an autosome's command is unchanged")
+    check("--update-sex" not in plain and "--split-par" not in plain and "--set-invalid-haploid-missing" not in plain,
+          "an autosome's command is unchanged")
     check(materialize.CHROMOSOMES == [str(i) for i in range(1, 23)] + ["X", "Y"],
           "materialisation loops over 1-22, X and Y")
     check(materialize.chromosome_mac("1", 50) == 50 and materialize.chromosome_mac("X", 50) == 50
@@ -228,6 +355,21 @@ def test_x_straddle_refused() -> None:
         "a block across PAR2's boundary is refused")
 
 
+def test_cli_refuses_straddling_interval() -> None:
+    """The requested interval is checked before anything is extracted, whatever variants it holds."""
+    def extract(*a, **k): raise AssertionError("extracted before the interval was checked")
+    real = construct_block._plink_extract
+    construct_block._plink_extract = extract
+    argv = sys.argv
+    try:
+        for start, end in ((2_000_000, 3_000_000), (155_000_000, 156_000_000)):
+            sys.argv = ["construct_block.py", "--pfile", "p", "--keep", "k", "--chrom", "chrX", "--start", str(start),
+                        "--end", str(end), "--out", "o"]
+            check(refuses(construct_block.main, "pseudoautosomal"), f"X:{start}-{end} crosses a PAR boundary and is refused")
+    finally:
+        construct_block._plink_extract = real; sys.argv = argv
+
+
 def test_y_and_mt() -> None:
     males = 100
     g = np.zeros((males, 3))
@@ -277,15 +419,91 @@ def test_psam_sexes() -> None:
         check(construct_block.psam_sexes(psam, ["A"]) == [0], "no SEX column means unknown")
 
 
+# --------------------------------------------------------------------------- 4b. the AMR members, the gates
+
+def test_freeze_members() -> None:
+    amr = load("build_amr_panel")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp); cand, members = tmp / "c", tmp / "m"; cand.mkdir()
+        (cand / "AMR.keep").write_text("#IID\nA\n"); (cand / "membership.json").write_text("{}")
+        check(refuses(lambda: amr.freeze_membership(cand, members, ["1", "X"]), "AMR.sex"),
+              "X without the sex file is refused before anything is frozen")
+        check(not (members / "AMR.keep.sha256").exists(), "a refused freeze leaves no frozen hash")
+        check(amr.freeze_membership(cand, members, ["1", "22"]) == hashlib.sha256(b"#IID\nA\n").hexdigest(),
+              "an autosome-only run needs no sex file, and its hash is the keep file's, as before")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp); cand, members = tmp / "c", tmp / "m"; cand.mkdir()
+        (cand / "AMR.keep").write_text("#IID\nA\n"); (cand / "AMR.sex").write_text("#IID\tSEX\nA\t1\n")
+        amr.freeze_membership(cand, members, ["1", "X"])
+        check((members / "AMR.sex").exists(), "the sex file is frozen with the keep")
+        (cand / "AMR.sex").write_text("#IID\tSEX\nA\t2\n")
+        check(refuses(lambda: amr.freeze_membership(cand, members, ["1", "X"]), "AMR.sex"),
+              "a sex file that differs from the frozen one is refused")
+    for chrom, name in (("Y", "AMR.males.keep"), ("MT", "AMR.mt.keep")):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp); cand = tmp / "c"; cand.mkdir()
+            (cand / "AMR.keep").write_text("#IID\nA\n"); (cand / "AMR.sex").write_text("#IID\tSEX\nA\t1\n")
+            check(refuses(lambda: amr.freeze_membership(cand, tmp / "m", [chrom]), name), f"{chrom} needs {name}")
+
+
+def x_fixture(n: int = 300, count: int = 40, seed: int = 519) -> tuple[np.ndarray, list[dict[str, object]], list[int]]:
+    """Non-PAR X dosages in four LD groups: a male is coded 0 or 2 (ruling D1), a female 0, 1 or 2."""
+    rng = np.random.default_rng(seed)
+    male = np.arange(n) % 2 == 0
+    def draw() -> np.ndarray:
+        return np.where(male, 2.0 * rng.binomial(1, .4, n), rng.binomial(2, .4, n).astype(float))
+    latent = [draw() for _ in range(4)]
+    columns = []
+    for j in range(count):
+        column = latent[j % 4].copy(); noise = rng.random(n) < .1
+        column[noise] = draw()[noise]; columns.append(column)
+    return (np.column_stack(columns), variants("X", [3_000_000 + 100 * j for j in range(count)]),
+            [1 if m else 2 for m in male])
+
+
+def test_gates_take_sexes() -> None:
+    """#428's gate runs verify_block, boundary_ld and heldout_calibration on every block, X and Y included."""
+    verify = load("verify_block")
+    boundary = load("boundary_ld")
+    calibration = load("heldout_calibration")
+    g, v, sexes = x_fixture()
+    result = construct_block.construct_block(g, v, sexes=sexes, mac_threshold=5, component_floor=5)
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp) / "AMR" / "X" / "3000000-3003900"
+        construct_block._atomic_outputs(base, result)
+        report = verify.verify_block(base, g, v, thresh=.9, sexes=sexes)
+        check(report["failures"] == [], f"a correct non-PAR X block passes verification: {report['failures']}")
+        check("binding" in verify.verify_block(base, g, v, thresh=.9)["failures"],
+              "without sexes a non-PAR X block cannot be bound to its genotypes")
+        table = base.with_suffix(".tsv")
+        text = table.read_text().splitlines(keepends=True)
+        header = text[0].rstrip("\n").split("\t"); eaf = header.index("EAF")
+        fields = text[1].rstrip("\n").split("\t"); fields[eaf] = "0.5"; text[1] = "\t".join(fields) + "\n"
+        table.write_text("".join(text))
+        check("eaf" in verify.verify_block(base, g, v, thresh=.9, sexes=sexes)["failures"], "a wrong EAF is caught on X")
+    # The EAF the gates compare against counts allele copies: the engine's worked example, 30/1156.
+    wg, wv = worked_example()
+    wrows = construct_block.construct_block(wg, wv, sexes=SEXES, mac_threshold=10, component_floor=1).variant_table
+    _, freq = construct_block.standardised_ea_dosages(wg, wv, wrows, sexes=SEXES)
+    check(abs(freq[0] - 30 / 1156) < 1e-12, f"standardised_ea_dosages counts allele copies on X: {freq[0]}")
+    out = boundary.cross_boundary_ld(g, v, 3_002_000, maf_threshold=.05, sexes=sexes)
+    check(out["n_left"] > 0 and out["n_right"] > 0 and out["max_r2"] is not None, f"the boundary measure runs on X: {out}")
+    check(refuses(lambda: boundary.cross_boundary_ld(g, v, 3_002_000, maf_threshold=.05), "sex"),
+          "the boundary measure refuses a non-PAR X block without sexes")
+    done = calibration.calibrate_block(g, v, ["POP"] * len(g), maf_threshold=.05, replicates=2, component_floor=5,
+                                       seed=3, sexes=sexes)
+    check("skipped" not in done and done["n_train"] + done["n_test"] == len(g), "the held-out calibration runs on X")
+
+
 # --------------------------------------------------------------------------- 5. sorting
 
 
 def test_sorting() -> None:
-    amr = importlib.import_module("build_amr_panel")
+    amr = load("build_amr_panel")
     check(amr.ordered_chromosomes([{"chr": c} for c in ("X", "10", "2", "MT", "Y", "1")])
           == ["1", "2", "10", "X", "Y", "MT"], "chromosomes sort 1-22, X, Y, MT")
     check(amr.DEFAULT_CHROMOSOMES == [str(i) for i in range(1, 23)] + ["X"], "the AMR defaults include X")
-    pin = importlib.import_module("pin_production_regions")
+    pin = load("pin_production_regions")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         production = tmp / "EUR"
@@ -308,7 +526,15 @@ def test_sorting() -> None:
         eur = [(r["chr"], r["start"]) for r in rows if r["ancestry"] == "EUR"]
         check(len(eur) == 1358 and eur[-1] == ("X", "3000000"),
               "the production tree replaces the autosomal EUR rows; a chromosome it lacks keeps its candidate rows, after 22")
-    comparison = importlib.import_module("compare_eur_imputation")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "EUR" / "foo").mkdir(parents=True); (tmp / "EUR" / "foo" / "1-9.tsv").write_text("")
+        (tmp / "candidate.tsv").write_text("chr\tstart\tend\tancestry\n1\t1\t9\tAFR\n")
+        bad = subprocess.run([sys.executable, str(TOOLS / "pin_production_regions.py"), "--candidate", str(tmp / "candidate.tsv"),
+                              "--production-eur", str(tmp / "EUR"), "--out", str(tmp / "o.tsv")], capture_output=True, text=True)
+        check(bad.returncode != 0 and "unexpected production block name" in bad.stderr,
+              f"a production directory that is no canonical chromosome is refused: {bad.stderr[-200:]!r}")
+    comparison = load("compare_eur_imputation")
     original = (comparison.store_rows, comparison.panel_alids)
     comparison.store_rows = lambda store, chrom, block: {f"X:{i}:A:G": i for i in range(1, 11)}
     comparison.panel_alids = lambda root, chrom, block, **kw: {f"X:{i}:A:G" for i in range(1, 11)}
@@ -331,7 +557,7 @@ MAP = Path("/data/opengwasdb/reference/genetic-map/eagle-hapmap2-hg38/original/g
 
 def test_generator() -> None:
     from opengwasdb.variants.ploidy import span_zone
-    gen = importlib.import_module("make_non_autosomal_regions")
+    gen = load("make_non_autosomal_regions")
     # A synthetic map: 1 cM/Mb everywhere, with a recombination peak every 1.5 Mb.
     positions = np.arange(233_451, 156_005_413, 10_000)
     rate = np.where(positions % 1_500_000 < 20_000, 40.0, 1.0)
@@ -353,6 +579,12 @@ def test_generator() -> None:
     check(all(b[1] < b[2] for b in blocks), "every block has positive length")
     check(75 <= len(non_par) <= 95, f"about 85 non-PAR blocks on a map of this length, got {len(non_par)}")
 
+    from opengwasdb.variants.ploidy import X_PARS, Y_PARS
+    check((gen.PAR1, gen.PAR2) == X_PARS and gen.Y_MALE_SPECIFIC == (Y_PARS[0][1] + 1, Y_PARS[1][0] - 1),
+          "the PARs and Y's male-specific span come from the engine's ploidy bounds, not copies")
+    check(refuses(lambda: gen.checked([("X", 2_000_000, 3_000_000)]), "pseudoautosomal"), "a straddling X block is refused")
+    check(refuses(lambda: gen.checked([("Y", 2_000_000, 3_000_000)]), "pseudoautosomal"), "a Y block inside a PAR is refused")
+    check(gen.checked(blocks) == blocks, "the generator's own blocks pass the check")
     check(hashlib.sha256(GENERATOR.read_bytes()).hexdigest() == GENERATOR_SHA256,
           "the committed generator output is the pinned one")
     if MAP.exists():
@@ -386,7 +618,10 @@ def test_run_panels_floors() -> None:
           and run_panels.variant_floor("MT", args) == (10, None, 0.0),
           "Y and MT take MAC 10 and complete variants only")
     maf = SimpleNamespace(mac=50, maf=.01, max_missing=.2, haploid_mac=10, cumvar=.99, min_k=250)
-    check(run_panels.variant_floor("Y", maf) == (None, .01, .2), "a MAF floor replaces the MAC floor on Y too")
+    check(run_panels.variant_floor("Y", maf) == (10, None, 0.0) and run_panels.variant_floor("MT", maf) == (10, None, 0.0),
+          "--maf does not bypass Y and MT: MAC 10 and complete variants whatever it says")
+    check(run_panels.variant_floor("X", maf) == (None, .01, .2) and run_panels.variant_floor("7", maf) == (None, .01, .2),
+          "a MAF floor replaces the MAC floor on the autosomes and X, as before")
     check(run_panels.keep_name("Y", "AFR") == "AFR.males.keep" and run_panels.keep_name("X", "AFR") == "AFR.keep"
           and run_panels.keep_name("MT", "AFR") == "AFR.mt.keep", "Y is built from the males' keep, MT from the MT keep")
     row = {"chr": "Y", "start": "2781480", "end": "56887902", "ancestry": "AFR"}
@@ -405,8 +640,8 @@ def test_run_panels_floors() -> None:
 
 
 def main() -> None:
-    tests = [test_acquire, test_membership, test_mt_keep, test_materialise, test_x_copies, test_x_par_is_diploid,
-             test_x_straddle_refused, test_y_and_mt, test_alid_labels, test_psam_sexes, test_sorting,
+    tests = [test_acquire, test_membership, test_mt_keep, test_x_conversion, test_materialise_main, test_materialise, test_x_copies, test_x_par_is_diploid,
+             test_x_straddle_refused, test_cli_refuses_straddling_interval, test_freeze_members, test_gates_take_sexes, test_y_and_mt, test_alid_labels, test_psam_sexes, test_sorting,
              test_generator, test_run_panels_floors]
     failed = []
     for test in tests:

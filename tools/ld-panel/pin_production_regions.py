@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, csv
 from pathlib import Path
 
-from opengwasdb.variants.normalise import chromosome_sort_key
+from chromosomes import chromosome_rank
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
@@ -22,7 +22,7 @@ def main() -> int:
         try:
             start, end = map(int, path.stem.split("-"))
             chrom = path.parent.name
-            chromosome_sort_key(chrom)
+            chromosome_rank(chrom)         # refuses a label the engine's order has no place for (``foo``)
         except ValueError as exc: raise SystemExit(f"unexpected production block name: {path}") from exc
         eur.append({"chr": chrom, "start": str(start), "end": str(end), "ancestry": "EUR"})
     autosomal = [r for r in eur if r["chr"].isdigit()]
@@ -31,7 +31,7 @@ def main() -> int:
     held = {r["chr"] for r in eur}
     rows.extend(r for r in candidate_eur if r["chr"] not in held)
     rows.extend(eur)
-    rows.sort(key=lambda r: (r["ancestry"], chromosome_sort_key(r["chr"]), int(r["start"]), int(r["end"])))
+    rows.sort(key=lambda r: (r["ancestry"], chromosome_rank(r["chr"]), int(r["start"]), int(r["end"])))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     tmp = args.out.with_suffix(".tmp")
     with tmp.open("w", newline="") as fh:
