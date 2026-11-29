@@ -108,6 +108,79 @@ class TempCase(unittest.TestCase):
         self._tmp.cleanup()
 
 
+class TestAHaploidStoreBorrowsItsMainsCheck(unittest.TestCase):
+    """Round 2: Y and MT pass `--pc-check-from <main Store>`, with the PCs and k the main Store used."""
+
+    def setUp(self) -> None:
+        self.main, self.y, self.mt = recipe.plan_panel("EUR", OUT, HOST)
+
+    def test_the_haploid_plans_name_their_lender(self) -> None:
+        for plan in (self.y, self.mt):
+            self.assertEqual(recipe.argv_values(plan.build, "--pc-check-from"), [str(self.main.store)])
+            self.assertEqual(plan.lender, self.main.store)
+            for flag, value in (("--pcs", str(plan.store.parent / "inputs" / "EUR.eigenvec")), ("--k", "10"), ("--k-min", "5")):
+                self.assertEqual(recipe.argv_values(plan.build, flag), [value])
+
+    def test_the_main_store_borrows_nothing(self) -> None:
+        self.assertNotIn("--pc-check-from", self.main.build)
+        self.assertIsNone(self.main.lender)
+
+
+def lender_info(**changes):
+    """A passed main Store's `ld info`, as far as the planner reads it."""
+    info = {
+        "panel": {"id": "hgdp1kgp-v2-EUR-main", "ancestry": "EUR"},
+        "adjustment": {"k": 10, "pc_file": {"sha256": "a" * 64}, "pc_check": {"scan": []}},
+        "filesets": [{"pgen": {"path": "../pgen/chr1.pgen"}}],
+    }
+    for dotted, value in changes.items():
+        node = info
+        *path, last = dotted.split(".")
+        for part in path:
+            node = node[part]
+        if value is None:
+            node.pop(last, None)
+        else:
+            node[last] = value
+    return info
+
+
+class TestPlanningRefusesAMissingOrUnfitLender(TempCase):
+    def check(self, info, exists: bool = True):
+        import subprocess
+
+        plan = recipe.plan_panel("EUR", self.tmp / "out", HOST)[1]
+        if exists:
+            plan.lender.mkdir(parents=True, exist_ok=True)
+
+        def runner(argv):
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+
+        return recipe.require_lender(plan, runner)
+
+    def test_a_passed_main_store_of_the_panel_is_accepted(self) -> None:
+        self.check(lender_info())
+
+    def test_a_main_store_not_built_yet_is_refused(self) -> None:
+        with self.assertRaisesRegex(recipe.RecipeRefusal, "main Store.*not built"):
+            self.check(lender_info(), exists=False)
+
+    def test_a_store_of_another_panel_or_kind_is_refused(self) -> None:
+        for change, message in (
+            ({"panel.id": "hgdp1kgp-v2-AFR-main"}, "panel"),
+            ({"panel.ancestry": "AFR"}, "ancestry"),
+            ({"panel.id": "hgdp1kgp-v2-EUR-Y"}, "panel"),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(recipe.RecipeRefusal, message):
+                self.check(lender_info(**change))
+
+    def test_a_store_that_ran_no_check_or_borrowed_one_is_refused(self) -> None:
+        with self.assertRaisesRegex(recipe.RecipeRefusal, "ran no PC Check"):
+            self.check(lender_info(**{"adjustment.pc_check": None}))
+        with self.assertRaisesRegex(recipe.RecipeRefusal, "borrowed"):
+            self.check(lender_info(**{"adjustment.pc_check_from": {"panel_id": "x"}}))
+
+
 class TestAHaploidInputsKeepMatchesItsConversion(TempCase):
     """Seam 2."""
 
@@ -203,8 +276,14 @@ class TestTheYStoreBuildsEndToEnd(TempCase):
         info["variant_filters"] = {"ploidy": {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {
             "keep_sha256": sha(keep), "samples_sha256": sha("s")}}}}
 
+        plan.lender.mkdir(parents=True)
+        info["adjustment"]["pc_check_from"] = {
+            "kind": "genotype_store", "panel_id": "hgdp1kgp-v2-EUR-main", "ancestry": "EUR",
+            "samples_sha256": sha("m"), "format_version": "1", "provenance_sha256": sha("p")}
+
         def info_runner(argv):
-            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+            payload = lender_info() if argv[-1] == str(plan.lender) else info
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(payload), stderr="")
 
         written = recipe.build_store(plan, self.tmp / "ld", "OGL-00099", run=commands, info_runner=info_runner,
                                      version="v0", environment="dev", size=lambda _: 1)
@@ -214,6 +293,7 @@ class TestTheYStoreBuildsEndToEnd(TempCase):
         self.assertEqual(document["chromosomes"], ["Y"])
         self.assertEqual(document["provenance"]["ploidy"]["conversions"]["chrY.pgen"]["keep_sha256"], sha(keep))
         self.assertEqual(document["kind"], "genotype_store")
+        self.assertEqual(document["provenance"]["pc_check_from"]["panel_id"], "hgdp1kgp-v2-EUR-main")
 
 
 class TestWhatStagingChecks(TempCase):
@@ -234,8 +314,11 @@ class TestWhatStagingChecks(TempCase):
             seen[target.name] = expected
             recipe.stage_copy(source, target)
 
+        if plan.lender is not None:
+            plan.lender.mkdir(parents=True)
+
         def info_runner(argv):
-            payload = checks if argv[-1] == str(plan.checksums_from) else {}
+            payload = lender_info() if argv[-1] == str(plan.lender) else checks if argv[-1] == str(plan.checksums_from) else {}
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(payload), stderr="")
 
         try:
@@ -286,18 +369,23 @@ class TestWhatStagingChecks(TempCase):
 class TestTheRecordNamesChromosomesAndConversions(unittest.TestCase):
     """Seam 4."""
 
-    def document(self, chromosomes: list[str], ploidy: dict | None) -> dict:
+    def document(self, chromosomes: list[str], ploidy: dict | None, lender: dict | None = None) -> dict:
         from test_ld_stores import ogl_00009
 
         document = ogl_00009()
         document["chromosomes"] = chromosomes
         if ploidy is not None:
             document["provenance"] = {**document.get("provenance", {}), "ploidy": ploidy}
+        if lender:
+            document["provenance"] = {**document.get("provenance", {}), "pc_check_from": lender}
         return document
 
     def errors(self, document: dict) -> list[str]:
-        return [str(e) for e in record.validate(document, Path("record.yaml")) if e.field in ("chromosomes", "provenance.ploidy")
-                or e.field.startswith("provenance.ploidy")]
+        return [str(e) for e in record.validate(document, Path("record.yaml"))
+                if e.field == "chromosomes" or e.field.startswith(("provenance.ploidy", "provenance.pc_check_from"))]
+
+    LENDER = {"kind": "genotype_store", "panel_id": "hgdp1kgp-v2-EUR-main", "ancestry": "EUR",
+              "samples_sha256": sha("m"), "format_version": "1", "provenance_sha256": sha("p")}
 
     def test_the_fields_are_declared(self) -> None:
         names = {f.name for f in record.FIELDS}
@@ -309,10 +397,21 @@ class TestTheRecordNamesChromosomesAndConversions(unittest.TestCase):
     def test_y_must_carry_its_conversion_hashes(self) -> None:
         keep, samples = sha("k"), sha("s")
         good = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": keep, "samples_sha256": samples}}}
-        self.assertEqual(self.errors(self.document(["Y"], good)), [])
+        self.assertEqual(self.errors(self.document(["Y"], good, self.LENDER)), [])
         self.assertTrue(self.errors(self.document(["Y"], {"chromosomes": ["Y"]})), "Y without its conversion")
         bad = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": "nope", "samples_sha256": samples}}}
         self.assertTrue(self.errors(self.document(["Y"], bad)))
+
+    def test_y_and_mt_name_the_main_store_they_borrowed_from(self) -> None:
+        y = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": sha("k"), "samples_sha256": sha("s")}}}
+        self.assertTrue(self.errors(self.document(["Y"], y)), "no lender")
+        self.assertTrue(self.errors(self.document(["Y"], y, {**self.LENDER, "provenance_sha256": "nope"})))
+        self.assertTrue(self.errors(self.document(["Y"], y, {k: v for k, v in self.LENDER.items() if k != "panel_id"})))
+        self.assertEqual(self.errors(self.document(["Y"], y, self.LENDER)), [])
+
+    def test_a_store_with_an_autosome_borrows_no_check(self) -> None:
+        self.assertTrue(self.errors(self.document([*map(str, range(1, 23)), "X"], {"chromosomes": ["X"]}, self.LENDER)))
+        self.assertTrue(self.errors(self.document(["1"], None, self.LENDER)))
 
     def test_a_conversions_samples_hash_is_required_too(self) -> None:
         bad = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": sha("k"), "samples_sha256": "nope"}}}

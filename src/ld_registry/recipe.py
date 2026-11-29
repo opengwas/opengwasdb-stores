@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from ld_registry import REPO_ROOT, record
+from ld_registry.record import lookup
 from ld_registry.conversion import ConversionRefusal, effective_keep_provenance, sha256_of
 from ld_registry.argv import options as argv_options
 from ld_registry.argv import values as argv_values
@@ -133,6 +134,8 @@ class Plan:
     pinned_by_ld_store: bool = True
     #: Staged files that LD Store does not pin: the main Store's X, which it never held.
     unpinned: tuple[str, ...] = ()
+    #: The panel's main Store, whose passed PC Check a Y or MT Store borrows (`--pc-check-from`); it must be built first.
+    lender: Path | None = None
 
     @property
     def commands(self) -> tuple[tuple[str, ...], ...]:
@@ -213,7 +216,7 @@ class StoreSpec:
 #: ruling (28 Nov, #519) is that it is PC-adjusted (k = 10) borrowing the main Store's PC Check. The engine option
 #: that does so is not wired yet (a build of Y or MT alone fails the PC Check at v0.29.0).
 SPECS: tuple[StoreSpec, ...] = (
-    StoreSpec("main", (*record.AUTOSOMES, "X"), haploid=False),
+    StoreSpec("main", (*record.AUTOSOMES, "X"), haploid=False),  # the autosomes are `Inputs.chroms`
     StoreSpec("Y", ("Y",), haploid=True),
     StoreSpec("MT", ("MT",), haploid=True),
 )
@@ -236,12 +239,13 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
     """
     threads = THREADS["genotype_store"] if threads is None else threads
     plans: list[Plan] = []
+    lender = Path(out) / MAIN / f"{panel_id(panel)}-{MAIN}-k{K}.store"
     for spec in SPECS:
         store = spec.name
         base = Path(out) / store
         name = f"{panel_id(panel)}-{store}-k{K}.store"
         pgen_dir, inputs_dir = base / "pgen", base / "inputs"
-        chromosomes = spec.chromosomes
+        chromosomes = spec.chromosomes if spec.haploid else (*map(str, inputs.chroms), "X")
         copies: list[tuple[Path, Path]] = []
         for chrom in chromosomes:
             for ext in ("pgen", "psam", "pvar"):
@@ -261,6 +265,7 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
             *[arg for chrom in chromosomes for arg in ("--pgen", str(pgen_dir / f"chr{chrom}.pgen"))],
             "--keep", str(inputs_dir / keep_source.name),
             "--pcs", str(inputs_dir / pcs_source.name),
+            *(("--pc-check-from", str(lender)) if spec.haploid else ()),
             "--pc-source", f"ogld scripts/make_pcs.py on HGDP+1kGP v2 {panel} (ADR 0002)",
             "--panel-id", f"{panel_id(panel)}-{store}",
             "--ancestry", panel,
@@ -278,9 +283,36 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
             sex_psam=None if spec.haploid else pgen_dir / "chrX.psam",
             conversions=tuple(conversions), pinned_by_ld_store=not spec.haploid,
             unpinned=() if spec.haploid else tuple(f"chrX.{ext}" for ext in ("pgen", "psam", "pvar")),
+            lender=lender if spec.haploid else None,
         ))
     main, y, mt = plans
     return main, y, mt
+
+
+def require_lender(plan: Plan, runner: Runner | None = None) -> None:
+    """Refuse a Y or MT Store whose main Store is not built, or is not a passed main Store of the same panel.
+
+    The main Store's provenance is read through `opengwasdb ld info`, never by opening its files.
+    It must be this panel's main Store (panel id and ancestry), have run a PC Check, and not have borrowed
+    one; whether that check passed, and is the one this build would have judged (PC File, k, k_min), is the
+    engine's to refuse by field (ADR 0109, D5). A plan without a lender is not asked.
+    """
+    if plan.lender is None:
+        return
+    if not plan.lender.exists():
+        raise RecipeRefusal(f"{plan.lender}: the main Store is not built yet; a Y or MT Store borrows its PC Check")
+    info = ld_info(plan.lender, runner=runner)
+    ancestry = argv_values(plan.build, "--ancestry")[0]
+    expected = f"{argv_values(plan.build, '--panel-id')[0].rsplit('-', 1)[0]}-{MAIN}"
+    found = (lookup(info, "panel.id")[1], lookup(info, "panel.ancestry")[1])
+    if found[0] != expected:
+        raise RecipeRefusal(f"{plan.lender}: its panel is {found[0]!r}, not the main Store {expected!r} of this panel")
+    if found[1] != ancestry:
+        raise RecipeRefusal(f"{plan.lender}: its ancestry is {found[1]!r}, not {ancestry!r}")
+    if lookup(info, "adjustment.pc_check_from")[0]:
+        raise RecipeRefusal(f"{plan.lender}: its PC Check is itself borrowed; borrow it from the Store that ran it")
+    if not isinstance(lookup(info, "adjustment.pc_check")[1], dict):
+        raise RecipeRefusal(f"{plan.lender}: it ran no PC Check, so it lends none")
 
 
 def require_conversion_matches(plan: Plan) -> dict[str, str]:
@@ -570,6 +602,7 @@ def build_store(
         staged = {target: source for source, target in plan.copies}
         require_x_sex(staged[plan.sex_psam], staged[Path(argv_values(plan.build, "--keep")[0])])
     keeps = require_conversion_matches(plan)
+    require_lender(plan, info_runner)
     recording = refuse_before_recording(
         plan.store, [source for source, _ in plan.copies] if plan.copies else read,
         staged=[target for _, target in plan.copies], ld_root=Path(ld_root), ld_id=ld_id,

@@ -238,6 +238,9 @@ FIELDS: tuple[Field, ...] = (
     # `variant_filters.ploidy`: the non-autosomes built and, for Y and MT, each conversion's keep and
     # sample hashes (`conversions`, by fileset). Written for a Store that holds X, Y or MT.
     Field("provenance.ploidy", WRITER, False, _mapping),
+    # `adjustment.pc_check_from`: the main Store whose passed PC Check a Y or MT Store borrowed (ADR 0109, D5): its
+    # `kind`, `panel_id`, `ancestry`, `samples_sha256`, `format_version` and `provenance_sha256`.
+    Field("provenance.pc_check_from", WRITER, False, _mapping),
     Field("provenance.counts", WRITER, False, _mapping),
     Field("provenance.variants_dropped", WRITER, False, _mapping),
     Field("provenance.software", WRITER, True, _mapping),
@@ -254,6 +257,7 @@ FIELDS: tuple[Field, ...] = (
 #: Mappings whose keys are the engine's, copied as it records them.
 OPEN_MAPPINGS = frozenset({
     "provenance.ploidy",
+    "provenance.pc_check_from",
     "provenance.counts",
     "provenance.variants_dropped",
     "provenance.software",
@@ -304,7 +308,7 @@ def _unrecorded_ploidy(document: Mapping[str, Any], path: Path) -> list[RecordEr
     built = lookup(document, "provenance.ploidy.chromosomes")[1]
     if document.get("chromosomes") is None and built:
         return [RecordError(path, "chromosomes", f"is absent, so the autosomes, but provenance.ploidy.chromosomes is {built!r}")]
-    return []
+    return _borrowed_check_errors(document, [*AUTOSOMES], path) if document.get("chromosomes") is None else []
 
 
 def _chromosome_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
@@ -331,7 +335,25 @@ def _chromosome_errors(document: Mapping[str, Any], path: Path) -> list[RecordEr
                 path, "provenance.ploidy.conversions",
                 f"chr{chromosome}.pgen: a Store holding {chromosome} must carry that conversion's keep_sha256 "
                 "and samples_sha256, each a sha256 in lower-case hex"))
+    errors.extend(_borrowed_check_errors(document, chromosomes, path))
     return errors
+
+
+#: What a borrowed PC Check names of the Store it came from (`adjustment.pc_check_from`).
+LENDER_TEXT: tuple[str, ...] = ("kind", "panel_id", "ancestry", "samples_sha256", "format_version")
+
+
+def _borrowed_check_errors(document: Mapping[str, Any], chromosomes: list[Any], path: Path) -> list[RecordError]:
+    """A Store with no autosome (Y or MT alone) borrowed its PC Check and names its lender; one with an autosome ran its own."""
+    lender = lookup(document, "provenance.pc_check_from")[1]
+    haploid_only = not any(c in AUTOSOMES for c in chromosomes)
+    if not haploid_only:
+        return [RecordError(path, "provenance.pc_check_from", "is a Y or MT Store's: a Store holding an autosome ran its own check")] if lender else []
+    problem = "a Store holding no autosome borrows its PC Check: it must name its lender"
+    if not isinstance(lender, Mapping) or set(lender) != {*LENDER_TEXT, "provenance_sha256"}:
+        return [RecordError(path, "provenance.pc_check_from", f"{problem} ({', '.join((*LENDER_TEXT, 'provenance_sha256'))})")]
+    bad = [k for k in LENDER_TEXT if _text(lender[k])] + (["provenance_sha256"] if _sha256(lender["provenance_sha256"]) else [])
+    return [RecordError(path, f"provenance.pc_check_from.{k}", "is missing or malformed") for k in bad]
 
 
 def _import_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:

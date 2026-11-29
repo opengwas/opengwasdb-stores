@@ -332,12 +332,18 @@ without `--store` is unchanged.
   `--mac-min-haploid 10`, the engine's default, so its recorded command says it.
   All three share `r_scale` 511, since clumping refuses a Y or MT Store whose
   `r_scale` differs from the ancestry's main Store's.
-- **Order.** A Y or MT Store is planned after its panel's main Store and depends
-  on it: by the owner's ruling (28 Nov 2026, #519) it is PC-adjusted (k = 10)
-  and borrows the main Store's PC Check, because a build of Y or MT alone fails
-  the PC Check (no autosomal window; exit 2 at opengwasdb v0.29.0). The engine
-  option that borrows it is not wired yet, so the Y and MT plans cannot be built
-  until it is.
+- **Order, and the borrowed check.** A Y or MT Store is planned after its panel's
+  main Store and depends on it: by the owner's ruling (28 and 29 Nov 2026, #519) it is
+  PC-adjusted (k = 10, k_min 5, the panel's PC File) and borrows the main Store's PC Check,
+  since a build of Y or MT alone has no autosomal window to run it on. Its build passes
+  `--pc-check-from <the panel's main Store>` (opengwasdb#529, ADR 0109 D5; not released at
+  the lock, so the pin moves first), which regresses out the PCs that Store's check
+  chose and records `adjustment.pc_check_from`. Before anything is staged or run the
+  recipe (`require_lender`) refuses a main Store that is not built yet, is not this
+  panel's main Store (panel id, ancestry), ran no PC Check or borrowed its own, reading its
+  provenance through `opengwasdb ld info`; the engine refuses by field a main Store whose PC
+  File sha256, k_target or k_min differs, one whose check did not pass, a borrower
+  holding an autosome, and k = 0.
 - **Refusals**, before anything is staged or run: a Y or MT input whose keep's
   sha256 is not the `provenance.keep_sha256` of its `.conversion.json` (naming both
   files; one check, `ld_registry.conversion`, which the LD panel's block construction
@@ -349,7 +355,10 @@ without `--store` is unchanged.
   since that LD Store never held it. Y and MT have no LD Store: only their keep is
   checked, against its conversion record.
 - The record's `chromosomes` and `provenance.ploidy` carry each Store's
-  chromosomes and the conversion hashes.
+  chromosomes and the conversion hashes; a Y or MT Store's `provenance.pc_check_from`
+  names its lender (`kind`, `panel_id`, `ancestry`, `samples_sha256`, `format_version`,
+  `provenance_sha256`), required of a record with no autosome and refused on one with.
+  A rebuild from such a record reads the same main Store at its recorded path.
 
 ## The import recipe
 
