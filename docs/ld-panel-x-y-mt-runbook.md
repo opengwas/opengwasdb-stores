@@ -24,7 +24,7 @@ opengwasdb ld convert --help >/dev/null                          # the pin has t
 opengwasdb ld mt-calls --help >/dev/null
 for A in AFR EAS EUR SAS; do test -s $KEEP/$A.keep || echo "missing $KEEP/$A.keep"; done
 test -s $REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrX.vcf.bgz && test -s $REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrY.vcf.bgz
-test -s $REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz      # the dense chrM VCF (see step 4)
+test -s $REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz      # the dense chrM VCF: copy it first, as step 4 says
 test ! -e $REF/panel-unrelated                                   # the new panel does not exist yet
 ```
 
@@ -65,9 +65,32 @@ cd $REF && sha256sum --quiet -c /data/opengwasdb/work/tmp/ldpanel-before.sha256 
    materialize_reference.py --root $REF --members $KEEP --ancestries AFR EAS EUR SAS --chromosomes X Y MT \
        --panel-dir $REF/panel-unrelated --regions $REF/panel-unrelated/ld_regions_hg38.tsv --plink2 plink2
    ```
-   - **Dense chrM VCF.** Before this step place `$REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz`,
-     written by the engine's `scripts/ld/export_mt_dense_vcf.py` (Hail) from the sparse MatrixTable; record its sha256.
-     Without it the run stops at once, naming the file.
+   - **Dense chrM VCF** (before this step; it is not downloaded, so materialisation stops at once, naming the file,
+     if it is missing). Its source is stage 3's export, already made from the sparse MatrixTable's chrM partition.
+     Copy it with its index and write a `provenance.json` beside it in the format of the other `source/` files
+     (`<file>.provenance.json`: file, source, UTC time, bytes, sha256, who asked):
+     ```
+     S=/data/opengwasdb/work/orchestrate/opengwasdb-367/scratch/519/mt-calls
+     D=$REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz
+     cp -n $S/chrM.dense.vcf.bgz $D && cp -n $S/chrM.dense.vcf.bgz.tbi $D.tbi
+     test "$(sha256sum $D | cut -d' ' -f1)" = 8c5c621f94b881495ccfdd660963e9204d1b0bf8e7583bff84dbe20053674594
+     python3 - <<'PY'
+     import json, os, datetime
+     d = os.environ["D"]
+     json.dump({"file": os.path.basename(d),
+                "source": "gnomAD v3.1.2 HGDP+1kGP sparse MatrixTable, chrM partition "
+                          "(source/gnomad.genomes.v3.1.2.hgdp_1kg_subset_sparse.chrM-partition.mt)",
+                "export_command": "scripts/ld/export_mt_dense_vcf.py <chrM partition .mt> <out.vcf.bgz> <tmp dir> "
+                                  "(Hail); log: /data/opengwasdb/work/orchestrate/opengwasdb-367/scratch/519/mt-calls/export.log",
+                "copied_from": "/data/opengwasdb/work/orchestrate/opengwasdb-367/scratch/519/mt-calls/chrM.dense.vcf.bgz",
+                "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "bytes": os.path.getsize(d),
+                "sha256": "8c5c621f94b881495ccfdd660963e9204d1b0bf8e7583bff84dbe20053674594",
+                "requested_by": "owner ruling on opengwas/opengwasdb#519"},
+               open(d + ".provenance.json", "w"), indent=1)
+     PY
+     ```
+     (`export D` first.) Re-running the engine's `export_mt_dense_vcf.py` (Hail) is the fallback, not the default.
    - X: plink2 `--split-par hg38`, the count of non-PAR male heterozygous calls, `--set-invalid-haploid-missing`,
      `--merge-par`, from `$KEEP/<A>.keep` and `members/<A>.sex`. Y: `opengwasdb ld convert Y` from the chrY VCF,
      `$KEEP/<A>.keep` and `members/<A>.sex`. MT: `opengwasdb ld mt-calls` once, then `opengwasdb ld convert MT` per
@@ -82,8 +105,8 @@ cd $REF && sha256sum --quiet -c /data/opengwasdb/work/tmp/ldpanel-before.sha256 
      `failures.tsv`.
    - Cost: X about an hour per chromosome and ancestry with 4 threads (the heterozygous count adds a text export of
      the males); Y about 70 s; MT minutes; blocks minutes to an hour per ancestry (`--jobs` limits memory).
-   - **Known:** the engine's `mt-calls` writes a gzip with the current mtime, so MT's calls hash changes every run and
-     MT's stamp never matches: MT is converted again on every run. This is being fixed in the engine, not here.
+   - `mt-calls` is deterministic (the engine's `98a02d7a`): the same dense VCF gives the same bytes, so MT's fileset is
+     reused by its stamp. A hard-call file written before that fix is converted once more.
 5. **Indel-reference table**, per ancestry, from `$ENGINE` (an opengwasdb checkout at the pinned release):
    ```
    cd $ENGINE
@@ -105,5 +128,5 @@ cd $REF && sha256sum --quiet -c /data/opengwasdb/work/tmp/ldpanel-before.sha256 
 
 Run the `sha256sum --quiet -c` check of step 0 again: every existing file must be unchanged. New paths are exactly
 those named above: nothing under `$REF` outside `panel-unrelated/`, `source/cohort_populations.sexed.tsv*`,
-`members/<A>.{sex,males.keep}`, `pgen/<A>/chr{X,Y,MT}.*` and `derived/` should be new
+the dense chrM VCF with its `.tbi` and `.provenance.json` under `source/`, `members/<A>.{sex,males.keep}`, `pgen/<A>/chr{X,Y,MT}.*` and `derived/` should be new
 (`find $REF -newer /data/opengwasdb/work/tmp/ldpanel-before.sha256 -type f` lists them).
