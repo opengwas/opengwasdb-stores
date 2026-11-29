@@ -42,7 +42,7 @@ from ld_registry.conversion import ConversionRefusal, effective_keep_provenance,
 from ld_registry.argv import options as argv_options
 from ld_registry.argv import values as argv_values
 from ld_registry.ids import require_valid_ld_id
-from ld_registry.provenance import ld_info, pc_file_sha256, source_sha256
+from ld_registry.provenance import ld_info, pc_file_sha256, pinned_sha256
 from ld_registry.writer import Written, write_record
 from ogstores.store_info import Runner, run_engine
 from ogstores.store_size import store_size_on_disk
@@ -212,9 +212,9 @@ class StoreSpec:
 
 #: The panel's three Stores (opengwasdb#519; a Store has one sample axis). Main holds the autosomes and X over the
 #: unrelated keep; Y and MT each hold one chromosome over its own effective keep.
-#: **Order matters:** a Y or MT Store is planned after its panel's main Store and depends on it, since the owner's
-#: ruling (28 Nov, #519) is that it is PC-adjusted (k = 10) borrowing the main Store's PC Check. The engine option
-#: that does so is not wired yet (a build of Y or MT alone fails the PC Check at v0.29.0).
+#: **Order matters:** a Y or MT Store is planned after its panel's main Store and depends on it: by the owner's ruling
+#: (#519) it is PC-adjusted (k = 10) and borrows the main Store's PC Check (`--pc-check-from`, engine v0.30.0), which
+#: needs that Store built, at `<out>/main/`, first (`require_lender`).
 SPECS: tuple[StoreSpec, ...] = (
     StoreSpec("main", (*record.AUTOSOMES, "X"), haploid=False),  # the autosomes are `Inputs.chroms`
     StoreSpec("Y", ("Y",), haploid=True),
@@ -525,6 +525,14 @@ def repository_version(repository: Path = REPO_ROOT) -> str:
     return git("describe", "--tags", "--always").strip()
 
 
+def pinning_store(path: Path) -> Path:
+    """The published Store that pins a panel's autosome inputs: the LD Store `path` (`<root>/hgdp1kgp-v2-<P>-k10.store`)
+    when there is one, else the panel's Genotype Store beside the others, `<root>/hgdp1kgp-v2-<P>/<same name>`. The
+    AFR, AMR, EAS and SAS LD Stores were deleted (27 Nov 2026); the Genotype Stores pin the same files."""
+    nested = path.parent / path.name.removesuffix(f"-k{K}.store") / path.name
+    return nested if not path.exists() and nested.exists() else path
+
+
 def staged_checksums(
     plan: Plan, info_runner: Runner | None, keeps: Mapping[str, str] | None = None
 ) -> dict[Path, str]:
@@ -547,10 +555,11 @@ def staged_checksums(
         raise RecipeRefusal(
             "a Genotype Store's staged inputs are checked against its LD Store's source.sha256; name the LD Stores' root"
         )
-    provenance = ld_info(plan.checksums_from, runner=info_runner)
-    recorded, pc_file = source_sha256(provenance), pc_file_sha256(provenance)
+    pinning = pinning_store(plan.checksums_from)
+    provenance = ld_info(pinning, runner=info_runner)
+    recorded, pc_file = pinned_sha256(provenance), pc_file_sha256(provenance)
     if not isinstance(recorded, dict):
-        raise RecipeRefusal(f"{plan.checksums_from} records no source.sha256: the staged copies cannot be checked")
+        raise RecipeRefusal(f"{pinning} records no source.sha256 or pinned files: the staged copies cannot be checked")
     pcs = Path(argv_values(plan.build, "--pcs")[0])
     for _, target in plan.copies:
         if target.name in plan.unpinned:

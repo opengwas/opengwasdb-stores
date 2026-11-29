@@ -85,7 +85,8 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--kind", required=True, choices=record.KINDS)
     build.add_argument("--panel", required=True, choices=recipe.PANELS)
     build.add_argument("--store", choices=recipe.STORES,
-                       help="one of the panel's Stores that hold X, Y or MT (genotype_store alone); default: autosomes")
+                       help="one of the panel's Stores that hold X, Y or MT (genotype_store alone); default: autosomes. "
+                            "Run main, then Y, then MT, with the same --out: Y and MT borrow the PC Check of <out>/main/")
     build.add_argument("--out", required=True, type=Path, help="the directory the Store is built in")
     build.add_argument("--ld-id", required=True, help="the record's id, OGL-NNNNN")
     build.add_argument("--threads", type=int, help="default: the kind's, 16 for an LD Store and 8 for a Genotype Store")

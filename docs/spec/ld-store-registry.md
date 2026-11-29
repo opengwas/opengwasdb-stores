@@ -336,14 +336,17 @@ without `--store` is unchanged.
   main Store and depends on it: by the owner's ruling (28 and 29 Nov 2026, #519) it is
   PC-adjusted (k = 10, k_min 5, the panel's PC File) and borrows the main Store's PC Check,
   since a build of Y or MT alone has no autosomal window to run it on. Its build passes
-  `--pc-check-from <the panel's main Store>` (opengwasdb#529, ADR 0109 D5; not released at
-  the lock, so the pin moves first), which regresses out the PCs that Store's check
+  `--pc-check-from <the panel's main Store>` (opengwasdb#529, ADR 0109 D5; engine v0.30.0, the
+  lock's), which regresses out the PCs that Store's check
   chose and records `adjustment.pc_check_from`. Before anything is staged or run the
   recipe (`require_lender`) refuses a main Store that is not built yet, is not this
   panel's main Store (panel id, ancestry), ran no PC Check or borrowed its own, reading its
-  provenance through `opengwasdb ld info`; the engine refuses by field a main Store whose PC
+  provenance through `opengwasdb ld info`. The engine alone refuses, by field, a main Store whose PC
   File sha256, k_target or k_min differs, one whose check did not pass, a borrower
-  holding an autosome, and k = 0.
+  holding an autosome, and k = 0; the recipe does not repeat those.
+- **Operator order.** The lender is `<out>/main/<main Store>`, so a panel's three builds share one
+  `--out` and run main, then Y, then MT. `--ld-stores-root` is for main alone. The commands for all
+  five panels are in `docs/ld-stores-x-y-mt-runbook.md`.
 - **Refusals**, before anything is staged or run: a Y or MT input whose keep's
   sha256 is not the `provenance.keep_sha256` of its `.conversion.json` (naming both
   files; one check, `ld_registry.conversion`, which the LD panel's block construction

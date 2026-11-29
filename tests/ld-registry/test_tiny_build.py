@@ -110,7 +110,8 @@ class TestATinyRealBuild(unittest.TestCase):
 
 
 def engine_has_pc_check_from() -> bool:
-    """Whether the `opengwasdb` on PATH has `ld build --pc-check-from` (opengwasdb#529, not released at the lock)."""
+    """The real Y test's skip guard alone: whether plink2 and an `opengwasdb` with `ld build --pc-check-from` are on
+    PATH. The lock's engine (v0.30.0) has it, so the test runs wherever the environment is installed."""
     if not (shutil.which("opengwasdb") and shutil.which("plink2")):
         return False
     done = subprocess.run(["opengwasdb", "ld", "build", "--help"], capture_output=True, text=True, check=False)

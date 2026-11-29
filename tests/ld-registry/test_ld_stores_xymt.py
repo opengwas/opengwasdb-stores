@@ -296,6 +296,96 @@ class TestTheYStoreBuildsEndToEnd(TempCase):
         self.assertEqual(document["provenance"]["pc_check_from"]["panel_id"], "hgdp1kgp-v2-EUR-main")
 
 
+class TestTheBuildRefusesAnUnfitLenderBeforeStaging(TempCase):
+    """`build_store` calls `require_lender`: a Y Store whose main Store is absent or wrong stages and runs nothing."""
+
+    def plan(self) -> recipe.Plan:
+        pgen, keep = self.tmp / "in" / "pgen" / "EUR", "#IID\nHG1\n"
+        pgen.mkdir(parents=True)
+        for name in [f"chrY.{e}" for e in ("pgen", "psam", "pvar")]:
+            (pgen / name).write_text("x")
+        (pgen / "chrY.keep").write_text(keep)
+        (pgen / "chrY.conversion.json").write_text(json.dumps({"provenance": {"keep_sha256": sha(keep)}}))
+        (self.tmp / "in" / "pcs").mkdir()
+        (self.tmp / "in" / "pcs" / "EUR.eigenvec").write_text("#IID\n")
+        inputs = recipe.Inputs(self.tmp / "in" / "pgen", self.tmp / "in" / "keep", self.tmp / "in" / "pcs")
+        return recipe.plan_panel("EUR", self.tmp / "out", inputs)[1]
+
+    def refused(self, plan: recipe.Plan, info_runner=None, pattern: str = "") -> None:
+        ran: list[object] = []
+        with self.assertRaisesRegex(recipe.RecipeRefusal, pattern):
+            recipe.build_store(plan, self.tmp / "ld", "OGL-00099", run=lambda *a: ran.append(a),
+                               info_runner=info_runner, version="v0", environment="dev")
+        self.assertEqual(ran, [], "no engine command ran")
+        self.assertFalse((self.tmp / "out").exists(), "nothing was staged")
+
+    def test_an_absent_main_store_is_refused(self) -> None:
+        self.refused(self.plan(), pattern="not built yet")
+
+    def test_a_main_store_of_another_panel_is_refused(self) -> None:
+        import subprocess
+
+        plan = self.plan()
+        plan.lender.mkdir(parents=True)
+        self.tmp.joinpath("out").rename(self.tmp / "out-lender")  # keep the lender away from `out`
+        lender = self.tmp / "out-lender" / "main" / plan.lender.name
+        plan = __import__("dataclasses").replace(plan, lender=lender)
+
+        def runner(argv):
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(lender_info(**{"panel.id": "hgdp1kgp-v2-AFR-main"})), stderr="")
+
+        ran: list[object] = []
+        with self.assertRaisesRegex(recipe.RecipeRefusal, "main Store"):
+            recipe.build_store(plan, self.tmp / "ld", "OGL-00099", run=lambda *a: ran.append(a),
+                               info_runner=runner, version="v0", environment="dev")
+        self.assertEqual(ran, [])
+        self.assertFalse(plan.store.parent.exists(), "nothing was staged")
+
+
+class TestMainPinsToThePublishedGenotypeStoreToo(TempCase):
+    """AFR, AMR, EAS and SAS's autosome LD Stores were deleted (27 Nov 2026); their Genotype Stores
+    (OGL-00008 to 00011) pin the same files, in `filesets` and `inputs`, in `<root>/hgdp1kgp-v2-<P>/`."""
+
+    def test_the_checksums_come_from_the_genotype_stores_pins(self) -> None:
+        import subprocess
+
+        pgen = self.tmp / "in" / "pgen" / "AMR"
+        pgen.mkdir(parents=True)
+        for chrom in ("1", "X"):
+            for ext in ("pgen", "psam", "pvar"):
+                (pgen / f"chr{chrom}.{ext}").write_text(f"{chrom}{ext}")
+        (self.tmp / "in" / "keep").mkdir()
+        (self.tmp / "in" / "keep" / "AMR.keep").write_text("#IID\nHG1\n")
+        (self.tmp / "in" / "pcs").mkdir()
+        (self.tmp / "in" / "pcs" / "AMR.eigenvec").write_text("#IID\n")
+        root = self.tmp / "stores"
+        nested = root / "hgdp1kgp-v2-AMR" / "hgdp1kgp-v2-AMR-k10.store"
+        nested.mkdir(parents=True)
+        inputs = recipe.Inputs(self.tmp / "in" / "pgen", self.tmp / "in" / "keep", self.tmp / "in" / "pcs", ld_stores_root=root)
+        main = recipe.plan_panel("AMR", self.tmp / "out", inputs)[0]
+        main = __import__("dataclasses").replace(
+            main, copies=tuple(c for c in main.copies if "chr1." in c[0].name or c[0].suffix in (".keep", ".eigenvec") or "chrX" in c[0].name))
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        info = {
+            "filesets": [{e: {"path": f"../pgen/chr1.{e}", "sha256": digest(pgen / f"chr1.{e}")} for e in ("pgen", "psam", "pvar")}],
+            "inputs": [{"path": "../inputs/AMR.keep", "sha256": digest(self.tmp / "in" / "keep" / "AMR.keep")},
+                       {"path": "../inputs/AMR.eigenvec", "sha256": digest(self.tmp / "in" / "pcs" / "AMR.eigenvec")}],
+            "adjustment": {"pc_file": {"sha256": digest(self.tmp / "in" / "pcs" / "AMR.eigenvec")}},
+        }
+        asked: list[str] = []
+
+        def runner(argv):
+            asked.append(argv[-1])
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+
+        found = recipe.staged_checksums(main, runner)
+        self.assertEqual(asked, [str(nested)])
+        names = {path.name: value for path, value in found.items()}
+        self.assertEqual(names["chr1.pgen"], digest(pgen / "chr1.pgen"))
+        self.assertEqual(names["AMR.keep"], digest(self.tmp / "in" / "keep" / "AMR.keep"))
+        self.assertNotIn("chrX.pgen", names)
+
+
 class TestWhatStagingChecks(TempCase):
     """Main's autosomes stay pinned to the published LD Store; its X is not; Y's keep is checked against its conversion."""
 
@@ -394,39 +484,52 @@ class TestTheRecordNamesChromosomesAndConversions(unittest.TestCase):
     def test_a_main_store_needs_no_conversions(self) -> None:
         self.assertEqual(self.errors(self.document([*map(str, range(1, 23)), "X"], {"chromosomes": ["X"]})), [])
 
+    def about(self, document: dict, field: str) -> list[str]:
+        """The messages of the errors on exactly `field`: a test asserts on the field it is about."""
+        return [e.message for e in record.validate(document, Path("record.yaml")) if e.field == field]
+
+    CONVERSIONS = "provenance.ploidy.conversions"
+
+    def y(self, **conversion) -> dict:
+        entry = {"keep_sha256": sha("k"), "samples_sha256": sha("s"), **conversion}
+        return {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {k: v for k, v in entry.items() if v is not None}}}
+
     def test_y_must_carry_its_conversion_hashes(self) -> None:
-        keep, samples = sha("k"), sha("s")
-        good = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": keep, "samples_sha256": samples}}}
-        self.assertEqual(self.errors(self.document(["Y"], good, self.LENDER)), [])
-        self.assertTrue(self.errors(self.document(["Y"], {"chromosomes": ["Y"]})), "Y without its conversion")
-        bad = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": "nope", "samples_sha256": samples}}}
-        self.assertTrue(self.errors(self.document(["Y"], bad)))
-
-    def test_y_and_mt_name_the_main_store_they_borrowed_from(self) -> None:
-        y = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": sha("k"), "samples_sha256": sha("s")}}}
-        self.assertTrue(self.errors(self.document(["Y"], y)), "no lender")
-        self.assertTrue(self.errors(self.document(["Y"], y, {**self.LENDER, "provenance_sha256": "nope"})))
-        self.assertTrue(self.errors(self.document(["Y"], y, {k: v for k, v in self.LENDER.items() if k != "panel_id"})))
-        self.assertEqual(self.errors(self.document(["Y"], y, self.LENDER)), [])
-
-    def test_a_store_with_an_autosome_borrows_no_check(self) -> None:
-        self.assertTrue(self.errors(self.document([*map(str, range(1, 23)), "X"], {"chromosomes": ["X"]}, self.LENDER)))
-        self.assertTrue(self.errors(self.document(["1"], None, self.LENDER)))
+        self.assertEqual(self.errors(self.document(["Y"], self.y(), self.LENDER)), [])
+        self.assertTrue(self.about(self.document(["Y"], {"chromosomes": ["Y"]}, self.LENDER), self.CONVERSIONS),
+                        "Y without its conversion")
+        self.assertTrue(self.about(self.document(["Y"], self.y(keep_sha256="nope"), self.LENDER), self.CONVERSIONS))
 
     def test_a_conversions_samples_hash_is_required_too(self) -> None:
-        bad = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": sha("k"), "samples_sha256": "nope"}}}
-        self.assertTrue(self.errors(self.document(["Y"], bad)), "a bad samples_sha256")
-        missing = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": sha("k")}}}
-        self.assertTrue(self.errors(self.document(["Y"], missing)), "no samples_sha256")
+        self.assertTrue(self.about(self.document(["Y"], self.y(samples_sha256="nope"), self.LENDER), self.CONVERSIONS),
+                        "a bad samples_sha256")
+        self.assertTrue(self.about(self.document(["Y"], self.y(samples_sha256=None), self.LENDER), self.CONVERSIONS),
+                        "no samples_sha256")
+
+    def test_y_and_mt_name_the_main_store_they_borrowed_from(self) -> None:
+        lender = "provenance.pc_check_from"
+        self.assertTrue(self.about(self.document(["Y"], self.y()), lender), "no lender")
+        self.assertTrue(self.about(self.document(["Y"], self.y(), {**self.LENDER, "provenance_sha256": "nope"}),
+                                   f"{lender}.provenance_sha256"))
+        self.assertTrue(self.about(self.document(["Y"], self.y(), {k: v for k, v in self.LENDER.items() if k != "panel_id"}),
+                                   lender))
+        self.assertEqual(self.errors(self.document(["Y"], self.y(), self.LENDER)), [])
+
+    def test_a_store_with_an_autosome_borrows_no_check(self) -> None:
+        self.assertTrue(self.about(self.document([*map(str, range(1, 23)), "X"], {"chromosomes": ["X"]}, self.LENDER),
+                                   "provenance.pc_check_from"))
+        self.assertTrue(self.about(self.document(["1"], None, self.LENDER), "provenance.pc_check_from"))
 
     def test_chromosomes_must_agree_with_the_provenance(self) -> None:
-        keep, samples = sha("k"), sha("s")
-        y = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": keep, "samples_sha256": samples}}}
-        self.assertTrue(self.errors(self.document(["X"], {"chromosomes": ["Y"]})), "X recorded, Y built")
-        self.assertTrue(self.errors(self.document(["Y"], None)), "Y recorded, no ploidy")
-        doc = self.document(["Y"], y)
+        # each document carries a lender and good conversion hashes, so only the disagreement can fail it
+        x_for_y = self.document(["X"], self.y(), self.LENDER)
+        self.assertTrue(any("disagrees" in m for m in self.about(x_for_y, "chromosomes")), "X recorded, Y built")
+        y_no_ploidy = self.document(["Y"], None, self.LENDER)
+        self.assertTrue(any("disagrees" in m for m in self.about(y_no_ploidy, "chromosomes")), "Y recorded, no ploidy")
+        doc = self.document(["Y"], self.y(), self.LENDER)
         del doc["chromosomes"]
-        self.assertTrue(self.errors(doc), "ploidy says Y but chromosomes is absent: it would read as the autosomes")
+        self.assertTrue(any("is absent" in m for m in self.about(doc, "chromosomes")),
+                        "ploidy says Y but chromosomes is absent: it would read as the autosomes")
 
     def test_the_writer_derives_chromosomes_from_the_provenance(self) -> None:
         from ld_registry.provenance import chromosomes_of
@@ -441,7 +544,7 @@ class TestTheRecordNamesChromosomesAndConversions(unittest.TestCase):
         self.assertEqual(chromosomes_of(info), ["MT"])
 
     def test_a_chromosome_is_one_the_panel_holds(self) -> None:
-        self.assertTrue(self.errors(self.document(["Z"], None)))
+        self.assertTrue(self.about(self.document(["Z"], None), "chromosomes"))
 
     def test_the_writer_reads_ploidy_from_the_stores_provenance(self) -> None:
         from ld_registry.provenance import record_provenance

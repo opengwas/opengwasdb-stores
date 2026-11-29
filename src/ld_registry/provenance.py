@@ -64,6 +64,24 @@ def source_sha256(info: dict[str, Any]) -> Any:
     return lookup(info, "source.sha256")[1]
 
 
+def pinned_sha256(info: dict[str, Any]) -> Any:
+    """What a published Store pins of its inputs, by file name: `source.sha256` (an LD Store's), else a Genotype
+    Store's own `filesets` (pgen, psam and pvar) and `inputs`; None when it pins none."""
+    recorded = source_sha256(info)
+    if isinstance(recorded, dict):
+        return recorded
+    pinned: dict[str, str] = {}
+    for fileset in info.get("filesets") or ():
+        for ext in ("pgen", "psam", "pvar"):
+            pin = fileset.get(ext) if isinstance(fileset, dict) else None
+            if isinstance(pin, dict) and isinstance(pin.get("path"), str) and isinstance(pin.get("sha256"), str):
+                pinned[Path(pin["path"]).name] = pin["sha256"]
+    for pin in info.get("inputs") or ():
+        if isinstance(pin, dict) and isinstance(pin.get("path"), str) and isinstance(pin.get("sha256"), str):
+            pinned[Path(pin["path"]).name] = pin["sha256"]
+    return pinned or None
+
+
 def pc_file_sha256(info: dict[str, Any]) -> Any:
     """The digest of the PC File an LD Store read, `adjustment.pc_file.sha256`, which `source.sha256` lacks."""
     return lookup(info, "adjustment.pc_file.sha256")[1]
