@@ -1,67 +1,109 @@
 # Runbook: X, Y and MT in the HGDP+1kGP LD panels (opengwas/opengwasdb#428, #519)
 
-The ordered steps of a real X/Y/MT regeneration. This is a document: nothing here has been run. Paths are the
-production ones; `REF=/data/opengwasdb/reference/hgdp1kgp-hg38`, `KEEP=/data/opengwasdb/work/ogld/keep`
-(the unrelated keep files, one `<A>.keep` per ancestry A in AFR, EAS, EUR, SAS). Run the tools with
-`pixi run -e dev`, `PYTHONNOUSERSITE=1`, and plink2 and bcftools on `PATH`.
+The ordered steps of a real X/Y/MT regeneration. This is a document: nothing here has been run.
 
-## Precondition
+**#428 overwrites nothing.** It writes only new paths under `$REF`, and every file that exists stays byte-identical.
+The current panels and their repairs keep reading the old files. The new panel goes to `$REF/panel-unrelated/`.
 
-The engine pin has moved to a release that has `opengwasdb ld convert`, `ld mt-calls` and
-`opengwasdb.ld.build.alleles` (ADR 0109; the engine's #519). Check with `opengwasdb ld convert --help`.
-Until then step 4 cannot run, and the dev environment's `opengwasdb` lacks the subcommand.
+```
+REF=/data/opengwasdb/reference/hgdp1kgp-hg38
+KEEP=/data/opengwasdb/work/ogld/keep        # the unrelated keeps: <A>.keep for A in AFR EAS EUR SAS
+STORES=<this repository's checkout>          # absolute paths below are from it
+ENGINE=<an opengwasdb checkout at the pinned release>
+MAP=/data/opengwasdb/reference/genetic-map/eagle-hapmap2-hg38/original/genetic_map_hg38_withX.txt.gz
+MAPPING=$STORES/resources/reference-resources/hgdp1kgp-hg38-ld/populations_to_superpop.tsv
+```
+
+Run the stores tools with `cd $STORES; PYTHONNOUSERSITE=1 pixi run -e dev python tools/ld-panel/<tool>.py`; plink2
+and bcftools on `PATH`.
+
+## Step 0: preconditions, each a command that must succeed
+
+```
+opengwasdb ld convert --help >/dev/null                          # the pin has the engine's conversion
+opengwasdb ld mt-calls --help >/dev/null
+for A in AFR EAS EUR SAS; do test -s $KEEP/$A.keep || echo "missing $KEEP/$A.keep"; done
+test -s $REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrX.vcf.bgz && test -s $REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrY.vcf.bgz
+test -s $REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz      # the dense chrM VCF (see step 4)
+test ! -e $REF/panel-unrelated                                   # the new panel does not exist yet
+```
+
+Then record every existing file's hash (excluding `panel-unrelated/`), and check it after each step and at the end:
+
+```
+cd $REF && find . -path ./panel-unrelated -prune -o -type f -print0 | xargs -0 sha256sum > /data/opengwasdb/work/tmp/ldpanel-before.sha256
+cd $REF && sha256sum --quiet -c /data/opengwasdb/work/tmp/ldpanel-before.sha256 && echo "existing files unchanged"
+```
+
+`sha256sum -c` fails on any existing file that changed or went missing; new files do not matter to it.
 
 ## Steps
 
-1. **Acquisition** (`tools/ld-panel/acquire_hgdp1kgp.py --cache $REF --chromosomes X Y`).
-   - Inputs: gnomAD v3.1.2 HGDP+1kGP chrX and chrY VCFs and the sample metadata table.
-   - Writes under `$REF/source/`: `gnomad.genomes.v3.1.2.hgdp_tgp.chr{X,Y}.vcf.bgz` (+ `.tbi`, `.complete`) and a
-     **rewritten** `cohort_populations.tsv` (+ `.complete`), which now carries `sex_karyotype` and `sex`. A table
-     without those columns is regenerated, not reused.
-   - Cost: two large downloads (chrX is about 60 GB), hours; the table rewrite is seconds.
-2. **Membership with sex** (`tools/ld-panel/make_membership.py --cohort $REF/source/cohort_populations.tsv --mapping
-   <populations_to_superpop.tsv> --out $REF/members`).
-   - Rewrites under `$REF/members/`: every `<A>.keep`, `membership.json`, and the new `<A>.sex` (`#IID SEX`, 1 male,
-     2 female) and `<A>.males.keep`. It refuses a kept sample whose `sex` is not 1 or 2. Materialisation refuses an
-     ancestry without `<A>.sex`.
-   - The related `members/<A>.keep` is **not** what #428 builds from; `$KEEP` is (step 4 and 5).
-   - Cost: seconds.
-3. **Regions file** (`tools/ld-panel/make_non_autosomal_regions.py --map genetic_map_hg38_withX.txt.gz --out
-   ld_regions_non_autosomal_hg38.tsv --merge $REF/ld_regions_hg38.tsv --ancestries AFR EAS EUR SAS`).
-   - Rewrites `$REF/ld_regions_hg38.tsv` in place: autosomal rows verbatim, then each ancestry's X (PAR1, 85 non-PAR
-     blocks, PAR2), Y and MT rows. The generator's output must hash to `1ad80ecf...02db`. Rerun
-     `pin_production_regions.py` afterwards if the EUR rows are pinned from the production tree.
-   - Cost: seconds.
-4. **Materialisation of X, Y and MT**
-   (`tools/ld-panel/materialize_reference.py --root $REF --members $KEEP --ancestries AFR EAS EUR SAS --chromosomes X Y MT`).
-   - Precondition: the dense chrM VCF at `$REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz` (written by
-     the engine's `scripts/ld/export_mt_dense_vcf.py` from the sparse MatrixTable, with its sha256 recorded). Without it
-     the run stops at once, naming the file.
-   - X: plink2 with `--split-par hg38`, the count of non-PAR male heterozygous calls, `--set-invalid-haploid-missing`,
-     `--merge-par`. Y: `opengwasdb ld convert Y` from the chrY VCF, `$KEEP/<A>.keep` and `members/<A>.sex`. MT:
-     `opengwasdb ld mt-calls` once, then `opengwasdb ld convert MT` per ancestry. The engine's stamp is always checked
-     and a current fileset is reused.
-   - Writes under `$REF/pgen/<A>/`: `chrX.{pgen,pvar.zst,psam,complete,haploid_het.json}`,
-     `chrY.*` and `chrMT.*` each with `.keep` (the effective keep), `.conversion.json` (the drops) and `.stamp.json`;
-     and `$REF/derived/chrM.hardcalls.vcf.gz` (+ `.counts.json`).
-   - Cost: X about an hour a chromosome-ancestry with 4 threads (the heterozygous count adds a text export of the
-     males); Y about 70 s; MT minutes. Then it runs step 5 unless you stop it first.
-5. **Blocks** (`tools/ld-panel/run_panels.py --genotype-root $REF/pgen --reference-root $REF/panel --regions
-   $REF/ld_regions_hg38.tsv --members $KEEP --ancestries AFR EAS EUR SAS`).
-   - It refuses a Y or MT fileset whose conversion record's keep (sha256) is not `$KEEP/<A>.keep`. Y and MT blocks are
-     built from `chrY.keep`/`chrMT.keep` at the conversion's MAC floor (10), with complete variants only.
-   - Writes `$REF/panel/<A>/{X,Y,MT}/<start>-<end>.{tsv,ldeig.npz,provenance.json}` (89 blocks per ancestry), then runs
-     the orientation gate. Each Y and MT block's provenance carries `conversion`.
-   - Cost: minutes per ancestry for the 89 new blocks (`--jobs` limits memory).
-6. **Reference tables and measurement.** Rerun `tools/ld-panel/measure_panel.py` to refresh the panel's
-   `n_variants`, `n_blocks` and `bytes`, then rebuild the panel's reference tables, so the X/Y/MT rows (indels
-   included, spelt as the format version requires: reference first from 0.2.2) are present. This repo does not hold a
-   named step for the table rebuild; the owner confirms its command before #428 runs it.
-7. **AMR** (`tools/ld-panel/build_amr_panel.py`) builds X, Y and MT through the same engine conversion, from its
-   frozen `AMR.keep`; it needs the dense chrM VCF too, and its preflight refuses a missing `AMR.sex` or
-   `AMR.males.keep` before any plink2 pass.
+1. **Acquisition** (`acquire_hgdp1kgp.py --cache $REF/source --chromosomes X Y`). `--cache` is the `source/`
+   directory itself, so both VCFs (and the metadata) are already there and nothing is downloaded again (minutes).
+   - Writes (new): `$REF/source/cohort_populations.sexed.tsv` and `cohort_populations.sexed.tsv.complete`, which
+     carry `sex_karyotype` and `sex`. The old `cohort_populations.tsv` is not touched.
+   - Rewrites (same bytes, check): `<metadata>.complete`.
+2. **Membership with sex** (`make_membership.py --cohort $REF/source/cohort_populations.sexed.tsv --mapping $MAPPING
+   --out $REF/members`). Seconds.
+   - Writes (new): `$REF/members/<A>.sex` (`#IID SEX`, 1 male, 2 female) and `$REF/members/<A>.males.keep`.
+   - `members/<A>.keep` and `membership.json` are derived again; they must come out byte-identical, and the tool
+     **refuses** if they would differ (it never rewrites them). The related `members/<A>.keep` is not what #428
+     builds from; `$KEEP` is (steps 4 and 5).
+3. **Regions file with X, Y and MT** (the new panel's own copy):
+   ```
+   mkdir -p $REF/panel-unrelated && cp $REF/ld_regions_hg38.tsv $REF/panel-unrelated/ld_regions_hg38.tsv
+   make_non_autosomal_regions.py --map $MAP --out $REF/panel-unrelated/ld_regions_non_autosomal_hg38.tsv \
+       --merge $REF/panel-unrelated/ld_regions_hg38.tsv --ancestries AFR EAS EUR SAS
+   sha256sum $REF/panel-unrelated/ld_regions_non_autosomal_hg38.tsv   # must be 1ad80ecf5b190da121a77c77f0efe4391453b690233344b9f938c14773a702db
+   ```
+   - Writes (new): `panel-unrelated/ld_regions_hg38.tsv` (autosomal rows verbatim, then each ancestry's X, Y, MT
+     rows) and `panel-unrelated/ld_regions_non_autosomal_hg38.tsv`. `$REF/ld_regions_hg38.tsv` is not touched.
+   - Seconds.
+4. **Materialisation and blocks**
+   ```
+   materialize_reference.py --root $REF --members $KEEP --ancestries AFR EAS EUR SAS --chromosomes X Y MT \
+       --panel-dir $REF/panel-unrelated --regions $REF/panel-unrelated/ld_regions_hg38.tsv --plink2 plink2
+   ```
+   - **Dense chrM VCF.** Before this step place `$REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz`,
+     written by the engine's `scripts/ld/export_mt_dense_vcf.py` (Hail) from the sparse MatrixTable; record its sha256.
+     Without it the run stops at once, naming the file.
+   - X: plink2 `--split-par hg38`, the count of non-PAR male heterozygous calls, `--set-invalid-haploid-missing`,
+     `--merge-par`, from `$KEEP/<A>.keep` and `members/<A>.sex`. Y: `opengwasdb ld convert Y` from the chrY VCF,
+     `$KEEP/<A>.keep` and `members/<A>.sex`. MT: `opengwasdb ld mt-calls` once, then `opengwasdb ld convert MT` per
+     ancestry. The engine's stamp is always checked and a current fileset reused.
+   - Writes (new): `$REF/pgen/<A>/chrX.{pgen,pvar.zst,psam,complete,haploid_het.json}` and `chrY.*`, `chrMT.*`
+     (each with `.keep`, `.conversion.json`, `.stamp.json`, logs); `$REF/derived/chrM.hardcalls.vcf.gz` and
+     `.counts.json`. The autosomes' `pgen/<A>/chrN.*` already exist and are skipped, not rewritten.
+   - It then runs `run_panels` into `$REF/panel-unrelated/` with `--members $KEEP`: it refuses a Y or MT fileset
+     whose conversion record's keep (sha256) is not `$KEEP/<A>.keep`, builds every ancestry's blocks (autosomal
+     ones from `$KEEP/<A>.keep` over the existing pgen, X from `$KEEP/<A>.keep`, Y and MT from the conversion's
+     `<prefix>.keep`), and runs the orientation gate. Writes (new): `panel-unrelated/<A>/<chr>/<start>-<end>.{tsv,ldeig.npz,provenance.json}`,
+     `failures.tsv`.
+   - Cost: X about an hour per chromosome and ancestry with 4 threads (the heterozygous count adds a text export of
+     the males); Y about 70 s; MT minutes; blocks minutes to an hour per ancestry (`--jobs` limits memory).
+   - **Known:** the engine's `mt-calls` writes a gzip with the current mtime, so MT's calls hash changes every run and
+     MT's stamp never matches: MT is converted again on every run. This is being fixed in the engine, not here.
+5. **Indel-reference table**, per ancestry, from `$ENGINE` (an opengwasdb checkout at the pinned release):
+   ```
+   cd $ENGINE
+   for A in AFR EAS EUR SAS; do
+     pixi run -e dev python scripts/build_panel_indel_reference.py $REF/panel-unrelated/$A \
+         --pvar "$REF/pgen/*/chr*.pvar.zst" --pvar "$REF/pgen/*/chr*.pvar" \
+         --finngen /data/opengwasdb/raw/finngen-r13-10/finngen_R13_BMI_IRN.gz
+   done
+   ```
+   Y and MT are plain `.pvar`, hence the second glob. Writes (new): `panel-unrelated/<A>/indel_reference.tsv.gz`
+   (+ `.tbi`) and `indel_reference.json`; the script refuses where either exists. Minutes.
+6. **Measurement.** `measure_panel.py` on `$REF/panel-unrelated` for the resource's `n_variants`, `n_blocks` and
+   `bytes`. Seconds to minutes.
+7. **AMR** (`build_amr_panel.py`) builds X, Y and MT through the same engine conversion from its frozen `AMR.keep`
+   (it needs `source/cohort_populations.sexed.tsv` and the dense chrM VCF too). Its preflight refuses a missing
+   `AMR.sex` or `AMR.males.keep`, or a missing dense VCF, before any conversion. It writes only under its own `--out`.
 
-## Check before the real run
+## After the run
 
-`opengwasdb ld convert --help` works; `$KEEP/<A>.keep` exist; the dense chrM VCF exists; the sex file lists every kept
-sample; `members/` was rewritten by step 2.
+Run the `sha256sum --quiet -c` check of step 0 again: every existing file must be unchanged. New paths are exactly
+those named above: nothing under `$REF` outside `panel-unrelated/`, `source/cohort_populations.sexed.tsv*`,
+`members/<A>.{sex,males.keep}`, `pgen/<A>/chr{X,Y,MT}.*` and `derived/` should be new
+(`find $REF -newer /data/opengwasdb/work/tmp/ldpanel-before.sha256 -type f` lists them).

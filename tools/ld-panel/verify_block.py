@@ -31,6 +31,10 @@ from types import SimpleNamespace
 import numpy as np
 
 from construct_block import _plink_extract, canonical_alid, extracted_sexes, standardised_ea_dosages
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from construct_block import Sexes
 from find_underresolved_blocks import components_needed
 from scratch import scratch_dir
 
@@ -118,7 +122,7 @@ def repaired_failures(backup: Path | None, rows: list[dict[str, str]], *, base: 
 def verify_block(base: Path, genotypes: np.ndarray | None = None,
                  variants: list[dict[str, object]] | None = None, *,
                  thresh: float = 0.9, rtol: float = 1e-6, backup: Path | None = None,
-                 sexes: object | None = None) -> dict[str, object]:
+                 sexes: Sexes | None = None) -> dict[str, object]:
     """Return a report whose ``failures`` lists every failed check by name.
 
     ``sexes`` is the genotyped individuals' `alleles.Sexes`, which the EAF of a block outside the

@@ -13,12 +13,21 @@ their own directory is first on `sys.path`.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import tempfile
 from pathlib import Path
 
 TMPDIR_ENV = "LD_PANEL_TMPDIR"
 DEFAULT_SCRATCH_ROOT = Path("/data/opengwasdb/work/ld-panel-tmp")
+
+
+def sha256(path: Path) -> str:
+    """The SHA-256 of a file, read in 1 MiB chunks: the one hashing helper of these tools."""
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""): digest.update(chunk)
+    return digest.hexdigest()
 
 
 def scratch_root() -> Path:

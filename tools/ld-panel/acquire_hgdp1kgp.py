@@ -7,6 +7,9 @@ from pathlib import Path
 
 BASE = "https://storage.googleapis.com/gcp-public-data--gnomad/release/3.1.2/vcf/genomes"
 META = "gnomad.genomes.v3.1.2.hgdp_1kg_subset_sample_meta.tsv.bgz"
+#: The cohort table with the sex columns (#519). A new name: the table written before it stays byte-identical for the
+#: panels and repairs that read it, and a run that needs sex is pointed at this one.
+COHORT = "cohort_populations.sexed.tsv"
 #: The autosomes, X and Y: the chromosomes the panels cover (#519, ADR 0109). MT is not in the
 #: per-chromosome VCFs; its source is gnomAD's sparse MatrixTable.
 DEFAULT_CHROMOSOMES = [str(i) for i in range(1, 23)] + ["X", "Y"]
@@ -86,7 +89,7 @@ def main() -> int:
     meta = args.cache / META
     download(f"{BASE}/{META}", meta)
     # Reading the complete bgzip stream is the metadata integrity check.
-    labels(meta, args.cache / "cohort_populations.tsv")
+    labels(meta, args.cache / COHORT)
     meta.with_name(meta.name + ".complete").write_text("gnomAD-v3.1.2 metadata\n")
     if args.metadata_only: return 0
     for chrom in args.chromosomes:

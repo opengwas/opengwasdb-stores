@@ -19,6 +19,10 @@ from types import SimpleNamespace
 import numpy as np
 
 from construct_block import _plink_extract, construct_block, extracted_sexes, standardised_ea_dosages, take_sexes
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from construct_block import Sexes
 from find_underresolved_blocks import components_needed
 from scratch import scratch_dir
 
@@ -64,7 +68,7 @@ def calibrate_block(genotypes: np.ndarray, variants: list[dict[str, object]], po
                     test_fraction: float = 1 / 3, mask_fraction: float = .2,
                     replicates: int = 20, ncp: float = 8.0, thresh: float = .9, min_cor: float = .7,
                     component_floor: int = 250, seed: int = 20261022,
-                    sexes: object | None = None) -> dict[str, object]:
+                    sexes: Sexes | None = None) -> dict[str, object]:
     from opengwasdb.completion.impute import impute_z_block
 
     g = np.asarray(genotypes, dtype=np.float64)

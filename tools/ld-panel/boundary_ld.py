@@ -17,6 +17,10 @@ from types import SimpleNamespace
 import numpy as np
 
 from construct_block import _plink_extract, construct_block, extracted_sexes, standardised_ea_dosages
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from construct_block import Sexes
 from scratch import scratch_dir
 
 R2_CUTS = (.2, .5, .8)
@@ -24,7 +28,7 @@ R2_CUTS = (.2, .5, .8)
 
 def cross_boundary_ld(genotypes: np.ndarray, variants: list[dict[str, object]], edge: int, *,
                       maf_threshold: float, max_missing_rate: float | None = None,
-                      sexes: object | None = None) -> dict[str, object]:
+                      sexes: Sexes | None = None) -> dict[str, object]:
     # construct_block applies exactly the panel's floor; its decomposition is unused. ``sexes`` are
     # the individuals' plink SEX, which a block outside the PARs of X, or on Y, needs (ADR 0109).
     rows = construct_block(genotypes, variants, maf_threshold=maf_threshold, max_missing_rate=max_missing_rate,

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import os
 import subprocess
@@ -20,7 +19,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from scratch import scratch_dir
+from scratch import scratch_dir, sha256
 
 # Block-level process parallelism is the only parallel layer. Prevent each
 # scipy eigensolver from creating another large BLAS thread pool.
@@ -39,6 +38,7 @@ from opengwasdb.variants.ploidy import MALE_X_CODING, Zone, span_zone
 
 if TYPE_CHECKING:
     from opengwasdb.ld.build import alleles
+    Sexes = alleles.Sexes   # for the gates' annotations, which then import no engine name of their own
 
 
 def _alleles():
@@ -384,7 +384,7 @@ def conversion_provenance(record: Path, keep: Path) -> dict[str, object]:
     the conversion's effective keep (its ``keep_sha256``), or the block would not be of the samples converted."""
     made = json.loads(record.read_text()).get("provenance")
     if not isinstance(made, dict): raise ValueError(f"{record} holds no conversion provenance")
-    if hashlib.sha256(keep.read_bytes()).hexdigest() != made["keep_sha256"]:
+    if sha256(keep) != made["keep_sha256"]:
         raise ValueError(f"{keep} is not the effective keep of the conversion in {record} (keep_sha256 {made['keep_sha256'][:12]})")
     return made
 

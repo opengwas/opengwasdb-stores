@@ -164,6 +164,21 @@ def membership(tmp: Path, body: str) -> subprocess.CompletedProcess[str]:
                           capture_output=True, text=True)
 
 
+def test_membership_rewrites_nothing() -> None:
+    """#428 writes only new paths: a keep or membership.json that exists is never rewritten to different bytes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        body = "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t1\nF1\tPOP\tHGDP\tAFR\ttrue\tXX\t2\n"
+        check(membership(tmp, body).returncode == 0, "a first run writes")
+        before = {p.name: p.read_bytes() for p in (tmp / "out").iterdir()}
+        check(membership(tmp, body).returncode == 0 and before == {p.name: p.read_bytes() for p in (tmp / "out").iterdir()},
+              "a rerun that gives the same bytes is allowed and changes nothing")
+        refused = membership(tmp, body + "F2\tPOP\tHGDP\tAFR\ttrue\tXX\t2\n")
+        check(refused.returncode != 0 and "AFR.keep" in refused.stderr and "never rewrites" in refused.stderr,
+              f"a run that would change an existing keep is refused: {refused.stderr!r}")
+        check(before == {p.name: p.read_bytes() for p in (tmp / "out").iterdir()}, "the refusal leaves every file as it was (no tmp files either)")
+
+
 def test_membership() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -268,7 +283,8 @@ def test_materialise_main() -> None:
             (root / "derived").mkdir(); (root / "derived/chrM.hardcalls.vcf.gz.counts.json").write_text("{}")
             argv = sys.argv
             sys.argv = ["materialize_reference.py", "--root", str(root), "--ancestries", "AFR", "--poll-seconds", "0",
-                        "--members", str(root / "unrelated")]
+                        "--members", str(root / "unrelated"),
+                        "--panel-dir", str(root / "panel-unrelated"), "--regions", str(root / "regions.new.tsv")]
             try:
                 (root / "members" / "AFR.sex").write_text("#IID\tSEX\n")
                 check(usage_error(materialize.main, materialize.MT_DENSE), "MT without its dense VCF is refused, naming it, not waited for")
@@ -304,6 +320,9 @@ def test_materialise_main() -> None:
     panel = [a for a in argvs if a[1:2] and a[1].endswith("run_panels.py")]
     check(len(panel) == 1 and panel[0][panel[0].index("--members") + 1] == f"{r}/unrelated",
           f"the panel run builds from the keep the conversions used: {panel}")
+    materialize_panel = [panel[0][panel[0].index("--reference-root") + 1], panel[0][panel[0].index("--regions") + 1]]
+    check(materialize_panel[0] == f"{r}/panel-unrelated" and materialize_panel[1] == f"{r}/regions.new.tsv",
+          f"the panel directory and regions file are the ones given, nothing is hard-coded: {materialize_panel}")
 
 
 def test_haploid_failure_is_loud() -> None:
@@ -319,6 +338,23 @@ def test_haploid_failure_is_loud() -> None:
             check(not Path(f"{out}.complete").exists(), "a failed conversion writes no receipt")
         else:
             check(False, "a conversion that exits non-zero is refused")
+
+
+def test_haploid_failure_with_stale_record() -> None:
+    """An earlier conversion's record on disk does not hide a conversion the engine CLI fails."""
+    def failing(cmd, check=False, **k):
+        if check: raise subprocess.CalledProcessError(2, cmd)
+        return SimpleNamespace(returncode=2)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "chrY"
+        Path(f"{out}.conversion.json").write_text(json.dumps({"inputs": {"keep": "old"}}))
+        Path(f"{out}.complete").write_text("old\n")
+        try:
+            materialize.convert_haploid("Y", Path("s"), Path("k"), out, "AFR", Path("x"), "plink2", 1, 1000, run=failing)
+        except subprocess.CalledProcessError:
+            check(Path(f"{out}.complete").read_text() == "old\n", "the old receipt is not rewritten by a failed run")
+        else:
+            check(False, "a failing conversion is a failure even when an old record exists")
 
 
 def test_par_boundaries() -> None:
@@ -521,6 +557,22 @@ def test_extracted_sexes() -> None:
               "the sex codes are the engine's, not restated")
 
 
+def test_take_sexes_and_single_helpers() -> None:
+    sexes = sx([1, 2, 1, 0])                       # the last individual's sex is unknown
+    half = construct_block.take_sexes(sexes, np.array([False, False, True, True]))
+    check(half.iids == ("S2", "S3") and list(half.male) == [True, False] and list(half.known) == [True, False],
+          f"a half keeps its own individuals' male and known flags: {half}")
+    check(list(construct_block.take_sexes(sexes, np.array([3])).known) == [False], "an unknown sex stays unknown after slicing")
+    check(construct_block.take_sexes(None, np.array([0])) is None, "no sexes slice to none")
+    scratch = sys.modules["scratch"]
+    check(run_panels.sha256 is scratch.sha256 and sys.modules["run_amr_pilot"].sha256 is scratch.sha256
+          and not hasattr(run_panels, "sha256_of") and "hashlib" not in vars(construct_block),
+          "one sha256 helper, in scratch")
+    check(refuses(lambda: run_panels.variant_floor("Y", SimpleNamespace(mac=50, maf=None, max_missing=None)), "conversion record"),
+          "Y and MT without a conversion record are refused, not asserted")
+    check(acquire.COHORT == "cohort_populations.sexed.tsv", "the sexed cohort table has its own name")
+
+
 def test_lazy_engine_import() -> None:
     """An autosomal block never needs the engine's build package (zarr): importing construct_block does not load it."""
     done = subprocess.run([sys.executable, "-c", "import sys, construct_block; "
@@ -559,6 +611,72 @@ def test_freeze_members() -> None:
         check(refuses(lambda: amr.freeze_membership(cand, tmp / "m", ["Y"]), "AMR.sex"), "Y needs the sex file")
         amr.freeze_membership(cand, tmp / "m", ["MT"])
         check((tmp / "m" / "AMR.keep").exists(), "MT needs the keep alone")
+
+
+def test_amr_haploid() -> None:
+    """The AMR build's Y and MT go through the engine conversion, and its receipt, dense-VCF refusal and preflight say so."""
+    amr = load("build_amr_panel"); pilot = sys.modules["run_amr_pilot"]
+    argvs: list[list[str]] = []
+    def run(cmd, **k):
+        argvs.append([str(c) for c in cmd])
+        Path(f"{cmd[cmd.index('--out') + 1]}.conversion.json").write_text(json.dumps({"inputs": {"keep": "k"}, "provenance": {"variants": 94}}))
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp); out, source, members = tmp / "out", tmp / "source", tmp / "members"
+        for chrom in ("Y", "MT"): amr.convert_haploid_amr(chrom, source, out, members, 4, 16000, run)
+        y, mt = argvs
+        check(y[:4] == ["opengwasdb", "ld", "convert", "Y"] and y[y.index("--sex") + 1] == f"{members}/AMR.sex"
+              and y[y.index("--keep") + 1] == f"{members}/AMR.keep" and y[y.index("--panel") + 1] == "AMR"
+              and y[y.index("--out") + 1] == f"{out}/pgen/AMR/chrY", f"Y: the frozen keep and sex file: {y}")
+        check("--sex" not in mt and mt[mt.index("--source") + 1] == f"{out}/{materialize.MT_CALLS}", f"MT: the hard calls, no sex file: {mt}")
+        got = amr.conversion_receipt(out, ["Y", "MT"])
+        check(got["haploid_conversion"] == {"Y": {"variants": 94}, "MT": {"variants": 94}} and got["conversion"] == {},
+              f"the receipt carries the engine's drops for Y and MT: {got}")
+        check(refuses(lambda: amr.require_dense(source, ["1", "MT"]), materialize.MT_DENSE) and amr.require_dense(source, ["1", "X"]) is None,
+              "MT without its dense VCF is refused, naming it; no MT, no check")
+        # preflight reads MT's members from the dense VCF's header
+        source.mkdir(); (source / materialize.MT_DENSE).write_text("x")
+        real = pilot.subprocess.run
+        pilot.subprocess.run = lambda cmd, **k: SimpleNamespace(stdout="A\nB\n", returncode=0)
+        try:
+            ok = pilot.preflight_sources(source, ["MT"], ["A", "B"])
+            check(ok["MT"]["all_members_in_header"] is True, "MT's members are in the dense VCF's header")
+            check(refuses(lambda: pilot.preflight_sources(source, ["MT"], ["A", "Z"]), "Z"),
+                  "a member missing from the dense VCF is refused, as for the other chromosomes")
+        finally:
+            pilot.subprocess.run = real
+
+
+def test_stale_haploid_block_refused() -> None:
+    """A reused Y or MT block must come from the conversion on disk: a reconverted fileset makes it stale."""
+    row = "ancestry\tchr\tstart\tend\nAFR\tY\t2781480\t56887902\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp); g, m, panel = tmp / "pgen", tmp / "keep", tmp / "panel"
+        (g / "AFR").mkdir(parents=True); m.mkdir(); (panel / "AFR/Y").mkdir(parents=True)
+        (m / "AFR.keep").write_text("#IID\nA\n")
+        record = {"inputs": {"keep": hashlib.sha256((m / "AFR.keep").read_bytes()).hexdigest()},
+                  "provenance": {"mac_min": 10, "keep_sha256": "e" * 64, "samples": 264}}
+        (g / "AFR/chrY.conversion.json").write_text(json.dumps(record))
+        block = panel / "AFR/Y/2781480-56887902"
+        block.with_suffix(".tsv").write_text("CHR\tREF\tALT\nY\tA\tG\n"); block.with_suffix(".ldeig.npz").write_bytes(b"x")
+        def provenance(conversion) -> None:
+            block.with_suffix(".provenance.json").write_text(json.dumps(
+                {"n_variants_retained": 1, "components_retained": 1, "mac_threshold": 10, "maf_threshold": None,
+                 "max_missing_rate": 0.0, "alid_collision_rule": "keep_highest_maf", "conversion": conversion}))
+        (tmp / "regions.tsv").write_text(row)
+        argv = sys.argv
+        sys.argv = ["run_panels.py", "--genotype-root", str(g), "--reference-root", str(panel), "--regions", str(tmp / "regions.tsv"),
+                    "--members", str(m), "--ancestries", "AFR"]
+        try:
+            provenance({"mac_min": 10, "keep_sha256": "0" * 64, "samples": 771})     # built from the related keep
+            check(usage_error(run_panels.main, "another conversion"), "a Y block built from an older conversion is refused")
+            provenance(record["provenance"])
+            run_panels.main.__globals__["gate_panel"], real = (lambda *a, **k: None), run_panels.gate_panel
+            try:
+                check(run_panels.main() == 0, "a block from the current conversion is reused")
+            finally:
+                run_panels.gate_panel = real
+        finally:
+            sys.argv = argv
 
 
 def x_fixture(n: int = 300, count: int = 40, seed: int = 519) -> tuple[np.ndarray, list[dict[str, object]], object]:
@@ -778,8 +896,8 @@ def run_panels_options() -> list[str]:
 
 
 def main() -> None:
-    tests = [test_acquire, test_membership, test_x_conversion, test_materialise_main, test_haploid_failure_is_loud, test_par_boundaries, test_materialise, test_x_copies, test_x_par_is_diploid,
-             test_x_straddle_refused, test_cli_refuses_straddling_interval, test_freeze_members, test_gates_take_sexes, test_y_and_mt, test_conversion_provenance, test_alid_labels, test_extracted_sexes, test_lazy_engine_import, test_sorting,
+    tests = [test_acquire, test_membership_rewrites_nothing, test_membership, test_x_conversion, test_materialise_main, test_haploid_failure_is_loud, test_haploid_failure_with_stale_record, test_par_boundaries, test_materialise, test_x_copies, test_x_par_is_diploid,
+             test_x_straddle_refused, test_cli_refuses_straddling_interval, test_freeze_members, test_gates_take_sexes, test_y_and_mt, test_conversion_provenance, test_take_sexes_and_single_helpers, test_amr_haploid, test_stale_haploid_block_refused, test_alid_labels, test_extracted_sexes, test_lazy_engine_import, test_sorting,
              test_generator, test_run_panels_floors]
     failed = []
     for test in tests:

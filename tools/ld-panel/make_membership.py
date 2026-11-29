@@ -62,11 +62,18 @@ def main() -> int:
     if missing: raise SystemExit(f"mapping contains populations absent from cohort: {sorted(missing)}")
     if allow is not None and set(allow) - allowed_seen:
         raise SystemExit(f"--samples lists samples absent from the cohort: {sorted(set(allow) - allowed_seen)}")
+    # Nothing already in --out is rewritten to different bytes: a run that would change a keep or membership.json
+    # others were built from (#428 writes only new paths) is refused, and the tmp files go.
+    outputs = {args.out / f"{panel}.keep": (args.out / f"{panel}.keep.tmp").read_text() for panel in handles}
+    outputs[args.out / "membership.json"] = json.dumps(counts, indent=2, sort_keys=True) + "\n"
     if sex_known:
         for panel, kept in sexes.items():
-            (args.out / f"{panel}.sex").write_text("#IID\tSEX\n" + "".join(f"{s}\t{c}\n" for s, c in kept))
-            (args.out / f"{panel}.males.keep").write_text("#IID\n" + "".join(f"{s}\n" for s, c in kept if c == "1"))
-    for panel in handles: (args.out / f"{panel}.keep.tmp").replace(args.out / f"{panel}.keep")
-    (args.out / "membership.json").write_text(json.dumps(counts, indent=2, sort_keys=True) + "\n")
+            outputs[args.out / f"{panel}.sex"] = "#IID\tSEX\n" + "".join(f"{s}\t{c}\n" for s, c in kept)
+            outputs[args.out / f"{panel}.males.keep"] = "#IID\n" + "".join(f"{s}\n" for s, c in kept if c == "1")
+    changed = [p.name for p, text in outputs.items() if p.exists() and p.read_text() != text]
+    for panel in handles: (args.out / f"{panel}.keep.tmp").unlink()
+    if changed: raise SystemExit(f"{changed} already exist in {args.out} with other contents; membership never rewrites them "
+                                 "(write to a new --out)")
+    for path, text in outputs.items(): path.write_text(text)
     print(json.dumps(counts, sort_keys=True)); return 0
 if __name__ == "__main__": raise SystemExit(main())

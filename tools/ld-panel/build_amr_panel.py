@@ -48,7 +48,7 @@ from typing import TypeVar
 
 import numpy as np
 
-from acquire_hgdp1kgp import META
+from acquire_hgdp1kgp import COHORT, META
 from materialize_reference import (HAPLOID, MT_CALLS, MT_DENSE, NEEDS_SEX, VCF, convert_chromosome, convert_haploid,
                                   mt_calls_command)
 from chromosomes import chromosome_rank
@@ -287,6 +287,35 @@ def panel_summary(out: Path, regions_file: Path, calibration: list[dict[str, str
     }
 
 
+def require_dense(source: Path, chromosomes: Iterable[str]) -> Path | None:
+    """MT's dense chrM VCF when MT is requested (refused, naming it, when absent), else None."""
+    if "MT" not in chromosomes: return None
+    dense = source / MT_DENSE
+    if not dense.exists():
+        raise SystemExit(f"MT needs {dense} (the dense chrM VCF `scripts/ld/export_mt_dense_vcf.py` writes)")
+    return dense
+
+
+def convert_haploid_amr(chrom: str, source: Path, out: Path, members: Path, threads: int, memory_mb: int,
+                        run: Callable[..., object]) -> None:
+    """Y or MT of the AMR panel by the engine's conversion, from the frozen AMR keep. Y takes the frozen sex file
+    (the engine keeps the males); MT takes the hard calls `mt-calls` wrote under ``out``."""
+    convert_haploid(chrom, out / MT_CALLS if chrom == "MT" else source / VCF.format(chrom), members / "AMR.keep",
+                    out / "pgen/AMR" / f"chr{chrom}", "AMR", members / "AMR.sex" if chrom == "Y" else None, "plink2",
+                    threads, memory_mb, run=run)
+
+
+def conversion_receipt(out: Path, chromosomes: Iterable[str]) -> dict[str, object]:
+    """What the run's receipt says of the conversions: plink2's account for the chromosomes converted here, X's count
+    of heterozygous male calls set missing, and, for Y and MT, the engine's recorded drops (counts and hashes)."""
+    pgen = out / "pgen/AMR"
+    return {"conversion": {c: conversion_counts(conversion_log(pgen / f"chr{c}")) for c in chromosomes if c not in HAPLOID},
+            "haploid_conversion": {c: json.loads((pgen / f"chr{c}.conversion.json").read_text())["provenance"]
+                                   for c in chromosomes if c in HAPLOID},
+            "haploid_het": {c: json.loads((pgen / f"chr{c}.haploid_het.json").read_text())
+                            for c in chromosomes if (pgen / f"chr{c}.haploid_het.json").exists()}}
+
+
 def conversion_log(prefix: Path) -> Path:
     """The log that holds plink2's account of the VCF read: X's is its first step's (``.x1``)."""
     first = Path(f"{prefix}.x1.log")
@@ -345,7 +374,7 @@ def main() -> int:
         # cohort and the population policy, so an EUR control member list is
         # not an input of this panel (#354).
         "inputs": {str(p): sha256(p) for p in (args.regions, args.mapping, args.samples, args.calibration_blocks,
-                                               source / "cohort_populations.tsv", source / META)}}
+                                               source / COHORT, source / META)}}
     run = out / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for directory in ("tmp", "members", "pgen/AMR", "panel", "verify", "calibration"):
         (out / directory).mkdir(parents=True, exist_ok=True)
@@ -365,7 +394,7 @@ def main() -> int:
         # against the panel's own members/, so a rerun cannot compare the panel
         # with itself. Then preflight.
         candidate = run / "members"
-        steps.run("membership", [py, str(HERE / "make_membership.py"), "--cohort", str(source / "cohort_populations.tsv"),
+        steps.run("membership", [py, str(HERE / "make_membership.py"), "--cohort", str(source / COHORT),
                                  "--mapping", str(args.mapping), "--panels", "AMR", "--samples", str(args.samples),
                                  "--out", str(candidate)])
         expected_marker = conversion_marker(pass_only=True, mac=1, members_sha=sha256(candidate / "AMR.keep"))
@@ -382,16 +411,14 @@ def main() -> int:
                                  f"({marker.read_text().strip()}); refusing to reconvert chr{chrom}")
         keep_sha = freeze_membership(candidate, members, chromosomes)
         amr = read_ids(members / "AMR.keep")
-        receipt["membership"] = {**reconcile_membership(amr, args.samples, source / "cohort_populations.tsv",
+        receipt["membership"] = {**reconcile_membership(amr, args.samples, source / COHORT,
                                                         source / META), "amr_keep_sha256": keep_sha}
-        receipt["sources"] = preflight_sources(source, [c for c in chromosomes if c != "MT"], amr)
-        dense = source / MT_DENSE
-        if "MT" in chromosomes and not dense.exists():
-            raise SystemExit(f"MT needs {dense} (the dense chrM VCF `scripts/ld/export_mt_dense_vcf.py` writes)")
+        dense = require_dense(source, chromosomes)
+        receipt["sources"] = preflight_sources(source, chromosomes, amr)
 
         # 2. Conversion, at most --readers chromosome VCFs at once.
         mt_calls = out / MT_CALLS
-        if "MT" in chromosomes:
+        if dense is not None:
             mt_calls.parent.mkdir(parents=True, exist_ok=True)
             steps.run("mt_calls", mt_calls_command(dense, mt_calls))
 
@@ -399,9 +426,8 @@ def main() -> int:
             prefix = out / "pgen/AMR" / f"chr{chrom}"
             step = 0
             if chrom in HAPLOID:
-                convert_haploid(chrom, mt_calls if chrom == "MT" else source / VCF.format(chrom), members / "AMR.keep", prefix,
-                                "AMR", members / "AMR.sex" if chrom == "Y" else None, "plink2", args.plink_threads,
-                                args.plink_memory_mb, run=lambda cmd, **_: steps.run(f"convert_chr{chrom}", list(cmd)))
+                convert_haploid_amr(chrom, source, out, members, args.plink_threads, args.plink_memory_mb,
+                                    lambda cmd, **_: steps.run(f"convert_chr{chrom}", list(cmd)))
                 return
 
             def run(cmd) -> None:
@@ -417,13 +443,7 @@ def main() -> int:
                 if not Path(f"{prefix}{suffix}").exists(): raise SystemExit(f"conversion wrote no {prefix}{suffix}")
             Path(f"{prefix}.complete").write_text(expected_marker)
         run_all(convert, pending, args.readers)
-        receipt["conversion"] = {c: conversion_counts(conversion_log(out / "pgen/AMR" / f"chr{c}")) for c in chromosomes
-                                 if c not in HAPLOID}
-        # Y and MT: what the engine's conversion dropped and kept (counts and hashes).
-        receipt["haploid_conversion"] = {c: json.loads(Path(f"{out}/pgen/AMR/chr{c}.conversion.json").read_text())["provenance"]
-                                         for c in chromosomes if c in HAPLOID}
-        receipt["haploid_het"] = {c: json.loads(Path(f"{out}/pgen/AMR/chr{c}.haploid_het.json").read_text())
-                                  for c in chromosomes if Path(f"{out}/pgen/AMR/chr{c}.haploid_het.json").exists()}
+        receipt.update(conversion_receipt(out, chromosomes))
 
         # 3. Construction.
         steps.run("construct", [py, str(HERE / "run_panels.py"), "--genotype-root", str(out / "pgen"),
@@ -466,7 +486,7 @@ def main() -> int:
             steps.run(f"calibrate_{label}", [
                 py, str(HERE / "heldout_calibration.py"), "--pfile", str(out / "pgen/AMR" / f"chr{row['chr']}"),
                 "--keep", str(members / "AMR.keep"), "--chrom", row["chr"], "--start", row["start"],
-                "--end", row["end"], "--cohort", str(source / "cohort_populations.tsv"), "--maf", str(args.maf),
+                "--end", row["end"], "--cohort", str(source / COHORT), "--maf", str(args.maf),
                 "--max-missing", str(args.max_missing), "--replicates", str(args.replicates),
                 "--out", str(result)], check=False)
 

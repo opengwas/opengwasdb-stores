@@ -161,6 +161,10 @@ def main() -> int:
                     "is converted from (default <root>/members). For #428 that is the unrelated set, never the related "
                     "members/<A>.keep; the sex files and X's males' keep stay in <root>/members")
     ap.add_argument("--chromosomes", nargs="+", default=CHROMOSOMES, choices=CHROMOSOMES)
+    ap.add_argument("--regions", type=Path, help="The regions file the panel is built from (default <root>/ld_regions_hg38.tsv); "
+                    "#428 gives the new panel's own copy, with the X, Y and MT rows")
+    ap.add_argument("--panel-dir", type=Path, help="Where the panel's blocks go (default <root>/panel). #428 gives a new "
+                    "directory, so nothing already built is touched")
     args = ap.parse_args(); source = args.root / "source"; pgen = args.root / "pgen"
     if min(args.jobs, args.pgen_jobs, args.plink_threads, args.plink_memory_mb) < 1:
         ap.error("job, thread, and memory settings must be >= 1")
@@ -207,7 +211,7 @@ def main() -> int:
                 print(future.result(), flush=True); del running[future]
     runner = Path(__file__).with_name("run_panels.py")
     return subprocess.run([sys.executable, str(runner), "--genotype-root", str(pgen),
-        "--reference-root", str(args.root / "panel"), "--regions", str(args.root / "ld_regions_hg38.tsv"),
+        "--reference-root", str(args.panel_dir or args.root / "panel"), "--regions", str(args.regions or args.root / "ld_regions_hg38.tsv"),
         "--members", str(keeps), "--ancestries", *args.ancestries,
         "--mac", str(args.mac), "--jobs", str(args.jobs)]).returncode
 if __name__ == "__main__": raise SystemExit(main())
