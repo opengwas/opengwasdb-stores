@@ -24,7 +24,7 @@ R2_CUTS = (.2, .5, .8)
 
 def cross_boundary_ld(genotypes: np.ndarray, variants: list[dict[str, object]], edge: int, *,
                       maf_threshold: float, max_missing_rate: float | None = None,
-                      sexes: list[int] | None = None) -> dict[str, object]:
+                      sexes: object | None = None) -> dict[str, object]:
     # construct_block applies exactly the panel's floor; its decomposition is unused. ``sexes`` are
     # the individuals' plink SEX, which a block outside the PARs of X, or on Y, needs (ADR 0109).
     rows = construct_block(genotypes, variants, maf_threshold=maf_threshold, max_missing_rate=max_missing_rate,

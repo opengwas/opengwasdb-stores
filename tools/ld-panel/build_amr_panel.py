@@ -49,7 +49,8 @@ from typing import TypeVar
 import numpy as np
 
 from acquire_hgdp1kgp import META
-from materialize_reference import NEEDS_SEX, VCF, convert_chromosome
+from materialize_reference import (HAPLOID, MT_CALLS, MT_DENSE, NEEDS_SEX, VCF, convert_chromosome, convert_haploid,
+                                  mt_calls_command)
 from chromosomes import chromosome_rank
 # sample_blocks: the one sampling policy the gate, the repair and this build
 # share, imported so the identity is visible and testable here too (#348).
@@ -58,9 +59,9 @@ from run_amr_pilot import (AMR, HERE, PILOT, Steps, calibration_summary, directo
                            preflight_sources, read_ids, reconcile_membership, revision, sha256, utc)
 
 T = TypeVar("T")
-#: The AMR build's chromosomes: the autosomes and X (#519). Y and MT follow the AFR/EAS/SAS/EUR panels'
-#: keeps (males, chrM-covered samples), which the AMR build does not derive yet.
-DEFAULT_CHROMOSOMES = [str(c) for c in range(1, 23)] + ["X"]
+#: The AMR build's chromosomes: the autosomes, X, Y and MT (#519). Y and MT are the engine's conversion
+#: (`opengwasdb ld convert`) of the frozen AMR keep, as for the other panels.
+DEFAULT_CHROMOSOMES = [str(c) for c in range(1, 23)] + ["X", "Y", "MT"]
 
 
 def ordered_chromosomes(rows: Iterable[dict[str, str]]) -> list[str]:
@@ -116,9 +117,9 @@ def run_all(fn: Callable[[T], object], items: Iterable[T], workers: int) -> None
             raise
 
 
-#: What each requested chromosome needs beside AMR.keep: X outside the PARs the sex file (ADR 0109). Y and MT are
-#: the engine's conversion (`opengwasdb ld convert`), which the AMR build does not run.
-COMPANIONS = {"X": ("AMR.sex",)}
+#: What each requested chromosome needs beside AMR.keep (ADR 0109): X the sex file and the males' keep (its count of
+#: heterozygous male calls reads it), Y the sex file (the engine keeps the males). MT needs nothing beside the keep.
+COMPANIONS = {"X": ("AMR.sex", "AMR.males.keep"), "Y": ("AMR.sex",)}
 
 
 def companion_files(chromosomes: Iterable[str]) -> list[str]:
@@ -139,10 +140,6 @@ def freeze_membership(candidate_dir: Path, members_dir: Path, chromosomes: Itera
     every converted chromosome and built block of this panel was made from the
     members/ bytes the panel was started with.
     """
-    haploid = [c for c in chromosomes if c in ("Y", "MT")]
-    if haploid:
-        raise SystemExit(f"chromosome(s) {' '.join(haploid)}: Y and MT are converted by the engine's `opengwasdb ld convert` "
-                         "under the owner's rules, which this build does not run; build the autosomes and X")
     frozen = members_dir / "AMR.keep.sha256"
     candidate = sha256(candidate_dir / "AMR.keep")
     if frozen.exists() and frozen.read_text().strip() != candidate:
@@ -377,6 +374,8 @@ def main() -> int:
         pending: list[str] = []
         for chrom in chromosomes:
             marker = out / "pgen/AMR" / f"chr{chrom}.complete"
+            # Y and MT always go to the engine, which reuses a current fileset by its own stamp.
+            if chrom in HAPLOID: pending.append(chrom); continue
             if not marker.exists(): pending.append(chrom); continue
             if not marker_matches(marker.read_text(), expected_marker):
                 raise SystemExit(f"pgen/AMR/chr{chrom}.complete records a different conversion "
@@ -385,12 +384,25 @@ def main() -> int:
         amr = read_ids(members / "AMR.keep")
         receipt["membership"] = {**reconcile_membership(amr, args.samples, source / "cohort_populations.tsv",
                                                         source / META), "amr_keep_sha256": keep_sha}
-        receipt["sources"] = preflight_sources(source, chromosomes, amr)
+        receipt["sources"] = preflight_sources(source, [c for c in chromosomes if c != "MT"], amr)
+        dense = source / MT_DENSE
+        if "MT" in chromosomes and not dense.exists():
+            raise SystemExit(f"MT needs {dense} (the dense chrM VCF `scripts/ld/export_mt_dense_vcf.py` writes)")
 
         # 2. Conversion, at most --readers chromosome VCFs at once.
+        mt_calls = out / MT_CALLS
+        if "MT" in chromosomes:
+            mt_calls.parent.mkdir(parents=True, exist_ok=True)
+            steps.run("mt_calls", mt_calls_command(dense, mt_calls))
+
         def convert(chrom: str) -> None:
             prefix = out / "pgen/AMR" / f"chr{chrom}"
             step = 0
+            if chrom in HAPLOID:
+                convert_haploid(chrom, mt_calls if chrom == "MT" else source / VCF.format(chrom), members / "AMR.keep", prefix,
+                                "AMR", members / "AMR.sex" if chrom == "Y" else None, "plink2", args.plink_threads,
+                                args.plink_memory_mb, run=lambda cmd, **_: steps.run(f"convert_chr{chrom}", list(cmd)))
+                return
 
             def run(cmd) -> None:
                 nonlocal step
@@ -405,7 +417,11 @@ def main() -> int:
                 if not Path(f"{prefix}{suffix}").exists(): raise SystemExit(f"conversion wrote no {prefix}{suffix}")
             Path(f"{prefix}.complete").write_text(expected_marker)
         run_all(convert, pending, args.readers)
-        receipt["conversion"] = {c: conversion_counts(conversion_log(out / "pgen/AMR" / f"chr{c}")) for c in chromosomes}
+        receipt["conversion"] = {c: conversion_counts(conversion_log(out / "pgen/AMR" / f"chr{c}")) for c in chromosomes
+                                 if c not in HAPLOID}
+        # Y and MT: what the engine's conversion dropped and kept (counts and hashes).
+        receipt["haploid_conversion"] = {c: json.loads(Path(f"{out}/pgen/AMR/chr{c}.conversion.json").read_text())["provenance"]
+                                         for c in chromosomes if c in HAPLOID}
         receipt["haploid_het"] = {c: json.loads(Path(f"{out}/pgen/AMR/chr{c}.haploid_het.json").read_text())
                                   for c in chromosomes if Path(f"{out}/pgen/AMR/chr{c}.haploid_het.json").exists()}
 

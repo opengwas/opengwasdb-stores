@@ -118,15 +118,19 @@ def mt_calls_command(dense: Path, out: Path) -> list[str]:
 
 
 def convert_haploid(chrom: str, source: Path, keep: Path, out: Path, ancestry: str, sex: Path | None,
-                    plink2: Path | str, threads: int, memory_mb: int) -> str:
-    """Y or MT by the engine's conversion. It stamps, records (`<out>.conversion.json`, `<out>.keep`) and skips
-    a fileset whose inputs are unchanged, so a rerun is cheap."""
-    complete = Path(str(out) + ".complete")
-    if complete.exists(): return f"skip {out}"
+                    plink2: Path | str, threads: int, memory_mb: int,
+                    run: Callable[..., object] | None = None) -> str:
+    """Y or MT by the engine's conversion, always called: it stamps its inputs (keep, sex, source, rule, plink2),
+    reuses a fileset they still match and converts again when one changed, writing `<out>.conversion.json` and
+    `<out>.keep`. A failing conversion raises."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(haploid_convert_command(chrom, source, keep, out, ancestry, sex, plink2, threads, memory_mb), check=True)
-    complete.write_text(f"opengwasdb ld convert {chrom}; record {out.name}.conversion.json\n")
-    return f"built {out}"
+    (run or subprocess.run)(haploid_convert_command(chrom, source, keep, out, ancestry, sex, plink2, threads, memory_mb), check=True)
+    # The receipt is the stamp the engine recorded (command, source, keep and plink2 hashes), rewritten only when it
+    # changed, so a later step that compares times with it sees a conversion that was redone, not one that was checked.
+    receipt = json.dumps(json.loads(Path(f"{out}.conversion.json").read_text())["inputs"], sort_keys=True) + "\n"
+    complete = Path(str(out) + ".complete")
+    if not complete.exists() or complete.read_text() != receipt: complete.write_text(receipt)
+    return f"converted {out}"
 
 
 def convert_one(plink2: Path, vcf: Path, keep: Path, out: Path, mac: int,
@@ -153,22 +157,28 @@ def main() -> int:
                     help="Concurrent ancestry/chromosome conversions (default 4)")
     ap.add_argument("--plink-threads", type=int, default=8); ap.add_argument("--plink-memory-mb", type=int, default=32768)
     ap.add_argument("--plink2", default="plink2", help="plink2 executable (default: resolved from PATH)")
+    ap.add_argument("--members", type=Path, help="Directory of the keep files the panel run uses, which every chromosome "
+                    "is converted from (default <root>/members). For #428 that is the unrelated set, never the related "
+                    "members/<A>.keep; the sex files and X's males' keep stay in <root>/members")
+    ap.add_argument("--chromosomes", nargs="+", default=CHROMOSOMES, choices=CHROMOSOMES)
     args = ap.parse_args(); source = args.root / "source"; pgen = args.root / "pgen"
     if min(args.jobs, args.pgen_jobs, args.plink_threads, args.plink_memory_mb) < 1:
         ap.error("job, thread, and memory settings must be >= 1")
     pgen.mkdir(parents=True, exist_ok=True)
     plink2 = args.plink2
-    mt_calls = args.root / MT_CALLS
+    mt_calls, keeps = args.root / MT_CALLS, args.members or args.root / "members"
     for ancestry in args.ancestries:
-        for chrom in (c for c in CHROMOSOMES if c in NEEDS_SEX):
+        for chrom in (c for c in args.chromosomes if c in NEEDS_SEX):
             needed = args.root / "members" / (f"{ancestry}.sex")
             if not needed.exists(): ap.error(f"chr{chrom} needs {needed} (membership writes it from the cohort's sex column)")
     dense = source / MT_DENSE
-    if dense.exists() and not Path(f"{mt_calls}.counts.json").exists():
+    if "MT" in args.chromosomes:
+        # Not a download this run waits for: the Hail export places it. Refuse now, never loop on it.
+        if not dense.exists(): ap.error(f"MT needs {dense} (the dense chrM VCF `scripts/ld/export_mt_dense_vcf.py` writes)")
         mt_calls.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(mt_calls_command(dense, mt_calls), check=True)
-    pending = [(chrom, ancestry) for chrom in CHROMOSOMES for ancestry in args.ancestries
-               if not Path(str(pgen / ancestry / f"chr{chrom}") + ".complete").exists()]
+    pending = [(chrom, ancestry) for chrom in args.chromosomes for ancestry in args.ancestries
+               if chrom in HAPLOID or not Path(str(pgen / ancestry / f"chr{chrom}") + ".complete").exists()]
     running = {}
     with ThreadPoolExecutor(max_workers=args.pgen_jobs) as pool:
         while pending or running:
@@ -177,15 +187,14 @@ def main() -> int:
                 chrom, ancestry = job; vcf = source / VCF.format(chrom)
                 members, out = args.root / "members", pgen / ancestry / f"chr{chrom}"
                 if chrom == "MT":
-                    if not dense.exists(): continue
-                    future = pool.submit(convert_haploid, chrom, mt_calls, members / f"{ancestry}.keep", out, ancestry,
+                    future = pool.submit(convert_haploid, chrom, mt_calls, keeps / f"{ancestry}.keep", out, ancestry,
                                          None, plink2, args.plink_threads, args.plink_memory_mb)
                 elif not Path(str(vcf) + ".complete").exists(): continue
                 elif chrom == "Y":
-                    future = pool.submit(convert_haploid, chrom, vcf, members / f"{ancestry}.keep", out, ancestry,
+                    future = pool.submit(convert_haploid, chrom, vcf, keeps / f"{ancestry}.keep", out, ancestry,
                                          members / f"{ancestry}.sex", plink2, args.plink_threads, args.plink_memory_mb)
                 else:
-                    future = pool.submit(convert_one, plink2, vcf, members / f"{ancestry}.keep", out,
+                    future = pool.submit(convert_one, plink2, vcf, keeps / f"{ancestry}.keep", out,
                         args.mac, args.plink_threads, args.plink_memory_mb,
                         sex=members / f"{ancestry}.sex" if chrom in NEEDS_SEX else None,
                         x_par=chrom == "X", males=members / f"{ancestry}.males.keep" if chrom == "X" else None)
@@ -199,6 +208,6 @@ def main() -> int:
     runner = Path(__file__).with_name("run_panels.py")
     return subprocess.run([sys.executable, str(runner), "--genotype-root", str(pgen),
         "--reference-root", str(args.root / "panel"), "--regions", str(args.root / "ld_regions_hg38.tsv"),
-        "--members", str(args.root / "members"), "--ancestries", *args.ancestries,
+        "--members", str(keeps), "--ancestries", *args.ancestries,
         "--mac", str(args.mac), "--jobs", str(args.jobs)]).returncode
 if __name__ == "__main__": raise SystemExit(main())

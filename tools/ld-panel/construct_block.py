@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import subprocess
@@ -17,6 +18,7 @@ import tempfile
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from scratch import scratch_dir
 
@@ -31,9 +33,19 @@ for _thread_var in (
 import numpy as np
 import scipy.linalg
 
-from opengwasdb.ld.build import alleles
 from opengwasdb.variants.normalise import normalise_chromosome
 from opengwasdb.variants.ploidy import MALE_X_CODING, Zone, span_zone
+
+
+if TYPE_CHECKING:
+    from opengwasdb.ld.build import alleles
+
+
+def _alleles():
+    """The engine's `alleles`, imported when a block outside the diploid zones needs it: the package it sits in
+    pulls zarr, which an autosomal block never uses (0.3 s a process, across every block of a panel)."""
+    from opengwasdb.ld.build import alleles
+    return alleles
 
 
 @dataclass(frozen=True)
@@ -89,27 +101,29 @@ def counted_alleles(variants: list[dict[str, object]]) -> list[str]:
     return counted
 
 
-#: A kept sample's `SEX` in plink's coding.
-MALE, FEMALE = 1, 2
 #: Labels that name a PAR rather than a chromosome: a PAR variant is kept on X (ADR 0109, D3).
 PAR_LABELS = ("XY", "PAR1", "PAR2")
 
 
-def engine_sexes(sexes: list[int] | None, ids: list[str]) -> alleles.Sexes:
-    """``sexes`` (plink SEX per individual, 0 unknown) as the engine's `Sexes`; no sexes is all unknown."""
-    codes = sexes if sexes is not None else [0] * len(ids)
-    return alleles.Sexes(tuple(ids), np.array([c == MALE for c in codes], dtype=bool),
-                         np.array([c in (MALE, FEMALE) for c in codes], dtype=bool))
+def unknown_sexes(ids: list[str]) -> alleles.Sexes:
+    """No individual's sex is known: what a caller that gives none says."""
+    none = np.zeros(len(ids), dtype=bool)
+    return _alleles().Sexes(tuple(ids), none, none.copy())
 
 
-def extracted_sexes(work: Path, ids: list[str]) -> list[int]:
-    """Each id's plink ``SEX`` (1 male, 2 female, 0 unknown) from the psam of the individuals
-    ``_plink_extract`` wrote into ``work``, in the order of ``ids`` (read by the engine's `sexes`)."""
-    found = alleles.sexes([work / "block.psam"], tuple(ids), "block")
-    return [0 if not k else (MALE if m else FEMALE) for m, k in zip(found.male, found.known, strict=True)]
+def take_sexes(sexes: alleles.Sexes | None, rows: np.ndarray) -> alleles.Sexes | None:
+    """``sexes`` of the individuals ``rows`` (a boolean mask or indices), as a half of a split takes them."""
+    if sexes is None: return None
+    return _alleles().Sexes(tuple(np.asarray(sexes.iids)[rows]), sexes.male[rows], sexes.known[rows])
 
 
-def block_ploidy(variants: list[dict[str, object]], sexes: list[int] | None, n: int,
+def extracted_sexes(work: Path, ids: list[str]) -> alleles.Sexes:
+    """The sexes of ``ids`` from the psam of the individuals ``_plink_extract`` wrote into ``work``,
+    read by the engine's `sexes` (an id the psam lacks, or a psam without SEX, is unknown)."""
+    return _alleles().sexes([work / "block.psam"], tuple(ids), "block")
+
+
+def block_ploidy(variants: list[dict[str, object]], sexes: alleles.Sexes | None, n: int,
                  ids: list[str] | None = None, panel: str = "block") -> tuple[dict[str, object] | None, Zone | None]:
     """The block's ploidy record and its one-copy zone (``None``: everyone has two copies, as on the
     autosomes and X's PARs).
@@ -131,32 +145,32 @@ def block_ploidy(variants: list[dict[str, object]], sexes: list[int] | None, n: 
     positions = np.array([int(v["pos"]) for v in variants], dtype=np.int64)
     zone = span_zone(chrom, int(positions.min()), int(positions.max()))     # refuses a PAR boundary crossing
     record: dict[str, object] = {"chromosome": chrom, "zone": zone.name}
-    if sexes is not None and len(sexes) != n:
+    if sexes is not None and len(sexes.iids) != n:
         raise ValueError("sexes length does not match genotypes")
     if zone is Zone.DIPLOID:
         return record, None
     if zone is not Zone.MT:
-        known = engine_sexes(sexes, ids if ids is not None else [str(i) for i in range(n)])
-        if zone is Zone.Y_MALE: alleles.require_males(known, panel)
-        else: alleles.require_known(known, chrom, panel)
+        known = sexes if sexes is not None else unknown_sexes(ids if ids is not None else [str(i) for i in range(n)])
+        if zone is Zone.Y_MALE: _alleles().require_males(known, panel)
+        else: _alleles().require_known(known, chrom, panel)
         record.update(n_males=known.males, n_females=known.females)
     if zone is Zone.X_HEMIZYGOUS:
         record["male_x_coding"] = MALE_X_CODING
     return record, zone
 
 
-def copy_counts(g: np.ndarray, variants: list[dict[str, object]], zone: Zone, sexes: list[int] | None,
+def copy_counts(g: np.ndarray, variants: list[dict[str, object]], zone: Zone, sexes: alleles.Sexes | None,
                 ids: list[str] | None, panel: str = "block") -> tuple[np.ndarray, np.ndarray]:
     """Each column's counted-allele copies and allele total over the called individuals, by the
     engine's `alleles.counts` (a one-copy individual weighs 1/2; a call that is not 0 or 2 is refused)."""
     names = ids if ids is not None else [str(i) for i in range(len(g))]
-    return alleles.counts(np.full(len(variants), zone.value, dtype=np.int8), np.asarray(g, dtype=np.float64).T,
-                          engine_sexes(sexes, names), [f"{v['chrom']}:{v['pos']}" for v in variants], panel)
+    return _alleles().counts(np.full(len(variants), zone.value, dtype=np.int8), np.asarray(g, dtype=np.float64).T,
+                             sexes if sexes is not None else unknown_sexes(names), [f"{v['chrom']}:{v['pos']}" for v in variants], panel)
 
 
 def standardised_ea_dosages(genotypes: np.ndarray, variants: list[dict[str, object]],
                             rows: list[dict[str, object]], *,
-                            sexes: list[int] | None = None) -> tuple[np.ndarray, np.ndarray]:
+                            sexes: alleles.Sexes | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Unit-norm centred effect-allele dosages for panel ``rows``, and their EAF.
 
     ``genotypes`` and ``variants`` are as :func:`construct_block` takes them;
@@ -206,7 +220,7 @@ def construct_block(
     max_missing_rate: float | None = None,
     cumulative_variance_target: float = 0.99,
     component_floor: int = 250,
-    sexes: list[int] | None = None,
+    sexes: alleles.Sexes | None = None,
     conversion: dict[str, object] | None = None,
 ) -> BlockResult:
     """Filter by one variant floor and return a stable eigendecomposition and provenance.
@@ -217,7 +231,7 @@ def construct_block(
     not dilute it. ``max_missing_rate``, when given, drops variants with a
     larger share of individuals uncalled.
 
-    ``sexes`` is each individual's plink ``SEX`` (1 male, 2 female). On X outside the PARs, Y and
+    ``sexes`` is the engine's `alleles.Sexes` of the individuals (`extracted_sexes` reads it from the psam). On X outside the PARs, Y and
     MT an individual has one copy and is coded 0/2 (owner ruling D1, ADR 0109), so EAF and MAC
     count allele copies, not twice the individuals: a male outside X's PARs weighs 1/2, Y is built
     from males, and MT is haploid in everyone. X outside the PARs and Y need every ``sexes``. The
@@ -364,11 +378,14 @@ def construct_block(
     return BlockResult(table, vals, vecs[:, :k], provenance)
 
 
-def conversion_provenance(record: Path) -> dict[str, object]:
+def conversion_provenance(record: Path, keep: Path) -> dict[str, object]:
     """The counts and hashes the engine's conversion recorded for its fileset (its record's ``provenance``
-    entry), which a block built from that fileset carries."""
+    entry), which a block built from that fileset carries. ``keep`` is the keep the block is built from: it must be
+    the conversion's effective keep (its ``keep_sha256``), or the block would not be of the samples converted."""
     made = json.loads(record.read_text()).get("provenance")
     if not isinstance(made, dict): raise ValueError(f"{record} holds no conversion provenance")
+    if hashlib.sha256(keep.read_bytes()).hexdigest() != made["keep_sha256"]:
+        raise ValueError(f"{keep} is not the effective keep of the conversion in {record} (keep_sha256 {made['keep_sha256'][:12]})")
     return made
 
 
@@ -496,7 +513,7 @@ def main() -> int:
             interval=f"{args.chrom}:{args.start}-{args.end}", mac_threshold=args.mac,
             maf_threshold=args.maf, max_missing_rate=args.max_missing,
             cumulative_variance_target=args.cumvar, component_floor=args.min_k,
-            conversion=conversion_provenance(args.conversion) if args.conversion else None)
+            conversion=conversion_provenance(args.conversion, args.keep) if args.conversion else None)
     _atomic_outputs(args.out, result)
     return 0
 

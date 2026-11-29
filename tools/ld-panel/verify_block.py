@@ -118,10 +118,10 @@ def repaired_failures(backup: Path | None, rows: list[dict[str, str]], *, base: 
 def verify_block(base: Path, genotypes: np.ndarray | None = None,
                  variants: list[dict[str, object]] | None = None, *,
                  thresh: float = 0.9, rtol: float = 1e-6, backup: Path | None = None,
-                 sexes: list[int] | None = None) -> dict[str, object]:
+                 sexes: object | None = None) -> dict[str, object]:
     """Return a report whose ``failures`` lists every failed check by name.
 
-    ``sexes`` is each genotyped individual's plink ``SEX``, which the EAF of a block outside the
+    ``sexes`` is the genotyped individuals' `alleles.Sexes`, which the EAF of a block outside the
     PARs of X, or on Y, counts allele copies from (ADR 0109): without it such a block fails ``binding``.
 
     ``backup`` is the pre-repair copy of a block that carries a repair record,

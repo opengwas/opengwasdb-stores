@@ -72,5 +72,9 @@ byte-identical to before). Its input is Eagle's HapMap2 map with X,
 - Y `2781480-56887902` (male-specific region) and MT `1-16569`: one block each.
 
 Their variant tables count allele copies (a male outside X's PARs weighs 1/2; Y is males only; MT is haploid),
-and Y and MT use MAC >= 10 and complete variants only. Y is built from `<ancestry>.males.keep`, MT from
-`<ancestry>.mt.keep` (the unrelated keep minus the samples with no chrM call), X from `<ancestry>.keep`.
+and Y and MT use MAC >= 10 and complete variants only. Y and MT are converted by the engine
+(`opengwasdb ld convert`) from the keep the panel run uses (the unrelated set), and their blocks are built from the
+conversion's effective `<prefix>.keep`: for Y the males the owner's rule kept (sites missing in more than 5% of the
+ancestry's males dropped, then males missing more than 2% of the rest, then complete variants with MAC >= 10), for MT
+the keep less the samples with no chrM call. Each block's provenance carries the conversion's recorded drops
+(`conversion`). X is built from `<ancestry>.keep`.

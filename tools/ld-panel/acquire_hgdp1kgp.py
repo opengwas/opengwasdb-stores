@@ -57,7 +57,9 @@ def verify_index(path: Path, *, run=subprocess.run) -> None:
 def labels(meta: Path, output: Path) -> None:
     marker = output.with_name(output.name + ".complete")
     # A table written before sex was kept (#519) lacks the column, so it is not the cache.
-    if output.exists() and marker.exists() and "sex_karyotype" in output.open().readline(): return
+    if output.exists() and marker.exists():
+        with output.open() as cached:
+            if "sex_karyotype" in cached.readline(): return
     tmp = output.with_suffix(".tmp")
     with gzip.open(meta, "rt") as source, tmp.open("w", newline="") as dest:
         reader = csv.DictReader(source, delimiter="\t")
