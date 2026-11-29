@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ld_registry.record import IMPORTED_MATRIX, lookup
+from ld_registry.record import AUTOSOMES, CHROMOSOMES, IMPORTED_MATRIX, lookup
 from ogstores.store_info import Runner, run_engine_json
 
 #: Each provenance field of a record, and where `opengwasdb ld info` keeps it.
@@ -95,3 +95,19 @@ def _description_object(description: Any) -> dict[str, Any]:
             "(ogld build-inputs.md §12)"
         )
     return parsed
+
+
+def chromosomes_of(info: dict[str, Any]) -> list[str] | None:
+    """The chromosomes the Store holds, from its own provenance; None for the autosomes, 1 to 22 (an absent field).
+
+    A Genotype Store names its filesets (`chr<N>.pgen`), which is exact; any other Store holds
+    the autosomes plus the non-autosomes `variant_filters.ploidy.chromosomes` records.
+    """
+    pins = info.get("filesets")
+    names: set[str] = set()
+    if isinstance(pins, list):
+        names = {Path(str(pin.get("pgen", {}).get("path", ""))).stem.removeprefix("chr") for pin in pins if isinstance(pin, dict)}
+    if not names & set(CHROMOSOMES):
+        names = {*AUTOSOMES, *(lookup(info, "variant_filters.ploidy.chromosomes")[1] or ())}
+    found = [c for c in CHROMOSOMES if c in names]
+    return None if found == list(AUTOSOMES) else found

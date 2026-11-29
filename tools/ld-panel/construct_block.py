@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ld_registry.conversion import effective_keep_provenance
 from scratch import scratch_dir, sha256
 
 # Block-level process parallelism is the only parallel layer. Prevent each
@@ -381,12 +382,9 @@ def construct_block(
 def conversion_provenance(record: Path, keep: Path) -> dict[str, object]:
     """The counts and hashes the engine's conversion recorded for its fileset (its record's ``provenance``
     entry), which a block built from that fileset carries. ``keep`` is the keep the block is built from: it must be
-    the conversion's effective keep (its ``keep_sha256``), or the block would not be of the samples converted."""
-    made = json.loads(record.read_text()).get("provenance")
-    if not isinstance(made, dict): raise ValueError(f"{record} holds no conversion provenance")
-    if sha256(keep) != made["keep_sha256"]:
-        raise ValueError(f"{keep} is not the effective keep of the conversion in {record} (keep_sha256 {made['keep_sha256'][:12]})")
-    return made
+    the conversion's effective keep (its ``keep_sha256``), or the block would not be of the samples converted.
+    The check is the registry's, `ld_registry.conversion` (opengwasdb#519)."""
+    return effective_keep_provenance(record, keep)
 
 
 def _atomic_outputs(base: Path, result: BlockResult) -> None:

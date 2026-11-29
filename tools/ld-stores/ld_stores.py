@@ -92,8 +92,9 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--pgen-root", type=Path, default=host.pgen_root)
     build.add_argument("--keep-root", type=Path, default=host.keep_root)
     build.add_argument("--pcs-root", type=Path, default=host.pcs_root)
-    build.add_argument("--ld-stores-root", type=Path, default=host.ld_stores_root,
-                       help="the published LD Stores, whose source.sha256 a Genotype Store's staged copies must match")
+    build.add_argument("--ld-stores-root", type=Path,
+                       help="the published LD Stores, whose source.sha256 a Genotype Store's staged copies must match "
+                            f"(default: {host.ld_stores_root}); not for --store Y or MT, which have none")
     build.add_argument("--ld-root", type=Path, default=REPO_ROOT / record.LD_ROOT)
 
     again = commands.add_parser("rebuild", help="rebuild a recorded Store into a new directory, and accept it")
@@ -132,7 +133,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
-            inputs = recipe.Inputs(args.pgen_root, args.keep_root, args.pcs_root, ld_stores_root=args.ld_stores_root)
+            if args.ld_stores_root is not None and args.store in recipe.HAPLOID_STORES:
+                raise recipe.RecipeRefusal(
+                    f"--ld-stores-root does not apply to --store {args.store}: no published LD Store holds it")
+            inputs = recipe.Inputs(args.pgen_root, args.keep_root, args.pcs_root,
+                                   ld_stores_root=args.ld_stores_root or host.ld_stores_root)
             if args.store:
                 if args.kind != "genotype_store":
                     raise recipe.RecipeRefusal(f"--store {args.store} builds a genotype_store, not an {args.kind}")

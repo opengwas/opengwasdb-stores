@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import os
 import shlex
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -33,7 +33,7 @@ import yaml
 from ld_registry import record
 from ld_registry.argv import values as argv_values
 from ld_registry.ids import require_valid_ld_id
-from ld_registry.provenance import ld_info, provenance_sha256, record_provenance, source_sha256
+from ld_registry.provenance import chromosomes_of, ld_info, provenance_sha256, record_provenance, source_sha256
 from ogstores.store_info import Runner
 from ogstores.store_size import store_size_on_disk, walk_no_follow
 
@@ -218,7 +218,6 @@ def write_record(
     size: Callable[[Path], int] = store_size_on_disk,
     measure_links: Callable[[Path], dict[str, str]] = links,
     rebuild: dict[str, Any] | None = None,
-    chromosomes: Sequence[str] | None = None,
 ) -> Written:
     """Write `<ld_root>/<ld_id>/record.yaml` from the LD Store at `location`, and `rebuild` when the build gives it."""
     require_valid_ld_id(ld_id)
@@ -240,6 +239,7 @@ def write_record(
         "kind": kind,
         "location": str(location),
         "provenance": record_provenance(info),
+        "chromosomes": chromosomes_of(info),
         "provenance_sha256": provenance_sha256(info),
         "measured": {
             "store_bytes": size(location),
@@ -261,11 +261,11 @@ def write_record(
         raise WriterRefusal(f"{path}: {'; '.join(unread)}: a rebuild names its inputs as its commands read them "
                             "and the Store pinned them")
 
-    written = {**existing, "ld_id": ld_id, **{name: computed[name] for name in record.WRITER_FIELDS}}
+    written = {**existing, "ld_id": ld_id, **{name: computed[name] for name in record.WRITER_FIELDS if computed[name] is not None}}
+    if computed["chromosomes"] is None:
+        written.pop("chromosomes", None)  # absent is the autosomes
     if pinned is not None:
         written["rebuild"] = pinned
-    if chromosomes is not None:
-        written["chromosomes"] = list(chromosomes)
     order = [f.name for f in record.FIELDS if "." not in f.name]
     document = {key: written[key] for key in order if key in written}
     document.update((key, value) for key, value in written.items() if key not in document)
@@ -273,8 +273,7 @@ def write_record(
     # A writer value that breaks the spec came from the Store, and a published
     # Store never changes, so no rewrite could mend it: refuse before writing.
     # A field a person has still to write is the CLI's to report afterwards.
-    ours = (set(record.WRITER_FIELDS) | ({"rebuild"} if rebuild is not None else set())
-            | ({"chromosomes"} if chromosomes is not None else set()))
+    ours = set(record.WRITER_FIELDS) | ({"rebuild"} if rebuild is not None else set())
     malformed = [e for e in record.validate(document, path) if e.field.split(".")[0] in ours]
     if malformed:
         raise WriterRefusal("; ".join(str(error) for error in malformed))

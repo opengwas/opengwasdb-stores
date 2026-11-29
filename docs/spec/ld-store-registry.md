@@ -50,7 +50,7 @@ the writer owns.
 | `issue` | person | no | the issue that built it, such as `ogld#7` |
 | `notes` | person | no | anything else a reader needs |
 | `unrecorded_targets` | person | no | targets of the Store's links that no record describes, each a `path` (absolute) and its `reason`; see the index's links check |
-| `chromosomes` | the build (through the writer's `chromosomes` option), or a person | no | the chromosomes the Store holds, each one of `1`..`22`, `X`, `Y`, `MT`; absent means the autosomes. A Store holding `Y` or `MT` must carry that chromosome's conversion hashes in `provenance.ploidy.conversions` (below) |
+| `chromosomes` | writer | no | the chromosomes the Store holds, each one of `1`..`22`, `X`, `Y`, `MT`, derived from its provenance (a Genotype Store's filesets; else the autosomes and `variant_filters.ploidy.chromosomes`); absent means the autosomes. Its non-autosomes must equal `provenance.ploidy.chromosomes`, or the record is refused; a Store holding `Y` or `MT` must carry that chromosome's conversion hashes in `provenance.ploidy.conversions` (below) |
 | `rebuild` | the build (through the writer's `--rebuild`), or a person for a Store built before the registry | yes | how the Store is rebuilt; below |
 | `location` | writer | yes | the Store's absolute path, as the writer was given it |
 | `provenance` | writer | yes | the Store's own provenance; below |
@@ -332,13 +332,22 @@ without `--store` is unchanged.
   `--mac-min-haploid 10`, the engine's default, so its recorded command says it.
   All three share `r_scale` 511, since clumping refuses a Y or MT Store whose
   `r_scale` differs from the ancestry's main Store's.
+- **Order.** A Y or MT Store is planned after its panel's main Store and depends
+  on it: by the owner's ruling (28 Nov 2026, #519) it is PC-adjusted (k = 10)
+  and borrows the main Store's PC Check, because a build of Y or MT alone fails
+  the PC Check (no autosomal window; exit 2 at opengwasdb v0.29.0). The engine
+  option that borrows it is not wired yet, so the Y and MT plans cannot be built
+  until it is.
 - **Refusals**, before anything is staged or run: a Y or MT input whose keep's
-  sha256 is not the `kept.keep_sha256` of its `.conversion.json` (naming both files),
-  or whose conversion record is missing; and an X psam with no `SEX` column or a
-  kept sample of sex other than 1 or 2 (naming the samples).
-- **Staged copies** of these Stores are not checked against a published LD
-  Store's `source.sha256`, since none holds X, Y or MT; the engine pins them
-  in the Store's own provenance. Only the keep of Y and MT is checked, as above.
+  sha256 is not the `provenance.keep_sha256` of its `.conversion.json` (naming both
+  files; one check, `ld_registry.conversion`, which the LD panel's block construction
+  calls too), or whose conversion record is missing; and an X psam with no `SEX`
+  column or a sample of the main keep whose sex is other than 1 or 2 (naming the
+  samples). `--ld-stores-root` is refused with `--store Y` or `MT`.
+- **Staged copies.** The main Store's autosomes, keep and PC File are checked
+  against the panel's published LD Store's `source.sha256`, as before; its X is not,
+  since that LD Store never held it. Y and MT have no LD Store: only their keep is
+  checked, against its conversion record.
 - The record's `chromosomes` and `provenance.ploidy` carry each Store's
   chromosomes and the conversion hashes.
 

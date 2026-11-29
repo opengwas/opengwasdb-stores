@@ -144,7 +144,8 @@ def _unrecorded_targets(value: Any) -> str | None:
 
 
 #: The chromosomes a Store may hold: the autosomes, X, and the converted Y and MT (ADR 0109).
-CHROMOSOMES: tuple[str, ...] = (*map(str, range(1, 23)), "X", "Y", "MT")
+AUTOSOMES: tuple[str, ...] = tuple(map(str, range(1, 23)))
+CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X", "Y", "MT")
 #: The chromosomes whose fileset is converted by the owner's rule, so a record carries their conversion's hashes.
 CONVERTED_CHROMOSOMES: tuple[str, ...] = ("Y", "MT")
 
@@ -194,9 +195,9 @@ FIELDS: tuple[Field, ...] = (
     Field("unrecorded_targets", PERSON, False, _unrecorded_targets),
     # Written by the build that made the Store (the writer's `rebuild` option,
     # #541), or by a person for a Store built before the registry.
-    # The chromosomes the Store holds, as the build's `--pgen` files name them (opengwasdb#519: a
-    # panel is three Stores, main with X, Y alone, and MT alone). Absent: the autosomes, 1 to 22.
-    Field("chromosomes", BUILD_OR_PERSON, False, _chromosome_list),
+    # The chromosomes the Store holds, derived from its own provenance by the writer (`provenance.chromosomes_of`;
+    # opengwasdb#519: a panel is three Stores, main with X, Y alone, and MT alone). Absent: the autosomes, 1 to 22.
+    Field("chromosomes", WRITER, False, _chromosome_list),
     Field("rebuild", BUILD_OR_PERSON, True, _mapping),
     Field("rebuild.repository", BUILD_OR_PERSON, True, _text),
     Field("rebuild.version", BUILD_OR_PERSON, True, _text),
@@ -298,16 +299,31 @@ def _genotype_bytes_errors(document: Mapping[str, Any], path: Path) -> list[Reco
     return []
 
 
+def _unrecorded_ploidy(document: Mapping[str, Any], path: Path) -> list[RecordError]:
+    """A record with no `chromosomes` is autosomes-only, so its provenance records no non-autosome."""
+    built = lookup(document, "provenance.ploidy.chromosomes")[1]
+    if document.get("chromosomes") is None and built:
+        return [RecordError(path, "chromosomes", f"is absent, so the autosomes, but provenance.ploidy.chromosomes is {built!r}")]
+    return []
+
+
 def _chromosome_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
     """A Store holding Y or MT carries each one's conversion hashes in `provenance.ploidy.conversions`."""
     chromosomes = document.get("chromosomes")
     if not isinstance(chromosomes, list):
-        return []  # absent means the autosomes; a malformed one has its own error
+        return _unrecorded_ploidy(document, path)  # absent means the autosomes; a malformed one has its own error
     ploidy = lookup(document, "provenance.ploidy")[1]
     if not isinstance(ploidy, Mapping):
         ploidy = {}
     conversions = ploidy.get("conversions")
     errors: list[RecordError] = []
+    held = {c for c in chromosomes if c not in AUTOSOMES}
+    built = ploidy.get("chromosomes")
+    if held != set(built if isinstance(built, list) else ()):
+        errors.append(RecordError(
+            path, "chromosomes",
+            f"{chromosomes!r} disagrees with provenance.ploidy.chromosomes {built!r}: its non-autosomes must be "
+            "the ones the build recorded"))
     for chromosome in (c for c in CONVERTED_CHROMOSOMES if c in chromosomes):
         entry = conversions.get(f"chr{chromosome}.pgen") if isinstance(conversions, Mapping) else None
         if not isinstance(entry, Mapping) or _sha256(entry.get("keep_sha256")) or _sha256(entry.get("samples_sha256")):
