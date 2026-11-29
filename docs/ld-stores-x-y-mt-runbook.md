@@ -32,7 +32,9 @@ that tag (`ENGINE`), after the reference data of the ld-panel runbook exist (the
 chrM calls, `sex.tsv`):
 
 ```
-cd $ENGINE && pixi run -e dev python scripts/ld/build_hgdp1kgp.py convert --chrom X Y MT   # all panels; see its docstring for --panel
+cd $ENGINE && pixi run -e dev python scripts/ld/build_hgdp1kgp.py convert --chrom X --chrom Y --chrom MT
+# --chrom and --panel are repeatable flags (append), not lists; with no --panel, all five panels. Its default
+# --chrom is 1-22, X, Y and MT: name X, Y and MT to leave the autosomes alone. Also --jobs, --threads, --memory.
 ```
 
 It writes `chr{X,Y,MT}.*` and, for Y and MT, `.keep` and `.conversion.json` under `$PGEN/<P>/`, only new files. Check
