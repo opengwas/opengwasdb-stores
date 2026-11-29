@@ -28,14 +28,30 @@ test -s $REF/source/gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz      # the
 test ! -e $REF/panel-unrelated                                   # the new panel does not exist yet
 ```
 
-Then record every existing file's hash (excluding `panel-unrelated/`), and check it after each step and at the end:
+Then take the before-listing, and arrange for the after-check to run however the regeneration ends. The check is
+`docs/ld-panel-ref-check.sh` (the method of opengwasdb's Pan-UKB X runbook). It is **not** a `sha256sum` of everything
+under `$REF`: that is 3.7 TB in 32,542 files, about 7.4 TB read across the two checks, and takes hours.
 
 ```
-cd $REF && find . -path ./panel-unrelated -prune -o -type f -print0 | xargs -0 sha256sum > /data/opengwasdb/work/tmp/ldpanel-before.sha256
-cd $REF && sha256sum --quiet -c /data/opengwasdb/work/tmp/ldpanel-before.sha256 && echo "existing files unchanged"
+set -euo pipefail
+cd $STORES
+export REF CHECKS=/data/opengwasdb/work/tmp/ldpanel-ref-check
+mkdir -p $CHECKS
+source docs/ld-panel-ref-check.sh
+ref_snapshot before
+trap ref_after_check EXIT      # runs the after-check from here on, even when a step fails
 ```
 
-`sha256sum -c` fails on any existing file that changed or went missing; new files do not matter to it.
+- It lists every existing entry under `$REF`, excluding `panel-unrelated/`, with `find -printf '%i %s %T@ %m %n %y %P'`,
+  before and after. **Every existing entry must be unchanged** (inode, size, mtime, mode, link count, type). New entries
+  may appear only at the paths this runbook names (the check's `NEW_OK`); a directory that gains one may change its own
+  size, mtime and link count.
+- It hashes with sha256 every existing file under 64 MB (keeps, membership, regions, cohort tables, provenance) and
+  about 200 larger files, the same 200 each time (awk `srand(519)`).
+- It runs under `set -euo pipefail` and avoids SIGPIPE (`awk 'NR<=N'`, never `head`). Measured read-only on `$REF`:
+  `ref_snapshot before` took 1,408 s (23.5 min) on 29 Nov 2026: 32,542 entries listed, 32,230 files hashed
+  (the 32,030 under 64 MB and 200 sampled larger ones), 990,735,425,733 bytes (0.99 TB) read. The after-snapshot reads the same
+  files, so the two checks cost about 47 min, against about 7.4 TB read by hashing everything.
 
 ## Steps
 
@@ -126,7 +142,7 @@ cd $REF && sha256sum --quiet -c /data/opengwasdb/work/tmp/ldpanel-before.sha256 
 
 ## After the run
 
-Run the `sha256sum --quiet -c` check of step 0 again: every existing file must be unchanged. New paths are exactly
-those named above: nothing under `$REF` outside `panel-unrelated/`, `source/cohort_populations.sexed.tsv*`,
-the dense chrM VCF with its `.tbi` and `.provenance.json` under `source/`, `members/<A>.{sex,males.keep}`, `pgen/<A>/chr{X,Y,MT}.*` and `derived/` should be new
-(`find $REF -newer /data/opengwasdb/work/tmp/ldpanel-before.sha256 -type f` lists them).
+The `trap ref_after_check EXIT` of step 0 runs the after-check, and prints `existing entries unchanged (N new entries,
+all at named paths)`, or names each change in `$CHECKS/compare.txt` and exits 1. New paths are exactly those named
+above: nothing under `$REF` outside `panel-unrelated/`, `source/cohort_populations.sexed.tsv*`, the dense chrM VCF with its
+`.tbi` and `.provenance.json` under `source/`, `members/<A>.{sex,males.keep}`, `pgen/<A>/chr{X,Y,MT}.*` and `derived/`.
