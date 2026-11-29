@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""The HGDP+1kGP recipe builds X, Y and MT (opengwas/opengwasdb#519; ADR 0109 decisions 5, 13, 14, 15).
+
+A panel's recipe is three Genotype Stores, one sample axis each: the main Store (1-22 and X, the
+unrelated keep, X needing every kept sample's sex), the Y Store (Y alone, its effective keep) and
+the MT Store (MT alone, its effective keep). Every test runs a fake engine; none builds.
+
+Run from the repository root:
+    python3 tests/ld-registry/test_ld_stores_xymt.py
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from ld_registry import recipe, record
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_ld_stores import HOST  # noqa: E402
+
+PGEN = HOST.pgen_root / "EUR"
+OUT = Path("/o")
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+class TestThreeStoresAPanel(unittest.TestCase):
+    """Seam 1."""
+
+    def setUp(self) -> None:
+        self.main, self.y, self.mt = recipe.plan_panel("EUR", OUT, HOST)
+
+    def test_each_store_holds_its_chromosomes(self) -> None:
+        self.assertEqual(self.main.chromosomes, (*map(str, range(1, 23)), "X"))
+        self.assertEqual(self.y.chromosomes, ("Y",))
+        self.assertEqual(self.mt.chromosomes, ("MT",))
+        self.assertEqual({p.kind for p in (self.main, self.y, self.mt)}, {"genotype_store"})
+
+    def test_the_main_store_reads_the_unrelated_keep_and_every_chromosome_but_y_and_mt(self) -> None:
+        staged = OUT / "main" / "pgen"
+        self.assertEqual(
+            recipe.argv_values(self.main.build, "--pgen"),
+            [str(staged / f"chr{c}.pgen") for c in (*range(1, 23), "X")],
+        )
+        self.assertEqual(recipe.argv_values(self.main.build, "--keep"), [str(OUT / "main" / "inputs" / "EUR.keep")])
+        self.assertIn((HOST.keep_root / "EUR.keep", OUT / "main" / "inputs" / "EUR.keep"), self.main.copies)
+        self.assertEqual(self.main.sex_psam, OUT / "main" / "pgen" / "chrX.psam")
+
+    def test_y_and_mt_read_their_effective_keep(self) -> None:
+        for plan, chrom in ((self.y, "Y"), (self.mt, "MT")):
+            with self.subTest(chrom=chrom):
+                base = OUT / chrom
+                self.assertEqual(recipe.argv_values(plan.build, "--pgen"), [str(base / "pgen" / f"chr{chrom}.pgen")])
+                self.assertEqual(recipe.argv_values(plan.build, "--keep"), [str(base / "inputs" / f"chr{chrom}.keep")])
+                self.assertIn((PGEN / f"chr{chrom}.keep", base / "inputs" / f"chr{chrom}.keep"), plan.copies)
+                # the engine reads the conversion record beside the staged pgen
+                self.assertIn(
+                    (PGEN / f"chr{chrom}.conversion.json", base / "pgen" / f"chr{chrom}.conversion.json"), plan.copies
+                )
+                self.assertIsNone(plan.sex_psam)
+
+    def test_every_store_shares_r_scale_and_the_flags(self) -> None:
+        for plan in (self.main, self.y, self.mt):
+            self.assertEqual(recipe.argv_values(plan.build, "--r-scale"), ["511"])
+            self.assertEqual(recipe.argv_values(plan.build, "--t-partner"), ["0.01"])
+            self.assertEqual(recipe.argv_values(plan.build, "--k"), ["10"])
+            self.assertEqual(recipe.argv_values(plan.build, "--mac-min"), ["20"])
+            self.assertEqual(recipe.argv_values(plan.build, "--ancestry"), ["EUR"])
+            self.assertIn("--genotypes", plan.build)
+        self.assertEqual(recipe.argv_values(self.main.build, "--mac-min-haploid"), [])
+        for plan in (self.y, self.mt):
+            self.assertEqual(recipe.argv_values(plan.build, "--mac-min-haploid"), ["10"])
+
+    def test_each_has_its_own_name_and_panel_id_and_validates(self) -> None:
+        names = {p.store.name for p in (self.main, self.y, self.mt)}
+        self.assertEqual(len(names), 3)
+        self.assertEqual(self.y.store, OUT / "Y" / "hgdp1kgp-v2-EUR-Y-k10.store")
+        self.assertEqual(recipe.argv_values(self.y.build, "--panel-id"), ["hgdp1kgp-v2-EUR-Y"])
+        for plan in (self.main, self.y, self.mt):
+            self.assertEqual(plan.validate[:3], ("opengwasdb", "ld", "validate"))
+            self.assertEqual(plan.validate[-1], str(plan.store))
+            self.assertEqual(plan.script, "opengwasdb ld build --genotypes")
+
+    def test_the_shared_pc_file_is_the_panels(self) -> None:
+        for plan in (self.main, self.y, self.mt):
+            self.assertIn((HOST.pcs_root / "EUR.eigenvec", plan.store.parent / "inputs" / "EUR.eigenvec"), plan.copies)
+
+    def test_autosome_only_planning_is_unchanged(self) -> None:
+        plan = recipe.plan_build("genotype_store", "EUR", OUT, HOST)
+        self.assertEqual(plan.chromosomes, tuple(map(str, range(1, 23))))
+        self.assertEqual(plan.store, OUT / "hgdp1kgp-v2-EUR-k10.store")
+        self.assertIsNone(plan.sex_psam)
+        self.assertNotIn("--mac-min-haploid", plan.build)
+
+
+class TempCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+
+class TestAHaploidInputsKeepMatchesItsConversion(TempCase):
+    """Seam 2."""
+
+    def inputs(self, recorded: str | None = None, keep_text: str = "#IID\nHG1\n") -> recipe.Plan:
+        base = self.tmp / "in" / "pgen" / "EUR"
+        base.mkdir(parents=True)
+        (base / "chrY.keep").write_text(keep_text)
+        (base / "chrY.conversion.json").write_text(
+            json.dumps({"chromosome": "Y", "kept": {"keep_sha256": recorded or sha(keep_text)}})
+        )
+        inputs = recipe.Inputs(self.tmp / "in" / "pgen", self.tmp / "in" / "keep", self.tmp / "in" / "pcs")
+        return recipe.plan_panel("EUR", self.tmp / "out", inputs)[1]
+
+    def test_a_matching_keep_is_accepted_and_its_hashes_returned(self) -> None:
+        plan = self.inputs()
+        found = recipe.require_conversion_matches(plan)
+        self.assertEqual(found["chrY.keep"], sha("#IID\nHG1\n"))
+
+    def test_a_keep_that_is_not_the_conversions_is_refused_by_name(self) -> None:
+        plan = self.inputs(recorded=sha("another"))
+        with self.assertRaisesRegex(recipe.RecipeRefusal, r"chrY\.keep.*conversion.*chrY\.conversion\.json"):
+            recipe.require_conversion_matches(plan)
+
+    def test_a_missing_conversion_record_is_refused(self) -> None:
+        plan = self.inputs()
+        (self.tmp / "in" / "pgen" / "EUR" / "chrY.conversion.json").unlink()
+        with self.assertRaisesRegex(recipe.RecipeRefusal, "chrY.conversion.json"):
+            recipe.require_conversion_matches(plan)
+
+
+class TestXNeedsEverySexInItsPsam(TempCase):
+    """Seam 3."""
+
+    def plan(self, psam: str) -> recipe.Plan:
+        base = self.tmp / "in" / "pgen" / "EUR"
+        base.mkdir(parents=True)
+        (base / "chrX.psam").write_text(psam)
+        inputs = recipe.Inputs(self.tmp / "in" / "pgen", self.tmp / "in" / "keep", self.tmp / "in" / "pcs")
+        return recipe.plan_panel("EUR", self.tmp / "out", inputs)[0]
+
+    def source_psam(self, plan: recipe.Plan) -> Path:
+        return next(source for source, target in plan.copies if target == plan.sex_psam)
+
+    def test_a_psam_with_every_sex_is_accepted(self) -> None:
+        plan = self.plan("#IID\tSEX\nHG1\t1\nHG2\t2\n")
+        recipe.require_x_sex(self.source_psam(plan))
+
+    def test_a_psam_without_a_sex_column_is_refused(self) -> None:
+        plan = self.plan("#IID\nHG1\nHG2\n")
+        with self.assertRaisesRegex(recipe.RecipeRefusal, "chrX.psam.*SEX"):
+            recipe.require_x_sex(self.source_psam(plan))
+
+    def test_a_sample_of_unknown_sex_is_refused_by_name(self) -> None:
+        plan = self.plan("#IID\tSEX\nHG1\t1\nHG2\t0\n")
+        with self.assertRaisesRegex(recipe.RecipeRefusal, "HG2"):
+            recipe.require_x_sex(self.source_psam(plan))
+
+    def test_the_build_refuses_before_running_anything(self) -> None:
+        plan = self.plan("#IID\nHG1\n")
+        ran: list[object] = []
+        with self.assertRaises(recipe.RecipeRefusal):
+            recipe.build_store(plan, self.tmp / "ld", "OGL-00099", run=lambda *a: ran.append(a),
+                               version="v0", environment="dev")
+        self.assertEqual(ran, [])
+
+
+class TestTheYStoreBuildsEndToEnd(TempCase):
+    """The Y plan staged, built and recorded with a fake engine and fake copies."""
+
+    def test_it_stages_the_conversion_beside_the_pgen_and_records_the_chromosomes(self) -> None:
+        import subprocess
+        from test_ld_stores import Commands, genotype_info
+
+        base = self.tmp / "in" / "pgen" / "EUR"
+        base.mkdir(parents=True)
+        keep = "#IID\nHG1\n"
+        for name, text in (("chrY.keep", keep), ("chrY.conversion.json", json.dumps({"kept": {"keep_sha256": sha(keep)}}))):
+            (base / name).write_text(text)
+        for ext in ("pgen", "psam", "pvar"):
+            (base / f"chrY.{ext}").write_text("x")
+        (self.tmp / "in" / "pcs").mkdir()
+        (self.tmp / "in" / "pcs" / "EUR.eigenvec").write_text("#IID\tPC1\n")
+        inputs = recipe.Inputs(self.tmp / "in" / "pgen", self.tmp / "in" / "keep", self.tmp / "in" / "pcs")
+        plan = recipe.plan_panel("EUR", self.tmp / "out", inputs)[1]
+        commands = Commands()
+        info = genotype_info()
+        info["filesets"] = [{ext: {"path": f"../pgen/chrY.{ext}", "size": 1} for ext in ("pgen", "psam", "pvar")}]
+        info["variant_filters"] = {"ploidy": {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {
+            "keep_sha256": sha(keep), "samples_sha256": sha("s")}}}}
+
+        def info_runner(argv):
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+
+        written = recipe.build_store(plan, self.tmp / "ld", "OGL-00099", run=commands, info_runner=info_runner,
+                                     version="v0", environment="dev", size=lambda _: 1)
+        self.assertEqual(commands.seen[:2], [list(plan.build), list(plan.validate)])
+        self.assertTrue((self.tmp / "out" / "Y" / "pgen" / "chrY.conversion.json").is_file())
+        document = record.read_document(written.path)[0]
+        self.assertEqual(document["chromosomes"], ["Y"])
+        self.assertEqual(document["provenance"]["ploidy"]["conversions"]["chrY.pgen"]["keep_sha256"], sha(keep))
+        self.assertEqual(document["kind"], "genotype_store")
+
+
+class TestTheRecordNamesChromosomesAndConversions(unittest.TestCase):
+    """Seam 4."""
+
+    def document(self, chromosomes: list[str], ploidy: dict | None) -> dict:
+        from test_ld_stores import ogl_00009
+
+        document = ogl_00009()
+        document["chromosomes"] = chromosomes
+        if ploidy is not None:
+            document["provenance"] = {**document.get("provenance", {}), "ploidy": ploidy}
+        return document
+
+    def errors(self, document: dict) -> list[str]:
+        return [str(e) for e in record.validate(document, Path("record.yaml")) if e.field in ("chromosomes", "provenance.ploidy")
+                or e.field.startswith("provenance.ploidy")]
+
+    def test_the_fields_are_declared(self) -> None:
+        names = {f.name for f in record.FIELDS}
+        self.assertTrue({"chromosomes", "provenance.ploidy"} <= names)
+
+    def test_a_main_store_needs_no_conversions(self) -> None:
+        self.assertEqual(self.errors(self.document([*map(str, range(1, 23)), "X"], {"chromosomes": ["X"]})), [])
+
+    def test_y_must_carry_its_conversion_hashes(self) -> None:
+        keep, samples = sha("k"), sha("s")
+        good = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": keep, "samples_sha256": samples}}}
+        self.assertEqual(self.errors(self.document(["Y"], good)), [])
+        self.assertTrue(self.errors(self.document(["Y"], {"chromosomes": ["Y"]})), "Y without its conversion")
+        bad = {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {"keep_sha256": "nope", "samples_sha256": samples}}}
+        self.assertTrue(self.errors(self.document(["Y"], bad)))
+
+    def test_a_chromosome_is_one_the_panel_holds(self) -> None:
+        self.assertTrue(self.errors(self.document(["Z"], None)))
+
+    def test_the_writer_reads_ploidy_from_the_stores_provenance(self) -> None:
+        from ld_registry.provenance import record_provenance
+        from test_ld_stores import genotype_info
+
+        info = genotype_info()
+        info["variant_filters"] = {"ploidy": {"chromosomes": ["Y"], "conversions": {"chrY.pgen": {
+            "keep_sha256": sha("k"), "samples_sha256": sha("s")}}}}
+        self.assertEqual(record_provenance(info)["ploidy"]["chromosomes"], ["Y"])
+        self.assertNotIn("ploidy", record_provenance(genotype_info()))
+
+
+class TestTheTool(TempCase):
+    def run_tool(self, *args: str):
+        import subprocess
+        root = Path(__file__).resolve().parents[2]
+        return subprocess.run([sys.executable, str(root / "tools" / "ld-stores" / "ld_stores.py"), *args],
+                              capture_output=True, text=True, check=False, cwd=root)
+
+    def test_a_store_is_a_genotype_store(self) -> None:
+        done = self.run_tool("build", "--kind", "ld_store", "--store", "Y", "--panel", "EUR",
+                             "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099")
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("genotype_store", done.stderr)
+
+    def test_y_with_a_keep_that_is_not_its_conversions_is_refused_before_the_engine_runs(self) -> None:
+        base = self.tmp / "pgen" / "EUR"
+        base.mkdir(parents=True)
+        (base / "chrY.keep").write_text("#IID\nHG1\n")
+        (base / "chrY.conversion.json").write_text(json.dumps({"kept": {"keep_sha256": sha("else")}}))
+        for ext in ("pgen", "psam", "pvar"):
+            (base / f"chrY.{ext}").write_text("x")
+        (self.tmp / "pcs").mkdir()
+        (self.tmp / "pcs" / "EUR.eigenvec").write_text("#IID\n")
+        done = self.run_tool("build", "--kind", "genotype_store", "--store", "Y", "--panel", "EUR",
+                             "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099", "--pgen-root", str(self.tmp / "pgen"),
+                             "--pcs-root", str(self.tmp / "pcs"))
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("chrY.conversion.json", done.stderr)
+        self.assertFalse((self.tmp / "o").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

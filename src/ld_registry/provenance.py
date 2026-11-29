@@ -33,13 +33,14 @@ PROVENANCE_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("t_far", ("t_far",)),
     ("t_partner", ("t_partner",)),
     ("n_variants", ("n_variants",)),
+    ("ploidy", ("variant_filters", "ploidy")),
     ("counts", ("counts",)),
     ("variants_dropped", ("variants_dropped",)),
     ("software", ("software",)),
     ("created_at", ("build", "created_at")),
     ("wall_seconds", ("build", "wall_seconds")),
 )
-OPTIONAL = frozenset({"t_partner", "counts", "variants_dropped"})
+OPTIONAL = frozenset({"t_partner", "ploidy", "counts", "variants_dropped"})
 
 
 def ld_info(location: Path | str, runner: Runner | None = None) -> dict[str, Any]:

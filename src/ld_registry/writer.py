@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import os
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -218,6 +218,7 @@ def write_record(
     size: Callable[[Path], int] = store_size_on_disk,
     measure_links: Callable[[Path], dict[str, str]] = links,
     rebuild: dict[str, Any] | None = None,
+    chromosomes: Sequence[str] | None = None,
 ) -> Written:
     """Write `<ld_root>/<ld_id>/record.yaml` from the LD Store at `location`, and `rebuild` when the build gives it."""
     require_valid_ld_id(ld_id)
@@ -263,6 +264,8 @@ def write_record(
     written = {**existing, "ld_id": ld_id, **{name: computed[name] for name in record.WRITER_FIELDS}}
     if pinned is not None:
         written["rebuild"] = pinned
+    if chromosomes is not None:
+        written["chromosomes"] = list(chromosomes)
     order = [f.name for f in record.FIELDS if "." not in f.name]
     document = {key: written[key] for key in order if key in written}
     document.update((key, value) for key, value in written.items() if key not in document)
@@ -270,7 +273,8 @@ def write_record(
     # A writer value that breaks the spec came from the Store, and a published
     # Store never changes, so no rewrite could mend it: refuse before writing.
     # A field a person has still to write is the CLI's to report afterwards.
-    ours = set(record.WRITER_FIELDS) | ({"rebuild"} if rebuild is not None else set())
+    ours = (set(record.WRITER_FIELDS) | ({"rebuild"} if rebuild is not None else set())
+            | ({"chromosomes"} if chromosomes is not None else set()))
     malformed = [e for e in record.validate(document, path) if e.field.split(".")[0] in ours]
     if malformed:
         raise WriterRefusal("; ".join(str(error) for error in malformed))

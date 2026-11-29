@@ -143,6 +143,19 @@ def _unrecorded_targets(value: Any) -> str | None:
     return None
 
 
+#: The chromosomes a Store may hold: the autosomes, X, and the converted Y and MT (ADR 0109).
+CHROMOSOMES: tuple[str, ...] = (*map(str, range(1, 23)), "X", "Y", "MT")
+#: The chromosomes whose fileset is converted by the owner's rule, so a record carries their conversion's hashes.
+CONVERTED_CHROMOSOMES: tuple[str, ...] = ("Y", "MT")
+
+
+def _chromosome_list(value: Any) -> str | None:
+    if (not isinstance(value, list) or not value or any(c not in CHROMOSOMES for c in value)
+            or len(set(value)) != len(value)):
+        return f"must be a list of one or more distinct chromosomes, each one of {', '.join(CHROMOSOMES)}"
+    return None
+
+
 def _ld_id(value: Any) -> str | None:
     return None if is_valid_ld_id(value) else f"{value!r} does not match 'OGL-\\d{{5}}' (ADR 0042)"
 
@@ -181,6 +194,9 @@ FIELDS: tuple[Field, ...] = (
     Field("unrecorded_targets", PERSON, False, _unrecorded_targets),
     # Written by the build that made the Store (the writer's `rebuild` option,
     # #541), or by a person for a Store built before the registry.
+    # The chromosomes the Store holds, as the build's `--pgen` files name them (opengwasdb#519: a
+    # panel is three Stores, main with X, Y alone, and MT alone). Absent: the autosomes, 1 to 22.
+    Field("chromosomes", BUILD_OR_PERSON, False, _chromosome_list),
     Field("rebuild", BUILD_OR_PERSON, True, _mapping),
     Field("rebuild.repository", BUILD_OR_PERSON, True, _text),
     Field("rebuild.version", BUILD_OR_PERSON, True, _text),
@@ -218,6 +234,9 @@ FIELDS: tuple[Field, ...] = (
     Field("provenance.t_far", WRITER, True, _number),
     Field("provenance.t_partner", WRITER, False, _number),
     Field("provenance.n_variants", WRITER, True, _whole),
+    # `variant_filters.ploidy`: the non-autosomes built and, for Y and MT, each conversion's keep and
+    # sample hashes (`conversions`, by fileset). Written for a Store that holds X, Y or MT.
+    Field("provenance.ploidy", WRITER, False, _mapping),
     Field("provenance.counts", WRITER, False, _mapping),
     Field("provenance.variants_dropped", WRITER, False, _mapping),
     Field("provenance.software", WRITER, True, _mapping),
@@ -233,6 +252,7 @@ FIELDS: tuple[Field, ...] = (
 
 #: Mappings whose keys are the engine's, copied as it records them.
 OPEN_MAPPINGS = frozenset({
+    "provenance.ploidy",
     "provenance.counts",
     "provenance.variants_dropped",
     "provenance.software",
@@ -276,6 +296,26 @@ def _genotype_bytes_errors(document: Mapping[str, Any], path: Path) -> list[Reco
     if document["kind"] != "genotype_store" and held:
         return [RecordError(path, "measured.genotype_bytes", f"is a Genotype Store's; a {document['kind']} has none")]
     return []
+
+
+def _chromosome_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
+    """A Store holding Y or MT carries each one's conversion hashes in `provenance.ploidy.conversions`."""
+    chromosomes = document.get("chromosomes")
+    if not isinstance(chromosomes, list):
+        return []  # absent means the autosomes; a malformed one has its own error
+    ploidy = lookup(document, "provenance.ploidy")[1]
+    if not isinstance(ploidy, Mapping):
+        ploidy = {}
+    conversions = ploidy.get("conversions")
+    errors: list[RecordError] = []
+    for chromosome in (c for c in CONVERTED_CHROMOSOMES if c in chromosomes):
+        entry = conversions.get(f"chr{chromosome}.pgen") if isinstance(conversions, Mapping) else None
+        if not isinstance(entry, Mapping) or _sha256(entry.get("keep_sha256")) or _sha256(entry.get("samples_sha256")):
+            errors.append(RecordError(
+                path, "provenance.ploidy.conversions",
+                f"chr{chromosome}.pgen: a Store holding {chromosome} must carry that conversion's keep_sha256 "
+                "and samples_sha256, each a sha256 in lower-case hex"))
+    return errors
 
 
 def _import_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
@@ -323,6 +363,7 @@ def validate(document: Mapping[str, Any], path: Path) -> list[RecordError]:
                     errors.append(RecordError(path, f"{field.name}.{key}", "is not a record field"))
     errors.extend(_genotype_bytes_errors(document, path))
     errors.extend(_import_errors(document, path))
+    errors.extend(_chromosome_errors(document, path))
     for key in document:
         if key not in declared:
             errors.append(RecordError(path, str(key), "is not a record field"))

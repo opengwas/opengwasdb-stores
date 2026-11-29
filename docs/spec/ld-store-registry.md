@@ -50,6 +50,7 @@ the writer owns.
 | `issue` | person | no | the issue that built it, such as `ogld#7` |
 | `notes` | person | no | anything else a reader needs |
 | `unrecorded_targets` | person | no | targets of the Store's links that no record describes, each a `path` (absolute) and its `reason`; see the index's links check |
+| `chromosomes` | the build (through the writer's `chromosomes` option), or a person | no | the chromosomes the Store holds, each one of `1`..`22`, `X`, `Y`, `MT`; absent means the autosomes. A Store holding `Y` or `MT` must carry that chromosome's conversion hashes in `provenance.ploidy.conversions` (below) |
 | `rebuild` | the build (through the writer's `--rebuild`), or a person for a Store built before the registry | yes | how the Store is rebuilt; below |
 | `location` | writer | yes | the Store's absolute path, as the writer was given it |
 | `provenance` | writer | yes | the Store's own provenance; below |
@@ -188,6 +189,8 @@ description rather than letting a field pass unread.
 record's `licence` must equal `provenance.source_description.licence`;
 otherwise the record is refused, naming both values.
 
+`provenance.ploidy` is `variant_filters.ploidy` from `opengwasdb ld info`, written when the Store holds X, Y or MT (opengwasdb#519, ADR 0109): the non-autosomes built (`chromosomes`), the sexes counted, the male X coding, and, for Y and MT, `conversions`, each fileset's (`chrY.pgen`, `chrMT.pgen`) conversion record with its `keep_sha256` and `samples_sha256`. A record whose `chromosomes` holds `Y` or `MT` is invalid without that chromosome's two hashes, each a sha256 in lower-case hex.
+
 ### Status
 
 | status | meaning |
@@ -306,6 +309,38 @@ pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out <dir> 
   whose record already holds a Store, and a checkout with uncommitted changes
   or untracked files. It reads its own command line as the engine does, so an
   input given as `--flag=value` is checked as `--flag value` is.
+
+### The Stores that hold X, Y and MT
+
+`--store main|Y|MT` builds one of a panel's three Genotype Stores (opengwasdb#519,
+ADR 0109 decisions 5, 13 and 14): a Store has one sample axis, so the panel is
+three Stores, each with its own record and a new OGL id. Nothing published is
+rebuilt or overwritten; the autosome-only records stay as they are, and a build
+without `--store` is unchanged.
+
+| `--store` | chromosomes | `--keep` | its inputs |
+|---|---|---|---|
+| `main` | 1 to 22 and X | the panel's unrelated keep (`<keep_root>/<PANEL>.keep`) | `chr<N>.{pgen,psam,pvar}`; X's psam carries every kept sample's sex |
+| `Y` | Y | the Y conversion's effective keep (`pgen/<PANEL>/chrY.keep`, males) | `chrY.*` and `chrY.conversion.json` |
+| `MT` | MT | the MT conversion's effective keep (`pgen/<PANEL>/chrMT.keep`) | `chrMT.*` and `chrMT.conversion.json` |
+
+- Each is built in `<dir>/<store>/` as `hgdp1kgp-v2-<PANEL>-<store>-k10.store`,
+  panel id `hgdp1kgp-v2-<PANEL>-<store>`, with its inputs staged beside it
+  (`pgen/`, `inputs/`): a Y or MT Store stages its conversion record beside its
+  pgen, where the engine reads it.
+- **Flags** are today's (`K`, `R_SCALE`, `T_PARTNER`, `MAC_MIN`); a Y or MT Store adds
+  `--mac-min-haploid 10`, the engine's default, so its recorded command says it.
+  All three share `r_scale` 511, since clumping refuses a Y or MT Store whose
+  `r_scale` differs from the ancestry's main Store's.
+- **Refusals**, before anything is staged or run: a Y or MT input whose keep's
+  sha256 is not the `kept.keep_sha256` of its `.conversion.json` (naming both files),
+  or whose conversion record is missing; and an X psam with no `SEX` column or a
+  kept sample of sex other than 1 or 2 (naming the samples).
+- **Staged copies** of these Stores are not checked against a published LD
+  Store's `source.sha256`, since none holds X, Y or MT; the engine pins them
+  in the Store's own provenance. Only the keep of Y and MT is checked, as above.
+- The record's `chromosomes` and `provenance.ploidy` carry each Store's
+  chromosomes and the conversion hashes.
 
 ## The import recipe
 
