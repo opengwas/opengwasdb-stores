@@ -1233,7 +1233,7 @@ def remove_publication_marker(store_id: str, root: Path | str) -> None:
 
 
 def complete_publication(
-    store_id: str, root: Path | str, *, finalize: bool = True
+    store_id: str, root: Path | str, *, finalize: bool = True, staged_registry: Path | None = None
 ) -> dict[str, Any] | None:
     """Finish a pending publication from wherever it stopped (#195).
 
@@ -1272,6 +1272,13 @@ def complete_publication(
     marker = load_publication_marker(store_id, resolved_root)
     if marker is None:
         return None
+    if staged_registry is not None:
+        validation = staged_registry / store_id / "validation.yaml"
+        paths.require_stage_path(validation, staged_registry)
+        if marker["bundle_validation"] != str(validation.resolve()):
+            raise paths.StageIsolationError(
+                f"pending publication names {marker['bundle_validation']!r}; expected {validation}"
+            )
     register_step = publication_register_step(marker)
     marker_p = paths.publication_marker(store_id, root=resolved_root)
     store_p = paths.store_path(store_id, root=resolved_root)
@@ -1637,6 +1644,15 @@ def register_release(
     resolved_root = (
         Path(artifact_root) if artifact_root is not None else paths.artifact_root()
     )
+    staged_registry = None
+    if paths.serving_paths_configured():
+        resolved_root, staged_registry = paths.staged_roots(artifact_root, registry_root)
+        staged_bundle = staged_registry / store_id
+        if b.root.resolve() != staged_bundle:
+            raise paths.StageIsolationError(f"bundle {b.root} must be at {staged_bundle}")
+        paths.require_local_stage_links(staged_bundle, staged_bundle)
+        artifacts = paths.store_dir(store_id, root=resolved_root)
+        paths.require_local_stage_links(artifacts, artifacts)
 
     if phase not in REGISTER_STEPS:
         raise ValueError(f"Unknown phase {phase!r}; expected one of {sorted(REGISTER_STEPS)}")
@@ -1863,7 +1879,7 @@ def register_release(
             written_at=now_iso,
         )
         begin_publication(marker, resolved_root)
-        complete_publication(store_id, resolved_root, finalize=finalize)
+        complete_publication(store_id, resolved_root, finalize=finalize, staged_registry=staged_registry)
         return validation_data
 
     # Nothing staged: write the record beside whatever is (or is not) published.

@@ -20,6 +20,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -541,6 +542,156 @@ class AnalysesTest(unittest.TestCase):
             query(self.root, "SELECT typeof(trait_bp) FROM analyses WHERE id = 'OGS-00002:X1'"),
             [("integer",)],
         )
+
+
+class StagedCatalogTest(unittest.TestCase):
+    store_id = "OGS-00001"
+
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="staged_catalog_")))
+        self.live_registry = self.tmp / "serving-checkout" / "stores"
+        self.registry = self.tmp / "staged-checkout" / "stores"
+        self.live_root = self.tmp / "serving-artifacts"
+        self.stage_root = self.tmp / "staged-artifacts"
+        self.stage_root.mkdir()
+        self.write_release(self.live_registry, self.live_root, "0.3.0", "serving")
+        self.write_release(self.registry, self.stage_root, "0.4.0", "staged")
+        self.live = build_catalog(self.live_registry, self.live_root)
+        self.live_before = self.serving_snapshot()
+
+    def write_release(self, registry: Path, root: Path, format_version: str, analysis: str) -> None:
+        write_bundle(
+            registry, self.store_id, rows=[analysis_row(analysis)], observed_extra={"format_version": format_version},
+        )
+        manifest = paths.store_path(self.store_id, root=root) / "manifest.json"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps({"format_version": format_version}))
+
+    def serving_snapshot(self) -> dict[Path, str | bytes | None]:
+        return {
+            path: os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+            for root in (self.live_root, self.live_registry) for path in root.rglob("*")
+        }
+
+    def stage_catalog(self, *, root=None, registry=None, env=None):
+        return subprocess.run(
+            [sys.executable, "-m", "analysis_catalog", "--stage",
+             "--artifact-root", str(root if root is not None else self.stage_root),
+             "--registry", str(registry if registry is not None else self.registry)],
+            env={
+                **os.environ, "TMPDIR": str(self.tmp),
+                "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(self.live_root),
+                "OPENGWASDB_SERVING_REGISTRY_ROOT": str(self.live_registry),
+                **(env or {}),
+            },
+            capture_output=True, text=True,
+        )
+
+    def test_stage_refuses_aliases_before_writing_catalog(self) -> None:
+        live_alias = self.tmp / "live-alias"
+        live_alias.symlink_to(self.live_root, target_is_directory=True)
+        registry_alias = self.registry.parent / "alias"
+        registry_alias.symlink_to(self.live_registry, target_is_directory=True)
+        local_catalog = self.stage_root / "catalog"
+        for root, registry in (
+            (live_alias, self.registry),
+            (live_alias / "staging", self.registry),
+            (self.stage_root, registry_alias),
+            (self.stage_root, self.live_registry.parent / "stores" / self.store_id),
+        ):
+            with self.subTest(root=root, registry=registry):
+                result = self.stage_catalog(root=root, registry=registry)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("stage isolation", result.stderr)
+                self.assertFalse(local_catalog.exists())
+        missing_guard = self.stage_catalog(env={"OPENGWASDB_SERVING_REGISTRY_ROOT": ""})
+        self.assertNotEqual(missing_guard.returncode, 0)
+        self.assertIn("stage isolation", missing_guard.stderr)
+        local_catalog.symlink_to(self.live_root / "catalog", target_is_directory=True)
+        for path in ("catalog", "versions", "current"):
+            with self.subTest(path=path):
+                result = self.stage_catalog()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("stage isolation", result.stderr)
+                self.assertEqual(self.serving_snapshot(), self.live_before)
+                if path == "catalog":
+                    local_catalog.unlink()
+                    local_catalog.mkdir()
+                    (local_catalog / "versions").symlink_to(self.live.path.parent, target_is_directory=True)
+                elif path == "versions":
+                    (local_catalog / "versions").unlink()
+                    (local_catalog / "versions").mkdir()
+                    (local_catalog / "current").symlink_to(self.live.path, target_is_directory=True)
+
+    def test_retry_after_interruption_and_rehearse_paired_activation_and_rollback(self) -> None:
+        # Kill the catalog CLI at the render seam, after it has written its partial version.
+        quarto = self.tmp / "interrupt-render" / "bin" / "quarto"
+        quarto.parent.mkdir(parents=True)
+        quarto.write_text('#!/bin/sh\nkill -KILL "$PPID"\n')
+        quarto.chmod(0o755)
+        interrupted = self.stage_catalog(env={"CONDA_PREFIX": str(quarto.parent.parent)})
+        self.assertEqual(interrupted.returncode, -9, interrupted.stdout + interrupted.stderr)
+        catalog = self.stage_root / "catalog"
+        pointer = catalog / "current"
+        self.assertFalse(pointer.is_symlink())
+        partial, = (catalog / "versions").glob("*.partial")
+        self.assertTrue((partial / "catalog.sqlite").is_file())
+        self.assertEqual(self.serving_snapshot(), self.live_before)
+
+        retry = self.stage_catalog()
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        self.assertIn("published:", retry.stdout)
+        self.assertFalse(partial.exists())
+        version = pointer.resolve(strict=True)
+        self.assertEqual(version.parent, catalog / "versions")
+        self.assertNotEqual(version.name, self.live.version)
+        self.assertTrue((version / "summary.html").is_file())
+        self.assertEqual(query(self.stage_root, "SELECT id FROM listed_analyses"), [(f"{self.store_id}:staged",)])
+        self.assertEqual(self.serving_snapshot(), self.live_before)
+        no_op = self.stage_catalog()
+        self.assertEqual(no_op.returncode, 0, no_op.stdout + no_op.stderr)
+        self.assertIn("unchanged: no-op", no_op.stdout)
+
+        # The fixture activation binds the Catalog Root and Store Root together,
+        # as one deployment config for the API and its workers.
+        active = self.tmp / "active-deployment.json"
+
+        def activate(root: Path, deployment: str) -> None:
+            next_config = active.with_suffix(".tmp")
+            next_config.write_text(json.dumps({
+                "OGDB_CATALOG_ROOT": str(root / "catalog"), "OGDB_STORE_ROOT": str(root),
+                "api": deployment, "workers": deployment,
+            }))
+            os.replace(next_config, active)
+
+        def verify(deployment: str, format_version: str, analysis: str) -> None:
+            config = json.loads(active.read_text())
+            self.assertEqual((config["api"], config["workers"]), (deployment, deployment))
+            catalog_root = Path(config["OGDB_CATALOG_ROOT"])
+            resolved = (catalog_root / "current").resolve(strict=True)
+            self.assertEqual(resolved.parent, catalog_root / "versions")
+            with sqlite3.connect(f"file:{resolved / 'catalog.sqlite'}?mode=ro", uri=True) as connection:
+                self.assertEqual(
+                    connection.execute("SELECT store_id, format_version FROM stores").fetchall(),
+                    [(self.store_id, format_version)],
+                )
+                self.assertEqual(
+                    connection.execute("SELECT id FROM listed_analyses").fetchall(),
+                    [(f"{self.store_id}:{analysis}",)],
+                )
+            manifest = paths.store_path(self.store_id, root=config["OGDB_STORE_ROOT"]) / "manifest.json"
+            self.assertEqual(json.loads(manifest.read_text())["format_version"], format_version)
+
+        activate(self.live_root, "api-workers-0.3.0")
+        verify("api-workers-0.3.0", "0.3.0", "serving")
+        previous = active.read_bytes()
+        activate(self.stage_root, "api-workers-0.4.0")
+        verify("api-workers-0.4.0", "0.4.0", "staged")
+        activate(self.live_root, "api-workers-0.3.0")
+        verify("api-workers-0.3.0", "0.3.0", "serving")
+        self.assertEqual(active.read_bytes(), previous)
+        self.assertEqual(pointer.resolve(strict=True), version)
+        self.assertEqual(self.serving_snapshot(), self.live_before)
 
 
 class VersionsTest(TempDirCase):

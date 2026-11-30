@@ -48,6 +48,8 @@ import yaml
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 DEFAULT_ARTIFACT_ROOT: Path = Path("/data/opengwasdb/stores")
 ARTIFACT_ROOT_ENV_VAR: str = "OPENGWASDB_ARTIFACT_ROOT"
+SERVING_ARTIFACT_ROOT_ENV = "OPENGWASDB_SERVING_ARTIFACT_ROOT"
+SERVING_REGISTRY_ROOT_ENV = "OPENGWASDB_SERVING_REGISTRY_ROOT"
 REPO_CONFIG_FILENAME: str = "ogstores.yaml"
 STORE_ID_PATTERN: re.Pattern[str] = re.compile(r"\AOGS-\d{5}\Z")
 #: Store Release ids retired unused. An id is never reused (ADR 0022), so no
@@ -127,6 +129,82 @@ def artifact_root(
             return Path(value)
 
     return DEFAULT_ARTIFACT_ROOT
+
+
+class StageIsolationError(ValueError):
+    """An explicit staging operation could not establish isolated paths."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"stage isolation: {reason}")
+
+
+def serving_paths_configured() -> bool:
+    return any(name in os.environ for name in (SERVING_ARTIFACT_ROOT_ENV, SERVING_REGISTRY_ROOT_ENV))
+
+
+def _stage_path(location: str, value: Path | str | None) -> Path:
+    if value is None or not Path(value).is_absolute():
+        raise StageIsolationError(f"{location} must be an explicit absolute path")
+    return _resolve_stage_path(Path(value))
+
+
+def _resolve_stage_path(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise StageIsolationError(f"cannot resolve {path}: {exc}") from exc
+
+
+def staged_roots(artifact: Path | str | None, registry: Path | str | None) -> tuple[Path, Path]:
+    """Resolve both write roots against the serving deployment coordinates (#567)."""
+    stage = _stage_path("staged Artifact Root", artifact)
+    bundles = _stage_path("staged registry", registry)
+    serving = _stage_path(SERVING_ARTIFACT_ROOT_ENV, os.environ.get(SERVING_ARTIFACT_ROOT_ENV))
+    serving_bundles = _stage_path(SERVING_REGISTRY_ROOT_ENV, os.environ.get(SERVING_REGISTRY_ROOT_ENV))
+
+    def refuse_overlap(target: Path, protected: Path) -> None:
+        if target.is_relative_to(protected) or protected.is_relative_to(target):
+            raise StageIsolationError(f"{target} overlaps {protected}")
+
+    # The registry's parent is the checkout where Snakemake keeps its metadata.
+    # Protect the serving Catalog paths even if its tree or pointer was misrouted.
+    serving_catalog = serving / "catalog"
+    protected = (
+        serving, serving_bundles.parent, _resolve_stage_path(serving_catalog),
+        _resolve_stage_path(serving_catalog / "versions"), _resolve_stage_path(serving_catalog / "current"),
+    )
+    for target in (stage, bundles.parent):
+        for location in protected:
+            refuse_overlap(target, location)
+    refuse_overlap(stage, bundles)
+    for location in (serving, serving_bundles, bundles):
+        if not location.is_dir():
+            raise StageIsolationError(f"{location} must be an existing directory")
+    if stage.exists() and not stage.is_dir():
+        raise StageIsolationError(f"{stage} must be a directory")
+    return stage, bundles
+
+
+def require_stage_path(path: Path, root: Path) -> None:
+    resolved = _resolve_stage_path(path)
+    if not resolved.is_relative_to(root):
+        raise StageIsolationError(f"{path} resolves outside {root}: {resolved}")
+
+
+def require_local_stage_links(tree: Path, root: Path) -> None:
+    """Check an existing writable tree without traversing symlinked directories."""
+    require_stage_path(tree, root)
+    pending = [tree] if tree.is_dir() else []
+    try:
+        while pending:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    if entry.is_symlink():
+                        require_stage_path(Path(entry.path), root)
+                    elif entry.is_dir(follow_symlinks=False):
+                        pending.append(Path(entry.path))
+    except OSError as exc:
+        raise StageIsolationError(f"cannot inspect {tree}: {exc}") from exc
 
 
 def store_dir(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:

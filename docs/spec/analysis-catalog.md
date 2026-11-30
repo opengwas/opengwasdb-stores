@@ -14,7 +14,7 @@ Store (ADR 0023).
 ## The command
 
 ```text
-pixi run catalog [--registry stores] [--artifact-root PATH]
+pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
 ```
 
 - `--registry` is the directory of Release Bundles; it defaults to `stores/` of
@@ -32,6 +32,27 @@ pixi run catalog [--registry stores] [--artifact-root PATH]
   every merge lands on `main` (opengwas/opengwasdb-stores#386), so `dev` will
   not exist. The rest of the ADR stands, and it is left unedited because it is
   the record of what was decided when `dev` was the integration branch.
+
+### Staged publication
+
+For side-by-side releases (#567), pass `--stage`, the absolute
+`--registry <staged-checkout>/stores` and `--artifact-root <staged-root>`.
+Set `OPENGWASDB_SERVING_ARTIFACT_ROOT` and
+`OPENGWASDB_SERVING_REGISTRY_ROOT` as for
+[Store Release Build](store-release-workflow.md#staging-beside-the-serving-artifact-root).
+The publisher checks isolation before building. Both staged paths must resolve
+away from the serving locations, and the staged `catalog/` and
+`catalog/versions/` must be local directories. An existing staged `current`
+must name a version under those local `versions/`.
+
+The same writer hashes the staged Release Bundles and Validation Records,
+publishes the version under `<staged-root>/catalog/versions/<version>/`, and
+moves only `<staged-root>/catalog/current`. It compares versions within that
+root. A retry reuses a finished version or rebuilds a leftover `.partial` in
+the staged root. The serving deployment keeps its existing Catalog Root and
+Store Root during preparation. The
+[cutover and rollback runbook](../staged-release-cutover.md) describes how to
+activate the staged pair.
 
 ## Decisions
 

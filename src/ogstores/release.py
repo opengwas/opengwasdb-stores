@@ -128,7 +128,7 @@ UNSAFE_OPTIONS: frozenset[str] = frozenset({
 })
 ALLOWED_OPTIONS: str = (
     "release ids or `all`, --config key=value ..., --cores N, --dry-run, "
-    "--keep-going, --rerun-incomplete, --resolve-snapshot restore|delete"
+    "--keep-going, --rerun-incomplete, --resolve-snapshot restore|delete, --stage"
 )
 SNAPSHOT_RESOLUTIONS: frozenset[str] = frozenset({"restore", "delete"})
 
@@ -152,6 +152,7 @@ class Invocation:
     keep_going: bool = False
     rerun_incomplete: bool = False
     resolve_snapshot: str | None = None
+    stage: bool = False
 
 
 def parse_invocation(argv: Iterable[str]) -> Invocation:
@@ -163,6 +164,8 @@ def parse_invocation(argv: Iterable[str]) -> Invocation:
         word = words[i]
         if word in ("-n", "--dry-run", "--dryrun"):
             inv.dry_run = True
+        elif word == "--stage":
+            inv.stage = True
         elif word in ("-k", "--keep-going"):
             inv.keep_going = True
         elif word in ("--rerun-incomplete", "--ri"):
@@ -224,8 +227,10 @@ def _cores(value: str) -> str:
     return value
 
 
-def snakemake_directory() -> Path:
-    """The directory every Snakemake run starts in: the repository root, unless a test names another."""
+def snakemake_directory(inv: Invocation | None = None) -> Path:
+    """Keep staged workflow metadata in the staged checkout."""
+    if inv is not None and inv.stage:
+        return Path(inv.config["registry_root"]).parent
     return Path(os.environ.get(SNAKEMAKE_DIRECTORY_ENV) or paths.REPO_ROOT)
 
 
@@ -490,7 +495,7 @@ def _cleanup_metadata(inv: Invocation, files: Iterable[Path], *, root: Path) -> 
     argv = [sys.executable, "-m", "snakemake", "--snakefile", str(SNAKEFILE), "--cleanup-metadata", *files]
     if inv.config:
         argv += ["--config", *(f"{key}={value}" for key, value in inv.config.items())]
-    result = subprocess.run(argv, cwd=snakemake_directory(), env=snakemake_env(root), capture_output=True, text=True)
+    result = subprocess.run(argv, cwd=snakemake_directory(inv), env=snakemake_env(root), capture_output=True, text=True)
     output = result.stdout + result.stderr
     if result.returncode != 0 and "because the metadata was not present" not in output:
         raise RuntimeError(f"Could not clear Snakemake's metadata for {', '.join(files)}:\n{output}")
@@ -557,7 +562,10 @@ def finish_publication(inv: Invocation, store_id: str, root: Path | str) -> bool
     the next run repeats this function, cleanup included. Returns whether a
     publication was pending.
     """
-    marker = register.complete_publication(store_id, root, finalize=False)
+    marker = register.complete_publication(
+        store_id, root, finalize=False,
+        staged_registry=Path(inv.config["registry_root"]) if inv.stage else None,
+    )
     if marker is None:
         return False
     _cleanup_metadata(inv, publication_outputs(marker, store_id, Path(root)), root=Path(root))
@@ -798,7 +806,8 @@ def snakemake_env(
 
 
 def _run_snakemake(
-    argv: list[str], lock_fds: tuple[int, ...], extra_env: dict[str, str] | None = None, *, root: Path
+    argv: list[str], lock_fds: tuple[int, ...], extra_env: dict[str, str] | None = None, *,
+    root: Path, inv: Invocation | None = None,
 ) -> tuple[int, int | None]:
     """Run Snakemake under the parent-death supervisor; return its exit code and any interrupt.
 
@@ -816,7 +825,7 @@ def _run_snakemake(
     env = snakemake_env(root, {run.ENTRY_POINT_PID_ENV: str(os.getpid()), **(extra_env or {})})
     proc = subprocess.Popen(
         run._supervised_command(argv, liveness_read, status_write),
-        cwd=snakemake_directory(),
+        cwd=snakemake_directory(inv),
         env=env,
         start_new_session=True,
         pass_fds=(liveness_read, status_write, *lock_fds),
@@ -873,7 +882,7 @@ def _dry_run(inv: Invocation, registry_root: Path, root: Path, force: bool) -> i
             dry_run=True,
             force_run=force_run_files(inv, force, requested, registry_root, root),
         ),
-        cwd=snakemake_directory(), env=snakemake_env(root, create=False),
+        cwd=snakemake_directory(inv), env=snakemake_env(root, create=False),
         capture_output=True, text=True
     )
     sys.stdout.write(result.stdout)
@@ -1044,6 +1053,7 @@ GUARD_ERRORS: tuple[type[BaseException], ...] = (
     run.ForceSnapshotPendingError,
     run.PublicationPendingError,
     register.PublicationError,
+    paths.StageIsolationError,
     runtime.RuntimeGuardError,
     resources.IndexedSubsetRuntimeError,
     resources.ObservedViewCheckRuntimeError,
@@ -1104,7 +1114,7 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
     force_run = force_run_files(inv, force, requested, registry_root, root)
     plan = subprocess.run(
         snakemake_argv(inv, dry_run=True, force_run=force_run),
-        cwd=snakemake_directory(), env=snakemake_env(root, create=False),
+        cwd=snakemake_directory(inv), env=snakemake_env(root, create=False),
         capture_output=True, text=True
     )
     if plan.returncode != 0:
@@ -1168,6 +1178,7 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
                 locks.fds(),
                 extra_env={runtime.VERIFIED_RUNTIME_ENV: identity.handoff()},
                 root=root,
+                inv=inv,
             )
         except (KeyboardInterrupt, _Interrupted) as exc:
             # Interrupted before Snakemake started: any snapshot this run took is
@@ -1198,17 +1209,43 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
     return returncode
 
 
+def _stage_destinations(inv: Invocation) -> tuple[Path, Path]:
+    root, registry = paths.staged_roots(inv.config.get("artifact_root"), inv.config.get("registry_root"))
+    paths.require_local_stage_links(root, root)
+    paths.require_local_stage_links(registry, registry)
+    metadata = registry.parent / ".snakemake"
+    paths.require_local_stage_links(metadata, metadata)
+    if inv.resolve_snapshot is None:
+        requested, _ = resolve_targets(inv, registry)
+        for _, loaded in _named_releases_and_parents(requested, registry):
+            for step in plan_steps(loaded, artifact_root=root):
+                for output in step.outputs:
+                    paths.require_stage_path(registry.parent / output, root)
+                    if step.name == "variant-reference":
+                        paths.require_stage_path(
+                            registry.parent / run.variant_reference_partial_path(output), root,
+                        )
+    inv.config.update(artifact_root=str(root), registry_root=str(registry))
+    return root, registry
+
+
 def main(argv: Iterable[str]) -> int:
     try:
         inv = parse_invocation(argv)
         force = run.force_requested(inv.config.pop("force", None))
+        if inv.stage:
+            root, registry_root = _stage_destinations(inv)
+        else:
+            if paths.serving_paths_configured():
+                raise paths.StageIsolationError("serving paths are set; pass --stage with explicit staged paths")
+            registry_root = paths.REPO_ROOT / inv.config.get("registry_root", "stores")
+            root = paths.artifact_root(inv.config.get("artifact_root"))
+    except bundle.NotBuildableError as exc:
+        print(f"release: {exc}", file=sys.stderr)
+        return 1
     except (UsageError, ValueError) as exc:
         print(f"release: {exc}", file=sys.stderr)
         return 2
-    registry_root = Path(inv.config.get("registry_root", "stores"))
-    if not registry_root.is_absolute():
-        registry_root = paths.REPO_ROOT / registry_root
-    root = paths.artifact_root(inv.config.get("artifact_root"))
     if ", " in str(root):
         print(f"release: the artifact root {root} contains ', ', which the preflight cannot parse", file=sys.stderr)
         return 2

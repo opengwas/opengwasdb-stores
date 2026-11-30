@@ -29,6 +29,7 @@ from ld_registry.index import resources_root_of
 from ld_registry.panels import declaration_files
 from ld_registry.record import LD_ROOT
 from ogstores import bundle as release_bundle
+from ogstores import paths
 
 from analysis_catalog import BUILDER_VERSION, summary
 from analysis_catalog.policy import POLICY
@@ -51,6 +52,25 @@ def catalog_dir(root: Path | str) -> Path:
 
 def versions_dir(root: Path | str) -> Path:
     return catalog_dir(root) / "versions"
+
+
+def require_staged_catalog(root: Path) -> None:
+    """Check the publisher's tree before creating a version or moving current."""
+    catalog = catalog_dir(root)
+    versions = versions_dir(root)
+    for directory in (catalog, versions):
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            raise paths.StageIsolationError(f"{directory} must be a local directory")
+    paths.require_local_stage_links(catalog, catalog)
+
+    current = catalog / "current"
+    if current.is_symlink():
+        target = current.resolve()
+        if target.parent == versions and target.is_dir() and target.name == current_target(root):
+            return
+    elif not current.exists():
+        return
+    raise paths.StageIsolationError(f"{current} must point to a version in {versions}")
 
 
 def _feed(digest: "hashlib._Hash", label: str, content: bytes | None) -> None:

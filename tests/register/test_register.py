@@ -205,6 +205,43 @@ def create_test_bundle_and_records(
     return b, stores_root, artifact_root
 
 
+class TestStagedRegistration(unittest.TestCase):
+    def test_registration_refuses_an_aliased_store_or_validation_record_and_can_retry(self) -> None:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        live, live_registry, serving = create_test_bundle_and_records(tmp / "serving-checkout")
+        staged, registry, stage = create_test_bundle_and_records(tmp / "staged-checkout")
+        live_validation = live.root / "validation.yaml"
+        live_validation.write_text("status: passed\nobserved: {format_version: '0.3.0'}\n")
+        live_before = {p: p.read_bytes() for p in serving.rglob("*") if p.is_file()}
+        live_before[live_validation] = live_validation.read_bytes()
+        stage_validation = staged.root / "validation.yaml"
+        stage_validation.symlink_to(live_validation)
+        alias = tmp / "serving-alias"
+        alias.symlink_to(serving, target_is_directory=True)
+
+        with patch.dict(os.environ, {
+            "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(serving),
+            "OPENGWASDB_SERVING_REGISTRY_ROOT": str(live_registry),
+        }):
+            with self.assertRaisesRegex(ValueError, "stage isolation"):
+                register_release(staged, registry_root=registry, artifact_root=alias)
+            with self.assertRaisesRegex(ValueError, "stage isolation"):
+                register_release(staged, registry_root=registry, artifact_root=stage)
+            self.assertTrue(stage_validation.is_symlink())
+            self.assertFalse(paths.publication_marker(staged.store_id, root=stage).exists())
+            self.assertTrue(paths.partial_store_path(staged.store_id, root=stage).is_dir())
+            self.assertFalse(paths.store_path(staged.store_id, root=stage).exists())
+            stage_validation.unlink()
+            recorded = register_release(staged, registry_root=registry, artifact_root=stage)
+
+        self.assertEqual(recorded["status"], "passed")
+        self.assertTrue(paths.store_path(staged.store_id, root=stage).is_dir())
+        self.assertTrue(paths.record_path(staged.store_id, "register", root=stage).is_file())
+        live_after = {p: p.read_bytes() for p in serving.rglob("*") if p.is_file()}
+        live_after[live_validation] = live_validation.read_bytes()
+        self.assertEqual(live_after, live_before)
+
+
 class TestRegisterExecutionAndSafety(unittest.TestCase):
     """Test register_release assembly, atomic write safety, and observed measurements."""
 
