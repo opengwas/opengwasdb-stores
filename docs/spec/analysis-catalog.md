@@ -125,11 +125,15 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `build_environment.opengwasdb_version`, the engine that wrote the Store,
   and from `observed`: `n_analyses`,
   `n_variants`, `n_associations`, `store_bytes`, `has_hm3`, `has_rho`,
-  `has_clumps`, `n_loci_5e8`, `n_unclumped_5e8`, `n_top_hits`, `format_version`, `reference_assembly`).
+  `has_clumps`, `n_loci_5e8`, `n_unclumped_5e8`, `clumps_provenance`,
+  `n_top_hits`, `format_version`, `reference_assembly`).
   `has_hm3`, `has_rho` and `has_clumps` are `1`, `0`, or `NULL` when the record does not say.
   `n_loci_5e8` and `n_unclumped_5e8` are non-negative integer totals reported by
   the Clumps step for the Analyses it clumped (#454). A measured zero is `0`.
   An unreported count, including a run that clumped no Analysis, is `NULL`.
+  `clumps_provenance` is the Validation Record's LD Store identity maps as
+  compact JSON `TEXT`, or `NULL` when unreported. It identifies the LD Stores
+  for that release even if the registry's Assigned Ancestry defaults later change.
   `n_top_hits` is the record's threshold-to-count mapping as compact JSON
   `TEXT`, `NULL` until opengwas/opengwasdb#488 reports the counts (#502). A
   flag that is not a boolean, a malformed Clumps count, or Top-Hit counts

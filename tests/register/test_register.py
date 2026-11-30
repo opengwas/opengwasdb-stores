@@ -728,11 +728,20 @@ class TestStoreFacts(unittest.TestCase):
             },
         )
         self.assertIn("clump", [step.name for step in plan(b, artifact_root=artifact_root)])
+        ld_identity = {"name": "eur-fixture", "provenance_sha256": "7" * 64, "r2": 0.1}
+        clump_path = paths.record_path(b.store_id, "clump", root=artifact_root)
+        receipt = run.read_record(clump_path)
+        payload = json.loads(receipt["stdout"])
+        payload["ld_stores"] = {"EUR": {**ld_identity, "location": "/local/eur.zarr"}}
+        payload["ld_stores_y"] = {}
+        receipt["stdout"] = json.dumps(payload)
+        run.write_record_atomically(receipt, clump_path)
 
         observed = register_release(b, registry_root=stores_root, artifact_root=artifact_root)["observed"]
 
         self.assertIs(observed["has_clumps"], True)
         self.assertEqual((observed["n_loci_5e8"], observed["n_unclumped_5e8"]), (16, 3))
+        self.assertEqual(observed["clumps_provenance"], {"ld_stores": {"EUR": ld_identity}, "ld_stores_y": {}})
 
     def test_a_recipe_without_clumps_records_null_not_false(self) -> None:
         b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00069")
@@ -747,20 +756,23 @@ class TestStoreFacts(unittest.TestCase):
         steps = [Step("clump", [], [], [])]
         self.assertEqual(
             register.clump_facts(steps, {"clump": {"success": False, "exit_code": 1}}),
-            {"has_clumps": False, "n_loci_5e8": None, "n_unclumped_5e8": None},
+            {"has_clumps": False, "n_loci_5e8": None, "n_unclumped_5e8": None, "clumps_provenance": None},
         )
         self.assertIsNone(register.clump_facts(steps, {})["has_clumps"], "a planned step with no record is unknown")
         ok = {"success": True, "exit_code": 0}
         self.assertEqual(
             register.clump_facts(steps, {"clump": {**ok, "stdout": "{}"}}),
-            {"has_clumps": True, "n_loci_5e8": None, "n_unclumped_5e8": None},
+            {"has_clumps": True, "n_loci_5e8": None, "n_unclumped_5e8": None, "clumps_provenance": None},
         )
         self.assertEqual(
             register.clump_facts(steps, {"clump": {**ok, "stdout": '{"n_loci_5e8": null, "n_unclumped_5e8": 7}'}}),
-            {"has_clumps": True, "n_loci_5e8": None, "n_unclumped_5e8": 7},
+            {"has_clumps": True, "n_loci_5e8": None, "n_unclumped_5e8": 7, "clumps_provenance": None},
             "the engine prints null loci when it clumped nothing",
         )
-        for bad in ('{"n_loci_5e8": "16"}', '{"n_unclumped_5e8": -1}', '{"n_loci_5e8": true}'):
+        for bad in (
+            '{"n_loci_5e8": "16"}', '{"n_unclumped_5e8": -1}', '{"n_loci_5e8": true}',
+            '{"ld_stores": []}', '{"ld_stores_y": {"EUR": "an LD Store"}}',
+        ):
             with self.assertRaises(register.ObservedMeasurementError):
                 register.clump_facts(steps, {"clump": {**ok, "stdout": bad}})
 

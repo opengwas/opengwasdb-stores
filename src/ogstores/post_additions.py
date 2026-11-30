@@ -433,12 +433,10 @@ def _observed(
     observed["store_bytes"] = store_bytes
     observed["validate_status"] = status
     added = {base_name(step.name) for step in a.missing}
-    facts = {**register.store_facts(a.phase_steps, records, None), **register.clump_facts(a.phase_steps, records)}
     if "rho" in added:
-        observed["has_rho"] = facts["has_rho"]
+        observed["has_rho"] = register.store_facts(a.phase_steps, records, None)["has_rho"]
     if "clump" in added:
-        for key in ("has_clumps", *register.CLUMP_COUNT_FIELDS):
-            observed[key] = facts[key]
+        observed.update(register.clump_facts(a.phase_steps, records))
     before = _number(observed.get("build_elapsed_s"))
     if before is not None:
         ran = sum(float(records[s.name].get("elapsed_seconds") or 0.0) for s in a.steps)

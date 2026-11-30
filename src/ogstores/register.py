@@ -94,11 +94,11 @@ OBSERVED_FIELDS: tuple[str, ...] = (
     # the publishing phase that ran and succeeded, never from the Store (#502).
     "has_hm3",
     "has_rho",
-    # Whether the phase's `clump` step ran and succeeded (null when the recipe plans
-    # none), and the counts that step printed: null unless it ran (#526).
+    # Whether the phase's `clump` step succeeded and what its receipt reports (#526, #454).
     "has_clumps",
     "n_loci_5e8",
     "n_unclumped_5e8",
+    "clumps_provenance",
     # Top-hit counts keyed by threshold: null when `post.top_hits` is false, and
     # null until opengwas/opengwasdb#488 reports them, since no step prints them.
     "n_top_hits",
@@ -779,7 +779,7 @@ def clump_facts(
     planned_steps: list[Step],
     step_records: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """`has_clumps`, `n_loci_5e8` and `n_unclumped_5e8` of the phase: whether `clump` ran, and the counts it printed (#526).
+    """Clumps status, counts and LD Store identities from the phase's engine receipt.
 
     A recipe that plans no `clump` step says nothing about Clumps built by hand, so
     `has_clumps` is then null, never false (as `has_rho`). The counts are the engine's
@@ -788,7 +788,9 @@ def clump_facts(
     refused, since null would read as "reported nothing" (#322).
     """
     built = _step_built(planned_steps, step_records, CLUMP_STEP, unplanned=None)
-    facts: dict[str, Any] = {"has_clumps": built, "n_loci_5e8": None, "n_unclumped_5e8": None}
+    facts: dict[str, Any] = {
+        "has_clumps": built, "n_loci_5e8": None, "n_unclumped_5e8": None, "clumps_provenance": None,
+    }
     if built is not True:
         return facts
     step_name, record = _phase_step(planned_steps, step_records, CLUMP_STEP)  # type: ignore[misc]
@@ -796,7 +798,32 @@ def clump_facts(
     payload = _extract_json_from_text(record.get("stdout", "")) or {}
     for key in CLUMP_COUNT_FIELDS:
         facts[key] = _reported_count(payload, key, step_name, where, nullable=True)
+    facts["clumps_provenance"] = _reported_clumps_provenance(payload, step_name, where)
     return facts
+
+
+def _reported_clumps_provenance(
+    payload: dict[str, Any], step_name: str, where: str,
+) -> dict[str, dict[str, dict[str, Any]]] | None:
+    """The LD Store maps the engine reported, without their local locations."""
+    provenance: dict[str, dict[str, dict[str, Any]]] = {}
+    for key in ("ld_stores", "ld_stores_y", "ld_stores_mt"):
+        if key not in payload:
+            continue
+        stores = payload[key]
+        if not isinstance(stores, dict):
+            raise ObservedMeasurementError(f"The {step_name} step's record {where} must report {key} as a mapping")
+        entries: dict[str, dict[str, Any]] = {}
+        for ancestry, identity in stores.items():
+            digest = identity.get("provenance_sha256") if isinstance(identity, dict) else None
+            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                raise ObservedMeasurementError(
+                    f"The {step_name} step's record {where} must report an LD Store provenance SHA-256 for "
+                    f"{key}[{ancestry!r}]"
+                )
+            entries[ancestry] = {field: value for field, value in identity.items() if field != "location"}
+        provenance[key] = entries
+    return provenance or None
 
 
 def read_format_version(store_dir: Path) -> str:

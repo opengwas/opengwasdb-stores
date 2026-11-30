@@ -8,6 +8,7 @@ rules apply in the order of `POLICY`, and each decision carries its reason, so
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -169,16 +170,27 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 
 
 def _store_facts(observed: Mapping[str, Any]) -> dict[str, Any]:
-    """The observed flags as 1, 0 or NULL and the top-hit counts as JSON."""
+    """Observed flags as 1, 0 or NULL, and structured measurements as JSON."""
     try:
         flags = {
             key: release_bundle.observed_flag(observed, key)
             for key in ("has_hm3", "has_rho", "has_clumps")
         }
         counts = release_bundle.top_hit_counts_text(observed)
-    except ValueError as exc:
+        provenance = observed.get("clumps_provenance")
+        if provenance is not None and not isinstance(provenance, dict):
+            raise ValueError("observed.clumps_provenance is not a mapping")
+        encoded = (
+            None if provenance is None
+            else json.dumps(provenance, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        )
+    except (TypeError, ValueError) as exc:
         raise RefusedRow(f"Validation Record: {exc}") from exc
-    return {**{key: None if flag is None else int(flag) for key, flag in flags.items()}, "n_top_hits": counts}
+    return {
+        **{key: None if flag is None else int(flag) for key, flag in flags.items()},
+        "n_top_hits": counts,
+        "clumps_provenance": encoded,
+    }
 
 
 def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tuple:

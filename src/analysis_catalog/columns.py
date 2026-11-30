@@ -32,6 +32,7 @@ STORE_COLUMNS: dict[str, str] = {
     "has_clumps": "INTEGER CHECK (has_clumps IN (0, 1))",
     "n_loci_5e8": "INTEGER CHECK (n_loci_5e8 >= 0)",
     "n_unclumped_5e8": "INTEGER CHECK (n_unclumped_5e8 >= 0)",
+    "clumps_provenance": "TEXT",
     # Top-hit counts keyed by threshold, as compact JSON; NULL until
     # opengwas/opengwasdb#488 reports them, and for a Store with no top hits.
     "n_top_hits": "TEXT",

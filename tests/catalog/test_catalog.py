@@ -473,6 +473,21 @@ class StoreFactsTest(TempDirCase):
             [("OGS-00001", "1", "23", "0"), ("OGS-00002", "1", "", ""), ("OGS-00003", "", "", "")],
         )
 
+    def test_clumps_provenance_uses_the_validation_record(self) -> None:
+        provenance = {"ld_stores": {"EUR": {"name": "eur-fixture", "provenance_sha256": "e" * 64, "r2": 0.1}}}
+        write_bundle(
+            self.registry, "OGS-00001", observed_extra={"has_clumps": True, "clumps_provenance": provenance},
+        )
+        write_bundle(self.registry, "OGS-00002", observed_extra={"has_clumps": True})
+        result = self.build()
+
+        recorded, legacy = query(self.root, "SELECT clumps_provenance FROM stores ORDER BY store_id")
+        self.assertEqual(json.loads(recorded[0]), provenance)
+        self.assertEqual(legacy, (None,))
+        with (result.path / "stores.tsv").open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        self.assertEqual([row["clumps_provenance"] for row in rows], [recorded[0], ""])
+
     def test_the_flag_columns_hold_only_0_1_or_null(self) -> None:
         connection = sqlite3.connect(":memory:")
         try:
