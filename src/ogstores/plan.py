@@ -120,6 +120,10 @@ class Step:
     two tokens are the same canonical path, so staging is told which one to
     leave alone (`run.rewrite_argv_for_staging`). It is None for every step
     that names only the Store it writes.
+
+    `reference_inputs` is the subset of `inputs` supplied by the recipe's
+    CPRA reference pins and LD Store mappings. The workflow schedules them
+    alongside the records that stand for produced artifacts.
     """
 
     name: str
@@ -128,6 +132,7 @@ class Step:
     outputs: list[Path]
     phase: str = BUILD_PHASE
     published_store_arg: int | None = None
+    reference_inputs: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -639,12 +644,14 @@ def _post_steps(
         )
 
     if clumps_declared:
+        clump_references = tuple(ld_store_inputs)
         steps.append(
             Step(
                 name="clump",
                 argv=["opengwasdb", CLUMP_COMMAND, str(store_p), *ld_store_argv],
-                inputs=[store_p, *ld_store_inputs],
+                inputs=[store_p, *clump_references],
                 outputs=[store_p],
+                reference_inputs=clump_references,
             )
         )
 
@@ -665,6 +672,7 @@ def _post_steps(
     if post.get("validate"):
         # `--format json` is the machine-readable verdict `register` records
         # (opengwasdb#175); the text form would leave it searching prose (#195).
+        validation_references = (*(Path(path) for path in reference_pins.values()), *ld_store_inputs)
         steps.append(
             Step(
                 name="validate",
@@ -679,8 +687,9 @@ def _post_steps(
                     # `clumps.reclump` runs only given the LD Stores (spec §20.0).
                     *ld_store_argv,
                 ],
-                inputs=[store_p, *(Path(path) for path in reference_pins.values()), *ld_store_inputs],
+                inputs=[store_p, *validation_references],
                 outputs=[],
+                reference_inputs=validation_references,
             )
         )
 
@@ -1001,6 +1010,7 @@ def plan(
     phase_block = bundle.build.get(spec.phase) or {}
     options = phase_block.get("options") or {}
     reference_pins = declared_reference_pins(bundle, spec.phase)
+    reference_inputs = tuple(Path(path) for path in reference_pins.values())
     if command in RAGGED_BUILD_COMMANDS:
         # The declaration is the only source of the value: an option that
         # rendered the same flag would either duplicate it (the CLI takes the
@@ -1049,7 +1059,7 @@ def plan(
         inputs.extend(_resolve(token, bundle, root))
     inputs.extend(column_map_inputs)
     inputs.extend(regions_inputs)
-    inputs.extend(Path(path) for path in reference_pins.values())
+    inputs.extend(reference_inputs)
 
     steps: list[Step] = []
     declaration = _variant_reference_declaration(
@@ -1081,7 +1091,12 @@ def plan(
         # planned Step graph shows the dependency (acceptance criterion #147).
         inputs.append(ref_output)
 
-    steps.append(Step(name=spec.phase, argv=argv, inputs=inputs, outputs=[store_p]))
+    steps.append(
+        Step(
+            name=spec.phase, argv=argv, inputs=inputs, outputs=[store_p],
+            reference_inputs=reference_inputs,
+        )
+    )
     # Parse declarations before post-step validation so a Ragged recipe's
     # declaration is refused for the reason that matters (#209).
     subset_declarations = indexed_subset_declarations(bundle)
@@ -1141,6 +1156,7 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
     block = bundle.build.get("complete") or {}
     options = block.get("options") or {}
     reference_pins = declared_reference_pins(bundle, "complete")
+    reference_inputs = tuple(Path(path) for path in reference_pins.values())
     # Refuses any variant_reference pre-stage: no completion command takes one.
     _variant_reference_declaration(block, bundle.layout or "", command, options, bundle.store_id)
     store_p = paths.store_path(bundle.store_id, root=root)
@@ -1154,7 +1170,7 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
     argv.extend(["--release-id", f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}"])
     argv.extend(render_options(options))
     inputs = [p for token in spec.inputs for p in _resolve(token, bundle, root)]
-    inputs.extend(Path(path) for path in reference_pins.values())
+    inputs.extend(reference_inputs)
     complete = Step(
         name=spec.phase,
         argv=argv,
@@ -1162,6 +1178,7 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
         outputs=[store_p],
         phase=COMPLETION_PHASE,
         published_store_arg=published_store_arg,
+        reference_inputs=reference_inputs,
     )
 
     check_options = _observed_view_check_options(bundle, command, spec, options)

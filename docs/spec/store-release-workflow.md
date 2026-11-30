@@ -295,7 +295,9 @@ For a 0.4.0 Store, declare `byte-genome` and `dbsnp` together in the applicable
 `build.options` or `complete.options`. Each takes one non-empty path. The
 recipe and plan checks refuse incomplete pairs and duplicate flags. Each
 phase's validation receives the two paths from its writer, and both Steps
-list them as inputs. A release that completes its own Store must explicitly
+list them as inputs. The workflow schedules the external reference paths
+alongside the predecessor records for completion, Clumps and validation.
+A release that completes its own Store must explicitly
 declare the same two paths in both phases. A two-id child declares its own
 `complete.options`. The engine checks the inputs against the published
 parent's Reference Sequence and dbSNP provenance at completion.
