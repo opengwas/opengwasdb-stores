@@ -29,7 +29,7 @@ from typing import Any, NamedTuple
 
 from ld_registry import record
 from ld_registry.provenance import ld_info, provenance_sha256
-from ld_registry.recipe import K, K_MIN, R_SCALE, RecipeRefusal, panel_id
+from ld_registry.recipe import K, K_MIN, R_SCALE, SPECS, RecipeRefusal, panel_id
 from ogstores.store_info import Runner
 
 #: The record's check of an ISO 8601 UTC time, which `build.created_at` must be.
@@ -216,7 +216,13 @@ def provenance_problems(info: dict[str, Any], keep_n: int | None = None) -> list
             problems.append(f"{dotted}: {at(dotted)!r}; {wanted}")
 
     ancestry = at("panel.ancestry")
-    need("panel.id", at("panel.id") == panel_id(str(ancestry)), f"must be {panel_id(str(ancestry))!r}")
+    store = None
+    if "filesets" in info:
+        non_autosomes = at("variant_filters.ploidy.chromosomes")
+        store = next((spec.name for spec in SPECS
+                      if non_autosomes == [chrom for chrom in spec.chromosomes if chrom in record.NON_AUTOSOMES]), None)
+    expected_panel = panel_id(str(ancestry), store)
+    need("panel.id", at("panel.id") == expected_panel, f"must be {expected_panel!r}")
     if keep_n is not None:
         need("panel.n", at("panel.n") == keep_n, f"must be the keep file's {keep_n} samples")
     need("encoding.r_scale", at("encoding.r_scale") == R_SCALE, f"must be {R_SCALE} (ADR 0090)")

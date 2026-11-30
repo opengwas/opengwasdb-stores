@@ -226,6 +226,9 @@ FIELDS: tuple[Field, ...] = (
     Field("provenance.source_description.far_target_bp", WRITER, False, _whole),
     Field("provenance.source_description.displaced_cap", WRITER, False, _whole),
     Field("provenance.source_description.displaced_by_chromosome", WRITER, False, _mapping),
+    Field("provenance.source_description.joined_onto", WRITER, False, _mapping),
+    Field("provenance.source_description.joined_onto.chromosomes", WRITER, True, _chromosome_list),
+    Field("provenance.source_description.joined_onto.provenance_sha256", WRITER, True, _sha256),
     Field("provenance.source_panel", WRITER, True, _text),
     Field("provenance.ancestry", WRITER, True, _text),
     Field("provenance.n", WRITER, True, _whole),
@@ -244,6 +247,13 @@ FIELDS: tuple[Field, ...] = (
     # `adjustment.pc_check_from`: the main Store whose passed PC Check a Y or MT Store borrowed (ADR 0109, D5): its
     # `kind`, `panel_id`, `ancestry`, `samples_sha256`, `format_version` and `provenance_sha256`.
     Field("provenance.pc_check_from", WRITER, False, _mapping),
+    Field("provenance.cpra_normal_form", WRITER, False, _mapping),
+    Field("provenance.cpra_normal_form.alleles", WRITER, True, _text),
+    Field("provenance.cpra_normal_form.signed_for", WRITER, True, _text),
+    Field("provenance.cpra_normal_form.indels", WRITER, True, _text),
+    Field("provenance.cpra_normal_form.sequence", WRITER, True, _mapping),
+    Field("provenance.cpra_normal_form.sequence.assembly", WRITER, True, _text),
+    Field("provenance.cpra_normal_form.sequence.digest", WRITER, True, _sha256),
     Field("provenance.counts", WRITER, False, _mapping),
     Field("provenance.variants_dropped", WRITER, False, _mapping),
     Field("provenance.software", WRITER, True, _mapping),
@@ -359,6 +369,17 @@ def _borrowed_check_errors(document: Mapping[str, Any], chromosomes: list[Any], 
     return [RecordError(path, f"provenance.pc_check_from.{k}", "is missing or malformed") for k in bad]
 
 
+def joined_import_label(description: Any) -> str:
+    """The suffix the engine gives an import's pins when they differ from its donor's."""
+    if not isinstance(description, Mapping):
+        return ""
+    donor = lookup(description, "joined_onto.chromosomes")[1]
+    radii = description.get("far_bp_by_chromosome")
+    if not isinstance(donor, list) or not isinstance(radii, Mapping):
+        return ""
+    return ",".join(chrom for chrom in CHROMOSOMES if chrom in radii and chrom not in donor)
+
+
 def _import_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
     """An imported matrix's description is its object, and its licence is the record's;
     any other kind's description is text (#538)."""
@@ -386,6 +407,13 @@ def validate(document: Mapping[str, Any], path: Path) -> list[RecordError]:
     """Every way `document`, read from `path`, breaks the spec; empty when it is valid."""
     errors: list[RecordError] = []
     declared = {f.name for f in FIELDS}
+    joined_overrides = {}
+    label = joined_import_label(lookup(document, "provenance.source_description")[1])
+    if label:
+        joined_overrides = {
+            f"provenance.source_description.{name}:{label}": check
+            for name, check in (("liftover_chain", _text), ("far_target_bp", _whole), ("displaced_cap", _whole))
+        }
     for field in FIELDS:
         parent = field.name.rpartition(".")[0]
         if parent and not isinstance(lookup(document, parent)[1], Mapping):
@@ -399,9 +427,13 @@ def validate(document: Mapping[str, Any], path: Path) -> list[RecordError]:
         if problem:
             errors.append(RecordError(path, field.name, problem))
         if isinstance(value, Mapping) and field.name not in OPEN_MAPPINGS:
-            for key in value:
-                if f"{field.name}.{key}" not in declared:
-                    errors.append(RecordError(path, f"{field.name}.{key}", "is not a record field"))
+            for key, entry in value.items():
+                name = f"{field.name}.{key}"
+                if name in joined_overrides:
+                    if problem := joined_overrides[name](entry):
+                        errors.append(RecordError(path, name, problem))
+                elif name not in declared:
+                    errors.append(RecordError(path, name, "is not a record field"))
     errors.extend(_genotype_bytes_errors(document, path))
     errors.extend(_import_errors(document, path))
     errors.extend(_chromosome_errors(document, path))

@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from ld_registry import REPO_ROOT, record
+from ld_registry import REPO_ROOT, byte_genome, record
 from ld_registry.record import lookup
 from ld_registry.conversion import ConversionRefusal, effective_keep_provenance, sha256_of
 from ld_registry.argv import options as argv_options
@@ -88,6 +88,7 @@ class Inputs:
     #: Where the published LD Stores are, `<root>/hgdp1kgp-v2-<PANEL>-k10.store`: a Genotype
     #: Store's staged copies are checked against its panel's LD Store's `source.sha256`.
     ld_stores_root: Path | None = None
+    byte_genome: Path | None = None
 
 
 def host_inputs() -> Inputs:
@@ -103,8 +104,9 @@ def host_inputs() -> Inputs:
     )
 
 
-def panel_id(panel: str) -> str:
-    return f"hgdp1kgp-v2-{panel}"
+def panel_id(panel: str, store: str | None = None) -> str:
+    base = f"hgdp1kgp-v2-{panel}"
+    return f"{base}-{store}" if store else base
 
 
 def store_name(panel: str) -> str:
@@ -174,6 +176,8 @@ def plan_build(kind: str, panel: str, out: Path, inputs: Inputs, threads: int | 
     build = ["opengwasdb", "ld", "build", str(store)]
     if kind == "genotype_store":
         build.append("--genotypes")
+    if inputs.byte_genome is not None:
+        build += [byte_genome.FLAG, str(inputs.byte_genome)]
     for pgen in pgens:
         build += ["--pgen", str(pgen)]
     build += [
@@ -260,12 +264,13 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
         copies += [(keep_source, inputs_dir / keep_source.name), (pcs_source, inputs_dir / pcs_source.name)]
         build = [
             "opengwasdb", "ld", "build", str(base / name), "--genotypes",
+            *((byte_genome.FLAG, str(inputs.byte_genome)) if inputs.byte_genome is not None else ()),
             *[arg for chrom in chromosomes for arg in ("--pgen", str(pgen_dir / f"chr{chrom}.pgen"))],
             "--keep", str(inputs_dir / keep_source.name),
             "--pcs", str(inputs_dir / pcs_source.name),
             *(("--pc-check-from", str(lender)) if spec.haploid else ()),
             "--pc-source", f"ogld scripts/make_pcs.py on HGDP+1kGP v2 {panel} (ADR 0002)",
-            "--panel-id", f"{panel_id(panel)}-{store}",
+            "--panel-id", panel_id(panel, store),
             "--ancestry", panel,
             "--genotype-source", f"HGDP+1kGP phased v2 (Koenig et al. 2024) and gnomAD v3.1.2, {panel}, "
                                  f"chromosomes {' '.join(chromosomes)}, converted by build-inputs §3 and ADR 0109",
@@ -397,9 +402,13 @@ def run_command(argv: Sequence[str], environment: Mapping[str, str] | None = Non
         raise RecipeRefusal(f"`{shlex.join(argv)}` exited {done.returncode}")
 
 
+def engine_tmpdir(store: Path) -> Path:
+    return store.parent / f".{store.name}.tmp"
+
+
 def run_in_environment(commands: Sequence[Sequence[str]], store: Path, run: CommandRunner) -> None:
     """Run `commands` in build92.sh's environment, `TMPDIR` beside `store`, removed once all succeed."""
-    tmpdir = store.parent / f".{store.name}.tmp"
+    tmpdir = engine_tmpdir(store)
     tmpdir.mkdir(parents=True, exist_ok=True)
     for command in commands:
         run(command, {**ENVIRONMENT, "TMPDIR": str(tmpdir)})
@@ -452,6 +461,22 @@ def refuse_before_running(store: Path, inputs: Iterable[Path], *, staged: Iterab
     missing = [str(path) for path in inputs if not path.exists()]
     if missing:
         raise RecipeRefusal(f"missing inputs: {', '.join(missing)}")
+
+
+def require_read_only_donor(donor: Path, store: Path, *other_outputs: Path) -> None:
+    """Keep an import's output and work paths disjoint from its donor."""
+    source = donor.resolve()
+    for output in (store, engine_tmpdir(store), *other_outputs):
+        target = output.resolve()
+        if target.is_relative_to(source) or source.is_relative_to(target):
+            raise RecipeRefusal(f"{output} overlaps the read-only --join-onto Store {donor}")
+
+
+def require_byte_genome(path: Path) -> tuple[Path, Path]:
+    try:
+        return byte_genome.require_files(path)
+    except ValueError as exc:
+        raise RecipeRefusal(str(exc)) from exc
 
 
 def refuse_before_recording(
@@ -604,6 +629,8 @@ def build_store(
     copies staged so far are removed.
     """
     read = [Path(value) for flag, value in argv_options(plan.build) if flag in ("--pgen", "--keep", "--pcs")]
+    for path in argv_values(plan.build, byte_genome.FLAG):
+        require_byte_genome(Path(path))
     # What the inputs say of themselves comes first, so a refusal names it and not a dirty checkout.
     if plan.sex_psam is not None:
         staged = {target: source for source, target in plan.copies}

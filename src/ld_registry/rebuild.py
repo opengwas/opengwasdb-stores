@@ -27,18 +27,22 @@ the plan and lifted tables in the new work directory, and no Store.
 
 from __future__ import annotations
 
+import os
 import shlex
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ld_registry import record
-from ld_registry.argv import options, rewrite_value, values
+from ld_registry import byte_genome, record
+from ld_registry.argv import options, rewrite_values, values
+from ld_registry.conversion import sha256_of
 from ld_registry.recipe import (
     CommandRunner,
     Copier,
+    require_byte_genome,
     require_plan_only,
+    require_read_only_donor,
     run_command,
     run_in_environment,
     stage_copy,
@@ -51,6 +55,8 @@ ENGINE_SUBCOMMANDS = ("build", "import", "validate")
 BUILDERS = ("build", "import")
 #: Paths a command writes, never an input to copy: an import's work directory.
 OUTPUT_FLAGS = frozenset({"--work"})
+# Directories read in place, including when they are beside the original Store.
+READ_ONLY_DIRECTORY_FLAGS = frozenset({"--parts", "--join-onto", "--pc-check-from"})
 #: Shell syntax a recorded command must not hold: each command runs as one argv, never in a shell.
 SHELL_TOKENS = frozenset({"&&", "||", ";", "|", "&", ">", ">>", "<", "2>", "2>&1"})
 
@@ -86,6 +92,10 @@ class Rebuild:
     def work(self) -> Path | None:
         """An import's work directory, where its plan is written; a build has none."""
         return self._builders("--work")
+
+    @property
+    def genome(self) -> Path | None:
+        return self._builders(byte_genome.FLAG)
 
 
 def engine_argv(command: str) -> list[str] | None:
@@ -174,23 +184,32 @@ def plan_rebuild(
         written = ", ".join(argv[3] for argv in builds) or "no Store"
         raise RebuildRefusal(f"{ld_id}: rebuild.commands builds {written}; a runnable rebuild builds {location} once")
 
-    old = Path(location).parent
+    build = builds[0]
+    genomes = values(build, byte_genome.FLAG)
+    if len(genomes) > 1 or (genomes and values(build, "--fasta")):
+        raise RebuildRefusal(f"{ld_id}: ambiguous reference in rebuild.commands: use one --byte-genome or --fasta")
+    old = Path(os.path.normpath(location)).parent
     store = out / Path(location).name
     # An import's work directory is an output that moves with the Store: one elsewhere would not move,
     # and the rebuild would write into the original's.
-    for work in (value for argv in builds for value in values(argv, "--work")):
-        if not (Path(work).is_absolute() and Path(work).is_relative_to(old)):
+    for work in values(build, "--work"):
+        original_work = Path(work)
+        if not (original_work.is_absolute() and Path(os.path.normpath(work)).is_relative_to(old)
+                and _inside(original_work, old)):
             raise RebuildRefusal(
                 f"{ld_id}: its import's --work {work} is not under {old}, the Store's directory, so it cannot move "
                 "with the Store; a rebuild would write into the original work directory"
             )
+        if _inside(out, original_work):
+            raise RebuildRefusal(f"{ld_id}: {out} is inside the original work directory {work}")
+    for donor in values(build, "--join-onto"):
+        require_read_only_donor(Path(donor), store, out)
 
-    def moved_path(value: str) -> str:
-        path = Path(value)
+    def moved_path(flag: str | None, value: str) -> str:
+        if flag in READ_ONLY_DIRECTORY_FLAGS:
+            return value
+        path = Path(os.path.normpath(value))
         return str(out / path.relative_to(old)) if path.is_absolute() and path.is_relative_to(old) else value
-
-    def moved(argument: str) -> str:
-        return rewrite_value(argument, moved_path)
 
     # The inputs read from inside the Store's directory, in the order the commands name them;
     # a `--pgen` names its fileset, so its psam and pvar come with it.
@@ -198,13 +217,16 @@ def plan_rebuild(
     for argv in commands:
         for flag, value in options(argv):
             path = Path(value)
-            if flag in OUTPUT_FLAGS or not (path.is_absolute() and path.is_relative_to(old)) or _inside(
-                path, Path(location)
-            ):
+            if flag in OUTPUT_FLAGS or moved_path(flag, value) == value or _inside(path, Path(location)):
                 continue
-            sources = [path.with_suffix(f".{ext}") for ext in ("pgen", "psam", "pvar")] if flag == "--pgen" else [path]
-            copies.update((source, Path(moved_path(str(source)))) for source in sources)
-    rewritten = tuple(tuple(moved(argument) for argument in argv) for argv in commands)
+            if flag == "--pgen":
+                sources = [path.with_suffix(f".{ext}") for ext in ("pgen", "psam", "pvar")]
+                if path.stem in {"chrY", "chrMT"}:
+                    sources.append(path.with_suffix(".conversion.json"))
+            else:
+                sources = byte_genome.files(path) if flag == byte_genome.FLAG else (path,)
+            copies.update((source, Path(moved_path(flag, str(source)))) for source in sources)
+    rewritten = tuple(rewrite_values(argv, moved_path) for argv in commands)
     digest = document.get("provenance_sha256")
     recorded = digest if isinstance(digest, str) else None
     if plan_only:
@@ -238,10 +260,16 @@ def rebuild_store(
     if document is None:
         raise RebuildRefusal("; ".join(str(error) for error in errors))
     plan = plan_rebuild(document, out, protected_locations(Path(ld_root)), plan_only=plan_only)
-    if Path(out).exists():
+    if Path(out).exists() or Path(out).is_symlink():
         raise RebuildRefusal(f"{ld_id}: {Path(out).absolute()} exists; a rebuild writes a new directory")
     if plan_only:
         require_plan_only(help_runner)
+    if plan.genome is not None:
+        source = next((source for source, target in plan.copies if target == plan.genome), plan.genome)
+        _, sidecar = require_byte_genome(source)
+        pin = record.lookup(document, f"rebuild.inputs.{byte_genome.SOURCE_KEY}")[1]
+        if isinstance(pin, dict) and (pin["path"] != str(source) or pin["sha256"] != sha256_of(sidecar)):
+            raise RebuildRefusal(f"{ld_id}: --byte-genome {source} or its sidecar {sidecar} differs from the recorded input")
     for source, target in plan.copies:
         copy(source, target)
     run_in_environment(plan.commands, plan.store, run)

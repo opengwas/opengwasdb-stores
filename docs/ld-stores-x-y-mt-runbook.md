@@ -1,9 +1,11 @@
 # Runbook: the X, Y and MT Genotype Stores of the HGDP+1kGP panels (opengwas/opengwasdb#519, build R2)
 
 > **R2 waits for CPRA and LD Store format 0.3.0** (opengwasdb#462). [Owner ruling on opengwas/opengwasdb#526](https://github.com/opengwas/opengwasdb/issues/526#issuecomment-7254288411)
-> The pinned v0.30.0 lacks this format. **The gate covers every step in R2**, including sex-file preparation and
-> conversion. Once the engine carries the format, move the pin first (`pixi update opengwasdb`) and recheck the commands
-> against that release.
+> The checked-in legacy pair is opengwasdb v0.30.0 and ogquery v0.5.0. **The gate covers every step in R2**, including
+> sex-file preparation and conversion. Use the coordinated released Stores environment pin with LD Store format 0.3.0,
+> Genotype Store format 0.2.0 and their compatible reader. Verify the resolved pair in the Store-build environment with
+> `pixi run --locked engine-update --check` and recheck the commands with the released pair before approval. The local
+> preview wheel checks are fixture evidence.
 
 The exact commands of build R2. This is a document: nothing here has been run, and **no command below runs until
 the owner approves its command, host, budget and publication effect** (AGENTS.md, the Store build gates).
@@ -15,6 +17,10 @@ a new OGL id, **assigned at approval time** (below), not fixed here: `main` (chr
 (MT alone, its effective keep). Nothing published is rebuilt or overwritten; OGL-00007 to OGL-00011 stay as they are.
 
 ## What each build needs
+
+Set `BYTE_GENOME` to the approved, absolute GRCh38 Byte Genome data path. Both it and its adjacent `.json` sidecar
+must be readable. Use the same reference for main, Y and MT of every panel. The build's record preserves the argument
+and the engine's sequence digest.
 
 ```
 PGEN=/data/opengwasdb/work/ogld/phased_v2_pgen     # $OPENGWASDB_LD_PGEN_V2: <P>/chr{1..22,X,Y,MT}.{pgen,psam,pvar}
@@ -116,16 +122,17 @@ person's fields come in a later commit.
 P=AFR; OUT=/data/opengwasdb/ld-stores/hgdp1kgp-v2-$P-xymt        # then AMR, EAS, EUR, SAS
 ID_MAIN=<id 1>; ID_Y=<id 2>; ID_MT=<id 3>                          # the panel's row of the table above, assigned at approval
 cd $STORES
+: "${BYTE_GENOME:?set the approved GRCh38 Byte Genome path}"
 commit_record() { git add stores/ld/$1/record.yaml \
     && git commit --only -m "LD Store record $1: the $2 Store of $P, as its build wrote it (opengwas/opengwasdb#519)" -- "stores/ld/$1/record.yaml"; }
 nohup pixi run ld-stores build --kind genotype_store --store main --panel $P --out $OUT --ld-id $ID_MAIN \
-    --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS --ld-stores-root $PINS > $OUT.main.log 2>&1
+    --byte-genome "$BYTE_GENOME" --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS --ld-stores-root $PINS > $OUT.main.log 2>&1
 commit_record $ID_MAIN main
 pixi run ld-stores build --kind genotype_store --store Y  --panel $P --out $OUT --ld-id $ID_Y \
-    --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS
+    --byte-genome "$BYTE_GENOME" --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS
 commit_record $ID_Y Y
 pixi run ld-stores build --kind genotype_store --store MT --panel $P --out $OUT --ld-id $ID_MT \
-    --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS
+    --byte-genome "$BYTE_GENOME" --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS
 commit_record $ID_MT MT
 ```
 
@@ -147,3 +154,45 @@ under 0.1 GB. The builds are about 1.5 h and about 30 GB for the five panels, on
 **Total, once the engine carries format 0.3.0: about 4.7 hours and about 35 GB.** That is: `make_sex_file` seconds; the converter
 about 2 hours (estimated, untimed: see above) and a few GB; the two snapshots about 70 minutes (above); the builds about 1.5
 hours. The five Store builds could overlap, but the runbook runs them in order: the check, not speed, is the point.
+
+
+## R3 CPRA preparation v1
+
+This example is for a future CPRA X import after the same coordinated released pin. The earlier Pan-UKB X run produced a
+legacy LD Store in format 0.2.0 using FASTA and its own recorded command. Keep that receipt as the evidence of that run.
+
+Set `X_INPUT` to the approved X input directory and `CHAIN` to the approved liftover chain. Set `DONOR` to the approved
+CPRA autosomal Pan-UKB Store and `R3_CANDIDATE` to a new absolute output parent. The donor must match the X import's
+Byte Genome sequence digest, variant identity and join settings. Use its path read-only. A legacy sorted Store cannot
+lend its chromosomes to this CPRA import.
+
+```bash
+: "${BYTE_GENOME:?set the approved GRCh38 Byte Genome path}"
+: "${X_INPUT:?set the approved X import input directory}"
+: "${CHAIN:?set the approved liftover chain path}"
+: "${DONOR:?set the approved CPRA autosomal Store path}"
+: "${R3_CANDIDATE:?set a new output parent for r3-cpra-v1}"
+pixi run --locked -e dev ld-stores import --ancestry EUR \
+    --metadata "$X_INPUT/metadata.json" --variants "$X_INPUT/variants-X.tsv.bgz" \
+    --chain "$CHAIN" --byte-genome "$BYTE_GENOME" --join-onto "$DONOR" \
+    --ledger "$X_INPUT/ledger.json" --parts "$X_INPUT/parts" --threads 16 \
+    --work "$R3_CANDIDATE/work" --out "$R3_CANDIDATE/panukb-EUR-X.store" --plan-only
+```
+
+Planning writes the plan and lifted tables. Reserve the new work and output paths and obtain approval even for
+real-data planning. An approved full import uses the same arguments with its assigned `--ld-id` in place of
+`--plan-only` and writes its own record. Its `--work` must be below the output parent for replay.
+
+With that CPRA record present in the registry, re-plan into a different new directory. Set `R3_CPRA_ID` to the
+approved record's id and `R3_REPLAN` to the new absolute destination:
+
+```bash
+: "${R3_CPRA_ID:?set the approved CPRA record id}"
+: "${R3_REPLAN:?set a separate new directory for the replay}"
+pixi run --locked -e dev ld-stores rebuild "$R3_CPRA_ID" --out "$R3_REPLAN" --plan-only
+pixi run --locked -e dev ld-stores compare-plan "$R3_REPLAN/work/plan.json" "$R3_CANDIDATE/work/plan.json"
+```
+
+Replay preserves the reference flag, the part ledger and the donor. It copies a Byte Genome under the original
+output parent with its sidecar. An explicitly external Byte Genome and its sidecar are read in place. The original
+work directory, output Store and donor are read-only during replay.

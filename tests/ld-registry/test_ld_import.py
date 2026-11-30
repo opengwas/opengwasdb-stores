@@ -372,13 +372,13 @@ class TestTheWritersInputs(TempCase):
     """The writer, the one reader of the Store's `source.sha256`, pins each `rebuild.inputs` digest from it;
     a digest given must be that one, and each input's path must be the one the commands read."""
 
-    def write(self, inputs: dict[str, Any], command: str | None = None):
+    def write(self, inputs: dict[str, Any], command: str | None = None, info: dict[str, Any] | None = None):
         flags = "".join(f" --{name} {entry['path']}" for name, entry in inputs.items())
         section = {"repository": "opengwas/opengwasdb-stores", "version": "v0.48.0", "script": "opengwasdb ld import",
                    "commands": [command or f"opengwasdb ld import /x.store --work /w{flags}"], "inputs": inputs}
 
         def info_runner(argv):
-            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(panukb_info()), stderr="")
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info or panukb_info()), stderr="")
 
         return writer.write_record(self.ld_root, "OGL-00099", self.tmp / "x.store", runner=info_runner,
                                    size=lambda _: 1, measure_links=lambda _: {}, rebuild=section)
@@ -390,6 +390,37 @@ class TestTheWritersInputs(TempCase):
     def test_the_stores_own_digests_are_written(self) -> None:
         self.write({name: {"path": f"/in/{name}", "sha256": digest} for name, digest in OGL_00012_INPUTS.items()})
         self.assertEqual(self.written_inputs()["fasta"], {"path": "/in/fasta", "sha256": OGL_00012_INPUTS["fasta"]})
+
+    def test_a_cpra_record_keeps_the_sidecar_hash_and_sequence_digest_distinct(self) -> None:
+        info = panukb_info()
+        info["format_version"] = "0.3.0"
+        info["source"]["sha256"]["byte_genome"] = "b" * 64
+        info["cpra_normal_form"] = {
+            "alleles": "ref_alt", "signed_for": "alt", "indels": "left_aligned",
+            "sequence": {"assembly": "GRCh38", "digest": "c" * 64},
+        }
+        written = self.write({"byte_genome": {"path": "/in/hg38.bytes"}},
+                             "opengwasdb ld import /x.store --byte-genome=/in/hg38.bytes", info)
+        self.assertEqual(self.written_inputs()["byte_genome"], {"path": "/in/hg38.bytes", "sha256": "b" * 64})
+        self.assertEqual(yaml.safe_load(written.path.read_text())["provenance"]["cpra_normal_form"],
+                         info["cpra_normal_form"])
+
+    def test_a_joined_import_pins_xs_inputs_when_the_donor_uses_different_files(self) -> None:
+        info = panukb_info()
+        description = json.loads(info["source"]["description"])
+        description["far_bp_by_chromosome"] = {"1": 9_000_000, "X": 9_000_000}
+        description["liftover_chain:X"] = "/in/x.chain"
+        description["joined_onto"] = {"chromosomes": ["1"], "provenance_sha256": "a" * 64}
+        info["source"]["description"] = json.dumps(description)
+        info["source"]["sha256"].update({"chain:X": "d" * 64, "variants:X": "e" * 64})
+        written = self.write(
+            {"chain": {"path": "/in/x.chain"}, "variants": {"path": "/in/variants-X"}},
+            "opengwasdb ld import /x.store --chain /in/x.chain --variants /in/variants-X --join-onto /donor",
+            info,
+        )
+        self.assertEqual(self.written_inputs()["chain"]["sha256"], "d" * 64)
+        self.assertEqual(self.written_inputs()["variants"]["sha256"], "e" * 64)
+        self.assertEqual(yaml.safe_load(written.path.read_text())["provenance"]["source_description"], description)
 
     def test_inputs_given_by_path_alone_are_pinned_from_source_sha256(self) -> None:
         self.write({name: {"path": f"/in/{name}"} for name in importing.INPUTS})
@@ -635,6 +666,44 @@ class TestRebuildingAnImport(TempCase):
         self.assertEqual(full.commands[-1], ("opengwasdb", "ld", "validate", "--threads", "4", str(out / "x.store")),
                          "the build's `--threads=4` sets the validation's")
 
+    def test_a_legacy_fasta_replay_preserves_an_explicit_read_only_donor_and_parts(self) -> None:
+        document = self.import_record("/s/d/work")
+        document["rebuild"]["commands"][0] += " --join-onto=/s/d/donor.store --parts /s/d/parts --ledger /s/d/ledger.json"
+        out = self.tmp / "replay"
+        planned = rebuild.plan_rebuild(document, out, plan_only=True)
+        command = planned.commands[0]
+        self.assertEqual(recipe.argv_values(command, "--fasta"), ["/in/f"])
+        self.assertEqual(recipe.argv_values(command, "--join-onto"), ["/s/d/donor.store"])
+        self.assertEqual(recipe.argv_values(command, "--parts"), ["/s/d/parts"])
+        self.assertEqual(recipe.argv_values(command, "--ledger"), [str(out / "ledger.json")])
+        self.assertEqual(planned.copies, ((Path("/s/d/ledger.json"), out / "ledger.json"),))
+
+    def test_cpra_replay_copies_a_local_genome_and_sidecar_and_preserves_an_external_pair(self) -> None:
+        out = self.tmp / "replay"
+        for local in (True, False):
+            with self.subTest(local=local):
+                genome = Path("/s/d/inputs/hg38.bytes" if local else "/in/hg38.bytes")
+                document = self.import_record("/s/d/work")
+                command = document["rebuild"]["commands"][0]
+                document["rebuild"]["commands"][0] = command.replace("--fasta /in/f", f"--byte-genome={genome}")
+                planned = rebuild.plan_rebuild(document, out, plan_only=True)
+                self.assertEqual(planned.store, out / "x.store")
+                self.assertEqual(planned.work, out / "work")
+                self.assertEqual(recipe.argv_values(planned.commands[0], "--byte-genome"),
+                                 [str(out / "inputs/hg38.bytes" if local else genome)])
+                self.assertEqual(planned.copies, (
+                    (genome, out / "inputs/hg38.bytes"),
+                    (Path(f"{genome}.json"), out / "inputs/hg38.bytes.json"),
+                ) if local else ())
+
+    def test_replay_cannot_write_inside_the_donor_or_the_original_work(self) -> None:
+        document = self.import_record("/s/d/work")
+        document["rebuild"]["commands"][0] += " --join-onto /s/d/donor.store"
+        for out in ("/s/d/donor.store/new", "/s/d/work/new"):
+            with self.subTest(out=out):
+                with self.assertRaisesRegex((rebuild.RebuildRefusal, RecipeRefusal), "donor|original work"):
+                    rebuild.plan_rebuild(document, Path(out), plan_only=True)
+
     def test_a_plan_only_rebuild_of_a_build_is_refused(self) -> None:
         document = {"ld_id": "OGL-00009", "kind": "genotype_store", "location": "/s/d/x.store", "rebuild": {
             "repository": "opengwas/ogld", "version": "0.5.0", "script": "ogld build",
@@ -650,8 +719,51 @@ class TestTheToolsPlanOnlyImport(unittest.TestCase):
 
     ENGINE = """#!/bin/sh
 case " $* " in *" --help "*) echo "Usage: opengwasdb ld import"; exit 0;; esac
+printf '%s\n' "$@"
 while [ $# -gt 0 ]; do if [ "$1" = --work ]; then mkdir -p "$2"; echo '{}' > "$2/plan.json"; fi; shift; done
 """
+
+    def test_cpra_plan_only_forwards_the_pan_ukb_inputs_and_read_only_donor(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            tmp = Path(name)
+            engine = tmp / "opengwasdb"
+            engine.write_text(self.ENGINE)
+            engine.chmod(0o755)
+            for name_ in ("metadata", "variants", "chain", "hg38.bytes", "hg38.bytes.json", "ledger"):
+                (tmp / name_).touch()
+            for name_ in ("donor.store", "parts"):
+                (tmp / name_).mkdir()
+            args = [
+                sys.executable, str(TOOL), "import", "--ancestry", "EUR",
+                "--metadata", str(tmp / "metadata"), "--variants", str(tmp / "variants"), "--chain", str(tmp / "chain"),
+                "--byte-genome", str(tmp / "hg38.bytes"), "--join-onto", str(tmp / "donor.store"),
+                "--ledger", str(tmp / "ledger"), "--parts", str(tmp / "parts"), "--threads", "4",
+                "--work", str(tmp / "work"), "--out", str(tmp / "out.store"), "--plan-only",
+            ]
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
+            done = subprocess.run(args, capture_output=True, text=True, env=env, cwd=REPO_ROOT)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            for flag, value in (("--byte-genome", "hg38.bytes"), ("--join-onto", "donor.store"), ("--ledger", "ledger"),
+                                ("--parts", "parts")):
+                self.assertIn(f"{flag}\n{tmp / value}\n", done.stdout)
+            self.assertIn("--threads\n4\n", done.stdout)
+            self.assertNotIn("--fasta", done.stdout)
+            self.assertTrue((tmp / "work/plan.json").is_file())
+            self.assertFalse((tmp / "out.store").exists())
+            refused = subprocess.run([*args, "--fasta", str(tmp / "old.fa")], capture_output=True, text=True, env=env,
+                                     cwd=REPO_ROOT)
+            self.assertEqual(refused.returncode, 2)
+            self.assertIn("not allowed with argument", refused.stderr)
+
+    def test_the_cpra_record_plan_names_the_engine_source_key(self) -> None:
+        plan = importing.plan_import(
+            "EUR", out=Path("/run/out.store"), work=Path("/run/work"), metadata=Path("/in/meta"),
+            variants=Path("/in/variants"), chain=Path("/in/chain"), byte_genome=Path("/in/hg38.bytes"),
+        )
+        section = importing.rebuild_section(plan, "fixture", "dev")
+        self.assertEqual(section["inputs"]["byte_genome"], {"path": "/in/hg38.bytes"})
+        self.assertNotIn("fasta", section["inputs"])
+        self.assertIn("--byte-genome /in/hg38.bytes", section["commands"][0])
 
     def test_it_writes_the_plan_and_no_record(self) -> None:
         with tempfile.TemporaryDirectory() as name:

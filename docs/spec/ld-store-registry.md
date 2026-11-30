@@ -98,7 +98,7 @@ actually built it. It is not a Release Bundle's Build Recipe.
 | `version` | the version of that repository they run at. One the recipe writes names a commit, as `git describe` does: it refuses a checkout with uncommitted changes or untracked files. A person writing it for a Store built before the registry names every release that ran, and what each did, when more than one did, as OGL-00012's does |
 | `script` | the script the commands run, relative to the repository; for a build run through the engine's command line, the subcommand, such as `opengwasdb ld build --genotypes` |
 | `commands` | the commands, in order, as run from the repository's root |
-| `inputs` | optional: each file the commands read, by the engine's name for it (the option `--<name>` the commands give it), as its absolute `path` and its `sha256` in lower-case hex. An import records its four (`metadata`, `variants`, `chain`, `fasta`). The writer pins each `sha256` from the Store's own `source.sha256`, and checks each `path` against the commands (below; #542) |
+| `inputs` | optional: the pinned inputs, keyed as the engine names them and recorded with an absolute `path` and a lower-case hex `sha256`. An import records `metadata`, `variants`, `chain` and either `fasta` or `byte_genome`. The writer pins each hash from the Store's own `source.sha256` and checks the path against the command. The engine's `byte_genome` key maps to `--byte-genome`. |
 
 The first four are required. `commands` holds only commands that can be run; a step
 known only as prose, such as one reconstructed for a Store built before the
@@ -155,11 +155,12 @@ checksums, the variant filters and the PC checks stay in the Store.
 | `n_variants` | `n_variants` |
 | `counts` | `counts`, as the engine records it (optional) |
 | `variants_dropped` | `variants_dropped`: the variants dropped, per loss class, as the engine records it (optional) |
+| `cpra_normal_form` | the engine's `cpra_normal_form`, when present, including `sequence.assembly` and `sequence.digest` |
 | `software` | `software`, as the engine records it; `software.ogld` is required |
 | `created_at` | `build.created_at`, an ISO 8601 date and time in UTC, such as `2026-11-13T04:27:31Z` |
 | `wall_seconds` | `build.wall_seconds` |
 
-Every field but `t_partner`, `counts` and `variants_dropped` is required. A
+Every field but `t_partner`, `counts`, `variants_dropped` and `cpra_normal_form` is required. A
 required one `ld info` does not print is refused by the writer, never written
 as empty.
 
@@ -181,9 +182,12 @@ be text; a record of the wrong shape is refused, naming the field. Its fields:
 | `far_bp_by_chromosome` | yes | each chromosome's radius after liftover; `far_bp` is their minimum |
 | `far_target_bp`, `displaced_cap` | no | the import's radius target and displaced-segment cap |
 | `displaced_by_chromosome` | no | the variants each chromosome's displaced segments lost |
+| `joined_onto` | no | the donor's `chromosomes` and `provenance_sha256`, as recorded by the engine |
 
-Any other field is refused, naming it, so the spec grows with the engine's
-description rather than letting a field pass unread.
+The engine can add a suffix for the imported chromosomes when a joined import
+uses a different chain or planning limits, for example `liftover_chain:X`.
+The registry preserves those qualified `liftover_chain`, `far_target_bp` and
+`displaced_cap` fields and refuses unrecognised fields.
 
 **An import's licence is its source's.** For `source_kind: ld_matrix`, the
 record's `licence` must equal `provenance.source_description.licence`;
@@ -255,6 +259,16 @@ pixi run -e dev python3 -m ld_registry write <ld_id> <location> [--ld-root store
   commands give `--<name>` (`--<name> <path>` or `--<name>=<path>`); a path
   they give another value, or never read, is refused, naming
   `rebuild.inputs.<name>.path`. Each refusal comes before anything is written.
+- For a joined import, the writer prefers an input hash qualified by the
+  imported chromosomes, such as `source.sha256.variants:X`, when the engine
+  records one. The unqualified hash can belong to the donor.
+- The CPRA import's `rebuild.inputs.byte_genome.path` is the data file the
+  command opens. Its `sha256` is the engine's hash of the adjacent JSON
+  sidecar. The sequence digest is copied separately under
+  `provenance.cpra_normal_form.sequence.digest`. Genotype build records
+  keep `--byte-genome` in their commands and copy the engine's normal form.
+  The preview genotype producer records a sequence digest and supplies no
+  sidecar hash for the registry to pin.
 - It then checks the record and exits 1, naming each field, while the record
   breaks the spec: a new record does so until a person has written its fields.
 
@@ -268,13 +282,20 @@ plink2 conversion that makes its inputs stays in opengwasdb
 (`build_hgdp1kgp.py convert`, build-inputs §3).
 
 ```text
-pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out <dir> --ld-id OGL-NNNNN
+pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out <dir> --ld-id OGL-NNNNN [--byte-genome <file>]
 ```
 
 - **Its inputs** are a panel's pgen fileset per chromosome
   (`$OPENGWASDB_LD_PGEN_V2/<PANEL>/chr<N>.{pgen,psam,pvar}`), its keep file
   (`$OPENGWASDB_LD_KEEP/<PANEL>.keep`) and its PC File
   (`$OPENGWASDB_LD_PCS/<PANEL>.eigenvec`), each overridable by a flag.
+- **An explicit Byte Genome** is passed to the build and kept in the rebuild
+  command, including for main, Y and MT. Both the data file and its adjacent
+  `<file>.json` must exist. The engine verifies the reference. Omitting
+  `--byte-genome` preserves the build command for the locked legacy engine.
+  Run CPRA builds after the coordinated released Stores environment pin
+  supplies LD Store format 0.3.0 and Genotype Store format 0.2.0 with their
+  compatible reader. See [the R2 runbook](../ld-stores-x-y-mt-runbook.md).
 - **Its flags are the Genotype Stores'** (OGL-00007 to OGL-00011), from their
   provenance and `build92.sh`: `--k 10 --k-min 5 --r-scale 511 --t-partner
   0.01 --mac-min 20 --info-min none`, the panel id `hgdp1kgp-v2-<PANEL>`, and
@@ -371,7 +392,8 @@ hand, and writes its record.
 
 ```text
 pixi run ld-stores import --ancestry EUR --metadata <bm-metadata.json> --variants <variants.tsv.bgz> \
-    --chain <hg19ToHg38.over.chain.gz> --fasta <hg38.fa.gz> --work <work> --out <store> \
+    --chain <hg19ToHg38.over.chain.gz> (--fasta <hg38.fa.gz> | --byte-genome <file>) \
+    --work <work> --out <store> [--join-onto <donor>] [--ledger <file>] \
     [--parts <dir>] [--delete-parts] [--download-workers N] [--threads N] (--ld-id OGL-NNNNN | --plan-only)
 ```
 
@@ -379,14 +401,17 @@ pixi run ld-stores import --ancestry EUR --metadata <bm-metadata.json> --variant
   source URL, panel and n are fixed), so every other ancestry is refused,
   naming opengwas/ogld#104, until the importer takes one.
 - **Its inputs** are the BlockMatrix metadata, the variant table, the chain
-  and the FASTA. The variant table is exported from Pan-UKB's
+  and one reference. Use `--fasta` with the legacy engine or `--byte-genome`
+  with the CPRA engine. The variant table is exported from Pan-UKB's
   `UKBB.<ancestry>.ldadj.variant.ht` with Hail by opengwasdb's
   `scripts/ld/export_panukb_variants.py`; that export stays in opengwasdb,
   input preparation as the plink2 conversion is (owner, 25 November 2026).
-- **Its command line** is the engine's, in #10's order: `opengwasdb ld import
-  <store> --work <work> --metadata … --variants … --chain … --fasta …`, then
-  `--parts`, `--delete-parts`, `--download-workers` and `--threads` when given;
-  an option not given is the engine's default.
+- **Its command line** preserves #10's option order and passes the selected
+  reference flag. `--ledger`, `--join-onto`, `--parts`, `--delete-parts`,
+  `--download-workers` and `--threads` are forwarded when supplied. The
+  engine checks the donor's format, sequence digest and join compatibility.
+  The donor is read in place, and output and work paths must be disjoint from
+  it.
 - **A full import** runs it, then `opengwasdb ld validate` once (at
   `--threads` when given), each in the recipe's environment, then the writer,
   with `rebuild` set to this repository, the commit `git describe` names,
@@ -454,6 +479,13 @@ re-planned or rebuilt into the original's. An option is read the same way
 whether written `--flag value` or `--flag=value` (`ld_registry.argv`), here
 and by the writer's check of `rebuild.inputs`.
 
+A replay copies a Byte Genome staged beside the original Store together with
+its JSON sidecar. An explicitly external Byte Genome is read in place with
+its sidecar. A replay checks a recorded import's sidecar hash before it
+copies inputs or starts the engine. `--join-onto`, `--parts` and
+`--pc-check-from` keep their original read-only directories. Y and MT replay
+copies each conversion record beside its staged pgen.
+
 With `--plan-only`, a record whose build is an import (OGL-00012's) runs that
 import alone, rewritten the same way, with `--plan-only`: it writes the plan
 and the lifted tables under `<dir>`, and no Store, and nothing is validated or
@@ -498,7 +530,8 @@ After the rebuild, whose own commands validated it, it compares
 - when the rebuilt Store's provenance lacks what an HGDP+1kGP Store records
   (`ld_registry.compare.provenance_problems`, the checks of `ld info` that
   moved here from opengwasdb's `test_hgdp1kgp_stores.py`): `panel.id`
-  `hgdp1kgp-v2-<ancestry>`, `panel.n` equal to its keep file's samples,
+  `hgdp1kgp-v2-<ancestry>` with the Store suffix for a main, Y or MT Genotype
+  Store, and `panel.n` equal to its keep file's samples,
   `encoding.r_scale` 511, `n_variants` and `t_far` in range, the build's
   `created_at` (a UTC time), wall time, peak memory and `software.ogld`,
   `adjustment.k_target` 10, `k_min` 5, a `k` between them with as many

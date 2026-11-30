@@ -31,7 +31,7 @@ from typing import Any, NamedTuple
 import yaml
 
 from ld_registry import record
-from ld_registry.argv import values as argv_values
+from ld_registry.argv import input_flag, values as argv_values
 from ld_registry.ids import require_valid_ld_id
 from ld_registry.provenance import chromosomes_of, ld_info, provenance_sha256, record_provenance, source_sha256
 from ogstores.store_info import Runner
@@ -176,7 +176,7 @@ def _flag_values(commands: Any, flag: str) -> list[str]:
     return values
 
 
-def _pin_inputs(rebuild: Any, info: dict[str, Any]) -> tuple[Any, list[str]]:
+def _pin_inputs(rebuild: Any, info: dict[str, Any], description: Any) -> tuple[Any, list[str]]:
     """`rebuild` with each input's sha256 from the Store's `source.sha256`, and every problem with its inputs.
 
     It reads `source.sha256` through `provenance.source_sha256`, the field's one reader (#542). An input whose
@@ -190,17 +190,19 @@ def _pin_inputs(rebuild: Any, info: dict[str, Any]) -> tuple[Any, list[str]]:
     recorded = source_sha256(info)
     if not isinstance(recorded, dict):
         recorded = {}
+    label = record.joined_import_label(description)
     pinned: dict[str, Any] = {}
     problems: list[str] = []
     for name, entry in inputs.items():
         if not isinstance(entry, dict):
             pinned[name] = entry  # the record's validation names it
             continue
-        read = sorted(set(_flag_values(rebuild.get("commands"), f"--{name}")))
+        flag = input_flag(name)
+        read = sorted(set(_flag_values(rebuild.get("commands"), flag)))
         if read != [entry.get("path")]:
             problems.append(f"rebuild.inputs.{name}.path: {entry.get('path')!r}, but rebuild.commands read "
-                            f"--{name} as {', '.join(map(repr, read)) or 'nothing'}")
-        digest = recorded.get(name)
+                            f"{flag} as {', '.join(map(repr, read)) or 'nothing'}")
+        digest = recorded.get(f"{name}:{label}", recorded.get(name)) if label else recorded.get(name)
         if not isinstance(digest, str):
             problems.append(f"rebuild.inputs.{name}.sha256: the Store's source.sha256 holds no {name}")
         elif entry.get("sha256", digest) != digest:
@@ -248,7 +250,8 @@ def write_record(
         },
     }
     # The given rebuild, or the one the record keeps, with its inputs pinned from the Store.
-    pinned, unread = _pin_inputs(rebuild if rebuild is not None else existing.get("rebuild"), info)
+    pinned, unread = _pin_inputs(rebuild if rebuild is not None else existing.get("rebuild"), info,
+                                computed["provenance"]["source_description"])
     differ = _differences(existing, computed)
     if rebuild is not None:
         differ += _rebuild_differences(existing.get("rebuild"), pinned)
