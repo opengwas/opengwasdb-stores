@@ -294,7 +294,7 @@ def _run(
     report = _object(records[-1].stdout, records[-1].record_path)
     staged = paths.partial_store_path(store_id, root)
     candidate = _info(staged, identity.executable)
-    _validate_source(b, candidate)
+    _validate_source(ready.release, candidate)
     if candidate["release_id"] == source["release_id"]:
         raise IncrementExecutionRefused("the splice retained the published release ID")
     if (
