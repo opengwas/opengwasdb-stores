@@ -201,6 +201,16 @@ class TestIncrementPublication(unittest.TestCase):
         self.assertTrue(changed.is_file())
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
 
+    def test_unrecognised_empty_directory_in_orphan_is_preserved(self) -> None:
+        self.crash("increment-work-prepared")
+        prepared = self.parent.parent / f".{STORE_ID}.increment-0001.publication"
+        unknown = prepared / "new" / "unrecognised"
+        unknown.mkdir()
+        with self.assertRaisesRegex(IncrementPublicationRefused, "unexpected entries"):
+            self.publish()
+        self.assertTrue(unknown.is_dir())
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+
     def test_crash_before_marker_retries_verified_prepared_payload(self) -> None:
         self.crash("publication-started")
         self.assertIsNone(self.recover())
