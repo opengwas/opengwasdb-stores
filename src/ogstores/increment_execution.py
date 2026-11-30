@@ -64,6 +64,15 @@ def _object(text: str, where: str) -> dict[str, Any]:
     return value
 
 
+def _require_active_format(store_id: str, format_version: object) -> None:
+    active = runtime.REQUIRED_FORMAT_VERSION
+    supported = {"0.3.0", "0.3.1"} if active == "0.3.0" else {active}
+    if not isinstance(format_version, str) or format_version not in supported:
+        raise IncrementExecutionRefused(
+            f"{store_id} format {format_version!r} does not match the active {active} Stores runtime"
+        )
+
+
 def _validate_source(b: bundle.Bundle, source: dict[str, Any]) -> None:
     expected = {
         "store_id": b.store_id,
@@ -78,12 +87,7 @@ def _validate_source(b: bundle.Bundle, source: dict[str, Any]) -> None:
             )
     if not isinstance(source.get("release_id"), str) or not source["release_id"]:
         raise IncrementExecutionRefused(f"published {b.store_id} has no release ID")
-    active = runtime.REQUIRED_FORMAT_VERSION
-    supported = {"0.3.0", "0.3.1"} if active == "0.3.0" else {active}
-    if source.get("format_version") not in supported:
-        raise IncrementExecutionRefused(
-            f"{b.store_id} format {source.get('format_version')!r} does not match the active {active} Stores runtime"
-        )
+    _require_active_format(b.store_id, source.get("format_version"))
     count = source.get("n_analyses")
     if type(count) is not int or count < 1:
         raise IncrementExecutionRefused(f"{b.store_id} has no valid Analysis count")
@@ -145,7 +149,7 @@ def _bind_cpra_source(change: increment.Increment, source: dict[str, Any]) -> di
 
 def _run_increment_steps(
     b: bundle.Bundle, root: Path, plan: IncrementPlan, identity: engine.EngineIdentity, *,
-    number: int, accepted: str, timeout: float | None,
+    number: int, accepted: str, timeout: float | None, lock_fds: tuple[int, ...],
 ) -> tuple[run.StepResult, tuple[run.StepResult, ...]]:
     _require_accepted_content(b, number, accepted)
     if plan.source_manifest is not None:
@@ -164,7 +168,7 @@ def _run_increment_steps(
         _require_accepted_content(b, number, accepted)
         paths.require_no_serving_aliases((paths.store_dir(b.store_id, root),))
         return run.execute_step(
-            step, b.store_id, artifact_root=root, required_engine=identity, timeout=timeout,
+            step, b.store_id, artifact_root=root, required_engine=identity, timeout=timeout, lock_fds=lock_fds,
         )
 
     records = []
@@ -257,6 +261,21 @@ def _record_staged(
     }, record)
 
 
+def checked_splice_info(store_id: str, root: Path, splice: dict[str, Any]) -> dict[str, Any]:
+    """Recheck the pinned runtime and active format for a private publication retry."""
+    executable = splice.get("opengwasdb_executable")
+    if not isinstance(executable, str) or not executable:
+        raise IncrementExecutionRefused("the staged splice names no executable")
+    identity = runtime.verify_runtime_for_commands(("info",), executable=executable)
+    if identity.commit != splice.get("opengwasdb_rev"):
+        raise IncrementExecutionRefused("the staged splice engine changed")
+    candidate = paths.partial_store_path(store_id, root)
+    _checked_stage_file(candidate, root)
+    observed = _info(candidate, identity.executable)
+    _require_active_format(store_id, observed.get("format_version"))
+    return observed
+
+
 def completed_stage_handoff(
     store_id: str, change: increment.Increment, root: Path,
 ) -> tuple[str, dict[str, Any]] | None:
@@ -289,15 +308,9 @@ def completed_stage_handoff(
     if (
         receipt.get("candidate_generation") != list(_parent_generation(candidate)[0])
         or not isinstance(receipt.get("candidate_fingerprint"), dict)
-        or not isinstance(splice.get("opengwasdb_executable"), str)
+        or checked_splice_info(store_id, root, splice).get("fingerprint") != receipt["candidate_fingerprint"]
     ):
         raise IncrementExecutionRefused("the private splice Store changed after the completed Stage")
-    identity = runtime.verify_runtime_for_commands(("info",), executable=splice["opengwasdb_executable"])
-    if (
-        identity.commit != splice.get("opengwasdb_rev")
-        or _info(candidate, identity.executable).get("fingerprint") != receipt.get("candidate_fingerprint")
-    ):
-        raise IncrementExecutionRefused("the private splice Store or its engine changed after the completed Stage")
     return accepted, splice
 
 
@@ -351,7 +364,8 @@ def preflight_increment(
 
 
 def _run(
-    store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None, timeout: float | None,
+    store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None,
+    timeout: float | None, private: ReleaseLocks,
 ) -> StagedIncrement:
     ready = _preflight(store_id, number, root, registry, lock)
     number = ready.number
@@ -362,6 +376,7 @@ def _run(
     register_path = paths.record_path(store_id, "completion-register", root)
     preflight, records = _run_increment_steps(
         ready.release, root, ready.plan, identity, number=number, accepted=accepted, timeout=timeout,
+        lock_fds=private.fds(),
     )
     report = _object(records[-1].stdout, records[-1].record_path)
     staged = paths.partial_store_path(store_id, root)
@@ -408,9 +423,9 @@ def stage_increment(
         if (held_increment_lock.root != paths.increment_locks_root(root) or not held_increment_lock.staged
                 or not held_increment_lock.holds(store_id)):
             raise IncrementExecutionRefused("the caller does not hold this Store's staged Increment lock")
-        return _run(store_id, number, root, registry, lock, timeout)
-    with increment_lock(store_id, root, registry):
-        return _run(store_id, number, root, registry, lock, timeout)
+        return _run(store_id, number, root, registry, lock, timeout, held_increment_lock)
+    with increment_lock(store_id, root, registry) as private:
+        return _run(store_id, number, root, registry, lock, timeout, private)
 
 
 @contextmanager

@@ -1504,6 +1504,7 @@ def execute_step(
     cwd: Path | str | None = None,
     timeout: float | None = None,
     required_engine: engine.EngineIdentity | None = None,
+    lock_fds: tuple[int, ...] = (),
 ) -> StepResult:
     """Execute one Step in a staged release transaction and record it atomically.
 
@@ -1520,6 +1521,7 @@ def execute_step(
         cwd: Optional working directory for the subprocess.
         timeout: Optional execution timeout in seconds.
         required_engine: Verified Increment executable and commit, when the route has pinned it.
+        lock_fds: Private release locks the supervisor retains through process-group teardown.
     """
     if store_id is None:
         if bundle is not None:
@@ -1793,7 +1795,7 @@ def execute_step(
             env=step_env(env, store_id, resolved_root, scratch=increment_tmp),
             cwd=str(cwd) if cwd is not None else None,
             start_new_session=True,  # Supervisor (and its build) lead a new process group
-            pass_fds=(liveness_read, exec_status_write),
+            pass_fds=(liveness_read, exec_status_write, *lock_fds),
         )
         os.close(liveness_read)
         liveness_read = None

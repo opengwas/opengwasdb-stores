@@ -13,7 +13,8 @@ from typing import Any, Iterator
 
 from ogstores import bundle, engine, increment, paths, register, release, run, runtime
 from ogstores.increment_execution import (
-    IncrementExecutionRefused, completed_stage_handoff, increment_lock, preflight_increment, stage_increment,
+    IncrementExecutionRefused, checked_splice_info, completed_stage_handoff,
+    increment_lock, preflight_increment, stage_increment,
 )
 from ogstores.increment_recovery import check_target, digest, prepared_paths
 
@@ -137,6 +138,7 @@ def _prepared_handoff(
     record = run.read_record(splice)
     if record is None:
         raise IncrementExecutionRefused("the prepared Increment has no readable splice Step Record")
+    checked_splice_info(store_id, root, record)
     return accepted, record
 
 

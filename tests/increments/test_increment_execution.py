@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
 import tempfile
+import time
 import unittest
+from multiprocessing import get_context
 
 import yaml
 from pathlib import Path
 from unittest.mock import patch
 
-from ogstores import bundle, engine, paths, plan, run
+from ogstores import bundle, engine, paths, plan, release, run
 from ogstores.increment_execution import IncrementExecutionRefused, stage_increment
 from test_increments import (
     STORE_ID, accept, edit_increment, materialise_work, write_hybrid_bundle, write_increment,
@@ -126,6 +129,45 @@ class TestIncrementExecution(unittest.TestCase):
 
     def stage(self):
         return stage_increment(STORE_ID, 1, artifact_root=self.artifacts, registry_root=self.registry)
+
+    def test_increment_lease_survives_stage_parent_death_until_supervisor_teardown(self) -> None:
+        started = self.parent.parent / "lease-supervisor"
+        original = self.exe.read_text()
+        fixture = """if "--plan" in args:
+    import os
+    import time
+    ready = source.parent / "lease-supervisor"
+    temporary = ready.with_suffix(".tmp")
+    temporary.write_text(str(os.getppid()))
+    temporary.replace(ready)
+    time.sleep(60)
+"""
+        self.exe.write_text(original.replace('if "--plan" in args:\n', fixture))
+        child = get_context("fork").Process(target=self.stage)
+        child.start()
+        supervisor = None
+        lock_root = paths.increment_locks_root(self.artifacts)
+        try:
+            deadline = time.monotonic() + 10
+            while not started.exists() and child.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(started.exists(), "the actual Step supervisor did not start")
+            supervisor = int(started.read_text())
+            os.kill(supervisor, signal.SIGSTOP)
+            child.kill()
+            child.join(5)
+            self.assertEqual(child.exitcode, -signal.SIGKILL)
+            self.assertIsNotNone(release.lock_holder(STORE_ID, lock_root))
+        finally:
+            if child.is_alive():
+                child.kill()
+                child.join()
+            if supervisor is not None:
+                os.kill(supervisor, signal.SIGCONT)
+        deadline = time.monotonic() + 5
+        while release.lock_holder(STORE_ID, lock_root) is not None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertIsNone(release.lock_holder(STORE_ID, lock_root))
 
     def test_native_argv_and_successful_verdict_are_captured_without_publication(self) -> None:
         watch = (self.parent_manifest, self.register_record, self.bundle_root / "validation.yaml",

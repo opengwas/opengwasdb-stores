@@ -8,7 +8,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from ogstores import amendment, bundle, paths, register, release, run
+from ogstores import amendment, bundle, engine, paths, register, release, run
 from ogstores.publish_increment import main
 import test_increment_execution as stage_fixture
 import test_increment_publication as publication_fixture
@@ -111,6 +111,16 @@ class TestPublishIncrementEntrypoint(unittest.TestCase):
             accepted_content_sha256=receipt.accepted_content_sha256, expected_splice=receipt.records[-1].to_dict(),
         )
 
+    def test_completed_stage_rechecks_the_active_format(self) -> None:
+        self.stage.stage()
+        with patch("ogstores.runtime.REQUIRED_FORMAT_VERSION", "0.4.0"), patch(
+            "ogstores.increment_publication.publish_increment",
+        ) as transaction:
+            result, _, errors = self.invoke()
+        self.assertEqual(result, 1)
+        self.assertIn("does not match the active 0.4.0", errors)
+        transaction.assert_not_called()
+
     def test_changed_candidate_cannot_reuse_completed_stage_receipt(self) -> None:
         receipt = self.stage.stage()
         manifest = receipt.candidate / "manifest.json"
@@ -120,7 +130,7 @@ class TestPublishIncrementEntrypoint(unittest.TestCase):
         with patch("ogstores.increment_publication.publish_increment") as transaction:
             result, _, errors = self.invoke()
         self.assertEqual(result, 1)
-        self.assertIn("private splice Store or its engine changed", errors)
+        self.assertIn("private splice Store changed", errors)
         transaction.assert_not_called()
 
     def test_already_published_cleanup_requires_the_current_register_lineage(self) -> None:
@@ -144,6 +154,13 @@ class TestPublishIncrementRecovery(unittest.TestCase):
         self.publication = publication_fixture.TestIncrementPublication()
         self.addCleanup(self.publication.doCleanups)
         self.publication.setUp()
+        self.enterContext(patch("ogstores.runtime.verify_runtime_for_commands", return_value=engine.EngineIdentity(
+            "/fixture/opengwasdb", "f" * 40, "fixture",
+        )))
+        self.enterContext(patch(
+            "ogstores.increment_execution._info",
+            side_effect=lambda candidate, executable: self.publication.info([executable, "info", str(candidate)]),
+        ))
         self.root = self.publication.root
         self.registry = self.publication.registry
 
