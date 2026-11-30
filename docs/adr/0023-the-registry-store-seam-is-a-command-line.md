@@ -31,7 +31,14 @@ build and its validation reuse one declared execution setting:
 - Build and completion commands still receive their own options verbatim.
   Forwarding this count adds no filesystem access, new worker setting or
   general engine-option schema. The variant-reference path-equality check in
-  ADR 0031 remains the other bounded exception.
+  ADR 0031 is a separate bounded exception.
+
+**Amended 30 November 2026 for CPRA reference inputs (stores#572).** The
+planner reuses the explicit Byte Genome and derived dbSNP paths from the
+writer's options for its validation command. Each phase of a same-ID
+completion must declare the same paths. Completion in the engine verifies
+the supplied references against its source Store's recorded identities.
+See [CPRA reference inputs](../spec/store-release-workflow.md#cpra-reference-inputs).
 
 This makes the seam a single pure function, `plan(bundle) -> list[Step]`, mapping a Release Bundle to a sequence of argv lists. That function is the entire adapter layer, and it is testable by comparing argv against golden values with no fixture stores. The master list is rendered from it, so the published build command is derived rather than maintained; what actually ran is a separate fact, recorded per step at execution time and compared against the planned argv before a release is registered.
 

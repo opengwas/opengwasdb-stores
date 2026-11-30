@@ -195,13 +195,22 @@ naming `post.ld_stores`. The pairs are rendered sorted by ancestry. The LD Store
 here: the engine counts it unclumped and reports it under `not_clumped.no_ld_store`.
 
 The planned `validate` carries the same `--ld-store` pairs when `post.clumps` is declared,
-so that `clumps.reclump` runs instead of being reported as a skip. `register` records
-`observed.has_clumps` (null when the recipe plans no `clump` step, as `has_rho`) and the
-`n_loci_5e8` and `n_unclumped_5e8` from the step's JSON. Both counts are null
-when the receipt reports no clumped Analyses. A non-null count in that case
-or malformed JSON refuses registration. `observed.clumps_provenance` records the
-public LD Store identities and window the receipt reports (#454). The runtime
-guard probes `clump` like any command a scheduled plan names.
+so that `clumps.reclump` runs instead of being reported as a skip. A recipe may also
+declare `post.ld_stores_y` and `post.ld_stores_mt` (#572). Both steps use the same
+`--ld-store-y` and `--ld-store-mt` pairs, sorted by ancestry within each mapping.
+Every Y or MT entry needs an ordinary `post.ld_stores` entry for that ancestry.
+An ancestry key cannot contain `=`, which separates it from the path in the CLI.
+For a CPRA recipe or a recipe declaring these optional mappings, validation takes
+the mapping even when the recipe skips the Clumps step. Each path is an explicit
+input of any Clumps or validation step that uses it.
+
+`register` records `observed.has_clumps` (null when the recipe plans no `clump` step,
+as `has_rho`) and the `n_loci_5e8` and `n_unclumped_5e8` from the step's JSON. Both
+counts are null when the receipt reports no clumped Analyses. Registration refuses
+malformed JSON and non-null counts when the receipt reports no clumped Analyses.
+`observed.clumps_provenance` records the public LD Store identities and window the
+receipt reports (#454). The runtime guard probes `clump` like any command a
+scheduled plan names.
 
 A Reference-Completed release completes its own Store under its id (ADR 0037). It is the same file plus a `complete` block, with `completion_state: reference_completed` and no `derived_from`: the `build` block builds and publishes the Observed-Only Store, and the `complete` block then completes that published Store and replaces it. The recipe names no Store path, because completion's source is the id's own Store path. `bundle.check()` requires both blocks of such a bundle and names the one that is missing. `plan()` plans it for every layout (`plan.py` below). A Ragged release's `complete` options must name the `ld-panel` and `ancestry` it completes against, and the Observed-View Check is given both (below). A bundle that carries `sidecars/sparse_regions.tsv` records those regions in its Store: `plan()` gives the table to its build step as `--regions`, and refuses a `build` option that renders the same flag (#459, opengwas/opengwasdb#430). The completion phase takes no such flag: it reads the `regions.tsv` the build kept. A bundle that records none plans exactly as it did before #459.
 
@@ -278,11 +287,31 @@ Every step's subprocess runs with `TMPDIR`, `TMP` and `TEMP` set to `<artifact r
 
 ### The passthrough rule
 
-`options` keys are `opengwasdb` flag names. `plan()` renders `key: value` as `--key value` and booleans as bare flags. Option semantics remain opaque apart from two bounded exceptions: validation worker-count forwarding ([ADR 0023, stores#358 amendment](../adr/0023-the-registry-store-seam-is-a-command-line.md)) and variant-reference destination equality ([ADR 0031](../adr/0031-pure-planning-runtime-artifact-existence.md)). The registry does not know what `--min-cor` means and must not acquire a copy of `opengwasdb`'s parameter schema.
+`options` keys are `opengwasdb` flag names. `plan()` renders `key: value` as `--key value` and booleans as bare flags. Validation reuses the writer's declared worker count and CPRA reference paths ([ADR 0023](../adr/0023-the-registry-store-seam-is-a-command-line.md)). The Variant Reference pre-stage checks destination equality ([ADR 0031](../adr/0031-pure-planning-runtime-artifact-existence.md)). The engine owns the rest of its option schema.
 
 Other unrecognised or invalid flags fail in the CLI argument parser in milliseconds, before any expensive work. That is the intended validation mechanism: the schema is enforced once, where it is defined.
 
 `plan()` composes only the arguments that are the registry's own facts — store identity, the derived build manifest path, and artifact paths. Everything else comes from `options`.
+
+### CPRA reference inputs
+
+For a 0.4.0 Store, declare `byte-genome` and `dbsnp` together in the applicable
+`build.options` or `complete.options`. Each takes one non-empty path. The
+recipe loader rejects duplicate pin keys before constructing the options map.
+The runtime guard requires the pair and enabled validation for each scheduled
+0.4.0 writer. Each phase's validation receives the two paths from its writer,
+and both Steps list them as inputs. The workflow schedules the external reference paths
+alongside the predecessor records for completion, Clumps and validation.
+A release that completes its own Store must explicitly
+declare the same two paths in both phases. A two-id child declares its own
+`complete.options`. The engine checks the inputs against the published
+parent's Reference Sequence and dbSNP provenance at completion.
+
+Before staging, freeze the Byte Genome and its matching sidecar, the derived
+dbSNP table and its provenance, and the ordinary and chromosome-specific LD
+Stores the recipe names. Use the released engine to confirm the applicable
+`variant_table.ref_alt`, `variant_table.indel_left_aligned`,
+`variant_table.rsid_dbsnp`, and `clumps.reclump` validation results (#566).
 
 ### Retired: `builder.entrypoint`
 

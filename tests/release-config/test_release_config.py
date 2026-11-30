@@ -108,13 +108,16 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def load(self, edit: Callable[[dict[str, Any]], None] | None = None):
+    def write(self, edit: Callable[[dict[str, Any]], None] | None = None) -> Path:
         document = copy.deepcopy(self.document)
         if edit is not None:
             edit(document)
         path = self.root / "release.yaml"
         path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-        return load_release_config(path, REPO_ROOT)
+        return path
+
+    def load(self, edit: Callable[[dict[str, Any]], None] | None = None):
+        return load_release_config(self.write(edit), REPO_ROOT)
 
     def assertRefused(self, edit, *fragments: str, error=ReleaseConfigError) -> None:
         with self.assertRaises(error) as caught:
@@ -516,16 +519,50 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
         self.assertEqual(config.build.post["ld_stores"], mapping)
 
     def test_the_post_keys_are_the_ones_store_release_build_plans(self) -> None:
-        import re
+        from manifest_generation.candidate_workflow import load_candidate_configuration, render_build_yaml
+        from manifest_generation.release_config import BUILD_POST_KEYS, BUILD_POST_MAPPING_KEYS
+        from ogstores.bundle import CLUMP_LD_STORE_FLAGS, Bundle
+        from ogstores.plan import plan
 
-        from manifest_generation.release_config import BUILD_POST_KEYS
+        ld_mappings = {key: {"EUR": str(self.root / key)} for key in CLUMP_LD_STORE_FLAGS}
+        post = {"top_hits": False, "overview": True, "rho": True, "clumps": True, "validate": True, **ld_mappings}
+        path = self.write(lambda d: d["build"].update(post=post))
+        config = load_candidate_configuration(path, REPO_ROOT)
+        store_id = "OGS-00099"
+        recipe = render_build_yaml(store_id, config)
+        self.assertEqual(config.base.build.post, post)
+        self.assertEqual(recipe["post"], post)
+        self.assertEqual(set(BUILD_POST_KEYS), post.keys())
+        self.assertEqual(BUILD_POST_MAPPING_KEYS, ld_mappings.keys())
 
-        planner = (REPO_ROOT / "src/ogstores/plan.py").read_text(encoding="utf-8")
-        # `declared_top_hits` (the one reader of `post.top_hits`, also used by the yardstick) precedes `_post_steps`.
-        steps = planner[planner.index("def declared_top_hits("):]
-        steps = steps[: steps.index("\ndef ", steps.index("def _post_steps(") + 1)]
-        planned = set(re.findall(r'post\.get\("([a-z_]+)"\)', steps))
-        self.assertEqual(set(BUILD_POST_KEYS), planned)
+        bundle = Bundle(store_id, self.root, {"store_id": store_id}, recipe, self.root / "analyses.tsv")
+        steps = {step.name: step for step in plan(bundle, artifact_root=self.root / "artifacts")}
+        self.assertTrue({"rho", "clump", "overview", "validate"} <= steps.keys())
+        self.assertNotIn("top-hits", steps)
+        expected_ld_args = [
+            item for key, flag in CLUMP_LD_STORE_FLAGS.items()
+            for item in (flag, f"EUR={ld_mappings[key]['EUR']}")
+        ]
+        for name in ("clump", "validate"):
+            with self.subTest(step=name):
+                self.assertEqual(steps[name].argv[-len(expected_ld_args):], expected_ld_args)
+
+    def test_supplementary_ld_stores_need_valid_paths_and_matching_ordinary_ancestries(self) -> None:
+        config_path = str(self.root / "release.yaml")
+        for key in ("ld_stores_y", "ld_stores_mt"):
+            for value, expected in (
+                (True, "maps an ancestry to an LD Store path"),
+                ({"EUR": ""}, "both are non-empty strings"),
+                ({"AFR": "/fixture/ld/afr"}, "requires an entry in post.ld_stores for AFR"),
+            ):
+                with self.subTest(key=key, value=value):
+                    self.assertRefused(
+                        lambda d: d["build"]["post"].update(
+                            ld_stores={"EUR": "/fixture/ld/eur"}, **{key: value}
+                        ),
+                        f"{config_path}:build.post.{key}",
+                        expected,
+                    )
 
     def test_the_resolution_root_is_not_a_release_config_key(self) -> None:
         self.assertRefused(

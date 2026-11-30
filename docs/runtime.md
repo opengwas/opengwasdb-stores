@@ -172,6 +172,11 @@ Before the entry point snapshots anything or a build writes a Store,
    `0.2.2`, `0.2.3` or `0.3.0` (`ogstores.runtime.WRITABLE_FORMAT_VERSIONS`). The refusal
    says to rebuild the parent with the pinned engine, or rewrite it to `0.3.0`.
 
+When `REQUIRED_FORMAT_VERSION` is `0.4.0`, the guard also requires
+`--byte-genome` and `--dbsnp` in each scheduled writer's phase and a
+validation step in that phase (#572). A validation-only run on an existing
+Store uses the references its recipe declares.
+
 The gate is scheduled-step-aware, because an id appearing in the dry run is not
 proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
 `onstart` pass `(artifact_root, store_id, step)` for every dry-run job, so:

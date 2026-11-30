@@ -513,8 +513,8 @@ registry fact or an `opengwasdb` flag. It does not record *where* artifacts land
 | `build` | Yes for `observed_only`, and for `reference_completed` without `derived_from` | The observed-only build block. A single-id Reference-Completed release builds and publishes its Observed-Only Store with it first (ADR 0037). |
 | `complete` | Yes for `reference_completed` | The completion block. |
 | `build.command` / `complete.command` | Yes | An `opengwasdb` CLI subcommand; never a Python import path. Supported values are keyed by phase in `plan.COMMANDS`: `build-dense-vcf`, `build-hybrid`, `build-ragged-ssf`, `build-ragged-besd`; `complete-dense`, `complete-hybrid`, `complete-ragged`. |
-| `build.options` / `complete.options` | No | `opengwasdb` flag names passed through verbatim; see "The passthrough rule". |
-| `post` | Yes | Post-processing choices: `top_hits`, `rho`, `clumps` with its `ld_stores`, `overview`, `validate`. `post.clumps: true` plans `opengwasdb clump` after `rho` and needs `post.ld_stores`, a mapping from Assigned Ancestry to LD Store path that is never defaulted (#526). `rho` and `clumps` default off and `validate` defaults on (`plan.POST_DEFAULTS`); a recipe states only what it chooses differently. `top_hits` and `overview` are always explicit because they vary per release. |
+| `build.options` / `complete.options` | No | `opengwasdb` flag names passed through verbatim. For a 0.4.0 Store, each writer declares one `byte-genome` and one `dbsnp` path. In a same-ID recipe the paths agree across phases. See [CPRA reference inputs](spec/store-release-workflow.md#cpra-reference-inputs). |
+| `post` | Yes | Post-processing choices include `top_hits`, `rho`, `clumps`, `overview`, and `validate`. `post.clumps: true` plans `opengwasdb clump` after `rho` and needs `post.ld_stores`, an explicit mapping from Assigned Ancestry to LD Store path (#526). Optional `post.ld_stores_y` and `post.ld_stores_mt` map only ancestries present in `post.ld_stores` (#572). `rho` and `clumps` default off and `validate` defaults on (`plan.POST_DEFAULTS`). `top_hits` and `overview` are always explicit because they vary per release. |
 | `indexed_subsets` | No | Optional named Indexed Variant Subset declarations (stores #209, epic #214). A list of `{name, resource_id, variant_list, reference_assembly, checksum?, options?}`. Dense and Hybrid only; a Ragged release rejects any declaration. Every declaration adds one `build-indexed-subset` Step before `overview` and `validate`. See "Indexed Variant Subset declarations". |
 | `column_map` | When an Analysis reads through `opengwasdb.column-map` | The Column Map binding `{name, sha256, file}` (#292), with no `file` for a built-in map. Required exactly when an `analyses.tsv` row names `opengwasdb.column-map`, or leaves its reader blank under a recipe `source-reader-capability` of `opengwasdb.column-map`. See "Column Map binding". |
 
@@ -780,9 +780,9 @@ everywhere the map is used, and each use is checked against it:
 
 `options` keys are `opengwasdb` flag names. `plan()` renders `key: value` as
 `--key value`, booleans as bare flags (`--key` for true, `--no-key` for false),
-lists by repeating the flag, and never interprets a key. The registry does not
-know what `--min-cor` means and must not acquire a copy of `opengwasdb`'s
-parameter schema (ADR 0023).
+and lists by repeating the flag. Validation reuses the writer's worker count
+and CPRA reference paths. The engine owns the remaining option schema
+(ADR 0023).
 
 An unrecognised or invalid flag fails in the CLI argument parser in
 milliseconds, before any expensive work. `plan()` composes only the arguments
