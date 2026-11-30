@@ -371,6 +371,7 @@ def _cpra_panel_digest(provenance: Mapping[str, Any], complete: Sequence[str], a
 
 
 def cpra_naming_identity(provenance: Mapping[str, Any]) -> dict[str, Any]:
+    """The dbSNP input identity, apart from the names this Variant Index holds."""
     naming = _record_object(provenance.get("dbsnp"), "source provenance.dbsnp")
     identity = {key: naming.get(key) for key in ("build", "reference", "table")}
     for name in ("vcf", "merged"):
