@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse, csv
 from pathlib import Path
 
+from chromosomes import chromosome_rank
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--candidate", type=Path, required=True,
@@ -12,16 +14,24 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     with args.candidate.open() as fh:
-        rows = [r for r in csv.DictReader(fh, delimiter="\t") if r["ancestry"] != "EUR"]
+        table = list(csv.DictReader(fh, delimiter="\t"))
+    rows = [r for r in table if r["ancestry"] != "EUR"]
+    candidate_eur = [r for r in table if r["ancestry"] == "EUR"]
     eur = []
     for path in args.production_eur.glob("*/*.tsv"):
         try:
             start, end = map(int, path.stem.split("-"))
-            chrom = int(path.parent.name)
+            chrom = path.parent.name
+            chromosome_rank(chrom)         # refuses a label the engine's order has no place for (``foo``)
         except ValueError as exc: raise SystemExit(f"unexpected production block name: {path}") from exc
-        eur.append({"chr": str(chrom), "start": str(start), "end": str(end), "ancestry": "EUR"})
-    if len(eur) != 1357: raise SystemExit(f"expected 1357 production EUR blocks, found {len(eur)}")
-    rows.extend(eur); rows.sort(key=lambda r: (r["ancestry"], int(r["chr"]), int(r["start"]), int(r["end"])))
+        eur.append({"chr": chrom, "start": str(start), "end": str(end), "ancestry": "EUR"})
+    autosomal = [r for r in eur if r["chr"].isdigit()]
+    if len(autosomal) != 1357: raise SystemExit(f"expected 1357 production EUR blocks, found {len(autosomal)}")
+    # A chromosome the production tree lacks (X, Y, MT: #519) keeps the candidate's EUR rows.
+    held = {r["chr"] for r in eur}
+    rows.extend(r for r in candidate_eur if r["chr"] not in held)
+    rows.extend(eur)
+    rows.sort(key=lambda r: (r["ancestry"], chromosome_rank(r["chr"]), int(r["start"]), int(r["end"])))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     tmp = args.out.with_suffix(".tmp")
     with tmp.open("w", newline="") as fh:

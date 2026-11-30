@@ -152,7 +152,7 @@ def settled(wildcards, record_p: str):
 
 
 def step_input(wildcards) -> list:
-    """Predecessor of a step: the prior record, a register record, or raw sources.
+    """The predecessor of a step and the external references it reads.
 
     The first planned step of a derived release takes its parent's `register`
     record, which is what sequences a lineage without a hand-written batch order.
@@ -163,17 +163,19 @@ def step_input(wildcards) -> list:
     steps = get_steps(wildcards.store_id, wildcards.root)
     names = [s.name for s in steps]
     idx = names.index(wildcards.step)
+    reference_inputs = [str(path) for path in steps[idx].reference_inputs]
     if idx > 0 and steps[idx - 1].phase == steps[idx].phase:
         previous = record(wildcards.store_id, names[idx - 1], wildcards.root)
         if names[idx - 1] in amendment.STORE_WRITING_STEPS:
-            return [previous]
-        return [settled(wildcards, previous)]
+            return [previous, *reference_inputs]
+        return [settled(wildcards, previous), *reference_inputs]
     if idx > 0:
-        return [record(wildcards.store_id, REGISTER_STEPS[steps[idx - 1].phase], wildcards.root)]
+        previous = record(wildcards.store_id, REGISTER_STEPS[steps[idx - 1].phase], wildcards.root)
+        return [previous, *reference_inputs]
 
     parent = get_bundle(wildcards.store_id).derived_from
     if parent:
-        return [record(parent, "register", wildcards.root)]
+        return [record(parent, "register", wildcards.root), *reference_inputs]
     return [str(p) for p in steps[0].inputs]
 
 

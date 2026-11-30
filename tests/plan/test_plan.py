@@ -56,12 +56,13 @@ from pathlib import Path
 from unittest import mock
 
 import typer.main
+import yaml
 from opengwasdb.cli import main as opengwasdb_cli
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 from ogstores import paths
-from ogstores.bundle import Bundle, load
+from ogstores.bundle import Bundle, check as check_bundle, load
 from ogstores.plan import (
     COMMANDS,
     DEFAULT_COMMANDS,
@@ -2100,6 +2101,298 @@ class TestPlanSingleIdHybridReferenceCompleted(unittest.TestCase):
         self.assertEqual([s for s in steps if s.phase == "build"], plan(self.observed_only()))
 
 
+class TestPlanCPRAReferences(unittest.TestCase):
+    ROOT = Path("/fixture/artifacts")
+    STORE = ROOT / "OGS-00011" / "store.opengwasdb"
+    GENOME = "/fixture/ref/grch38.byte-genome"
+    DBSNP = "/fixture/ref/dbsnp"
+    REFERENCES = ["--byte-genome", GENOME, "--dbsnp", DBSNP]
+    LD_STORES = [
+        "--ld-store", "AFR=/fixture/ld/afr",
+        "--ld-store", "EUR=/fixture/ld/eur",
+        "--ld-store-y", "EUR=/fixture/ld/eur-y",
+        "--ld-store-mt", "AFR=/fixture/ld/afr-mt",
+    ]
+    LD_INPUTS = [Path("/fixture/ld") / name for name in ("afr", "eur", "eur-y", "afr-mt")]
+
+    def bundle(self) -> Bundle:
+        baseline = load("OGS-00011")
+        pins = {"byte-genome": self.GENOME, "dbsnp": self.DBSNP}
+        return replace(
+            baseline,
+            build={
+                "store_id": baseline.store_id,
+                "layout": "hybrid",
+                "completion_state": "reference_completed",
+                "build": {"command": "build-hybrid", "options": {**pins, "n-workers": 2}},
+                "complete": {
+                    "command": "complete-hybrid",
+                    "options": {**pins, "ld-panel": "/fixture/ld/panel", "ancestry": "EUR", "n-workers": 3},
+                },
+                "post": {
+                    "top_hits": False,
+                    "overview": False,
+                    "rho": False,
+                    "clumps": True,
+                    "validate": True,
+                    "ld_stores": {"EUR": "/fixture/ld/eur", "AFR": "/fixture/ld/afr"},
+                    "ld_stores_y": {"EUR": "/fixture/ld/eur-y"},
+                    "ld_stores_mt": {"AFR": "/fixture/ld/afr-mt"},
+                },
+            },
+        )
+
+    def test_same_id_hybrid_pins_both_writers_and_both_validations(self) -> None:
+        steps = {step.name: step for step in plan(self.bundle(), artifact_root=self.ROOT)}
+        manifest = self.STORE.parent / "work" / "analyses.tsv"
+        refs = [Path(self.GENOME), Path(self.DBSNP)]
+        record_check()
+        self.assertEqual(steps["build"].argv, [
+            "opengwasdb", "build-hybrid", str(manifest), str(self.STORE),
+            "--store-id", "OGS-00011", "--release-id", "OGS-00011",
+            "--admission-record", str(self.STORE.with_suffix(".opengwasdb.admission")),
+            *self.REFERENCES, "--n-workers", "2",
+        ])
+        self.assertEqual(steps["build"].inputs, [manifest, *refs])
+        record_check()
+        self.assertEqual(steps["complete"].argv, [
+            "opengwasdb", "complete-hybrid", str(self.STORE), str(self.STORE),
+            "--release-id", "OGS-00011-completed", *self.REFERENCES,
+            "--ld-panel", "/fixture/ld/panel", "--ancestry", "EUR", "--n-workers", "3",
+        ])
+        self.assertEqual(steps["complete"].inputs, [self.STORE, *refs])
+        for prefix, workers in (("", "2"), ("completion-", "3")):
+            with self.subTest(phase=prefix):
+                record_check()
+                self.assertEqual(steps[prefix + "clump"].argv, [
+                    "opengwasdb", "clump", str(self.STORE), *self.LD_STORES,
+                ])
+                self.assertEqual(steps[prefix + "clump"].inputs, [self.STORE, *self.LD_INPUTS])
+                record_check()
+                self.assertEqual(steps[prefix + "validate"].argv, [
+                    "opengwasdb", "validate", str(self.STORE), "--format", "json",
+                    "--n-workers", workers, *self.REFERENCES, *self.LD_STORES,
+                ])
+                self.assertEqual(steps[prefix + "validate"].inputs, [self.STORE, *refs, *self.LD_INPUTS])
+
+    def test_two_id_child_pins_completion_and_validation_without_opening_parent(self) -> None:
+        baseline = self.bundle()
+        child = replace(
+            baseline,
+            release={**baseline.release, "derived_from": "OGS-00077"},
+            build={key: value for key, value in baseline.build.items() if key != "build"},
+        )
+        parent = self.ROOT / "OGS-00077" / "store.opengwasdb"
+        refs = [Path(self.GENOME), Path(self.DBSNP)]
+        with mock.patch.object(Path, "stat", side_effect=AssertionError("planning inspects a path")):
+            complete, clump, validate = plan(child, artifact_root=self.ROOT)
+        record_check()
+        self.assertEqual(complete.name, "complete")
+        self.assertEqual(complete.argv, [
+            "opengwasdb", "complete-hybrid", str(parent), str(self.STORE),
+            "--release-id", "OGS-00011", *self.REFERENCES,
+            "--ld-panel", "/fixture/ld/panel", "--ancestry", "EUR", "--n-workers", "3",
+        ])
+        self.assertEqual(complete.inputs, [parent, *refs])
+        self.assertEqual(clump.argv, ["opengwasdb", "clump", str(self.STORE), *self.LD_STORES])
+        self.assertEqual(validate.argv, [
+            "opengwasdb", "validate", str(self.STORE), "--format", "json",
+            "--n-workers", "3", *self.REFERENCES, *self.LD_STORES,
+        ])
+        self.assertEqual(validate.inputs, [self.STORE, *refs, *self.LD_INPUTS])
+
+    def assert_rejected(self, bundle: Bundle, message: str) -> None:
+        record_check()
+        with self.assertRaises(ValueError) as problem:
+            plan(bundle, artifact_root=self.ROOT)
+        self.assertIn(message, str(problem.exception))
+        record_check()
+        self.assertTrue(any(message in error for error in check_bundle(bundle)))
+
+    def test_same_id_completion_refuses_a_different_pin_in_either_resource(self) -> None:
+        for flag in ("byte-genome", "dbsnp"):
+            with self.subTest(flag=flag):
+                bundle = self.bundle()
+                bundle.build["complete"]["options"][flag] = "/fixture/ref/other"
+                self.assert_rejected(bundle, f"complete.options must explicitly set --{flag} to the same path")
+
+    def test_same_id_completion_does_not_fall_back_to_build_pins(self) -> None:
+        bundle = self.bundle()
+        del bundle.build["complete"]["options"]["byte-genome"]
+        del bundle.build["complete"]["options"]["dbsnp"]
+        self.assert_rejected(bundle, "complete.options must explicitly set --byte-genome to the same path")
+
+    def test_declaring_one_pin_requires_its_companion(self) -> None:
+        bundle = self.bundle()
+        del bundle.build["build"]["options"]["dbsnp"]
+        self.assert_rejected(bundle, "build.options must declare --dbsnp for a CPRA recipe")
+
+    def test_two_id_child_refuses_a_missing_completion_pin(self) -> None:
+        bundle = self.bundle()
+        child = replace(bundle, release={**bundle.release, "derived_from": "OGS-00077"})
+        del child.build["build"]
+        del child.build["complete"]["options"]["dbsnp"]
+        self.assert_rejected(child, "complete.options must declare --dbsnp for a CPRA recipe")
+
+    def test_duplicate_malformed_and_inline_pin_values_are_refused(self) -> None:
+        for key, value in (
+            ("--dbsnp", self.DBSNP),
+            ("dbsnp", ["other", self.DBSNP]),
+            ("dbsnp", None),
+            (f"dbsnp={self.DBSNP}", True),
+        ):
+            with self.subTest(key=key, value=value):
+                bundle = self.bundle()
+                bundle.build["build"]["options"][key] = value
+                self.assert_rejected(bundle, "build.options must set --dbsnp once as a non-empty path")
+
+    def test_each_optional_ld_mapping_requires_an_ordinary_entry_for_that_ancestry(self) -> None:
+        for key in ("ld_stores_y", "ld_stores_mt"):
+            with self.subTest(key=key):
+                bundle = self.bundle()
+                bundle.build["post"][key]["EAS"] = "/fixture/ld/eas-extra"
+                self.assert_rejected(bundle, f"post.{key} requires an entry in post.ld_stores for EAS")
+
+    def test_a_malformed_optional_ld_mapping_is_refused(self) -> None:
+        bundle = self.bundle()
+        bundle.build["post"]["ld_stores_mt"] = {"AFR": ""}
+        self.assert_rejected(bundle, "post.ld_stores_mt entry 'AFR': ''")
+
+    def test_literal_duplicate_pins_in_yaml_are_refused_during_bundle_loading(self) -> None:
+        baseline = self.bundle()
+        recipe = yaml.safe_dump(baseline.build, sort_keys=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp)
+            directory = registry / baseline.store_id
+            directory.mkdir()
+            (directory / "release.yaml").write_text(yaml.safe_dump(baseline.release), encoding="utf-8")
+            recipe_path = directory / "build.yaml"
+            for phase in ("build", "complete"):
+                for flag in ("dbsnp", "byte-genome"):
+                    with self.subTest(phase=phase, flag=flag):
+                        before, block = recipe.split(f"\n{phase}:\n", 1)
+                        marker = next(line for line in block.splitlines() if line.startswith(f"    {flag}:"))
+                        block = block.replace(marker, f"{marker}\n    {flag}: /fixture/ref/other", 1)
+                        recipe_path.write_text(f"{before}\n{phase}:\n{block}", encoding="utf-8")
+                        loaded = load(baseline.store_id, registry_root=registry)
+                        record_check()
+                        self.assertTrue(
+                            any(f"{phase}.options repeats CPRA pin --{flag}" in error for error in check_bundle(loaded))
+                        )
+
+            recipe_path.write_text(
+                recipe.replace("    n-workers: 2", "    n-workers: 1\n    n-workers: 2", 1),
+                encoding="utf-8",
+            )
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"]["n-workers"], 2)
+
+    def test_literal_duplicate_containers_cannot_hide_cpra_pins(self) -> None:
+        baseline = self.bundle()
+        pinned = f"  options: {{byte-genome: {self.GENOME}, dbsnp: {self.DBSNP}}}\n"
+        legacy = "  options: {n-workers: 2}\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp)
+            directory = registry / baseline.store_id
+            directory.mkdir()
+            (directory / "release.yaml").write_text(yaml.safe_dump(baseline.release), encoding="utf-8")
+            recipe = directory / "build.yaml"
+            for phase in ("build", "complete"):
+                for first, second in ((pinned, legacy), (legacy, pinned)):
+                    for key, text in (
+                        (phase, f"{phase}:\n{first}{phase}:\n{second}"),
+                        (f"{phase}.options", f"{phase}:\n{first}{second}"),
+                    ):
+                        with self.subTest(container=key, pinned_first=first == pinned):
+                            recipe.write_text(text, encoding="utf-8")
+                            errors = check_bundle(load(baseline.store_id, registry_root=registry))
+                            record_check()
+                            self.assertTrue(
+                                any(f"repeats {key} with CPRA pins" in error for error in errors),
+                                errors,
+                            )
+
+            recipe.write_text(
+                "build:\n  options: {n-workers: 1}\n"
+                f"build:\n{legacy}  options: {{n-workers: 3}}\n",
+                encoding="utf-8",
+            )
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"]["n-workers"], 3)
+
+            recipe.write_text(
+                f"defaults: &defaults\n{legacy}"
+                f"build:\n  <<: *defaults\n{pinned}",
+                encoding="utf-8",
+            )
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"]["dbsnp"], self.DBSNP)
+
+    def test_selected_yaml_merge_anchor_cannot_hide_repeated_cpra_containers(self) -> None:
+        baseline = self.bundle()
+        pinned = f"{{byte-genome: {self.GENOME}, dbsnp: {self.DBSNP}}}"
+        legacy = "{n-workers: 2}"
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp)
+            directory = registry / baseline.store_id
+            directory.mkdir()
+            (directory / "release.yaml").write_text(yaml.safe_dump(baseline.release), encoding="utf-8")
+            recipe = directory / "build.yaml"
+            for phase in ("build", "complete"):
+                for first, second in ((pinned, legacy), (legacy, pinned)):
+                    phase_entries = f"  {phase}:\n    options: {first}\n  {phase}:\n    options: {second}\n"
+                    option_entries = f"  options: {first}\n  options: {second}\n"
+                    for key, text in (
+                        (phase, f"defaults: &defaults\n{phase_entries}<<: *defaults\n"),
+                        (f"{phase}.options", f"defaults: &defaults\n{option_entries}{phase}:\n  <<: *defaults\n"),
+                    ):
+                        with self.subTest(container=key, pinned_first=first == pinned):
+                            recipe.write_text(text, encoding="utf-8")
+                            errors = check_bundle(load(baseline.store_id, registry_root=registry))
+                            record_check()
+                            self.assertTrue(
+                                any(f"repeats {key} with CPRA pins" in error for error in errors),
+                                errors,
+                            )
+
+            selected = f"preferred: &preferred\n  build:\n    options: {pinned}\n"
+            shadowed = (
+                f"fallback: &fallback\n  build:\n    options: {pinned}\n"
+                f"  build:\n    options: {legacy}\n"
+            )
+            merged = f"{selected}{shadowed}<<: [*preferred, *fallback]\n"
+            recipe.write_text(merged, encoding="utf-8")
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"]["dbsnp"], self.DBSNP)
+
+            recipe.write_text(f"{merged}build:\n  options: {legacy}\n", encoding="utf-8")
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"], {"n-workers": 2})
+
+    def test_ld_ancestry_must_be_representable_in_the_cli_mapping(self) -> None:
+        bundle = self.bundle()
+        bundle.build["post"]["ld_stores_y"] = {"EUR=other": "/fixture/ld/eur-y"}
+        self.assert_rejected(bundle, "post.ld_stores_y ancestry 'EUR=other' contains '='")
+
+    def test_cpra_validation_uses_the_ld_mappings_without_a_clump_step(self) -> None:
+        bundle = self.bundle()
+        bundle.build["post"]["clumps"] = False
+        steps = {step.name: step for step in plan(bundle, artifact_root=self.ROOT)}
+        record_check()
+        self.assertNotIn("clump", steps)
+        self.assertNotIn("completion-clump", steps)
+        for step in ("validate", "completion-validate"):
+            with self.subTest(step=step):
+                record_check()
+                self.assertEqual(steps[step].argv[-len(self.LD_STORES):], self.LD_STORES)
+                self.assertEqual(steps[step].inputs[-len(self.LD_INPUTS):], self.LD_INPUTS)
+
+
 class TestPlanPriorityCompletions(unittest.TestCase):
     """The completion, Rho and Clumps #530 amended into the priority Stores' recipes (epic #520).
 
@@ -2201,6 +2494,20 @@ class TestPlanSingleIdRaggedReferenceCompleted(unittest.TestCase):
         check = steps[-1]
         self.assertEqual(check.argv[check.argv.index("--ld-panel") + 1], self.LD_PANEL)
         self.assertEqual(check.argv[check.argv.index("--ancestry") + 1], "EUR")
+        for step in steps:
+            validate_step_argv_against_cli(self, step)
+
+    def test_the_complete_step_passes_the_panel_id_and_the_check_does_not(self) -> None:
+        """opengwasdb#327: `--ld-panel-id` rides on the `complete-*` step; `check-observed-view` has no such flag."""
+        block = {
+            "command": "complete-ragged",
+            "options": {**self.COMPLETE_BLOCK["options"], "ld-panel-id": "ukb-eur-ld-panel"},
+        }
+        steps = plan(self.completed(block))
+        record_check()
+        complete = next(s for s in steps if s.name == "complete")
+        self.assertEqual(complete.argv[complete.argv.index("--ld-panel-id") + 1], "ukb-eur-ld-panel")
+        self.assertNotIn("--ld-panel-id", steps[-1].argv)
         for step in steps:
             validate_step_argv_against_cli(self, step)
 

@@ -25,14 +25,15 @@ Run it under ``taskset`` with at most --cpus CPUs; it refuses a wider affinity.
 """
 from __future__ import annotations
 
-import argparse, csv, gzip, hashlib, importlib.metadata, json, os, shutil, subprocess, sys, time
+import argparse, csv, gzip, importlib.metadata, json, os, shutil, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 
-from acquire_hgdp1kgp import META, verify_index, verify_vcf
-from materialize_reference import VCF, conversion_command, region_vcf_command
+from ld_registry.conversion import sha256_of
+from acquire_hgdp1kgp import META, cohort_name, verify_index, verify_vcf
+from materialize_reference import MT_DENSE, VCF, conversion_command, region_vcf_command
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -42,13 +43,6 @@ MAC_STRATA = ((7, 9), (10, 19), (20, 49), (50, None))
 
 
 def utc() -> str: return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""): digest.update(chunk)
-    return digest.hexdigest()
 
 
 def read_ids(keep: Path) -> list[str]:
@@ -85,7 +79,7 @@ def source_identity(vcf: Path) -> dict[str, object]:
     return {"vcf": str(vcf), "size": stat.st_size,
             "mtime_utc": datetime.fromtimestamp(stat.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "complete_marker": Path(f"{vcf}.complete").read_text().strip(),
-            "tbi_sha256": sha256(tbi), "tbi_size": tbi.stat().st_size}
+            "tbi_sha256": sha256_of(tbi), "tbi_size": tbi.stat().st_size}
 
 
 def preflight_sources(source: Path, chromosomes: list[str], members: list[str]) -> dict[str, dict[str, object]]:
@@ -99,14 +93,15 @@ def preflight_sources(source: Path, chromosomes: list[str], members: list[str]) 
     """
     sources: dict[str, dict[str, object]] = {}
     for chrom in chromosomes:
-        vcf = source / VCF.format(chrom)
-        verify_vcf(vcf); verify_index(vcf)
+        # MT's source is the dense chrM VCF the Hail export writes: no index, no cache marker, but the same members check.
+        vcf = source / (MT_DENSE if chrom == "MT" else VCF.format(chrom))
+        if chrom != "MT": verify_vcf(vcf); verify_index(vcf)
         header = set(subprocess.run(["bcftools", "query", "-l", str(vcf)], capture_output=True,
                                     text=True, check=True).stdout.split())
         absent = sorted(set(members) - header)
         if absent: raise SystemExit(f"members absent from {vcf.name}: {absent}")
-        sources[chrom] = {**source_identity(vcf), "grch38_header": True, "index_query": True,
-                          "all_members_in_header": True}
+        sources[chrom] = ({"vcf": str(vcf), "size": vcf.stat().st_size, "all_members_in_header": True} if chrom == "MT" else
+                          {**source_identity(vcf), "grch38_header": True, "index_query": True, "all_members_in_header": True})
     return sources
 
 
@@ -233,13 +228,14 @@ def main() -> int:
     for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
         os.environ[variable] = "1"
     source, out = args.reference_root / "source", args.out
+    cohort = source / cohort_name(chromosomes)
     # Everything that can refuse the run does so before the output directory exists.
     receipt: dict[str, object] = {
         "ticket": "opengwas/opengwasdb-stores#241", "started_utc": utc(), "argv": sys.argv,
         "revision": revision(), "environment": environment(),
         "non_production": "Calibration evidence only; no production panel, mapping or Store changes.",
-        "inputs": {str(p): sha256(p) for p in (args.blocks, args.mapping, args.samples,
-                                               source / "cohort_populations.tsv", source / META,
+        "inputs": {str(p): sha256_of(p) for p in (args.blocks, args.mapping, args.samples,
+                                               cohort, source / META,
                                                args.reference_root / "members/EUR.keep")}}
     out.mkdir(parents=True, exist_ok=False)
     env = {**os.environ, "TMPDIR": str(out / "tmp"), "PYTHONNOUSERSITE": "1"}
@@ -248,7 +244,7 @@ def main() -> int:
     summary: dict[str, object] = {"blocks": {}, "boundaries": []}
     try:
         # 1-2. Membership, then preflight of every source the blocks need.
-        steps.run("membership", [py, str(HERE / "make_membership.py"), "--cohort", str(source / "cohort_populations.tsv"),
+        steps.run("membership", [py, str(HERE / "make_membership.py"), "--cohort", str(cohort),
                                  "--mapping", str(args.mapping), "--panels", "AMR", "--samples", str(args.samples),
                                  "--out", str(members)])
         amr = read_ids(members / "AMR.keep")
@@ -256,9 +252,9 @@ def main() -> int:
         eur = read_ids(members / "EUR.keep")
         (members / "AMR.ids").write_text("\n".join(amr) + "\n")
         (members / "AMR+EUR.ids").write_text("\n".join(amr + eur) + "\n")
-        receipt["membership"] = {**reconcile_membership(amr, args.samples, source / "cohort_populations.tsv", source / META),
-                                 "amr_keep_sha256": sha256(members / "AMR.keep"),
-                                 "eur_control_members": len(eur), "eur_keep_sha256": sha256(members / "EUR.keep")}
+        receipt["membership"] = {**reconcile_membership(amr, args.samples, cohort, source / META),
+                                 "amr_keep_sha256": sha256_of(members / "AMR.keep"),
+                                 "eur_control_members": len(eur), "eur_keep_sha256": sha256_of(members / "EUR.keep")}
         receipt["sources"] = preflight_sources(source, sorted({b["chr"] for b in blocks}, key=int), amr + eur)
         # Informational: why the cached per-ancestry PGENs cannot serve the pilot.
         cached = args.reference_root / "pgen"
@@ -297,7 +293,7 @@ def main() -> int:
             verified = steps.run(f"verify_{label}", [py, str(HERE / "verify_block.py"), *pfile, "--base", str(base),
                                                      "--out", str(out / "verify" / f"{label}.json")], check=False)
             steps.run(f"calibrate_{label}", [py, str(HERE / "heldout_calibration.py"), *pfile,
-                                             "--cohort", str(source / "cohort_populations.tsv"), "--maf", str(args.maf),
+                                             "--cohort", str(cohort), "--maf", str(args.maf),
                                              "--max-missing", str(args.max_missing),
                                              "--replicates", str(args.replicates),
                                              "--out", str(out / "calibration" / f"{label}.json")])

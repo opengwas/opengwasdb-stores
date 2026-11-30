@@ -23,7 +23,6 @@ The plink2 conversion that makes the inputs stays in opengwasdb
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shlex
@@ -37,10 +36,12 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from ld_registry import REPO_ROOT, record
+from ld_registry.record import lookup
+from ld_registry.conversion import ConversionRefusal, effective_keep_provenance, sha256_of
 from ld_registry.argv import options as argv_options
 from ld_registry.argv import values as argv_values
 from ld_registry.ids import require_valid_ld_id
-from ld_registry.provenance import ld_info, pc_file_sha256, source_sha256
+from ld_registry.provenance import ld_info, pc_file_sha256, pinned_sha256
 from ld_registry.writer import Written, write_record
 from ogstores.store_info import Runner, run_engine
 from ogstores.store_size import store_size_on_disk
@@ -48,7 +49,7 @@ from ogstores.store_size import store_size_on_disk
 REPOSITORY = "opengwas/opengwasdb-stores"
 
 PANELS: tuple[str, ...] = ("AFR", "AMR", "EAS", "EUR", "SAS")
-CHROMS: tuple[int, ...] = tuple(range(1, 23))
+CHROMS: tuple[int, ...] = tuple(map(int, record.AUTOSOMES))
 
 #: The flags the HGDP+1kGP Stores were built with: the ten Stores' provenance
 #: (k 10 of target 10, k_min 5, mac_min 20, info_min null, r_scale 511) and
@@ -121,6 +122,19 @@ class Plan:
     validate: tuple[str, ...]
     #: The LD Store whose `source.sha256` the staged copies must match; a Genotype Store's alone.
     checksums_from: Path | None = None
+    #: The chromosomes the Store holds, as `record.CHROMOSOMES` names them.
+    chromosomes: tuple[str, ...] = record.AUTOSOMES
+    #: The staged psam that must carry every kept sample's sex: a Store holding X's alone.
+    sex_psam: Path | None = None
+    #: Each Y or MT fileset's (source keep, source conversion record), which must agree (`require_conversion_matches`).
+    conversions: tuple[tuple[Path, Path], ...] = ()
+    #: Whether the panel's published autosome-only LD Store pins the staged copies (`checksums_from`). Y and MT have
+    #: none, so only a conversion's keep is checked, against its record.
+    pinned_by_ld_store: bool = True
+    #: Staged files that LD Store does not pin: the main Store's X, which it never held.
+    unpinned: tuple[str, ...] = ()
+    #: The panel's main Store, whose passed PC Check a Y or MT Store borrows (`--pc-check-from`); it must be built first.
+    lender: Path | None = None
 
     @property
     def commands(self) -> tuple[tuple[str, ...], ...]:
@@ -145,6 +159,7 @@ def plan_build(kind: str, panel: str, out: Path, inputs: Inputs, threads: int | 
     out = Path(out)
     store = out / store_name(panel)
     pgens = [inputs.pgen_root / panel / f"chr{chrom}.pgen" for chrom in inputs.chroms]
+    chromosomes = tuple(map(str, inputs.chroms))
     keep = inputs.keep_root / f"{panel}.keep"
     pcs = inputs.pcs_root / f"{panel}.eigenvec"
     copies: list[tuple[Path, Path]] = []
@@ -181,7 +196,162 @@ def plan_build(kind: str, panel: str, out: Path, inputs: Inputs, threads: int | 
     checksums_from = None
     if kind == "genotype_store" and inputs.ld_stores_root is not None:
         checksums_from = inputs.ld_stores_root / store_name(panel)
-    return Plan(kind, store, tuple(copies), tuple(build), validate, checksums_from)
+    return Plan(kind, store, tuple(copies), tuple(build), validate, checksums_from, chromosomes)
+
+
+@dataclass(frozen=True)
+class StoreSpec:
+    """One of a panel's three Stores: what it holds, and what follows from that (ADR 0109 decision 5)."""
+
+    name: str
+    chromosomes: tuple[str, ...]
+    #: A Y or MT Store: built over its conversion's effective keep, with the haploid MAC floor.
+    haploid: bool
+
+
+#: The panel's three Stores (opengwasdb#519; a Store has one sample axis). Main holds the autosomes and X over the
+#: unrelated keep; Y and MT each hold one chromosome over its own effective keep.
+#: **Order matters:** a Y or MT Store is planned after its panel's main Store and depends on it: by the owner's ruling
+#: (#519) it is PC-adjusted (k = 10) and borrows the main Store's PC Check (`--pc-check-from`, engine v0.30.0), which
+#: needs that Store built, at `<out>/main/`, first (`require_lender`).
+SPECS: tuple[StoreSpec, ...] = (
+    StoreSpec("main", (*record.AUTOSOMES, "X"), haploid=False),  # the autosomes are `Inputs.chroms`
+    StoreSpec("Y", ("Y",), haploid=True),
+    StoreSpec("MT", ("MT",), haploid=True),
+)
+MAIN = SPECS[0].name
+STORES: tuple[str, ...] = tuple(spec.name for spec in SPECS)
+HAPLOID_STORES: tuple[str, ...] = tuple(spec.name for spec in SPECS if spec.haploid)
+
+
+def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None) -> tuple[Plan, Plan, Plan]:
+    """`panel`'s three Genotype Stores, main then Y then MT, each staged and built in `out/<store>/`.
+
+    Plans only: it reads nothing. Y and MT depend on main (`SPECS`), so main is first. All three take the same
+    flags, so the same `r_scale` (clumping refuses a Y or MT Store whose `r_scale` differs from the ancestry's
+    main Store's); Y and MT take the engine's own floor on a variant's MAC (`--mac-min-haploid`, ADR 0109), which
+    this does not restate. Main's `--keep` is the panel's unrelated keep, and X's psam is
+    to carry the sex of each kept sample (`sex_psam`); its autosomes stay pinned to the panel's published LD Store.
+    Y's and MT's keep is their effective keep, and each stages its conversion record beside its pgen,
+    where the engine reads it.
+    """
+    threads = THREADS["genotype_store"] if threads is None else threads
+    plans: list[Plan] = []
+    lender = Path(out) / MAIN / f"{panel_id(panel)}-{MAIN}-k{K}.store"
+    for spec in SPECS:
+        store = spec.name
+        base = Path(out) / store
+        name = f"{panel_id(panel)}-{store}-k{K}.store"
+        pgen_dir, inputs_dir = base / "pgen", base / "inputs"
+        chromosomes = spec.chromosomes if spec.haploid else (*map(str, inputs.chroms), "X")
+        copies: list[tuple[Path, Path]] = []
+        for chrom in chromosomes:
+            for ext in ("pgen", "psam", "pvar"):
+                copies.append((inputs.pgen_root / panel / f"chr{chrom}.{ext}", pgen_dir / f"chr{chrom}.{ext}"))
+        conversions: list[tuple[Path, Path]] = []
+        if spec.haploid:
+            keep_source = inputs.pgen_root / panel / f"chr{store}.keep"
+            conversion = inputs.pgen_root / panel / f"chr{store}.conversion.json"
+            copies.append((conversion, pgen_dir / conversion.name))
+            conversions.append((keep_source, conversion))
+        else:
+            keep_source = inputs.keep_root / f"{panel}.keep"
+        pcs_source = inputs.pcs_root / f"{panel}.eigenvec"
+        copies += [(keep_source, inputs_dir / keep_source.name), (pcs_source, inputs_dir / pcs_source.name)]
+        build = [
+            "opengwasdb", "ld", "build", str(base / name), "--genotypes",
+            *[arg for chrom in chromosomes for arg in ("--pgen", str(pgen_dir / f"chr{chrom}.pgen"))],
+            "--keep", str(inputs_dir / keep_source.name),
+            "--pcs", str(inputs_dir / pcs_source.name),
+            *(("--pc-check-from", str(lender)) if spec.haploid else ()),
+            "--pc-source", f"ogld scripts/make_pcs.py on HGDP+1kGP v2 {panel} (ADR 0002)",
+            "--panel-id", f"{panel_id(panel)}-{store}",
+            "--ancestry", panel,
+            "--genotype-source", f"HGDP+1kGP phased v2 (Koenig et al. 2024) and gnomAD v3.1.2, {panel}, "
+                                 f"chromosomes {' '.join(chromosomes)}, converted by build-inputs §3 and ADR 0109",
+            "--k", str(K), "--k-min", str(K_MIN), "--r-scale", str(R_SCALE), "--t-partner", str(T_PARTNER),
+            "--mac-min", str(MAC_MIN),
+            "--info-min", INFO_MIN, "--threads", str(threads),
+        ]  # fmt: skip
+        plans.append(Plan(
+            "genotype_store", base / name, tuple(copies), tuple(build), validate_command(base / name, threads),
+            checksums_from=None if spec.haploid or inputs.ld_stores_root is None else inputs.ld_stores_root / store_name(panel),
+            chromosomes=chromosomes,
+            sex_psam=None if spec.haploid else pgen_dir / "chrX.psam",
+            conversions=tuple(conversions), pinned_by_ld_store=not spec.haploid,
+            unpinned=() if spec.haploid else tuple(f"chrX.{ext}" for ext in ("pgen", "psam", "pvar")),
+            lender=lender if spec.haploid else None,
+        ))
+    main, y, mt = plans
+    return main, y, mt
+
+
+def require_lender(plan: Plan, runner: Runner | None = None) -> None:
+    """Refuse a Y or MT Store whose main Store is not built, or is not a passed main Store of the same panel.
+
+    The main Store's provenance is read through `opengwasdb ld info`, never by opening its files.
+    It must be this panel's main Store (panel id and ancestry), have run a PC Check, and not have borrowed
+    one; whether that check passed, and is the one this build would have judged (PC File, k, k_min), is the
+    engine's to refuse by field (ADR 0109, D5). A plan without a lender is not asked.
+    """
+    if plan.lender is None:
+        return
+    if not plan.lender.exists():
+        raise RecipeRefusal(f"{plan.lender}: the main Store is not built yet; a Y or MT Store borrows its PC Check")
+    info = ld_info(plan.lender, runner=runner)
+    ancestry = argv_values(plan.build, "--ancestry")[0]
+    expected = f"{argv_values(plan.build, '--panel-id')[0].rsplit('-', 1)[0]}-{MAIN}"
+    found = (lookup(info, "panel.id")[1], lookup(info, "panel.ancestry")[1])
+    if found[0] != expected:
+        raise RecipeRefusal(f"{plan.lender}: its panel is {found[0]!r}, not the main Store {expected!r} of this panel")
+    if found[1] != ancestry:
+        raise RecipeRefusal(f"{plan.lender}: its ancestry is {found[1]!r}, not {ancestry!r}")
+    if lookup(info, "adjustment.pc_check_from")[0]:
+        raise RecipeRefusal(f"{plan.lender}: its PC Check is itself borrowed; borrow it from the Store that ran it")
+    if not isinstance(lookup(info, "adjustment.pc_check")[1], dict):
+        raise RecipeRefusal(f"{plan.lender}: it ran no PC Check, so it lends none")
+
+
+def require_conversion_matches(plan: Plan) -> dict[str, str]:
+    """Refuse a Y or MT input whose effective keep is not the one its conversion made; return each keep's sha256.
+
+    The check is `ld_registry.conversion.effective_keep_provenance`, the one both this recipe and the LD
+    panel's block construction call. It refuses before anything is staged: the engine would refuse
+    too (its samples hash), but only after the pgens were copied.
+    """
+    found: dict[str, str] = {}
+    for keep, conversion in plan.conversions:
+        digest = sha256_of(keep) if keep.is_file() else None   # taken once; a missing keep is refused below
+        try:
+            provenance = effective_keep_provenance(conversion, keep, keep_sha256=digest)
+        except ConversionRefusal as exc:
+            raise RecipeRefusal(str(exc)) from exc
+        found[keep.name] = provenance["keep_sha256"]
+    return found
+
+
+def require_x_sex(psam: Path, keep: Path) -> None:
+    """Refuse an X psam that does not carry the sex (1 male, 2 female) of each sample in `keep`.
+
+    A build counts a male's one X copy from the psam's `SEX` column, which the conversion's
+    `--update-sex` writes; without it, or with a kept sample of unknown sex, the engine refuses X.
+    Samples outside the keep are not asked.
+    """
+    for path in (psam, keep):
+        if not path.is_file():
+            raise RecipeRefusal(f"{path}: missing")
+    kept = {line for line in keep.read_text(encoding="utf-8").splitlines()[1:] if line}
+    rows = [line.split("\t") for line in psam.read_text(encoding="utf-8").splitlines() if line]
+    if not rows or not rows[0][0].startswith("#"):
+        raise RecipeRefusal(f"{psam}: no header")
+    header = [column.lstrip("#") for column in rows[0]]
+    if "SEX" not in header:
+        raise RecipeRefusal(f"{psam}: has no SEX column; X needs every kept sample's sex (convert with --update-sex)")
+    sex, iid = header.index("SEX"), header.index("IID") if "IID" in header else 0
+    unknown = [row[iid] for row in rows[1:] if row[iid] in kept and (len(row) <= sex or row[sex] not in ("1", "2"))]
+    if unknown:
+        shown = ", ".join(unknown[:5]) + (f" and {len(unknown) - 5} more" if len(unknown) > 5 else "")
+        raise RecipeRefusal(f"{psam}: {len(unknown)} kept sample(s) have no sex (SEX 1 or 2): {shown}")
 
 
 def rebuild_section(
@@ -318,14 +488,6 @@ def refuse_before_recording(
     )
 
 
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 24), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def stage_copy(source: Path, target: Path, sha256: str | None = None) -> None:
     """A read-only copy of `source` with its modification time, as build92.sh's `cp --preserve=timestamps`.
 
@@ -361,34 +523,52 @@ def repository_version(repository: Path = REPO_ROOT) -> str:
     return git("describe", "--tags", "--always").strip()
 
 
-def staged_checksums(plan: Plan, info_runner: Runner | None) -> dict[Path, str]:
+def pinning_store(path: Path) -> Path:
+    """The published Store that pins a panel's autosome inputs: the LD Store `path` (`<root>/hgdp1kgp-v2-<P>-k10.store`)
+    when there is one, else the panel's Genotype Store beside the others, `<root>/hgdp1kgp-v2-<P>/<same name>`. The
+    AFR, AMR, EAS and SAS LD Stores were deleted (27 Nov 2026); the Genotype Stores pin the same files."""
+    nested = path.parent / path.name.removesuffix(f"-k{K}.store") / path.name
+    return nested if not path.exists() and nested.exists() else path
+
+
+def staged_checksums(
+    plan: Plan, info_runner: Runner | None, keeps: Mapping[str, str] | None = None
+) -> dict[Path, str]:
     """Each staged copy's sha256, from the published LD Store's provenance through `opengwasdb ld info`.
 
     As build92.sh did, the pgen family and the keep file are checked against
     `source.sha256`. The PC File is not in it: an LD Store records its digest
     as `adjustment.pc_file.sha256`. A provenance without either is refused,
-    naming the field.
+    naming the field. A Store with no LD Store (`pinned_by_ld_store` false: Y and MT) is checked on its
+    conversion's keep alone (`keeps`, by file name, already hashed by `require_conversion_matches`), and
+    the `unpinned` files of one with (the main Store's X) are not checked.
     """
     if not plan.copies:
         return {}
+    staged = {source: target for source, target in plan.copies}
+    checksums: dict[Path, str] = {staged[keep]: (keeps or {})[keep.name] for keep, _ in plan.conversions}
+    if not plan.pinned_by_ld_store:
+        return checksums
     if plan.checksums_from is None:
         raise RecipeRefusal(
             "a Genotype Store's staged inputs are checked against its LD Store's source.sha256; name the LD Stores' root"
         )
-    provenance = ld_info(plan.checksums_from, runner=info_runner)
-    recorded, pc_file = source_sha256(provenance), pc_file_sha256(provenance)
+    pinning = pinning_store(plan.checksums_from)
+    provenance = ld_info(pinning, runner=info_runner)
+    recorded, pc_file = pinned_sha256(provenance), pc_file_sha256(provenance)
     if not isinstance(recorded, dict):
-        raise RecipeRefusal(f"{plan.checksums_from} records no source.sha256: the staged copies cannot be checked")
+        raise RecipeRefusal(f"{pinning} records no source.sha256 or pinned files: the staged copies cannot be checked")
     pcs = Path(argv_values(plan.build, "--pcs")[0])
-    checksums: dict[Path, str] = {}
     for _, target in plan.copies:
+        if target.name in plan.unpinned:
+            continue
         if target == pcs:
             if not isinstance(pc_file, str):
                 raise RecipeRefusal(f"{plan.checksums_from} records no adjustment.pc_file.sha256 to check {target.name}")
             checksums[target] = pc_file
         elif target.name in recorded:
             checksums[target] = recorded[target.name]
-    unread = [target.name for _, target in plan.copies if target not in checksums]
+    unread = [target.name for _, target in plan.copies if target not in checksums and target.name not in plan.unpinned]
     if unread:
         raise RecipeRefusal(f"{plan.checksums_from} read no {', '.join(unread)}: its source.sha256 cannot check them")
     return checksums
@@ -424,18 +604,24 @@ def build_store(
     copies staged so far are removed.
     """
     read = [Path(value) for flag, value in argv_options(plan.build) if flag in ("--pgen", "--keep", "--pcs")]
+    # What the inputs say of themselves comes first, so a refusal names it and not a dirty checkout.
+    if plan.sex_psam is not None:
+        staged = {target: source for source, target in plan.copies}
+        require_x_sex(staged[plan.sex_psam], staged[Path(argv_values(plan.build, "--keep")[0])])
+    keeps = require_conversion_matches(plan)
+    require_lender(plan, info_runner)
     recording = refuse_before_recording(
         plan.store, [source for source, _ in plan.copies] if plan.copies else read,
         staged=[target for _, target in plan.copies], ld_root=Path(ld_root), ld_id=ld_id,
         version=version, environment=environment,
     )
-    checksums = staged_checksums(plan, info_runner)
+    checksums = staged_checksums(plan, info_runner, keeps)
     # Every target was refused above if it existed, so whatever is at one now, a partial copy
     # included, staging made; so are the directories `_made_by_staging` names. Nothing else is removed.
     made = _made_by_staging(plan)
     try:
         for source, target in plan.copies:
-            copy(source, target, checksums[target])
+            copy(source, target, checksums.get(target))
     except (RecipeRefusal, OSError):
         for _, target in plan.copies:
             if target.exists() or target.is_symlink():
@@ -447,5 +633,5 @@ def build_store(
     run_in_environment(plan.commands, plan.store, run)
     return write_record(
         ld_root, ld_id, plan.store, runner=info_runner, size=size,
-        rebuild=rebuild_section(plan.commands, *recording, plan.script),
+        rebuild=rebuild_section(plan.commands, *recording, plan.script)
     )

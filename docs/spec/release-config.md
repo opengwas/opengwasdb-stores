@@ -81,12 +81,15 @@ not. `completion_state` is `observed_only` or `reference_completed`; a
 completes against, and an `observed_only` one declares none (below). `command` names an `opengwasdb` subcommand and `options` are its flags,
 passed through verbatim: option semantics remain opaque here. Store Release
 Build's bounded worker-count interpretation is recorded in ADR 0023's
-stores#358 amendment. `post` is the registry's own vocabulary -- `top_hits`,
-`overview`, `rho`, `clumps` and `validate`, each `true` or `false`, and `ld_stores`, the
-LD Store mapping `post.clumps` needs (a mapping from each Assigned Ancestry to the LD
-Store's path, both non-empty strings: `bundle.ld_store_mapping_problem`, #526), the steps
-`ogstores.plan` plans (a Dense build meets `top_hits: true` itself, as it writes the
-Top-Hit Index inline, so that plan has no standalone step for it, stores#357) -- so an unknown key, a non-boolean flag or a malformed mapping is refused. An
+stores#358 amendment. `post` accepts the boolean switches `top_hits`,
+`overview`, `rho`, `clumps` and `validate`. A Dense build writes the Top-Hit
+Index inline (stores#357). The plan requires `post.ld_stores` when Clumps is
+enabled. Each mapping entry names an Assigned Ancestry and the path to its LD
+Store (#526). Optional `post.ld_stores_y` and `post.ld_stores_mt` entries
+require an ordinary `post.ld_stores` entry for the same ancestry (#572).
+Manifest Generation validates the mappings with the Release Bundle checker
+and carries the paths into `build.yaml`. An unknown key, a non-boolean
+switch or a malformed mapping is refused. An
 `indexed_subsets` entry takes only the Release Bundle contract's keys
 (`name`, `resource_id`, `variant_list`, `reference_assembly`, `checksum`,
 `options`). The recipe carries no artifact root
