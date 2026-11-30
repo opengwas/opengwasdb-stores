@@ -358,6 +358,7 @@ def verify_runtime_for_releases(
     `scheduled` is the Snakemake dry run's jobs, `(artifact_root, store_id)` or
     `(artifact_root, store_id, step)`. For a 0.4.0 pin, a two-item request
     checks every possible writer when the same release has no named steps.
+    A possible `complete` job for a distinct parent counts as a conflict.
     If both forms are supplied for one release, the named steps define the
     writer check. Every check happens before the entry point snapshots
     anything or a build writes a Store. The returned `RuntimeIdentity` is
@@ -418,7 +419,7 @@ def verify_runtime_for_releases(
 
     cpra_runtime = REQUIRED_FORMAT_VERSION == "0.4.0"
     accepted_formats = {REQUIRED_FORMAT_VERSION} if cpra_runtime else WRITABLE_FORMAT_VERSIONS
-    parents: dict[tuple[str, str], str] = {}
+    completion_parents: dict[tuple[str, str], str] = {}
     for (root, store_id), steps in steps_by_store.items():
         loaded = bundle_module.load(store_id, registry_root=registry_root)
         planned = plan(loaded, artifact_root=root)
@@ -436,22 +437,25 @@ def verify_runtime_for_releases(
 
         same_id = cpra_runtime and loaded.completes_own_store
         parent_id = store_id if same_id else loaded.derived_from
-        if not parent_id:
-            continue
+        if parent_id:
+            completion_parents[(root, store_id)] = parent_id
+
+    parents_to_inspect: dict[tuple[str, str], str] = {}
+    for (root, store_id), parent_id in completion_parents.items():
+        parent_key = (root, parent_id)
         if cpra_runtime:
-            parent_steps = steps_by_store.get((root, parent_id), set())
-            if not same_id and "complete" in parent_steps:
+            if parent_id != store_id and parent_key in completion_parents:
                 # The child depends on the parent's register record. A separate
                 # completion can publish at that same Store path.
                 raise CompletionParentFormatError(
                     f"Release {store_id} requires Observed-Only parent {parent_id}, whose "
-                    "`complete` step is scheduled in this run. Run the child while that "
+                    "`complete` step can run in this schedule. Run the child while that "
                     "parent is still Observed-Only, or use an Observed-Only source release."
                 )
-            if "build" in parent_steps:
+            if "build" in steps_by_store.get(parent_key, set()):
                 continue
-        if cpra_runtime or (root, parent_id) not in legacy_producers:
-            parents[(root, store_id)] = parent_id
+        if cpra_runtime or parent_key not in legacy_producers:
+            parents_to_inspect[(root, store_id)] = parent_id
         if INFO_COMMAND not in commands[store_id]:
             commands[store_id].append(INFO_COMMAND)
 
@@ -484,7 +488,7 @@ def verify_runtime_for_releases(
             "substitute a different executable."
         )
 
-    for (root, store_id), parent_id in sorted(parents.items()):
+    for (root, store_id), parent_id in sorted(parents_to_inspect.items()):
         parent_store = paths.store_path(parent_id, root=root)
         if not parent_store.is_dir():
             if cpra_runtime:

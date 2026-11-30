@@ -638,6 +638,34 @@ class RuntimeGuardTestCase(unittest.TestCase):
                     serving_root=serving_root, serving_registry=serving_registry,
                 )
 
+    def test_cpra_coarse_distinct_parent_must_stay_observed_only(self) -> None:
+        self._write_bundle("OGS-00090", single_id=True, cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        paths.store_path("OGS-00090", root=self.artifact_root).mkdir(parents=True)
+        commands = runtime.required_commands_for_release(
+            "OGS-00090", registry_root=self.registry, artifact_root=self.artifact_root,
+        )
+        capable = self._runnable("cpra", commands={*commands, "info"}, format_version="0.4.0")
+        coarse_jobs = [(str(self.artifact_root), "OGS-00090"), self._job("OGS-00091", "complete")]
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            record_check()
+            with self.assertRaisesRegex(
+                runtime.CompletionParentFormatError, r"OGS-00091.*Observed-Only.*OGS-00090.*complete",
+            ):
+                runtime.verify_runtime_for_releases(
+                    coarse_jobs, registry_root=self.registry, executable=str(capable.executable),
+                )
+            runtime.verify_runtime_for_releases(
+                [*coarse_jobs, self._job("OGS-00090", "validate")],
+                registry_root=self.registry, executable=str(capable.executable),
+            )
+            record_check()
+            self._write_bundle("OGS-00090", cpra=True)
+            runtime.verify_runtime_for_releases(
+                coarse_jobs, registry_root=self.registry, executable=str(capable.executable),
+            )
+            record_check()
+
     def _assert_staged_cpra_refuses_parent(
         self, store_id: str, parent_id: str, version: str, state: str, refusal: str,
         *, serving_root: Path, serving_registry: Path,

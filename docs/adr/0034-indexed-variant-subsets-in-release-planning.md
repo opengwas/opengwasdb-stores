@@ -141,6 +141,10 @@ which the distinct parent is produced by completion alone. Run the child
 while the distinct parent is still Observed-Only, or use an Observed-Only
 source release.
 
+Named jobs determine the scheduled phases. The Runtime Guard also accepts
+coarse inputs without step names. A coarse parent schedule counts as a
+possible replacement when its plan includes completion.
+
 ## Considered options
 
 - **Resolve the resource inside `plan()`.** Rejected: `plan()` is a pure
