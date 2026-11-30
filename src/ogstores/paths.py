@@ -138,6 +138,20 @@ class StageIsolationError(ValueError):
         super().__init__(f"stage isolation: {reason}")
 
 
+def require_unlinked_stage_path(path: Path, root: Path) -> None:
+    """Check a destination below its known root without following symbolic links."""
+    if not path.is_relative_to(root):
+        raise StageIsolationError(f"writable path {path} is outside {root}")
+    parts = path.relative_to(root).parts
+    if ".." in parts:
+        raise StageIsolationError(f"writable path {path} traverses '..' below {root}")
+    entry = root
+    for part in parts:
+        entry = entry / part
+        if entry.is_symlink():
+            raise StageIsolationError(f"writable path {path} crosses symbolic link {entry}")
+
+
 def serving_paths_configured() -> bool:
     return any(name in os.environ for name in (SERVING_ARTIFACT_ROOT_ENV, SERVING_REGISTRY_ROOT_ENV))
 
@@ -255,20 +269,6 @@ def require_stage_path(path: Path, root: Path) -> None:
     resolved = _resolve_stage_path(path)
     if not resolved.is_relative_to(root):
         raise StageIsolationError(f"{path} resolves outside {root}: {resolved}")
-
-
-def require_unlinked_stage_path(path: Path, root: Path) -> None:
-    """Check a destination below its known root without following symbolic links."""
-    if not path.is_relative_to(root):
-        raise StageIsolationError(f"writable path {path} is outside {root}")
-    parts = path.relative_to(root).parts
-    if ".." in parts:
-        raise StageIsolationError(f"writable path {path} traverses '..' below {root}")
-    entry = root
-    for part in parts:
-        entry = entry / part
-        if entry.is_symlink():
-            raise StageIsolationError(f"writable path {path} crosses symbolic link {entry}")
 
 
 def require_local_stage_links(tree: Path, root: Path) -> None:
