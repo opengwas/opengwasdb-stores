@@ -9,10 +9,13 @@ import shutil
 import sys
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
 from ogstores import bundle, engine, increment, paths, register, release, run, runtime
-from ogstores.increment_execution import IncrementExecutionRefused, preflight_increment, stage_increment
+from ogstores.increment_execution import (
+    IncrementExecutionRefused, completed_stage_handoff, increment_lock, preflight_increment, stage_increment,
+)
+from ogstores.increment_recovery import check_target, digest, prepared_paths
 
 
 @contextmanager
@@ -53,6 +56,8 @@ def _recover(store_id: str, root: Path, registry: Path) -> int | None:
         return None
     if "increment" in marker:
         recovered = register.complete_publication(store_id, root, staged_registry=registry)
+        if recovered is None:
+            raise IncrementExecutionRefused("the pending Increment marker disappeared during recovery")
         number = recovered["increment"]["number"]
         _clean_increment_stores(store_id, number, root)
         return number
@@ -65,25 +70,74 @@ def _recover(store_id: str, root: Path, registry: Path) -> int | None:
     return None
 
 
-def _already_published(store_id: str, number: int, root: Path, registry: Path) -> bool:
-    b = bundle.load(store_id, registry_root=registry)
-    change = increment.get(b, number)
-    if change.status != "published":
-        return False
+def _registered_publication(store_id: str, change: increment.Increment, root: Path) -> bool:
     latest = run.read_record(paths.record_path(store_id, "completion-register", root))
     history = (latest or {}).get("increments")
     entry = history[-1] if isinstance(history, list) and history else None
     publication = change.document.get("published")
+    return bool(
+        latest and latest.get("success") is True and isinstance(entry, dict)
+        and entry.get("increment") == change.number and isinstance(publication, dict)
+        and publication.get("release_id") and entry.get("release_id") == publication["release_id"]
+    )
+
+
+def _select_increment(store_id: str, number: int | None, root: Path, registry: Path) -> increment.Increment:
+    loaded = bundle.load(store_id, registry_root=registry)
+    changes = increment.load(loaded)
+    previous = next((item for item in reversed(changes) if item.status == "published"), None)
+    if number is not None:
+        chosen = increment.get(loaded, number)
+    else:
+        open_changes = [change for change in changes if change.is_open]
+        if len(open_changes) == 1:
+            chosen = open_changes[0]
+        elif not open_changes and previous is not None:
+            chosen = previous
+        else:
+            raise IncrementExecutionRefused(f"{store_id} has no single accepted Increment")
+    if previous and chosen.number > previous.number and _registered_publication(store_id, previous, root):
+        _clean_increment_stores(store_id, previous.number, root)
+    return chosen
+
+
+def _finish_published(store_id: str, change: increment.Increment, root: Path) -> None:
+    if not _registered_publication(store_id, change, root):
+        label = increment.directory_name(change.number)
+        raise IncrementExecutionRefused(f"the current register does not establish that Increment {label} published")
+    _clean_increment_stores(store_id, change.number, root)
+
+
+def _prepared_handoff(
+    store_id: str, change: increment.Increment, root: Path, registry: Path,
+) -> tuple[str, dict[str, Any]] | None:
+    """Recognise a pending private preparation by its exact acceptance and splice record."""
+    prepared_bundle, prepared_work = prepared_paths(store_id, change.number, root, registry)
+    for target, boundary in ((prepared_bundle, registry), (prepared_work, root)):
+        check_target(target, boundary)
+    if not os.path.lexists(prepared_bundle) and not os.path.lexists(prepared_work):
+        return None
+    receipt_path = prepared_work / "prepared.json"
+    check_target(receipt_path, root)
+    receipt = run.read_record(receipt_path)
+    payload = (receipt or {}).get("increment")
+    acceptance = change.document.get("acceptance")
+    accepted = acceptance.get("content_sha256") if isinstance(acceptance, dict) else None
     if (
-        not latest or latest.get("success") is not True or not isinstance(entry, dict)
-        or entry.get("increment") != number or not isinstance(publication, dict)
-        or not publication.get("release_id") or entry.get("release_id") != publication["release_id"]
+        change.status != "accepted" or not isinstance(accepted, str) or receipt is None
+        or receipt.get("store_id") != store_id or not isinstance(payload, dict)
+        or payload.get("number") != change.number or payload.get("accepted_content_sha256") != accepted
+        or increment.content_sha256(change.root) != accepted
     ):
-        raise IncrementExecutionRefused(
-            f"the current register does not establish that Increment {increment.directory_name(number)} published"
-        )
-    _clean_increment_stores(store_id, number, root)
-    return True
+        raise IncrementExecutionRefused("the prepared Increment does not match the currently accepted Bundle")
+    splice = paths.record_path(store_id, f"increment-{increment.directory_name(change.number)}-splice", root)
+    check_target(splice, root)
+    if payload.get("splice_sha256") != digest(splice):
+        raise IncrementExecutionRefused("the prepared Increment names a different splice Step Record")
+    record = run.read_record(splice)
+    if record is None:
+        raise IncrementExecutionRefused("the prepared Increment has no readable splice Step Record")
+    return accepted, record
 
 
 def _dry_run(store_id: str, number: int | None, root: Path, registry: Path) -> None:
@@ -101,7 +155,9 @@ def _dry_run(store_id: str, number: int | None, root: Path, registry: Path) -> N
     print(shlex.join(ready.plan.steps[-1].argv))
 
 
-def _publish(store_id: str, number: int | None, root: Path, registry: Path) -> None:
+def _publish(
+    store_id: str, number: int | None, root: Path, registry: Path, private: release.ReleaseLocks,
+) -> None:
     from ogstores.increment_publication import publish_increment
 
     with _release_lock(store_id, root):
@@ -109,18 +165,30 @@ def _publish(store_id: str, number: int | None, root: Path, registry: Path) -> N
         if recovered is not None and number in (None, recovered):
             print(f"publish-increment: {store_id} Increment {increment.directory_name(recovered)} already published (recovered)")
             return
-        if number is not None and _already_published(store_id, number, root, registry):
+        change = _select_increment(store_id, number, root, registry)
+        number = change.number
+        if change.status == "published":
+            _finish_published(store_id, change, root)
             print(f"publish-increment: {store_id} Increment {increment.directory_name(number)} already published")
             return
+        prepared = _prepared_handoff(store_id, change, root, registry)
+        if prepared is None:
+            prepared = completed_stage_handoff(store_id, change, root)
 
-    receipt = stage_increment(store_id, number, artifact_root=root, registry_root=registry)
+    if prepared is None:
+        receipt = stage_increment(
+            store_id, number, artifact_root=root, registry_root=registry, held_increment_lock=private,
+        )
+        accepted, splice = receipt.accepted_content_sha256, receipt.records[-1].to_dict()
+    else:
+        accepted, splice = prepared
     publish_increment(
-        store_id, receipt.number, artifact_root=root, registry_root=registry,
-        accepted_content_sha256=receipt.accepted_content_sha256, expected_splice=receipt.records[-1].to_dict(),
+        store_id, number, artifact_root=root, registry_root=registry,
+        accepted_content_sha256=accepted, expected_splice=splice,
     )
     with _release_lock(store_id, root):
-        _clean_increment_stores(store_id, receipt.number, root)
-    print(f"publish-increment: published {store_id} Increment {increment.directory_name(receipt.number)}")
+        _clean_increment_stores(store_id, number, root)
+    print(f"publish-increment: published {store_id} Increment {increment.directory_name(number)}")
 
 
 def _increment_number(value: str) -> int:
@@ -146,8 +214,11 @@ def main(argv: list[str] | None = None) -> int:
         paths.require_no_serving_aliases((paths.store_dir(args.store_id, root), registry / args.store_id, marker))
         paths.require_unlinked_stage_path(marker, root)
         paths.require_stage_write_path(marker, root)
-        command = _dry_run if args.dry_run else _publish
-        command(args.store_id, args.increment, root, registry)
+        if args.dry_run:
+            _dry_run(args.store_id, args.increment, root, registry)
+        else:
+            with increment_lock(args.store_id, root, registry) as private:
+                _publish(args.store_id, args.increment, root, registry, private)
     except (ValueError, OSError, register.RegisterError, run.StepExecutionError, runtime.RuntimeGuardError,
             engine.EnginePinError, release.ReleaseInProgressError) as exc:
         print(f"publish-increment: {exc}", file=sys.stderr)

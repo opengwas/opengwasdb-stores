@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
-from ogstores import amendment, bundle, engine, increment, manifest, paths, register, run, runtime, staged_publication
+from ogstores import amendment, bundle, engine, increment, manifest, paths, register, resources, run, runtime, staged_publication
 from ogstores.increment_plan import IncrementPlan, plan_increment
 from ogstores.release import ReleaseLocks
 from ogstores.source_record import cpra_naming_identity
@@ -229,6 +230,77 @@ def _parent_generation(*files: Path) -> tuple[tuple[int, int, int], ...]:
     return tuple(result)
 
 
+def _stage_receipt_path(store_id: str, number: int, root: Path) -> Path:
+    return paths.work_dir(store_id, root) / "increments" / increment.directory_name(number) / "stage.json"
+
+
+def _checked_stage_file(path: Path, root: Path) -> None:
+    paths.require_unlinked_stage_path(path, root)
+    paths.require_stage_write_path(path, root)
+
+
+def _record_staged(
+    staged: StagedIncrement, store_id: str, root: Path, candidate: dict[str, Any],
+    parent_generation: tuple[tuple[int, int, int], ...],
+) -> None:
+    record = _stage_receipt_path(store_id, staged.number, root)
+    splice = Path(staged.records[-1].record_path)
+    for path in (record, splice):
+        _checked_stage_file(path, root)
+    run.write_record_atomically({
+        "store_id": store_id, "number": staged.number,
+        "accepted_content_sha256": staged.accepted_content_sha256,
+        "splice_sha256": resources.sha256_file(splice),
+        "parent_generation": parent_generation,
+        "candidate_generation": _parent_generation(staged.candidate)[0],
+        "candidate_fingerprint": candidate["fingerprint"],
+    }, record)
+
+
+def completed_stage_handoff(
+    store_id: str, change: increment.Increment, root: Path,
+) -> tuple[str, dict[str, Any]] | None:
+    """Return a completed Stage receipt and exact splice record for a publication retry."""
+    candidate = paths.partial_store_path(store_id, root)
+    record_path = _stage_receipt_path(store_id, change.number, root)
+    if not os.path.lexists(candidate) or not os.path.lexists(record_path):
+        return None
+    splice_path = paths.record_path(
+        store_id, f"increment-{increment.directory_name(change.number)}-splice", root,
+    )
+    for target in (candidate, record_path, splice_path):
+        _checked_stage_file(target, root)
+    receipt = run.read_record(record_path)
+    acceptance = change.document.get("acceptance")
+    accepted = acceptance.get("content_sha256") if isinstance(acceptance, dict) else None
+    if (
+        change.status != "accepted" or not isinstance(accepted, str) or receipt is None
+        or receipt.get("store_id") != store_id or receipt.get("number") != change.number
+        or receipt.get("accepted_content_sha256") != accepted or increment.content_sha256(change.root) != accepted
+    ):
+        raise IncrementExecutionRefused("the completed Stage does not match the currently accepted Bundle")
+    parent = paths.store_path(store_id, root)
+    registered = paths.record_path(store_id, "completion-register", root)
+    if receipt.get("parent_generation") != [list(part) for part in _parent_generation(parent, registered)]:
+        raise IncrementExecutionRefused("the published Store or its register changed after the completed Stage")
+    splice = run.read_record(splice_path)
+    if splice is None or receipt.get("splice_sha256") != resources.sha256_file(splice_path):
+        raise IncrementExecutionRefused("the completed Stage names a different splice Step Record")
+    if (
+        receipt.get("candidate_generation") != list(_parent_generation(candidate)[0])
+        or not isinstance(receipt.get("candidate_fingerprint"), dict)
+        or not isinstance(splice.get("opengwasdb_executable"), str)
+    ):
+        raise IncrementExecutionRefused("the private splice Store changed after the completed Stage")
+    identity = runtime.verify_runtime_for_commands(("info",), executable=splice["opengwasdb_executable"])
+    if (
+        identity.commit != splice.get("opengwasdb_rev")
+        or _info(candidate, identity.executable).get("fingerprint") != receipt.get("candidate_fingerprint")
+    ):
+        raise IncrementExecutionRefused("the private splice Store or its engine changed after the completed Stage")
+    return accepted, splice
+
+
 def _preflight(
     store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None,
 ) -> IncrementPreflight:
@@ -312,12 +384,15 @@ def _run(
     if missing := set(change.document.get("require_added", [])) - set(report["added"]):
         raise IncrementExecutionRefused(f"splice did not add required Analyses {sorted(missing)}")
     status, warnings = _check_verdict(b, change, report, records[-1])
-    return StagedIncrement(staged, source, preflight, records, report, status, warnings, accepted, number)
+    result = StagedIncrement(staged, source, preflight, records, report, status, warnings, accepted, number)
+    _record_staged(result, store_id, root, candidate, ready.parent_generation)
+    run.fault_boundary("increment-stage-completed")
+    return result
 
 
 def stage_increment(
     store_id: str, number: int | None, *, artifact_root: Path, registry_root: Path,
-    lock: Path | None = None, timeout: float | None = None,
+    lock: Path | None = None, timeout: float | None = None, held_increment_lock: ReleaseLocks | None = None,
 ) -> StagedIncrement:
     """Run an accepted Increment on explicit staged roots and retain its receipt.
 
@@ -329,14 +404,25 @@ def stage_increment(
     """
     paths.require_valid_store_id(store_id)
     root, registry = paths.staged_roots(artifact_root, registry_root)
+    if held_increment_lock is not None:
+        if (held_increment_lock.root != root / ".increment-runs" or not held_increment_lock.staged
+                or not held_increment_lock.holds(store_id)):
+            raise IncrementExecutionRefused("the caller does not hold this Store's staged Increment lock")
+        return _run(store_id, number, root, registry, lock, timeout)
+    with increment_lock(store_id, root, registry):
+        return _run(store_id, number, root, registry, lock, timeout)
+
+
+@contextmanager
+def increment_lock(store_id: str, root: Path, registry: Path) -> Iterator[ReleaseLocks]:
+    """Reserve the private Stage and publication destinations across the full invocation."""
     locks_root = root / ".increment-runs"
     locks = ReleaseLocks(locks_root, staged=True)
     lock_path = paths.release_lock_path(store_id, locks_root)
     paths.require_no_serving_aliases((paths.store_dir(store_id, root), registry / store_id, lock_path))
-    paths.require_unlinked_stage_path(lock_path, root)
-    paths.require_stage_write_path(lock_path, root)
+    _checked_stage_file(lock_path, root)
     locks.acquire(store_id)
     try:
-        return _run(store_id, number, root, registry, lock, timeout)
+        yield locks
     finally:
         locks.release(store_id)
