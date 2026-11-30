@@ -488,6 +488,11 @@ def publication_marker(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) 
 RELEASE_LOCKS_DIRNAME: str = ".release-locks"
 
 
+def increment_locks_root(root: Path | str) -> Path:
+    """The Artifact Root namespace for the per-Store private Increment locks."""
+    return Path(root) / ".increment-runs"
+
+
 def release_lock_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
     """A release's run lock: `<root>/.release-locks/<store_id>.lock` (#195).
 
@@ -559,6 +564,7 @@ __all__ = [
     "record_path",
     "records_dir",
     "regions_table_path",
+    "increment_locks_root",
     "release_lock_path",
     "release_root",
     "replaced_dir",

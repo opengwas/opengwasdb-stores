@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import subprocess
 import shutil
 import tempfile
 import unittest
@@ -13,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from ogstores import bundle, engine, increment, paths, plan, register, run
+from ogstores import amendment, bundle, engine, increment, paths, plan, register, release, run
 from ogstores.increment_publication import IncrementPublicationRefused, publish_increment
 from ogstores.release import ReleaseInProgressError, ReleaseLocks
 from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
@@ -217,6 +219,51 @@ class TestIncrementPublication(unittest.TestCase):
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
         self.publish()
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
+
+    def ordinary_release(self, *arguments: str) -> tuple[int, str, str]:
+        with patch("sys.stdout", new_callable=io.StringIO) as out, patch("sys.stderr", new_callable=io.StringIO) as err:
+            result = release.main([
+                STORE_ID, "--stage", "--config", f"artifact_root={self.root}", f"registry_root={self.registry}",
+                *arguments,
+            ])
+        return result, out.getvalue(), err.getvalue()
+
+    def test_ordinary_staged_force_respects_the_private_increment_lock(self) -> None:
+        locks_root = paths.increment_locks_root(self.root)
+        active = ReleaseLocks(locks_root, staged=True)
+        active.acquire(STORE_ID)
+        self.addCleanup(active.release_all)
+        before = (self.candidate / "manifest.json").read_bytes()
+        with patch("ogstores.release.subprocess.run", return_value=subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="Nothing to be done.\n", stderr="",
+        )) as snakemake:
+            result, _, error = self.ordinary_release("--config", "force=1")
+        self.assertEqual(result, 1, error)
+        self.assertIn("private Increment lock", error)
+        snakemake.assert_not_called()
+        self.assertEqual((self.candidate / "manifest.json").read_bytes(), before)
+        self.assertIsNone(release.lock_holder(STORE_ID, self.root))
+
+    def test_ordinary_staged_release_replays_bundle_exchange_before_checking_amendments(self) -> None:
+        self.crash("increment-bundle-exchanged")
+        b = bundle.load(STORE_ID, registry_root=self.registry)
+        self.assertTrue(amendment.bundle_changes(b, self.root))
+        self.assertIn("A2", self.manifest.read_text(encoding="utf-8"))
+        def check_locks(*args, **kwargs):
+            self.assertIsNotNone(release.lock_holder(STORE_ID, self.root))
+            self.assertIsNotNone(release.lock_holder(STORE_ID, paths.increment_locks_root(self.root)))
+
+        with patch("ogstores.release._cleanup_metadata", side_effect=check_locks), patch(
+            "ogstores.release.post_additions_of", return_value=[],
+        ), patch("ogstores.release.subprocess.run", return_value=subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="Nothing to be done.\n", stderr="",
+        )):
+            result, output, error = self.ordinary_release()
+        self.assertEqual(result, 0, error)
+        self.assertIn("completed the interrupted publication", output)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
+        self.assertFalse(amendment.bundle_changes(bundle.load(STORE_ID, registry_root=self.registry), self.root))
+        self.assertNotIn("A2", self.manifest.read_text(encoding="utf-8"))
 
     def test_corruption_of_live_bundle_refuses_before_restarting_store_swap(self) -> None:
         self.crash("marker-written")
