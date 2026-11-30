@@ -1,0 +1,219 @@
+"""Accepted Increment execution records the native verdict without publishing."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+import yaml
+from pathlib import Path
+from unittest.mock import patch
+
+from ogstores import bundle, engine, paths, plan, run
+from ogstores.increment_execution import IncrementExecutionRefused, stage_increment
+from test_increments import (
+    STORE_ID, accept, edit_increment, materialise_work, write_hybrid_bundle, write_increment,
+)
+
+
+# A subprocess fixture for the Registry boundary. The native engine exercises
+# the same entry point separately.
+ENGINE = """import json
+import sys
+from pathlib import Path
+
+command, *args = sys.argv[1:]
+source = Path(args[0])
+if command == "info":
+    print((source / "manifest.json").read_text())
+    sys.exit(0)
+if command in {"build-hybrid", "complete-hybrid"}:
+    Path(args[1]).mkdir()
+    if command == "build-hybrid":
+        Path(args[args.index("--admission-record") + 1]).mkdir()
+    sys.exit(0)
+if command == "check-observed-view":
+    passed = not (source.parent / "mismatch").exists()
+    Path(args[args.index("--output") + 1]).write_text(json.dumps({"passed": passed}))
+    sys.exit(0)
+if command != "splice-release":
+    raise SystemExit(77)
+parent = json.loads((source / "manifest.json").read_text())
+if "--plan" in args:
+    if (source.parent / "refuse-plan").exists():
+        raise SystemExit(6)
+    print(json.dumps({"drop": ["A2"]}))
+    sys.exit(0)
+target = Path(args[1])
+adds = ["N1"] if "--add" in args else []
+remaining = 1 + len(adds)
+lineage = {"source_release_id": parent["release_id"], "source_fingerprint": parent["fingerprint"],
+           "increment_release_id": "fixture-increment" if adds else None}
+target.mkdir()
+(target / "manifest.json").write_text(json.dumps({
+    **parent, "release_id": "candidate", "n_analyses": remaining, "provenance": {"lineage": [lineage]},
+}))
+warning_path = source.parent / "warning"
+warnings = [warning_path.read_text()] if warning_path.exists() else []
+print(json.dumps({
+    **lineage, "destination": str(target), "source": str(source), "release_id": "candidate",
+    "n_analyses_before": 2, "n_analyses_after": remaining, "added": adds, "dropped": ["A2"],
+    "validate": {"ok": True, "errors": [], "warnings": warnings},
+}))
+"""
+
+
+class TestIncrementExecution(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.registry = root / "fixture-checkout" / "stores"
+        self.artifacts = root / "artifacts"
+        serving = root / "serving"
+        serving_registry = root / "serving-checkout" / "stores"
+        serving.mkdir()
+        serving_registry.mkdir(parents=True)
+        self.enterContext(patch.dict(os.environ, {
+            paths.SERVING_ARTIFACT_ROOT_ENV: str(serving),
+            paths.SERVING_REGISTRY_ROOT_ENV: str(serving_registry),
+        }))
+
+        self.bundle_root = write_hybrid_bundle(self.registry)
+        materialise_work(self.bundle_root, self.artifacts)
+        self.change = write_increment(self.bundle_root, rows=[], drops=[
+            {"analysis_id": "A2", "reason": "fixture", "defect": False},
+        ])
+        accept(self.change)
+        loaded = bundle.load(STORE_ID, registry_root=self.registry)
+        completion = next(step for step in plan.plan(loaded, self.artifacts) if step.name == "complete")
+        record = paths.record_path(STORE_ID, "complete", self.artifacts)
+        run.write_record_atomically({"planned_argv": completion.argv}, record)
+        self.register_record = paths.record_path(STORE_ID, "completion-register", self.artifacts)
+        run.write_record_atomically({"success": True, "inputs": [str(record)]}, self.register_record)
+        self.parent = paths.store_path(STORE_ID, self.artifacts)
+        self.parent.mkdir()
+        self.parent_manifest = self.parent / "manifest.json"
+        self.parent_manifest.write_text(json.dumps({
+            "store_id": STORE_ID, "format_version": "0.3.1", "primary_layout": "hybrid",
+            "completion_state": "reference_completed", "association_coverage": "gwas",
+            "release_id": "parent", "n_analyses": 2, "fingerprint": {"sha256": "9" * 64},
+        }), encoding="utf-8")
+        self.exe = root / "opengwasdb"
+        self.exe.write_text(f"#!{sys.executable}\n" + ENGINE, encoding="utf-8")
+        self.exe.chmod(0o755)
+        self.enterContext(patch("ogstores.runtime.verify_runtime_for_commands", return_value=engine.EngineIdentity(
+            str(self.exe), "f" * 40, "fixture",
+        )))
+        self.enterContext(patch("ogstores.run.get_opengwasdb_revision", return_value="f" * 40))
+        self.enterContext(patch("ogstores.run.get_opengwasdb_version", return_value="fixture"))
+
+    def configure_addition(self) -> None:
+        from shutil import rmtree
+
+        rmtree(self.change)
+        self.change = write_increment(self.bundle_root, drops=[
+            {"analysis_id": "A2", "reason": "fixture", "defect": False},
+        ])
+        accept(self.change)
+        build_file = self.bundle_root / "build.yaml"
+        build = yaml.safe_load(build_file.read_text(encoding="utf-8"))
+        build["build"]["options"]["variant-reference"] = str(self.artifacts / "variants.tsv")
+        build_file.write_text(yaml.safe_dump(build), encoding="utf-8")
+
+    def stage(self):
+        return stage_increment(STORE_ID, 1, artifact_root=self.artifacts, registry_root=self.registry)
+
+    def test_native_argv_and_successful_verdict_are_captured_without_publication(self) -> None:
+        watch = (self.parent_manifest, self.register_record, self.bundle_root / "validation.yaml",
+                 paths.build_manifest_path(STORE_ID, self.artifacts))
+        before = {p: p.read_bytes() for p in watch}
+        receipt = self.stage()
+        self.assertEqual({p: p.read_bytes() for p in watch}, before)
+        self.assertEqual(receipt.status, "passed")
+        self.assertEqual(receipt.report["dropped"], ["A2"])
+        self.assertEqual(receipt.splice_plan.argv, receipt.records[0].argv + ["--plan"])
+        self.assertEqual(receipt.records[0].argv[2], str(self.parent))
+        self.assertEqual(receipt.records[0].argv[3], str(receipt.candidate))
+        self.assertTrue(receipt.candidate.is_dir())
+        self.assertEqual(run.read_record(Path(receipt.records[0].record_path)), receipt.records[0].to_dict())
+        self.assertFalse(paths.publication_marker(STORE_ID, self.artifacts).exists())
+        with self.assertRaisesRegex(IncrementExecutionRefused, "staged copy"):
+            self.stage()
+
+    def test_plan_refusal_has_a_record_and_can_retry_without_a_candidate(self) -> None:
+        marker = self.parent.parent / "refuse-plan"
+        marker.touch()
+        with self.assertRaisesRegex(run.StepExecutionError, "splice-plan.*exit code 6"):
+            self.stage()
+        plan_record = paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts)
+        self.assertFalse(run.read_record(plan_record)["success"])
+        self.assertFalse(paths.partial_store_path(STORE_ID, self.artifacts).exists())
+        marker.unlink()
+        self.assertEqual(self.stage().status, "passed")
+
+    def test_unaccepted_warning_refuses_with_candidate_and_evidence_retained(self) -> None:
+        (self.parent.parent / "warning").write_text("new exact warning", encoding="utf-8")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "new exact warning"):
+            self.stage()
+        self.assertTrue(paths.partial_store_path(STORE_ID, self.artifacts).is_dir())
+        self.assertTrue(paths.record_path(STORE_ID, "increment-0001-splice", self.artifacts).is_file())
+        self.assertFalse(paths.publication_marker(STORE_ID, self.artifacts).exists())
+
+
+    def test_warning_acceptance_record_applies_by_exact_message(self) -> None:
+        warning = "new exact warning"
+        (self.parent.parent / "warning").write_text(warning, encoding="utf-8")
+        edit_increment(self.change, accepted_warnings=[
+            {"message": warning, "accepted_by": "Owner Name", "accepted_at": "2026-11-30T22:00:00Z"},
+        ])
+        receipt = self.stage()
+        self.assertEqual(receipt.status, "passed_with_warnings")
+        self.assertEqual(receipt.warnings, [warning])
+
+    def test_another_accepted_payload_does_not_authorize_the_completed_splice(self) -> None:
+        execute = run.execute_step
+
+        def change_after_splice(step, *args, **kwargs):
+            receipt = execute(step, *args, **kwargs)
+            if step.name.endswith("-splice"):
+                edit_increment(self.change, reason="same Analysis IDs, newly accepted payload")
+                accept(self.change)
+            return receipt
+
+        with patch("ogstores.run.execute_step", side_effect=change_after_splice):
+            with self.assertRaisesRegex(IncrementExecutionRefused, "accepted Increment changed"):
+                self.stage()
+        self.assertTrue(paths.partial_store_path(STORE_ID, self.artifacts).is_dir())
+        self.assertFalse(paths.publication_marker(STORE_ID, self.artifacts).exists())
+
+
+    def test_addition_runs_each_private_step_and_preflight(self) -> None:
+        self.configure_addition()
+        receipt = self.stage()
+        self.assertEqual(receipt.report["added"], ["N1"])
+        self.assertEqual(
+            [entry.argv[1] for entry in receipt.records],
+            ["build-hybrid", "complete-hybrid", "check-observed-view", "splice-release"],
+        )
+        build, complete, check, splice = receipt.records
+        self.assertEqual(build.argv[3], complete.argv[2])
+        self.assertEqual(complete.argv[2:4], check.argv[2:4])
+        self.assertEqual(splice.argv[splice.argv.index("--add") + 1], complete.argv[3])
+        increment_root = self.parent.parent / "work" / "increments" / "0001"
+        self.assertEqual(Path(build.argv[2]), increment_root / "analyses.tsv")
+        self.assertIn("N1", Path(build.argv[2]).read_text(encoding="utf-8"))
+        self.assertNotIn("R1", Path(build.argv[2]).read_text(encoding="utf-8"))
+
+    def test_observed_view_refusal_stops_before_splice_plan(self) -> None:
+        self.configure_addition()
+        stores = self.parent.parent / "increments" / "0001"
+        stores.mkdir(parents=True)
+        (stores / "mismatch").touch()
+        with self.assertRaisesRegex(IncrementExecutionRefused, "did not record a passing Observed View"):
+            self.stage()
+        self.assertFalse(paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts).exists())
+        self.assertFalse(paths.partial_store_path(STORE_ID, self.artifacts).exists())

@@ -1,0 +1,261 @@
+"""Prepare and prove an accepted Increment beside its published Store (ADR 0045 §6)."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from ogstores import amendment, bundle, engine, increment, manifest, paths, register, run, runtime, staged_publication
+from ogstores.increment_plan import IncrementPlan, plan_increment
+from ogstores.release import ReleaseLocks
+from ogstores.store_info import run_engine_json
+
+
+class IncrementExecutionRefused(ValueError):
+    """The Increment cannot be staged or its evidence cannot be accepted."""
+
+
+@dataclass(frozen=True)
+class StagedIncrement:
+    """The staged Store and native evidence the publication transaction will check again."""
+
+    candidate: Path
+    source: dict[str, Any]
+    splice_plan: run.StepResult
+    records: tuple[run.StepResult, ...]
+    report: dict[str, Any]
+    status: str
+    warnings: list[str]
+    accepted_content_sha256: str
+
+
+def _info(path: Path, executable: str) -> dict[str, Any]:
+    return run_engine_json([executable, "info", str(path), "--format", "json", "--fingerprint"])
+
+
+def _object(text: str, where: str) -> dict[str, Any]:
+    try:
+        value = json.loads(text)
+    except ValueError as exc:
+        raise IncrementExecutionRefused(f"{where} did not contain one JSON object: {exc}") from exc
+    if not isinstance(value, dict):
+        raise IncrementExecutionRefused(f"{where} did not contain one JSON object")
+    return value
+
+
+def _validate_source(b: bundle.Bundle, source: dict[str, Any]) -> None:
+    expected = {
+        "store_id": b.store_id,
+        "primary_layout": "hybrid",
+        "completion_state": "reference_completed",
+        "association_coverage": b.association_coverage,
+    }
+    for key, wanted in expected.items():
+        if source.get(key) != wanted:
+            raise IncrementExecutionRefused(
+                f"published {b.store_id} reports {key}={source.get(key)!r}, expected {wanted!r}"
+            )
+    if not isinstance(source.get("release_id"), str) or not source["release_id"]:
+        raise IncrementExecutionRefused(f"published {b.store_id} has no release ID")
+    if source.get("format_version") not in {"0.3.0", "0.3.1"}:
+        raise IncrementExecutionRefused(f"{b.store_id} is not in the supported legacy splice series")
+    count = source.get("n_analyses")
+    if type(count) is not int or count < 1:
+        raise IncrementExecutionRefused(f"{b.store_id} has no valid Analysis count")
+    fingerprint = source.get("fingerprint")
+    if not isinstance(fingerprint, dict) or not fingerprint.get("sha256"):
+        raise IncrementExecutionRefused(f"published {b.store_id} has no content fingerprint")
+
+
+def _check_verdict(b: bundle.Bundle, change: increment.Increment, report: dict[str, Any],
+                   record: run.StepResult,
+) -> tuple[str, list[str]]:
+    status, warnings, errors = register.validate_verdict({
+        **record.to_dict(), "stdout": json.dumps(report.get("validate")),
+    })
+    if errors:
+        raise IncrementExecutionRefused("splice validation failed: " + "\n".join(errors))
+    inherited = (b.validation or {}).get("warnings", [])
+    if not isinstance(inherited, list) or not all(isinstance(warning, str) for warning in inherited):
+        raise IncrementExecutionRefused("the replaced Validation Record's warnings are malformed")
+    accepted = set(inherited) | {item["message"] for item in change.document.get("accepted_warnings") or []}
+    if unexpected := sorted(set(warnings) - accepted):
+        raise IncrementExecutionRefused("splice reported unaccepted warnings:\n" + "\n".join(unexpected))
+    return status, warnings
+
+
+def _require_accepted_content(b: bundle.Bundle, number: int, expected: str) -> increment.Increment:
+    change = increment.get(b, number)
+    document = change.document
+    acceptance = document.get("acceptance")
+    if (
+        change.status != "accepted"
+        or not isinstance(acceptance, dict)
+        or acceptance.get("content_sha256") != expected
+        or increment.content_sha256(change.root) != expected
+    ):
+        raise IncrementExecutionRefused("the accepted Increment changed during execution")
+    return change
+
+
+def _run_increment_steps(
+    b: bundle.Bundle, root: Path, plan: IncrementPlan, identity: engine.EngineIdentity, *,
+    number: int, accepted: str, timeout: float | None,
+) -> tuple[run.StepResult, tuple[run.StepResult, ...]]:
+    _require_accepted_content(b, number, accepted)
+    if plan.source_manifest is not None:
+        assert plan.build_manifest is not None and plan.build_exclusions is not None
+        for file in (plan.build_manifest, plan.build_exclusions):
+            paths.require_unlinked_stage_path(file, root)
+            paths.require_stage_write_path(file, root)
+        if not manifest.build_manifest_is_current(
+            plan.source_manifest, plan.build_manifest, plan.build_exclusions,
+        ):
+            if any(os.path.lexists(file) for file in (plan.build_manifest, plan.build_exclusions)):
+                raise IncrementExecutionRefused("the private Increment build manifest or exclusions changed")
+            manifest.materialise_build_manifest(plan.source_manifest, plan.build_manifest, plan.build_exclusions)
+
+    def execute(step: run.Step) -> run.StepResult:
+        _require_accepted_content(b, number, accepted)
+        paths.require_no_serving_aliases((paths.store_dir(b.store_id, root),))
+        return run.execute_step(
+            step, b.store_id, artifact_root=root, required_engine=identity, timeout=timeout,
+        )
+
+    records = []
+    for step in plan.steps[:-1]:
+        record = execute(step)
+        if step.argv[1] == "check-observed-view":
+            verdict = _object(step.outputs[0].read_text(encoding="utf-8"), str(step.outputs[0]))
+            if verdict.get("passed") is not True:
+                raise IncrementExecutionRefused(f"{step.outputs[0]} did not record a passing Observed View")
+        records.append(record)
+    splice = plan.steps[-1]
+    preflight = execute(replace(splice, name=f"{splice.name}-plan", argv=plan.splice_plan_argv, outputs=[]))
+    _object(preflight.stdout, preflight.record_path)
+    records.append(execute(splice))
+    return preflight, tuple(records)
+
+
+def _check_lineage(
+    source: dict[str, Any], candidate: dict[str, Any], parent: Path, staged: Path, report: dict[str, Any],
+) -> None:
+    expected = {
+        "source": str(parent),
+        "destination": str(staged),
+        "source_release_id": source["release_id"],
+        "source_fingerprint": source["fingerprint"],
+        "release_id": candidate.get("release_id"),
+        "n_analyses_after": candidate.get("n_analyses"),
+        "n_analyses_before": source.get("n_analyses"),
+    }
+    for key, value in expected.items():
+        if report.get(key) != value:
+            raise IncrementExecutionRefused(f"splice report disagrees with {key} of the published or staged Store")
+    for key in ("added", "dropped"):
+        ids = report.get(key)
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+            raise IncrementExecutionRefused(f"splice report must name each {key} Analysis ID once")
+    provenance = candidate.get("provenance")
+    lineage = provenance.get("lineage") if isinstance(provenance, dict) else None
+    if not lineage or not isinstance(lineage, list) or not isinstance(lineage[-1], dict):
+        raise IncrementExecutionRefused("the staged Store has no splice lineage")
+    for key in ("source_release_id", "source_fingerprint", "increment_release_id"):
+        if key not in report or key not in lineage[-1] or lineage[-1][key] != report[key]:
+            raise IncrementExecutionRefused(f"splice report disagrees with staged lineage {key}")
+
+
+def _parent_generation(*files: Path) -> tuple[tuple[int, int, int], ...]:
+    result = []
+    for file in files:
+        metadata = file.stat()
+        result.append((metadata.st_dev, metadata.st_ino, metadata.st_mtime_ns))
+    return tuple(result)
+
+
+def _run(
+    store_id: str, number: int, root: Path, registry: Path, lock: Path | None, timeout: float | None,
+) -> StagedIncrement:
+    staged_publication.refuse_leftovers(
+        store_id, root, IncrementExecutionRefused, action="staging an Increment",
+    )
+    b = bundle.load(store_id, registry_root=registry)
+    if b.status != "validated":
+        raise IncrementExecutionRefused(f"{store_id} must have a validated Release Bundle")
+    register_path = paths.record_path(store_id, "completion-register", root)
+    register_record = run.read_record(register_path)
+    if register_record is None or register_record.get("success") is not True:
+        raise IncrementExecutionRefused(f"{store_id} has no successful completion register record")
+    parent = paths.store_path(store_id, root)
+    paths.require_unlinked_stage_path(parent, root)
+    generation = _parent_generation(parent, register_path)
+    identity = runtime.verify_runtime_for_commands(("info", "splice-release"), lock=lock)
+    source = _info(parent, identity.executable)
+    _validate_source(b, source)
+    initial = increment.get(b, number)
+    accepted = increment.content_sha256(initial.root)
+    plan = plan_increment(b, number, root, source_format=source["format_version"])
+    runtime.verify_runtime_for_commands(
+        (step.argv[1] for step in plan.steps if step.argv[1] != "splice-release"),
+        executable=identity.executable, lock=lock,
+    )
+    for output in (path for step in plan.steps for path in step.outputs):
+        if os.path.lexists(output):
+            raise IncrementExecutionRefused(f"the private Increment destination {output} already exists")
+    preflight, records = _run_increment_steps(
+        b, root, plan, identity, number=number, accepted=accepted, timeout=timeout,
+    )
+    report = _object(records[-1].stdout, records[-1].record_path)
+    staged = paths.partial_store_path(store_id, root)
+    candidate = _info(staged, identity.executable)
+    _validate_source(b, candidate)
+    if candidate["release_id"] == source["release_id"]:
+        raise IncrementExecutionRefused("the splice retained the published release ID")
+    if (
+        _parent_generation(parent, register_path) != generation
+        or _info(parent, identity.executable) != source
+        or run.read_record(register_path) != register_record
+    ):
+        raise IncrementExecutionRefused("the published Store or its register record changed during the splice")
+    _check_lineage(source, candidate, parent, staged, report)
+    # Check the declaration against the current bundle and the actual report.
+    b = bundle.load(store_id, registry_root=registry)
+    change = _require_accepted_content(b, number, accepted)
+    if errors := amendment.increment_changes(b, number, root, splice_report=report):
+        raise IncrementExecutionRefused("\n".join(errors))
+    if missing := set(change.document.get("require_added", [])) - set(report["added"]):
+        raise IncrementExecutionRefused(f"splice did not add required Analyses {sorted(missing)}")
+    status, warnings = _check_verdict(b, change, report, records[-1])
+    return StagedIncrement(staged, source, preflight, records, report, status, warnings, accepted)
+
+
+def stage_increment(
+    store_id: str, number: int, *, artifact_root: Path, registry_root: Path,
+    lock: Path | None = None, timeout: float | None = None,
+) -> StagedIncrement:
+    """Run an accepted legacy Increment on explicit staged roots and retain its receipt.
+
+    The ordinary release lock is left available while the engine works. A
+    separate Increment lock protects its private paths against a second
+    Increment invocation. Publication still needs the shared release lock
+    and durable marker. This operation leaves refused outputs and Step
+    Records available for diagnosis. It never overwrites a leftover Store.
+    """
+    paths.require_valid_store_id(store_id)
+    if runtime.REQUIRED_FORMAT_VERSION != "0.3.0":
+        raise IncrementExecutionRefused("this Increment execution route requires the legacy Stores runtime")
+    root, registry = paths.staged_roots(artifact_root, registry_root)
+    locks_root = root / ".increment-runs"
+    locks = ReleaseLocks(locks_root, staged=True)
+    lock_path = paths.release_lock_path(store_id, locks_root)
+    paths.require_no_serving_aliases((paths.store_dir(store_id, root), lock_path))
+    paths.require_unlinked_stage_path(lock_path, root)
+    paths.require_stage_write_path(lock_path, root)
+    locks.acquire(store_id)
+    try:
+        return _run(store_id, number, root, registry, lock, timeout)
+    finally:
+        locks.release(store_id)

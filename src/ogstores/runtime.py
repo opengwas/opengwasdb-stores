@@ -343,6 +343,36 @@ def _verify_cpra_writers(
             )
 
 
+def _pinned_engine(executable: str | None, lock: Path | None) -> tuple[engine.EngineIdentity, str]:
+    try:
+        expected = engine.locked_commit(lock)
+    except engine.EnginePinError as exc:
+        raise RuntimeRevisionError(str(exc)) from exc
+    ran = engine.identify(executable)
+    refusal = engine.mismatch(ran, expected)
+    if refusal is not None:
+        if ran.executable == run.UNAVAILABLE:
+            raise RuntimeCapabilityError(refusal)
+        raise RuntimeRevisionError(refusal)
+    return ran, expected
+
+
+def verify_runtime_for_commands(
+    commands: Iterable[str], *, executable: str | None = None, lock: Path | None = None,
+    timeout: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
+) -> engine.EngineIdentity:
+    """Require the locked executable and the exact command surface of a dedicated route."""
+    ran, expected = _pinned_engine(executable, lock)
+    required = set(commands)
+    missing = sorted(required - _probe_commands(ran.executable, required, timeout=timeout))
+    if missing:
+        raise RuntimeCapabilityError(
+            f"the locked opengwasdb {expected} at {ran.executable!r} does not provide "
+            f"{', '.join(missing)}"
+        )
+    return ran
+
+
 def verify_runtime_for_releases(
     scheduled: Iterable[tuple],
     *,
@@ -370,24 +400,9 @@ def verify_runtime_for_releases(
     """
     raw_jobs = list(scheduled)
     jobs = normalize_scheduled(raw_jobs)
-    try:
-        expected = engine.locked_commit(lock)
-    except engine.EnginePinError as exc:
-        raise RuntimeRevisionError(str(exc)) from exc
-    ran = engine.identify(executable)
+    ran, expected = _pinned_engine(executable, lock)
     resolved, revision, version = ran.executable, ran.commit, ran.version
 
-    if resolved == run.UNAVAILABLE:
-        raise RuntimeCapabilityError(engine.mismatch(ran, expected))
-
-    # Fail closed: an unknown or unprovable identity is not the locked engine. A
-    # git ref, empty metadata or "unavailable" must never pass as it. This
-    # verified identity, not the `--help` probes below, is what licenses the
-    # format/by_variant guarantee: a subcommand that answers `--help` proves
-    # only that the CLI surface exists.
-    refusal = engine.mismatch(ran, expected)
-    if refusal is not None:
-        raise RuntimeRevisionError(refusal)
     # A scheduled step may run over records another engine wrote: re-running
     # `validate`, adding an Indexed Variant Subset, `rho` or `overview` under a
     # newer engine of the same format is allowed, and `register` records every
