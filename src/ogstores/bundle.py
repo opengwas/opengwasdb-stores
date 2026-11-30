@@ -1275,10 +1275,15 @@ def _check_build(bundle: Bundle) -> list[str]:
         elif _is_missing(block, "command"):
             errors.append(f"build.yaml {block_name} block is missing required key: 'command'")
 
+    try:
+        declared_reference_pins(bundle, block_name)
+    except ValueError as exc:
+        errors.append(f"build.yaml {exc}")
+
     post = build.get("post")
     if post is not None and not isinstance(post, Mapping):
         errors.append("build.yaml post must be a mapping")
-    elif post is not None and ("clumps" in post or "ld_stores" in post):
+    elif post is not None:
         errors.extend(_check_clumps(post))
     if "artifacts" in build:
         errors.append(
@@ -1304,19 +1309,82 @@ def _check_build(bundle: Bundle) -> list[str]:
     return errors
 
 
-def ld_store_mapping_problem(value: Any) -> str | None:
-    """Why `value` is not a `post.ld_stores` mapping, or None when it is (#526).
+CPRA_REFERENCE_FLAGS = ("byte-genome", "dbsnp")
+
+
+def _phase_reference_pins(bundle: Bundle, phase: str) -> dict[str, str]:
+    block = bundle.build.get(phase)
+    options = block.get("options") if isinstance(block, Mapping) else None
+    if not isinstance(options, Mapping):
+        return {}
+
+    pins: dict[str, str] = {}
+    for key, value in options.items():
+        flag, inline, _ = normalize_option_key(key).partition("=")
+        if flag not in CPRA_REFERENCE_FLAGS:
+            continue
+        if inline or flag in pins or not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{phase}.options must set --{flag} once as a non-empty path")
+        pins[flag] = value
+    if pins:
+        for flag in CPRA_REFERENCE_FLAGS:
+            if flag not in pins:
+                raise ValueError(f"{phase}.options must declare --{flag} for a CPRA recipe")
+    return {flag: pins[flag] for flag in CPRA_REFERENCE_FLAGS if flag in pins}
+
+
+def declared_reference_pins(bundle: Bundle, phase: str) -> dict[str, str]:
+    """The writer's explicit CPRA references, also used by its validation step (#572)."""
+    pins = _phase_reference_pins(bundle, phase)
+    if phase == "complete" and isinstance(bundle.release, Mapping) and bundle.completes_own_store:
+        build_pins = _phase_reference_pins(bundle, "build")
+        for flag in CPRA_REFERENCE_FLAGS:
+            if pins.get(flag) != build_pins.get(flag):
+                raise ValueError(
+                    f"complete.options must explicitly set --{flag} to the same path "
+                    "as build.options for same-ID reference completion"
+                )
+    return pins
+
+
+CLUMP_LD_STORE_FLAGS = {
+    "ld_stores": "--ld-store",
+    "ld_stores_y": "--ld-store-y",
+    "ld_stores_mt": "--ld-store-mt",
+}
+
+
+def ld_store_mapping_problem(value: Any, key: str = "ld_stores") -> str | None:
+    """Why `value` is not an LD Store mapping, or None when it is (#526).
 
     The one rule for the LD Store mapping, shared by the bundle check, the planner and the
     release config: a mapping from each Assigned Ancestry to the LD Store's path, both
     non-empty strings. Emptiness is the caller's to refuse (it depends on `post.clumps`).
     """
     if not isinstance(value, Mapping):
-        return f"post.ld_stores is {value!r}; it maps an ancestry to an LD Store path"
+        return f"post.{key} is {value!r}; it maps an ancestry to an LD Store path"
     for ancestry, path in value.items():
         if not isinstance(ancestry, str) or not ancestry.strip() or not isinstance(path, str) or not path.strip():
-            return f"post.ld_stores entry {ancestry!r}: {path!r}; both are non-empty strings (ANCESTRY: PATH)"
+            return f"post.{key} entry {ancestry!r}: {path!r}; both are non-empty strings (ANCESTRY: PATH)"
     return None
+
+
+def clump_ld_store_mapping_problems(post: Mapping[str, Any]) -> list[str]:
+    """Validate each LD Store mapping and the ordinary entry needed by each Y or MT entry."""
+    errors: list[str] = []
+    ordinary = post.get("ld_stores", {})
+    for key in CLUMP_LD_STORE_FLAGS:
+        if key not in post:
+            continue
+        declared = post[key]
+        problem = ld_store_mapping_problem(declared, key)
+        if problem is not None:
+            errors.append(problem)
+        elif key != "ld_stores" and isinstance(ordinary, Mapping):
+            missing = sorted(declared.keys() - ordinary.keys())
+            if missing:
+                errors.append(f"post.{key} requires an entry in post.ld_stores for {', '.join(missing)}")
+    return errors
 
 
 def _check_clumps(post: Mapping[str, Any]) -> list[str]:
@@ -1329,10 +1397,7 @@ def _check_clumps(post: Mapping[str, Any]) -> list[str]:
     clumps = post.get("clumps", False)
     if not isinstance(clumps, bool):
         errors.append(f"build.yaml post.clumps is {clumps!r}; it is true or false")
-    if "ld_stores" in post:
-        problem = ld_store_mapping_problem(post["ld_stores"])
-        if problem is not None:
-            errors.append(f"build.yaml {problem}")
+    errors.extend(f"build.yaml {problem}" for problem in clump_ld_store_mapping_problems(post))
     if clumps is True and not post.get("ld_stores"):
         errors.append(
             "build.yaml post.clumps is true but post.ld_stores names no LD Store "
@@ -2256,6 +2321,7 @@ __all__ = [
     "build_refusal",
     "check",
     "column_map_path",
+    "declared_reference_pins",
     "is_authority_name_trait_ontology_label",
     "is_buildable",
     "is_canonical_trait_ontology_id",

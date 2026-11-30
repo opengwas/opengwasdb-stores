@@ -84,6 +84,7 @@ from typing import Any
 
 from ogstores import paths
 from ogstores.bundle import (
+    CLUMP_LD_STORE_FLAGS,
     INDEXED_SUBSETS_KEY,
     INDEXED_SUBSET_LAYOUTS,
     INDEXED_SUBSET_NAME_RE,
@@ -92,10 +93,11 @@ from ogstores.bundle import (
     Bundle,
     ColumnMapBinding,
     SPARSE_REGIONS_SIDECAR,
+    clump_ld_store_mapping_problems,
     column_map_binding,
+    declared_reference_pins,
     indexed_subset_step_name,
     is_valid_indexed_subset_name,
-    ld_store_mapping_problem,
     normalize_option_key,
     reserved_options,
     unrenderable_options,
@@ -554,27 +556,29 @@ def declared_top_hits(post: dict[str, Any]) -> bool:
     return declared
 
 
-def declared_ld_stores(post: Mapping[str, Any]) -> list[str]:
-    """The `--ld-store ANCESTRY=PATH` argv a recipe's `post.ld_stores` mapping declares, sorted by ancestry.
+def declared_ld_stores(post: Mapping[str, Any]) -> tuple[list[str], list[Path]]:
+    """The declared LD Store flags and their paths, sorted by ancestry within each mapping.
 
-    The mapping is explicit recipe config and never defaulted (#526): the LD Store an
-    ancestry is clumped against is a build input the bundle freezes, as `besd_prefix` is.
-    Empty when none is declared; `_post_steps` refuses that when `post.clumps` is true.
+    An LD Store is an explicit recipe input and never defaulted (#526, #572).
     """
-    declared = post.get("ld_stores")
-    if declared is None:
-        return []
-    problem = ld_store_mapping_problem(declared)
-    if problem is not None:
-        raise ValueError(problem)
+    problems = clump_ld_store_mapping_problems(post)
+    if problems:
+        raise ValueError(problems[0])
     argv: list[str] = []
-    for ancestry in sorted(declared):
-        argv.extend(["--ld-store", f"{ancestry}={declared[ancestry]}"])
-    return argv
+    inputs: list[Path] = []
+    for key, flag in CLUMP_LD_STORE_FLAGS.items():
+        for ancestry, path in sorted(post.get(key, {}).items()):
+            argv.extend([flag, f"{ancestry}={path}"])
+            inputs.append(Path(path))
+    return argv, inputs
 
 
 def _post_steps(
-    store_p: Path, post: dict[str, Any], spec: CommandSpec, n_workers: int | None = None
+    store_p: Path,
+    post: dict[str, Any],
+    spec: CommandSpec,
+    n_workers: int | None,
+    reference_pins: dict[str, str],
 ) -> list[Step]:
     """Construct post-build steps, rejecting any the subcommand cannot support.
 
@@ -589,13 +593,19 @@ def _post_steps(
     clumps_declared = post.get("clumps")
     if not isinstance(clumps_declared, bool):
         raise ValueError(f"post.clumps is {clumps_declared!r}; it is true or false")
-    ld_store_argv = declared_ld_stores(post) if clumps_declared else []
+    sex_specific_ld = "ld_stores_y" in post or "ld_stores_mt" in post
+    ld_store_argv, ld_store_inputs = declared_ld_stores(post) if clumps_declared or sex_specific_ld else ([], [])
     if clumps_declared and not ld_store_argv:
         raise ValueError(
             "post.clumps is true but the recipe declares no post.ld_stores mapping "
             "(ANCESTRY: LD Store path): the LD Store an ancestry is clumped against is "
             "never defaulted (#526)"
         )
+    if not clumps_declared:
+        ld_store_argv, ld_store_inputs = [], []
+    elif not reference_pins and not sex_specific_ld:
+        # Keep the dependency graph of pre-CPRA recipes intact.
+        ld_store_inputs = []
 
     top_hits_declared = declared_top_hits(post)
     if top_hits_declared:
@@ -633,7 +643,7 @@ def _post_steps(
             Step(
                 name="clump",
                 argv=["opengwasdb", CLUMP_COMMAND, str(store_p), *ld_store_argv],
-                inputs=[store_p],
+                inputs=[store_p, *ld_store_inputs],
                 outputs=[store_p],
             )
         )
@@ -665,10 +675,11 @@ def _post_steps(
                     "--format",
                     "json",
                     *(["--" + WORKERS_FLAG, str(n_workers)] if n_workers is not None else []),
+                    *render_options(reference_pins),
                     # `clumps.reclump` runs only given the LD Stores (spec §20.0).
                     *ld_store_argv,
                 ],
-                inputs=[store_p],
+                inputs=[store_p, *(Path(path) for path in reference_pins.values()), *ld_store_inputs],
                 outputs=[],
             )
         )
@@ -989,6 +1000,7 @@ def plan(
     root = _resolve_artifact_root(artifact_root)
     phase_block = bundle.build.get(spec.phase) or {}
     options = phase_block.get("options") or {}
+    reference_pins = declared_reference_pins(bundle, spec.phase)
     if command in RAGGED_BUILD_COMMANDS:
         # The declaration is the only source of the value: an option that
         # rendered the same flag would either duplicate it (the CLI takes the
@@ -1037,6 +1049,7 @@ def plan(
         inputs.extend(_resolve(token, bundle, root))
     inputs.extend(column_map_inputs)
     inputs.extend(regions_inputs)
+    inputs.extend(Path(path) for path in reference_pins.values())
 
     steps: list[Step] = []
     declaration = _variant_reference_declaration(
@@ -1073,7 +1086,7 @@ def plan(
     # declaration is refused for the reason that matters (#209).
     subset_declarations = indexed_subset_declarations(bundle)
     n_workers = declared_worker_count(bundle, spec.phase, "build")
-    post_steps = _post_steps(store_p, bundle.build.get("post") or {}, spec, n_workers)
+    post_steps = _post_steps(store_p, bundle.build.get("post") or {}, spec, n_workers, reference_pins)
     subset_steps = _indexed_subset_steps(store_p, subset_declarations)
     steps.extend(_insert_subset_steps(post_steps, subset_steps))
     return steps
@@ -1127,6 +1140,7 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
     command, spec = _select_spec(bundle, (bundle.layout, bundle.completion_state))
     block = bundle.build.get("complete") or {}
     options = block.get("options") or {}
+    reference_pins = declared_reference_pins(bundle, "complete")
     # Refuses any variant_reference pre-stage: no completion command takes one.
     _variant_reference_declaration(block, bundle.layout or "", command, options, bundle.store_id)
     store_p = paths.store_path(bundle.store_id, root=root)
@@ -1140,6 +1154,7 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
     argv.extend(["--release-id", f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}"])
     argv.extend(render_options(options))
     inputs = [p for token in spec.inputs for p in _resolve(token, bundle, root)]
+    inputs.extend(Path(path) for path in reference_pins.values())
     complete = Step(
         name=spec.phase,
         argv=argv,
@@ -1156,7 +1171,9 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
         if key not in ("top_hits", "top-hits")
     }
     post_steps = _insert_subset_steps(
-        _post_steps(store_p, post, spec, declared_worker_count(bundle, "complete", "build")),
+        _post_steps(
+            store_p, post, spec, declared_worker_count(bundle, "complete", "build"), reference_pins
+        ),
         _indexed_subset_steps(store_p, indexed_subset_declarations(bundle)),
     )
     check = Step(
@@ -1308,6 +1325,7 @@ __all__ = [
     "IndexedSubsetDeclaration",
     "Step",
     "completion_step_name",
+    "declared_ld_stores",
     "declared_worker_count",
     "indexed_subset_declarations",
     "needs_recorded_regions",
