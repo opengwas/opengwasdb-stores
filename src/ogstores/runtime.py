@@ -9,9 +9,8 @@ runtime that run will actually execute:
   onto `PATH`, and an unprovable identity is refused rather than assumed;
 * provides every subcommand the *scheduled* jobs will actually run;
 * has explicit CPRA inputs and validation for each scheduled 0.4.0 writer;
-* can complete each scheduled Reference-Completed release, i.e. the parent it
-  will consume is in a format this runtime writes or is itself built in the
-  same run.
+* can complete each scheduled Reference-Completed release using a compatible
+  parent Store on disk or a parent Store produced in the same run.
 
 The last point is a *format* gate, not a Store inspection: a parent below 0.2.2 can
 be read but not completed by the pinned builders (opengwas/opengwasdb#247, #381,
@@ -29,9 +28,9 @@ job, so:
   scheduled -- an enhancement-only rerun of an existing completed Store (build
   its HM3 subset, validate, overview) never consults its unused completion
   recipe;
-* a parent on disk below 0.2.2 is not gated when a same-run `build`/`complete`
-  producing step for that parent is scheduled, because that produces a fresh
-  0.2.2 Store;
+* a same-run `build` or `complete` for a separate parent produces a fresh Store
+  for the child. For a 0.4.0 release completing its own Store, only the
+  preceding `build` can supply that fresh parent;
 * a parent that is neither on disk nor scheduled to be produced is refused
   loudly rather than left for Snakemake to fail on hours later.
 
@@ -393,9 +392,8 @@ def verify_runtime_for_releases(
     # newer engine of the same format is allowed, and `register` records every
     # engine the phase used (#410). Only a step that continues another engine's
     # output, a completion checkpoint, is held to that engine
-    # (`run.resume_argv_for_completion`). The format check is unchanged: a
-    # two-id child's completion parent must be in `REQUIRED_FORMAT_VERSION`,
-    # checked below.
+    # (`run.resume_argv_for_completion`). Parent format compatibility is
+    # checked independently below.
 
     steps_by_store = _steps_by_store(jobs)
     produced = _produces_store(jobs)
@@ -416,25 +414,36 @@ def verify_runtime_for_releases(
                 store_id, registry_root=registry_root, artifact_root=root
             )
 
-    parents: dict[tuple[str, str], tuple[str, set[str] | None]] = {}
+    cpra_runtime = REQUIRED_FORMAT_VERSION == "0.4.0"
+    accepted_formats = {REQUIRED_FORMAT_VERSION} if cpra_runtime else WRITABLE_FORMAT_VERSIONS
+    parents: dict[tuple[str, str], str] = {}
     for (root, store_id), steps in steps_by_store.items():
         loaded = bundle_module.load(store_id, registry_root=registry_root)
         planned = plan(loaded, artifact_root=root)
-        if REQUIRED_FORMAT_VERSION == "0.4.0":
-            writer_steps = None if not steps and (root, store_id) in coarse_stores else steps
-            _verify_cpra_writers(loaded, planned, writer_steps)
+        # None represents a coarse schedule whose plan may run any writer.
+        # With named steps (or step-less jobs such as register), the 0.4.0
+        # guard checks only the writers that will run.
+        completion_steps = steps or None
+        if cpra_runtime:
+            completion_steps = None if not steps and (root, store_id) in coarse_stores else steps
+            _verify_cpra_writers(loaded, planned, completion_steps)
+        if completion_steps is not None and "complete" not in completion_steps:
+            continue
         if not any(step.name == "complete" for step in planned):
             continue
-        # Gate only when the child's own complete step is scheduled. A caller
-        # that provided no step for this store is treated as potentially
-        # completing (conservative), since the plan has a complete step.
-        completion_scheduled = ("complete" in steps) if steps else True
-        if not completion_scheduled or not loaded.derived_from:
+
+        same_id = cpra_runtime and loaded.completes_own_store
+        parent_id = store_id if same_id else loaded.derived_from
+        if not parent_id:
             continue
-        parents[(root, store_id)] = (loaded.derived_from, steps or None)
-        commands.setdefault(store_id, [])
-        if INFO_COMMAND not in commands.get(store_id, []):
-            commands.setdefault(store_id, []).append(INFO_COMMAND)
+        # A same-ID complete job consumes the Store its own build job supplies.
+        parent_scheduled = "build" in steps if same_id else (root, parent_id) in produced
+        if not parent_scheduled:
+            parents[(root, store_id)] = parent_id
+        elif cpra_runtime:
+            continue
+        if INFO_COMMAND not in commands[store_id]:
+            commands[store_id].append(INFO_COMMAND)
 
     required = {command for store_commands in commands.values() for command in store_commands}
     handed_off = required & _handed_off_commands(handoff, executable=resolved, revision=revision)
@@ -465,13 +474,17 @@ def verify_runtime_for_releases(
             "substitute a different executable."
         )
 
-    for (root, store_id), (parent_id, _steps) in sorted(parents.items()):
-        if (root, parent_id) in produced:
-            # A same-run build or complete of the parent produces a fresh
-            # format-0.2.2 Store; the stale on-disk artifact is not consumed.
-            continue
+    for (root, store_id), parent_id in sorted(parents.items()):
         parent_store = paths.store_path(parent_id, root=root)
         if not parent_store.is_dir():
+            if cpra_runtime:
+                producer = "`build`" if parent_id == store_id else "`build` or `complete`"
+                raise CompletionParentFormatError(
+                    f"Release {store_id} requires Observed-Only parent {parent_id} for completion, "
+                    f"but no Store exists at {parent_store} and no {producer} step for "
+                    f"{parent_id} is scheduled. Schedule the parent build with the "
+                    f"pinned {REQUIRED_FORMAT_VERSION} writer."
+                )
             raise CompletionParentFormatError(
                 f"Release {store_id} is Reference-Completed from parent {parent_id}, but "
                 f"no Store exists at {parent_store} and no `build`/`complete` step for "
@@ -479,18 +492,26 @@ def verify_runtime_for_releases(
                 "(lineage does this automatically) or correct `derived_from`."
             )
         format_version = _read_store_format_version(resolved, parent_store, timeout=timeout)
-        if format_version not in WRITABLE_FORMAT_VERSIONS:
-            accepted = " or ".join(sorted(WRITABLE_FORMAT_VERSIONS))
+        if format_version in accepted_formats:
+            continue
+        if cpra_runtime:
             raise CompletionParentFormatError(
-                f"Release {store_id} is Reference-Completed from parent {parent_id}, whose "
-                f"existing Store at {parent_store} is format_version={format_version!r}. The "
-                f"pinned engine completes only a {accepted} Store (an indel's reference "
-                "allele is spelt first from 0.2.2, opengwas/opengwasdb#381) and refuses an "
-                "older one. Rebuild the parent with this engine, or rewrite it to 0.3.0 and "
-                "publish it with `publish-rewrite`, then complete that release. See "
-                "docs/runtime.md; upgrading the runtime does not convert, rebuild or "
-                "requalify an existing Store."
+                f"Release {store_id} would complete from parent {parent_id} at {parent_store}, "
+                f"which is format_version={format_version!r}. Completion with the pinned engine "
+                f"requires a {REQUIRED_FORMAT_VERSION} Observed-Only parent. "
+                "Rebuild the parent from source with this engine before completing the release."
             )
+        accepted = " or ".join(sorted(accepted_formats))
+        raise CompletionParentFormatError(
+            f"Release {store_id} is Reference-Completed from parent {parent_id}, whose "
+            f"existing Store at {parent_store} is format_version={format_version!r}. The "
+            f"pinned engine completes only a {accepted} Store (an indel's reference "
+            "allele is spelt first from 0.2.2, opengwas/opengwasdb#381) and refuses an "
+            "older one. Rebuild the parent with this engine, or rewrite it to 0.3.0 and "
+            "publish it with `publish-rewrite`, then complete that release. See "
+            "docs/runtime.md; upgrading the runtime does not convert, rebuild or "
+            "requalify an existing Store."
+        )
 
     return identity
 

@@ -167,15 +167,19 @@ Before the entry point snapshots anything or a build writes a Store,
    silently become the factory runtime;
 3. the runtime does not provide every subcommand the *scheduled* jobs will run
    (probed with `--help`); or
-4. a **scheduled** `complete` job would consume an existing parent Store whose
-   declared `format_version` the pinned builders do not write: anything but
-   `0.2.2`, `0.2.3` or `0.3.0` (`ogstores.runtime.WRITABLE_FORMAT_VERSIONS`). The refusal
-   says to rebuild the parent with the pinned engine, or rewrite it to `0.3.0`.
+4. a **scheduled** `complete` job would consume an existing parent Store with
+   an incompatible `format_version`. The serving 0.3.0 writer accepts
+   `0.2.2`, `0.2.3` or `0.3.0` for a separate parent
+   (`ogstores.runtime.WRITABLE_FORMAT_VERSIONS`). The refusal directs operators
+   to rebuild the parent with the pinned engine or publish a 0.3.0 rewrite.
 
-When `REQUIRED_FORMAT_VERSION` is `0.4.0`, the guard also requires
-`--byte-genome` and `--dbsnp` in each scheduled writer's phase and a
-validation step in that phase (#572). A validation-only run on an existing
-Store uses the references its recipe declares.
+When `REQUIRED_FORMAT_VERSION` is `0.4.0`, scheduled completion requires a
+0.4.0 Observed-Only parent, whether the release completes its own Store or
+derives from another Store ID (#572). Rebuild older parents from source with
+the pinned 0.4.0 writer. The guard also requires `--byte-genome` and `--dbsnp`
+in each scheduled writer's phase and a validation Step in that phase. A
+validation-only run on an existing Store uses the references its recipe
+declares.
 
 The gate is scheduled-step-aware, because an id appearing in the dry run is not
 proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
@@ -184,10 +188,11 @@ proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
 * the parent format is gated only when the child's own `complete` job will run;
   an enhancement-only rerun of an existing completed Store (build its HM3
   subset, validate, overview) never consults its unused completion recipe;
-* a same-run `build` or `complete` job for the parent produces a fresh
-  0.2.3 Store, so the stale on-disk artifact is not consumed and is not gated;
-* a parent that is neither on disk nor scheduled to be produced is refused
-  loudly before Snakemake starts.
+* a same-run `build` or `complete` job for a separate parent supplies a fresh
+  Store. For a 0.4.0 release completing its own Store, only a preceding
+  `build` supplies a fresh parent;
+* a missing parent with no scheduled producer is refused before snapshots
+  and Store-writing jobs.
 
 The parent's declared format is read through `opengwasdb info --format json` --
 the core's supported reporting interface -- not by opening the Store in this

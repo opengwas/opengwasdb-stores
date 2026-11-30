@@ -1279,8 +1279,8 @@ bounded Dense-validation memory work. `pixi.lock` resolves it with Python 3.12,
 
 Two consequences are contract, not incidental:
 
-- **Reference Completion needs a format-0.2.2 or later observed parent.** The pinned
-  engine completes a `0.2.2`, `0.2.3` or `0.3.0` Store (a `0.3.0` one may be a
+- **Reference Completion needs a compatible Observed-Only parent.** The serving
+  0.3.0 writer completes a `0.2.2`, `0.2.3` or `0.3.0` Store (a `0.3.0` one may be a
   rebuild or a published rewrite, ADR 0043, #527), the format every builder and completion
   writes since indel ALIDs spell the reference allele first (opengwas/opengwasdb
   #381, ADR 0079; ADR 0038 §4). A `0.2.1`, `0.2.0` or `0.1.0` parent is readable
@@ -1292,11 +1292,14 @@ Two consequences are contract, not incidental:
   refused for own-id completion (below) and awaits a rebuild from source. The accepted
   list in the refusal message is `0.2.2`, `0.2.3` or `0.3.0` (#527). The Stores this affects are listed there (OGS-00006, -07,
   -24, -25 and -26, built at `0.2.1` by engine 0.9.0, and every `0.2.0` and `0.1.0` Store, which that page lists by id);
-  their data and records are unchanged. A same-run `build`/`complete` of the
-  parent is a fresh `0.2.2` Store and is not gated; a missing parent that is not
-  scheduled to be produced is refused. Every completed-release build ticket must
-  supply a rebuilt parent. Bumping the runtime does not rebuild or requalify a
-  published Store.
+  their data and records are unchanged. A same-run `build` or `complete` of
+  a separate parent supplies a fresh Store. With a 0.4.0 writer, a reused
+  parent must be 0.4.0 whether completion uses the same Store ID or a separate
+  one (#572). In the same-ID case, a preceding `build` is the scheduled
+  producer. The guard refuses a missing parent with no scheduled producer
+  before snapshots and Store-writing jobs. Every completed-release build
+  ticket must supply a rebuilt parent. Bumping the runtime does not rebuild
+  or requalify a published Store.
 - **Inner chunks name the format's shape, and must tile the decided shard.**
   `--chunk-variants` / `--chunk-analyses` name the inner chunk; their defaults
   are `[1000, 64]`, and the shard `[100000, 1024]` is fixed and not exposed. On
