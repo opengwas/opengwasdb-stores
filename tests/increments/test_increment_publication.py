@@ -1,0 +1,354 @@
+"""Increment preparation binds the staged result without touching the release."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+import yaml
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from ogstores import bundle, engine, increment, paths, plan, register, run
+from ogstores.increment_publication import IncrementPublicationRefused, publish_increment
+from ogstores.release import ReleaseInProgressError, ReleaseLocks
+from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
+from test_increments import STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment
+
+
+class TestIncrementPublication(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = self.enterContext(tempfile.TemporaryDirectory())
+        base = Path(scratch)
+        self.root = base / "stage-artifacts"
+        self.registry = base / "stage-checkout" / "stores"
+        serving = base / "serving-artifacts"
+        serving_registry = base / "serving-checkout" / "stores"
+        serving.mkdir()
+        serving_registry.mkdir(parents=True)
+        self.enterContext(patch.dict(os.environ, {
+            paths.SERVING_ARTIFACT_ROOT_ENV: str(serving),
+            paths.SERVING_REGISTRY_ROOT_ENV: str(serving_registry),
+        }))
+        self.bundle_root = write_hybrid_bundle(self.registry)
+        materialise_work(self.bundle_root, self.root)
+        self.change = write_increment(self.bundle_root, rows=[], drops=[
+            {"analysis_id": "A2", "reason": "fixture", "defect": False},
+        ])
+        accept(self.change)
+        self.digest = increment.content_sha256(self.change)
+        self.parent = paths.store_path(STORE_ID, self.root)
+        self.candidate = paths.partial_store_path(STORE_ID, self.root)
+        self.register = paths.record_path(STORE_ID, "completion-register", self.root)
+        build_register = paths.record_path(STORE_ID, "register", self.root)
+        loaded = bundle.load(STORE_ID, registry_root=self.registry)
+        for step in plan.plan(loaded, self.root):
+            if step.name in {"build", "complete"}:
+                run.write_record_atomically(
+                    {"planned_argv": step.argv, "success": True}, paths.record_path(STORE_ID, step.name, self.root),
+                )
+        run.write_record_atomically({
+            "step": "register", "success": True, "inputs": [str(paths.record_path(STORE_ID, "build", self.root))],
+        }, build_register)
+        run.write_record_atomically({
+            "step": "completion-register", "success": True,
+            "inputs": [str(paths.record_path(STORE_ID, "complete", self.root))],
+        }, self.register)
+        self.parent.mkdir()
+        self.candidate.mkdir()
+        self.validation = self.bundle_root / "validation.yaml"
+        self.manifest = paths.build_manifest_path(STORE_ID, self.root)
+        self.sidecar = paths.build_manifest_sidecar_path(STORE_ID, self.root)
+        self.fingerprint = {"algorithm": "opengwasdb-release-fingerprint-v1", "sha256": "9" * 64, "n_files": 1}
+        self.parent_info = {
+            "store_id": STORE_ID, "format_version": "0.3.1", "primary_layout": "hybrid",
+            "completion_state": "reference_completed", "association_coverage": "gwas",
+            "release_id": "parent", "n_analyses": 2, "fingerprint": self.fingerprint,
+        }
+        lineage = {
+            "source_release_id": "parent", "source_fingerprint": self.fingerprint,
+            "increment_release_id": None, "added": [], "dropped": ["A2"],
+        }
+        self.candidate_info = {
+            **self.parent_info, "release_id": "candidate", "n_analyses": 1,
+            "fingerprint": {**self.fingerprint, "sha256": "a" * 64}, "provenance": {"lineage": [lineage]},
+        }
+        for directory, info in ((self.parent, self.parent_info), (self.candidate, self.candidate_info)):
+            (directory / "manifest.json").write_text(json.dumps(info), encoding="utf-8")
+        self.report = {
+            **lineage, "release_id": "candidate", "source": str(self.parent), "destination": str(self.candidate),
+            "n_analyses_before": 2, "n_analyses_after": 1, "n_variants_before": 1, "n_variants_after": 1,
+            "names": {"changed": []}, "post_steps": {"n_associations": 1, "n_top_hits": 0},
+            "validate": {"ok": True, "errors": [], "warnings": []}, "phases": [],
+        }
+        self.step = paths.record_path(STORE_ID, "increment-0001-splice", self.root)
+        self.step_record = {
+            "step": self.step.stem, "store_id": STORE_ID, "record_path": str(self.step),
+            "success": True, "exit_code": 0, "start_time": (datetime.now(UTC) + timedelta(seconds=1)).isoformat(),
+            "argv": ["/fixture/opengwasdb", "splice-release", str(self.parent), str(self.candidate)],
+            "opengwasdb_executable": "/fixture/opengwasdb", "opengwasdb_rev": "f" * 40,
+            "opengwasdb_version": "fixture", "elapsed_seconds": 1.25,
+        }
+        install = base / "direct_url.json"
+        install.touch()
+        self.write_step()
+        self.enterContext(patch("ogstores.engine.executable_install_record", return_value=install))
+        self.enterContext(patch("ogstores.engine.identify", return_value=engine.EngineIdentity(
+            "/fixture/opengwasdb", "f" * 40, "fixture",
+        )))
+        self.enterContext(patch("ogstores.increment_publication.run_engine_json", side_effect=self.info))
+
+    @staticmethod
+    def info(argv: list[str]) -> dict:
+        return json.loads((Path(argv[2]) / "manifest.json").read_text(encoding="utf-8"))
+
+    def write_step(self) -> None:
+        self.step_record["stdout"] = json.dumps(self.report)
+        run.write_record_atomically(self.step_record, self.step)
+
+    def publish(self) -> dict:
+        return publish_increment(
+            STORE_ID, 1, artifact_root=self.root, registry_root=self.registry,
+            accepted_content_sha256=self.digest,
+        )
+
+    def test_publication_uses_the_ordinary_release_lock(self) -> None:
+        lock = ReleaseLocks(self.root, staged=True)
+        lock.acquire(STORE_ID)
+        self.addCleanup(lock.release, STORE_ID)
+        with self.assertRaises(ReleaseInProgressError):
+            self.publish()
+
+    def test_unaccepted_warning_leaves_live_bytes_unchanged(self) -> None:
+        files = self.validation, self.register, self.manifest, self.sidecar
+        before = {path: path.read_bytes() for path in files}
+        self.report["validate"]["warnings"] = ["unexpected"]
+        self.write_step()
+        with self.assertRaisesRegex(IncrementPublicationRefused, "unaccepted.*unexpected"):
+            self.publish()
+        self.assertEqual({path: path.read_bytes() for path in files}, before)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
+
+    def test_changed_accepted_digest_leaves_live_store_unchanged(self) -> None:
+        self.digest = "e" * 64
+        with self.assertRaisesRegex(IncrementPublicationRefused, "accepted Increment.*digest"):
+            self.publish()
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+
+    def test_binds_parent_fingerprint(self) -> None:
+        self.parent_info["fingerprint"] = {**self.fingerprint, "sha256": "b" * 64}
+        (self.parent / "manifest.json").write_text(json.dumps(self.parent_info), encoding="utf-8")
+        with self.assertRaisesRegex(IncrementPublicationRefused, "parent.*fingerprint"):
+            self.publish()
+
+    def test_publishes_folded_bundle_store_records_and_work(self) -> None:
+        old_work = {p.name: p.read_bytes() for p in (self.manifest, self.sidecar)}
+        marker = self.publish()
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
+        self.assertIn("A2", self.bundle_root.joinpath("analyses.tsv").read_text(encoding="utf-8"))
+        self.assertNotIn("A2", self.manifest.read_text(encoding="utf-8"))
+        archive = Path(marker["archive"])
+        for name, content in old_work.items():
+            self.assertEqual((archive / "work" / name).read_bytes(), content)
+        self.assertEqual(run.read_record(self.register)["increments"][0]["increment"], 1)
+        self.assertEqual(run.read_record(self.register)["increments"][0]["source_release_id"], "parent")
+        observed = yaml.safe_load(self.validation.read_text(encoding="utf-8"))["observed"]
+        self.assertEqual(bundle.top_hit_counts_text(observed), '{"5e-8":0}')
+
+    def crash(self, boundary: str) -> None:
+        from multiprocessing import get_context
+
+        def publish_until_fault() -> None:
+            os.environ[run.KILL_AT_ENV] = boundary
+            self.publish()
+
+        process = get_context("fork").Process(target=publish_until_fault)
+        process.start()
+        process.join(10)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        self.assertEqual(process.exitcode, 137, boundary)
+
+    def recover(self) -> dict | None:
+        lock = ReleaseLocks(self.root, staged=True)
+        lock.acquire(STORE_ID)
+        try:
+            return register.complete_publication(STORE_ID, self.root, staged_registry=self.registry)
+        finally:
+            lock.release(STORE_ID)
+
+    def test_crash_after_first_prepare_rename_reuses_only_verified_orphan(self) -> None:
+        self.crash("increment-work-prepared")
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
+        self.assertIsNone(self.recover())
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+        self.publish()
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
+
+    def test_changed_orphan_leaves_canonical_release_untouched(self) -> None:
+        self.crash("increment-work-prepared")
+        prepared = self.parent.parent / f".{STORE_ID}.increment-0001.publication"
+        changed = prepared / "new" / self.manifest.name
+        changed.write_text("changed", encoding="utf-8")
+        with self.assertRaisesRegex(IncrementPublicationRefused, "recorded work-file publication states"):
+            self.publish()
+        self.assertTrue(changed.is_file())
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+
+    def test_crash_before_marker_retries_verified_prepared_payload(self) -> None:
+        self.crash("publication-started")
+        self.assertIsNone(self.recover())
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+        self.publish()
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
+
+    def test_corruption_of_live_bundle_refuses_before_restarting_store_swap(self) -> None:
+        self.crash("marker-written")
+        self.validation.write_text("changed outside transaction", encoding="utf-8")
+        with self.assertRaisesRegex(IncrementPublicationRefused, "bundle files differ"):
+            self.recover()
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+        self.assertIsNotNone(register.load_publication_marker(STORE_ID, self.root))
+
+    def test_corruption_of_live_work_leaves_post_exchange_marker_pending(self) -> None:
+        self.crash("increment-bundle-exchanged")
+        self.sidecar.write_text("changed outside transaction", encoding="utf-8")
+        with self.assertRaisesRegex(IncrementPublicationRefused, "recorded work-file publication states"):
+            self.recover()
+        self.assertIsNotNone(register.load_publication_marker(STORE_ID, self.root))
+        self.assertEqual(self.sidecar.read_text(encoding="utf-8"), "changed outside transaction")
+
+    def test_no_exchange_support_leaves_no_marker_or_live_changes(self) -> None:
+        with patch("ogstores.directory_exchange.exchange", return_value=False):
+            with self.assertRaisesRegex(IncrementPublicationRefused, "does not support atomic"):
+                self.publish()
+        self.assertIsNone(self.recover())
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+
+    def test_reopened_executable_must_match_step_record(self) -> None:
+        with patch("ogstores.engine.identify", return_value=engine.EngineIdentity(
+            "/fixture/opengwasdb", "0" * 40, "another-version",
+        )):
+            with self.assertRaisesRegex(IncrementPublicationRefused, "does not match its recorded install"):
+                self.publish()
+
+    def test_all_durable_post_marker_boundaries_recover(self) -> None:
+        from ogstores.increment_publication import INCREMENT_PUBLICATION_BOUNDARIES
+
+        for boundary in INCREMENT_PUBLICATION_BOUNDARIES[2:]:
+            with self.subTest(boundary=boundary):
+                case = TestIncrementPublication()
+                case.setUp()
+                try:
+                    case.crash(boundary)
+                    marker = case.recover()
+                    if boundary == "marker-removed":
+                        self.assertIsNone(marker)
+                    else:
+                        self.assertIsNotNone(marker)
+                    self.assertEqual(case.info(["", "", str(case.parent)])["release_id"], "candidate")
+                    self.assertIn("candidate", case.validation.read_text(encoding="utf-8"))
+                    self.assertNotIn("A2", case.manifest.read_text(encoding="utf-8"))
+                    self.assertIsNone(case.recover())
+                finally:
+                    case.doCleanups()
+
+    def test_a_legacy_add_can_publish_to_collision_record_format(self) -> None:
+        self.parent_info["format_version"] = "0.3.0"
+        shutil.rmtree(self.change)
+        self.change = write_increment(
+            self.bundle_root, rows=[row("N1")],
+            drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}],
+        )
+        accept(self.change)
+        self.digest = increment.content_sha256(self.change)
+        lineage = self.candidate_info["provenance"]["lineage"][-1]
+        lineage.update(added=["N1"], increment_release_id="private")
+        self.candidate_info["n_analyses"] = 2
+        self.report.update(added=["N1"], increment_release_id="private", n_analyses_after=2)
+        for directory, info in ((self.parent, self.parent_info), (self.candidate, self.candidate_info)):
+            (directory / "manifest.json").write_text(json.dumps(info), encoding="utf-8")
+        for name in ("build", "complete", "observed-view-check"):
+            p = paths.record_path(STORE_ID, f"increment-0001-{name}", self.root)
+            run.write_record_atomically({**self.step_record, "step": p.stem, "record_path": str(p)}, p)
+        self.write_step()
+        self.publish()
+        self.assertEqual(self.info(["", "", str(self.parent)])["format_version"], "0.3.1")
+
+    def test_an_accepted_exact_warning_can_publish(self) -> None:
+        from test_increments import edit_increment
+
+        warning = "accepted splice warning"
+        edit_increment(self.change, accepted_warnings=[{
+            "message": warning, "accepted_by": "Owner", "accepted_at": "2026-11-30T12:00:00Z",
+        }])
+        self.report["validate"]["warnings"] = [warning]
+        self.write_step()
+        self.publish()
+        observed = yaml.safe_load(self.validation.read_text(encoding="utf-8"))
+        self.assertEqual(observed["warnings"], [warning])
+
+    def test_unchanged_bytes_on_a_newer_parent_register_refuse(self) -> None:
+        timestamp = (datetime.now(UTC) + timedelta(minutes=1)).timestamp()
+        os.utime(self.register, (timestamp, timestamp))
+        with self.assertRaisesRegex(IncrementPublicationRefused, "published parent.*changed after"):
+            self.publish()
+
+    def configure_cpra(self) -> None:
+        from ogstores.source_record import cpra_naming_identity
+
+        provenance = {
+            "reference_sequence": {**SEQUENCE, "sha256": "e" * 64},
+            "dbsnp": {
+                "build": "157", "reference": "GRCh38.p14", "table": TABLE,
+                "vcf": {"sha256": "c" * 64}, "merged": {"sha256": "d" * 64},
+            },
+            "completion": {"ld_panel_digest": SHA},
+        }
+        lineage = self.candidate_info["provenance"]["lineage"]
+        lineage[-1]["cpra_reference_inputs"] = {"byte_genome": "e" * 64, **DBSNP_PINS}
+        self.parent_info.update(format_version="0.4.0", cpra_normal_form=FORM, provenance=provenance)
+        self.candidate_info.update(format_version="0.4.0", cpra_normal_form=FORM, provenance={
+            **provenance, "lineage": lineage,
+        })
+        for directory, info in ((self.parent, self.parent_info), (self.candidate, self.candidate_info)):
+            (directory / "manifest.json").write_text(json.dumps(info), encoding="utf-8")
+        val = yaml.safe_load(self.validation.read_text(encoding="utf-8"))
+        val["observed"] = {"release_id": "parent", "format_version": "0.4.0"}
+        self.validation.write_text(yaml.safe_dump(val), encoding="utf-8")
+        attestation = {
+            "format_version": "0.4.0", "store_id": STORE_ID, "release_id": "parent",
+            "source_fingerprint": self.fingerprint, "cpra_normal_form": FORM,
+            "dbsnp": cpra_naming_identity(provenance), "source_assembly": "GRCh38",
+            "variant_reference_sha256": SHA, "reference_panel_sha256": None,
+            "dbsnp_inputs": DBSNP_PINS, "ld_panel_digest": SHA, "indexed_subsets": {},
+        }
+        attestation.update(attested_by="Owner", evidence={key: "frozen fixture" for key in attestation})
+        (self.change / increment.SOURCE_RECORD_FILE).write_text(json.dumps(attestation), encoding="utf-8")
+        accept(self.change)
+        self.digest = increment.content_sha256(self.change)
+
+    def test_cpra_release_uses_the_exact_accepted_input_pins(self) -> None:
+        self.configure_cpra()
+        self.publish()
+        self.assertEqual(self.info(["", "", str(self.parent)])["format_version"], "0.4.0")
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
+
+    def test_changed_cpra_consumed_bytes_refuse_publication(self) -> None:
+        self.configure_cpra()
+        self.candidate_info["provenance"]["lineage"][-1]["cpra_reference_inputs"]["dbsnp/provenance.json"] = "a" * 63 + "b"
+        (self.candidate / "manifest.json").write_text(json.dumps(self.candidate_info), encoding="utf-8")
+        with self.assertRaisesRegex(IncrementPublicationRefused, "differs from the accepted reference inputs"):
+            self.publish()
+        self.assertIsNone(self.recover())
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+
+
+if __name__ == "__main__":
+    unittest.main()
