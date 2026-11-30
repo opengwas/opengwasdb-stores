@@ -186,9 +186,9 @@ def current_target(root: Path | str) -> str | None:
     return os.path.basename(os.readlink(link))
 
 
-def swap_current(root: Path | str, version: str) -> None:
+def swap_current(root: Path | str, version: str, *, staged: bool = False) -> None:
     """Point `current` at a version atomically: a temporary symlink, then `os.replace`."""
-    if paths.serving_paths_configured():
+    if staged:
         _require_real_version(versions_dir(root) / version)
     catalog = catalog_dir(root)
     temporary = catalog / f".current.{os.getpid()}.tmp"

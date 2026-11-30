@@ -45,12 +45,16 @@ away from the serving locations, and the staged `catalog/` and
 `catalog/versions/` must be local directories. Version directories must be
 real directories, including a cached version selected on retry. An existing
 staged `current` must name a version under those local `versions/`.
+Direct callers use `build_catalog(registry, artifact_root, staged=True)`
+for the same checks.
 
 The same writer hashes the staged Release Bundles and Validation Records,
 publishes the version under `<staged-root>/catalog/versions/<version>/`, and
 moves only `<staged-root>/catalog/current`. It compares versions within that
-root. A retry reuses a finished version or rebuilds a leftover `.partial` in
-the staged root. The serving deployment keeps its existing Catalog Root and
+root. The built-in summary renderer uses scratch space inside the staged
+`.partial` version and sets Quarto's `TMPDIR`, `TMP` and `TEMP` there.
+A retry reuses a finished version or rebuilds a leftover `.partial` in the
+staged root. The serving deployment keeps its existing Catalog Root and
 Store Root during preparation. The
 [cutover and rollback runbook](../staged-release-cutover.md) describes how to
 activate the staged pair.
@@ -334,9 +338,10 @@ the file is laid out to need few of them:
   Decisions are not hashed: they are a function of those inputs, so the version
   is known before any Release Manifest row is read. It does not include the build
   time or the registry commit.
-- **A rebuild whose version exists writes nothing**, reads no Release Manifest
-  row, and moves `current` only if it names another version. Its decisions are
-  those in that version's `selection`.
+- **A rebuild whose version exists** reads its recorded `selection` before
+  moving `current`. If the read fails, the previous pointer stays in place.
+  It reads no Release Manifest row. A successful read moves `current` only
+  when it names another version.
 - **Publication**: the build is written to `versions/<version>.partial/`,
   renamed to `versions/<version>/`, and `current` is then swapped atomically (a
   temporary symlink, then `os.replace`). A failed build removes its partial

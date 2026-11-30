@@ -38,16 +38,26 @@ def quarto_path() -> Path:
 
 def render(version_dir: Path) -> None:
     """Render the summary of the catalog in `version_dir` into `version_dir/summary.html`."""
+    _render(version_dir, staged=False)
+
+
+def render_staged(version_dir: Path) -> None:
+    """Render using scratch space under a validated staged partial version."""
+    _render(version_dir, staged=True)
+
+
+def _render(version_dir: Path, *, staged: bool) -> None:
     quarto = quarto_path()
     # Rendered from a scratch copy: Quarto's `--output-dir` breaks self-contained
     # output, and a render in place would leave its files in the checkout.
-    with tempfile.TemporaryDirectory(prefix="catalog_summary_") as scratch:
+    with tempfile.TemporaryDirectory(prefix="catalog_summary_", dir=version_dir if staged else None) as scratch:
         source = Path(scratch) / SOURCE.name
         shutil.copyfile(SOURCE, source)
+        env = {**os.environ, **dict.fromkeys(("TMPDIR", "TMP", "TEMP"), scratch)} if staged else None
         result = subprocess.run(
             [str(quarto), "render", source.name, "--to", "html", "--output", SUMMARY_HTML,
              "-P", f"catalog_dir:{version_dir.resolve()}"],
-            capture_output=True, text=True, cwd=scratch,
+            capture_output=True, text=True, cwd=scratch, env=env,
         )
         rendered = Path(scratch) / SUMMARY_HTML
         if result.returncode != 0 or not rendered.is_file():

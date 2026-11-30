@@ -20,7 +20,6 @@ from pathlib import Path
 from ogstores import paths
 
 from analysis_catalog.build import CatalogError, build_catalog
-from analysis_catalog.publish import catalog_dir, require_staged_catalog
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,15 +33,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.stage:
-            root, registry = paths.staged_roots(args.artifact_root, args.registry)
-            paths.require_local_stage_links(registry, registry)
-            require_staged_catalog(root)
+            if args.artifact_root is None or args.registry is None:
+                raise paths.StageIsolationError("--stage requires --artifact-root and --registry")
+            root, registry = args.artifact_root, args.registry
         else:
             if paths.serving_paths_configured():
                 raise paths.StageIsolationError("serving paths are set; pass --stage with explicit staged paths")
             root = paths.artifact_root(args.artifact_root)
             registry = args.registry if args.registry is not None else paths.REPO_ROOT / "stores"
-        result = build_catalog(registry, root)
+        result = build_catalog(registry, root, staged=args.stage)
     except (CatalogError, paths.StageIsolationError) as exc:
         print(f"catalog: refused: {exc}", file=sys.stderr)
         return 1
@@ -58,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no new version; current moved to {result.version}")
     else:
         print("unchanged: no-op, nothing written")
-    print(f"current: {catalog_dir(root) / 'current'}")
+    print(f"current: {result.path.parent.parent / 'current'}")
     return 0
 
 

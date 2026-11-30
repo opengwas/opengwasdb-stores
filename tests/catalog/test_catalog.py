@@ -715,6 +715,34 @@ class StagedCatalogTest(unittest.TestCase):
         self.assertEqual(snapshot(self.stage_root), before)
         self.assertEqual(self.serving_snapshot(), self.live_before)
 
+    def test_staged_summary_keeps_scratch_and_child_temp_under_partial_version(self) -> None:
+        quarto = self.tmp / "record-render" / "bin" / "quarto"
+        quarto.parent.mkdir(parents=True)
+        quarto.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD" "$TMPDIR" "$TMP" "$TEMP" > summary.html\n')
+        quarto.chmod(0o755)
+        result = self.stage_catalog(env={
+            "CONDA_PREFIX": str(quarto.parent.parent),
+            **dict.fromkeys(("TMPDIR", "TMP", "TEMP"), str(self.live_root)),
+        })
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        version = (self.stage_root / "catalog" / "current").resolve(strict=True)
+        partial = version.with_name(f"{version.name}.partial")
+        cwd, *temp_paths = (version / "summary.html").read_text().splitlines()
+        self.assertEqual(Path(cwd).parent, partial)
+        self.assertEqual(temp_paths, [cwd, cwd, cwd])
+        self.assertFalse(partial.exists())
+        self.assertEqual(self.serving_snapshot(), self.live_before)
+
+    def test_staged_build_owner_refuses_the_serving_root(self) -> None:
+        with mock.patch.dict(os.environ, {
+            "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(self.live_root),
+            "OPENGWASDB_SERVING_REGISTRY_ROOT": str(self.live_registry),
+        }):
+            with self.assertRaisesRegex(paths.StageIsolationError, "overlaps"):
+                build_catalog(self.registry, self.live_root, staged=True)
+        self.assertEqual(self.serving_snapshot(), self.live_before)
+
 
 class VersionsTest(TempDirCase):
     def edit_label(self, label: str) -> None:
@@ -828,6 +856,40 @@ class VersionsTest(TempDirCase):
         self.assertFalse(rebuilt.published)
         self.assertEqual(self.current(), f"versions/{second.version}")
         self.assertEqual(self.versions(), sorted([first.version, second.version]))
+
+    def test_an_unreadable_cached_version_leaves_current_in_place(self) -> None:
+        self.edit_label("Height")
+        previous = self.build()
+        self.edit_label("Standing height")
+        cached = self.build()
+        database_path = cached.path / "catalog.sqlite"
+        database_bytes = database_path.read_bytes()
+        current = self.root / "catalog" / "current"
+        previous_target = f"versions/{previous.version}"
+        for damage in ("missing database", "invalid database", "missing selection table"):
+            with self.subTest(damage=damage):
+                current.unlink()
+                current.symlink_to(previous_target)
+                database_path.write_bytes(database_bytes)
+                if damage == "missing database":
+                    database_path.unlink()
+                elif damage == "invalid database":
+                    database_path.write_bytes(b"invalid SQLite contents")
+                else:
+                    with sqlite3.connect(database_path) as connection:
+                        connection.execute("DROP TABLE selection")
+                before = snapshot(self.root)
+
+                with self.assertRaisesRegex(CatalogError, re.escape(str(database_path))):
+                    try:
+                        self.build()
+                    finally:
+                        self.assertEqual(self.current(), previous_target)
+                self.assertEqual(snapshot(self.root), before)
+                self.assertEqual(
+                    query(self.root, "SELECT source_label FROM analyses WHERE id = 'OGS-00001:A1'"),
+                    [("Height",)],
+                )
 
     def test_a_sixth_version_prunes_the_oldest(self) -> None:
         built = []
