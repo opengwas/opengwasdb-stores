@@ -256,12 +256,16 @@ and Snakemake metadata. Before taking locks, the entry point resolves aliases
 and symlinks, checks both possible serving checkout locations when the
 serving registry is linked elsewhere, and refuses paths that escape the
 staged trees. It checks the selected Store Releases, their lineage parents,
-and the shared workflow directories. A named staged run recovers pending
-publications for those releases. Registration checks the actual bundle and
-release paths, and every replay of a pending publication, including the
-handoff to Reference Completion, checks its recorded Validation Record path
-against the selected staged bundle. Retry with the same stage arguments and
-protected serving paths.
+and the shared workflow directories. It also refuses when a serving Store,
+step record or Release Bundle resolves into those staged destinations.
+This includes links from a different serving Store Release ID. The serving
+check uses the release and bundle directories and their immediate entries
+at known artifact boundaries. It leaves nested Store payloads untraversed.
+A named staged run recovers pending publications for those releases.
+Registration checks the actual bundle and release paths. Every replay of a
+pending publication, including the handoff to Reference Completion, checks
+its recorded Validation Record path against the selected staged bundle.
+Retry with the same stage arguments and protected serving paths.
 
 See the [cutover and rollback runbook](../staged-release-cutover.md) for the
 staged Analysis Catalog and the paired deployment activation.

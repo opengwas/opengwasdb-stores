@@ -41,7 +41,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Mapping
+from typing import Iterable, Mapping
 
 import yaml
 
@@ -155,17 +155,27 @@ def _resolve_stage_path(path: Path) -> Path:
         raise StageIsolationError(f"cannot resolve {path}: {exc}") from exc
 
 
+def _serving_paths() -> tuple[Path, Path]:
+    return (
+        _absolute_stage_path(SERVING_ARTIFACT_ROOT_ENV, os.environ.get(SERVING_ARTIFACT_ROOT_ENV)),
+        _absolute_stage_path(SERVING_REGISTRY_ROOT_ENV, os.environ.get(SERVING_REGISTRY_ROOT_ENV)),
+    )
+
+
+def _paths_overlap(first: Path, second: Path) -> bool:
+    return first.is_relative_to(second) or second.is_relative_to(first)
+
+
 def staged_roots(artifact: Path | str | None, registry: Path | str | None) -> tuple[Path, Path]:
     """Resolve both write roots against the serving deployment coordinates (#567)."""
     stage = _resolve_stage_path(_absolute_stage_path("staged Artifact Root", artifact))
     bundles = _resolve_stage_path(_absolute_stage_path("staged registry", registry))
-    serving_path = _absolute_stage_path(SERVING_ARTIFACT_ROOT_ENV, os.environ.get(SERVING_ARTIFACT_ROOT_ENV))
-    serving_registry = _absolute_stage_path(SERVING_REGISTRY_ROOT_ENV, os.environ.get(SERVING_REGISTRY_ROOT_ENV))
+    serving_path, serving_registry = _serving_paths()
     serving = _resolve_stage_path(serving_path)
     serving_bundles = _resolve_stage_path(serving_registry)
 
     def refuse_overlap(target: Path, protected: Path) -> None:
-        if target.is_relative_to(protected) or protected.is_relative_to(target):
+        if _paths_overlap(target, protected):
             raise StageIsolationError(f"{target} overlaps {protected}")
 
     # Both registry parents matter when the serving checkout links its stores/ elsewhere.
@@ -186,6 +196,59 @@ def staged_roots(artifact: Path | str | None, registry: Path | str | None) -> tu
     if stage.exists() and not stage.is_dir():
         raise StageIsolationError(f"{stage} must be a directory")
     return stage, bundles
+
+
+def _child_symlinks(directory: Path) -> Iterable[Path]:
+    if directory.is_dir():
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_symlink():
+                    yield Path(entry.path)
+
+
+def _serving_aliases(artifact: Path, registry: Path, checkout: Path) -> Iterable[Path]:
+    catalog = artifact / "catalog"
+    shared = (
+        entry_point_tmp_dir(artifact), artifact / RELEASE_LOCKS_DIRNAME,
+        by_label_dir(artifact), by_label_dir(registry), checkout / ".snakemake",
+        registry.parent / ".snakemake", catalog, catalog / "versions", catalog / "current",
+    )
+    for directory in dict.fromkeys(shared):
+        if directory.is_symlink():
+            yield directory
+        yield from _child_symlinks(directory)
+
+    # A serving ID can link to a different staged ID. Check the known path
+    # boundaries and their immediate entries without descending into Store payloads.
+    for root in (artifact, registry):
+        for release in root.iterdir():
+            if not is_valid_store_id(release.name):
+                continue
+            if release.is_symlink():
+                yield release
+            yield from _child_symlinks(release)
+            if root == artifact:
+                for directory in (
+                    records_dir(release.name, root), work_dir(release.name, root), store_path(release.name, root),
+                ):
+                    yield from _child_symlinks(directory)
+
+
+def require_no_serving_aliases(destinations: Iterable[Path]) -> None:
+    """Refuse serving symlinks into the paths the staged operation can change."""
+    artifact, registry = _serving_paths()
+    targets = sorted({_resolve_stage_path(path) for path in set(destinations)})
+    try:
+        aliases = _serving_aliases(
+            _resolve_stage_path(artifact), _resolve_stage_path(registry), _resolve_stage_path(registry.parent),
+        )
+        for alias in aliases:
+            resolved = _resolve_stage_path(alias)
+            for target in targets:
+                if _paths_overlap(target, resolved):
+                    raise StageIsolationError(f"{target} overlaps serving path {alias} (resolves to {resolved})")
+    except OSError as exc:
+        raise StageIsolationError(f"cannot inspect serving paths: {exc}") from exc
 
 
 def require_stage_path(path: Path, root: Path) -> None:

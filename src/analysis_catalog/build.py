@@ -59,6 +59,7 @@ def build_catalog(
         artifact_root, registry = paths.staged_roots(artifact_root, registry)
         paths.require_local_stage_links(registry, registry)
         publish.require_staged_catalog(artifact_root)
+        paths.require_no_serving_aliases((publish.catalog_dir(artifact_root), registry))
     else:
         registry, artifact_root = Path(registry), Path(artifact_root)
     if renderer is summary.render:

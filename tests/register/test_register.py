@@ -206,6 +206,38 @@ def create_test_bundle_and_records(
 
 
 class TestStagedRegistration(unittest.TestCase):
+    def test_registration_refuses_serving_bundle_and_validation_record_aliases(self) -> None:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        live, live_registry, serving = create_test_bundle_and_records(tmp / "serving-checkout", "OGS-00041")
+        staged, registry, stage = create_test_bundle_and_records(tmp / "staged-checkout")
+        staged_validation = staged.root / "validation.yaml"
+        initial = b"status: passed\nobserved: {format_version: '0.3.0'}\n"
+        staged_validation.write_bytes(initial)
+        live_validation = live.root / "validation.yaml"
+        with patch.dict(os.environ, {
+            "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(serving),
+            "OPENGWASDB_SERVING_REGISTRY_ROOT": str(live_registry),
+        }):
+            live_validation.symlink_to(staged_validation)
+            try:
+                with self.assertRaises(paths.StageIsolationError) as refused:
+                    register_release(staged, registry_root=registry, artifact_root=stage)
+                self.assertIn(str(live_validation), str(refused.exception))
+                self.assertEqual(live_validation.read_bytes(), initial)
+            finally:
+                live_validation.unlink()
+
+            live.root.rename(tmp / "original-serving-bundle")
+            live.root.symlink_to(staged.root, target_is_directory=True)
+            with self.assertRaises(paths.StageIsolationError) as refused:
+                register_release(staged, registry_root=registry, artifact_root=stage)
+            self.assertIn(str(live.root), str(refused.exception))
+            self.assertEqual(live_validation.read_bytes(), initial)
+
+        self.assertTrue(paths.partial_store_path(staged.store_id, root=stage).is_dir())
+        self.assertFalse(paths.store_path(staged.store_id, root=stage).exists())
+        self.assertFalse(paths.record_path(staged.store_id, "register", root=stage).exists())
+
     def test_registration_refuses_an_aliased_store_or_validation_record_and_can_retry(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         live, live_registry, serving = create_test_bundle_and_records(tmp / "serving-checkout")

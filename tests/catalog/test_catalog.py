@@ -751,6 +751,20 @@ class StagedCatalogTest(unittest.TestCase):
                 build_catalog(self.registry, self.live_root, staged=True)
         self.assertEqual(self.serving_snapshot(), self.live_before)
 
+    def test_stage_refuses_serving_records_aliased_to_catalog_versions(self) -> None:
+        serving_records = paths.records_dir(self.store_id, root=self.live_root)
+        staged_catalog = self.stage_root / "catalog"
+        serving_records.symlink_to(staged_catalog / "versions", target_is_directory=True)
+        before = self.serving_snapshot()
+
+        result = self.stage_catalog()
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("stage isolation", result.stderr)
+        self.assertIn(str(serving_records), result.stderr)
+        self.assertFalse(staged_catalog.exists())
+        self.assertEqual(self.serving_snapshot(), before)
+
 
 class VersionsTest(TempDirCase):
     def edit_label(self, label: str) -> None:

@@ -4593,6 +4593,44 @@ class TestStagedReleaseEntryPoint(unittest.TestCase):
         self.assertEqual(list(self.stage.iterdir()), [])
         self.assertEqual(self.live_snapshot(), self.live_before)
 
+    def test_stage_refuses_serving_records_aliased_to_the_staged_release(self) -> None:
+        staged_records = paths.records_dir(self.store_id, root=self.stage)
+        staged_records.mkdir(parents=True)
+        # A different serving Store ID can still expose the named staged records.
+        serving_records = paths.records_dir("OGS-00097", root=self.serving)
+        serving_records.parent.mkdir()
+        serving_records.symlink_to(staged_records, target_is_directory=True)
+        snapshot = self.live_snapshot()
+
+        result = self.staged_run()
+
+        self.assertEqual(list(serving_records.iterdir()), [], result.stdout + result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stage isolation", result.stderr)
+        self.assertIn(str(serving_records), result.stderr)
+        self.assertFalse((self.stage / ".release-locks").exists())
+        self.assertEqual(self.live_snapshot(), snapshot)
+
+    def test_stage_checks_serving_store_aliases_against_lineage_parents(self) -> None:
+        child = "OGS-00098"
+        create_completed_child_bundle(
+            self.registry, child, parent_id=self.store_id,
+            ld_panel=create_signal_ld_panel(self.tmp / "ld"), artifact_root=self.stage,
+        )
+        serving_store = paths.store_path(self.store_id, root=self.serving)
+        serving_store.rename(self.tmp / "original-serving-store")
+        serving_store.symlink_to(paths.store_path(self.store_id, root=self.stage), target_is_directory=True)
+
+        result = run_release(
+            [child, "--stage", "--dry-run"], registry_root=self.registry,
+            artifact_root=self.stage, env=self.stage_env,
+        )
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("stage isolation", result.stderr)
+        self.assertIn(str(serving_store), result.stderr)
+        self.assertEqual(list(self.stage.iterdir()), [])
+
     def test_named_stage_leaves_a_sibling_store_and_pending_publication_alone(self) -> None:
         sibling = "OGS-00098"
         create_dense_fixture_store(self.registry, sibling, artifact_root=self.stage)
@@ -4600,6 +4638,10 @@ class TestStagedReleaseEntryPoint(unittest.TestCase):
         sibling_records.parent.mkdir()
         live_records = paths.records_dir(self.store_id, root=self.serving)
         sibling_records.symlink_to(live_records, target_is_directory=True)
+        serving_sibling = paths.store_path(sibling, root=self.serving)
+        serving_sibling.parent.mkdir()
+        serving_sibling.symlink_to(paths.store_path(sibling, root=self.stage), target_is_directory=True)
+        snapshot = self.live_snapshot()
         sibling_marker = paths.publication_marker(sibling, root=self.stage)
         sibling_marker.write_text("unreadable marker in an unrelated Store\n")
 
@@ -4612,7 +4654,7 @@ class TestStagedReleaseEntryPoint(unittest.TestCase):
         self.assertEqual(sibling_records.readlink(), live_records)
         self.assertEqual(sibling_marker.read_text(), "unreadable marker in an unrelated Store\n")
         self.assertFalse(paths.release_lock_path(sibling, root=self.stage).exists())
-        self.assertEqual(self.live_snapshot(), self.live_before)
+        self.assertEqual(self.live_snapshot(), snapshot)
 
     def test_interrupted_stage_publication_retries_only_against_its_own_registry(self) -> None:
         dry = self.staged_run("--dry-run")
