@@ -43,7 +43,8 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-from ogstores import engine, paths, release, resources, runtime  # noqa: E402
+from ogstores import bundle, engine, paths, release, resources, runtime  # noqa: E402
+from ogstores.plan import COMPLETION_PHASE, REGISTER_STEPS, plan  # noqa: E402
 
 LOCKED = engine.locked_commit()
 
@@ -665,6 +666,112 @@ class RuntimeGuardTestCase(unittest.TestCase):
                 coarse_jobs, registry_root=self.registry, executable=str(capable.executable),
             )
             record_check()
+
+    def test_cpra_refuses_distinct_parent_publication_through_release_entry_points(self) -> None:
+        parent_id, child_id = "OGS-00090", "OGS-00091"
+        self.registry = self.tmp / "staged-checkout" / "stores"
+        self._write_bundle(parent_id, single_id=True, cpra=True)
+        self._write_bundle(child_id, completion=True, derived_from=parent_id, cpra=True)
+        serving_registry = self.tmp / "serving-checkout" / "stores"
+        serving_registry.mkdir(parents=True)
+        serving_root = self.tmp / "serving-artifacts"
+        serving_root.mkdir()
+
+        # Complete work has already run. Only the parent's replacement register
+        # is missing; the child still depends on the parent's build register.
+        for reference in ("genome.bytes", "dbsnp"):
+            (self.tmp / reference).touch()
+        (self.registry / parent_id / "analyses.tsv").write_text("analysis_id\n")
+        manifest = paths.build_manifest_path(parent_id, root=self.artifact_root)
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text("analysis_id\n")
+        parent_bundle = bundle.load(parent_id, registry_root=self.registry)
+        planned_steps = plan(parent_bundle, artifact_root=self.artifact_root)
+        for name in [*(step.name for step in planned_steps), "register"]:
+            record = paths.record_path(parent_id, name, root=self.artifact_root)
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_text("{}\n")
+        parent = paths.store_path(parent_id, root=self.artifact_root)
+        parent.mkdir()
+        (parent / "manifest.json").write_text('{"format_version":"0.4.0","completion_state":"observed_only"}\n')
+        before = {file: file.read_bytes() for file in parent.parent.rglob("*") if file.is_file()}
+
+        commands = {step.argv[1] for step in planned_steps}
+        capable = self._runnable("cpra", commands={*commands, "info"}, format_version="0.4.0")
+        staged_env = {
+            "PATH": str(capable.bin) + os.pathsep + os.environ["PATH"],
+            "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(serving_root),
+            "OPENGWASDB_SERVING_REGISTRY_ROOT": str(serving_registry),
+        }
+        targets = [parent_id, child_id]
+        config = ["--config", f"artifact_root={self.artifact_root}", f"registry_root={self.registry}"]
+        refusal = rf"{child_id}.*Observed-Only.*{parent_id}.*completion-register"
+        for dry_run in (True, False):
+            output = io.StringIO()
+            with (
+                self.subTest(dry_run=dry_run),
+                mock.patch.dict(os.environ, staged_env),
+                mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"),
+                mock.patch.object(release.amendment, "refuse_changed_bundles", return_value=frozenset()),
+                mock.patch.object(release, "post_additions_of", return_value=[]),
+                mock.patch.object(release.run, "prepare_release_run", side_effect=AssertionError("snapshot phase")) as snapshot,
+                contextlib.redirect_stdout(output),
+                contextlib.redirect_stderr(output),
+            ):
+                options = ["--stage", "--dry-run"] if dry_run else ["--stage"]
+                status = release.main([*targets, *options, *config])
+                record_check()
+                self.assertEqual(status, 0 if dry_run else 1, output.getvalue())
+                self.assertRegex(output.getvalue(), refusal)
+                snapshot.assert_not_called()
+
+        # Run Snakemake's onstart on the same real DAG. The sentinel makes the
+        # test stop after runtime preflight even when the guard lets it through.
+        driver = """
+from ogstores import amendment, resources, runtime
+from snakemake.cli import main
+
+def stop_after_runtime(*args, **kwargs):
+    raise RuntimeError("past runtime preflight")
+
+runtime.REQUIRED_FORMAT_VERSION = "0.4.0"
+amendment.refuse_changed_bundles = lambda *args, **kwargs: frozenset()
+resources.verify_indexed_subsets_for_releases = stop_after_runtime
+main()
+"""
+        direct = subprocess.run(
+            [
+                sys.executable, "-c", driver, "--snakefile", str(release.SNAKEFILE), "--cores", "1",
+                *targets, *config,
+            ],
+            cwd=self.tmp, env={**os.environ, **staged_env}, capture_output=True, text=True,
+        )
+        record_check()
+        self.assertNotEqual(direct.returncode, 0)
+        self.assertRegex(direct.stdout + direct.stderr, refusal)
+        self.assertEqual({file: file.read_bytes() for file in parent.parent.rglob("*") if file.is_file()}, before)
+
+    def test_cpra_allows_ordinary_registration_and_its_own_completion_publication(self) -> None:
+        parent_id, child_id = "OGS-00090", "OGS-00091"
+        self._write_bundle(parent_id, single_id=True, cpra=True)
+        self._write_bundle(child_id, completion=True, derived_from=parent_id, cpra=True)
+        paths.store_path(parent_id, root=self.artifact_root).mkdir(parents=True)
+        commands = runtime.required_commands_for_release(
+            parent_id, registry_root=self.registry, artifact_root=self.artifact_root,
+        )
+        capable = self._runnable("cpra", commands={*commands, "info"}, format_version="0.4.0")
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for completing, record in (
+                (child_id, "register"),
+                (parent_id, REGISTER_STEPS[COMPLETION_PHASE]),
+            ):
+                with self.subTest(completing=completing, record=record):
+                    runtime.verify_runtime_for_releases(
+                        [self._job(completing, "complete"), self._job(parent_id, None)],
+                        scheduled_records=[self._job(completing, "complete"), self._job(parent_id, record)],
+                        registry_root=self.registry, executable=str(capable.executable),
+                    )
+                    record_check()
 
     def _assert_staged_cpra_refuses_parent(
         self, store_id: str, parent_id: str, version: str, state: str, refusal: str,

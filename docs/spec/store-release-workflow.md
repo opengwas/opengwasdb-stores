@@ -1297,9 +1297,10 @@ Two consequences are contract, not incidental:
   parent must report format 0.4.0 and `completion_state: observed_only` in
   either lineage. A preceding `build` supplies a fresh Observed-Only
   parent. The guard refuses a missing parent with no eligible producer,
-  and a schedule that also completes a distinct parent, before snapshots and
-  Store-writing jobs (#572). Every completed-release build ticket must supply
-  a rebuilt parent. Bumping the runtime does not rebuild or requalify a
+  and a schedule that also completes a distinct parent or publishes its
+  completed Store, before snapshots and Store-writing jobs (#572). Every
+  completed-release build ticket must supply a rebuilt parent.
+  Bumping the runtime does not rebuild or requalify a
   published Store. [ADR 0034](../adr/0034-indexed-variant-subsets-in-release-planning.md)
 - **Inner chunks name the format's shape, and must tile the decided shard.**
   `--chunk-variants` / `--chunk-analyses` name the inner chunk; their defaults

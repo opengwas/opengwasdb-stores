@@ -31,7 +31,7 @@ job, so:
 * a 0.4.0 completion can use a preceding `build` in either lineage. The
   distinct parent must stay Observed-Only until the child consumes it, so
   the guard refuses a run that also schedules the distinct parent's
-  `complete` job;
+  `complete` job or its replacement publication;
 * a parent that is neither on disk nor scheduled to be produced is refused
   loudly rather than left for Snakemake to fail on hours later.
 
@@ -49,7 +49,7 @@ from pathlib import Path
 
 from ogstores import bundle as bundle_module
 from ogstores import engine, paths, run
-from ogstores.plan import Step, completion_step_name, plan
+from ogstores.plan import COMPLETION_PHASE, REGISTER_STEPS, Step, completion_step_name, plan
 
 OPENGWASDB_GIT_URL: str = engine.OPENGWASDB_GIT_URL
 
@@ -348,6 +348,7 @@ def verify_runtime_for_releases(
     scheduled: Iterable[tuple],
     *,
     registry_root: Path | str,
+    scheduled_records: Iterable[tuple[str, str, str | None]] = (),
     executable: str | None = None,
     timeout: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
     handoff: str | None = None,
@@ -360,9 +361,11 @@ def verify_runtime_for_releases(
     checks every possible writer when the same release has no named steps.
     A possible `complete` job for a distinct parent counts as a conflict.
     If both forms are supplied for one release, the named steps define the
-    writer check. Every check happens before the entry point snapshots
-    anything or a build writes a Store. The returned `RuntimeIdentity` is
-    what the run records as its runtime.
+    writer check. `scheduled_records` carries the records those jobs will
+    write, including replacement publication with no scheduled `complete`
+    step. Every check happens before the entry point snapshots anything or
+    a build writes a Store. The returned `RuntimeIdentity` is what the run
+    records as its runtime.
 
     `handoff` is the entry point's `RuntimeIdentity.handoff()`, which the
     Snakefile's `onstart` check receives through `VERIFIED_RUNTIME_ENV`. Its
@@ -419,6 +422,12 @@ def verify_runtime_for_releases(
 
     cpra_runtime = REQUIRED_FORMAT_VERSION == "0.4.0"
     accepted_formats = {REQUIRED_FORMAT_VERSION} if cpra_runtime else WRITABLE_FORMAT_VERSIONS
+    completion_register = REGISTER_STEPS[COMPLETION_PHASE]
+    completion_publications: set[tuple[str, str]] = set()
+    if cpra_runtime:
+        completion_publications = {
+            (root, store_id) for root, store_id, record in scheduled_records if record == completion_register
+        }
     completion_parents: dict[tuple[str, str], str] = {}
     for (root, store_id), steps in steps_by_store.items():
         loaded = bundle_module.load(store_id, registry_root=registry_root)
@@ -444,12 +453,16 @@ def verify_runtime_for_releases(
     for (root, store_id), parent_id in completion_parents.items():
         parent_key = (root, parent_id)
         if cpra_runtime:
-            if parent_id != store_id and parent_key in completion_parents:
+            if parent_id != store_id and (
+                parent_key in completion_parents or parent_key in completion_publications
+            ):
                 # The child depends on the parent's register record. A separate
-                # completion can publish at that same Store path.
+                # completion can publish at that same Store path, including a
+                # retry that starts at replacement publication.
+                job = "complete" if parent_key in completion_parents else completion_register
                 raise CompletionParentFormatError(
                     f"Release {store_id} requires Observed-Only parent {parent_id}, whose "
-                    "`complete` step can run in this schedule. Run the child while that "
+                    f"`{job}` job can run in this schedule. Run the child while that "
                     "parent is still Observed-Only, or use an Observed-Only source release."
                 )
             if "build" in steps_by_store.get(parent_key, set()):

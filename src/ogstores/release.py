@@ -945,15 +945,14 @@ def _dry_run(inv: Invocation, registry_root: Path, root: Path, force: bool) -> i
             print(f"release-dry: the real run first completes the interrupted publication of {store_id}")
     idle = [(r, store_id) for r, store_id in scheduled if store_id not in busy]
     idle_jobs = [(r, store_id, step) for r, store_id, step in jobs if store_id not in busy]
+    records = scheduled_records(result.stdout + result.stderr)
     forced = run.forced_releases(force, inv.targets)
     try:
         run.refuse_pending_force_snapshots(idle)
         run.refuse_rebuilding_published_releases(
             idle,
             forced=forced,
-            completing=run.completing_own_stores(
-                scheduled_records(result.stdout + result.stderr), registry_root=registry_root
-            ),
+            completing=run.completing_own_stores(records, registry_root=registry_root),
         )
     except (run.ForceSnapshotPendingError, run.StoreExistsError) as exc:
         print(f"release-dry: the real run would refuse:\n{exc}")
@@ -962,7 +961,11 @@ def _dry_run(inv: Invocation, registry_root: Path, root: Path, force: bool) -> i
         if store_id in forced and paths.store_path(store_id, root=scheduled_root).exists():
             print(f"release-dry: the real run would snapshot the records of {store_id} and replace it")
     try:
-        identity = runtime.verify_runtime_for_releases(idle_jobs, registry_root=registry_root)
+        identity = runtime.verify_runtime_for_releases(
+            idle_jobs,
+            registry_root=registry_root,
+            scheduled_records=[(r, store_id, record) for r, store_id, record in records if store_id not in busy],
+        )
         print(f"release-dry: the real run would use {identity.describe()}")
     except runtime.RuntimeGuardError as exc:
         print(f"release-dry: the real run would refuse:\n{exc}")
@@ -1145,7 +1148,8 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
     # the environment's tracked revision, provide every subcommand the scheduled
     # plans name, and be able to complete every Reference-Completed release's
     # existing parent. Refuse before the snapshot or any build work.
-    identity = runtime.verify_runtime_for_releases(jobs, registry_root=registry_root)
+    records = scheduled_records(plan.stdout + plan.stderr)
+    identity = runtime.verify_runtime_for_releases(jobs, registry_root=registry_root, scheduled_records=records)
     print(f"release: runtime {identity.describe()}")
 
     # Declared Indexed Variant Subsets need a runtime capability the tracked pin
@@ -1175,9 +1179,7 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
                 scheduled,
                 forced=run.forced_releases(force, inv.targets),
                 stamp=stamp,
-                completing=run.completing_own_stores(
-                    scheduled_records(plan.stdout + plan.stderr), registry_root=registry_root
-                ),
+                completing=run.completing_own_stores(records, registry_root=registry_root),
             )
             run.fault_boundary("snapshots-taken")
             # The hand-off spares the Snakefile's `onstart` check from probing

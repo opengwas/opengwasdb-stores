@@ -278,21 +278,19 @@ onstart:
         raise WorkflowError(str(exc))
     # Completion-phase jobs over the release's own published Observed-Only
     # Store are its next step, not a rebuild of it (#305, ADR 0037).
+    scheduled_records = [
+        (
+            job.wildcards_dict["root"],
+            job.wildcards_dict["store_id"],
+            run.job_record(job.rule.name, job.wildcards_dict.get("step")),
+        )
+        for job in workflow.dag.needrun_jobs()
+        if {"root", "store_id"} <= job.wildcards_dict.keys()
+    ]
     run.refuse_rebuilding_published_releases(
         scheduled,
         forced=run.forced_by_transaction(config.get("release_run"), scheduled),
-        completing=run.completing_own_stores(
-            [
-                (
-                    job.wildcards_dict["root"],
-                    job.wildcards_dict["store_id"],
-                    run.job_record(job.rule.name, job.wildcards_dict.get("step")),
-                )
-                for job in workflow.dag.needrun_jobs()
-                if {"root", "store_id"} <= job.wildcards_dict.keys()
-            ],
-            registry_root=REGISTRY_ROOT,
-        ),
+        completing=run.completing_own_stores(scheduled_records, registry_root=REGISTRY_ROOT),
     )
     # Defence in depth for a direct `snakemake` run (#218): the resolved
     # runtime must be the tracked pin, provide every capability the scheduled
@@ -304,6 +302,7 @@ onstart:
         runtime.verify_runtime_for_releases(
             scheduled_jobs,
             registry_root=REGISTRY_ROOT,
+            scheduled_records=scheduled_records,
             handoff=os.environ.get(runtime.VERIFIED_RUNTIME_ENV),
         )
     except runtime.RuntimeGuardError as exc:

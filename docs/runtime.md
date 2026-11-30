@@ -194,7 +194,8 @@ proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
   Observed-Only parent in either lineage. Run the child while a distinct
   parent is still Observed-Only, or use an Observed-Only source release.
   The guard refuses a run that also schedules the distinct parent's
-  `complete` job. [ADR 0034](adr/0034-indexed-variant-subsets-in-release-planning.md)
+  `complete` job or a retry of its replacement publication
+  (`completion-register`). [ADR 0034](adr/0034-indexed-variant-subsets-in-release-planning.md)
 * a missing parent with no scheduled producer is refused before snapshots
   and Store-writing jobs.
 

@@ -139,7 +139,11 @@ the child's Completion Step before the parent's completed Store replaces
 the Observed-Only Store. The guard refuses that schedule and any chain in
 which the distinct parent is produced by completion alone. Run the child
 while the distinct parent is still Observed-Only, or use an Observed-Only
-source release.
+source release. The same refusal applies when the parent resumes at
+`completion-register` and only its replacement publication remains.
+Release and direct Snakemake preflight identify that publication through
+the scheduled register record. An ordinary build register and a release's
+own later replacement publication remain valid.
 
 Named jobs determine the scheduled phases. The Runtime Guard also accepts
 coarse inputs without step names. A coarse parent schedule counts as a
