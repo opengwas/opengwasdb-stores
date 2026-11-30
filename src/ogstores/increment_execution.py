@@ -31,6 +31,22 @@ class StagedIncrement:
     status: str
     warnings: list[str]
     accepted_content_sha256: str
+    number: int
+
+
+@dataclass(frozen=True)
+class IncrementPreflight:
+    """The read-only staging plan, bound to the accepted Increment and its parent."""
+
+    release: bundle.Bundle
+    number: int
+    plan: IncrementPlan
+    engine: engine.EngineIdentity
+    source: dict[str, Any]
+    cpra_record: dict[str, Any] | None
+    accepted_content_sha256: str
+    register_record: dict[str, Any]
+    parent_generation: tuple[tuple[int, int, int], ...]
 
 
 def _info(path: Path, executable: str) -> dict[str, Any]:
@@ -213,12 +229,14 @@ def _parent_generation(*files: Path) -> tuple[tuple[int, int, int], ...]:
     return tuple(result)
 
 
-def _run(
-    store_id: str, number: int, root: Path, registry: Path, lock: Path | None, timeout: float | None,
-) -> StagedIncrement:
+def _preflight(
+    store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None,
+) -> IncrementPreflight:
     staged_publication.refuse_leftovers(
         store_id, root, IncrementExecutionRefused, action="staging an Increment",
     )
+    if runtime.REQUIRED_FORMAT_VERSION not in {"0.3.0", "0.4.0"}:
+        raise IncrementExecutionRefused("the active Stores runtime does not support staged Increment execution")
     b = bundle.load(store_id, registry_root=registry)
     if b.status != "validated":
         raise IncrementExecutionRefused(f"{store_id} must have a validated Release Bundle")
@@ -232,7 +250,10 @@ def _run(
     identity = runtime.verify_runtime_for_commands(("info", "splice-release"), lock=lock)
     source = _info(parent, identity.executable)
     _validate_source(b, source)
-    initial = increment.get(b, number)
+    initial = increment.open_increment(b) if number is None else increment.get(b, number)
+    if initial is None:
+        raise IncrementExecutionRefused(f"{store_id} has no single accepted Increment")
+    number = initial.number
     accepted = increment.content_sha256(initial.root)
     plan = plan_increment(b, number, root, source_format=source["format_version"])
     cpra_record = _bind_cpra_source(_require_accepted_content(b, number, accepted), source)
@@ -243,8 +264,32 @@ def _run(
     for output in (path for step in plan.steps for path in step.outputs):
         if os.path.lexists(output):
             raise IncrementExecutionRefused(f"the private Increment destination {output} already exists")
+    return IncrementPreflight(b, number, plan, identity, source, cpra_record, accepted, register_record, generation)
+
+
+def preflight_increment(
+    store_id: str, number: int | None, *, artifact_root: Path, registry_root: Path,
+    lock: Path | None = None,
+) -> IncrementPreflight:
+    """Check staged roots and plan the same operation Stage would execute."""
+    paths.require_valid_store_id(store_id)
+    root, registry = paths.staged_roots(artifact_root, registry_root)
+    paths.require_no_serving_aliases((paths.store_dir(store_id, root), registry / store_id))
+    return _preflight(store_id, number, root, registry, lock)
+
+
+def _run(
+    store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None, timeout: float | None,
+) -> StagedIncrement:
+    ready = _preflight(store_id, number, root, registry, lock)
+    number = ready.number
+    accepted = ready.accepted_content_sha256
+    source = ready.source
+    identity = ready.engine
+    parent = paths.store_path(store_id, root)
+    register_path = paths.record_path(store_id, "completion-register", root)
     preflight, records = _run_increment_steps(
-        b, root, plan, identity, number=number, accepted=accepted, timeout=timeout,
+        ready.release, root, ready.plan, identity, number=number, accepted=accepted, timeout=timeout,
     )
     report = _object(records[-1].stdout, records[-1].record_path)
     staged = paths.partial_store_path(store_id, root)
@@ -253,12 +298,12 @@ def _run(
     if candidate["release_id"] == source["release_id"]:
         raise IncrementExecutionRefused("the splice retained the published release ID")
     if (
-        _parent_generation(parent, register_path) != generation
+        _parent_generation(parent, register_path) != ready.parent_generation
         or _info(parent, identity.executable) != source
-        or run.read_record(register_path) != register_record
+        or run.read_record(register_path) != ready.register_record
     ):
         raise IncrementExecutionRefused("the published Store or its register record changed during the splice")
-    _check_lineage(source, candidate, parent, staged, report, cpra_record)
+    _check_lineage(source, candidate, parent, staged, report, ready.cpra_record)
     # Check the declaration against the current bundle and the actual report.
     b = bundle.load(store_id, registry_root=registry)
     change = _require_accepted_content(b, number, accepted)
@@ -267,11 +312,11 @@ def _run(
     if missing := set(change.document.get("require_added", [])) - set(report["added"]):
         raise IncrementExecutionRefused(f"splice did not add required Analyses {sorted(missing)}")
     status, warnings = _check_verdict(b, change, report, records[-1])
-    return StagedIncrement(staged, source, preflight, records, report, status, warnings, accepted)
+    return StagedIncrement(staged, source, preflight, records, report, status, warnings, accepted, number)
 
 
 def stage_increment(
-    store_id: str, number: int, *, artifact_root: Path, registry_root: Path,
+    store_id: str, number: int | None, *, artifact_root: Path, registry_root: Path,
     lock: Path | None = None, timeout: float | None = None,
 ) -> StagedIncrement:
     """Run an accepted Increment on explicit staged roots and retain its receipt.
@@ -283,13 +328,11 @@ def stage_increment(
     Records available for diagnosis. It never overwrites a leftover Store.
     """
     paths.require_valid_store_id(store_id)
-    if runtime.REQUIRED_FORMAT_VERSION not in {"0.3.0", "0.4.0"}:
-        raise IncrementExecutionRefused("the active Stores runtime does not support staged Increment execution")
     root, registry = paths.staged_roots(artifact_root, registry_root)
     locks_root = root / ".increment-runs"
     locks = ReleaseLocks(locks_root, staged=True)
     lock_path = paths.release_lock_path(store_id, locks_root)
-    paths.require_no_serving_aliases((paths.store_dir(store_id, root), lock_path))
+    paths.require_no_serving_aliases((paths.store_dir(store_id, root), registry / store_id, lock_path))
     paths.require_unlinked_stage_path(lock_path, root)
     paths.require_stage_write_path(lock_path, root)
     locks.acquire(store_id)
