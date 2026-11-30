@@ -241,6 +241,31 @@ The Build Recipe says *what* to build; configuration says *where* it lands. An a
 
 A workflow config override and the environment variable are per-invocation overrides for CI, a developer laptop, or a one-off run. Name the Store Release ids before `--config`, because it takes every word after it as a `key=value`. The `release` and `release-dry` tasks pass those words to Snakemake as given; they once ended in a bare `--`, which made Snakemake read the override as a target (#195). The tracked `ogstores.yaml` names this deployment's default root and is the reviewed place to change it. `plan()` never reads the root from `build.yaml`: the workflow resolves it once and passes it in, and the build command published in the master list is rendered under the same resolved root.
 
+### Staging beside the serving Artifact Root
+
+For a side-by-side rebuild (#567), `pixi run release --stage` and `pixi run
+release-dry --stage` require explicit, absolute `--config artifact_root=...`
+and `registry_root=...` values. Set `OPENGWASDB_SERVING_ARTIFACT_ROOT` to the
+Artifact Root in use and `OPENGWASDB_SERVING_REGISTRY_ROOT` to the `stores/`
+directory of its registry checkout. The two environment variables describe
+the protected deployment and require `--stage` on the operator command.
+
+The staged Artifact Root holds Stores and records under their usual
+`OGS-xxxxx/` paths. The separate staged checkout holds the Release Bundles
+and Snakemake metadata. Before taking locks, the entry point resolves aliases
+and symlinks, checks both possible serving checkout locations when the
+serving registry is linked elsewhere, and refuses paths that escape the
+staged trees. It checks the selected Store Releases, their lineage parents,
+and the shared workflow directories. A named staged run recovers pending
+publications for those releases. Registration checks the actual bundle and
+release paths, and every replay of a pending publication, including the
+handoff to Reference Completion, checks its recorded Validation Record path
+against the selected staged bundle. Retry with the same stage arguments and
+protected serving paths.
+
+See the [cutover and rollback runbook](../staged-release-cutover.md) for the
+staged Analysis Catalog and the paired deployment activation.
+
 ### Temporary files stay on the artifact root
 
 Every step's subprocess runs with `TMPDIR`, `TMP` and `TEMP` set to `<artifact root>/<store id>/tmp` (`paths.tmp_dir`, set once in `run.step_env`), and the entry point's own Snakemake run uses `<artifact root>/.tmp` (`paths.entry_point_tmp_dir`). `opengwasdb` spills through `tempfile`, which follows `TMPDIR`, and `/tmp` is on a small root filesystem: OGS-00009's release died with `No space left on device` that way (#312). Both directories are created when missing, with no configuration. Their contents belong to the step that wrote them, which removes them; nothing here deletes the directory. A step killed mid-run (a signal, or `ENOSPC`) leaves its spill there until it is removed by hand (#316).
@@ -596,7 +621,7 @@ direct `snakemake` run. See [the release runtime](../runtime.md).
 
 **Only buildable bundles are built** (#247). Before any of the stages above, a registered release named as a target whose Release Status is not buildable (see *Buildable statuses*) is refused, before any lock is taken or anything is written; an unregistered id still gets the Snakefile's "Unknown Store Release ID" guidance. The refusal names the status and, for a candidate, how to accept it. `all`, and an invocation naming no release, means every registered release that is buildable; the entry point lists each one it leaves out, with the reason, and so does `--dry-run`. A named child can schedule its unbuilt parent, so once the dry run lists the jobs, every scheduled release is checked the same way, before the snapshot or any build work.
 
-The entry point accepts only release ids or `all`, `--config key=value`, `--cores`, `--dry-run`, `--keep-going`, `--rerun-incomplete`, and `--resolve-snapshot restore|delete` (below). Anything else is refused before anything is written, including `--no-hooks`, `--touch`, `--forceall`, `--nolock`, `--ignore-incomplete` and `--snakefile`. `release_run` is reserved for the entry point. `--dry-run` writes nothing: it prints Snakemake's plan and what the guard would do.
+The entry point accepts only release ids or `all`, `--config key=value`, `--cores`, `--dry-run`, `--keep-going`, `--rerun-incomplete`, `--stage`, and `--resolve-snapshot restore|delete` (below). Anything else is refused before anything is written, including `--no-hooks`, `--touch`, `--forceall`, `--nolock`, `--ignore-incomplete` and `--snakefile`. `release_run` is reserved for the entry point. `--dry-run` writes nothing: it prints Snakemake's plan and what the guard would do.
 
 **Two runs never touch one release at once** (review round 3 of #196). Each run holds an exclusive `fcntl.flock` on `<artifact-root>/.release-locks/<ID>.lock` for every release it touches, from recovery through settlement. `--resolve-snapshot` holds it too. The lock is per release, not per artifact root, because a release build can run for hours, and one lock per root would stop every other release meanwhile. Locks are only ever tried, never waited for, so two runs cannot deadlock. The lock file holds its holder's pid. It lives outside the release's own directory, so taking it never changes a file of a release that a refused run promises it left alone.
 

@@ -150,6 +150,8 @@ PAUSE_FILE_ENV: str = "OGSTORES_TEST_PAUSE_FILE"
 # Set by the entry point for the Snakemake run it starts, so a job knows whose
 # run it belongs to (and a whole-stack test kill can reach the entry point).
 ENTRY_POINT_PID_ENV: str = "OGSTORES_ENTRY_POINT_PID"
+# The release entry point's resolved staged registry for the completion handoff (#567).
+STAGED_REGISTRY_ROOT_ENV: str = "OGSTORES_STAGED_REGISTRY_ROOT"
 
 
 def fault_boundary(name: str) -> None:
@@ -1364,7 +1366,10 @@ def _finish_build_phase_publication(step: Step, store_id: str, root: Path) -> No
     if step.published_store_arg is not None:
         from ogstores import register
 
-        register.finish_build_phase_publication(store_id, root)
+        staged_registry = None
+        if paths.serving_paths_configured():
+            root, staged_registry = paths.staged_roots(root, os.environ.get(STAGED_REGISTRY_ROOT_ENV))
+        register.finish_build_phase_publication(store_id, root, staged_registry=staged_registry)
 
 
 def _record_completion_start(

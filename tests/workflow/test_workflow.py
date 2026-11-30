@@ -4464,6 +4464,240 @@ class TestReleaseWorkflowRefusesUnbuildableBundles(unittest.TestCase):
         self.assertIn(f"{self.CANDIDATE} has Release Status 'candidate'", res.stdout)
 
 
+class TestStagedReleaseEntryPoint(unittest.TestCase):
+    store_id = "OGS-00099"
+
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.serving = self.tmp / "serving-artifacts"
+        self.stage = self.tmp / "staged-artifacts"
+        self.live_registry = self.tmp / "serving-checkout" / "stores"
+        self.registry = self.tmp / "staged-checkout" / "stores"
+        self.live_registry.mkdir(parents=True)
+        self.registry.mkdir(parents=True)
+        self.stage.mkdir()
+        (self.live_registry / self.store_id).mkdir()
+        self.live_validation = self.live_registry / self.store_id / "validation.yaml"
+        self.live_validation.write_text("status: passed\nobserved: {format_version: '0.3.0'}\n")
+        manifest = paths.store_path(self.store_id, root=self.serving) / "manifest.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('{"format_version": "0.3.0"}\n')
+        live_record = paths.record_path(self.store_id, "register", root=self.serving)
+        live_record.parent.mkdir()
+        live_record.write_text("serving record\n")
+        pointer = self.serving / "catalog" / "current"
+        (pointer.parent / "versions" / "serving").mkdir(parents=True)
+        pointer.symlink_to("versions/serving")
+        self.live_before = self.live_snapshot()
+        self.stage_env = {
+            "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(self.serving),
+            "OPENGWASDB_SERVING_REGISTRY_ROOT": str(self.live_registry),
+        }
+        create_dense_fixture_store(
+            self.registry, self.store_id, artifact_root=self.stage, post_top_hits=False, post_overview=False,
+        )
+
+    def live_snapshot(self) -> dict[Path, str | bytes | None]:
+        return {
+            path: os.readlink(path) if path.is_symlink() else path.read_bytes() if path.is_file() else None
+            for root in (self.serving, self.live_registry.parent) for path in root.rglob("*")
+        }
+
+    def staged_run(self, *options, root=None, registry=None, env=None, new_session=False):
+        return run_release(
+            [self.store_id, "--stage", *options],
+            registry_root=registry if registry is not None else self.registry,
+            artifact_root=root if root is not None else self.stage,
+            env={**self.stage_env, **(env or {})},
+            new_session=new_session,
+        )
+
+    def test_misrouted_stage_refuses_before_locks_or_registry_writes(self) -> None:
+        artifact_alias = self.tmp / "alias-to-serving-artifacts"
+        artifact_alias.symlink_to(self.serving, target_is_directory=True)
+        registry_alias = self.registry.parent / "alias-to-serving-stores"
+        registry_alias.symlink_to(self.live_registry, target_is_directory=True)
+        for root, registry in (
+            (self.serving, self.registry),
+            (self.stage / ".." / self.serving.name, self.registry),
+            (artifact_alias / "staging", self.registry),
+            (self.tmp, self.registry),
+            (self.stage, registry_alias),
+            (self.stage, self.live_registry / self.store_id),
+            (self.stage, self.live_registry.parent / "alternate-stores"),
+        ):
+            with self.subTest(root=root, registry=registry):
+                result = self.staged_run(root=root, registry=registry)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("stage isolation", result.stderr)
+                self.assertEqual(self.live_snapshot(), self.live_before)
+                self.assertEqual(list(self.stage.iterdir()), [])
+        validation = self.registry / self.store_id / "validation.yaml"
+        validation.symlink_to(self.live_validation)
+        result = self.staged_run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stage isolation", result.stderr)
+        self.assertEqual(list(self.stage.iterdir()), [])
+        validation.unlink()
+        records = paths.records_dir(self.store_id, root=self.stage)
+        records.parent.mkdir()
+        records.symlink_to(paths.records_dir(self.store_id, root=self.serving), target_is_directory=True)
+        result = self.staged_run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stage isolation", result.stderr)
+        self.assertIn(str(records), result.stderr)
+        self.assertFalse((self.stage / ".release-locks").exists())
+        self.assertEqual(self.live_snapshot(), self.live_before)
+
+    def test_stage_refuses_both_checkouts_of_an_aliased_serving_registry(self) -> None:
+        serving_checkout = self.tmp / "aliased-serving-checkout"
+        serving_checkout.mkdir()
+        serving_alias = serving_checkout / "stores"
+        serving_alias.symlink_to(self.live_registry, target_is_directory=True)
+        for checkout in (serving_checkout, self.live_registry.parent):
+            with self.subTest(checkout=checkout):
+                alternate_registry = checkout / "alternate-stores"
+                alternate_registry.mkdir()
+                result = self.staged_run(
+                    registry=alternate_registry, env={"OPENGWASDB_SERVING_REGISTRY_ROOT": str(serving_alias)},
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("stage isolation", result.stderr)
+                self.assertFalse((checkout / ".snakemake").exists())
+                self.assertEqual(list(self.stage.iterdir()), [])
+
+    def test_stage_requires_both_protected_paths_and_both_explicit_targets(self) -> None:
+        result = self.staged_run(env={"OPENGWASDB_SERVING_REGISTRY_ROOT": ""})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stage isolation", result.stderr)
+        for config in (f"registry_root={self.registry}", f"artifact_root={self.stage}"):
+            with self.subTest(config=config):
+                result = subprocess.run(
+                    [sys.executable, str(RELEASE_ENTRY_POINT), self.store_id, "--stage", "--config", config],
+                    cwd=REPO_ROOT, env={**os.environ, **self.stage_env}, capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("stage isolation", result.stderr)
+        self.assertEqual(self.live_snapshot(), self.live_before)
+        self.assertEqual(list(self.stage.iterdir()), [])
+
+    def test_stage_refuses_a_recipe_destination_under_the_serving_root(self) -> None:
+        output = self.serving / self.store_id / "variant-reference.tsv"
+        create_dense_fixture_store(
+            self.registry, self.store_id, artifact_root=self.stage, variant_reference_output=str(output),
+        )
+        result = self.staged_run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stage isolation", result.stderr)
+        self.assertIn(str(output), result.stderr)
+        self.assertEqual(list(self.stage.iterdir()), [])
+        self.assertEqual(self.live_snapshot(), self.live_before)
+
+    def test_named_stage_leaves_a_sibling_store_and_pending_publication_alone(self) -> None:
+        sibling = "OGS-00098"
+        create_dense_fixture_store(self.registry, sibling, artifact_root=self.stage)
+        sibling_records = paths.records_dir(sibling, root=self.stage)
+        sibling_records.parent.mkdir()
+        live_records = paths.records_dir(self.store_id, root=self.serving)
+        sibling_records.symlink_to(live_records, target_is_directory=True)
+        sibling_marker = paths.publication_marker(sibling, root=self.stage)
+        sibling_marker.write_text("unreadable marker in an unrelated Store\n")
+
+        dry = self.staged_run("--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        self.assertNotIn(sibling, dry.stdout)
+        result = self.staged_run()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(paths.record_path(self.store_id, "register", root=self.stage).is_file())
+        self.assertEqual(sibling_records.readlink(), live_records)
+        self.assertEqual(sibling_marker.read_text(), "unreadable marker in an unrelated Store\n")
+        self.assertFalse(paths.release_lock_path(sibling, root=self.stage).exists())
+        self.assertEqual(self.live_snapshot(), self.live_before)
+
+    def test_interrupted_stage_publication_retries_only_against_its_own_registry(self) -> None:
+        dry = self.staged_run("--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        self.assertEqual(self.live_snapshot(), self.live_before)
+        self.assertEqual(list(self.stage.iterdir()), [])
+        killed = self.staged_run(env={run.KILL_GROUP_AT_ENV: "marker-written"}, new_session=True)
+        self.assertEqual(killed.returncode, -9, killed.stdout + killed.stderr)
+        self.assertEqual(self.live_snapshot(), self.live_before)
+        marker = paths.publication_marker(self.store_id, root=self.stage)
+        marker_bytes = marker.read_bytes()
+        misrouted = json.loads(marker_bytes)
+        misrouted["bundle_validation"] = str(self.live_validation)
+        marker.write_text(json.dumps(misrouted))
+        refused = self.staged_run()
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("stage isolation", refused.stderr)
+        self.assertTrue(paths.partial_store_path(self.store_id, root=self.stage).is_dir())
+        self.assertFalse(paths.store_path(self.store_id, root=self.stage).exists())
+        self.assertEqual(self.live_snapshot(), self.live_before)
+        marker.write_bytes(marker_bytes)
+
+        retry = self.staged_run()
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        self.assertIn("completed the interrupted publication", retry.stdout)
+        self.assertFalse(marker.exists())
+        store = paths.store_path(self.store_id, root=self.stage)
+        reader = query_store(store)
+        self.addCleanup(reader.close)
+        association = reader.lookup(["1:20000:C:T"], [f"test_analysis_{self.store_id}"])
+        self.assertEqual(list(association["association_status"]), ["observed"])
+        record = yaml.safe_load((self.registry / self.store_id / "validation.yaml").read_text())
+        self.assertIn(record["status"], {"passed", "passed_with_warnings"})
+        self.assertTrue(paths.record_path(self.store_id, "register", root=self.stage).is_file())
+        no_op = self.staged_run()
+        self.assertEqual(no_op.returncode, 0, no_op.stdout + no_op.stderr)
+        self.assertIn("nothing to be done", no_op.stdout)
+        self.assertEqual(self.live_snapshot(), self.live_before)
+
+    def test_completion_refuses_a_build_phase_marker_that_names_the_serving_record(self) -> None:
+        create_signal_fixture_vcf(self.registry / self.store_id / "test.vcf.gz")
+        amend_to_complete_own_store(self.registry, self.store_id, ld_panel=create_signal_ld_panel(self.tmp / "ld"))
+        marker = paths.publication_marker(self.store_id, root=self.stage)
+        pause, log = self.tmp / "paused", self.tmp / "completion.log"
+        env = {
+            **os.environ, **self.stage_env,
+            run.PAUSE_AT_ENV: "register-record-written", run.PAUSE_FILE_ENV: str(pause),
+        }
+        argv = release_argv([self.store_id, "--stage"], registry_root=self.registry, artifact_root=self.stage)
+        with log.open("w") as handle:
+            proc = subprocess.Popen(
+                argv, cwd=REPO_ROOT, env=env, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True,
+            )
+            try:
+                deadline = time.monotonic() + 120
+                while not pause.is_file() and proc.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                self.assertTrue(pause.is_file(), log.read_text())
+                original = marker.read_bytes()
+                misrouted = json.loads(original)
+                misrouted["bundle_validation"] = str(self.live_validation)
+                marker.write_text(json.dumps(misrouted))
+                pause.unlink()
+                while proc.poll() is None and time.monotonic() < deadline:
+                    if pause.is_file():
+                        self.assertEqual(self.live_validation.read_bytes(), self.live_before[self.live_validation])
+                        self.fail("Reference Completion replayed the misrouted build phase marker")
+                    time.sleep(0.1)
+                self.assertIsNotNone(proc.poll(), log.read_text())
+            finally:
+                if proc.poll() is None:
+                    kill_release_run(proc, pause)
+        output = log.read_text()
+        self.assertNotEqual(proc.returncode, 0, output)
+        self.assertIn("stage isolation: pending publication names", output)
+        self.assertTrue(marker.is_file())
+        self.assertFalse(paths.partial_store_path(self.store_id, root=self.stage).exists())
+        self.assertEqual(self.live_snapshot(), self.live_before)
+        marker.write_bytes(original)
+        retry = self.staged_run()
+        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+        self.assertTrue(paths.record_path(self.store_id, "completion-register", root=self.stage).is_file())
+        self.assertEqual(self.live_snapshot(), self.live_before)
+
+
 class TestWorkflowOperatorInterface(unittest.TestCase):
     """Operator interface: rule all, store_id target, and index target (Issue #116)."""
 

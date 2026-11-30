@@ -20,7 +20,7 @@ from ld_registry.index import IdCollision, resource_rows, resources_root_of
 from ld_registry.panels import PanelError
 from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
-from ogstores.paths import is_valid_store_id
+from ogstores import paths
 
 from analysis_catalog import database, publish, report, summary
 from analysis_catalog.errors import CatalogError
@@ -42,6 +42,7 @@ def build_catalog(
     registry: Path | str,
     artifact_root: Path | str,
     *,
+    staged: bool = False,
     built_at: str | None = None,
     renderer: Callable[[Path], None] = summary.render,
 ) -> BuildResult:
@@ -50,10 +51,20 @@ def build_catalog(
     `renderer` writes `summary.html` into the version directory once its other
     files are there. It raises to refuse the build: the version is not promoted
     and `current` stays where it was.
+
+    With `staged=True`, both paths are checked against the serving deployment
+    and the built-in renderer uses scratch space inside the partial version.
     """
-    registry, artifact_root = Path(registry), Path(artifact_root)
+    if staged:
+        artifact_root, registry = paths.staged_roots(artifact_root, registry)
+        paths.require_local_stage_links(registry, registry)
+        publish.require_staged_catalog(artifact_root)
+    else:
+        registry, artifact_root = Path(registry), Path(artifact_root)
     if renderer is summary.render:
         summary.quarto_path()
+        if staged:
+            renderer = summary.render_staged
     commit = registry_commit(registry)
     store_ids = registered_store_ids(registry)
     ld_rows = ld_resource_rows(registry)
@@ -62,10 +73,14 @@ def build_catalog(
     version = publish.compute_version(registry, store_ids)
     final = publish.versions_dir(artifact_root) / version
     if final.is_dir():
+        try:
+            decisions = _recorded_decisions(final)
+        except sqlite3.Error as exc:
+            raise CatalogError(f"cannot read cached catalog {final / database.DATABASE}: {exc}") from exc
         repointed = publish.current_target(artifact_root) != version
         if repointed:
-            publish.swap_current(artifact_root, version)
-        return BuildResult(version, False, repointed, final, _recorded_decisions(final))
+            publish.swap_current(artifact_root, version, staged=staged)
+        return BuildResult(version, False, repointed, final, decisions)
 
     built_at = built_at or datetime.now(timezone.utc).isoformat(timespec="microseconds")
     previous = publish.current_target(artifact_root)
@@ -87,7 +102,7 @@ def build_catalog(
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
-    publish.swap_current(artifact_root, version)
+    publish.swap_current(artifact_root, version, staged=staged)
     publish.prune(artifact_root)
     return BuildResult(version, True, True, final, decisions)
 
@@ -156,7 +171,7 @@ def registered_store_ids(registry: Path) -> list[str]:
     """Every `OGS-` directory of the registry: each is a registered Store Release."""
     if not registry.is_dir():
         raise CatalogError(f"registry {registry} is not a directory")
-    return sorted(p.name for p in registry.iterdir() if p.is_dir() and is_valid_store_id(p.name))
+    return sorted(p.name for p in registry.iterdir() if p.is_dir() and paths.is_valid_store_id(p.name))
 
 
 def registry_commit(registry: Path) -> str | None:

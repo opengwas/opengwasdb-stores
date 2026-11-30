@@ -1,12 +1,13 @@
 """`pixi run catalog`: rebuild the Analysis Catalog from the registry's Release Bundles.
 
-    pixi run catalog [--registry stores] [--artifact-root PATH]
+    pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
 
 The Artifact Root resolves as everywhere else (`ogstores.paths.artifact_root`):
 `--artifact-root`, then `OPENGWASDB_ARTIFACT_ROOT`, then `ogstores.yaml`. Run it
 after a merge to `main`, from a dedicated clean checkout of `origin/main`
 (`docs/spec/analysis-catalog.md`). A rebuild with unchanged inputs writes
-nothing.
+nothing. With `--stage`, the registry and Artifact Root must be explicit and
+isolated from the serving paths (see the specification).
 """
 
 from __future__ import annotations
@@ -19,20 +20,29 @@ from pathlib import Path
 from ogstores import paths
 
 from analysis_catalog.build import CatalogError, build_catalog
-from analysis_catalog.publish import catalog_dir
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="analysis_catalog", description=__doc__.split("\n")[0])
-    parser.add_argument("--registry", type=Path, default=paths.REPO_ROOT / "stores",
+    parser.add_argument("--registry", type=Path,
                         help="directory of Release Bundles (default: stores/ of this checkout)")
     parser.add_argument("--artifact-root", type=Path, default=None,
                         help="Artifact Root to publish under (default: resolved as ogstores does)")
+    parser.add_argument("--stage", action="store_true",
+                        help="publish under explicit staged paths, separate from the serving deployment")
     args = parser.parse_args(argv)
-    root = paths.artifact_root(args.artifact_root)
     try:
-        result = build_catalog(args.registry, root)
-    except CatalogError as exc:
+        if args.stage:
+            if args.artifact_root is None or args.registry is None:
+                raise paths.StageIsolationError("--stage requires --artifact-root and --registry")
+            root, registry = args.artifact_root, args.registry
+        else:
+            if paths.serving_paths_configured():
+                raise paths.StageIsolationError("serving paths are set; pass --stage with explicit staged paths")
+            root = paths.artifact_root(args.artifact_root)
+            registry = args.registry if args.registry is not None else paths.REPO_ROOT / "stores"
+        result = build_catalog(registry, root, staged=args.stage)
+    except (CatalogError, paths.StageIsolationError) as exc:
         print(f"catalog: refused: {exc}", file=sys.stderr)
         return 1
     tally = Counter(d.decision for d in result.decisions)
@@ -47,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no new version; current moved to {result.version}")
     else:
         print("unchanged: no-op, nothing written")
-    print(f"current: {catalog_dir(root) / 'current'}")
+    print(f"current: {result.path.parent.parent / 'current'}")
     return 0
 
 
