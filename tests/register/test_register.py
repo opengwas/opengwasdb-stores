@@ -734,6 +734,7 @@ class TestStoreFacts(unittest.TestCase):
         payload = json.loads(receipt["stdout"])
         payload["ld_stores"] = {"EUR": {**ld_identity, "location": "/local/eur.zarr"}}
         payload["ld_stores_y"] = {}
+        payload["kb"] = 10_000
         receipt["stdout"] = json.dumps(payload)
         run.write_record_atomically(receipt, clump_path)
 
@@ -741,7 +742,9 @@ class TestStoreFacts(unittest.TestCase):
 
         self.assertIs(observed["has_clumps"], True)
         self.assertEqual((observed["n_loci_5e8"], observed["n_unclumped_5e8"]), (16, 3))
-        self.assertEqual(observed["clumps_provenance"], {"ld_stores": {"EUR": ld_identity}, "ld_stores_y": {}})
+        self.assertEqual(
+            observed["clumps_provenance"], {"ld_stores": {"EUR": ld_identity}, "ld_stores_y": {}, "kb": 10_000},
+        )
 
     def test_a_recipe_without_clumps_records_null_not_false(self) -> None:
         b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00069")
@@ -772,6 +775,7 @@ class TestStoreFacts(unittest.TestCase):
         for bad in (
             '{"n_loci_5e8": "16"}', '{"n_unclumped_5e8": -1}', '{"n_loci_5e8": true}',
             '{"ld_stores": []}', '{"ld_stores_y": {"EUR": "an LD Store"}}',
+            '{"kb": false}', '{"kb": 0}', '{"kb": Infinity}', '{"kb": "10000"}',
         ):
             with self.assertRaises(register.ObservedMeasurementError):
                 register.clump_facts(steps, {"clump": {**ok, "stdout": bad}})

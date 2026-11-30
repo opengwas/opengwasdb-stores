@@ -474,7 +474,10 @@ class StoreFactsTest(TempDirCase):
         )
 
     def test_clumps_provenance_uses_the_validation_record(self) -> None:
-        provenance = {"ld_stores": {"EUR": {"name": "eur-fixture", "provenance_sha256": "e" * 64, "r2": 0.1}}}
+        provenance = {
+            "kb": 10_000,
+            "ld_stores": {"EUR": {"name": "eur-fixture", "provenance_sha256": "e" * 64, "r2": 0.1}},
+        }
         write_bundle(
             self.registry, "OGS-00001", observed_extra={"has_clumps": True, "clumps_provenance": provenance},
         )

@@ -804,9 +804,14 @@ def clump_facts(
 
 def _reported_clumps_provenance(
     payload: dict[str, Any], step_name: str, where: str,
-) -> dict[str, dict[str, dict[str, Any]]] | None:
-    """The LD Store maps the engine reported, without their local locations."""
-    provenance: dict[str, dict[str, dict[str, Any]]] = {}
+) -> dict[str, Any] | None:
+    """The engine's window and LD Store maps, without local locations."""
+    provenance: dict[str, Any] = {}
+    if "kb" in payload:
+        kb = payload["kb"]
+        if type(kb) not in (int, float) or not 0 < kb < float("inf"):
+            raise ObservedMeasurementError(f"The {step_name} step's record {where} must report a positive finite kb")
+        provenance["kb"] = kb
     for key in ("ld_stores", "ld_stores_y", "ld_stores_mt"):
         if key not in payload:
             continue

@@ -131,9 +131,10 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `n_loci_5e8` and `n_unclumped_5e8` are non-negative integer totals reported by
   the Clumps step for the Analyses it clumped (#454). A measured zero is `0`.
   An unreported count, including a run that clumped no Analysis, is `NULL`.
-  `clumps_provenance` is the Validation Record's LD Store identity maps as
-  compact JSON `TEXT`, or `NULL` when unreported. It identifies the LD Stores
-  for that release even if the registry's Assigned Ancestry defaults later change.
+  `clumps_provenance` is the Validation Record's LD Store identity maps and
+  reported window in kilobases as compact JSON `TEXT`, or `NULL` when
+  unreported. It identifies the LD Stores for that release even if the
+  registry's Assigned Ancestry defaults later change.
   `n_top_hits` is the record's threshold-to-count mapping as compact JSON
   `TEXT`, `NULL` until opengwas/opengwasdb#488 reports the counts (#502). A
   flag that is not a boolean, a malformed Clumps count, or Top-Hit counts
