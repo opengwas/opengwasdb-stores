@@ -53,7 +53,9 @@ def _render(version_dir: Path, *, staged: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="catalog_summary_", dir=version_dir if staged else None) as scratch:
         source = Path(scratch) / SOURCE.name
         shutil.copyfile(SOURCE, source)
-        env = {**os.environ, **dict.fromkeys(("TMPDIR", "TMP", "TEMP"), scratch)} if staged else None
+        env = None
+        if staged:
+            env = {**os.environ, **dict.fromkeys(("TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME"), scratch)}
         result = subprocess.run(
             [str(quarto), "render", source.name, "--to", "html", "--output", SUMMARY_HTML,
              "-P", f"catalog_dir:{version_dir.resolve()}"],

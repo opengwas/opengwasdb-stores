@@ -52,7 +52,9 @@ The same writer hashes the staged Release Bundles and Validation Records,
 publishes the version under `<staged-root>/catalog/versions/<version>/`, and
 moves only `<staged-root>/catalog/current`. It compares versions within that
 root. The built-in summary renderer uses scratch space inside the staged
-`.partial` version and sets Quarto's `TMPDIR`, `TMP` and `TEMP` there.
+`.partial` version and sets Quarto's `TMPDIR`, `TMP`, `TEMP` and
+`XDG_CACHE_HOME` there. Quarto's Sass cache is removed with the scratch
+directory.
 A retry reuses a finished version or rebuilds a leftover `.partial` in the
 staged root. The serving deployment keeps its existing Catalog Root and
 Store Root during preparation. The

@@ -638,7 +638,7 @@ class StagedCatalogTest(unittest.TestCase):
         self.assertTrue((partial / "catalog.sqlite").is_file())
         self.assertEqual(self.serving_snapshot(), self.live_before)
 
-        retry = self.stage_catalog()
+        retry = self.stage_catalog(env={"XDG_CACHE_HOME": str(self.live_root)})
         self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
         self.assertIn("published:", retry.stdout)
         self.assertFalse(partial.exists())
@@ -715,22 +715,30 @@ class StagedCatalogTest(unittest.TestCase):
         self.assertEqual(snapshot(self.stage_root), before)
         self.assertEqual(self.serving_snapshot(), self.live_before)
 
-    def test_staged_summary_keeps_scratch_and_child_temp_under_partial_version(self) -> None:
+    def test_staged_summary_keeps_scratch_and_child_temp_and_cache_under_partial_version(self) -> None:
         quarto = self.tmp / "record-render" / "bin" / "quarto"
         quarto.parent.mkdir(parents=True)
-        quarto.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD" "$TMPDIR" "$TMP" "$TEMP" > summary.html\n')
+        quarto.write_text(
+            '#!/bin/sh\n'
+            'set -eu\n'
+            'mkdir -p "$XDG_CACHE_HOME/quarto/sass"\n'
+            'touch "$XDG_CACHE_HOME/quarto/sass/sass.kv"\n'
+            'printf "%s\\n" "$PWD" "$TMPDIR" "$TMP" "$TEMP" "$XDG_CACHE_HOME" > summary.html\n'
+        )
         quarto.chmod(0o755)
         result = self.stage_catalog(env={
             "CONDA_PREFIX": str(quarto.parent.parent),
-            **dict.fromkeys(("TMPDIR", "TMP", "TEMP"), str(self.live_root)),
+            **dict.fromkeys(("TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME"), str(self.live_root)),
         })
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         version = (self.stage_root / "catalog" / "current").resolve(strict=True)
         partial = version.with_name(f"{version.name}.partial")
-        cwd, *temp_paths = (version / "summary.html").read_text().splitlines()
+        cwd, tmpdir, tmp, temp, cache = (version / "summary.html").read_text().splitlines()
         self.assertEqual(Path(cwd).parent, partial)
-        self.assertEqual(temp_paths, [cwd, cwd, cwd])
+        self.assertEqual([tmpdir, tmp, temp], [cwd, cwd, cwd])
+        self.assertEqual(cache, cwd)
+        self.assertFalse((version / Path(cwd).name).exists())
         self.assertFalse(partial.exists())
         self.assertEqual(self.serving_snapshot(), self.live_before)
 
