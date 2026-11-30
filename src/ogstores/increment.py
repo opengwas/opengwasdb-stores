@@ -68,6 +68,19 @@ SOURCE_RECORD_KEYS: tuple[str, ...] = (
 #: Keys whose value may be an explicit null: the build took no reference panel.
 NULLABLE_SOURCE_RECORD_KEYS: frozenset[str] = frozenset({"reference_panel_sha256"})
 
+CPRA_SOURCE_RECORD_VERSION = "0.4.0"
+CPRA_SOURCE_RECORD_KEYS: tuple[str, ...] = (
+    "format_version", "store_id", "release_id", "source_fingerprint", "cpra_normal_form", "dbsnp",
+    "source_assembly", "variant_reference_sha256", "reference_panel_sha256", "dbsnp_inputs",
+    "ld_panel_digest", "indexed_subsets", "attested_by", "evidence",
+)
+#: The logical inputs the engine consumes from a version 1 derived dbSNP table.
+CPRA_DBSNP_INPUTS: frozenset[str] = frozenset(f"dbsnp/{name}" for name in (
+    "provenance.json", "snv_key.npy", "snv_rsid.npy", "other_site.npy", "other_alleles_utf8.npy",
+    "other_alleles_offsets.npy", "other_rsid.npy", "merged_rsid.npy", "merged_current_rsid.npy",
+    "disputes.tsv.gz",
+))
+
 #: The per-Analysis sidecars the contract ties to an increment's rows (`bundle._check_quality_checks`).
 ANCESTRY_SIDECAR: str = "sidecars/ancestry.tsv"
 #: Columns of a sidecar row that name the Analysis rather than give evidence about it.
@@ -415,7 +428,104 @@ def _check_acceptance(inc: Increment, row_ids: list[str]) -> list[str]:
     return errors
 
 
-def _check_source_record(inc: Increment) -> list[str]:
+def _is_sha256(value: object) -> bool:
+    return isinstance(value, str) and _SHA256_RE.fullmatch(value) is not None
+
+
+def _nonblank(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_canonical_cpra_form(value: object) -> bool:
+    if not isinstance(value, Mapping):
+        return False
+    sequence = value.get("sequence")
+    return (
+        set(value) == {"alleles", "signed_for", "indels", "sequence"}
+        and value.get("alleles") == "ref_alt" and value.get("signed_for") == "alt"
+        and value.get("indels") == "left_aligned" and isinstance(sequence, Mapping)
+        and set(sequence) == {"assembly", "digest"}
+        and sequence.get("assembly") == "GRCh38" and _is_sha256(sequence.get("digest"))
+    )
+
+
+def _is_cpra_dbsnp(value: object, normal_form: object) -> bool:
+    if not isinstance(value, Mapping) or not isinstance(normal_form, Mapping):
+        return False
+    table = value.get("table")
+    sequence = normal_form.get("sequence")
+    return (
+        set(value) == {"build", "reference", "table", "vcf_sha256", "merged_sha256"}
+        and _nonblank(value.get("build")) and _nonblank(value.get("reference"))
+        and _is_sha256(value.get("vcf_sha256")) and _is_sha256(value.get("merged_sha256"))
+        and isinstance(table, Mapping) and isinstance(sequence, Mapping)
+        and set(table) == {"format", "format_version", "sequence_digest"}
+        and table.get("format") == "opengwasdb-dbsnp-rsids"
+        and type(table.get("format_version")) is int and table["format_version"] == 1
+        and table.get("sequence_digest") == sequence.get("digest")
+    )
+
+
+def _is_fingerprint(value: object) -> bool:
+    return (
+        isinstance(value, Mapping) and set(value) == {"algorithm", "sha256", "n_files"}
+        and value.get("algorithm") == "opengwasdb-release-fingerprint-v1"
+        and _is_sha256(value.get("sha256")) and type(value.get("n_files")) is int and value["n_files"] > 0
+    )
+
+
+def _dbsnp_input_errors(value: object, where: str) -> list[str]:
+    if not isinstance(value, Mapping):
+        return [f"{where} 'dbsnp_inputs' must map every consumed dbSNP input to its sha256"]
+    missing = sorted(CPRA_DBSNP_INPUTS - value.keys())
+    extra = sorted(value.keys() - CPRA_DBSNP_INPUTS)
+    malformed = sorted(name for name, digest in value.items() if not _is_sha256(digest))
+    return [
+        f"{where} 'dbsnp_inputs' {kind}: {', '.join(names)}"
+        for kind, names in (("missing inputs", missing), ("unknown inputs", extra), ("invalid sha256s", malformed))
+        if names
+    ]
+
+
+def cpra_source_record_errors(record: Mapping[str, Any], where: str) -> list[str]:
+    """Validate the 0.4.0 source identity, consumed pins and Registry subset metadata."""
+    errors = [f"{where} is missing {key!r}" for key in CPRA_SOURCE_RECORD_KEYS if key not in record]
+    if "rsid_conflict_policy" in record:
+        errors.append(f"{where} 0.4.0 does not take 'rsid_conflict_policy'; it records dbSNP identity")
+    if record.get("format_version") != CPRA_SOURCE_RECORD_VERSION:
+        errors.append(f"{where} 'format_version' must be {CPRA_SOURCE_RECORD_VERSION!r}")
+    for key in ("store_id", "release_id", "attested_by"):
+        if key in record and not _nonblank(record[key]):
+            errors.append(f"{where} {key!r} must be a non-empty string")
+    if record.get("source_assembly") != "GRCh38":
+        errors.append(f"{where} 'source_assembly' must match the GRCh38 reference assembly")
+    if not _is_fingerprint(record.get("source_fingerprint")):
+        errors.append(f"{where} 'source_fingerprint' must be the complete engine fingerprint")
+    form = record.get("cpra_normal_form")
+    if not _is_canonical_cpra_form(form):
+        errors.append(f"{where} 'cpra_normal_form' must declare VCF-normalised ALT-signed GRCh38 keys")
+    if not _is_cpra_dbsnp(record.get("dbsnp"), form):
+        errors.append(f"{where} 'dbsnp' must give the source naming identity on the same sequence")
+    errors.extend(_dbsnp_input_errors(record.get("dbsnp_inputs"), where))
+    for key in ("variant_reference_sha256", "reference_panel_sha256", "ld_panel_digest"):
+        value = record.get(key)
+        if (value is not None or key == "ld_panel_digest") and not _is_sha256(value):
+            errors.append(f"{where} {key!r} must be a sha256" + ("" if key == "ld_panel_digest" else " or null"))
+    attested = tuple(key for key in CPRA_SOURCE_RECORD_KEYS if key not in ("attested_by", "evidence"))
+    errors.extend(_subset_and_evidence_errors(record, where, attested))
+    return errors
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    found: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in found:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        found[key] = value
+    return found
+
+
+def _check_source_record(b: Bundle, inc: Increment) -> list[str]:
     where = f"increment {directory_name(inc.number)}"
     if inc.status not in ACCEPTED_STATUSES:
         return []
@@ -423,11 +533,31 @@ def _check_source_record(inc: Increment) -> list[str]:
     if path.is_symlink() or not path.is_file():
         return [f"{where}: an {inc.status} increment carries the owner-attested {SOURCE_RECORD_FILE} (ADR 0045 §6)"]
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        record = json.loads(text)
     except (OSError, ValueError) as exc:
         return [f"{where}: {SOURCE_RECORD_FILE} cannot be read: {exc}"]
     if not isinstance(record, Mapping):
         return [f"{where}: {SOURCE_RECORD_FILE} must be a JSON object"]
+    observed = (b.validation or {}).get("observed")
+    active_cpra = (
+        inc.status == "accepted" and isinstance(observed, Mapping)
+        and observed.get("format_version") == CPRA_SOURCE_RECORD_VERSION
+    )
+    label = f"{where}: {SOURCE_RECORD_FILE}"
+    if active_cpra or "format_version" in record:
+        try:
+            record = json.loads(text, object_pairs_hook=_unique_json_object)
+        except ValueError as exc:
+            return [f"{label} cannot be read: {exc}"]
+        errors = cpra_source_record_errors(record, label)
+        if record.get("store_id") != b.store_id:
+            errors.append(f"{label} store_id disagrees with the Release Bundle")
+        if inc.status == "accepted" and (
+            not active_cpra or record.get("release_id") != observed.get("release_id")
+        ):
+            errors.append(f"{label} source release identity disagrees with the Validation Record")
+        return errors
     errors = [
         f"{where}: {SOURCE_RECORD_FILE} is missing {key!r}" for key in SOURCE_RECORD_KEYS if key not in record
     ]
@@ -447,6 +577,14 @@ def _check_source_record(inc: Increment) -> list[str]:
         errors.append(
             f"{where}: {SOURCE_RECORD_FILE} 'reference_panel_sha256' {value!r} is neither null nor a sha256"
         )
+    errors.extend(_subset_and_evidence_errors(record, label, ATTESTED_VALUE_KEYS))
+    return errors
+
+
+def _subset_and_evidence_errors(
+    record: Mapping[str, Any], label: str, attested: tuple[str, ...],
+) -> list[str]:
+    errors: list[str] = []
     subsets = record.get("indexed_subsets")
     if "indexed_subsets" in record and not (
         isinstance(subsets, Mapping)
@@ -457,22 +595,22 @@ def _check_source_record(inc: Increment) -> list[str]:
         )
     ):
         errors.append(
-            f"{where}: {SOURCE_RECORD_FILE} 'indexed_subsets' must map each name to its variant_list_path "
+            f"{label} 'indexed_subsets' must map each name to its variant_list_path "
             "and overflow_only"
         )
     evidence = record.get("evidence")
     if "evidence" in record:
         if not isinstance(evidence, Mapping) or not evidence:
-            errors.append(f"{where}: {SOURCE_RECORD_FILE} 'evidence' must say where each attested value came from")
+            errors.append(f"{label} 'evidence' must say where each attested value came from")
         else:
-            for key in ATTESTED_VALUE_KEYS:
+            for key in attested:
                 said = evidence.get(key)
                 if key == "indexed_subsets" and isinstance(said, Mapping) and isinstance(subsets, Mapping):
                     missing = [n for n in subsets if not (isinstance(said.get(n), str) and said[n].strip())]
                     if missing:
-                        errors.append(f"{where}: {SOURCE_RECORD_FILE} 'evidence' gives none for subsets {missing}")
+                        errors.append(f"{label} 'evidence' gives none for subsets {missing}")
                 elif not (isinstance(said, str) and said.strip()):
-                    errors.append(f"{where}: {SOURCE_RECORD_FILE} 'evidence' gives none for {key!r}")
+                    errors.append(f"{label} 'evidence' gives none for {key!r}")
     return errors
 
 
@@ -683,7 +821,7 @@ def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
         errors += _check_sidecars(b, inc, ids)
         errors += _check_tied_sidecars(b, inc, ids, [a for a in ids if a not in added])
         errors += _check_acceptance(inc, ids)
-        errors += _check_source_record(inc)
+        errors += _check_source_record(b, inc)
         if inc.status == "published":
             later = {a: n for a, n in drop_owner.items() if n > inc.number}
             fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later)
