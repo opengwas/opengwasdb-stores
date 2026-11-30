@@ -206,6 +206,26 @@ def create_test_bundle_and_records(
 
 
 class TestStagedRegistration(unittest.TestCase):
+    def test_registration_refuses_a_hard_linked_validation_record(self) -> None:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        live, live_registry, serving = create_test_bundle_and_records(tmp / "serving-checkout")
+        staged, registry, stage = create_test_bundle_and_records(tmp / "staged-checkout")
+        serving_record = live.root / "validation.yaml"
+        original = b"status: passed\n"
+        serving_record.write_bytes(original)
+        staged_record = staged.root / "validation.yaml"
+        staged_record.hardlink_to(serving_record)
+        with patch.dict(os.environ, {
+            "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(serving),
+            "OPENGWASDB_SERVING_REGISTRY_ROOT": str(live_registry),
+        }):
+            with self.assertRaisesRegex(paths.StageIsolationError, "hard link"):
+                register_release(staged, registry_root=registry, artifact_root=stage)
+        self.assertTrue(staged_record.samefile(serving_record))
+        self.assertEqual(serving_record.read_bytes(), original)
+        self.assertFalse(paths.publication_marker(staged.store_id, root=stage).exists())
+        self.assertFalse(paths.store_path(staged.store_id, root=stage).exists())
+
     def test_registration_refuses_serving_bundle_and_validation_record_aliases(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         live, live_registry, serving = create_test_bundle_and_records(tmp / "serving-checkout", "OGS-00041")

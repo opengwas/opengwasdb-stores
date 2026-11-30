@@ -1275,8 +1275,9 @@ def complete_publication(
     if marker is None:
         return None
     if staged_registry is not None:
+        # A shared file can appear after register checked the tree and wrote the marker.
+        paths.require_stage_release_writes(store_id, resolved_root, staged_registry)
         validation = staged_registry / store_id / "validation.yaml"
-        paths.require_stage_path(validation, staged_registry)
         paths.require_no_serving_aliases((paths.store_dir(store_id, root=resolved_root), validation.parent, validation))
         if marker["bundle_validation"] != str(validation.resolve()):
             raise paths.StageIsolationError(
@@ -1655,7 +1656,7 @@ def register_release(
             raise paths.StageIsolationError(f"bundle {b.root} must be at {staged_bundle}")
         paths.require_local_stage_links(staged_bundle, staged_bundle)
         artifacts = paths.store_dir(store_id, root=resolved_root)
-        paths.require_local_stage_links(artifacts, artifacts)
+        paths.require_stage_release_writes(store_id, resolved_root, staged_registry)
         paths.require_no_serving_aliases((artifacts, staged_bundle))
 
     if phase not in REGISTER_STEPS:

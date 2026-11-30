@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Iterable, Mapping
 
@@ -265,26 +266,76 @@ def require_no_serving_aliases(destinations: Iterable[Path]) -> None:
         raise StageIsolationError(f"cannot inspect serving paths: {exc}") from exc
 
 
-def require_stage_path(path: Path, root: Path) -> None:
+def require_stage_path(path: Path, root: Path) -> Path:
     resolved = _resolve_stage_path(path)
     if not resolved.is_relative_to(root):
         raise StageIsolationError(f"{path} resolves outside {root}: {resolved}")
+    return resolved
 
 
-def require_local_stage_links(tree: Path, root: Path) -> None:
-    """Check an existing writable tree without traversing symlinked directories."""
-    require_stage_path(tree, root)
-    pending = [tree] if tree.is_dir() else []
+def require_unshared_stage_file(path: Path, metadata: os.stat_result) -> None:
+    """Refuse a writable regular file whose inode has another name."""
+    if stat.S_ISREG(metadata.st_mode) and metadata.st_nlink > 1:
+        raise StageIsolationError(f"{path} has {metadata.st_nlink} hard links")
+
+
+def _stage_stat(path: Path) -> os.stat_result | None:
+    try:
+        return path.stat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise StageIsolationError(f"cannot inspect {path}: {exc}") from exc
+
+
+def require_stage_write_path(path: Path, root: Path) -> None:
+    """Check containment and the inode of an existing staged destination."""
+    metadata = _stage_stat(require_stage_path(path, root))
+    if metadata is not None:
+        require_unshared_stage_file(path, metadata)
+
+
+def require_local_stage_links(
+    tree: Path, root: Path, *, writable: bool = False, read_only: Path | None = None,
+) -> None:
+    """Check local symlinks and refuse hard links in the writable part of a staged tree."""
+    resolved = require_stage_path(tree, root)
+    metadata = _stage_stat(resolved)
+    if metadata is None:
+        return
+    if writable:
+        require_unshared_stage_file(tree, metadata)
+    pending = [(resolved, writable)] if stat.S_ISDIR(metadata.st_mode) else []
+    seen: set[tuple[Path, bool]] = set()
     try:
         while pending:
-            with os.scandir(pending.pop()) as entries:
+            directory, check_files = pending.pop()
+            if (directory, check_files) in seen:
+                continue
+            seen.add((directory, check_files))
+            with os.scandir(directory) as entries:
                 for entry in entries:
+                    path = Path(entry.path)
+                    check_entry = check_files and path != read_only
                     if entry.is_symlink():
-                        require_stage_path(Path(entry.path), root)
+                        target = require_stage_path(path, root)
+                        if check_entry and (metadata := _stage_stat(target)) is not None:
+                            require_unshared_stage_file(path, metadata)
+                            if stat.S_ISDIR(metadata.st_mode):
+                                pending.append((target, True))
                     elif entry.is_dir(follow_symlinks=False):
-                        pending.append(Path(entry.path))
+                        pending.append((path, check_entry))
+                    elif check_entry:
+                        require_unshared_stage_file(path, entry.stat(follow_symlinks=False))
     except OSError as exc:
         raise StageIsolationError(f"cannot inspect {tree}: {exc}") from exc
+
+
+def require_stage_release_writes(store_id: str, root: Path, registry: Path) -> None:
+    """Check release artifacts and its Validation Record. Source is read-only here."""
+    artifacts = store_dir(store_id, root)
+    require_local_stage_links(artifacts, artifacts, writable=True, read_only=source_dir(store_id, root))
+    require_stage_write_path(registry / store_id / "validation.yaml", registry)
 
 
 def store_dir(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:

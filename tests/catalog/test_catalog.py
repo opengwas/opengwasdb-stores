@@ -765,6 +765,21 @@ class StagedCatalogTest(unittest.TestCase):
         self.assertFalse(staged_catalog.exists())
         self.assertEqual(self.serving_snapshot(), before)
 
+    def test_stage_refuses_a_hard_link_to_a_serving_catalog_file(self) -> None:
+        directory = self.stage_root / "catalog" / "versions" / "interrupted.partial"
+        directory.mkdir(parents=True)
+        linked_database = directory / "catalog.sqlite"
+        linked_database.hardlink_to(self.live.path / "catalog.sqlite")
+        before = snapshot(self.stage_root)
+
+        result = self.stage_catalog()
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("hard link", result.stderr)
+        self.assertIn(str(linked_database), result.stderr)
+        self.assertEqual(snapshot(self.stage_root), before)
+        self.assertEqual(self.serving_snapshot(), self.live_before)
+
 
 class VersionsTest(TempDirCase):
     def edit_label(self, label: str) -> None:
