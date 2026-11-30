@@ -320,14 +320,16 @@ def _produces_store(jobs: Iterable[ScheduledJob]) -> set[tuple[str, str]]:
 
 
 def _verify_cpra_writers(
-    bundle: bundle_module.Bundle, planned: list[Step], scheduled: set[str]
+    bundle: bundle_module.Bundle, planned: list[Step], scheduled: set[str] | None
 ) -> None:
-    """Require paired reference pins and validation before a 0.4.0 Store write."""
+    """Check scheduled 0.4.0 writers, or every possible writer in a coarse plan."""
     validation_phases = {
         step.phase for step in planned if step.name in {"validate", completion_step_name("validate")}
     }
     for step in planned:
-        if step.name not in scheduled or step.name not in _STORE_PRODUCING_STEPS:
+        if step.name not in _STORE_PRODUCING_STEPS:
+            continue
+        if scheduled is not None and step.name not in scheduled:
             continue
         if not bundle_module.declared_reference_pins(bundle, step.name):
             raise RuntimeGuardError(
@@ -353,9 +355,11 @@ def verify_runtime_for_releases(
     """Verify the runtime, scheduled writer requirements, and completion parents.
 
     `scheduled` is the Snakemake dry run's jobs, `(artifact_root, store_id)` or
-    `(artifact_root, store_id, step)`. Every check happens before the entry
-    point snapshots anything or a build writes a Store. The returned
-    `RuntimeIdentity` is what the run records as its runtime.
+    `(artifact_root, store_id, step)`. A release supplied without a step name
+    in a two-item request is checked against every possible writer in its
+    plan. Every check happens before the entry point snapshots anything or
+    a build writes a Store. The returned `RuntimeIdentity` is what the run
+    records as its runtime.
 
     `handoff` is the entry point's `RuntimeIdentity.handoff()`, which the
     Snakefile's `onstart` check receives through `VERIFIED_RUNTIME_ENV`. Its
@@ -363,7 +367,8 @@ def verify_runtime_for_releases(
     revision. The pin is checked either way: the executable's own commit must
     be the one `lock` (the repository's `pixi.lock` by default) resolves.
     """
-    jobs = normalize_scheduled(scheduled)
+    raw_jobs = list(scheduled)
+    jobs = normalize_scheduled(raw_jobs)
     try:
         expected = engine.locked_commit(lock)
     except engine.EnginePinError as exc:
@@ -393,6 +398,7 @@ def verify_runtime_for_releases(
 
     steps_by_store = _steps_by_store(jobs)
     produced = _produces_store(jobs)
+    coarse_stores = {(str(job[0]), str(job[1])) for job in raw_jobs if len(job) == 2}
 
     # Required commands come only from scheduled steps. A store with no resolved
     # step (only build_manifest/register scheduled) needs no capability; a
@@ -414,7 +420,8 @@ def verify_runtime_for_releases(
         loaded = bundle_module.load(store_id, registry_root=registry_root)
         planned = plan(loaded, artifact_root=root)
         if REQUIRED_FORMAT_VERSION == "0.4.0":
-            _verify_cpra_writers(loaded, planned, steps)
+            writer_steps = None if not steps and (root, store_id) in coarse_stores else steps
+            _verify_cpra_writers(loaded, planned, writer_steps)
         if not any(step.name == "complete" for step in planned):
             continue
         # Gate only when the child's own complete step is scheduled. A caller

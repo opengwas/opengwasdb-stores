@@ -19,6 +19,7 @@ import json
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -898,39 +899,60 @@ def manifest_summary(bundle: Bundle) -> dict[str, Any]:
 
 
 class _BuildRecipeLoader(yaml.SafeLoader):
-    """Refuse duplicate CPRA flag keys before the recipe maps are constructed."""
+    """Refuse duplicate CPRA declarations before the recipe maps are constructed."""
 
-    def _mapping_value(self, node: yaml.Node | None, name: str) -> yaml.Node | None:
+    @staticmethod
+    def _named_values(node: yaml.MappingNode, name: str) -> list[yaml.Node]:
+        return [
+            value for key, value in node.value
+            if key.tag == "tag:yaml.org,2002:str" and key.value == name
+        ]
+
+    def _merged_mapping(self, node: yaml.MappingNode) -> yaml.MappingNode:
+        if not any(key.tag == "tag:yaml.org,2002:merge" for key, _ in node.value):
+            return node
+        merged = deepcopy(node)
+        self.flatten_mapping(merged)
+        return merged
+
+    def _mapping_branches(self, node: yaml.Node, name: str) -> list[yaml.Node]:
         if not isinstance(node, yaml.MappingNode):
-            return None
-        self.flatten_mapping(node)
-        return next(
-            (
-                value
-                for key, value in reversed(node.value)
-                if key.tag == "tag:yaml.org,2002:str" and key.value == name
-            ),
-            None,
-        )
+            return []
+        # Inspect every explicit definition. An inherited default keeps YAML
+        # merge precedence when the recipe supplies no explicit definition.
+        branches = self._named_values(node, name)
+        return branches or self._named_values(self._merged_mapping(node), name)[-1:]
+
+    def _check_options(self, phase: str, options: yaml.Node, repeated: str | None) -> None:
+        if not isinstance(options, yaml.MappingNode):
+            return
+        seen: set[str] = set()
+        for key, _ in self._merged_mapping(options).value:
+            if key.tag != "tag:yaml.org,2002:str":
+                continue
+            flag = normalize_option_key(key.value).split("=", 1)[0]
+            if flag not in CPRA_REFERENCE_FLAGS:
+                continue
+            if repeated is not None:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"build.yaml repeats {repeated} with CPRA pins", key.start_mark
+                )
+            if flag in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"{phase}.options repeats CPRA pin --{flag}", key.start_mark
+                )
+            seen.add(flag)
 
     def construct_document(self, node: yaml.Node) -> Any:
         for phase in sorted(STORE_PRODUCING_STEPS):
-            options = self._mapping_value(self._mapping_value(node, phase), "options")
-            if not isinstance(options, yaml.MappingNode):
-                continue
-            self.flatten_mapping(options)
-            seen: set[str] = set()
-            for key, _ in options.value:
-                if key.tag != "tag:yaml.org,2002:str":
-                    continue
-                flag = normalize_option_key(key.value).split("=", 1)[0]
-                if flag not in CPRA_REFERENCE_FLAGS:
-                    continue
-                if flag in seen:
-                    raise yaml.constructor.ConstructorError(
-                        None, None, f"{phase}.options repeats CPRA pin --{flag}", key.start_mark
-                    )
-                seen.add(flag)
+            phases = self._mapping_branches(node, phase)
+            for block in phases:
+                options = self._mapping_branches(block, "options")
+                repeated = phase if len(phases) > 1 else None
+                if repeated is None and len(options) > 1:
+                    repeated = f"{phase}.options"
+                for branch in options:
+                    self._check_options(phase, branch, repeated)
         return super().construct_document(node)
 
 

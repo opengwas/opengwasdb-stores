@@ -424,6 +424,42 @@ class RuntimeGuardTestCase(unittest.TestCase):
         record_check()
         self.assertEqual(identity.format_version, "0.4.0")
 
+    def test_cpra_coarse_schedule_checks_every_possible_writer_phase(self) -> None:
+        self._write_bundle("OGS-00090", single_id=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
+        self._write_bundle("OGS-00092", cpra=True, validate=False)
+        (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True)
+        capable = self._runnable(
+            "cpra",
+            commands={
+                "build-dense-vcf", "complete-dense", "info", "validate",
+                "regenerate-overview", "check-observed-view",
+            },
+            format_version="0.3.0",
+        )
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for store_id, message in (
+                ("OGS-00090", r"build\.options.*--byte-genome.*--dbsnp"),
+                ("OGS-00091", r"complete\.options.*--byte-genome.*--dbsnp"),
+                ("OGS-00092", r"post\.validate"),
+            ):
+                with self.subTest(store_id=store_id):
+                    record_check()
+                    with self.assertRaisesRegex(runtime.RuntimeGuardError, rf"{store_id}.*{message}"):
+                        runtime.verify_runtime_for_releases(
+                            [(str(self.artifact_root), store_id)],
+                            registry_root=self.registry,
+                            executable=str(capable.executable),
+                        )
+            self._write_bundle("OGS-00090", single_id=True, cpra=True)
+            identity = runtime.verify_runtime_for_releases(
+                [(str(self.artifact_root), "OGS-00090")],
+                registry_root=self.registry,
+                executable=str(capable.executable),
+            )
+            record_check()
+            self.assertEqual(identity.format_version, "0.4.0")
+
     def test_cpra_engine_allows_validation_only_on_a_legacy_release(self) -> None:
         self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
         capable = self._runnable("cpra", commands={"validate"})

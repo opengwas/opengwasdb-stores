@@ -2288,6 +2288,49 @@ class TestPlanCPRAReferences(unittest.TestCase):
             record_check()
             self.assertEqual(loaded.build["build"]["options"]["n-workers"], 2)
 
+    def test_literal_duplicate_containers_cannot_hide_cpra_pins(self) -> None:
+        baseline = self.bundle()
+        pinned = f"  options: {{byte-genome: {self.GENOME}, dbsnp: {self.DBSNP}}}\n"
+        legacy = "  options: {n-workers: 2}\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp)
+            directory = registry / baseline.store_id
+            directory.mkdir()
+            (directory / "release.yaml").write_text(yaml.safe_dump(baseline.release), encoding="utf-8")
+            recipe = directory / "build.yaml"
+            for phase in ("build", "complete"):
+                for first, second in ((pinned, legacy), (legacy, pinned)):
+                    for key, text in (
+                        (phase, f"{phase}:\n{first}{phase}:\n{second}"),
+                        (f"{phase}.options", f"{phase}:\n{first}{second}"),
+                    ):
+                        with self.subTest(container=key, pinned_first=first == pinned):
+                            recipe.write_text(text, encoding="utf-8")
+                            errors = check_bundle(load(baseline.store_id, registry_root=registry))
+                            record_check()
+                            self.assertTrue(
+                                any(f"repeats {key} with CPRA pins" in error for error in errors),
+                                errors,
+                            )
+
+            recipe.write_text(
+                "build:\n  options: {n-workers: 1}\n"
+                f"build:\n{legacy}  options: {{n-workers: 3}}\n",
+                encoding="utf-8",
+            )
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"]["n-workers"], 3)
+
+            recipe.write_text(
+                f"defaults: &defaults\n{legacy}"
+                f"build:\n  <<: *defaults\n{pinned}",
+                encoding="utf-8",
+            )
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"]["dbsnp"], self.DBSNP)
+
     def test_ld_ancestry_must_be_representable_in_the_cli_mapping(self) -> None:
         bundle = self.bundle()
         bundle.build["post"]["ld_stores_y"] = {"EUR=other": "/fixture/ld/eur-y"}
