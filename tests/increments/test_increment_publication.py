@@ -162,6 +162,34 @@ class TestIncrementPublication(unittest.TestCase):
         observed = yaml.safe_load(self.validation.read_text(encoding="utf-8"))["observed"]
         self.assertEqual(bundle.top_hit_counts_text(observed), '{"5e-8":0}')
 
+    def test_publication_syncs_parent_entries_before_marker_and_archive_moves(self) -> None:
+        stamp = "20261130T000000Z"
+        archive = paths.replaced_dir(STORE_ID, stamp, self.root)
+        backup = paths.backup_store_path(STORE_ID, self.root)
+        marker = paths.publication_marker(STORE_ID, self.root)
+        staged_root = self.registry / ".staging"
+        staged_bundle = staged_root / f"{STORE_ID}.increment-0001"
+        before_marker = []
+        before_archive_move = []
+        sync = run.fsync_dir
+
+        def track_sync(directory: Path) -> None:
+            if staged_root.is_dir() and not archive.exists() and not marker.exists():
+                before_marker.append((directory, staged_bundle.is_dir()))
+            if archive.is_dir() and backup.is_dir():
+                before_archive_move.append(directory)
+            sync(directory)
+
+        with patch("ogstores.run.fsync_dir", side_effect=track_sync), patch(
+            "ogstores.register.unused_archive_stamp", return_value=stamp,
+        ):
+            self.publish()
+
+        registry_parent_sync = before_marker.index((self.registry, False))
+        folded_bundle_sync = before_marker.index((staged_root, True))
+        self.assertLess(registry_parent_sync, folded_bundle_sync)
+        self.assertEqual(before_archive_move, [archive.parent, self.parent.parent])
+
     def crash(self, boundary: str) -> None:
         from multiprocessing import get_context
 
