@@ -107,6 +107,35 @@ class TestIncrementPlan(unittest.TestCase):
         self.assertEqual([step.argv[1] for step in planned.steps], ["splice-release"])
         self.assertNotIn("--add", planned.steps[0].argv)
 
+    def test_refuses_accepted_increment_without_an_effective_membership_change(self) -> None:
+        directory = write_increment(self.bundle_root, rows=[row("X2", excluded="no_build_eligible_rows")])
+        accept(directory)
+        with self.assertRaisesRegex(ValueError, "no admitted additions or drops"):
+            self.plan()
+
+    def test_refuses_fold_of_linked_analyses_without_mutating_the_target(self) -> None:
+        accept(write_increment(self.bundle_root))
+        original = self.bundle_root / "analyses.tsv"
+        external = self.root / "protected-analyses.tsv"
+        original.rename(external)
+        original.symlink_to(external)
+        before = external.read_bytes()
+
+        with self.assertRaises(ValueError) as refused:
+            self.plan()
+        self.assertEqual(external.read_bytes(), before)
+        self.assertRegex(str(refused.exception), "analyses.tsv.*symbolic link")
+
+    def test_preserves_an_unrelated_read_only_link(self) -> None:
+        accept(write_increment(self.bundle_root))
+        referenced = self.root / "retained-reference"
+        referenced.write_text("fixture reference")
+        link = self.bundle_root / "reference.link"
+        link.symlink_to(referenced)
+        self.assertEqual(len(self.plan().steps), 4)
+        self.assertEqual(referenced.read_text(), "fixture reference")
+        self.assertTrue(link.is_symlink())
+
     def test_candidate_and_changed_attestation_refuse(self) -> None:
         directory = write_increment(self.bundle_root)
         with self.assertRaisesRegex(ValueError, "only an accepted increment"):

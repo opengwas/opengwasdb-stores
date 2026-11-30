@@ -523,7 +523,16 @@ def increment_changes(
             ),
         )
         for relative, text in texts.items():
-            (folded_root / relative).write_text(text, encoding="utf-8")
+            destination = folded_root / relative
+            # Retain unrelated input links for bundle.check, but never follow a link
+            # when overlaying a folded file in this private scratch copy.
+            for entry in (destination, *destination.parents):
+                if entry == folded_root:
+                    break
+                if entry.is_symlink():
+                    link = entry.relative_to(folded_root)
+                    return [f"{store_id}: increment {name} cannot fold {relative} through symbolic link {link}"]
+            destination.write_text(text, encoding="utf-8")
         folded = bundle_module.load(store_id, registry_root=folded_root.parent)
         errors = list(bundle_module.check(folded))
         if errors:

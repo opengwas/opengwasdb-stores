@@ -73,6 +73,8 @@ def plan_increment(
         not manifest.classify_exclusion(row.get(manifest.EXCLUDE_COLUMN), i, row["analysis_id"])
         for i, row in enumerate(change.rows()[1])
     )
+    if not adds and not change.drop_ids:
+        raise ValueError(f"{release.store_id} increment {number_label} has no admitted additions or drops")
     source_manifest = build_manifest = exclusions = completed = None
     steps: list[plan.Step] = []
     destinations: list[Path] = []
