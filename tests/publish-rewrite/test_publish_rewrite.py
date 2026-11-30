@@ -323,6 +323,24 @@ class TestPublishing(PublishRewriteCase):
         self.assertEqual(written["status"], "passed_with_warnings")
         self.assertEqual(written["checks"], {"store": "passed_with_warnings"}, "validate's own verdict: the deviation")
 
+    def test_a_legacy_rewrite_can_publish_under_a_cpra_build_guard(self) -> None:
+        fx = self.fx
+        fx.stage(INDEL_WARNING)
+        code = (
+            "from pathlib import Path; from ogstores import runtime; "
+            "runtime.REQUIRED_FORMAT_VERSION = '0.4.0'; "
+            "from ogstores.publish_rewrite import publish_rewrite; "
+            f"record = publish_rewrite({STORE_ID!r}, Path({str(fx.staged)!r}), "
+            f"Path({str(fx.evidence)!r}), registry_root={str(fx.registry)!r}, "
+            f"artifact_root={str(fx.root)!r}, lock=Path({str(fx.lock)!r})); "
+            "assert record['observed']['format_version'] == '0.3.0'"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code], env=fx.env(), capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(fx.staged.exists())
+
     def test_one_call_publishes_and_archives_the_replaced_release(self) -> None:
         fx = self.fx
         fx.stage(INDEL_WARNING, SKIP)

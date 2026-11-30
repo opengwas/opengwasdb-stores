@@ -67,13 +67,16 @@ from typing import Any, Mapping
 
 from ogstores import bundle, engine, paths, register, run, runtime, staged_publication
 from ogstores.plan import BUILD_PHASE, COMPLETION_PHASE, REGISTER_STEPS, Step, plan
-from ogstores.runtime import REQUIRED_FORMAT_VERSION
 from ogstores.store_info import store_info
 from ogstores.store_size import store_size_on_disk
 
 #: `opengwasdb rewrite-release`: the command the evidence must show, and the step it is recorded as.
 REWRITE_STEP: str = run.REWRITE_RELEASE_STEP
 CONVERT_LEGACY_FLAG: str = "--convert-legacy"
+
+#: The output of the legacy engine rewrite (ADR 0043). The release-build
+#: runtime guard controls source rebuilds, which can use a newer format.
+REWRITE_TARGET_FORMAT: str = "0.3.0"
 
 #: The rules a `--convert-legacy` conversion can record as deviations (opengwasdb
 #: `legacy_conversion.DEVIATION_RULES`, #492, #504). A rule the engine adds
@@ -434,10 +437,10 @@ def _refuse_unpublishable(
     with ThreadPoolExecutor(max_workers=2) as pool:
         published, candidate = pool.map(_info, (store_p, staged), ("published Store", "staged release"))
     candidate_format = _field(candidate, "format_version", "staged release")
-    if candidate_format != REQUIRED_FORMAT_VERSION:
+    if candidate_format != REWRITE_TARGET_FORMAT:
         raise RewritePublicationRefused(
             f"the staged release {staged} is format {candidate_format!r}; only a "
-            f"{REQUIRED_FORMAT_VERSION} release is published over a rewritten one"
+            f"{REWRITE_TARGET_FORMAT} release is published over a rewritten one"
         )
     published_format = _field(published, "format_version", "published Store")
     if not published_format.startswith(SOURCE_FORMAT_SERIES):
