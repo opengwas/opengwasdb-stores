@@ -34,6 +34,8 @@ EXPECTED = (
     "Trial Store Release",
     "OGS-00004",
     "6,000,000,000",
+    "5e-8 loci 5e-8 unclumped rows",
+    "6,000,000,000 23 0",
 )
 NOT_EXPECTED = ("999",)
 
@@ -46,7 +48,13 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="catalog_smoke_") as tmp:
         registry, root = Path(tmp, "stores"), Path(tmp, "artifact-root")
         registry.mkdir()
-        write_bundle(registry, "OGS-00001", observed_extra={"n_associations": 6_000_000_000})
+        write_bundle(
+            registry, "OGS-00001",
+            observed_extra={
+                "n_associations": 6_000_000_000, "has_clumps": True,
+                "n_loci_5e8": 23, "n_unclumped_5e8": 0,
+            },
+        )
         write_bundle(registry, "OGS-00002", rows=[analysis_row("B1", assigned_ancestry="", source_ancestry_label="META")])
         write_bundle(registry, "OGS-00003", release={"trial": True})
         write_bundle(registry, "OGS-00004", status="withdrawn", observed_extra={"n_associations": 999})

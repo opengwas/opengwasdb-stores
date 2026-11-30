@@ -169,9 +169,12 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 
 
 def _store_facts(observed: Mapping[str, Any]) -> dict[str, Any]:
-    """The #502 flags as 1, 0 or NULL and the top-hit counts as JSON, by the bundle contract's rule."""
+    """The observed flags as 1, 0 or NULL and the top-hit counts as JSON."""
     try:
-        flags = {key: release_bundle.observed_flag(observed, key) for key in ("has_hm3", "has_rho")}
+        flags = {
+            key: release_bundle.observed_flag(observed, key)
+            for key in ("has_hm3", "has_rho", "has_clumps")
+        }
         counts = release_bundle.top_hit_counts_text(observed)
     except ValueError as exc:
         raise RefusedRow(f"Validation Record: {exc}") from exc
@@ -200,6 +203,8 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "n_analyses": observed.get("n_analyses"),
         "n_variants": observed.get("n_variants"),
         "n_associations": observed.get("n_associations"),
+        "n_loci_5e8": observed.get("n_loci_5e8"),
+        "n_unclumped_5e8": observed.get("n_unclumped_5e8"),
         "store_bytes": observed.get("store_bytes"),
         **_store_facts(observed),
         "format_version": observed.get("format_version"),
@@ -215,7 +220,7 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         if value is not None and kind.startswith("INTEGER"):
             if isinstance(value, bool) or not isinstance(value, int) or not INT64_MIN <= value <= INT64_MAX:
                 raise RefusedRow(f"Validation Record: {column} {value!r} is not an integer SQLite can store")
-            if column == "n_associations" and value < 0:
+            if column in ("n_associations", "n_loci_5e8", "n_unclumped_5e8") and value < 0:
                 raise RefusedRow(f"Validation Record: {column} {value!r} is not a non-negative integer")
         elif value is not None:
             value = str(value)

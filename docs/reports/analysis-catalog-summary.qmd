@@ -83,6 +83,7 @@ Totals count listed Stores. An association total is `unknown` as soon as one lis
 ## Served Stores
 
 Listed Stores, as each reports itself. Association Coverage is what the Store Release's own `release.yaml` declares (`gwas`, `cis`, `cis_and_signals` or `signals_only`), never a layout's default.
+The 5e-8 counts cover the Analyses with Clumps. The unclumped count is the number of rows the Clumps step could not clump in those Analyses.
 
 ```{r stores}
 if (nrow(listed_stores) == 0) {
@@ -96,6 +97,8 @@ if (nrow(listed_stores) == 0) {
     `Access posture` = label_na(listed_stores$access_posture, "not reported"),
     Analyses = ifelse(is.na(listed_stores$n_analyses), "not reported", n_fmt(listed_stores$n_analyses)),
     Associations = ifelse(is.na(listed_stores$n_associations), "not reported", n_fmt(listed_stores$n_associations)),
+    `5e-8 loci` = ifelse(is.na(listed_stores$n_loci_5e8), "not reported", n_fmt(listed_stores$n_loci_5e8)),
+    `5e-8 unclumped rows` = ifelse(is.na(listed_stores$n_unclumped_5e8), "not reported", n_fmt(listed_stores$n_unclumped_5e8)),
     check.names = FALSE
   ), row.names = FALSE)
 }

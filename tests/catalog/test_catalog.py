@@ -449,6 +449,30 @@ class StoreFactsTest(TempDirCase):
             [("OGS-00001", 987654, 1, 0, '{"5e-06":31,"5e-08":4}'), ("OGS-00002", None, None, None, None)],
         )
 
+    def test_clump_counts_keep_measured_zero_distinct_from_unrecorded(self) -> None:
+        write_bundle(
+            self.registry, "OGS-00001",
+            observed_extra={"has_clumps": True, "n_loci_5e8": 23, "n_unclumped_5e8": 0},
+        )
+        write_bundle(
+            self.registry, "OGS-00002",
+            observed_extra={"has_clumps": True, "n_loci_5e8": None, "n_unclumped_5e8": None},
+        )
+        write_bundle(self.registry, "OGS-00003")
+        result = self.build()
+
+        columns = ("store_id", "has_clumps", "n_loci_5e8", "n_unclumped_5e8")
+        self.assertEqual(
+            query(self.root, f"SELECT {', '.join(columns)} FROM stores ORDER BY store_id"),
+            [("OGS-00001", 1, 23, 0), ("OGS-00002", 1, None, None), ("OGS-00003", None, None, None)],
+        )
+        with (result.path / "stores.tsv").open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        self.assertEqual(
+            [tuple(row[column] for column in columns) for row in rows],
+            [("OGS-00001", "1", "23", "0"), ("OGS-00002", "1", "", ""), ("OGS-00003", "", "", "")],
+        )
+
     def test_the_flag_columns_hold_only_0_1_or_null(self) -> None:
         connection = sqlite3.connect(":memory:")
         try:

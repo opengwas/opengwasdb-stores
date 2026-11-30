@@ -125,12 +125,15 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `build_environment.opengwasdb_version`, the engine that wrote the Store,
   and from `observed`: `n_analyses`,
   `n_variants`, `n_associations`, `store_bytes`, `has_hm3`, `has_rho`,
-  `n_top_hits`, `format_version`, `reference_assembly`). `has_hm3` and
-  `has_rho` are `1`, `0`, or `NULL` when the record does not say (`CHECK (... IN (0, 1))`, which admits `NULL`), and
+  `has_clumps`, `n_loci_5e8`, `n_unclumped_5e8`, `n_top_hits`, `format_version`, `reference_assembly`).
+  `has_hm3`, `has_rho` and `has_clumps` are `1`, `0`, or `NULL` when the record does not say.
+  `n_loci_5e8` and `n_unclumped_5e8` are non-negative integer totals reported by
+  the Clumps step for the Analyses it clumped (#454). A measured zero is `0`.
+  An unreported count, including a run that clumped no Analysis, is `NULL`.
   `n_top_hits` is the record's threshold-to-count mapping as compact JSON
   `TEXT`, `NULL` until opengwas/opengwasdb#488 reports the counts (#502). A
-  flag that is not a boolean, or counts that are not a mapping, refuse the
-  Store. `reference_assembly` is opengwasdb's value stored as
+  flag that is not a boolean, a malformed Clumps count, or Top-Hit counts
+  that are not a mapping refuse the Store. `reference_assembly` is opengwasdb's value stored as
   reported, and `NULL` while a record lacks it (opengwasdb#294).
   `format_version` is the Store's own stamp, so a Store built from opengwasdb
   0.2.3 on (format `0.2.3`, opengwasdb#338, ADR 0068) is one whose
