@@ -66,10 +66,11 @@ from manifest_generation.source_inventory import (
 )
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
+    CLUMP_LD_STORE_FLAGS,
     INDEXED_SUBSET_OPTIONAL_KEYS,
     INDEXED_SUBSET_REQUIRED_KEYS,
     SUPERPOPULATIONS,
-    ld_store_mapping_problem,
+    clump_ld_store_mapping_problems,
 )
 
 __all__ = [
@@ -89,17 +90,14 @@ RELEASE_CONFIG_VERSION: int = 1
 
 ACCESS_POSTURES: tuple[str, ...] = ("public", "controlled", "embargoed")
 
-#: The ``build.post`` steps Store Release Build plans (``ogstores.plan``'s
-#: ``_post_steps``), each on or off. The recipe's ``options`` are opaque
-#: ``opengwasdb`` flags passed through verbatim (ADR 0023); ``post`` is the
-#: registry's own vocabulary, so it is checked. ``ogstores.plan`` is Store
-#: Release Build's, which Manifest Generation does not import, so the names
-#: are listed here; a test holds them to the planner's.
-BUILD_POST_KEYS: tuple[str, ...] = ("top_hits", "overview", "rho", "clumps", "ld_stores", "validate")
+#: The registry's post-processing switches and explicit LD Store mappings.
+#: Store Release Build uses the same bundle mapping declaration (#572).
+BUILD_POST_KEYS: tuple[str, ...] = (
+    "top_hits", "overview", "rho", "clumps", *CLUMP_LD_STORE_FLAGS, "validate",
+)
 
-#: The one `post` key that is not on or off: the LD Store each Assigned Ancestry is
-#: clumped against (`post.clumps`, #526), a mapping from ancestry to path.
-BUILD_POST_MAPPING_KEYS: frozenset[str] = frozenset({"ld_stores"})
+#: The LD Store paths for each Assigned Ancestry (#526, #572).
+BUILD_POST_MAPPING_KEYS: frozenset[str] = frozenset(CLUMP_LD_STORE_FLAGS)
 
 #: The kind a Canonical Trait Mapping Table resource declares
 #: (``trait_ontology_mapping``'s ``resource.yaml``).
@@ -482,12 +480,11 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
             raise ReleaseConfigError(f"{where}.{key} must be a mapping")
     post_block = _block(build_block["post"], f"{where}.post", (), BUILD_POST_KEYS)
     for key, value in post_block.items():
-        if key in BUILD_POST_MAPPING_KEYS:
-            problem = ld_store_mapping_problem(value)
-            if problem is not None:
-                raise ReleaseConfigError(f"{where}.{problem}")
-        elif not isinstance(value, bool):
+        if key not in BUILD_POST_MAPPING_KEYS and not isinstance(value, bool):
             raise ReleaseConfigError(f"{where}.post.{key} must be true or false, not {value!r}")
+    problems = clump_ld_store_mapping_problems(post_block)
+    if problems:
+        raise ReleaseConfigError(f"{where}.{problems[0]}")
     completion_state = _text(build_block["completion_state"], f"{where}.completion_state")
     if completion_state not in COMPLETION_STATES:
         raise ReleaseConfigError(
