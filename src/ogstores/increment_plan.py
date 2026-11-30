@@ -66,8 +66,7 @@ def plan_increment(
     source_record = change.root / increment.SOURCE_RECORD_FILE
     parent = paths.store_path(release.store_id, root)
     staged = paths.partial_store_path(release.store_id, root)
-    for path in (parent, staged):
-        paths.require_stage_path(path, root)
+    paths.require_stage_path(parent, root)
 
     adds = any(
         not manifest.classify_exclusion(row.get(manifest.EXCLUDE_COLUMN), i, row["analysis_id"])
@@ -93,6 +92,7 @@ def plan_increment(
         destinations.extend(step.outputs)
     for path in destinations:
         paths.require_stage_path(path, root)
+        paths.require_unlinked_stage_path(path, root)
     return IncrementPlan(source_manifest, build_manifest, exclusions, steps)
 
 

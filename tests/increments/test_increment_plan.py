@@ -197,6 +197,32 @@ class TestIncrementPlan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "EAF Baselines"):
             self.plan()
 
+    def test_refuses_increment_work_link_to_the_published_build_manifest_area(self) -> None:
+        accept(write_increment(self.bundle_root))
+        work = paths.work_dir(STORE_ID, self.artifacts)
+        increments = work / "increments"
+        increments.mkdir()
+        (increments / "0001").symlink_to(work, target_is_directory=True)
+        canonical = paths.build_manifest_path(STORE_ID, self.artifacts)
+        before = canonical.read_bytes()
+
+        with self.assertRaisesRegex(ValueError, "writable path.*symbolic link"):
+            self.plan()
+        self.assertEqual(canonical.read_bytes(), before)
+
+    def test_refuses_partial_store_link_to_the_published_store(self) -> None:
+        accept(write_increment(self.bundle_root))
+        published = paths.store_path(STORE_ID, self.artifacts)
+        published.mkdir()
+        target = published / "manifest.json"
+        target.write_text("published fixture")
+        partial = paths.partial_store_path(STORE_ID, self.artifacts)
+        partial.symlink_to(published, target_is_directory=True)
+
+        with self.assertRaisesRegex(ValueError, "writable path.*symbolic link"):
+            self.plan()
+        self.assertEqual(target.read_text(), "published fixture")
+
     def test_refuses_destination_link_outside_artifact_root(self) -> None:
         directory = write_increment(self.bundle_root)
         accept(directory)
