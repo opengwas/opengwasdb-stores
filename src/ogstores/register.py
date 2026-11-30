@@ -1276,7 +1276,7 @@ def complete_publication(
         return None
     if staged_registry is not None:
         validation = staged_registry / store_id / "validation.yaml"
-        paths.require_stage_path(validation, staged_registry)
+        paths.require_stage_write_path(validation, staged_registry)
         paths.require_no_serving_aliases((paths.store_dir(store_id, root=resolved_root), validation.parent, validation))
         if marker["bundle_validation"] != str(validation.resolve()):
             raise paths.StageIsolationError(
@@ -1288,6 +1288,8 @@ def complete_publication(
     partial_p = paths.partial_store_path(store_id, root=resolved_root)
     backup_p = paths.backup_store_path(store_id, root=resolved_root)
     store_dir_p = store_p.parent
+    if staged_registry is not None:
+        paths.require_stage_write_path(paths.record_path(store_id, register_step, root=resolved_root), store_dir_p)
 
     def stuck(state: str) -> PublicationError:
         return PublicationError(
@@ -1655,7 +1657,7 @@ def register_release(
             raise paths.StageIsolationError(f"bundle {b.root} must be at {staged_bundle}")
         paths.require_local_stage_links(staged_bundle, staged_bundle)
         artifacts = paths.store_dir(store_id, root=resolved_root)
-        paths.require_local_stage_links(artifacts, artifacts)
+        paths.require_stage_release_writes(store_id, resolved_root, staged_registry)
         paths.require_no_serving_aliases((artifacts, staged_bundle))
 
     if phase not in REGISTER_STEPS:

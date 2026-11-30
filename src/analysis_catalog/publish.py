@@ -69,7 +69,7 @@ def require_staged_catalog(root: Path) -> None:
     if versions.is_dir():
         for directory in versions.iterdir():
             _require_real_version(directory)
-    paths.require_local_stage_links(catalog, catalog)
+    paths.require_local_stage_links(catalog, catalog, writable=True)
 
     current = catalog / "current"
     if current.is_symlink():

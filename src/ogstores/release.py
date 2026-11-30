@@ -597,8 +597,9 @@ class ReleaseLocks:
     holds its holder's pid for the refusal message.
     """
 
-    def __init__(self, root: Path | str) -> None:
+    def __init__(self, root: Path | str, *, staged: bool = False) -> None:
         self.root = Path(root)
+        self.staged = staged
         self._fds: dict[str, int] = {}
 
     def holds(self, store_id: str) -> bool:
@@ -611,16 +612,20 @@ class ReleaseLocks:
         lock_p.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(lock_p, os.O_RDWR | os.O_CREAT, 0o644)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            holder = _holder(fd)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ReleaseInProgressError(
+                    f"a run of {store_id} is in progress ({_holder(fd)}). Nothing was written; "
+                    "wait for it to finish."
+                ) from None
+            if self.staged:
+                paths.require_unshared_stage_file(lock_p, os.fstat(fd))
+            os.ftruncate(fd, 0)
+            os.pwrite(fd, f"pid {os.getpid()}, started {run.utc_stamp()}\n".encode(), 0)
+        except BaseException:
             os.close(fd)
-            raise ReleaseInProgressError(
-                f"a run of {store_id} is in progress ({holder}). Nothing was written; "
-                "wait for it to finish."
-            ) from None
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, f"pid {os.getpid()}, started {run.utc_stamp()}\n".encode(), 0)
+            raise
         self._fds[store_id] = fd
 
     def try_acquire(self, store_id: str) -> bool:
@@ -1232,11 +1237,12 @@ def _stage_destinations(inv: Invocation) -> tuple[Path, Path]:
     root, registry = paths.staged_roots(inv.config.get("artifact_root"), inv.config.get("registry_root"))
     paths.require_local_stage_links(registry, registry)
     metadata = registry.parent / ".snakemake"
-    paths.require_local_stage_links(metadata, metadata)
-    shared = (paths.entry_point_tmp_dir(root), root / paths.RELEASE_LOCKS_DIRNAME)
-    for directory in shared:
-        paths.require_local_stage_links(directory, directory)
-    destinations = [metadata, *shared]
+    tmp = paths.entry_point_tmp_dir(root)
+    for directory in (metadata, tmp):
+        paths.require_local_stage_links(directory, directory, writable=True)
+    locks_dir = root / paths.RELEASE_LOCKS_DIRNAME
+    paths.require_local_stage_links(locks_dir, locks_dir)
+    destinations = [metadata, tmp, locks_dir]
     if inv.resolve_snapshot is None:
         requested, _ = resolve_targets(inv, registry)
         with_parents = _named_releases_and_parents(requested, registry)
@@ -1244,19 +1250,20 @@ def _stage_destinations(inv: Invocation) -> tuple[Path, Path]:
         requested, with_parents = inv.targets, []
     inv.staged_store_ids = frozenset(requested) | frozenset(store_id for store_id, _ in with_parents)
     for store_id in sorted(inv.staged_store_ids):
+        paths.require_stage_write_path(paths.release_lock_path(store_id, root), locks_dir)
+        paths.require_stage_release_writes(store_id, root, registry)
         artifacts = paths.store_dir(store_id, root=root)
-        paths.require_local_stage_links(artifacts, artifacts)
         staged_bundle = registry / store_id
         destinations.extend((artifacts, staged_bundle, staged_bundle / "validation.yaml"))
     for _, loaded in with_parents:
         for step in plan_steps(loaded, artifact_root=root):
             for output in step.outputs:
                 destination = registry.parent / output
-                paths.require_stage_path(destination, root)
+                paths.require_stage_write_path(destination, root)
                 destinations.append(destination)
                 if step.name == "variant-reference":
                     partial = run.variant_reference_partial_path(destination)
-                    paths.require_stage_path(partial, root)
+                    paths.require_stage_write_path(partial, root)
                     destinations.append(partial)
     paths.require_no_serving_aliases(destinations)
     inv.config.update(artifact_root=str(root), registry_root=str(registry))
@@ -1287,7 +1294,7 @@ def main(argv: Iterable[str]) -> int:
         print("release: --resolve-snapshot takes no --config force", file=sys.stderr)
         return 2
 
-    locks = ReleaseLocks(root)
+    locks = ReleaseLocks(root, staged=inv.stage)
     try:
         if inv.dry_run:
             return _dry_run(inv, registry_root, root, force)

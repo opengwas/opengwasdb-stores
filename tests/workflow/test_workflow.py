@@ -4593,6 +4593,69 @@ class TestStagedReleaseEntryPoint(unittest.TestCase):
         self.assertEqual(list(self.stage.iterdir()), [])
         self.assertEqual(self.live_snapshot(), self.live_before)
 
+    def test_stage_refuses_a_hard_linked_lock_without_changing_serving_bytes(self) -> None:
+        serving_lock = paths.release_lock_path(self.store_id, root=self.serving)
+        serving_lock.parent.mkdir()
+        original = b"serving lock marker\n"
+        serving_lock.write_bytes(original)
+        staged_lock = paths.release_lock_path(self.store_id, root=self.stage)
+        staged_lock.parent.mkdir()
+        staged_lock.hardlink_to(serving_lock)
+        self.assertTrue(staged_lock.samefile(serving_lock))
+        before = self.live_snapshot()
+
+        result = self.staged_run()
+
+        self.assertEqual(serving_lock.read_bytes(), original, result.stdout + result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("hard link", result.stderr)
+        self.assertIn(str(staged_lock), result.stderr)
+        self.assertFalse(paths.store_dir(self.store_id, root=self.stage).exists())
+        self.assertEqual(self.live_snapshot(), before)
+
+    def test_staged_lock_acquisition_checks_the_open_file(self) -> None:
+        serving_lock = paths.release_lock_path(self.store_id, root=self.serving)
+        serving_lock.parent.mkdir()
+        original = b"serving lock marker\n"
+        serving_lock.write_bytes(original)
+        staged_lock = paths.release_lock_path(self.store_id, root=self.stage)
+        staged_lock.parent.mkdir()
+        staged_lock.hardlink_to(serving_lock)
+        locks = release.ReleaseLocks(self.stage, staged=True)
+        self.addCleanup(locks.release_all)
+
+        with self.assertRaisesRegex(paths.StageIsolationError, "hard link"):
+            locks.acquire(self.store_id)
+        self.assertFalse(locks.holds(self.store_id))
+        self.assertEqual(serving_lock.read_bytes(), original)
+
+    def test_stage_refuses_hard_linked_scratch_registry_and_declared_outputs(self) -> None:
+        output = self.stage / "shared" / "variant-reference.tsv"
+        create_dense_fixture_store(
+            self.registry, self.store_id, artifact_root=self.stage, variant_reference_output=str(output),
+        )
+        for staged_path in (
+            self.stage / ".tmp",
+            self.stage / ".tmp" / "scratch",
+            self.registry.parent / ".snakemake" / "metadata" / "record",
+            paths.work_dir(self.store_id, root=self.stage) / "checkpoint",
+            self.registry / self.store_id / "validation.yaml",
+            output,
+            output.with_suffix(".tsv.partial"),
+        ):
+            with self.subTest(path=staged_path):
+                staged_path.parent.mkdir(parents=True, exist_ok=True)
+                staged_path.hardlink_to(self.live_validation)
+                try:
+                    result = self.staged_run("--dry-run")
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("hard link", result.stderr)
+                    self.assertIn(str(staged_path), result.stderr)
+                finally:
+                    staged_path.unlink()
+        self.assertEqual(self.live_snapshot(), self.live_before)
+        self.assertFalse((self.stage / ".release-locks").exists())
+
     def test_stage_refuses_serving_records_aliased_to_the_staged_release(self) -> None:
         staged_records = paths.records_dir(self.store_id, root=self.stage)
         staged_records.mkdir(parents=True)
@@ -4632,6 +4695,17 @@ class TestStagedReleaseEntryPoint(unittest.TestCase):
         self.assertEqual(list(self.stage.iterdir()), [])
 
     def test_named_stage_leaves_a_sibling_store_and_pending_publication_alone(self) -> None:
+        original_source = paths.source_dir(self.store_id, root=self.serving) / "shared.vcf.gz"
+        original_source.parent.mkdir()
+        shutil.copyfile(self.registry / self.store_id / "test.vcf.gz", original_source)
+        linked_source = paths.source_dir(self.store_id, root=self.stage) / "shared.vcf.gz"
+        linked_source.parent.mkdir(parents=True)
+        linked_source.hardlink_to(original_source)
+        source_bytes = original_source.read_bytes()
+        create_dense_fixture_store(
+            self.registry, self.store_id, artifact_root=self.stage, vcf_path=linked_source,
+            post_top_hits=False, post_overview=False,
+        )
         sibling = "OGS-00098"
         create_dense_fixture_store(self.registry, sibling, artifact_root=self.stage)
         sibling_records = paths.records_dir(sibling, root=self.stage)
@@ -4654,6 +4728,8 @@ class TestStagedReleaseEntryPoint(unittest.TestCase):
         self.assertEqual(sibling_records.readlink(), live_records)
         self.assertEqual(sibling_marker.read_text(), "unreadable marker in an unrelated Store\n")
         self.assertFalse(paths.release_lock_path(sibling, root=self.stage).exists())
+        self.assertTrue(linked_source.samefile(original_source))
+        self.assertEqual(original_source.read_bytes(), source_bytes)
         self.assertEqual(self.live_snapshot(), snapshot)
 
     def test_interrupted_stage_publication_retries_only_against_its_own_registry(self) -> None:
