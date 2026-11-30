@@ -118,7 +118,7 @@ class TestIndexGenerationAndColumns(unittest.TestCase):
 
     def test_canonical_columns_present_in_order(self) -> None:
         """stores.tsv contains exactly the canonical columns in defined order."""
-        self.assertEqual(len(COLUMNS), 32)
+        self.assertEqual(len(COLUMNS), 34)
         expected = (
             "store_id",
             "label",
@@ -142,6 +142,8 @@ class TestIndexGenerationAndColumns(unittest.TestCase):
             "has_hm3",
             "has_rho",
             "has_clumps",
+            "n_loci_5e8",
+            "n_unclumped_5e8",
             "n_top_hits",
             "build_elapsed_s",
             "validate_status",
@@ -213,9 +215,35 @@ class TestIndexGenerationAndColumns(unittest.TestCase):
         ]
         rows = [render_stores_row(b) for b in bundles]
         md = render_stores_md(bundles, rows)
-        self.assertIn("| Associations | Clumps | Validated |", md)
-        cells = [line.split("|")[-3].strip() for line in md.splitlines() if line.startswith("| `OGS-0005")][:3]
+        self.assertIn("| Associations | Clumps |", md)
+        header = next(line for line in md.splitlines() if line.startswith("| Store ID"))
+        clumps_column = [cell.strip() for cell in header.split("|")].index("Clumps")
+        store_lines = [line for line in md.splitlines() if line.startswith("| `OGS-0005")][:3]
+        cells = [line.split("|")[clumps_column].strip() for line in store_lines]
         self.assertEqual(cells, ["true", "false", "-"])
+
+    def test_clump_count_views_distinguish_zero_from_unreported(self) -> None:
+        bundles = [
+            create_mock_bundle(
+                self.stores_dir, f"OGS-0005{n}", label=f"clump-counts-{n}",
+                validation_data={"status": "passed", "observed": observed},
+            )
+            for n, observed in enumerate(
+                ({"has_clumps": True, "n_loci_5e8": 1234, "n_unclumped_5e8": 0}, {"n_unclumped_5e8": None}, {})
+            )
+        ]
+        tsv = render_stores_tsv(bundles)
+        rows = csv.DictReader(tsv.splitlines(), delimiter="\t")
+        self.assertEqual(
+            [(row["n_loci_5e8"], row["n_unclumped_5e8"]) for row in rows],
+            [("1234", "0"), ("", ""), ("", "")],
+        )
+        md = render_stores_md(bundles, [render_stores_row(b) for b in bundles])
+        self.assertIn("| Clumps | 5e-8 loci | 5e-8 unclumped rows | Validated |", md)
+        cells = [line.split("|")[-5:-2] for line in md.splitlines() if line.startswith("| `OGS-0005")][:3]
+        self.assertEqual([[value.strip() for value in row] for row in cells], [
+            ["true", "1,234", "0"], ["-", "-", "-"], ["-", "-", "-"],
+        ])
 
     def test_a_non_boolean_store_flag_stops_the_master_list(self) -> None:
         b = create_mock_bundle(
@@ -741,7 +769,7 @@ class TestPublishedCompletionState(unittest.TestCase):
         rows = [render_stores_row(b, artifact_root="/art") for b in (parent, child)]
 
         # Byte-for-byte the rows this repository rendered before #307, with the
-        # empty Store-fact columns a record written before #502 renders.
+        # empty Store-fact columns for measurements added after these records.
         self.assertEqual(
             render_stores_tsv([parent, child], artifact_root="/art"),
             "\n".join(
@@ -757,7 +785,7 @@ class TestPublishedCompletionState(unittest.TestCase):
                     # Rendered from plan(), which names the record since #428.
                     "--admission-record /art/OGS-00042/store.opengwasdb.admission "
                     "--source-assembly hg38\t"
-                    "0.2.0\t1\t1\t0\t100\t180\t4096\t\t\t\t\t12.5\tpassed\t"
+                    "0.2.0\t1\t1\t0\t100\t180\t4096\t\t\t\t\t\t\t12.5\tpassed\t"
                     "NA\tNA\tNA\tNA\tNA\tNA\tNA",
                     "OGS-00043\tlegacy-child\tdense\treference_completed\tbuilt\t"
                     "OGS-00042\tfalse\t/art/OGS-00043/store.opengwasdb\t"
@@ -765,7 +793,7 @@ class TestPublishedCompletionState(unittest.TestCase):
                     "opengwasdb complete-dense /art/OGS-00042/store.opengwasdb "
                     "/art/OGS-00043/store.opengwasdb --release-id OGS-00043 "
                     "--ancestry EUR\t"
-                    "0.2.0\t1\t1\t0\t100\t180\t4096\t\t\t\t\t12.5\tpassed\t"
+                    "0.2.0\t1\t1\t0\t100\t180\t4096\t\t\t\t\t\t\t12.5\tpassed\t"
                     "NA\tNA\tNA\tNA\tNA\tNA\tNA",
                     "",
                 ]
@@ -774,12 +802,12 @@ class TestPublishedCompletionState(unittest.TestCase):
         md = render_stores_md([parent, child], rows)
         self.assertIn(
             "| `OGS-00042` | legacy-parent | false | dense | observed_only | built | "
-            "0.2.0 | 1 | 0 | 100 | 180 | - | passed |",
+            "0.2.0 | 1 | 0 | 100 | 180 | - | - | - | passed |",
             md,
         )
         self.assertIn(
             "| `OGS-00043` | legacy-child | false | dense | reference_completed | built | "
-            "0.2.0 | 1 | 0 | 100 | 180 | - | passed |",
+            "0.2.0 | 1 | 0 | 100 | 180 | - | - | - | passed |",
             md,
         )
         self.assertNotIn("completion pending", md)

@@ -950,13 +950,18 @@ derived   store_id  label  layout  completion_state  status  derived_from  trial
           n_analyses  n_manifest  n_excluded  first_author  publication_pmid
           tissue  context  assigned_ancestry  sample_size  source_url
 observed  format_version  n_variants  n_associations  store_bytes
-          has_hm3  has_rho  has_clumps  n_top_hits  build_elapsed_s  validate_status
+          has_hm3  has_rho  has_clumps  n_loci_5e8  n_unclumped_5e8
+          n_top_hits  build_elapsed_s  validate_status
 ```
 
 `has_hm3`, `has_rho` and `has_clumps` are `true`, `false`, or empty when the Validation Record
 does not say; `n_top_hits` is the recorded mapping as compact JSON, empty while
 it is `null` (#502). `bundle.observed_flag` and `bundle.top_hit_counts_text` are
 the one rule for both, which the Analysis Catalog reads too.
+
+`n_loci_5e8` and `n_unclumped_5e8` are the Clumps step's totals across the
+Analyses it clumped (#454). An unreported count is empty in `stores.tsv` and
+`-` in `STORES.md`. A measured zero appears as `0` in both.
 
 `n_analyses` is admitted membership; `n_manifest` and `n_excluded` keep the
 excluded manifest rows visible (issue #217).
