@@ -177,9 +177,7 @@ def _store_facts(observed: Mapping[str, Any]) -> dict[str, Any]:
             for key in ("has_hm3", "has_rho", "has_clumps")
         }
         counts = release_bundle.top_hit_counts_text(observed)
-        provenance = observed.get("clumps_provenance")
-        if provenance is not None and not isinstance(provenance, dict):
-            raise ValueError("observed.clumps_provenance is not a mapping")
+        provenance = release_bundle.public_clumps_provenance(observed.get("clumps_provenance"))
         encoded = (
             None if provenance is None
             else json.dumps(provenance, sort_keys=True, separators=(",", ":"), allow_nan=False)

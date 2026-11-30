@@ -580,6 +580,68 @@ def top_hit_counts_text(observed: Mapping[str, Any]) -> str | None:
     return json.dumps({str(k): v for k, v in value.items()}, sort_keys=True, separators=(",", ":"))
 
 
+def _public_clumps_ld_identity(value: object, field: str) -> dict[str, Any]:
+    """Validate and copy the public fields of one reported LD Store identity."""
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{field} must be an LD Store identity mapping")
+    digest = value.get("provenance_sha256")
+    if not isinstance(digest, str) or _SHA256_RE.fullmatch(digest) is None:
+        raise ValueError(f"{field}.provenance_sha256 must be a SHA-256 digest")
+    public: dict[str, Any] = {"provenance_sha256": digest}
+    if "samples_sha256" in value:
+        samples = value["samples_sha256"]
+        if samples is not None and (not isinstance(samples, str) or _SHA256_RE.fullmatch(samples) is None):
+            raise ValueError(f"{field}.samples_sha256 must be a SHA-256 digest or null")
+        public["samples_sha256"] = samples
+    for key in ("name", "kind", "format_version", "reference_assembly"):
+        if key in value:
+            text = value[key]
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError(f"{field}.{key} must be non-empty text")
+            public[key] = text
+    for key in ("n", "k", "near_bp", "far_bp", "r_scale"):
+        if key in value:
+            number = value[key]
+            if type(number) is not int or number < 0:
+                raise ValueError(f"{field}.{key} must be a non-negative integer")
+            public[key] = number
+    for key in ("r2", "t_far", "t_partner"):
+        if key in value:
+            threshold = value[key]
+            if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
+                raise ValueError(f"{field}.{key} must be a number from zero to one")
+            public[key] = threshold
+    return public
+
+
+def public_clumps_provenance(value: object) -> dict[str, Any] | None:
+    """The public Clumps fields shared by engine receipts and Validation Records."""
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise ValueError("clumps_provenance must be a mapping or null")
+    public: dict[str, Any] = {}
+    if "kb" in value:
+        kb = value["kb"]
+        if type(kb) not in (int, float) or not 0 < kb < float("inf"):
+            raise ValueError("clumps_provenance.kb must be a positive finite number")
+        public["kb"] = kb
+    for key in ("ld_stores", "ld_stores_y", "ld_stores_mt"):
+        if key not in value:
+            continue
+        field = f"clumps_provenance.{key}"
+        stores = value[key]
+        if not isinstance(stores, Mapping):
+            raise ValueError(f"{field} must be a mapping by Assigned Ancestry")
+        entries: dict[str, dict[str, Any]] = {}
+        for ancestry, identity in stores.items():
+            if not isinstance(ancestry, str) or not ancestry.strip():
+                raise ValueError(f"{field} must have non-empty Assigned Ancestry keys")
+            entries[ancestry] = _public_clumps_ld_identity(identity, f"{field}.{ancestry}")
+        public[key] = entries
+    return public or None
+
+
 def is_completion_pending(bundle: Bundle, published: str | None) -> bool:
     """Whether `published` is the Observed-Only Store this release's completion has not replaced yet.
 
@@ -2270,6 +2332,7 @@ __all__ = [
     "observed_flag",
     "partition_buildable",
     "partition_membership",
+    "public_clumps_provenance",
     "refuse_unbuildable",
     "reserved_options",
     "summarise",

@@ -795,40 +795,22 @@ def clump_facts(
         return facts
     step_name, record = _phase_step(planned_steps, step_records, CLUMP_STEP)  # type: ignore[misc]
     where = record.get("record_path") or f"records/{step_name}.json"
-    payload = _extract_json_from_text(record.get("stdout", "")) or {}
+    stdout = record.get("stdout")
+    try:
+        payload = {} if stdout is None or (isinstance(stdout, str) and not stdout.strip()) else json.loads(stdout)
+        if not isinstance(payload, dict):
+            raise ValueError("expected a JSON object")
+        facts["clumps_provenance"] = bundle.public_clumps_provenance(payload)
+    except (TypeError, ValueError) as exc:
+        raise ObservedMeasurementError(f"The {step_name} step's record {where} has an invalid Clumps receipt: {exc}") from exc
+    clumped = _reported_count(payload, "clumped", step_name, where)
     for key in CLUMP_COUNT_FIELDS:
         facts[key] = _reported_count(payload, key, step_name, where, nullable=True)
-    facts["clumps_provenance"] = _reported_clumps_provenance(payload, step_name, where)
+        if clumped == 0 and facts[key] is not None:
+            raise ObservedMeasurementError(
+                f"The {step_name} step's record {where} reports {key} with no clumped Analyses"
+            )
     return facts
-
-
-def _reported_clumps_provenance(
-    payload: dict[str, Any], step_name: str, where: str,
-) -> dict[str, Any] | None:
-    """The engine's window and LD Store maps, without local locations."""
-    provenance: dict[str, Any] = {}
-    if "kb" in payload:
-        kb = payload["kb"]
-        if type(kb) not in (int, float) or not 0 < kb < float("inf"):
-            raise ObservedMeasurementError(f"The {step_name} step's record {where} must report a positive finite kb")
-        provenance["kb"] = kb
-    for key in ("ld_stores", "ld_stores_y", "ld_stores_mt"):
-        if key not in payload:
-            continue
-        stores = payload[key]
-        if not isinstance(stores, dict):
-            raise ObservedMeasurementError(f"The {step_name} step's record {where} must report {key} as a mapping")
-        entries: dict[str, dict[str, Any]] = {}
-        for ancestry, identity in stores.items():
-            digest = identity.get("provenance_sha256") if isinstance(identity, dict) else None
-            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
-                raise ObservedMeasurementError(
-                    f"The {step_name} step's record {where} must report an LD Store provenance SHA-256 for "
-                    f"{key}[{ancestry!r}]"
-                )
-            entries[ancestry] = {field: value for field, value in identity.items() if field != "location"}
-        provenance[key] = entries
-    return provenance or None
 
 
 def read_format_version(store_dir: Path) -> str:

@@ -732,7 +732,9 @@ class TestStoreFacts(unittest.TestCase):
         clump_path = paths.record_path(b.store_id, "clump", root=artifact_root)
         receipt = run.read_record(clump_path)
         payload = json.loads(receipt["stdout"])
-        payload["ld_stores"] = {"EUR": {**ld_identity, "location": "/local/eur.zarr"}}
+        payload["ld_stores"] = {"EUR": {
+            **ld_identity, "location": "/local/eur.zarr", "scratch": {"location": "/local/scratch"},
+        }}
         payload["ld_stores_y"] = {}
         payload["kb"] = 10_000
         receipt["stdout"] = json.dumps(payload)
@@ -776,9 +778,32 @@ class TestStoreFacts(unittest.TestCase):
             '{"n_loci_5e8": "16"}', '{"n_unclumped_5e8": -1}', '{"n_loci_5e8": true}',
             '{"ld_stores": []}', '{"ld_stores_y": {"EUR": "an LD Store"}}',
             '{"kb": false}', '{"kb": 0}', '{"kb": Infinity}', '{"kb": "10000"}',
+            '{"n_loci_5e8":', '[]', '{"ld_stores": {}} trailing',
         ):
-            with self.assertRaises(register.ObservedMeasurementError):
-                register.clump_facts(steps, {"clump": {**ok, "stdout": bad}})
+            with self.subTest(stdout=bad):
+                with self.assertRaises(register.ObservedMeasurementError):
+                    register.clump_facts(steps, {"clump": {**ok, "stdout": bad}})
+
+        for stdout in (None, "", " \n"):
+            facts = register.clump_facts(steps, {"clump": {**ok, "stdout": stdout}})
+            self.assertIs(facts["has_clumps"], True)
+            self.assertIsNone(facts["clumps_provenance"])
+
+    def test_clump_counts_require_a_clumped_analysis_when_the_receipt_reports_it(self) -> None:
+        steps = [Step("clump", [], [], [])]
+        for count, value in (("n_loci_5e8", 0), ("n_unclumped_5e8", 7)):
+            with self.subTest(count=count):
+                receipt = {
+                    "success": True, "exit_code": 0, "stdout": json.dumps({"clumped": 0, count: value}),
+                }
+                with self.assertRaisesRegex(register.ObservedMeasurementError, count):
+                    register.clump_facts(steps, {"clump": receipt})
+
+        for summary, expected in (({"clumped": 0, "n_unclumped_5e8": None}, None),
+                                  ({"clumped": 1, "n_unclumped_5e8": 0}, 0),
+                                  ({"n_unclumped_5e8": 7}, 7)):
+            receipt = {"success": True, "exit_code": 0, "stdout": json.dumps(summary)}
+            self.assertEqual(register.clump_facts(steps, {"clump": receipt})["n_unclumped_5e8"], expected)
 
     def test_a_completion_phase_reads_its_own_steps(self) -> None:
         """A release completing its own Store reports what its completion phase built (ADR 0037)."""

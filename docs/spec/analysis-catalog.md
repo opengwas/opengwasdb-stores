@@ -134,7 +134,9 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `clumps_provenance` is the Validation Record's LD Store identity maps and
   reported window in kilobases as compact JSON `TEXT`, or `NULL` when
   unreported. It identifies the LD Stores for that release even if the
-  registry's Assigned Ancestry defaults later change.
+  registry's Assigned Ancestry defaults later change. The catalogue takes
+  the same public provenance fields as register and refuses malformed
+  provenance.
   `n_top_hits` is the record's threshold-to-count mapping as compact JSON
   `TEXT`, `NULL` until opengwas/opengwasdb#488 reports the counts (#502). A
   flag that is not a boolean, a malformed Clumps count, or Top-Hit counts
