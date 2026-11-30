@@ -1296,7 +1296,9 @@ Two consequences are contract, not incidental:
   `build` or `complete` for a separate parent. With a 0.4.0 writer, a reused
   parent must report format 0.4.0 and `completion_state: observed_only` in
   either lineage. A preceding `build` supplies a fresh Observed-Only
-  parent. The guard refuses a missing parent with no eligible producer,
+  parent. On retry at ordinary registration, the guard checks the staged
+  `store.opengwasdb.partial` directory when it is the Store the register job
+  will publish. The guard refuses a missing parent with no eligible producer,
   and a schedule that also completes a distinct parent or publishes its
   completed Store, before snapshots and Store-writing jobs (#572). Every
   completed-release build ticket must supply a rebuilt parent.

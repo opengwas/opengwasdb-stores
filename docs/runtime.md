@@ -196,6 +196,10 @@ proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
   The guard refuses a run that also schedules the distinct parent's
   `complete` job or a retry of its replacement publication
   (`completion-register`). [ADR 0034](adr/0034-indexed-variant-subsets-in-release-planning.md)
+* for a pending 0.4.0 build registration, the guard checks
+  `store.opengwasdb.partial` if it exists as a directory. Otherwise it checks
+  the canonical Store, which is also the source when ordinary registration
+  is absent from the schedule;
 * a missing parent with no scheduled producer is refused before snapshots
   and Store-writing jobs.
 

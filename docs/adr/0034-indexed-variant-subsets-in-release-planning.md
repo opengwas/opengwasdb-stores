@@ -145,6 +145,12 @@ Release and direct Snakemake preflight identify that publication through
 the scheduled register record. An ordinary build register and a release's
 own later replacement publication remain valid.
 
+When completion resumes after a parent build with ordinary registration
+still scheduled, the guard checks the Store that registration will publish.
+It inspects the staged `store.opengwasdb.partial` directory if present and
+otherwise inspects the canonical Store. A partial directory without scheduled
+ordinary registration cannot supply the completion parent.
+
 Named jobs determine the scheduled phases. The Runtime Guard also accepts
 coarse inputs without step names. A coarse parent schedule counts as a
 possible replacement when its plan includes completion.

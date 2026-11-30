@@ -49,7 +49,7 @@ from pathlib import Path
 
 from ogstores import bundle as bundle_module
 from ogstores import engine, paths, run
-from ogstores.plan import COMPLETION_PHASE, REGISTER_STEPS, Step, completion_step_name, plan
+from ogstores.plan import BUILD_PHASE, COMPLETION_PHASE, REGISTER_STEPS, Step, completion_step_name, plan
 
 OPENGWASDB_GIT_URL: str = engine.OPENGWASDB_GIT_URL
 
@@ -361,11 +361,11 @@ def verify_runtime_for_releases(
     checks every possible writer when the same release has no named steps.
     A possible `complete` job for a distinct parent counts as a conflict.
     If both forms are supplied for one release, the named steps define the
-    writer check. `scheduled_records` carries the records those jobs will
-    write, including replacement publication with no scheduled `complete`
-    step. Every check happens before the entry point snapshots anything or
-    a build writes a Store. The returned `RuntimeIdentity` is what the run
-    records as its runtime.
+    writer check. `scheduled_records` identifies ordinary registration and
+    replacement publication even when neither Store writer is scheduled.
+    Every check happens before the entry point snapshots anything or a build
+    writes a Store. The returned `RuntimeIdentity` is what the run records
+    as its runtime.
 
     `handoff` is the entry point's `RuntimeIdentity.handoff()`, which the
     Snakefile's `onstart` check receives through `VERIFIED_RUNTIME_ENV`. Its
@@ -422,11 +422,14 @@ def verify_runtime_for_releases(
 
     cpra_runtime = REQUIRED_FORMAT_VERSION == "0.4.0"
     accepted_formats = {REQUIRED_FORMAT_VERSION} if cpra_runtime else WRITABLE_FORMAT_VERSIONS
+    build_register = REGISTER_STEPS[BUILD_PHASE]
     completion_register = REGISTER_STEPS[COMPLETION_PHASE]
-    completion_publications: set[tuple[str, str]] = set()
+    publication_records: set[tuple[str, str, str | None]] = set()
     if cpra_runtime:
-        completion_publications = {
-            (root, store_id) for root, store_id, record in scheduled_records if record == completion_register
+        publication_records = {
+            (root, store_id, record)
+            for root, store_id, record in scheduled_records
+            if record in (build_register, completion_register)
         }
     completion_parents: dict[tuple[str, str], str] = {}
     for (root, store_id), steps in steps_by_store.items():
@@ -454,7 +457,7 @@ def verify_runtime_for_releases(
         parent_key = (root, parent_id)
         if cpra_runtime:
             if parent_id != store_id and (
-                parent_key in completion_parents or parent_key in completion_publications
+                parent_key in completion_parents or (root, parent_id, completion_register) in publication_records
             ):
                 # The child depends on the parent's register record. A separate
                 # completion can publish at that same Store path, including a
@@ -503,6 +506,11 @@ def verify_runtime_for_releases(
 
     for (root, store_id), parent_id in sorted(parents_to_inspect.items()):
         parent_store = paths.store_path(parent_id, root=root)
+        if (root, parent_id, build_register) in publication_records:
+            # Ordinary registration publishes the staged Store when it exists.
+            staged_parent = paths.partial_store_path(parent_id, root=root)
+            if staged_parent.is_dir():
+                parent_store = staged_parent
         if not parent_store.is_dir():
             if cpra_runtime:
                 raise CompletionParentFormatError(
