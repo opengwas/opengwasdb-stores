@@ -9,16 +9,72 @@ run, not a flag an operator may leave out (#348).
 """
 from __future__ import annotations
 
-import argparse, csv, json, subprocess, sys
+import argparse, csv, functools, json, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 # sample_blocks is the one sampling policy the gate, the repair and this script
 # share; it is imported here so that is visible from the module that builds a
 # panel, and so a test can assert the identity (#348).
+from ld_registry.conversion import ConversionRefusal, provenance_converted_from, sha256_of
+from materialize_reference import HAPLOID
 from verify_block import ANCESTRY_REFERENCE, gate_panel, sample_blocks  # noqa: F401
 
 DEFAULT_JOBS = 4  # memory-bound: each worker materialises one block
+# Y and MT are the engine's conversion (`opengwasdb ld convert`): complete variants only, at the engine's MAC floor, over
+# the samples it kept. Their blocks take that floor from the conversion's own record (`provenance.mac_min`), so nothing
+# here restates or overrides the owner's rule. Each block's provenance records the floor, the zone (`ploidy`) and the
+# conversion's drops (`conversion`).
+
+
+@functools.cache
+def keep_sha256(keep: Path) -> str:
+    """A keep file's hash, taken once per run however many blocks are built from it."""
+    return sha256_of(keep)
+
+
+def conversion_of(source: Path, keep: Path) -> dict[str, object]:
+    """The `provenance` of the conversion record of the Y or MT fileset at ``source``, which must have been converted
+    from ``keep`` (compared by sha256: a fileset made from another keep, such as the related members' one, is refused).
+    The record is read, and the keep compared, by `ld_registry.conversion`; a malformed record is refused by name."""
+    try:
+        return provenance_converted_from(Path(f"{source}.conversion.json"), keep, keep_sha256(keep))
+    except ConversionRefusal as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+def variant_floor(chrom: str, args: argparse.Namespace,
+                  conversion: dict[str, object] | None = None) -> tuple[int | None, float | None, float | None]:
+    """The (MAC, MAF, missingness ceiling) a chromosome's blocks are built under. Y and MT take their conversion's MAC
+    floor and no missing call, whatever ``--maf`` says (owner rulings, #519 and #428); a MAF floor replaces the MAC floor
+    on the autosomes and X, as before (#241)."""
+    if chrom in HAPLOID:
+        if conversion is None: raise ValueError(f"chromosome {chrom} takes its floor from its conversion record, and none was given")
+        return int(conversion["mac_min"]), None, 0.0
+    return (None, args.maf, args.max_missing) if args.maf is not None else (args.mac, None, args.max_missing)
+
+
+def source_prefix(row: dict[str, str], genotype_root: Path) -> Path:
+    ancestry_root = genotype_root / row["ancestry"]
+    return (ancestry_root if ancestry_root.is_dir() else genotype_root) / f'chr{row["chr"]}'
+
+
+def block_command(row: dict[str, str], genotype_root: Path, members: Path, reference_root: Path,
+                  args: argparse.Namespace, script: Path) -> tuple[str, ...]:
+    anc, chrom = row["ancestry"], row["chr"]
+    base = reference_root / anc / chrom / f'{row["start"]}-{row["end"]}'
+    source = source_prefix(row, genotype_root)
+    mac, maf, missing = variant_floor(chrom, args, conversion_of(source, members / f"{anc}.keep") if chrom in HAPLOID else None)
+    # Y and MT are built from the conversion's effective keep (the males and covered samples it kept), whose record
+    # carries what it dropped; the other chromosomes from the ancestry's keep.
+    keep = Path(f"{source}.keep") if chrom in HAPLOID else members / f"{anc}.keep"
+    return (sys.executable, str(script), "--pfile", str(source),
+            "--keep", str(keep), "--chrom", chrom, "--start", row["start"],
+            "--end", row["end"], "--out", str(base),
+            *(("--maf", str(maf)) if maf is not None else ("--mac", str(mac))),
+            *(("--max-missing", str(missing)) if missing is not None else ()),
+            "--cumvar", str(args.cumvar), "--min-k", str(args.min_k),
+            *(("--conversion", f"{source}.conversion.json") if chrom in HAPLOID else ()))
 
 
 def valid(base: Path) -> bool:
@@ -28,6 +84,14 @@ def valid(base: Path) -> bool:
                 base.with_suffix(".ldeig.npz").stat().st_size > 0 and
                 p["n_variants_retained"] > 0 and p["components_retained"] > 0)
     except (OSError, ValueError, KeyError): return False
+
+
+def built_from(base: Path, conversion: dict[str, object] | None) -> bool:
+    """Whether a built Y or MT block was made from the fileset the current conversion record describes: its
+    provenance's `conversion` (counts, keep and samples hashes) is that record's, so a reconversion, from another keep
+    or other rules, makes every block built from the old one stale. Other chromosomes carry none."""
+    if conversion is None: return True
+    return json.loads(base.with_suffix(".provenance.json").read_text()).get("conversion") == conversion
 
 
 def built_floor(base: Path) -> tuple[object, ...]:
@@ -56,7 +120,7 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=DEFAULT_JOBS)
     floor = ap.add_mutually_exclusive_group()
     floor.add_argument("--mac", type=int, default=50)
-    floor.add_argument("--maf", type=float, help="MAF floor over called individuals; replaces --mac")
+    floor.add_argument("--maf", type=float, help="MAF floor over called individuals; replaces --mac on the autosomes and X (Y and MT keep MAC 10)")
     ap.add_argument("--max-missing", type=float, help="Drop variants with a larger share of individuals uncalled")
     ap.add_argument("--cumvar", type=float, default=.99); ap.add_argument("--min-k", type=int, default=250)
     ap.add_argument("--force", action="store_true", help="Rebuild blocks with valid existing outputs")
@@ -67,8 +131,6 @@ def main() -> int:
     args = ap.parse_args()
     if args.jobs < 1: ap.error("--jobs must be >= 1")
     script = Path(__file__).with_name("construct_block.py")
-    floor = (((None, args.maf) if args.maf is not None else (args.mac, None))
-             + (args.max_missing, "keep_highest_maf", True))  # what construct_block.py now builds
     jobs, stale = [], []
     with args.regions.open() as fh:
         for row in csv.DictReader(fh, delimiter="\t"):
@@ -76,20 +138,17 @@ def main() -> int:
             if anc not in args.ancestries: continue
             base = args.reference_root / anc / row["chr"] / f'{row["start"]}-{row["end"]}'
             if valid(base) and not args.force:
-                if built_floor(base) != floor: stale.append(f"{anc}/{row['chr']}/{base.name}")
+                # what construct_block.py now builds: this chromosome's floor, the collision rule, source alleles
+                conversion = conversion_of(source_prefix(row, args.genotype_root), args.members / f"{anc}.keep") \
+                    if row["chr"] in HAPLOID else None
+                mac, maf, missing = variant_floor(row["chr"], args, conversion)
+                if built_floor(base) != (mac, maf, missing, "keep_highest_maf", True) or not built_from(base, conversion):
+                    stale.append(f"{anc}/{row['chr']}/{base.name}")
                 continue
-            keep = args.members / f"{anc}.keep"
-            ancestry_root = args.genotype_root / anc
-            source = (ancestry_root if ancestry_root.is_dir() else args.genotype_root) / f'chr{row["chr"]}'
-            cmd = (sys.executable, str(script), "--pfile", str(source),
-                   "--keep", str(keep), "--chrom", row["chr"], "--start", row["start"],
-                   "--end", row["end"], "--out", str(base),
-                   *(("--maf", str(args.maf)) if args.maf is not None else ("--mac", str(args.mac))),
-                   *(("--max-missing", str(args.max_missing)) if args.max_missing is not None else ()),
-                   "--cumvar", str(args.cumvar), "--min-k", str(args.min_k))
-            jobs.append((f"{anc}/{row['chr']}/{base.name}", *cmd))
+            jobs.append((f"{anc}/{row['chr']}/{base.name}",
+                         *block_command(row, args.genotype_root, args.members, args.reference_root, args, script)))
     if stale:
-        ap.error(f"{len(stale)} built block(s) have a different variant floor (e.g. {stale[0]}); "
+        ap.error(f"{len(stale)} built block(s) have a different variant floor or were built from another conversion (e.g. {stale[0]}); "
                  "rebuild them with --force or use another --reference-root")
     failures = args.reference_root / "failures.tsv"
     failures.parent.mkdir(parents=True, exist_ok=True)
