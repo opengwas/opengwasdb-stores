@@ -599,18 +599,25 @@ def _public_clumps_ld_identity(value: object, field: str) -> dict[str, Any]:
             if not isinstance(text, str) or not text.strip():
                 raise ValueError(f"{field}.{key} must be non-empty text")
             public[key] = text
-    for key in ("n", "k", "near_bp", "far_bp", "r_scale"):
+    for key in ("n", "k", "near_bp", "far_bp"):
         if key in value:
             number = value[key]
             if type(number) is not int or number < 0:
                 raise ValueError(f"{field}.{key} must be a non-negative integer")
             public[key] = number
+    if "r_scale" in value:
+        scale = value["r_scale"]
+        if type(scale) is not int or scale <= 0:
+            raise ValueError(f"{field}.r_scale must be a positive integer")
+        public["r_scale"] = scale
     for key in ("r2", "t_far", "t_partner"):
         if key in value:
             threshold = value[key]
             if type(threshold) not in (int, float) or not 0 <= threshold <= 1:
                 raise ValueError(f"{field}.{key} must be a number from zero to one")
             public[key] = threshold
+    if "r2" in public and "t_far" in public and public["r2"] != public["t_far"]:
+        raise ValueError(f"{field}.r2 must equal its reported t_far")
     return public
 
 
@@ -1505,11 +1512,21 @@ VALIDATED_RECORD_STATUSES: frozenset[str] = frozenset({"passed", "passed_with_wa
 
 
 def _check_validation(bundle: Bundle) -> list[str]:
+    errors: list[str] = []
+    validation = bundle.validation
+    observed = validation.get("observed") if isinstance(validation, Mapping) else None
+    if isinstance(observed, Mapping) and "clumps_provenance" in observed:
+        try:
+            public_clumps_provenance(observed["clumps_provenance"])
+        except ValueError as exc:
+            errors.append(f"validation.yaml observed.{exc}")
+
     release = bundle.release if isinstance(bundle.release, Mapping) else {}
     status = release.get("status")
     if status not in {"built", "validated"}:
-        return []
-    validation, errors = _document_errors(bundle.validation, "validation.yaml")
+        return errors
+    validation, document_errors = _document_errors(validation, "validation.yaml")
+    errors.extend(document_errors)
     if validation is None:
         return errors
     validation_status = validation.get("status")

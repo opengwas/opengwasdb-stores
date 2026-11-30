@@ -476,7 +476,9 @@ class StoreFactsTest(TempDirCase):
     def test_clumps_provenance_uses_the_validation_record(self) -> None:
         provenance = {
             "kb": 10_000,
-            "ld_stores": {"EUR": {"name": "eur-fixture", "provenance_sha256": "e" * 64, "r2": 0.1}},
+            "ld_stores": {"EUR": {
+                "name": "eur-fixture", "provenance_sha256": "e" * 64, "r2": 0.1, "r_scale": 511, "t_far": 0.1,
+            }},
             "ld_stores_y": {},
             "ld_stores_mt": {"EUR": {"provenance_sha256": "a" * 64, "samples_sha256": None}},
         }
@@ -499,7 +501,8 @@ class StoreFactsTest(TempDirCase):
         recorded, legacy, explicit_null = query(self.root, "SELECT clumps_provenance FROM stores ORDER BY store_id")
         expected = (
             '{"kb":10000,"ld_stores":{"EUR":{"name":"eur-fixture",'
-            '"provenance_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","r2":0.1}},'
+            '"provenance_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",'
+            '"r2":0.1,"r_scale":511,"t_far":0.1}},'
             '"ld_stores_mt":{"EUR":{"provenance_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
             '"samples_sha256":null}},"ld_stores_y":{}}'
         )
@@ -516,6 +519,8 @@ class StoreFactsTest(TempDirCase):
             ({"ld_stores_y": []}, "ld_stores_y"),
             ({"ld_stores_mt": {"EUR": {"provenance_sha256": "wrong"}}}, "provenance_sha256"),
             ({"ld_stores": {"EUR": {"provenance_sha256": "e" * 64, "r2": True}}}, "r2"),
+            ({"ld_stores": {"EUR": {"provenance_sha256": "e" * 64, "r2": 0.2, "t_far": 0.1}}}, "r2"),
+            ({"ld_stores": {"EUR": {"provenance_sha256": "e" * 64, "r_scale": 0}}}, "r_scale"),
         )
         for number, (provenance, _) in enumerate(bad_records, start=1):
             write_bundle(

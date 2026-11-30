@@ -1600,6 +1600,29 @@ class TestBundleContract(unittest.TestCase):
                 record_check()
                 self.assertEqual(bundle.check(checked, registry_root=self.tmp_dir), [])
 
+    def test_bundle_checks_reported_clumps_provenance(self) -> None:
+        made = self.make_bundle(status="validated")
+        legacy_identity = {"provenance_sha256": "a" * 64, "r2": 0.1}
+        for observed, expected_error in (
+            ({"unrelated_extension": []}, None),
+            ({"clumps_provenance": None}, None),
+            ({"clumps_provenance": {"ld_stores": {"EUR": legacy_identity}, "extension": []}}, None),
+            ({"clumps_provenance": {"kb": -1}}, "clumps_provenance.kb"),
+        ):
+            with self.subTest(observed=observed):
+                (made.root / "validation.yaml").write_text(
+                    yaml.safe_dump({"status": "passed", "observed": observed}), encoding="utf-8",
+                )
+                checked = bundle.load(made.store_id, registry_root=self.tmp_dir)
+                errors = bundle.check(checked, registry_root=self.tmp_dir)
+                record_check()
+                if expected_error is None:
+                    self.assertEqual(errors, [])
+                else:
+                    self.assertTrue(
+                        any("validation.yaml" in error and expected_error in error for error in errors), errors,
+                    )
+
     def test_candidate_allows_unresolved_rows_without_validation_record(self) -> None:
         unresolved = (
             "analysis_id\tstored_effect_scale\tsample_size_kind\t"
