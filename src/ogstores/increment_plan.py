@@ -1,0 +1,198 @@
+"""Read-only command planning for the Registry's Hybrid increment route (ADR 0045)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from ogstores import amendment, bundle, increment, manifest, paths, plan
+
+
+@dataclass(frozen=True)
+class IncrementReferences:
+    """The explicit CPRA writer pins and the ordered Clumps/validation LD inputs."""
+
+    build: dict[str, str]
+    complete: dict[str, str]
+    ld_argv: list[str]
+    ld_inputs: list[Path]
+
+
+def declared_increment_references(release: bundle.Bundle) -> IncrementReferences:
+    """Reuse the phase and chromosome-specific reference contracts of the Build Recipe."""
+    build = bundle.declared_reference_pins(release, "build")
+    complete = bundle.declared_reference_pins(release, "complete")
+    ld_argv, ld_inputs = plan.declared_ld_stores(release.build.get("post") or {})
+    return IncrementReferences(build, complete, ld_argv, ld_inputs)
+
+
+@dataclass(frozen=True)
+class IncrementPlan:
+    """Exact argv for staging and the files needed to derive the Increment's Analyses."""
+
+    source_manifest: Path | None
+    build_manifest: Path | None
+    build_exclusions: Path | None
+    steps: list[plan.Step]
+
+    @property
+    def splice_plan_argv(self) -> list[str]:
+        return [*self.steps[-1].argv, "--plan"]
+
+
+def plan_increment(
+    release: bundle.Bundle, number: int, artifact_root: Path | str, *, source_format: str,
+) -> IncrementPlan:
+    """Plan an accepted Increment Bundle before the route creates or executes anything.
+
+    The caller supplies the staged Artifact Root and format read from the parent Store.
+    The lifecycle must check runtime and publication preconditions before running these
+    commands. The engine owns both the splice proof and the validation verdict.
+    """
+    if source_format not in {"0.3.0", "0.3.1"}:
+        raise ValueError(f"Store format {source_format} requires a compatible engine splice route")
+    root = Path(artifact_root).resolve()
+    errors = amendment.increment_changes(release, number, root)
+    if errors:
+        raise ValueError("\n".join(errors))
+
+    refs = declared_increment_references(release)
+    if refs.build or refs.complete:
+        raise ValueError(f"{release.store_id} declares CPRA inputs for a Store format {source_format} splice")
+    change = increment.get(release, number)
+    number_label = increment.directory_name(number)
+    stem = f"increment-{number_label}"
+    source_record = change.root / increment.SOURCE_RECORD_FILE
+    parent = paths.store_path(release.store_id, root)
+    staged = paths.partial_store_path(release.store_id, root)
+    for path in (parent, staged):
+        paths.require_stage_path(path, root)
+
+    adds = any(
+        not manifest.classify_exclusion(row.get(manifest.EXCLUDE_COLUMN), i, row["analysis_id"])
+        for i, row in enumerate(change.rows()[1])
+    )
+    source_manifest = build_manifest = exclusions = completed = None
+    steps: list[plan.Step] = []
+    destinations: list[Path] = []
+    if adds:
+        work = paths.work_dir(release.store_id, root) / "increments" / number_label
+        stores = paths.store_dir(release.store_id, root) / "increments" / number_label
+        source_manifest = change.analyses_path
+        build_manifest = work / "analyses.tsv"
+        exclusions = work / "analyses.exclusions.json"
+        completed = stores / "completed.opengwasdb"
+        destinations.extend((build_manifest, exclusions))
+        steps.extend(_increment_steps(release, root, stem, build_manifest, completed, parent, source_record))
+
+    steps.append(_splice_step(release, change, stem, parent, staged, completed, source_record, refs))
+    for step in steps:
+        destinations.extend(step.outputs)
+    for path in destinations:
+        paths.require_stage_path(path, root)
+    return IncrementPlan(source_manifest, build_manifest, exclusions, steps)
+
+
+def _increment_steps(
+    release: bundle.Bundle, root: Path, stem: str, build_manifest: Path,
+    completed: Path, parent: Path, source_record: Path,
+) -> list[plan.Step]:
+    owned = ("store-id", "release-id", "increment-of", "source-record", "admission-record", "overwrite", "resume")
+    for phase in ("build", "complete"):
+        options = (release.build.get(phase) or {}).get("options") or {}
+        overridden = bundle.reserved_options(options, owned)
+        if overridden:
+            raise ValueError(f"{release.store_id} {phase}.options overrides Increment options {overridden}")
+
+    build_options = (release.build.get("build") or {}).get("options") or {}
+    if bundle.reserved_options(build_options, ("eaf-reference",)):
+        raise ValueError(
+            f"{release.store_id} build.options cannot set --eaf-reference for an Increment. "
+            "The engine checks EAF orientation against the parent Store’s EAF Baselines."
+        )
+
+    ordinary = {step.name: step for step in plan.plan(release, root)}
+    build, complete = ordinary["build"], ordinary["complete"]
+    check = ordinary[plan.OBSERVED_VIEW_CHECK_STEP]
+    observed = completed.with_name("observed.opengwasdb")
+    admission = build_manifest.parent / "admission"
+    verdict = build_manifest.parent / plan.OBSERVED_VIEW_VERDICT_FILENAME
+    build_argv = [*build.argv[:2], str(build_manifest), str(observed), *build.argv[4:]]
+    build_argv[build_argv.index("--release-id") + 1] = f"{release.store_id}-{stem}"
+    build_argv[build_argv.index("--admission-record") + 1] = str(admission)
+    build_argv.extend(("--increment-of", str(parent), "--source-record", str(source_record)))
+    build_inputs = [
+        build_manifest if path == paths.build_manifest_path(release.store_id, root) else path
+        for path in build.inputs
+    ]
+    axis_input = _required_path_option(build_argv, "--variant-reference")
+    panel_inputs = _path_options(build_argv, "--reference-panel")
+    for path in (axis_input, *panel_inputs):
+        if path not in build_inputs:
+            build_inputs.append(path)
+
+    complete_argv = [*complete.argv[:2], str(observed), str(completed), *complete.argv[4:]]
+    complete_argv[complete_argv.index("--release-id") + 1] = f"{release.store_id}-{stem}-completed"
+    check_argv = [*check.argv[:2], str(observed), str(completed), *check.argv[4:]]
+    check_argv[check_argv.index("--output") + 1] = str(verdict)
+    return [
+        replace(build, name=f"{stem}-build", argv=build_argv,
+                inputs=[*build_inputs, parent, source_record], outputs=[observed, admission]),
+        replace(complete, name=f"{stem}-complete", argv=complete_argv,
+                inputs=[observed, _required_path_option(complete_argv, "--ld-panel")],
+                outputs=[completed], published_store_arg=None),
+        replace(check, name=f"{stem}-observed-view-check", argv=check_argv,
+                inputs=[observed, completed], outputs=[verdict], published_store_arg=None),
+    ]
+
+
+def _path_options(argv: list[str], flag: str) -> list[Path]:
+    inputs: list[Path] = []
+    for i, token in enumerate(argv):
+        name, inline, value = token.partition("=")
+        if name != flag:
+            continue
+        if not inline:
+            value = argv[i + 1] if i + 1 < len(argv) else ""
+        if not value or value.startswith("--"):
+            raise ValueError(f"{argv[1]} requires a path for {flag}")
+        inputs.append(Path(value))
+    return inputs
+
+
+def _required_path_option(argv: list[str], flag: str) -> Path:
+    inputs = _path_options(argv, flag)
+    if len(inputs) != 1:
+        raise ValueError(f"{argv[1]} for an Increment needs exactly one declared {flag} path")
+    return inputs[0]
+
+
+def _splice_step(
+    release: bundle.Bundle, change: increment.Increment, stem: str, parent: Path, staged: Path,
+    completed: Path | None, source_record: Path, refs: IncrementReferences,
+) -> plan.Step:
+    attestation = json.loads(source_record.read_text(encoding="utf-8"))
+    argv = [
+        "opengwasdb", "splice-release", str(parent), str(staged),
+        "--source-record", str(source_record), "--reason", change.document["reason"],
+        *refs.ld_argv,
+    ]
+    inputs = [parent, source_record, *refs.ld_inputs]
+    if completed is not None:
+        argv.extend(("--add", str(completed)))
+        inputs.append(completed)
+    for analysis_id in change.drop_ids:
+        if "," in analysis_id:
+            raise ValueError(f"splice --drop cannot represent analysis_id {analysis_id!r}")
+        argv.extend(("--drop", analysis_id))
+    for name, subset in sorted(attestation["indexed_subsets"].items()):
+        if not bundle.is_valid_indexed_subset_name(name):
+            raise ValueError(f"invalid Indexed Variant Subset name {name!r} in {source_record}")
+        path = subset["variant_list_path"]
+        argv.extend(("--indexed-subset", f"{name}={path},{subset['overflow_only']}"))
+        inputs.append(Path(path))
+    workers = plan.declared_worker_count(release, "complete", "build")
+    if workers is not None:
+        argv.extend(("--n-workers", str(workers)))
+    return plan.Step(f"{stem}-splice", argv, inputs, [staged], reference_inputs=tuple(refs.ld_inputs))
