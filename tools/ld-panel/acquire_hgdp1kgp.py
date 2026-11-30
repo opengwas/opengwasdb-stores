@@ -5,14 +5,18 @@ from __future__ import annotations
 import argparse, csv, gzip, json, re, subprocess
 from pathlib import Path
 
+from ld_registry.record import AUTOSOMES, SEX_CHROMOSOMES
+
 BASE = "https://storage.googleapis.com/gcp-public-data--gnomad/release/3.1.2/vcf/genomes"
 META = "gnomad.genomes.v3.1.2.hgdp_1kg_subset_sample_meta.tsv.bgz"
 #: The cohort table with the sex columns (#519). A new name: the table written before it stays byte-identical for the
-#: panels and repairs that read it, and a run that needs sex is pointed at this one.
+#: panels and repairs that read it, and a run that needs sex is pointed at this one. It is written only when X or Y is
+#: asked for (`--chromosomes`); a run without them writes `COHORT_BASE`, as before.
 COHORT = "cohort_populations.sexed.tsv"
-#: The autosomes, X and Y: the chromosomes the panels cover (#519, ADR 0109). MT is not in the
-#: per-chromosome VCFs; its source is gnomAD's sparse MatrixTable.
-DEFAULT_CHROMOSOMES = [str(i) for i in range(1, 23)] + ["X", "Y"]
+COHORT_BASE = "cohort_populations.tsv"
+#: What a run fetches unless told otherwise: the autosomes, as before. X and Y are opt-in; MT is not in the
+#: per-chromosome VCFs (its source is gnomAD's sparse MatrixTable).
+DEFAULT_CHROMOSOMES = list(AUTOSOMES)
 #: plink2 `--update-sex` codes for gnomAD's `sex_karyotype`, the same rule as the engine's
 #: `scripts/ld/make_sex_file.py` (`CODES`): XY is male (1), XX female (2), any other karyotype
 #: (`X`, `XXY`, `XYY`, `ambiguous`) or none is unknown (0), which membership refuses for a kept sample.
@@ -57,17 +61,29 @@ def verify_index(path: Path, *, run=subprocess.run) -> None:
         check=True, stdout=subprocess.DEVNULL)
 
 
-def labels(meta: Path, output: Path) -> None:
+def cohort_name(chromosomes: list[str]) -> str:
+    """The cohort table a run over `chromosomes` reads and writes: the sexed one when X or Y is among them."""
+    return COHORT if set(chromosomes) & set(SEX_CHROMOSOMES) else COHORT_BASE
+
+
+def write_marker(path: Path, text: str) -> None:
+    """A `.complete` marker, written when absent or different: a rerun leaves an identical one (and its mtime) alone."""
+    if path.exists() and path.read_text() == text: return
+    path.write_text(text)
+
+
+def labels(meta: Path, output: Path, sexed: bool = False) -> None:
+    """The cohort table: main's five columns, or with `sexed` the karyotype and its plink sex code too (#519)."""
     marker = output.with_name(output.name + ".complete")
-    # A table written before sex was kept (#519) lacks the column, so it is not the cache.
+    # A sexed table written before sex was kept lacks the column, so it is not the cache.
     if output.exists() and marker.exists():
         with output.open() as cached:
-            if "sex_karyotype" in cached.readline(): return
+            if not sexed or "sex_karyotype" in cached.readline(): return
     tmp = output.with_suffix(".tmp")
+    columns = ["sample", "population", "project", "genetic_region", "high_quality"] + (["sex_karyotype", "sex"] if sexed else [])
     with gzip.open(meta, "rt") as source, tmp.open("w", newline="") as dest:
         reader = csv.DictReader(source, delimiter="\t")
-        writer = csv.DictWriter(dest, fieldnames=["sample", "population", "project", "genetic_region",
-                                                     "high_quality", "sex_karyotype", "sex"], delimiter="\t")
+        writer = csv.DictWriter(dest, fieldnames=columns, delimiter="\t")
         writer.writeheader()
         for row in reader:
             detail = json.loads(row["hgdp_tgp_meta"]) if row["hgdp_tgp_meta"] else {}
@@ -76,29 +92,31 @@ def labels(meta: Path, output: Path) -> None:
                              "project": detail.get("project", ""),
                              "genetic_region": detail.get("genetic_region", ""),
                              "high_quality": row["high_quality"],
-                             "sex_karyotype": karyotype, "sex": sex_code(karyotype)})
-    tmp.replace(output); marker.write_text("gnomAD-v3.1.2 metadata\n")
+                             **({"sex_karyotype": karyotype, "sex": sex_code(karyotype)} if sexed else {})})
+    tmp.replace(output); write_marker(marker, "gnomAD-v3.1.2 metadata\n")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cache", type=Path, required=True)
-    ap.add_argument("--chromosomes", nargs="+", default=DEFAULT_CHROMOSOMES)
+    ap.add_argument("--chromosomes", nargs="+", default=DEFAULT_CHROMOSOMES,
+                    help="Default: the autosomes, as before. X and Y run only when named, and then the sexed cohort table is written too")
     ap.add_argument("--metadata-only", action="store_true")
     args = ap.parse_args()
     meta = args.cache / META
     download(f"{BASE}/{META}", meta)
     # Reading the complete bgzip stream is the metadata integrity check.
-    labels(meta, args.cache / COHORT)
-    meta.with_name(meta.name + ".complete").write_text("gnomAD-v3.1.2 metadata\n")
+    labels(meta, args.cache / COHORT_BASE)
+    if cohort_name(args.chromosomes) == COHORT: labels(meta, args.cache / COHORT, sexed=True)
+    write_marker(meta.with_name(meta.name + ".complete"), "gnomAD-v3.1.2 metadata\n")
     if args.metadata_only: return 0
     for chrom in args.chromosomes:
         name = vcf_name(chrom)
         vcf = args.cache / name
         download(f"{BASE}/{name}", vcf); download(f"{BASE}/{name}.tbi", Path(str(vcf) + ".tbi"))
         verify_vcf(vcf); verify_index(vcf)
-        vcf.with_name(vcf.name + ".complete").write_text("gnomAD-v3.1.2;GRCh38;indexed\n")
-        Path(str(vcf) + ".tbi.complete").write_text("gnomAD-v3.1.2 tabix index\n")
+        write_marker(vcf.with_name(vcf.name + ".complete"), "gnomAD-v3.1.2;GRCh38;indexed\n")
+        write_marker(Path(str(vcf) + ".tbi.complete"), "gnomAD-v3.1.2 tabix index\n")
     return 0
 
 

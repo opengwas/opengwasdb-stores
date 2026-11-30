@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import argparse
 import errno
-import hashlib
 import json
 import os
 import shutil
@@ -57,20 +56,13 @@ from pathlib import Path
 
 import numpy as np
 
+from ld_registry.conversion import sha256_of
 from verify_block import (ANCESTRY_REFERENCE, ANCESTRY_GROUPS, panel_eaf_vs_reference, repair_record,
                           sample_blocks)
 
 SUFFIXES = (".tsv", ".ldeig.npz", ".provenance.json")
 EAF_RULE = "EAF := 1 - EAF (plink2 --export A counts REF; the shipped builder read it as ALT)"
 COLLISION_RULE = "keep_highest_maf"
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for block in iter(lambda: fh.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _terminator(line: str) -> str:
@@ -187,7 +179,7 @@ def repair_block(base: Path, *, ancestry: str, backup_dir: Path, receipt: dict[s
     if any(backup_base.with_suffix(s).exists() for s in SUFFIXES):
         raise SystemExit(f"{backup_base} is already there, but the block records no repair: "
                          "a previous run was interrupted after backing it up; refusing to overwrite the backup")
-    before = {s: sha256(base.with_suffix(s)) for s in SUFFIXES}
+    before = {s: sha256_of(base.with_suffix(s)) for s in SUFFIXES}
     original_rows = int(provenance["n_variants_retained"])
     entry: dict[str, object] = {
         "block": f"{base.parent.name}/{base.name}", "ancestry": ancestry, "state": "pending",
@@ -250,7 +242,7 @@ def repair_block(base: Path, *, ancestry: str, backup_dir: Path, receipt: dict[s
                 raise SystemExit(f"{base.with_suffix(suffix)} was written in place, so its hard-linked "
                                  f"backup {backup_base.with_suffix(suffix)} changed with it")
     stopped(crash_after, "provenance")
-    after = {s: sha256(base.with_suffix(s)) for s in SUFFIXES}
+    after = {s: sha256_of(base.with_suffix(s)) for s in SUFFIXES}
     complete = {**entry, "state": "complete", "sha256_after": after,
                 "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")}
     if receipt is not None:
@@ -327,8 +319,8 @@ def reconcile(receipt: dict[str, object], blocks: list[Path], *, ancestry: str,
             "rows_after": int(record["n_variants_retained"]),
             "dropped_row_indices": list(record["dropped_row_indices"]),
             "eaf_flipped_rows": int(record["eaf_flipped_rows"]),
-            "sha256_before": {s: sha256(backup_base.with_suffix(s)) for s in SUFFIXES},
-            "sha256_after": {s: sha256(base.with_suffix(s)) for s in SUFFIXES},
+            "sha256_before": {s: sha256_of(backup_base.with_suffix(s)) for s in SUFFIXES},
+            "sha256_after": {s: sha256_of(base.with_suffix(s)) for s in SUFFIXES},
             "backup_mode": record.get("backup_mode", "unrecorded"),
         }
         receipt["blocks"] = [b for b in receipt["blocks"] if b["block"] != key] + [entry]

@@ -27,6 +27,23 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def read_record(record: Path) -> dict[str, Any]:
+    """A conversion record, parsed: the one reader of `<prefix>.conversion.json`.
+
+    A missing file, text that is not a JSON object, and an object with no `provenance` mapping are each
+    refused by the record's name, never left to a bare `KeyError` further on.
+    """
+    if not record.is_file():
+        raise ConversionRefusal(f"{record}: missing; make it with `opengwasdb ld convert` (ADR 0109)")
+    try:
+        made = json.loads(record.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ConversionRefusal(f"{record}: not a conversion record: {exc}") from exc
+    if not isinstance(made, dict) or not isinstance(made.get("provenance"), dict):
+        raise ConversionRefusal(f"{record}: not a conversion record: no provenance mapping")
+    return made
+
+
 def effective_keep_provenance(record: Path, keep: Path, keep_sha256: str | None = None) -> dict[str, Any]:
     """The conversion record's `provenance`, once `keep` is shown to be its effective keep.
 
@@ -34,13 +51,8 @@ def effective_keep_provenance(record: Path, keep: Path, keep_sha256: str | None 
     A missing record or keep, a record with no `provenance.keep_sha256`, and a keep whose hash
     differs are each refused, naming both files.
     """
-    if not record.is_file():
-        raise ConversionRefusal(f"{record}: missing; make it with `opengwasdb ld convert` (ADR 0109)")
-    try:
-        made = json.loads(record.read_text(encoding="utf-8")).get("provenance")
-    except (ValueError, AttributeError) as exc:
-        raise ConversionRefusal(f"{record}: not a conversion record: {exc}") from exc
-    if not isinstance(made, dict) or not isinstance(made.get("keep_sha256"), str):
+    made = read_record(record)["provenance"]
+    if not isinstance(made.get("keep_sha256"), str):
         raise ConversionRefusal(f"{record}: records no provenance.keep_sha256")
     if not keep.is_file():
         raise ConversionRefusal(f"{keep}: missing; it is the effective keep {record.name} describes")
@@ -51,3 +63,28 @@ def effective_keep_provenance(record: Path, keep: Path, keep_sha256: str | None 
             f"but it records {made['keep_sha256']}; use the keep that conversion wrote"
         )
     return made
+
+
+def provenance_converted_from(record: Path, keep: Path, keep_sha256: str | None = None) -> dict[str, Any]:
+    """The conversion record's `provenance`, once `keep` is shown to be the keep it was converted *from*.
+
+    This is the keep given to `opengwasdb ld convert` (the record's `inputs.keep`), not the effective keep it wrote:
+    a fileset made from another keep, such as the related members', is refused. The panel run compares the keep it
+    builds from, so a stale Y or MT fileset never reaches a block.
+    """
+    made = read_record(record)
+    inputs = made.get("inputs")
+    source = inputs.get("keep") if isinstance(inputs, dict) else None
+    if not isinstance(source, str):
+        raise ConversionRefusal(f"{record}: records no inputs.keep")
+    provenance = made["provenance"]
+    mac = provenance.get("mac_min")
+    if type(mac) is not int or mac < 0:
+        raise ConversionRefusal(f"{record}: provenance.mac_min must be a non-negative integer")
+    actual = keep_sha256 or sha256_of(keep)
+    if actual != source:
+        raise ConversionRefusal(
+            f"{record.name} was converted from another keep than {keep} (sha256 {source[:12]} vs {actual[:12]}): "
+            "convert Y and MT from the keep this run builds from"
+        )
+    return provenance

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ld_registry.conversion import effective_keep_provenance
-from scratch import scratch_dir, sha256
+from scratch import scratch_dir
 
 # Block-level process parallelism is the only parallel layer. Prevent each
 # scipy eigensolver from creating another large BLAS thread pool.

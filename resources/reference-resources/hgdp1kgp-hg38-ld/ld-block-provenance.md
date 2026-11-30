@@ -60,9 +60,10 @@ what a rebuild or an in-place repair must reproduce (stores#348):
 ## X, Y and MT blocks (opengwas/opengwasdb#519, ADR 0109)
 
 `ld_regions_non_autosomal_hg38.tsv` (sha256 `1ad80ecf5b190da121a77c77f0efe4391453b690233344b9f938c14773a702db`,
-89 blocks) is written by `tools/ld-panel/make_non_autosomal_regions.py` and appended, for every ancestry, after
-that ancestry's autosomal rows in `ld_regions_hg38.tsv` and `ld_regions_hg38.amr.tsv` (the autosomal rows are
-byte-identical to before). Its input is Eagle's HapMap2 map with X,
+89 blocks) is written by `tools/ld-panel/make_non_autosomal_regions.py`. `ld_regions_hg38.tsv` and `ld_regions_hg38.amr.tsv`
+are **not changed**: published panels name them as their `block_file`. A new panel's regions file is a copy that
+`make_non_autosomal_regions.py --merge` extends with these rows after each ancestry's autosomal rows (the autosomal rows
+are byte-identical), and `build_amr_panel` appends them, relabelled AMR, when X, Y or MT is asked for. Its input is Eagle's HapMap2 map with X,
 `reference/genetic-map/eagle-hapmap2-hg38/original/genetic_map_hg38_withX.txt.gz`
 (sha256 `01ebe9f1e40a9b7e0bc96ae26543ca54702fc78b05c0d8726d8eab608c2c76c9`, chromosome `23`).
 

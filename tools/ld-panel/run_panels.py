@@ -16,8 +16,8 @@ from pathlib import Path
 # sample_blocks is the one sampling policy the gate, the repair and this script
 # share; it is imported here so that is visible from the module that builds a
 # panel, and so a test can assert the identity (#348).
+from ld_registry.conversion import ConversionRefusal, provenance_converted_from, sha256_of
 from materialize_reference import HAPLOID
-from scratch import sha256
 from verify_block import ANCESTRY_REFERENCE, gate_panel, sample_blocks  # noqa: F401
 
 DEFAULT_JOBS = 4  # memory-bound: each worker materialises one block
@@ -30,19 +30,17 @@ DEFAULT_JOBS = 4  # memory-bound: each worker materialises one block
 @functools.cache
 def keep_sha256(keep: Path) -> str:
     """A keep file's hash, taken once per run however many blocks are built from it."""
-    return sha256(keep)
+    return sha256_of(keep)
 
 
 def conversion_of(source: Path, keep: Path) -> dict[str, object]:
     """The `provenance` of the conversion record of the Y or MT fileset at ``source``, which must have been converted
-    from ``keep`` (compared by sha256: a fileset made from another keep, such as the related members' one, is refused)."""
-    record = Path(f"{source}.conversion.json")
-    if not record.exists(): raise SystemExit(f"{record} is missing: convert {source.name} with `opengwasdb ld convert` first")
-    made = json.loads(record.read_text())
-    if made["inputs"]["keep"] != keep_sha256(keep):
-        raise SystemExit(f"{record.name} was converted from another keep than {keep} (sha256 {made['inputs']['keep'][:12]} vs "
-                         f"{keep_sha256(keep)[:12]}): convert Y and MT from the keep this run builds from")
-    return dict(made["provenance"])
+    from ``keep`` (compared by sha256: a fileset made from another keep, such as the related members' one, is refused).
+    The record is read, and the keep compared, by `ld_registry.conversion`; a malformed record is refused by name."""
+    try:
+        return provenance_converted_from(Path(f"{source}.conversion.json"), keep, keep_sha256(keep))
+    except ConversionRefusal as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def variant_floor(chrom: str, args: argparse.Namespace,

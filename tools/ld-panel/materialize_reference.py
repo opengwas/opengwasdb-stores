@@ -6,17 +6,20 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
+from ld_registry import record
+
 VCF = "gnomad.genomes.v3.1.2.hgdp_tgp.chr{}.vcf.bgz"
 #: What is converted: the autosomes, X, Y and MT (#519). Autosomes and X are converted here. Y and MT are the
 #: engine's: `opengwasdb ld convert` applies the owner's rules (Y's site and male cuts, complete variants, MAC >= 10;
 #: MT's keep less the samples with no chrM call) and records what it dropped.
-CHROMOSOMES = [str(i) for i in range(1, 23)] + ["X", "Y", "MT"]
-HAPLOID = ("Y", "MT")
+#: Only the autosomes are converted unless X, Y or MT is asked for (`--chromosomes`): the lists are the registry's.
+CHROMOSOMES = list(record.CHROMOSOMES)
+HAPLOID = record.CONVERTED_CHROMOSOMES
 #: MT has no per-chromosome VCF. Its dense chrM VCF (the sparse MatrixTable's reads, exported by Hail) is called
 #: haploid once by `opengwasdb ld mt-calls`, to `<root>/derived/MT_CALLS`; the conversion reads those calls.
 MT_DENSE = "gnomad.genomes.v3.1.2.hgdp_tgp.chrM.dense.vcf.bgz"
 MT_CALLS = "derived/chrM.hardcalls.vcf.gz"
-NEEDS_SEX = ("X", "Y")
+NEEDS_SEX = record.SEX_CHROMOSOMES
 #: The hg38 shorthand of plink2's `--split-par`, which also names the bounds `--merge-par` undoes.
 SPLIT_BUILD = "hg38"
 
@@ -160,7 +163,8 @@ def main() -> int:
     ap.add_argument("--members", type=Path, help="Directory of the keep files the panel run uses, which every chromosome "
                     "is converted from (default <root>/members). For #428 that is the unrelated set, never the related "
                     "members/<A>.keep; the sex files and X's males' keep stay in <root>/members")
-    ap.add_argument("--chromosomes", nargs="+", default=CHROMOSOMES, choices=CHROMOSOMES)
+    ap.add_argument("--chromosomes", nargs="+", default=list(record.AUTOSOMES), choices=CHROMOSOMES,
+                    help="What to convert (default: the autosomes, as before). X, Y and MT run only when named here")
     ap.add_argument("--regions", type=Path, help="The regions file the panel is built from (default <root>/ld_regions_hg38.tsv); "
                     "#428 gives the new panel's own copy, with the X, Y and MT rows")
     ap.add_argument("--panel-dir", type=Path, help="Where the panel's blocks go (default <root>/panel). #428 gives a new "

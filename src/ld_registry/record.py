@@ -145,9 +145,12 @@ def _unrecorded_targets(value: Any) -> str | None:
 
 #: The chromosomes a Store may hold: the autosomes, X, and the converted Y and MT (ADR 0109).
 AUTOSOMES: tuple[str, ...] = tuple(map(str, range(1, 23)))
-CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, "X", "Y", "MT")
+NON_AUTOSOMES: tuple[str, ...] = ("X", "Y", "MT")
+CHROMOSOMES: tuple[str, ...] = (*AUTOSOMES, *NON_AUTOSOMES)
 #: The chromosomes whose fileset is converted by the owner's rule, so a record carries their conversion's hashes.
 CONVERTED_CHROMOSOMES: tuple[str, ...] = ("Y", "MT")
+#: The chromosomes that need every kept sample's sex (a male's one X copy outside the PARs, and Y).
+SEX_CHROMOSOMES: tuple[str, ...] = ("X", "Y")
 
 
 def _chromosome_list(value: Any) -> str | None:

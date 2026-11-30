@@ -48,7 +48,9 @@ from typing import TypeVar
 
 import numpy as np
 
-from acquire_hgdp1kgp import COHORT, META
+from acquire_hgdp1kgp import META, cohort_name
+from ld_registry.conversion import sha256_of
+from ld_registry.record import AUTOSOMES, NON_AUTOSOMES
 from materialize_reference import (HAPLOID, MT_CALLS, MT_DENSE, NEEDS_SEX, VCF, convert_chromosome, convert_haploid,
                                   mt_calls_command)
 from chromosomes import chromosome_rank
@@ -56,12 +58,16 @@ from chromosomes import chromosome_rank
 # share, imported so the identity is visible and testable here too (#348).
 from verify_block import ANCESTRY_REFERENCE, ANCESTRY_GROUPS, gate_panel, sample_blocks  # noqa: F401
 from run_amr_pilot import (AMR, HERE, PILOT, Steps, calibration_summary, directory_bytes, environment,
-                           preflight_sources, read_ids, reconcile_membership, revision, sha256, utc)
+                           preflight_sources, read_ids, reconcile_membership, revision, utc)
 
 T = TypeVar("T")
-#: The AMR build's chromosomes: the autosomes, X, Y and MT (#519). Y and MT are the engine's conversion
-#: (`opengwasdb ld convert`) of the frozen AMR keep, as for the other panels.
-DEFAULT_CHROMOSOMES = [str(c) for c in range(1, 23)] + ["X", "Y", "MT"]
+#: X, Y and MT's blocks (`make_non_autosomal_regions.py` writes them), beside the autosomal regions file.
+NON_AUTOSOMAL = PILOT.parent / "ld_regions_non_autosomal_hg38.tsv"
+#: OGL-00017's directory: the published AMR panel, which a build must not write into.
+PUBLISHED = Path("/data/opengwasdb/reference/hgdp1kgp-hg38-amr")
+#: The AMR build's default chromosomes are the autosomes, as before: X, Y and MT are opt-in (`--chromosomes ... X Y MT`).
+#: Y and MT are the engine's conversion (`opengwasdb ld convert`) of the frozen AMR keep, as for the other panels.
+DEFAULT_CHROMOSOMES = list(AUTOSOMES)
 
 
 def ordered_chromosomes(rows: Iterable[dict[str, str]]) -> list[str]:
@@ -141,23 +147,29 @@ def freeze_membership(candidate_dir: Path, members_dir: Path, chromosomes: Itera
     members/ bytes the panel was started with.
     """
     frozen = members_dir / "AMR.keep.sha256"
-    candidate = sha256(candidate_dir / "AMR.keep")
+    candidate = sha256_of(candidate_dir / "AMR.keep")
     if frozen.exists() and frozen.read_text().strip() != candidate:
         raise SystemExit(f"AMR membership differs from the one this panel was started with "
                          f"({candidate} != {frozen.read_text().strip()})")
     companions = companion_files(chromosomes)
+    pins = {"AMR.keep": candidate}
     for name in companions:
         if not (candidate_dir / name).exists():
             raise SystemExit(f"{name} is missing from {candidate_dir}: chromosomes {' '.join(chromosomes)} need it "
                              "(make_membership writes it from the cohort's sex column)")
         pinned = members_dir / f"{name}.sha256"
-        if pinned.exists() and pinned.read_text().strip() != sha256(candidate_dir / name):
+        pins[name] = sha256_of(candidate_dir / name)
+        if pinned.exists() and pinned.read_text().strip() != pins[name]:
             raise SystemExit(f"{name} differs from the one this panel was started with")
     members_dir.mkdir(parents=True, exist_ok=True)
     for name in ("AMR.keep", "membership.json", *companions):
-        if (candidate_dir / name).exists(): shutil.copy(candidate_dir / name, members_dir / name)
-    for name in companions: (members_dir / f"{name}.sha256").write_text(sha256(candidate_dir / name) + "\n")
-    frozen.write_text(candidate + "\n")
+        source, target = candidate_dir / name, members_dir / name
+        if source.exists() and (not target.exists() or source.read_bytes() != target.read_bytes()):
+            shutil.copy(source, target)
+    for name, digest in pins.items():
+        pinned = members_dir / f"{name}.sha256"
+        if not pinned.exists():
+            pinned.write_text(digest + "\n")
     return candidate
 
 
@@ -332,9 +344,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--reference-root", type=Path, default=Path("/data/opengwasdb/reference/hgdp1kgp-hg38"),
                     help="Cache root holding source/ (the AMR members are derived, not read from it)")
-    ap.add_argument("--out", type=Path, default=Path("/data/opengwasdb/reference/hgdp1kgp-hg38-amr"),
-                    help="Panel root; reused across invocations so the build resumes")
-    ap.add_argument("--regions", type=Path, default=AMR / "ld_regions_hg38.amr.tsv")
+    ap.add_argument("--out", type=Path, required=True,
+                    help="Panel root; reused across invocations so the build resumes. There is no default: the published "
+                         f"panel's directory ({PUBLISHED}) is refused, so a run never rewrites OGL-00017's members or blocks")
+    ap.add_argument("--regions", type=Path, default=AMR / "ld_regions_hg38.amr.tsv",
+                    help="The autosomal blocks")
+    ap.add_argument("--non-autosomal", type=Path, default=NON_AUTOSOMAL,
+                    help="The X, Y and MT blocks, appended (relabelled AMR) when --chromosomes names any of them")
     ap.add_argument("--mapping", type=Path, default=AMR / "populations_to_superpop.tsv")
     ap.add_argument("--samples", type=Path, default=AMR / "phase3-amr-samples.tsv")
     ap.add_argument("--calibration-blocks", type=Path, default=PILOT / "blocks.tsv")
@@ -349,6 +365,8 @@ def main() -> int:
     ap.add_argument("--orientation-blocks", type=int, default=5)
     ap.add_argument("--min-orientation-matches", type=int, default=1000)
     args = ap.parse_args()
+    if args.out.resolve().is_relative_to(PUBLISHED.resolve()):
+        raise SystemExit(f"--out {args.out} is at or inside the published OGL-00017 panel ({PUBLISHED}). Give a new directory")
     affinity = len(os.sched_getaffinity(0))
     if affinity > args.cpus:
         raise SystemExit(f"run under taskset with at most {args.cpus} CPUs (affinity is {affinity})")
@@ -359,8 +377,14 @@ def main() -> int:
     for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
         os.environ[variable] = "1"
     source, out = args.reference_root / "source", args.out
-    with args.regions.open(newline="") as fh:
-        regions = [r for r in csv.DictReader(fh, delimiter="\t") if r["chr"] in set(args.chromosomes)]
+    with args.regions.open(newline="") as fh: declared = list(csv.DictReader(fh, delimiter="\t"))
+    # X, Y and MT's blocks are in their own file, not in the autosomal one the published panel names (#428).
+    extra_regions = bool(set(args.chromosomes).intersection(NON_AUTOSOMES))
+    if extra_regions:
+        from make_non_autosomal_regions import extend_regions
+        declared = extend_regions(declared, args.non_autosomal, "AMR", list(NON_AUTOSOMES))
+    regions = [r for r in declared if r["chr"] in set(args.chromosomes)]
+    cohort = source / cohort_name(args.chromosomes)
     with args.calibration_blocks.open(newline="") as fh:
         calibration = [r for r in csv.DictReader(fh, delimiter="\t") if r["chr"] in set(args.chromosomes)]
     chromosomes = ordered_chromosomes(regions)
@@ -373,8 +397,8 @@ def main() -> int:
         # The AMR build reads no EUR.keep: its members are derived from the
         # cohort and the population policy, so an EUR control member list is
         # not an input of this panel (#354).
-        "inputs": {str(p): sha256(p) for p in (args.regions, args.mapping, args.samples, args.calibration_blocks,
-                                               source / COHORT, source / META)}}
+        "inputs": {str(p): sha256_of(p) for p in (args.regions, args.mapping, args.samples, args.calibration_blocks,
+                                               cohort, source / META, *([args.non_autosomal] if extra_regions else []))}}
     run = out / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for directory in ("tmp", "members", "pgen/AMR", "panel", "verify", "calibration"):
         (out / directory).mkdir(parents=True, exist_ok=True)
@@ -386,6 +410,14 @@ def main() -> int:
     with regions_file.open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(regions[0]), delimiter="\t", lineterminator="\n")
         writer.writeheader(); writer.writerows(regions)
+    declared_file = args.regions
+    if extra_regions:
+        # The summary counts all declared blocks, including across separate X/Y/MT invocations.
+        declared_file = run / "regions.declared.tsv"
+        with declared_file.open("w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=list(declared[0]), delimiter="\t", lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(declared)
     env = {**os.environ, "TMPDIR": str(out / "tmp"), "PYTHONNOUSERSITE": "1"}
     steps, py, members = Steps(run, env), sys.executable, out / "members"
     summary: dict[str, object] = {}
@@ -394,10 +426,10 @@ def main() -> int:
         # against the panel's own members/, so a rerun cannot compare the panel
         # with itself. Then preflight.
         candidate = run / "members"
-        steps.run("membership", [py, str(HERE / "make_membership.py"), "--cohort", str(source / COHORT),
+        steps.run("membership", [py, str(HERE / "make_membership.py"), "--cohort", str(cohort),
                                  "--mapping", str(args.mapping), "--panels", "AMR", "--samples", str(args.samples),
-                                 "--out", str(candidate)])
-        expected_marker = conversion_marker(pass_only=True, mac=1, members_sha=sha256(candidate / "AMR.keep"))
+                                 "--out", str(candidate), "--chromosomes", *args.chromosomes])
+        expected_marker = conversion_marker(pass_only=True, mac=1, members_sha=sha256_of(candidate / "AMR.keep"))
         # A converted chromosome whose marker records another conversion stops
         # the run here, before members/ or any converted file is touched.
         pending: list[str] = []
@@ -411,7 +443,7 @@ def main() -> int:
                                  f"({marker.read_text().strip()}); refusing to reconvert chr{chrom}")
         keep_sha = freeze_membership(candidate, members, chromosomes)
         amr = read_ids(members / "AMR.keep")
-        receipt["membership"] = {**reconcile_membership(amr, args.samples, source / COHORT,
+        receipt["membership"] = {**reconcile_membership(amr, args.samples, cohort,
                                                         source / META), "amr_keep_sha256": keep_sha}
         dense = require_dense(source, chromosomes)
         receipt["sources"] = preflight_sources(source, chromosomes, amr)
@@ -486,7 +518,7 @@ def main() -> int:
             steps.run(f"calibrate_{label}", [
                 py, str(HERE / "heldout_calibration.py"), "--pfile", str(out / "pgen/AMR" / f"chr{row['chr']}"),
                 "--keep", str(members / "AMR.keep"), "--chrom", row["chr"], "--start", row["start"],
-                "--end", row["end"], "--cohort", str(source / COHORT), "--maf", str(args.maf),
+                "--end", row["end"], "--cohort", str(cohort), "--maf", str(args.maf),
                 "--max-missing", str(args.max_missing), "--replicates", str(args.replicates),
                 "--out", str(result)], check=False)
 
@@ -496,7 +528,7 @@ def main() -> int:
         finish_panel(out, args, receipt)
 
         # The panel as it stands, over every invocation so far.
-        summary = panel_summary(out, args.regions, calibration, run, maf=args.maf,
+        summary = panel_summary(out, declared_file, calibration, run, maf=args.maf,
                                 max_missing=args.max_missing, replicates=args.replicates,
                                 n_individuals=len(amr))
         receipt["status"] = "completed"

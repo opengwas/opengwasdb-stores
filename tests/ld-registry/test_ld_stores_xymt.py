@@ -75,7 +75,9 @@ class TestThreeStoresAPanel(unittest.TestCase):
             self.assertIn("--genotypes", plan.build)
         self.assertEqual(recipe.argv_values(self.main.build, "--mac-min-haploid"), [])
         for plan in (self.y, self.mt):
-            self.assertEqual(recipe.argv_values(plan.build, "--mac-min-haploid"), ["10"])
+            # the engine's own default floor (10) applies: the recipe does not restate it
+            self.assertNotIn("--mac-min-haploid", plan.build)
+        self.assertFalse(hasattr(recipe, "MAC_MIN_HAPLOID"))
 
     def test_each_has_its_own_name_and_panel_id_and_validates(self) -> None:
         names = {p.store.name for p in (self.main, self.y, self.mt)}

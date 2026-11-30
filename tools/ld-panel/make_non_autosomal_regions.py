@@ -32,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ld_registry.record import NON_AUTOSOMES
 from opengwasdb.variants.ploidy import X_PARS, Y_PARS, span_zone
 
 #: The PARs are the engine's. PAR1 and PAR2 are one block each; X outside them lies between; Y's male-specific
@@ -109,12 +110,25 @@ def read_blocks(path: Path) -> list[Block]:
         return [(r["chr"], int(r["start"]), int(r["end"])) for r in csv.DictReader(fh, delimiter="\t")]
 
 
+def extend_regions(rows: list[dict[str, str]], path: Path, ancestry: str, chromosomes: list[str]) -> list[dict[str, str]]:
+    """`rows` (a regions file's), then `ancestry`'s blocks from `path` on the chromosomes asked for.
+
+    Only when X, Y or MT is in `chromosomes`: a run over the autosomes is given its rows back, as read.
+    """
+    asked = set(chromosomes).intersection(NON_AUTOSOMES)
+    if not asked: return rows
+    fields = set(rows[0]) if rows else {"chr", "start", "end", "ancestry"}
+    layout = {"boundary_layout": "EUR"} if "boundary_layout" in fields else {}
+    return rows + [{"chr": c, "start": str(s), "end": str(e), "ancestry": ancestry, **layout}
+                   for c, s, e in read_blocks(path) if c in asked]
+
+
 def merge(path: Path, blocks: list[Block], ancestries: list[str]) -> None:
     """Rewrite a regions file with these blocks after each ancestry's autosomal rows."""
     with path.open(newline="") as fh:
         reader = csv.DictReader(fh, delimiter="\t")
         fields = list(reader.fieldnames or [])
-        rows = [r for r in reader if r["chr"] not in ("X", "Y", "MT")]
+        rows = [r for r in reader if r["chr"] not in NON_AUTOSOMES]
     out: list[dict[str, str]] = []
     for ancestry in dict.fromkeys(r["ancestry"] for r in rows):
         out += [r for r in rows if r["ancestry"] == ancestry]

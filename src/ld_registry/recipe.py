@@ -23,7 +23,6 @@ The plink2 conversion that makes the inputs stays in opengwasdb
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shlex
@@ -223,8 +222,6 @@ SPECS: tuple[StoreSpec, ...] = (
 MAIN = SPECS[0].name
 STORES: tuple[str, ...] = tuple(spec.name for spec in SPECS)
 HAPLOID_STORES: tuple[str, ...] = tuple(spec.name for spec in SPECS if spec.haploid)
-#: The engine's floor for a Y or MT variant's MAC (ADR 0109, D2/D6); given explicitly so a record's command says it.
-MAC_MIN_HAPLOID = 10
 
 
 def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None) -> tuple[Plan, Plan, Plan]:
@@ -232,7 +229,8 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
 
     Plans only: it reads nothing. Y and MT depend on main (`SPECS`), so main is first. All three take the same
     flags, so the same `r_scale` (clumping refuses a Y or MT Store whose `r_scale` differs from the ancestry's
-    main Store's); Y and MT add `--mac-min-haploid`. Main's `--keep` is the panel's unrelated keep, and X's psam is
+    main Store's); Y and MT take the engine's own floor on a variant's MAC (`--mac-min-haploid`, ADR 0109), which
+    this does not restate. Main's `--keep` is the panel's unrelated keep, and X's psam is
     to carry the sex of each kept sample (`sex_psam`); its autosomes stay pinned to the panel's published LD Store.
     Y's and MT's keep is their effective keep, and each stages its conversion record beside its pgen,
     where the engine reads it.
@@ -273,7 +271,6 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
                                  f"chromosomes {' '.join(chromosomes)}, converted by build-inputs §3 and ADR 0109",
             "--k", str(K), "--k-min", str(K_MIN), "--r-scale", str(R_SCALE), "--t-partner", str(T_PARTNER),
             "--mac-min", str(MAC_MIN),
-            *(("--mac-min-haploid", str(MAC_MIN_HAPLOID)) if spec.haploid else ()),
             "--info-min", INFO_MIN, "--threads", str(threads),
         ]  # fmt: skip
         plans.append(Plan(
@@ -324,11 +321,12 @@ def require_conversion_matches(plan: Plan) -> dict[str, str]:
     """
     found: dict[str, str] = {}
     for keep, conversion in plan.conversions:
+        digest = sha256_of(keep) if keep.is_file() else None   # taken once; a missing keep is refused below
         try:
-            effective_keep_provenance(conversion, keep)
+            provenance = effective_keep_provenance(conversion, keep, keep_sha256=digest)
         except ConversionRefusal as exc:
             raise RecipeRefusal(str(exc)) from exc
-        found[keep.name] = sha256_of(keep)
+        found[keep.name] = provenance["keep_sha256"]
     return found
 
 

@@ -108,8 +108,8 @@ def variants(chrom: str, positions: list[int]) -> list[dict[str, object]]:
 
 
 def test_acquire() -> None:
-    check(acquire.DEFAULT_CHROMOSOMES == [str(i) for i in range(1, 23)] + ["X", "Y"],
-          "acquisition's default chromosomes are 1-22, X and Y")
+    check(acquire.DEFAULT_CHROMOSOMES == [str(i) for i in range(1, 23)],
+          "acquisition's default chromosomes are 1-22, as on main: X and Y are asked for")
     check(acquire.vcf_name("X") == "gnomad.genomes.v3.1.2.hgdp_tgp.chrX.vcf.bgz"
           and acquire.vcf_name("Y") == "gnomad.genomes.v3.1.2.hgdp_tgp.chrY.vcf.bgz",
           "the chrX and chrY VCF names are formed like an autosome's")
@@ -127,26 +127,75 @@ def test_acquire() -> None:
                 ["N1", "", "true", ""]]
         with gzip.open(meta, "wt") as fh:
             fh.write("\t".join(header) + "\n" + "\n".join("\t".join(r) for r in rows) + "\n")
-        out = tmp / "cohort_populations.tsv"
-        acquire.labels(meta, out)
+        out = tmp / "cohort_populations.sexed.tsv"
+        acquire.labels(meta, out, sexed=True)
         table = list(csv.DictReader(out.open(), delimiter="\t"))
         check([(r["sample"], r["sex_karyotype"], r["sex"]) for r in table]
               == [("M1", "XY", "1"), ("F1", "XX", "2"), ("A1", "ambiguous", "0"), ("N1", "", "0")],
               "the cohort table keeps the karyotype and its plink sex code")
         # A cached table that already carries the sex columns is the cache: the metadata is not read again.
         before = out.read_bytes()
-        acquire.labels(tmp / "absent-meta.tsv.bgz", out)
+        acquire.labels(tmp / "absent-meta.tsv.bgz", out, sexed=True)
         check(out.read_bytes() == before, "a current cohort table is reused, not regenerated")
         import gc, warnings
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", ResourceWarning)
-            acquire.labels(tmp / "absent-meta.tsv.bgz", out); gc.collect()
+            acquire.labels(tmp / "absent-meta.tsv.bgz", out, sexed=True); gc.collect()
         check(not [w for w in caught if issubclass(w.category, ResourceWarning)], "the cache check closes the file it reads")
         # A table written before #519 has no sex columns, so a marker alone does not make it current.
         out.write_text("sample\tpopulation\tproject\tgenetic_region\thigh_quality\nM1\tP\tHGDP\tAFR\ttrue\n")
-        acquire.labels(meta, out)
+        acquire.labels(meta, out, sexed=True)
         check("sex_karyotype" in out.read_text().splitlines()[0] and "XY" in out.read_text(),
               "a cached table without the sex columns is regenerated")
+        # Without X or Y, the table is main's: the same name and columns, no sex.
+        old = tmp / "cohort_populations.tsv"
+        acquire.labels(meta, old)
+        check(old.read_text().splitlines()[0] == "sample\tpopulation\tproject\tgenetic_region\thigh_quality",
+              "the table of a run without X or Y has main's columns")
+    test_acquire_opt_in()
+
+
+def test_acquire_opt_in() -> None:
+    """A bare invocation writes what main wrote; the sexed table only when X or Y is asked for; no identical rewrite."""
+    def run(args: list[str], tmp: Path) -> list[str]:
+        asked: list[str] = []
+        real = (acquire.download, acquire.verify_vcf, acquire.verify_index)
+        def download(url, path):
+            asked.append(path.name)
+            if path.name == acquire.META:
+                with gzip.open(path, "wt") as fh:
+                    fh.write("s\thgdp_tgp_meta\thigh_quality\tgnomad_sex_imputation\nM1\t\ttrue\t{\"sex_karyotype\": \"XY\"}\n")
+            else:
+                path.write_text("")
+        acquire.download, acquire.verify_vcf, acquire.verify_index = download, lambda p: None, lambda p: None
+        argv = sys.argv; sys.argv = ["acquire_hgdp1kgp.py", "--cache", str(tmp), *args]
+        try:
+            acquire.main()
+        finally:
+            sys.argv = argv; acquire.download, acquire.verify_vcf, acquire.verify_index = real
+        return asked
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        asked = run([], tmp)
+        check((tmp / "cohort_populations.tsv").exists() and not (tmp / "cohort_populations.sexed.tsv").exists(),
+              "a run without X or Y writes main's cohort table and no sexed one")
+        check("sex" not in (tmp / "cohort_populations.tsv").read_text().splitlines()[0], "main's table has no sex column")
+        expected = [acquire.META]
+        for chromosome in range(1, 23):
+            vcf = f"gnomad.genomes.v3.1.2.hgdp_tgp.chr{chromosome}.vcf.bgz"
+            expected.extend((vcf, f"{vcf}.tbi"))
+        check(asked == expected, "a bare invocation fetches the metadata and exactly the 22 autosomal VCFs and indexes")
+        check(not (tmp / "cohort_populations.sexed.tsv.complete").exists(), "no sexed marker either")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        asked = run(["--chromosomes", "1", "X"], tmp)
+        check((tmp / "cohort_populations.sexed.tsv").exists() and any("chrX" in n for n in asked),
+              "asking for X writes the sexed table and fetches chrX")
+        stamped = sorted(p for p in tmp.iterdir() if p.name.endswith(".complete"))
+        for p in stamped: os.utime(p, (1e9, 1e9))
+        run(["--chromosomes", "1", "X"], tmp)
+        check(all(p.stat().st_mtime == 1e9 for p in stamped),
+              f"a rerun leaves the .complete markers it would write with the same bytes alone: {[p.name for p in stamped if p.stat().st_mtime != 1e9]}")
 
 
 # --------------------------------------------------------------------------- 2. membership
@@ -156,11 +205,13 @@ MAPPING = ("population\tpanel\tstatus\treason\tsource_regions\n"
 COHORT_HEAD = "sample\tpopulation\tproject\tgenetic_region\thigh_quality\tsex_karyotype\tsex\n"
 
 
-def membership(tmp: Path, body: str) -> subprocess.CompletedProcess[str]:
-    (tmp / "cohort.tsv").write_text(COHORT_HEAD + body)
+def membership(tmp: Path, body: str, *asked: str, head: str = COHORT_HEAD) -> subprocess.CompletedProcess[str]:
+    """make_membership on a cohort table; `asked` are the chromosomes passed with --chromosomes (X, Y: sex is needed)."""
+    (tmp / "cohort.tsv").write_text(head + body)
     (tmp / "mapping.tsv").write_text(MAPPING)
     return subprocess.run([sys.executable, str(TOOLS / "make_membership.py"), "--cohort", str(tmp / "cohort.tsv"),
-                           "--mapping", str(tmp / "mapping.tsv"), "--out", str(tmp / "out")],
+                           "--mapping", str(tmp / "mapping.tsv"), "--out", str(tmp / "out"),
+                           *(["--chromosomes", *asked] if asked else [])],
                           capture_output=True, text=True)
 
 
@@ -169,21 +220,45 @@ def test_membership_rewrites_nothing() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         body = "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t1\nF1\tPOP\tHGDP\tAFR\ttrue\tXX\t2\n"
-        check(membership(tmp, body).returncode == 0, "a first run writes")
+        check(membership(tmp, body, "X", "Y").returncode == 0, "a first run writes")
         before = {p.name: p.read_bytes() for p in (tmp / "out").iterdir()}
-        check(membership(tmp, body).returncode == 0 and before == {p.name: p.read_bytes() for p in (tmp / "out").iterdir()},
+        for p in (tmp / "out").iterdir(): os.utime(p, (1e9, 1e9))
+        os.utime(tmp / "out", (1e9, 1e9))
+        check(membership(tmp, body, "X", "Y").returncode == 0 and before == {p.name: p.read_bytes() for p in (tmp / "out").iterdir()},
               "a rerun that gives the same bytes is allowed and changes nothing")
-        refused = membership(tmp, body + "F2\tPOP\tHGDP\tAFR\ttrue\tXX\t2\n")
+        check(all(p.stat().st_mtime == 1e9 for p in (tmp / "out").iterdir()),
+              "a rerun does not rewrite a file with the same bytes: the mtimes stay")
+        check((tmp / "out").stat().st_mtime == 1e9, "a no-op membership rerun leaves the directory mtime alone")
+        refused = membership(tmp, body + "F2\tPOP\tHGDP\tAFR\ttrue\tXX\t2\n", "X", "Y")
         check(refused.returncode != 0 and "AFR.keep" in refused.stderr and "never rewrites" in refused.stderr,
               f"a run that would change an existing keep is refused: {refused.stderr!r}")
         check(before == {p.name: p.read_bytes() for p in (tmp / "out").iterdir()}, "the refusal leaves every file as it was (no tmp files either)")
+
+
+def test_membership_opt_in() -> None:
+    """Without X or Y a run is main's: no sex files, no sex refusal. With X or Y a table with no sex column is refused."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        done = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t1\nA1\tPOP\tHGDP\tAFR\ttrue\tambiguous\t0\n")
+        check(done.returncode == 0 and sorted(p.name for p in (tmp / "out").iterdir()) == [f"{a}.keep" for a in ("AFR", "EAS", "EUR")] + ["SAS.keep", "membership.json"],
+              f"a bare run writes keeps and membership.json only and does not refuse an unsexed sample: {done.stderr!r}")
+        (tmp / "out/AFR.keep").write_text("#IID\nOLD\n")
+        check(membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t1\n").returncode == 0
+              and (tmp / "out/AFR.keep").read_text() == "#IID\nM1\n", "a bare run rewrites a changed keep, as on main")
+    for asked in (("X",), ("Y",), ("X", "Y")):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            refused = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\n", *asked,
+                                 head="sample\tpopulation\tproject\tgenetic_region\thigh_quality\n")
+            check(refused.returncode != 0 and "sex" in refused.stderr and not (tmp / "out/AFR.keep").exists(),
+                  f"{asked}: a cohort table with no sex column is refused, and nothing is written: {refused.stderr!r}")
 
 
 def test_membership() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         done = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t1\nF1\tPOP\tHGDP\tAFR\ttrue\tXX\t2\n"
-                               "X9\tPOP\tHGDP\tAFR\tfalse\tambiguous\t0\n")
+                               "X9\tPOP\tHGDP\tAFR\tfalse\tambiguous\t0\n", "X", "Y")
         check(done.returncode == 0, f"membership failed: {done.stderr}")
         check((tmp / "out/AFR.sex").read_text() == "#IID\tSEX\nM1\t1\nF1\t2\n",
               "the per-ancestry --update-sex file lists the kept samples with 1 male, 2 female")
@@ -192,19 +267,19 @@ def test_membership() -> None:
         check((tmp / "out/AFR.keep").read_text() == "#IID\nM1\nF1\n", "the keep file is unchanged")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        refused = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t1\nA1\tPOP\tHGDP\tAFR\ttrue\tambiguous\t0\n")
+        refused = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t1\nA1\tPOP\tHGDP\tAFR\ttrue\tambiguous\t0\n", "X", "Y")
         check(refused.returncode != 0 and "A1" in refused.stderr and "ambiguous" in refused.stderr,
               f"a kept sample that is neither XX nor XY must be refused by name: {refused.stderr!r}")
         check(not (tmp / "out/AFR.keep").exists(), "a refused membership writes no keep file")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         # The XY->1, XX->2 rule lives in acquisition: membership reads the `sex` column it wrote.
-        done = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t2\nF1\tPOP\tHGDP\tAFR\ttrue\tXX\t1\n")
+        done = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t2\nF1\tPOP\tHGDP\tAFR\ttrue\tXX\t1\n", "X", "Y")
         check(done.returncode == 0 and (tmp / "out/AFR.sex").read_text() == "#IID\tSEX\nM1\t2\nF1\t1\n",
               "membership writes the cohort's sex column, not its own reading of the karyotype")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        refused = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t0\n")
+        refused = membership(tmp, "M1\tPOP\tHGDP\tAFR\ttrue\tXY\t0\n", "X", "Y")
         check(refused.returncode != 0 and "M1" in refused.stderr, "a kept sample whose sex column is 0 is refused")
 
 
@@ -283,7 +358,7 @@ def test_materialise_main() -> None:
             (root / "derived").mkdir(); (root / "derived/chrM.hardcalls.vcf.gz.counts.json").write_text("{}")
             argv = sys.argv
             sys.argv = ["materialize_reference.py", "--root", str(root), "--ancestries", "AFR", "--poll-seconds", "0",
-                        "--members", str(root / "unrelated"),
+                        "--members", str(root / "unrelated"), "--chromosomes", *materialize.CHROMOSOMES,
                         "--panel-dir", str(root / "panel-unrelated"), "--regions", str(root / "regions.new.tsv")]
             try:
                 (root / "members" / "AFR.sex").write_text("#IID\tSEX\n")
@@ -323,6 +398,89 @@ def test_materialise_main() -> None:
     materialize_panel = [panel[0][panel[0].index("--reference-root") + 1], panel[0][panel[0].index("--regions") + 1]]
     check(materialize_panel[0] == f"{r}/panel-unrelated" and materialize_panel[1] == f"{r}/regions.new.tsv",
           f"the panel directory and regions file are the ones given, nothing is hard-coded: {materialize_panel}")
+
+
+def test_materialise_opt_in() -> None:
+    """A bare invocation converts the autosomes as on main: no sex file, no dense chrM VCF, no engine conversion."""
+    calls: list[str] = []; argvs: list[list[str]] = []
+    real = (materialize.convert_one, materialize.subprocess.run)
+    materialize.convert_one = lambda plink2, vcf, keep, out, mac, threads, memory, **kw: calls.append(out.name) or "ok"
+    materialize.subprocess.run = lambda cmd, *a, **k: argvs.append([str(c) for c in cmd]) or SimpleNamespace(returncode=0)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); (root / "source").mkdir(); (root / "members").mkdir()
+            for chrom in materialize.CHROMOSOMES:
+                (root / "source" / f"{materialize.VCF.format(chrom)}.complete").write_text("")
+            argv = sys.argv
+            sys.argv = ["materialize_reference.py", "--root", str(root), "--ancestries", "AFR", "--poll-seconds", "0"]
+            try:
+                materialize.main()
+            finally:
+                sys.argv = argv
+    finally:
+        materialize.convert_one, materialize.subprocess.run = real
+    check(sorted(calls) == sorted(f"chr{i}" for i in range(1, 23)), f"a bare run converts chromosomes 1-22 only: {sorted(calls)}")
+    check(not [a for a in argvs if a[:2] == ["opengwasdb", "ld"]], "a bare run calls no engine conversion and no mt-calls")
+    run = [a for a in argvs if a[1:2] and a[1].endswith("run_panels.py")]
+    check(len(run) == 1 and run[0][run[0].index("--reference-root") + 1] == f"{root}/panel"
+          and run[0][run[0].index("--regions") + 1] == f"{root}/ld_regions_hg38.tsv", "and builds into <root>/panel from <root>/ld_regions_hg38.tsv, as on main")
+
+
+def test_ref_check() -> None:
+    """The runbooks' before/after check: new entries at named paths pass, even though the root and their parents change;
+    any change to an existing entry, or a new entry at an unnamed path, fails."""
+    import re
+    script = ROOT / "docs/ld-panel-ref-check.sh"
+    r2 = re.search(r"export EXCLUDE=(\S+) NEW_OK='([^']+)'", (ROOT / "docs/ld-stores-x-y-mt-runbook.md").read_text())
+    check(r2 is not None, "the R2 runbook sets EXCLUDE and NEW_OK")
+
+    def verdict(tree: Path, edit: str, env: str = "") -> tuple[bool, str]:
+        checks = tree.parent / "checks"; checks.mkdir(exist_ok=True)
+        body = f"""set -euo pipefail
+export REF={tree} CHECKS={checks} {env}
+source {script}
+ref_snapshot before
+{edit}
+ref_snapshot after
+ref_compare"""
+        done = subprocess.run(["bash", "-c", body], capture_output=True, text=True)
+        return done.returncode == 0, done.stdout + done.stderr
+
+    def tree(tmp: Path) -> Path:
+        ref = tmp / "ref"; (ref / "source").mkdir(parents=True); (ref / "members").mkdir()
+        (ref / "source/a.vcf").write_text("a"); (ref / "members/AFR.keep").write_text("#IID\nA\n")
+        for f in (ref / "source/a.vcf", ref / "members/AFR.keep"): os.utime(f, (1e9, 1e9))
+        return ref
+    with tempfile.TemporaryDirectory() as tmp:
+        ok, out = verdict(tree(Path(tmp)), "mkdir -p $REF/derived $REF/panel-unrelated/AFR; "
+                          "echo x > $REF/source/cohort_populations.sexed.tsv; echo y > $REF/derived/chrM.hardcalls.vcf.gz; "
+                          "echo z > $REF/panel-unrelated/AFR/b")
+        check(ok, f"R1: new entries at named paths pass although the root and `source/` changed: {out}")
+    with tempfile.TemporaryDirectory() as tmp:
+        ok, out = verdict(tree(Path(tmp)), "mkdir -p $REF/panel-unrelated/AFR; echo z > $REF/panel-unrelated/AFR/b")
+        check(ok, f"R1: creating just the excluded panel permits the reference root to change: {out}")
+    with tempfile.TemporaryDirectory() as tmp:
+        ok, out = verdict(tree(Path(tmp)), "mkdir $REF/panel-unrelated; touch $REF/stray.txt")
+        check(not ok and "new, not named by the runbook: stray.txt" in out,
+              f"creating the panel does not permit unrelated new entries: {out}")
+    with tempfile.TemporaryDirectory() as tmp:
+        ok, out = verdict(tree(Path(tmp)), "ln -s source $REF/panel-unrelated")
+        check(not ok and "new, not named by the runbook: panel-unrelated" in out,
+              f"the exclusion applies only to a directory: {out}")
+    with tempfile.TemporaryDirectory() as tmp:
+        ok, out = verdict(tree(Path(tmp)), "echo changed > $REF/members/AFR.keep")
+        check(not ok and "changed: members/AFR.keep" in out, f"an existing file that changed is named and fails: {out}")
+    with tempfile.TemporaryDirectory() as tmp:
+        ok, out = verdict(tree(Path(tmp)), "touch -d @1000000000 $REF/source/a.vcf; echo b > $REF/stray.txt")
+        check(not ok and "new, not named by the runbook: stray.txt" in out, f"a new entry at an unnamed path fails: {out}")
+    with tempfile.TemporaryDirectory() as tmp:
+        ok, out = verdict(tree(Path(tmp)), "touch -d @1000000001 $REF/source/a.vcf")
+        check(not ok and "changed: source/a.vcf" in out, f"a touched existing file fails: {out}")
+    with tempfile.TemporaryDirectory() as tmp:
+        exclude, new_ok = r2.groups()
+        ok, out = verdict(tree(Path(tmp)), "mkdir -p $REF/hgdp1kgp-v2-AFR-xymt/main; echo s > $REF/hgdp1kgp-v2-AFR-xymt/main/s; "
+                          "echo l > $REF/hgdp1kgp-v2-AFR-xymt.main.log", f"EXCLUDE={exclude} NEW_OK='{new_ok}'")
+        check(ok, f"R2: a build's store directory and its .main.log are new entries at named paths: {out}")
 
 
 def test_haploid_failure_is_loud() -> None:
@@ -564,10 +722,16 @@ def test_take_sexes_and_single_helpers() -> None:
           f"a half keeps its own individuals' male and known flags: {half}")
     check(list(construct_block.take_sexes(sexes, np.array([3])).known) == [False], "an unknown sex stays unknown after slicing")
     check(construct_block.take_sexes(None, np.array([0])) is None, "no sexes slice to none")
-    scratch = sys.modules["scratch"]
-    check(run_panels.sha256 is scratch.sha256 and sys.modules["run_amr_pilot"].sha256 is scratch.sha256
-          and not hasattr(run_panels, "sha256_of") and "hashlib" not in vars(construct_block),
-          "one sha256 helper, in scratch")
+    from ld_registry import conversion as registry
+    pilot = sys.modules["run_amr_pilot"]
+    check(run_panels.sha256_of is registry.sha256_of and pilot.sha256_of is registry.sha256_of
+          and sys.modules["build_amr_panel"].sha256_of is registry.sha256_of,
+          "one sha256 helper, the registry's")
+    check(not hasattr(sys.modules["scratch"], "sha256") and not hasattr(pilot, "sha256")
+          and not hasattr(run_panels, "sha256") and not hasattr(construct_block, "sha256")
+          and "hashlib" not in vars(construct_block) and "hashlib" not in vars(pilot)
+          and "hashlib" not in vars(sys.modules["scratch"]),
+          "no second helper and no leftover hashlib import in the LD-panel tools")
     check(refuses(lambda: run_panels.variant_floor("Y", SimpleNamespace(mac=50, maf=None, max_missing=None)), "conversion record"),
           "Y and MT without a conversion record are refused, not asserted")
     check(acquire.COHORT == "cohort_populations.sexed.tsv", "the sexed cohort table has its own name")
@@ -602,6 +766,11 @@ def test_freeze_members() -> None:
         (cand / "AMR.males.keep").write_text("#IID\nA\n")
         amr.freeze_membership(cand, members, ["1", "X"])
         check((members / "AMR.sex").exists() and (members / "AMR.males.keep").exists(), "the sex file and the males' keep are frozen with the keep")
+        for path in members.iterdir():
+            os.utime(path, (1e9, 1e9))
+        amr.freeze_membership(cand, members, ["1", "X"])
+        check(all(path.stat().st_mtime == 1e9 for path in members.iterdir()),
+              "resuming the AMR build leaves identical frozen files in place")
         (cand / "AMR.sex").write_text("#IID\tSEX\nA\t2\n")
         check(refuses(lambda: amr.freeze_membership(cand, members, ["1", "X"]), "AMR.sex"),
               "a sex file that differs from the frozen one is refused")
@@ -735,7 +904,7 @@ def test_sorting() -> None:
     amr = load("build_amr_panel")
     check(amr.ordered_chromosomes([{"chr": c} for c in ("X", "10", "2", "MT", "Y", "1")])
           == ["1", "2", "10", "X", "Y", "MT"], "chromosomes sort 1-22, X, Y, MT")
-    check(amr.DEFAULT_CHROMOSOMES == [str(i) for i in range(1, 23)] + ["X", "Y", "MT"], "the AMR defaults include X, Y and MT")
+    check(amr.DEFAULT_CHROMOSOMES == [str(i) for i in range(1, 23)], "the AMR default is the autosomes, as before: X, Y and MT are asked for")
     pin = load("pin_production_regions")
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -827,15 +996,126 @@ def test_generator() -> None:
     else:
         print(f"skipped: {MAP} is not on this host")
 
-    # The regions files hold the committed autosomal rows and these rows for every ancestry.
-    for name, ancestries in (("hgdp1kgp-hg38-ld/ld_regions_hg38.tsv", ["AFR", "EAS", "EUR", "SAS"]),
-                             ("hgdp1kgp-hg38-amr-ld/ld_regions_hg38.amr.tsv", ["AMR"])):
+    # The tracked regions files the published panels name hold no X, Y or MT row: those are in the generator's own file,
+    # and the new panels' runbook merges them into copies (#428).
+    for name in ("hgdp1kgp-hg38-ld/ld_regions_hg38.tsv", "hgdp1kgp-hg38-amr-ld/ld_regions_hg38.amr.tsv"):
         with (ROOT / "resources/reference-resources" / name).open() as fh:
-            rows = list(csv.DictReader(fh, delimiter="\t"))
-        for ancestry in ancestries:
+            chroms = {r["chr"] for r in csv.DictReader(fh, delimiter="\t")}
+        check(chroms == {str(i) for i in range(1, 23)}, f"{name} is the autosomal file as published, with no X, Y or MT row: {sorted(chroms)}")
+    # Merging into a copy gives each named ancestry its rows after its autosomes, and touches nothing else.
+    blocks = gen.read_blocks(GENERATOR)
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "ld_regions_hg38.tsv"
+        shutil.copy(ROOT / "resources/reference-resources/hgdp1kgp-hg38-ld/ld_regions_hg38.tsv", copy)
+        gen.merge(copy, blocks, ["AFR", "EAS", "EUR", "SAS"])
+        with copy.open() as fh: rows = list(csv.DictReader(fh, delimiter="\t"))
+        for ancestry in ("AFR", "EAS", "EUR", "SAS"):
             mine = [(r["chr"], int(r["start"]), int(r["end"])) for r in rows
                     if r["ancestry"] == ancestry and r["chr"] in ("X", "Y", "MT")]
-            check(mine == [(c, s, e) for c, s, e in gen.read_blocks(GENERATOR)], f"{name}: {ancestry} rows")
+            check(mine == blocks, f"a merged copy: {ancestry} rows")
+    # The AMR build appends them (relabelled AMR) in memory, and only when X, Y or MT is asked for.
+    with (ROOT / "resources/reference-resources/hgdp1kgp-hg38-amr-ld/ld_regions_hg38.amr.tsv").open() as fh:
+        amr_rows = list(csv.DictReader(fh, delimiter="\t"))
+    check(gen.extend_regions(amr_rows, GENERATOR, "AMR", ["1", "22"]) is amr_rows, "an autosome-only AMR run gets its rows back as read")
+    both = gen.extend_regions(amr_rows, GENERATOR, "AMR", ["22", "X", "MT"])
+    extra = both[len(amr_rows):]
+    check(len(both) == len(amr_rows) + sum(b[0] in ("X", "MT") for b in blocks) and {r["chr"] for r in extra} == {"X", "MT"}
+          and all(r["ancestry"] == "AMR" and r["boundary_layout"] == "EUR" for r in extra),
+          "X and MT asked for: their blocks are appended, relabelled AMR, and Y's are not")
+
+
+def test_amr_opt_in() -> None:
+    """The AMR CLI requires a safe --out and defaults to autosomal regions and cohort."""
+    amr = load("build_amr_panel")
+    argv = sys.argv
+    try:
+        sys.argv = ["build_amr_panel.py"]
+        check(usage_error(amr.main, "--out"), "no --out is a usage error: there is no default directory to rewrite")
+        sys.argv = ["build_amr_panel.py", "--out", str(amr.PUBLISHED)]
+        check(refuses(amr.main, "OGL-00017", str(amr.PUBLISHED)), "the published OGL-00017 directory is refused, by name")
+        with tempfile.TemporaryDirectory() as tmp:
+            alias = Path(tmp) / "published"
+            alias.symlink_to(amr.PUBLISHED)
+            sys.argv = ["build_amr_panel.py", "--out", str(alias / "new")]
+            check(refuses(amr.main, "OGL-00017", str(alias / "new")),
+                  "an output inside the published panel is also refused through a symlink")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            (source / acquire.META).touch()
+            cohort = source / "cohort_populations.tsv"
+            cohort.touch()
+            regions = root / "regions.tsv"
+            rows = "chr\tstart\tend\tancestry\n1\t1\t10\tAMR\n22\t1\t10\tAMR\n"
+            regions.write_text(rows)
+            out = root / "panel"
+
+            class MembershipStarted(Exception):
+                pass
+
+            def start_membership(_steps, name, command):
+                check(name == "membership" and command[command.index("--cohort") + 1] == str(cohort),
+                      "without --chromosomes the AMR CLI uses the original cohort table")
+                raise MembershipStarted
+
+            run_step = amr.Steps.run
+            revision = amr.revision
+            sys.argv = ["build_amr_panel.py", "--out", str(out), "--reference-root", str(root),
+                        "--regions", str(regions), "--non-autosomal", str(root / "absent.tsv"),
+                        "--cpus", str(len(os.sched_getaffinity(0))), "--readers", "1",
+                        "--plink-threads", "1", "--jobs", "1"]
+            try:
+                amr.Steps.run = start_membership
+                amr.revision = lambda: {"commit": "fixture"}
+                try:
+                    amr.main()
+                except MembershipStarted:
+                    pass
+                else:
+                    raise AssertionError("AMR CLI did not start membership")
+            finally:
+                amr.Steps.run = run_step
+                amr.revision = revision
+            run, = (out / "runs").iterdir()
+            check((run / "regions.tsv").read_text() == rows and not (run / "regions.declared.tsv").exists(),
+                  "the default AMR build keeps the autosomal regions and original fileset")
+    finally:
+        sys.argv = argv
+
+
+def test_conversion_record_reader() -> None:
+    """One reader of the conversion record, the registry's: a malformed one is refused by name, not a KeyError."""
+    from ld_registry.conversion import ConversionRefusal
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp); keep = tmp / "AFR.keep"; keep.write_text("#IID\nA\n")
+        source = tmp / "chrY"; record = tmp / "chrY.conversion.json"
+        sha = hashlib.sha256(keep.read_bytes()).hexdigest()
+        for text in ("not json", "[]", "{}", json.dumps({"provenance": {}}), json.dumps({"provenance": {}, "inputs": {}}),
+                     json.dumps({"provenance": {"mac_min": 10}, "inputs": "x"}),
+                     json.dumps({"provenance": {}, "inputs": {"keep": sha}})):
+            record.write_text(text)
+            check(refuses(lambda: run_panels.conversion_of(source, keep), "chrY.conversion.json"),
+                  f"a malformed record {text!r} is refused naming the record")
+        record.write_text(json.dumps({"inputs": {"keep": sha}, "provenance": {"mac_min": 10}}))
+        check(run_panels.conversion_of(source, keep) == {"mac_min": 10}, "a record converted from the keep is read")
+        # The reader is the registry's: it hashes the keep once however it is asked.
+        from ld_registry import conversion as registry
+        check(registry.provenance_converted_from(record, keep, sha) == {"mac_min": 10}, "the registry reads it, given the keep's hash")
+        try: registry.provenance_converted_from(record, keep, "0" * 64)
+        except ConversionRefusal as exc: check("another keep" in str(exc), "and refuses another keep")
+        else: raise AssertionError("another keep was accepted")
+
+
+def test_one_chromosome_list() -> None:
+    """The tools take their chromosome lists from the registry's record module, not their own."""
+    from ld_registry import record
+    check(materialize.CHROMOSOMES == list(record.CHROMOSOMES) and materialize.HAPLOID == record.CONVERTED_CHROMOSOMES,
+          "materialisation's lists are the registry's")
+    check(acquire.DEFAULT_CHROMOSOMES == list(record.AUTOSOMES) and sys.modules["build_amr_panel"].DEFAULT_CHROMOSOMES == list(record.AUTOSOMES),
+          "the default lists are the registry's autosomes")
+    from ld_registry import recipe
+    check(not hasattr(recipe, "MAC_MIN_HAPLOID"), "the recipe restates no engine floor")
 
 
 # --------------------------------------------------------------------------- 7. run_panels
@@ -896,9 +1176,9 @@ def run_panels_options() -> list[str]:
 
 
 def main() -> None:
-    tests = [test_acquire, test_membership_rewrites_nothing, test_membership, test_x_conversion, test_materialise_main, test_haploid_failure_is_loud, test_haploid_failure_with_stale_record, test_par_boundaries, test_materialise, test_x_copies, test_x_par_is_diploid,
+    tests = [test_acquire, test_membership_rewrites_nothing, test_membership_opt_in, test_membership, test_x_conversion, test_materialise_main, test_materialise_opt_in, test_haploid_failure_is_loud, test_haploid_failure_with_stale_record, test_par_boundaries, test_materialise, test_x_copies, test_x_par_is_diploid,
              test_x_straddle_refused, test_cli_refuses_straddling_interval, test_freeze_members, test_gates_take_sexes, test_y_and_mt, test_conversion_provenance, test_take_sexes_and_single_helpers, test_amr_haploid, test_stale_haploid_block_refused, test_alid_labels, test_extracted_sexes, test_lazy_engine_import, test_sorting,
-             test_generator, test_run_panels_floors]
+             test_generator, test_amr_opt_in, test_conversion_record_reader, test_one_chromosome_list, test_ref_check, test_run_panels_floors]
     failed = []
     for test in tests:
         try:

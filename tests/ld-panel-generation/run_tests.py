@@ -618,8 +618,8 @@ def test_amr_regions() -> None:
     eur = [(r["chr"], r["start"], r["end"]) for r in rows(AMR_LD.parent / "hgdp1kgp-hg38-ld/ld_regions_hg38.tsv")
            if r["ancestry"] == "EUR"]
     amr = rows(AMR_LD / "ld_regions_hg38.amr.tsv")
-    # The 1,357 autosomal blocks, then X, Y and MT's 89 (#519), which the AMR panel reuses too.
-    check(len([e for e in eur if e[0].isdigit()]) == 1357 and len(eur) == 1357 + 89 and
+    # The 1,357 autosomal blocks; X, Y and MT's (#519) are in their own file, not in these (#428).
+    check(len(eur) == 1357 and
           [(r["chr"], r["start"], r["end"]) for r in amr] == eur and
           all(r["ancestry"] == "AMR" and r["boundary_layout"] == "EUR" for r in amr),
           "the AMR layout must be exactly the EUR blocks, relabelled AMR")
