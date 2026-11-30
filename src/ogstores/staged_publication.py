@@ -257,7 +257,7 @@ def republication(
     root: Path,
     phase: str,
     stamp: str,
-    snapshot: Path,
+    snapshot: Path | None,
     now: str,
     status: str,
     warnings: list[str],

@@ -1108,12 +1108,12 @@ def load_publication_marker(store_id: str, root: Path) -> dict[str, Any] | None:
         marker = json.loads(marker_p.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise PublicationError(f"Cannot read the pending publication {marker_p}: {exc}") from exc
-    # Two shapes are markers: this one, and the one written before #309, which
+    # Recognise the current marker, the Increment extension, and the marker before #309, which
     # has no `replaced_store`. A crash may have left the older one, and it
     # meant what it still means: a replaced Store is archived.
     if (
         not isinstance(marker, dict)
-        or set(marker) not in (_MARKER_KEYS, _MARKER_KEYS - {"replaced_store"})
+        or set(marker) not in (_MARKER_KEYS, _MARKER_KEYS | {"increment"}, _MARKER_KEYS - {"replaced_store"})
         or marker.get("store_id") != store_id
     ):
         raise PublicationError(f"{marker_p} is not a publication marker for {store_id}")
@@ -1271,6 +1271,10 @@ def complete_publication(
     None when nothing was pending.
     """
     resolved_root = Path(root)
+    if staged_registry is not None:
+        marker_path = paths.publication_marker(store_id, root=resolved_root)
+        paths.require_unlinked_stage_path(marker_path, resolved_root)
+        paths.require_stage_write_path(marker_path, resolved_root)
     marker = load_publication_marker(store_id, resolved_root)
     if marker is None:
         return None
@@ -1283,6 +1287,16 @@ def complete_publication(
             raise paths.StageIsolationError(
                 f"pending publication names {marker['bundle_validation']!r}; expected {validation}"
             )
+    increment_exchange_pending = False
+    if "increment" in marker:
+        from ogstores import increment_recovery
+
+        if staged_registry is None:
+            raise PublicationError("Increment recovery requires explicit isolated staging roots")
+        resolved_root, staged_registry = paths.staged_roots(resolved_root, staged_registry)
+        increment_exchange_pending = increment_recovery.verify_recovery(
+            marker, store_id, resolved_root, staged_registry,
+        )
     register_step = publication_register_step(marker)
     marker_p = paths.publication_marker(store_id, root=resolved_root)
     store_p = paths.store_path(store_id, root=resolved_root)
@@ -1367,7 +1381,12 @@ def complete_publication(
             write_text_atomically(marker["previous_validation"], archive / "validation.yaml")
             run.fault_boundary("old-record-archived")
 
-    write_text_atomically(marker["validation_yaml"], Path(marker["bundle_validation"]))
+    if "increment" in marker:
+        increment_recovery.apply_bundle_and_work(
+            marker, store_id, resolved_root, staged_registry, exchange_pending=increment_exchange_pending,
+        )
+    else:
+        write_text_atomically(marker["validation_yaml"], Path(marker["bundle_validation"]))
     run.fault_boundary("record-written")
     register_record_p = paths.record_path(store_id, register_step, root=resolved_root)
     if not _record_already_written(register_record_p, marker["register_record"]):
