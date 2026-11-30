@@ -32,6 +32,7 @@ from typing import Any
 
 from ld_registry import byte_genome as genome, recipe
 from ld_registry.argv import options
+from ld_registry.record import record_path
 from ld_registry.recipe import CommandRunner, RecipeRefusal, run_command, run_in_environment
 from ld_registry.writer import Written, write_record
 from ogstores.store_info import Runner
@@ -177,6 +178,11 @@ def import_store(
     """
     if plan.plan_only:
         raise RecipeRefusal("a plan-only import writes no record; run it with plan_store")
+    for flag, value in options(plan.command):
+        if flag == "--join-onto":
+            donor = Path(value).resolve()
+            if any(path.resolve().is_relative_to(donor) for path in (ld_root, record_path(ld_root, ld_id))):
+                raise RecipeRefusal(f"--ld-root {ld_root}: the record would be inside the read-only --join-onto Store {value}")
     recording = recipe.refuse_before_recording(
         plan.store, plan.read_paths(), ld_root=Path(ld_root), ld_id=ld_id, version=version, environment=environment
     )

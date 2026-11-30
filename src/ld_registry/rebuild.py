@@ -97,6 +97,14 @@ class Rebuild:
     def genome(self) -> Path | None:
         return self._builders(byte_genome.FLAG)
 
+    @property
+    def chain_relocation(self) -> tuple[Path, Path] | None:
+        """The chain actually staged by a CPRA replay, if it changed location."""
+        if self.genome is None:
+            return None
+        chain = self._builders("--chain")
+        return next(((source, target) for source, target in self.copies if target == chain and source != target), None)
+
 
 def engine_argv(command: str) -> list[str] | None:
     """The engine argv a recorded command runs, or None when it is not `opengwasdb ld build|import|validate`."""

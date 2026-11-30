@@ -3,12 +3,11 @@
 > **R2 waits for CPRA and LD Store format 0.3.0** (opengwasdb#462). [Owner ruling on opengwas/opengwasdb#526](https://github.com/opengwas/opengwasdb/issues/526#issuecomment-7254288411)
 > The checked-in legacy pair is opengwasdb v0.30.0 and ogquery v0.5.0. **The gate covers every step in R2**, including
 > sex-file preparation and conversion. Use the coordinated released Stores environment pin with LD Store format 0.3.0,
-> Genotype Store format 0.2.0 and their compatible reader. Verify the resolved pair in the Store-build environment with
-> `pixi run --locked engine-update --check` and recheck the commands with the released pair before approval. The local
-> preview wheel checks are fixture evidence.
+> Genotype Store format 0.2.0 and their compatible reader. Run the lock check and the separate LD fixture preflight below
+> in the resolved Stores task environment before approval. The local preview wheel checks are fixture evidence.
 
-The exact commands of build R2. This is a document: nothing here has been run, and **no command below runs until
-the owner approves its command, host, budget and publication effect** (AGENTS.md, the Store build gates).
+The production commands for build R2 need the owner's approval of the command, host, budget and publication effect
+(AGENTS.md, the Store build gates). The released environment preflight uses synthetic fixtures in scratch.
 It follows `docs/ld-panel-x-y-mt-runbook.md` (R1), **after R1's step 4** (the conversions and `derived/chrM.hardcalls.vcf.gz` it makes), which makes the reference data, and is built from the recipe in
 `docs/spec/ld-store-registry.md` ("The Stores that hold X, Y and MT").
 
@@ -21,6 +20,51 @@ a new OGL id, **assigned at approval time** (below), not fixed here: `main` (chr
 Set `BYTE_GENOME` to the approved, absolute GRCh38 Byte Genome data path. Both it and its adjacent `.json` sidecar
 must be readable. Use the same reference for main, Y and MT of every panel. The build's record preserves the argument
 and the engine's sequence digest.
+
+### Released environment preflight
+
+Use the locked `dev` environment that runs `ld-stores`. Save the package
+versions, import paths and CLI help in an existing approval evidence directory
+`CHECKS`. `engine-update --check` verifies the lock and the GWAS Store format.
+The LD capability evidence comes from the following help checks and fixture runs.
+
+~~~bash
+set -euo pipefail
+pixi run --locked -e dev engine-update --check | tee "$CHECKS/engine-update.log"
+pixi run --locked -e dev python -c \
+  'from importlib.metadata import version; import opengwasdb, ogquery; print("opengwasdb", version("opengwasdb"), opengwasdb.__file__); print("ogquery", version("ogquery"), ogquery.__file__)' \
+  | tee "$CHECKS/ld-environment.log"
+for subcommand in build import; do
+  pixi run --locked -e dev opengwasdb ld "$subcommand" --help > "$CHECKS/ld-$subcommand-help.txt"
+  rg -- '--byte-genome' "$CHECKS/ld-$subcommand-help.txt"
+done
+~~~
+
+Run the small CPRA matrix import and Genotype Store build and replay fixtures
+from #574 with those same resolved binaries. Use local synthetic data and
+scratch paths for their work, outputs and registry. Save the commands and
+results with the approval evidence. Set `LD_FIXTURE` and `GENOTYPE_FIXTURE`
+to the two scratch Stores that the fixtures built. Capture validation and
+check the LD format versions and recorded CPRA sequence digest.
+
+~~~bash
+pixi run --locked -e dev opengwasdb ld validate "$LD_FIXTURE" | tee "$CHECKS/ld-fixture-validation.log"
+pixi run --locked -e dev opengwasdb ld validate "$GENOTYPE_FIXTURE" | tee "$CHECKS/genotype-fixture-validation.log"
+pixi run --locked -e dev opengwasdb ld info "$LD_FIXTURE" > "$CHECKS/ld-fixture.json"
+pixi run --locked -e dev opengwasdb ld info "$GENOTYPE_FIXTURE" > "$CHECKS/genotype-fixture.json"
+pixi run --locked -e dev python - "$CHECKS" <<'PY'
+import json, re, sys
+from pathlib import Path
+
+checks = Path(sys.argv[1])
+for name, expected in (("ld-fixture", "0.3.0"), ("genotype-fixture", "0.2.0")):
+    info = json.loads((checks / f"{name}.json").read_text())
+    assert info["format_version"] == expected, info["format_version"]
+    sequence = info["cpra_normal_form"]["sequence"]
+    assert sequence["assembly"] == "GRCh38" and re.fullmatch("[0-9a-f]{64}", sequence["digest"]), sequence
+    print(name, expected, sequence["digest"])
+PY
+~~~
 
 ```
 PGEN=/data/opengwasdb/work/ogld/phased_v2_pgen     # $OPENGWASDB_LD_PGEN_V2: <P>/chr{1..22,X,Y,MT}.{pgen,psam,pvar}

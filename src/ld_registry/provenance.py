@@ -99,12 +99,13 @@ def record_provenance(info: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"`opengwasdb ld info` records no {'.'.join(keys)} (the record's provenance.{field})")
         provenance[field] = value
     if provenance["source_kind"] == IMPORTED_MATRIX:
-        provenance["source_description"] = _description_object(provenance["source_description"])
+        provenance["source_description"] = import_description(info)
     return provenance
 
 
-def _description_object(description: Any) -> dict[str, Any]:
+def import_description(info: dict[str, Any]) -> dict[str, Any]:
     """An imported matrix's description, which `ld info` prints as JSON text, as the object it is."""
+    description = lookup(info, "source.description")[1]
     try:
         parsed = json.loads(description) if isinstance(description, str) else None
     except json.JSONDecodeError:
@@ -120,9 +121,15 @@ def _description_object(description: Any) -> dict[str, Any]:
 def chromosomes_of(info: dict[str, Any]) -> list[str] | None:
     """The chromosomes the Store holds, from its own provenance; None for the autosomes, 1 to 22 (an absent field).
 
-    A Genotype Store names its filesets (`chr<N>.pgen`), which is exact; any other Store holds
-    the autosomes plus the non-autosomes `variant_filters.ploidy.chromosomes` records.
+    A CPRA matrix import names its chromosomes in its per-chromosome radii.
+    A Genotype Store names its filesets. Other Stores use the legacy fallback.
     """
+    if lookup(info, "source.kind")[1] == IMPORTED_MATRIX and info.get("cpra_normal_form") is not None:
+        radii = import_description(info).get("far_bp_by_chromosome")
+        if not isinstance(radii, dict) or not radii or not set(radii) <= set(CHROMOSOMES):
+            raise ValueError("source.description.far_bp_by_chromosome must name the CPRA import's chromosomes")
+        found = [c for c in CHROMOSOMES if c in radii]
+        return None if found == list(AUTOSOMES) else found
     pins = info.get("filesets")
     names: set[str] = set()
     if isinstance(pins, list):

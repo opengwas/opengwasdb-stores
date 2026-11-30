@@ -50,7 +50,7 @@ the writer owns.
 | `issue` | person | no | the issue that built it, such as `ogld#7` |
 | `notes` | person | no | anything else a reader needs |
 | `unrecorded_targets` | person | no | targets of the Store's links that no record describes, each a `path` (absolute) and its `reason`; see the index's links check |
-| `chromosomes` | writer | no | the chromosomes the Store holds, each one of `1`..`22`, `X`, `Y`, `MT`, derived from its provenance (a Genotype Store's filesets; else the autosomes and `variant_filters.ploidy.chromosomes`); absent means the autosomes. Its non-autosomes must equal `provenance.ploidy.chromosomes`, or the record is refused; a Store holding `Y` or `MT` must carry that chromosome's conversion hashes in `provenance.ploidy.conversions` (below) |
+| `chromosomes` | writer | no | the chromosomes the Store holds, each one of `1`..`22`, `X`, `Y`, `MT`. The writer reads a CPRA matrix import's `source.description.far_bp_by_chromosome`, a Genotype Store's filesets, or the legacy fallback of the autosomes and `variant_filters.ploidy.chromosomes`. Absence means all autosomes. Its non-autosomes must equal `provenance.ploidy.chromosomes`. A Store holding `Y` or `MT` must carry that chromosome's conversion hashes (below). |
 | `rebuild` | the build (through the writer's `--rebuild`), or a person for a Store built before the registry | yes | how the Store is rebuilt; below |
 | `location` | writer | yes | the Store's absolute path, as the writer was given it |
 | `provenance` | writer | yes | the Store's own provenance; below |
@@ -261,7 +261,9 @@ pixi run -e dev python3 -m ld_registry write <ld_id> <location> [--ld-root store
   `rebuild.inputs.<name>.path`. Each refusal comes before anything is written.
 - For a joined import, the writer prefers an input hash qualified by the
   imported chromosomes, such as `source.sha256.variants:X`, when the engine
-  records one. The unqualified hash can belong to the donor.
+  records one. It matches the chromosome set regardless of order, preserves
+  qualifiers inherited from earlier joins, and refuses ambiguous or malformed
+  current qualifiers or digests. The unqualified hash can belong to the donor.
 - The CPRA import's `rebuild.inputs.byte_genome.path` is the data file the
   command opens. Its `sha256` is the engine's hash of the adjacent JSON
   sidecar. The sequence digest is copied separately under
@@ -411,7 +413,8 @@ pixi run ld-stores import --ancestry EUR --metadata <bm-metadata.json> --variant
   `--download-workers` and `--threads` are forwarded when supplied. The
   engine checks the donor's format, sequence digest and join compatibility.
   The donor is read in place, and output and work paths must be disjoint from
-  it.
+  it. A full import also refuses a registry root or record path inside the
+  donor, including paths that reach it through symbolic links.
 - **A full import** runs it, then `opengwasdb ld validate` once (at
   `--threads` when given), each in the recipe's environment, then the writer,
   with `rebuild` set to this repository, the commit `git describe` names,
@@ -514,6 +517,10 @@ After the rebuild, whose own commands validated it, it compares
   depends on the machine; owner, 25 November 2026), and each
   `software.<key>` version, each only when both sides hold it. A field one
   side lacks fails, whichever it is;
+- on a CPRA import's changed chain path, unless it is the exact source and
+  destination pair the replay staged, both engine chain digests agree, and
+  every other entry in the import description agrees. The comparison reports
+  the accepted path change and compares all source digests as usual;
 - on a difference beyond a relative tolerance of 1e-9 in the PC Check's
   diagnostic statistics, a closed list (`TOLERATED_SCAN_STATISTICS`): each
   `adjustment.pc_check.scan[*]`'s `ratio`, `rest_null_q99`, `rest_share`,

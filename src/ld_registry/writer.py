@@ -190,7 +190,6 @@ def _pin_inputs(rebuild: Any, info: dict[str, Any], description: Any) -> tuple[A
     recorded = source_sha256(info)
     if not isinstance(recorded, dict):
         recorded = {}
-    label = record.joined_import_label(description)
     pinned: dict[str, Any] = {}
     problems: list[str] = []
     for name, entry in inputs.items():
@@ -202,13 +201,19 @@ def _pin_inputs(rebuild: Any, info: dict[str, Any], description: Any) -> tuple[A
         if read != [entry.get("path")]:
             problems.append(f"rebuild.inputs.{name}.path: {entry.get('path')!r}, but rebuild.commands read "
                             f"{flag} as {', '.join(map(repr, read)) or 'nothing'}")
-        digest = recorded.get(f"{name}:{label}", recorded.get(name)) if label else recorded.get(name)
-        if not isinstance(digest, str):
-            problems.append(f"rebuild.inputs.{name}.sha256: the Store's source.sha256 holds no {name}")
+        try:
+            key = record.joined_import_key(recorded, name, description)
+        except ValueError as exc:
+            problems.append(f"rebuild.inputs.{name}.sha256: source.sha256: {exc}")
+            continue
+        digest = recorded.get(key)
+        if record.sha256_error(digest):
+            problems.append(f"rebuild.inputs.{name}.sha256: the Store's source.sha256 holds no valid {key}")
+            continue
         elif entry.get("sha256", digest) != digest:
             problems.append(f"rebuild.inputs.{name}.sha256: {entry['sha256']!r}, but the Store read {name} as "
                             f"{digest!r} (source.sha256)")
-        pinned[name] = {**entry, "sha256": digest} if isinstance(digest, str) else entry
+        pinned[name] = {**entry, "sha256": digest}
     return {**rebuild, "inputs": pinned}, problems
 
 

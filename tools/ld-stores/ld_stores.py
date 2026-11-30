@@ -70,9 +70,11 @@ def report(found: list[compare.Difference], problems: list[str]) -> int:
         print(f"FAIL {difference.field}: {difference.original!r} -> {difference.rebuilt!r}", file=sys.stderr)
     own = sum(1 for difference in found if difference.build_own)
     tolerated = sum(1 for difference in found if difference.within_tolerance)
+    relocated = sum(1 for difference in found if difference.relocated)
+    paths = f"{relocated} replayed input path(s), " if relocated else ""
     print(
         f"{len(failed)} failing difference(s), {own} of the build's own, {tolerated} within tolerance, "
-        f"{len(problems)} other problem(s)"
+        f"{paths}{len(problems)} other problem(s)"
     )
     return 1 if failed or problems else 0
 
@@ -163,7 +165,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.plan_only:
                 print(f"planned {importing.plan_path(plan.work)}; compare it with `ld-stores compare-plan`")
                 return 0
-            return report(*compare.accept(plan.original, plan.store, recorded_sha256=plan.recorded_sha256, keep=plan.keep))
+            return report(*compare.accept(plan.original, plan.store, recorded_sha256=plan.recorded_sha256,
+                                          keep=plan.keep, chain_relocation=plan.chain_relocation))
         if args.command == "import":
             plan = importing.plan_import(
                 args.ancestry, out=args.out.absolute(), work=args.work.absolute(),
