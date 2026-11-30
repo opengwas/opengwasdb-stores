@@ -1233,8 +1233,10 @@ def _stage_destinations(inv: Invocation) -> tuple[Path, Path]:
     paths.require_local_stage_links(registry, registry)
     metadata = registry.parent / ".snakemake"
     paths.require_local_stage_links(metadata, metadata)
-    for shared in (paths.entry_point_tmp_dir(root), root / paths.RELEASE_LOCKS_DIRNAME):
-        paths.require_local_stage_links(shared, shared)
+    shared = (paths.entry_point_tmp_dir(root), root / paths.RELEASE_LOCKS_DIRNAME)
+    for directory in shared:
+        paths.require_local_stage_links(directory, directory)
+    destinations = [metadata, *shared]
     if inv.resolve_snapshot is None:
         requested, _ = resolve_targets(inv, registry)
         with_parents = _named_releases_and_parents(requested, registry)
@@ -1244,12 +1246,19 @@ def _stage_destinations(inv: Invocation) -> tuple[Path, Path]:
     for store_id in sorted(inv.staged_store_ids):
         artifacts = paths.store_dir(store_id, root=root)
         paths.require_local_stage_links(artifacts, artifacts)
+        staged_bundle = registry / store_id
+        destinations.extend((artifacts, staged_bundle, staged_bundle / "validation.yaml"))
     for _, loaded in with_parents:
         for step in plan_steps(loaded, artifact_root=root):
             for output in step.outputs:
-                paths.require_stage_path(registry.parent / output, root)
+                destination = registry.parent / output
+                paths.require_stage_path(destination, root)
+                destinations.append(destination)
                 if step.name == "variant-reference":
-                    paths.require_stage_path(registry.parent / run.variant_reference_partial_path(output), root)
+                    partial = run.variant_reference_partial_path(destination)
+                    paths.require_stage_path(partial, root)
+                    destinations.append(partial)
+    paths.require_no_serving_aliases(destinations)
     inv.config.update(artifact_root=str(root), registry_root=str(registry))
     return root, registry
 

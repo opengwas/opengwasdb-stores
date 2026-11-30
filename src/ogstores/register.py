@@ -1277,6 +1277,7 @@ def complete_publication(
     if staged_registry is not None:
         validation = staged_registry / store_id / "validation.yaml"
         paths.require_stage_path(validation, staged_registry)
+        paths.require_no_serving_aliases((paths.store_dir(store_id, root=resolved_root), validation.parent, validation))
         if marker["bundle_validation"] != str(validation.resolve()):
             raise paths.StageIsolationError(
                 f"pending publication names {marker['bundle_validation']!r}; expected {validation}"
@@ -1655,6 +1656,7 @@ def register_release(
         paths.require_local_stage_links(staged_bundle, staged_bundle)
         artifacts = paths.store_dir(store_id, root=resolved_root)
         paths.require_local_stage_links(artifacts, artifacts)
+        paths.require_no_serving_aliases((artifacts, staged_bundle))
 
     if phase not in REGISTER_STEPS:
         raise ValueError(f"Unknown phase {phase!r}; expected one of {sorted(REGISTER_STEPS)}")
