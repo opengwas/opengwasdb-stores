@@ -181,10 +181,11 @@ def _verify_recovery(
     if work_only_orphan:
         if state != (old, new, None, None) or stored_bundle is not None or archive_work.parent.exists():
             raise IncrementPublicationRefused("the prepared Increment without a folded bundle is not an orphan")
-        known = {"prepared.json", f"old/{reg.name}"}
+        known = {"old", "new", "prepared.json", f"old/{reg.name}"}
         known.update(f"{version}/{file.name}" for version in ("old", "new") for file in live_work)
-        if set(bundle_files(staged_work)) != known:
-            raise IncrementPublicationRefused("the orphaned prepared Increment contains unexpected files")
+        entries = {path.relative_to(staged_work).as_posix() for path in staged_work.rglob("*")}
+        if entries != known:
+            raise IncrementPublicationRefused("the orphaned prepared Increment contains unexpected entries")
     return exchange_pending
 
 def verify_recovery(marker: dict, store_id: str, root: Path, registry: Path) -> bool:
