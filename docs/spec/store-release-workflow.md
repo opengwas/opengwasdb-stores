@@ -279,7 +279,10 @@ A named staged run recovers pending publications for those releases.
 Registration checks the actual bundle and release paths. Every replay of a
 pending publication, including the handoff to Reference Completion, checks
 its recorded Validation Record path against the selected staged bundle.
-Retry with the same stage arguments and protected serving paths.
+Staged publication and replay recheck the writable tree before changing
+Stores, archives or records. If that check refuses, the pending marker stays
+in place. Clear the conflict and retry with the same stage arguments and
+protected serving paths.
 
 See the [cutover and rollback runbook](../staged-release-cutover.md) for the
 staged Analysis Catalog and the paired deployment activation.

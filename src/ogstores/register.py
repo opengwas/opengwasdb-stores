@@ -1275,8 +1275,9 @@ def complete_publication(
     if marker is None:
         return None
     if staged_registry is not None:
+        # A shared file can appear after register checked the tree and wrote the marker.
+        paths.require_stage_release_writes(store_id, resolved_root, staged_registry)
         validation = staged_registry / store_id / "validation.yaml"
-        paths.require_stage_write_path(validation, staged_registry)
         paths.require_no_serving_aliases((paths.store_dir(store_id, root=resolved_root), validation.parent, validation))
         if marker["bundle_validation"] != str(validation.resolve()):
             raise paths.StageIsolationError(
@@ -1288,8 +1289,6 @@ def complete_publication(
     partial_p = paths.partial_store_path(store_id, root=resolved_root)
     backup_p = paths.backup_store_path(store_id, root=resolved_root)
     store_dir_p = store_p.parent
-    if staged_registry is not None:
-        paths.require_stage_write_path(paths.record_path(store_id, register_step, root=resolved_root), store_dir_p)
 
     def stuck(state: str) -> PublicationError:
         return PublicationError(

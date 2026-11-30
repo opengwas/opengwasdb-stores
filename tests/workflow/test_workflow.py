@@ -4596,22 +4596,26 @@ class TestStagedReleaseEntryPoint(unittest.TestCase):
     def test_stage_refuses_a_hard_linked_lock_without_changing_serving_bytes(self) -> None:
         serving_lock = paths.release_lock_path(self.store_id, root=self.serving)
         serving_lock.parent.mkdir()
-        original = b"serving lock marker\n"
-        serving_lock.write_bytes(original)
+        serving_lock.write_bytes(b"serving lock marker\n")
+        serving_manifest = paths.store_path(self.store_id, root=self.serving) / "manifest.json"
         staged_lock = paths.release_lock_path(self.store_id, root=self.stage)
         staged_lock.parent.mkdir()
-        staged_lock.hardlink_to(serving_lock)
-        self.assertTrue(staged_lock.samefile(serving_lock))
         before = self.live_snapshot()
 
-        result = self.staged_run()
-
-        self.assertEqual(serving_lock.read_bytes(), original, result.stdout + result.stderr)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("hard link", result.stderr)
-        self.assertIn(str(staged_lock), result.stderr)
-        self.assertFalse(paths.store_dir(self.store_id, root=self.stage).exists())
-        self.assertEqual(self.live_snapshot(), before)
+        for target in (serving_lock, serving_manifest):
+            with self.subTest(target=target):
+                staged_lock.hardlink_to(target)
+                try:
+                    self.assertTrue(staged_lock.samefile(target))
+                    result = self.staged_run()
+                    self.assertEqual(target.read_bytes(), before[target], result.stdout + result.stderr)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("hard link", result.stderr)
+                    self.assertIn(str(staged_lock), result.stderr)
+                    self.assertFalse(paths.store_dir(self.store_id, root=self.stage).exists())
+                    self.assertEqual(self.live_snapshot(), before)
+                finally:
+                    staged_lock.unlink()
 
     def test_staged_lock_acquisition_checks_the_open_file(self) -> None:
         serving_lock = paths.release_lock_path(self.store_id, root=self.serving)
@@ -4768,6 +4772,62 @@ class TestStagedReleaseEntryPoint(unittest.TestCase):
         no_op = self.staged_run()
         self.assertEqual(no_op.returncode, 0, no_op.stdout + no_op.stderr)
         self.assertIn("nothing to be done", no_op.stdout)
+        self.assertEqual(self.live_snapshot(), self.live_before)
+
+    def test_stage_rechecks_the_partial_store_at_publication_and_can_retry(self) -> None:
+        marker = paths.publication_marker(self.store_id, root=self.stage)
+        partial = paths.partial_store_path(self.store_id, root=self.stage)
+        published = paths.store_path(self.store_id, root=self.stage)
+        serving_manifest = paths.store_path(self.store_id, root=self.serving) / "manifest.json"
+        linked = partial / "shared-inode"
+        pause, log = self.tmp / "paused", self.tmp / "publication.log"
+        env = {
+            **os.environ, **self.stage_env,
+            run.PAUSE_AT_ENV: "marker-written", run.PAUSE_FILE_ENV: str(pause),
+        }
+        argv = release_argv([self.store_id, "--stage"], registry_root=self.registry, artifact_root=self.stage)
+        with log.open("w") as handle:
+            proc = subprocess.Popen(
+                argv, cwd=REPO_ROOT, env=env, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True,
+            )
+            try:
+                deadline = time.monotonic() + 120
+                while not pause.is_file() and proc.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                self.assertTrue(pause.is_file(), log.read_text())
+                pending = marker.read_bytes()
+                linked.hardlink_to(serving_manifest)
+                self.assertTrue(linked.samefile(serving_manifest))
+                pause.unlink()
+                returncode = proc.wait(timeout=120)
+            finally:
+                if proc.poll() is None:
+                    kill_release_run(proc, pause)
+        output = log.read_text()
+        self.assertFalse(published.exists(), output)
+        self.assertNotEqual(returncode, 0, output)
+        self.assertIn("hard link", output)
+        self.assertIn(str(linked), output)
+        self.assertEqual(marker.read_bytes(), pending)
+        self.assertTrue(linked.samefile(serving_manifest))
+        self.assertFalse((self.registry / self.store_id / "validation.yaml").exists())
+        self.assertFalse(paths.record_path(self.store_id, "register", root=self.stage).exists())
+        self.assertEqual(self.live_snapshot(), self.live_before)
+
+        blocked = self.staged_run()
+        self.assertNotEqual(blocked.returncode, 0, blocked.stdout + blocked.stderr)
+        self.assertIn(str(linked), blocked.stderr)
+        self.assertEqual(marker.read_bytes(), pending)
+        self.assertFalse(published.exists())
+
+        linked.unlink()
+        recovered = self.staged_run()
+        self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+        self.assertIn("completed the interrupted publication", recovered.stdout)
+        self.assertTrue(published.is_dir())
+        self.assertFalse(partial.exists())
+        self.assertFalse(marker.exists())
+        self.assertTrue(paths.record_path(self.store_id, "register", root=self.stage).is_file())
         self.assertEqual(self.live_snapshot(), self.live_before)
 
     def test_completion_refuses_a_build_phase_marker_that_names_the_serving_record(self) -> None:
