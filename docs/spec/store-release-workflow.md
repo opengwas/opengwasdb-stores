@@ -1292,14 +1292,15 @@ Two consequences are contract, not incidental:
   refused for own-id completion (below) and awaits a rebuild from source. The accepted
   list in the refusal message is `0.2.2`, `0.2.3` or `0.3.0` (#527). The Stores this affects are listed there (OGS-00006, -07,
   -24, -25 and -26, built at `0.2.1` by engine 0.9.0, and every `0.2.0` and `0.1.0` Store, which that page lists by id);
-  their data and records are unchanged. A same-run `build` or `complete` of
-  a separate parent supplies a fresh Store. With a 0.4.0 writer, a reused
-  parent must be 0.4.0 whether completion uses the same Store ID or a separate
-  one (#572). In the same-ID case, a preceding `build` is the scheduled
-  producer. The guard refuses a missing parent with no scheduled producer
-  before snapshots and Store-writing jobs. Every completed-release build
-  ticket must supply a rebuilt parent. Bumping the runtime does not rebuild
-  or requalify a published Store.
+  their data and records are unchanged. The serving guard accepts a same-run
+  `build` or `complete` for a separate parent. With a 0.4.0 writer, a reused
+  parent must report format 0.4.0 and `completion_state: observed_only` in
+  either lineage. A preceding `build` supplies a fresh Observed-Only
+  parent. The guard refuses a missing parent with no eligible producer,
+  and a schedule that also completes a distinct parent, before snapshots and
+  Store-writing jobs (#572). Every completed-release build ticket must supply
+  a rebuilt parent. Bumping the runtime does not rebuild or requalify a
+  published Store. [ADR 0034](../adr/0034-indexed-variant-subsets-in-release-planning.md)
 - **Inner chunks name the format's shape, and must tile the decided shard.**
   `--chunk-variants` / `--chunk-analyses` name the inner chunk; their defaults
   are `[1000, 64]`, and the shard `[100000, 1024]` is fixed and not exposed. On

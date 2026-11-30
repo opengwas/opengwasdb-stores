@@ -167,16 +167,17 @@ Before the entry point snapshots anything or a build writes a Store,
    silently become the factory runtime;
 3. the runtime does not provide every subcommand the *scheduled* jobs will run
    (probed with `--help`); or
-4. a **scheduled** `complete` job would consume an existing parent Store with
-   an incompatible `format_version`. The serving 0.3.0 writer accepts
+4. a **scheduled** `complete` job lacks a compatible parent Store. The
+   serving 0.3.0 writer accepts
    `0.2.2`, `0.2.3` or `0.3.0` for a separate parent
    (`ogstores.runtime.WRITABLE_FORMAT_VERSIONS`). The refusal directs operators
    to rebuild the parent with the pinned engine or publish a 0.3.0 rewrite.
 
 When `REQUIRED_FORMAT_VERSION` is `0.4.0`, scheduled completion requires a
 0.4.0 Observed-Only parent, whether the release completes its own Store or
-derives from another Store ID (#572). Rebuild older parents from source with
-the pinned 0.4.0 writer. The guard also requires `--byte-genome` and `--dbsnp`
+derives from another Store ID (#572). For a reused parent, the runtime
+must report `completion_state: observed_only`. Rebuild older parents from
+source with the pinned 0.4.0 writer. The guard also requires `--byte-genome` and `--dbsnp`
 in each scheduled writer's phase and a validation Step in that phase. A
 validation-only run on an existing Store uses the references its recipe
 declares.
@@ -188,15 +189,18 @@ proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
 * the parent format is gated only when the child's own `complete` job will run;
   an enhancement-only rerun of an existing completed Store (build its HM3
   subset, validate, overview) never consults its unused completion recipe;
-* a same-run `build` or `complete` job for a separate parent supplies a fresh
-  Store. For a 0.4.0 release completing its own Store, only a preceding
-  `build` supplies a fresh parent;
+* the serving guard accepts a same-run `build` or `complete` for a separate
+  parent. With a 0.4.0 writer, a scheduled `build` supplies a fresh
+  Observed-Only parent in either lineage. Run the child while a distinct
+  parent is still Observed-Only, or use an Observed-Only source release.
+  The guard refuses a run that also schedules the distinct parent's
+  `complete` job. [ADR 0034](adr/0034-indexed-variant-subsets-in-release-planning.md)
 * a missing parent with no scheduled producer is refused before snapshots
   and Store-writing jobs.
 
-The parent's declared format is read through `opengwasdb info --format json` --
-the core's supported reporting interface -- not by opening the Store in this
-repository. The run prints the resolved identity it will use, and every Step's
+The guard reads the parent's declared format and completion state through the
+engine's reporting interface, `opengwasdb info --format json`. The run
+prints the resolved identity it will use, and every Step's
 durable record already carries the exact `opengwasdb` revision and executable
 that ran.
 

@@ -10,13 +10,13 @@ runtime that run will actually execute:
 * provides every subcommand the *scheduled* jobs will actually run;
 * has explicit CPRA inputs and validation for each scheduled 0.4.0 writer;
 * can complete each scheduled Reference-Completed release using a compatible
-  parent Store on disk or a parent Store produced in the same run.
+  parent Store on disk or an eligible parent Store produced in the same run.
 
-The last point is a *format* gate, not a Store inspection: a parent below 0.2.2 can
-be read but not completed by the pinned builders (opengwas/opengwasdb#247, #381,
-`opengwasdb.store.open.check_completion_source`). Asking the runtime's own
-`info --format json` reports the parent's declared format through the core's
-supported interface, so this repository never opens the Store itself
+The serving writer accepts only supported parent formats for the separate-ID
+lineage (opengwas/opengwasdb#247, #381). The 0.4.0 writer requires a 0.4.0
+Observed-Only parent in either lineage. The runtime's own `info --format json`
+reports the parent's declared format and completion state through the core's
+supported interface. Stores uses these declarations for preflight
 (`CONTRIBUTING.md`).
 
 The gate is precise about *scheduled* work, because "the id appears in the dry
@@ -28,9 +28,10 @@ job, so:
   scheduled -- an enhancement-only rerun of an existing completed Store (build
   its HM3 subset, validate, overview) never consults its unused completion
   recipe;
-* a same-run `build` or `complete` for a separate parent produces a fresh Store
-  for the child. For a 0.4.0 release completing its own Store, only the
-  preceding `build` can supply that fresh parent;
+* a 0.4.0 completion can use a preceding `build` in either lineage. The
+  distinct parent must stay Observed-Only until the child consumes it, so
+  the guard refuses a run that also schedules the distinct parent's
+  `complete` job;
 * a parent that is neither on disk nor scheduled to be produced is refused
   loudly rather than left for Snakemake to fail on hours later.
 
@@ -108,7 +109,7 @@ class RuntimeRevisionError(RuntimeGuardError):
 
 
 class CompletionParentFormatError(RuntimeGuardError):
-    """A scheduled Reference-Completed release has a parent in a format this builder cannot write."""
+    """A scheduled completion cannot use the parent its run will supply."""
 
 
 @dataclass(frozen=True)
@@ -184,12 +185,12 @@ def _probe_commands(executable: str, commands: Iterable[str], timeout: float) ->
         return frozenset(command for command, ok in zip(distinct, answered) if ok)
 
 
-def _read_store_format_version(
+def _read_completion_parent(
     executable: str,
     store_path: Path,
     timeout: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
-) -> str:
-    """Read a Store Release's declared format through `opengwasdb info --format json`.
+) -> tuple[str, str | None]:
+    """Read the declared format and completion state through `opengwasdb info --format json`.
 
     Raises `CompletionParentFormatError` (not a bare subprocess error) when the
     runtime cannot report the parent, because completion cannot be proven safe.
@@ -225,7 +226,8 @@ def _read_store_format_version(
             f"cannot inspect the existing parent Store {store_path}: "
             f"opengwasdb info reported no format_version: {result.stdout.strip()!r}"
         )
-    return format_version
+    state = payload.get("completion_state")
+    return format_version, state if isinstance(state, str) else None
 
 
 def normalize_scheduled(scheduled: Iterable[tuple]) -> list[ScheduledJob]:
@@ -396,7 +398,7 @@ def verify_runtime_for_releases(
     # checked independently below.
 
     steps_by_store = _steps_by_store(jobs)
-    produced = _produces_store(jobs)
+    legacy_producers = _produces_store(jobs)
     coarse_stores = {(str(job[0]), str(job[1])) for job in raw_jobs if len(job) == 2}
 
     # Required commands come only from scheduled steps. A store with no resolved
@@ -423,11 +425,11 @@ def verify_runtime_for_releases(
         # None represents a coarse schedule whose plan may run any writer.
         # With named steps (or step-less jobs such as register), the 0.4.0
         # guard checks only the writers that will run.
-        completion_steps = steps or None
+        scheduled_steps = steps or None
         if cpra_runtime:
-            completion_steps = None if not steps and (root, store_id) in coarse_stores else steps
-            _verify_cpra_writers(loaded, planned, completion_steps)
-        if completion_steps is not None and "complete" not in completion_steps:
+            scheduled_steps = None if not steps and (root, store_id) in coarse_stores else steps
+            _verify_cpra_writers(loaded, planned, scheduled_steps)
+        if scheduled_steps is not None and "complete" not in scheduled_steps:
             continue
         if not any(step.name == "complete" for step in planned):
             continue
@@ -436,12 +438,20 @@ def verify_runtime_for_releases(
         parent_id = store_id if same_id else loaded.derived_from
         if not parent_id:
             continue
-        # A same-ID complete job consumes the Store its own build job supplies.
-        parent_scheduled = "build" in steps if same_id else (root, parent_id) in produced
-        if not parent_scheduled:
+        if cpra_runtime:
+            parent_steps = steps_by_store.get((root, parent_id), set())
+            if not same_id and "complete" in parent_steps:
+                # The child depends on the parent's register record. A separate
+                # completion can publish at that same Store path.
+                raise CompletionParentFormatError(
+                    f"Release {store_id} requires Observed-Only parent {parent_id}, whose "
+                    "`complete` step is scheduled in this run. Run the child while that "
+                    "parent is still Observed-Only, or use an Observed-Only source release."
+                )
+            if "build" in parent_steps:
+                continue
+        if cpra_runtime or (root, parent_id) not in legacy_producers:
             parents[(root, store_id)] = parent_id
-        elif cpra_runtime:
-            continue
         if INFO_COMMAND not in commands[store_id]:
             commands[store_id].append(INFO_COMMAND)
 
@@ -478,10 +488,9 @@ def verify_runtime_for_releases(
         parent_store = paths.store_path(parent_id, root=root)
         if not parent_store.is_dir():
             if cpra_runtime:
-                producer = "`build`" if parent_id == store_id else "`build` or `complete`"
                 raise CompletionParentFormatError(
                     f"Release {store_id} requires Observed-Only parent {parent_id} for completion, "
-                    f"but no Store exists at {parent_store} and no {producer} step for "
+                    f"but no Store exists at {parent_store} and no `build` step for "
                     f"{parent_id} is scheduled. Schedule the parent build with the "
                     f"pinned {REQUIRED_FORMAT_VERSION} writer."
                 )
@@ -491,8 +500,15 @@ def verify_runtime_for_releases(
                 f"{parent_id} is scheduled in this run. Schedule the parent build first "
                 "(lineage does this automatically) or correct `derived_from`."
             )
-        format_version = _read_store_format_version(resolved, parent_store, timeout=timeout)
+        format_version, completion_state = _read_completion_parent(resolved, parent_store, timeout=timeout)
         if format_version in accepted_formats:
+            if cpra_runtime and completion_state != "observed_only":
+                raise CompletionParentFormatError(
+                    f"Release {store_id} would complete from parent {parent_id} at {parent_store}, "
+                    f"which reports completion_state={completion_state!r}. Completion requires "
+                    f"a {REQUIRED_FORMAT_VERSION} Observed-Only parent. Use an Observed-Only "
+                    "source release or schedule a parent build with the pinned engine."
+                )
             continue
         if cpra_runtime:
             raise CompletionParentFormatError(
