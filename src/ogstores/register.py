@@ -1349,6 +1349,10 @@ def complete_publication(
                 run.fsync_dir(store_dir_p)
                 run.fault_boundary("store-published")
             archive.mkdir(parents=True, exist_ok=True)
+            if "increment" in marker:
+                # Persist the archive's path before the previous Store enters it.
+                run.fsync_dir(archive.parent)
+                run.fsync_dir(store_dir_p)
             backup_p.rename(archived_store)
             run.fsync_dir(archive)
             run.fsync_dir(store_dir_p)

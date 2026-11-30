@@ -390,6 +390,7 @@ def _prepare_under_lock(
             staged_work.rename(Path(scratch) / "payload")
             run.fsync_dir(staged_work.parent)
     staged_bundle.parent.mkdir(exist_ok=True)
+    # Persist the .staging entry before a marker can name a bundle inside it.
     run.fsync_dir(registry)
     _probe_exchange(registry, b.root)
     with tempfile.TemporaryDirectory(prefix=".prepare-", dir=staged_bundle.parent) as scratch:
