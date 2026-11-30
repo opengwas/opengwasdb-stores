@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
 
-from ogstores import bundle, increment, paths
+from ogstores import bundle, increment, paths, run
 from ogstores.increment_plan import IncrementPlan, declared_increment_references, plan_increment
-from test_increments import STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment
+from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SHA, TABLE
+from test_increments import SOURCE_RECORD, STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment
 
 
 class TestIncrementPlan(unittest.TestCase):
@@ -148,7 +150,7 @@ class TestIncrementPlan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed after the owner accepted"):
             self.plan()
 
-    def test_shared_cpra_pins_are_available_while_cpra_addition_is_gated(self) -> None:
+    def test_cpra_add_pins_the_published_parent_and_paired_references(self) -> None:
         byte_genome = self.root / "grch38.bytes"
         dbsnp = self.root / "dbsnp"
         for phase in ("build", "complete"):
@@ -159,9 +161,54 @@ class TestIncrementPlan(unittest.TestCase):
         self.assertEqual(refs.complete, refs.build)
         self.assertEqual(refs.ld_inputs, list(self.ld.values()))
         directory = write_increment(self.bundle_root)
+        validation = self.bundle_root / "validation.yaml"
+        validation.write_text(yaml.safe_dump({
+            "status": "passed", "checks": {"store": "passed"},
+            "observed": {"format_version": "0.4.0", "release_id": "source-release"},
+        }))
+        record = {
+            **{name: SOURCE_RECORD[name] for name in ("indexed_subsets", "attested_by")},
+            "format_version": "0.4.0",
+            "store_id": STORE_ID,
+            "release_id": "source-release",
+            "source_assembly": "GRCh38",
+            "source_fingerprint": FINGERPRINT,
+            "cpra_normal_form": FORM,
+            "dbsnp": {"build": "157", "reference": "GRCh38.p14", "table": TABLE,
+                      "vcf_sha256": SHA, "merged_sha256": SHA},
+            "dbsnp_inputs": DBSNP_PINS,
+            "variant_reference_sha256": SHA,
+            "reference_panel_sha256": None,
+            "ld_panel_digest": SHA,
+        }
+        record["evidence"] = {
+            **{name: "fixture receipt" for name in record if name != "attested_by"},
+            "indexed_subsets": SOURCE_RECORD["evidence"]["indexed_subsets"],
+        }
+        attestation = directory / increment.SOURCE_RECORD_FILE
+        attestation.write_text(json.dumps(record))
         accept(directory)
-        with self.assertRaisesRegex(ValueError, r"0\.4\.0.*requires.*splice"):
-            self.plan(source_format="0.4.0")
+
+        build, complete, check, splice = self.plan(source_format="0.4.0").steps
+        parent = paths.store_path(STORE_ID, self.artifacts)
+        for step in (build, complete):
+            self.assertEqual(step.argv[step.argv.index("--increment-of") + 1], str(parent))
+            self.assertIn(parent, step.inputs)
+        for step in (build, complete, splice):
+            for flag, resource in (("--byte-genome", byte_genome), ("--dbsnp", dbsnp)):
+                self.assertEqual(step.argv[step.argv.index(flag) + 1], str(resource))
+                self.assertIn(resource, step.inputs)
+                self.assertIn(resource, step.reference_inputs)
+        self.assertEqual(complete.argv[2:4], [str(build.outputs[0]), str(complete.outputs[0])])
+        self.assertEqual(check.argv[2:4], complete.argv[2:4])
+        self.assertEqual(splice.argv[splice.argv.index("--add") + 1], str(complete.outputs[0]))
+        self.assertEqual(splice.argv[splice.argv.index("--source-record") + 1], str(attestation))
+        parent_option = complete.argv.index("--increment-of")
+        for suffix in ([], ["--increment-of", str(self.root / "other-store")]):
+            tampered = replace(complete, argv=complete.argv[:parent_option] + suffix)
+            with self.assertRaisesRegex(ValueError, "invalid Increment Completion parent"):
+                run.execute_step(tampered, STORE_ID, artifact_root=self.artifacts)
+        self.assertFalse(complete.outputs[0].exists())
         with self.assertRaisesRegex(ValueError, "declares CPRA inputs"):
             self.plan()
 

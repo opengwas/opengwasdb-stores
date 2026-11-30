@@ -341,6 +341,10 @@ def _increment_output_paths(
             raise ValueError(f"{step.name}: invalid Increment parent or admission path")
     elif phase == "complete":
         source, destination, outputs = observed, completed, [completed]
+        parent_flags = {"--increment-of", "--byte-genome", "--dbsnp"}
+        needs_parent = any(arg.partition("=")[0] in parent_flags for arg in step.argv[4:])
+        if needs_parent and not pinned_flag("--increment-of", published):
+            raise ValueError(f"{step.name}: invalid Increment Completion parent")
     elif phase == "observed-view-check":
         source, destination, outputs = observed, completed, [verdict]
         if not pinned_flag("--output", verdict):

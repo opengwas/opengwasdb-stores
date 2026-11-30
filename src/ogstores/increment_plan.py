@@ -78,8 +78,6 @@ def plan_increment(
         not manifest.classify_exclusion(row.get(manifest.EXCLUDE_COLUMN), i, row["analysis_id"])
         for i, row in enumerate(change.rows()[1])
     )
-    if cpra and adds:
-        raise ValueError(f"{release.store_id} adding Analyses to Store format 0.4.0 requires native Increment splice support")
     if not adds and not change.drop_ids:
         raise ValueError(f"{release.store_id} increment {number_label} has no admitted additions or drops")
     source_manifest = build_manifest = exclusions = completed = None
@@ -93,7 +91,9 @@ def plan_increment(
         exclusions = work / "analyses.exclusions.json"
         completed = stores / "completed.opengwasdb"
         destinations.extend((build_manifest, exclusions))
-        steps.extend(_increment_steps(release, root, stem, build_manifest, completed, parent, source_record))
+        steps.extend(_increment_steps(
+            release, root, stem, build_manifest, completed, parent, source_record, cpra=cpra,
+        ))
 
     steps.append(_splice_step(release, change, stem, parent, staged, completed, source_record, refs))
     for step in steps:
@@ -106,7 +106,7 @@ def plan_increment(
 
 def _increment_steps(
     release: bundle.Bundle, root: Path, stem: str, build_manifest: Path,
-    completed: Path, parent: Path, source_record: Path,
+    completed: Path, parent: Path, source_record: Path, *, cpra: bool,
 ) -> list[plan.Step]:
     owned = ("store-id", "release-id", "increment-of", "source-record", "admission-record", "overwrite", "resume")
     for phase in ("build", "complete"):
@@ -144,13 +144,21 @@ def _increment_steps(
 
     complete_argv = [*complete.argv[:2], str(observed), str(completed), *complete.argv[4:]]
     complete_argv[complete_argv.index("--release-id") + 1] = f"{release.store_id}-{stem}-completed"
+    complete_inputs = [
+        observed if path == parent else path
+        for path in complete.inputs
+    ]
+    complete_inputs.append(_required_path_option(complete_argv, "--ld-panel"))
+    if cpra:
+        complete_argv.extend(("--increment-of", str(parent)))
+        complete_inputs.append(parent)
     check_argv = [*check.argv[:2], str(observed), str(completed), *check.argv[4:]]
     check_argv[check_argv.index("--output") + 1] = str(verdict)
     return [
         replace(build, name=f"{stem}-build", argv=build_argv,
                 inputs=[*build_inputs, parent, source_record], outputs=[observed, admission]),
         replace(complete, name=f"{stem}-complete", argv=complete_argv,
-                inputs=[observed, _required_path_option(complete_argv, "--ld-panel")],
+                inputs=complete_inputs,
                 outputs=[completed], published_store_arg=None),
         replace(check, name=f"{stem}-observed-view-check", argv=check_argv,
                 inputs=[observed, completed], outputs=[verdict], published_store_arg=None),
