@@ -95,6 +95,7 @@ BUILD_REQUIRED_KEYS: tuple[str, ...] = (
 # release and `complete` for a Reference-Completed one. Each is also the name of
 # the execution Step it plans (`ogstores.run`).
 STORE_PRODUCING_STEPS: frozenset[str] = frozenset({"build", "complete"})
+CPRA_REFERENCE_FLAGS: tuple[str, ...] = ("byte-genome", "dbsnp")
 
 # Optional named Indexed Variant Subset declarations (stores #209, epic #214).
 # A Build Recipe may declare one or more; `plan()` turns each into a
@@ -896,7 +897,44 @@ def manifest_summary(bundle: Bundle) -> dict[str, Any]:
     }
 
 
-def _read_yaml(path: Path) -> dict[str, Any] | None:
+class _BuildRecipeLoader(yaml.SafeLoader):
+    """Refuse duplicate CPRA flag keys before the recipe maps are constructed."""
+
+    def _mapping_value(self, node: yaml.Node | None, name: str) -> yaml.Node | None:
+        if not isinstance(node, yaml.MappingNode):
+            return None
+        self.flatten_mapping(node)
+        return next(
+            (
+                value
+                for key, value in reversed(node.value)
+                if key.tag == "tag:yaml.org,2002:str" and key.value == name
+            ),
+            None,
+        )
+
+    def construct_document(self, node: yaml.Node) -> Any:
+        for phase in sorted(STORE_PRODUCING_STEPS):
+            options = self._mapping_value(self._mapping_value(node, phase), "options")
+            if not isinstance(options, yaml.MappingNode):
+                continue
+            self.flatten_mapping(options)
+            seen: set[str] = set()
+            for key, _ in options.value:
+                if key.tag != "tag:yaml.org,2002:str":
+                    continue
+                flag = normalize_option_key(key.value).split("=", 1)[0]
+                if flag not in CPRA_REFERENCE_FLAGS:
+                    continue
+                if flag in seen:
+                    raise yaml.constructor.ConstructorError(
+                        None, None, f"{phase}.options repeats CPRA pin --{flag}", key.start_mark
+                    )
+                seen.add(flag)
+        return super().construct_document(node)
+
+
+def _read_yaml(path: Path, *, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -> dict[str, Any] | None:
     """Read a mapping document, recording all read/shape failures as data."""
     try:
         if path.is_symlink():
@@ -904,7 +942,7 @@ def _read_yaml(path: Path) -> dict[str, Any] | None:
         if not path.is_file():
             return None
         with path.open("r", encoding="utf-8") as handle:
-            document = yaml.safe_load(handle)
+            document = yaml.load(handle, Loader=loader)
     except yaml.YAMLError as exc:
         return {"__yaml_error__": str(exc)}
     except (OSError, UnicodeError) as exc:
@@ -946,7 +984,7 @@ def load(store_id: str, registry_root: Path | str | None = None) -> Bundle:
         store_id=store_id,
         root=root,
         release=_read_yaml(root / "release.yaml") or {},
-        build=_read_yaml(root / "build.yaml") or {},
+        build=_read_yaml(root / "build.yaml", loader=_BuildRecipeLoader) or {},
         analyses_path=root / "analyses.tsv",
         validation=_read_yaml(root / "validation.yaml"),
         **_carried_file(root, SPARSE_REGIONS_SIDECAR),
@@ -1309,9 +1347,6 @@ def _check_build(bundle: Bundle) -> list[str]:
     return errors
 
 
-CPRA_REFERENCE_FLAGS = ("byte-genome", "dbsnp")
-
-
 def _phase_reference_pins(bundle: Bundle, phase: str) -> dict[str, str]:
     block = bundle.build.get(phase)
     options = block.get("options") if isinstance(block, Mapping) else None
@@ -1366,6 +1401,8 @@ def ld_store_mapping_problem(value: Any, key: str = "ld_stores") -> str | None:
     for ancestry, path in value.items():
         if not isinstance(ancestry, str) or not ancestry.strip() or not isinstance(path, str) or not path.strip():
             return f"post.{key} entry {ancestry!r}: {path!r}; both are non-empty strings (ANCESTRY: PATH)"
+        if "=" in ancestry:
+            return f"post.{key} ancestry {ancestry!r} contains '=' reserved by the CLI's ANCESTRY=PATH syntax"
     return None
 
 

@@ -199,8 +199,10 @@ so that `clumps.reclump` runs instead of being reported as a skip. A recipe may 
 declare `post.ld_stores_y` and `post.ld_stores_mt` (#572). Both steps use the same
 `--ld-store-y` and `--ld-store-mt` pairs, sorted by ancestry within each mapping.
 Every Y or MT entry needs an ordinary `post.ld_stores` entry for that ancestry.
-For a CPRA recipe or a recipe declaring these optional mappings, each path passed
-to Clumps and validation is an explicit input of those steps.
+An ancestry key cannot contain `=`, which separates it from the path in the CLI.
+For a CPRA recipe or a recipe declaring these optional mappings, validation takes
+the mapping even when the recipe skips the Clumps step. Each path is an explicit
+input of any Clumps or validation step that uses it.
 
 `register` records `observed.has_clumps` (null when the recipe plans no
 `clump` step, as `has_rho`) and the
@@ -293,9 +295,10 @@ Other unrecognised or invalid flags fail in the CLI argument parser in milliseco
 
 For a 0.4.0 Store, declare `byte-genome` and `dbsnp` together in the applicable
 `build.options` or `complete.options`. Each takes one non-empty path. The
-recipe and plan checks refuse incomplete pairs and duplicate flags. Each
-phase's validation receives the two paths from its writer, and both Steps
-list them as inputs. The workflow schedules the external reference paths
+recipe loader rejects duplicate pin keys before constructing the options map.
+The runtime guard requires the pair and enabled validation for each scheduled
+0.4.0 writer. Each phase's validation receives the two paths from its writer,
+and both Steps list them as inputs. The workflow schedules the external reference paths
 alongside the predecessor records for completion, Clumps and validation.
 A release that completes its own Store must explicitly
 declare the same two paths in both phases. A two-id child declares its own

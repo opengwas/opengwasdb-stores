@@ -7,7 +7,8 @@ runtime that run will actually execute:
 * is the engine `pixi.lock` resolves (`ogstores.engine.locked_commit`),
   so a supported run cannot silently follow an ad-hoc executable substituted
   onto `PATH`, and an unprovable identity is refused rather than assumed;
-* provides every subcommand the *scheduled* jobs will actually run; and
+* provides every subcommand the *scheduled* jobs will actually run;
+* has explicit CPRA inputs and validation for each scheduled 0.4.0 writer;
 * can complete each scheduled Reference-Completed release, i.e. the parent it
   will consume is in a format this runtime writes or is itself built in the
   same run.
@@ -48,7 +49,7 @@ from pathlib import Path
 
 from ogstores import bundle as bundle_module
 from ogstores import engine, paths, run
-from ogstores.plan import plan
+from ogstores.plan import Step, completion_step_name, plan
 
 OPENGWASDB_GIT_URL: str = engine.OPENGWASDB_GIT_URL
 
@@ -318,6 +319,28 @@ def _produces_store(jobs: Iterable[ScheduledJob]) -> set[tuple[str, str]]:
     }
 
 
+def _verify_cpra_writers(
+    bundle: bundle_module.Bundle, planned: list[Step], scheduled: set[str]
+) -> None:
+    """Require paired reference pins and validation before a 0.4.0 Store write."""
+    validation_phases = {
+        step.phase for step in planned if step.name in {"validate", completion_step_name("validate")}
+    }
+    for step in planned:
+        if step.name not in scheduled or step.name not in _STORE_PRODUCING_STEPS:
+            continue
+        if not bundle_module.declared_reference_pins(bundle, step.name):
+            raise RuntimeGuardError(
+                f"Release {bundle.store_id}: {step.name}.options must declare --byte-genome "
+                f"and --dbsnp to write Store format {REQUIRED_FORMAT_VERSION}."
+            )
+        if step.phase not in validation_phases:
+            raise RuntimeGuardError(
+                f"Release {bundle.store_id}: {step.name} writes Store format {REQUIRED_FORMAT_VERSION} "
+                "and requires post.validate to be enabled."
+            )
+
+
 def verify_runtime_for_releases(
     scheduled: Iterable[tuple],
     *,
@@ -327,7 +350,7 @@ def verify_runtime_for_releases(
     handoff: str | None = None,
     lock: Path | None = None,
 ) -> RuntimeIdentity:
-    """Refuse a run whose runtime is missing, unpinned, or cannot complete a parent.
+    """Verify the runtime, scheduled writer requirements, and completion parents.
 
     `scheduled` is the Snakemake dry run's jobs, `(artifact_root, store_id)` or
     `(artifact_root, store_id, step)`. Every check happens before the entry
@@ -389,7 +412,9 @@ def verify_runtime_for_releases(
     parents: dict[tuple[str, str], tuple[str, set[str] | None]] = {}
     for (root, store_id), steps in steps_by_store.items():
         loaded = bundle_module.load(store_id, registry_root=registry_root)
-        planned = _planned_steps(store_id, registry_root=registry_root, artifact_root=root)
+        planned = plan(loaded, artifact_root=root)
+        if REQUIRED_FORMAT_VERSION == "0.4.0":
+            _verify_cpra_writers(loaded, planned, steps)
         if not any(step.name == "complete" for step in planned):
             continue
         # Gate only when the child's own complete step is scheduled. A caller

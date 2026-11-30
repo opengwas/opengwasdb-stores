@@ -598,17 +598,18 @@ def _post_steps(
     clumps_declared = post.get("clumps")
     if not isinstance(clumps_declared, bool):
         raise ValueError(f"post.clumps is {clumps_declared!r}; it is true or false")
-    sex_specific_ld = "ld_stores_y" in post or "ld_stores_mt" in post
-    ld_store_argv, ld_store_inputs = declared_ld_stores(post) if clumps_declared or sex_specific_ld else ([], [])
+    chromosome_specific_ld = "ld_stores_y" in post or "ld_stores_mt" in post
+    track_ld_inputs = bool(reference_pins) or chromosome_specific_ld
+    ld_store_argv, ld_store_inputs = (
+        declared_ld_stores(post) if clumps_declared or track_ld_inputs else ([], [])
+    )
     if clumps_declared and not ld_store_argv:
         raise ValueError(
             "post.clumps is true but the recipe declares no post.ld_stores mapping "
             "(ANCESTRY: LD Store path): the LD Store an ancestry is clumped against is "
             "never defaulted (#526)"
         )
-    if not clumps_declared:
-        ld_store_argv, ld_store_inputs = [], []
-    elif not reference_pins and not sex_specific_ld:
+    if not track_ld_inputs:
         # Keep the dependency graph of pre-CPRA recipes intact.
         ld_store_inputs = []
 

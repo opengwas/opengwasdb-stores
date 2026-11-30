@@ -56,6 +56,7 @@ from pathlib import Path
 from unittest import mock
 
 import typer.main
+import yaml
 from opengwasdb.cli import main as opengwasdb_cli
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -2256,6 +2257,54 @@ class TestPlanCPRAReferences(unittest.TestCase):
         bundle = self.bundle()
         bundle.build["post"]["ld_stores_mt"] = {"AFR": ""}
         self.assert_rejected(bundle, "post.ld_stores_mt entry 'AFR': ''")
+
+    def test_literal_duplicate_pins_in_yaml_are_refused_during_bundle_loading(self) -> None:
+        baseline = self.bundle()
+        recipe = yaml.safe_dump(baseline.build, sort_keys=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp)
+            directory = registry / baseline.store_id
+            directory.mkdir()
+            (directory / "release.yaml").write_text(yaml.safe_dump(baseline.release), encoding="utf-8")
+            recipe_path = directory / "build.yaml"
+            for phase in ("build", "complete"):
+                for flag in ("dbsnp", "byte-genome"):
+                    with self.subTest(phase=phase, flag=flag):
+                        before, block = recipe.split(f"\n{phase}:\n", 1)
+                        marker = next(line for line in block.splitlines() if line.startswith(f"    {flag}:"))
+                        block = block.replace(marker, f"{marker}\n    {flag}: /fixture/ref/other", 1)
+                        recipe_path.write_text(f"{before}\n{phase}:\n{block}", encoding="utf-8")
+                        loaded = load(baseline.store_id, registry_root=registry)
+                        record_check()
+                        self.assertTrue(
+                            any(f"{phase}.options repeats CPRA pin --{flag}" in error for error in check_bundle(loaded))
+                        )
+
+            recipe_path.write_text(
+                recipe.replace("    n-workers: 2", "    n-workers: 1\n    n-workers: 2", 1),
+                encoding="utf-8",
+            )
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"]["n-workers"], 2)
+
+    def test_ld_ancestry_must_be_representable_in_the_cli_mapping(self) -> None:
+        bundle = self.bundle()
+        bundle.build["post"]["ld_stores_y"] = {"EUR=other": "/fixture/ld/eur-y"}
+        self.assert_rejected(bundle, "post.ld_stores_y ancestry 'EUR=other' contains '='")
+
+    def test_cpra_validation_uses_the_ld_mappings_without_a_clump_step(self) -> None:
+        bundle = self.bundle()
+        bundle.build["post"]["clumps"] = False
+        steps = {step.name: step for step in plan(bundle, artifact_root=self.ROOT)}
+        record_check()
+        self.assertNotIn("clump", steps)
+        self.assertNotIn("completion-clump", steps)
+        for step in ("validate", "completion-validate"):
+            with self.subTest(step=step):
+                record_check()
+                self.assertEqual(steps[step].argv[-len(self.LD_STORES):], self.LD_STORES)
+                self.assertEqual(steps[step].inputs[-len(self.LD_INPUTS):], self.LD_INPUTS)
 
 
 class TestPlanPriorityCompletions(unittest.TestCase):

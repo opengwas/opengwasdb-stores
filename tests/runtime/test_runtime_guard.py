@@ -178,6 +178,8 @@ class RuntimeGuardTestCase(unittest.TestCase):
         indexed_subset: bool = False,
         single_id: bool = False,
         clumps: bool = False,
+        cpra: bool = False,
+        validate: bool | None = None,
     ) -> None:
         bundle_root = self.registry / store_id
         bundle_root.mkdir(parents=True, exist_ok=True)
@@ -198,6 +200,8 @@ class RuntimeGuardTestCase(unittest.TestCase):
         }
         if clumps:
             build["post"].update(clumps=True, ld_stores={"EUR": "/ld/EUR"})
+        if validate is not None:
+            build["post"]["validate"] = validate
         if completion or single_id:
             build["complete"] = {
                 "command": "complete-dense",
@@ -207,6 +211,13 @@ class RuntimeGuardTestCase(unittest.TestCase):
             build["completion_state"] = "reference_completed"
         if not completion:
             build["build"] = {"command": "build-dense-vcf", "options": {}}
+        if cpra:
+            for phase in ("build", "complete"):
+                if phase in build:
+                    build[phase]["options"].update({
+                        "byte-genome": str(self.tmp / "genome.bytes"),
+                        "dbsnp": str(self.tmp / "dbsnp"),
+                    })
         if indexed_subset:
             build["indexed_subsets"] = [
                 {
@@ -354,6 +365,90 @@ class RuntimeGuardTestCase(unittest.TestCase):
             executable=str(capable.executable),
         )
         record_check()
+
+    def test_cpra_writers_require_explicit_pins_in_each_scheduled_phase(self) -> None:
+        self._write_bundle("OGS-00090")
+        self._write_bundle("OGS-00091", single_id=True)
+        self._write_bundle("OGS-00092", completion=True, derived_from="OGS-00090")
+        (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True)
+        (self.artifact_root / "OGS-00091" / "store.opengwasdb").mkdir(parents=True)
+        capable = self._runnable(
+            "cpra", commands={"build-dense-vcf", "complete-dense", "info"}, format_version="0.3.0",
+        )
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for store_id, phase in (
+                ("OGS-00090", "build"), ("OGS-00091", "build"),
+                ("OGS-00091", "complete"), ("OGS-00092", "complete"),
+            ):
+                with self.subTest(store_id=store_id, phase=phase):
+                    record_check()
+                    with self.assertRaisesRegex(
+                        runtime.RuntimeGuardError,
+                        rf"{store_id}.*{phase}\.options.*--byte-genome.*--dbsnp",
+                    ):
+                        runtime.verify_runtime_for_releases(
+                            [self._job(store_id, phase)],
+                            registry_root=self.registry,
+                            executable=str(capable.executable),
+                        )
+
+    def test_cpra_writers_require_planned_validation(self) -> None:
+        self._write_bundle("OGS-00090", cpra=True, validate=False)
+        self._write_bundle("OGS-00091", single_id=True, cpra=True, validate=False)
+        capable = self._runnable("cpra", commands={"build-dense-vcf", "complete-dense"})
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for store_id, phase in (("OGS-00090", "build"), ("OGS-00091", "complete")):
+                with self.subTest(store_id=store_id, phase=phase):
+                    record_check()
+                    with self.assertRaisesRegex(runtime.RuntimeGuardError, rf"{store_id}.*post\.validate"):
+                        runtime.verify_runtime_for_releases(
+                            [self._job(store_id, phase)],
+                            registry_root=self.registry,
+                            executable=str(capable.executable),
+                        )
+
+    def test_cpra_writers_with_pins_and_default_validation_pass(self) -> None:
+        self._write_bundle("OGS-00090", single_id=True, cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        capable = self._runnable("cpra", commands={"build-dense-vcf", "complete-dense", "info"})
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            identity = runtime.verify_runtime_for_releases(
+                [
+                    self._job("OGS-00090", "build"),
+                    self._job("OGS-00090", "complete"),
+                    self._job("OGS-00091", "complete"),
+                ],
+                registry_root=self.registry,
+                executable=str(capable.executable),
+            )
+        record_check()
+        self.assertEqual(identity.format_version, "0.4.0")
+
+    def test_cpra_engine_allows_validation_only_on_a_legacy_release(self) -> None:
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
+        capable = self._runnable("cpra", commands={"validate"})
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            identity = runtime.verify_runtime_for_releases(
+                [self._job("OGS-00091", "validate")],
+                registry_root=self.registry,
+                executable=str(capable.executable),
+            )
+        record_check()
+        self.assertEqual(identity.commands, ("validate",))
+
+    def test_legacy_writers_accept_recipes_without_cpra_pins(self) -> None:
+        self._write_bundle("OGS-00090", validate=False)
+        capable = self._runnable("legacy", commands={"build-dense-vcf"})
+        for format_version in ("0.3.0", "0.3.1"):
+            with self.subTest(format_version=format_version):
+                with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", format_version):
+                    identity = runtime.verify_runtime_for_releases(
+                        [self._job("OGS-00090", "build")],
+                        registry_root=self.registry,
+                        executable=str(capable.executable),
+                    )
+                record_check()
+                self.assertEqual(identity.format_version, format_version)
 
     def test_missing_executable_is_refused(self) -> None:
         self._write_bundle("OGS-00090")
