@@ -84,7 +84,7 @@ class TestPublishIncrementEntrypoint(unittest.TestCase):
         def publish(store_id, number, *, artifact_root, registry_root, accepted_content_sha256, expected_splice):
             self.assertEqual(number, 1)
             self.assertIsNone(release.lock_holder(store_id, artifact_root))
-            self.assertIsNotNone(release.lock_holder(store_id, artifact_root / ".increment-runs"))
+            self.assertIsNotNone(release.lock_holder(store_id, paths.increment_locks_root(artifact_root)))
             record = paths.record_path(STORE_ID, "increment-0001-splice", self.artifacts)
             self.assertEqual(expected_splice, run.read_record(record))
             self.assertEqual(len(accepted_content_sha256), 64)

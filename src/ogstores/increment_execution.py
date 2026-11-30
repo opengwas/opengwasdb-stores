@@ -405,7 +405,7 @@ def stage_increment(
     paths.require_valid_store_id(store_id)
     root, registry = paths.staged_roots(artifact_root, registry_root)
     if held_increment_lock is not None:
-        if (held_increment_lock.root != root / ".increment-runs" or not held_increment_lock.staged
+        if (held_increment_lock.root != paths.increment_locks_root(root) or not held_increment_lock.staged
                 or not held_increment_lock.holds(store_id)):
             raise IncrementExecutionRefused("the caller does not hold this Store's staged Increment lock")
         return _run(store_id, number, root, registry, lock, timeout)
@@ -416,7 +416,7 @@ def stage_increment(
 @contextmanager
 def increment_lock(store_id: str, root: Path, registry: Path) -> Iterator[ReleaseLocks]:
     """Reserve the private Stage and publication destinations across the full invocation."""
-    locks_root = root / ".increment-runs"
+    locks_root = paths.increment_locks_root(root)
     locks = ReleaseLocks(locks_root, staged=True)
     lock_path = paths.release_lock_path(store_id, locks_root)
     paths.require_no_serving_aliases((paths.store_dir(store_id, root), registry / store_id, lock_path))
