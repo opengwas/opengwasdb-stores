@@ -1053,6 +1053,29 @@ candidate increment, from the published release's records:
 | `attested_by` | the owner |
 | `evidence` | for each attested key, the record and field it was read from, or "owner attestation" with the recorded path; for `indexed_subsets`, one entry per subset. `bundle-check` refuses an empty or incomplete `evidence`, a `variant_reference_sha256` that is not a sha256, and a `reference_panel_sha256` that is neither null nor one |
 
+For a 0.4.0 source, the attestation checks the Reference-Completed Hybrid
+through `opengwasdb info --format json --fingerprint` and checks its identity
+against the Validation Record. The effective source assembly for every
+Analysis must match the GRCh38 reference assembly. Build and Completion
+Step Records must name the same Byte Genome and derived dbSNP paths.
+
+| Additional 0.4.0 key | From |
+|---|---|
+| `format_version`, `store_id`, `release_id`, `source_fingerprint` | the published engine `info` result |
+| `cpra_normal_form` | the exact root declaration for VCF-normalised ALT-signed GRCh38 keys |
+| `dbsnp` | recorded naming identity projected to `build`, `reference`, `table`, `vcf_sha256` and `merged_sha256` |
+| `dbsnp_inputs` | an owner-attested SHA-256 for every consumed file, supplied with repeated `--dbsnp-input-sha256 dbsnp/FILE=SHA256` options |
+| `variant_reference_sha256`, `reference_panel_sha256` | the owner's attested digests, with explicit null for an input absent from the Build |
+| `ld_panel_digest` | published Completion provenance checked against the recorded panel and ancestry |
+
+The 0.4.0 record omits `rsid_conflict_policy`. It keeps the Registry's
+`indexed_subsets`, owner and evidence fields. Pass `--reference-evidence`
+to identify the frozen build evidence or explicit owner attestation for
+the physical input digests. The writer records that evidence and compares
+any matching digests already recorded by the Build. The engine checks the
+current files against these pins before opening an Increment. Acceptance
+covers the attestation bytes, and the record must be a regular file.
+
 ### What the contract checks
 
 `bundle.check` (and so `pixi run bundle-check` and the emit) holds every

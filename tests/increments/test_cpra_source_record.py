@@ -1,0 +1,206 @@
+"""The 0.4.0 attestation uses recorded CPRA identity and explicit owner pins."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+from ogstores import increment, paths
+from test_increments import AttestationTestCase, STORE_ID, accept
+
+GENOME = "/fixture/byte-genome"
+DBSNP = "/fixture/derived-dbSNP"
+LD = "/fixture/ld"
+VARIANTS = "/fixture/variants.tsv.gz"
+
+SHA = "a" * 64
+SEQUENCE = {"assembly": "GRCh38", "digest": SHA}
+FORM = {"alleles": "ref_alt", "signed_for": "alt", "indels": "left_aligned", "sequence": SEQUENCE}
+TABLE = {"format": "opengwasdb-dbsnp-rsids", "format_version": 1, "sequence_digest": SHA}
+FINGERPRINT = {"algorithm": "opengwasdb-release-fingerprint-v1", "sha256": "b" * 64, "n_files": 83}
+DBSNP_PINS = {
+    f"dbsnp/{name}": SHA for name in (
+        "provenance.json", "snv_key.npy", "snv_rsid.npy", "other_site.npy",
+        "other_alleles_utf8.npy", "other_alleles_offsets.npy", "other_rsid.npy",
+        "merged_rsid.npy", "merged_current_rsid.npy", "disputes.tsv.gz",
+    )
+}
+
+
+class TestCpraSourceRecord(AttestationTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write_record("build", [
+            "opengwasdb", "build-hybrid", "work/analyses.tsv", "store.partial",
+            "--variant-reference", VARIANTS, "--byte-genome", GENOME, "--dbsnp", DBSNP,
+            "--source-assembly", "hg38",
+        ])
+        self.write_record("complete", [
+            "opengwasdb", "complete-hybrid", "observed", "store.partial",
+            "--byte-genome", GENOME, "--dbsnp", DBSNP, "--ld-panel", LD, "--ancestry", "EUR",
+        ])
+        self.validation = yaml.safe_load((self.root / "validation.yaml").read_text())
+        self.validation["observed"].update({"format_version": "0.4.0", "release_id": "completed"})
+        self.write_validation()
+        self.info = {
+            "store_id": STORE_ID, "release_id": "completed", "format_version": "0.4.0",
+            "primary_layout": "hybrid", "completion_state": "reference_completed",
+            "reference_assembly": "GRCh38", "cpra_normal_form": FORM,
+            "fingerprint": FINGERPRINT,
+            "provenance": {
+                "reference_sequence": {**SEQUENCE, "path": GENOME, "sha256": "e" * 64},
+                "variant_reference": VARIANTS,
+                "dbsnp": {"build": "157", "reference": "GRCh38.p14", "table": TABLE,
+                          "vcf": {"sha256": "c" * 64}, "merged": {"sha256": "d" * 64},
+                          "aliases": 2, "variants": {"named": 4}},
+                "completion": {"ld_panel_digest": SHA, "ld_panel_path": LD, "ancestry": "EUR"},
+            },
+        }
+
+    def write_validation(self) -> None:
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(self.validation))
+
+    @property
+    def increment_path(self) -> Path:
+        return self.root / "increments" / "0001"
+
+    def cpra_args(self, *, evidence: bool = True, pins: dict[str, str] | None = None) -> list[str]:
+        args = ["--attested-by", "Fixture Owner", "--variant-reference-sha256", SHA]
+        if evidence:
+            args.extend(("--reference-evidence", "frozen build receipt for CPRA fixture"))
+        for name, digest in (DBSNP_PINS if pins is None else pins).items():
+            args.extend(("--dbsnp-input-sha256", f"{name}={digest}"))
+        return args
+
+    def invoke(self, args: list[str]) -> tuple[int, str]:
+        with patch("ogstores.source_record.run_engine_json", return_value=self.info, create=True) as read:
+            result = self.run_writer(*args)
+        if result[0] == 0:
+            read.assert_called_once_with([
+                "opengwasdb", "info", str(paths.store_path(STORE_ID, root=self.artifacts)),
+                "--format", "json", "--fingerprint",
+            ])
+        return result
+
+    def test_assemble_and_accept_cpra_source_record(self) -> None:
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 0, error)
+        recorded = self.written()
+        self.assertEqual(recorded["format_version"], "0.4.0")
+        self.assertEqual(recorded["source_fingerprint"], FINGERPRINT)
+        self.assertEqual(recorded["cpra_normal_form"], FORM)
+        self.assertEqual(recorded["source_assembly"], "GRCh38")
+        self.assertEqual(recorded["dbsnp_inputs"], DBSNP_PINS)
+        self.assertEqual(recorded["dbsnp"], {
+            "build": "157", "reference": "GRCh38.p14", "table": TABLE,
+            "vcf_sha256": "c" * 64, "merged_sha256": "d" * 64,
+        })
+        self.assertNotIn("rsid_conflict_policy", recorded)
+        self.assertIn("frozen build receipt", recorded["evidence"]["dbsnp_inputs"])
+        self.assertEqual(recorded["indexed_subsets"]["hm3"]["overflow_only"], "skip")
+        accept(self.increment_path)
+        self.assertEqual(increment.check(self.load()), [])
+        record_path = self.increment_path / increment.SOURCE_RECORD_FILE
+        recorded["dbsnp_inputs"]["dbsnp/snv_rsid.npy"] = "f" * 64
+        record_path.write_text(json.dumps(recorded))
+        self.assertTrue(any("changed after the owner accepted" in err for err in increment.check(self.load())))
+
+    def test_refuse_missing_or_ambiguous_attested_physical_pins(self) -> None:
+        cases = (
+            (self.cpra_args(evidence=False), "--reference-evidence"),
+            (self.cpra_args(pins={k: v for k, v in DBSNP_PINS.items() if k != "dbsnp/snv_rsid.npy"}),
+             "dbsnp/snv_rsid.npy"),
+            ([*self.cpra_args(), "--dbsnp-input-sha256", f"dbsnp/snv_rsid.npy={SHA}"], "twice"),
+            ([*self.cpra_args(), "--ld-panel-digest", "f" * 64], "LD panel digest disagrees"),
+        )
+        for args, expected in cases:
+            with self.subTest(expected=expected):
+                code, error = self.invoke(args)
+                self.assertEqual(code, 1)
+                self.assertIn(expected, error)
+                self.assertFalse((self.increment_path / increment.SOURCE_RECORD_FILE).exists())
+
+    def test_refuse_stale_identity_and_non_alt_normal_form(self) -> None:
+        for key, value, expected in (
+            ("release_id", "different", "release identity"),
+            ("format_version", "0.3.1", "0.4.0"),
+            ("cpra_normal_form", {**FORM, "signed_for": "a1"}, "cpra_normal_form"),
+            ("fingerprint", {**FINGERPRINT, "sha256": "short"}, "source_fingerprint"),
+        ):
+            with self.subTest(key=key), patch.dict(self.info, {key: value}):
+                code, error = self.invoke(self.cpra_args())
+                self.assertEqual(code, 1)
+                self.assertIn(expected, error)
+
+    def test_refuse_changed_build_completion_reference_argv(self) -> None:
+        record = paths.record_path(STORE_ID, "complete", root=self.artifacts)
+        payload = json.loads(record.read_text())
+        argv = [*payload["argv"], f"--dbsnp={DBSNP}"]
+        self.write_record("complete", argv)
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 1)
+        self.assertIn("--dbsnp", error)
+        self.assertIn("twice", error)
+        argv.pop()
+        argv[argv.index("--dbsnp") + 1] = "/fixture/other-dbSNP"
+        self.write_record("complete", argv)
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 1)
+        self.assertIn("Build and Completion", error)
+
+    def test_reject_legacy_downgrade_and_malformed_cpra_bundle(self) -> None:
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 0, error)
+        good = self.written()
+        record_path = self.increment_path / increment.SOURCE_RECORD_FILE
+        cases = (
+            ({key: value for key, value in good.items() if key != "format_version"}, "format_version"),
+            ({**good, "rsid_conflict_policy": "refuse"}, "rsid_conflict_policy"),
+            ({**good, "dbsnp": {**good["dbsnp"], "aliases": 1}}, "dbsnp"),
+            ({**good, "dbsnp_inputs": {"dbsnp/../snv_key.npy": SHA}}, "dbsnp"),
+        )
+        for malformed, expected in cases:
+            with self.subTest(expected=expected):
+                record_path.write_text(json.dumps(malformed))
+                accept(self.increment_path)
+                errors = increment.check(self.load())
+                self.assertTrue(any(expected in message for message in errors), errors)
+
+
+    def test_refuse_disagreement_with_recorded_build_pins_and_lifted_source(self) -> None:
+        with patch.dict(self.info["provenance"], {"build_inputs": {"variant_reference_sha256": "f" * 64}}):
+            code, error = self.invoke(self.cpra_args())
+            self.assertEqual(code, 1)
+            self.assertIn("disagrees with the published Build provenance", error)
+
+        record = paths.record_path(STORE_ID, "build", root=self.artifacts)
+        argv = json.loads(record.read_text())["argv"]
+        argv[argv.index("--source-assembly") + 1] = "hg19"
+        self.write_record("build", argv)
+        materialised = paths.build_manifest_path(STORE_ID, root=self.artifacts)
+        materialised.write_text(materialised.read_text().replace("GRCh38", "GRCh37"))
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 1)
+        self.assertIn("effective source assembly GRCh37 differs", error)
+
+    def test_reject_linked_destination_and_duplicate_cpra_json_key(self) -> None:
+        target = self.increment_path / increment.SOURCE_RECORD_FILE
+        external = Path(self._tmp.name) / "external-record.json"
+        external.write_text("unchanged")
+        target.symlink_to(external)
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 1)
+        self.assertIn("symbolic link", error)
+        self.assertEqual(external.read_text(), "unchanged")
+        self.assertTrue(target.is_symlink())
+        target.unlink()
+
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 0, error)
+        target.write_text(target.read_text().replace("{", '{"format_version": "0.4.0", ', 1))
+        accept(self.increment_path)
+        errors = increment.check(self.load())
+        self.assertTrue(any("duplicate JSON key 'format_version'" in message for message in errors), errors)
