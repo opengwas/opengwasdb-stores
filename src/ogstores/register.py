@@ -94,11 +94,11 @@ OBSERVED_FIELDS: tuple[str, ...] = (
     # the publishing phase that ran and succeeded, never from the Store (#502).
     "has_hm3",
     "has_rho",
-    # Whether the phase's `clump` step ran and succeeded (null when the recipe plans
-    # none), and the counts that step printed: null unless it ran (#526).
+    # Whether the phase's `clump` step succeeded and what its receipt reports (#526, #454).
     "has_clumps",
     "n_loci_5e8",
     "n_unclumped_5e8",
+    "clumps_provenance",
     # Top-hit counts keyed by threshold: null when `post.top_hits` is false, and
     # null until opengwas/opengwasdb#488 reports them, since no step prints them.
     "n_top_hits",
@@ -779,7 +779,7 @@ def clump_facts(
     planned_steps: list[Step],
     step_records: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """`has_clumps`, `n_loci_5e8` and `n_unclumped_5e8` of the phase: whether `clump` ran, and the counts it printed (#526).
+    """Clumps status, counts and LD Store identities from the phase's engine receipt.
 
     A recipe that plans no `clump` step says nothing about Clumps built by hand, so
     `has_clumps` is then null, never false (as `has_rho`). The counts are the engine's
@@ -788,14 +788,28 @@ def clump_facts(
     refused, since null would read as "reported nothing" (#322).
     """
     built = _step_built(planned_steps, step_records, CLUMP_STEP, unplanned=None)
-    facts: dict[str, Any] = {"has_clumps": built, "n_loci_5e8": None, "n_unclumped_5e8": None}
+    facts: dict[str, Any] = {
+        "has_clumps": built, "n_loci_5e8": None, "n_unclumped_5e8": None, "clumps_provenance": None,
+    }
     if built is not True:
         return facts
     step_name, record = _phase_step(planned_steps, step_records, CLUMP_STEP)  # type: ignore[misc]
     where = record.get("record_path") or f"records/{step_name}.json"
-    payload = _extract_json_from_text(record.get("stdout", "")) or {}
+    stdout = record.get("stdout")
+    try:
+        payload = {} if stdout is None or (isinstance(stdout, str) and not stdout.strip()) else json.loads(stdout)
+        if not isinstance(payload, dict):
+            raise ValueError("expected a JSON object")
+        facts["clumps_provenance"] = bundle.public_clumps_provenance(payload)
+    except (TypeError, ValueError) as exc:
+        raise ObservedMeasurementError(f"The {step_name} step's record {where} has an invalid Clumps receipt: {exc}") from exc
+    clumped = _reported_count(payload, "clumped", step_name, where)
     for key in CLUMP_COUNT_FIELDS:
         facts[key] = _reported_count(payload, key, step_name, where, nullable=True)
+        if clumped == 0 and facts[key] is not None:
+            raise ObservedMeasurementError(
+                f"The {step_name} step's record {where} reports {key} with no clumped Analyses"
+            )
     return facts
 
 

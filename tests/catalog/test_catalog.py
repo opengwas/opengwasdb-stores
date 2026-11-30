@@ -450,6 +450,93 @@ class StoreFactsTest(TempDirCase):
             [("OGS-00001", 987654, 1, 0, '{"5e-06":31,"5e-08":4}'), ("OGS-00002", None, None, None, None)],
         )
 
+    def test_clump_counts_keep_measured_zero_distinct_from_unrecorded(self) -> None:
+        write_bundle(
+            self.registry, "OGS-00001",
+            observed_extra={"has_clumps": True, "n_loci_5e8": 23, "n_unclumped_5e8": 0},
+        )
+        write_bundle(
+            self.registry, "OGS-00002",
+            observed_extra={"has_clumps": True, "n_loci_5e8": None, "n_unclumped_5e8": None},
+        )
+        write_bundle(self.registry, "OGS-00003")
+        result = self.build()
+
+        columns = ("store_id", "has_clumps", "n_loci_5e8", "n_unclumped_5e8")
+        self.assertEqual(
+            query(self.root, f"SELECT {', '.join(columns)} FROM stores ORDER BY store_id"),
+            [("OGS-00001", 1, 23, 0), ("OGS-00002", 1, None, None), ("OGS-00003", None, None, None)],
+        )
+        with (result.path / "stores.tsv").open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        self.assertEqual(
+            [tuple(row[column] for column in columns) for row in rows],
+            [("OGS-00001", "1", "23", "0"), ("OGS-00002", "1", "", ""), ("OGS-00003", "", "", "")],
+        )
+
+    def test_clumps_provenance_uses_the_validation_record(self) -> None:
+        provenance = {
+            "kb": 10_000,
+            "ld_stores": {"EUR": {
+                "name": "eur-fixture", "provenance_sha256": "e" * 64, "r2": 0.1, "r_scale": 511, "t_far": 0.1,
+            }},
+            "ld_stores_y": {},
+            "ld_stores_mt": {"EUR": {"provenance_sha256": "a" * 64, "samples_sha256": None}},
+        }
+        recorded_provenance = {
+            **provenance,
+            "store": "/private/store",
+            "ld_stores": {"EUR": {
+                **provenance["ld_stores"]["EUR"], "location": "/private/ld",
+                "internal": {"location": "/private/scratch"},
+            }},
+        }
+        write_bundle(
+            self.registry, "OGS-00001",
+            observed_extra={"has_clumps": True, "clumps_provenance": recorded_provenance},
+        )
+        write_bundle(self.registry, "OGS-00002", observed_extra={"has_clumps": True})
+        write_bundle(self.registry, "OGS-00003", observed_extra={"clumps_provenance": None})
+        result = self.build()
+
+        recorded, legacy, explicit_null = query(self.root, "SELECT clumps_provenance FROM stores ORDER BY store_id")
+        expected = (
+            '{"kb":10000,"ld_stores":{"EUR":{"name":"eur-fixture",'
+            '"provenance_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",'
+            '"r2":0.1,"r_scale":511,"t_far":0.1}},'
+            '"ld_stores_mt":{"EUR":{"provenance_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
+            '"samples_sha256":null}},"ld_stores_y":{}}'
+        )
+        self.assertEqual(recorded, (expected,))
+        self.assertEqual(legacy, (None,))
+        self.assertEqual(explicit_null, (None,))
+        with (result.path / "stores.tsv").open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        self.assertEqual([row["clumps_provenance"] for row in rows], [expected, "", ""])
+
+    def test_catalog_refuses_malformed_clumps_provenance(self) -> None:
+        bad_records = (
+            ({"kb": -1}, "kb"),
+            ({"ld_stores_y": []}, "ld_stores_y"),
+            ({"ld_stores_mt": {"EUR": {"provenance_sha256": "wrong"}}}, "provenance_sha256"),
+            ({"ld_stores": {"EUR": {"provenance_sha256": "e" * 64, "r2": True}}}, "r2"),
+            ({"ld_stores": {"EUR": {"provenance_sha256": "e" * 64, "r2": 0.2, "t_far": 0.1}}}, "r2"),
+            ({"ld_stores": {"EUR": {"provenance_sha256": "e" * 64, "r_scale": 0}}}, "r_scale"),
+        )
+        for number, (provenance, _) in enumerate(bad_records, start=1):
+            write_bundle(
+                self.registry, f"OGS-{number:05d}",
+                observed_extra={"has_clumps": True, "clumps_provenance": provenance},
+            )
+        self.build()
+
+        decisions = query(self.root, "SELECT decision, reason FROM selection ORDER BY store_id")
+        self.assertEqual(len(decisions), len(bad_records))
+        for (decision, reason), (_, field) in zip(decisions, bad_records, strict=True):
+            self.assertEqual(decision, "refused")
+            self.assertIn(field, reason)
+        self.assertEqual(query(self.root, "SELECT store_id FROM stores"), [])
+
     def test_the_flag_columns_hold_only_0_1_or_null(self) -> None:
         connection = sqlite3.connect(":memory:")
         try:

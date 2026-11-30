@@ -204,11 +204,13 @@ For a CPRA recipe or a recipe declaring these optional mappings, validation take
 the mapping even when the recipe skips the Clumps step. Each path is an explicit
 input of any Clumps or validation step that uses it.
 
-`register` records `observed.has_clumps` (null when the recipe plans no
-`clump` step, as `has_rho`) and the
-`n_loci_5e8` and `n_unclumped_5e8` the step's JSON printed; the engine prints both as null
-when it clumped nothing, which is recorded as null. The runtime guard probes `clump` like
-any command a scheduled plan names.
+`register` records `observed.has_clumps` (null when the recipe plans no `clump` step,
+as `has_rho`) and the `n_loci_5e8` and `n_unclumped_5e8` from the step's JSON. Both
+counts are null when the receipt reports no clumped Analyses. Registration refuses
+malformed JSON and non-null counts when the receipt reports no clumped Analyses.
+`observed.clumps_provenance` records the public LD Store identities and window the
+receipt reports (#454). The runtime guard probes `clump` like any command a
+scheduled plan names.
 
 A Reference-Completed release completes its own Store under its id (ADR 0037). It is the same file plus a `complete` block, with `completion_state: reference_completed` and no `derived_from`: the `build` block builds and publishes the Observed-Only Store, and the `complete` block then completes that published Store and replaces it. The recipe names no Store path, because completion's source is the id's own Store path. `bundle.check()` requires both blocks of such a bundle and names the one that is missing. `plan()` plans it for every layout (`plan.py` below). A Ragged release's `complete` options must name the `ld-panel` and `ancestry` it completes against, and the Observed-View Check is given both (below). A bundle that carries `sidecars/sparse_regions.tsv` records those regions in its Store: `plan()` gives the table to its build step as `--regions`, and refuses a `build` option that renders the same flag (#459, opengwas/opengwasdb#430). The completion phase takes no such flag: it reads the `regions.tsv` the build kept. A bundle that records none plans exactly as it did before #459.
 
@@ -770,7 +772,7 @@ For a completed Hybrid (`layout: hybrid`, the published phase reference-complete
 
 Any failure before the marker (a refusal, a failed step, a validation error, Ctrl-C, SIGTERM) removes the staged copy (unlinking, never following, a symlink), copies the failed step's record to `work/post-additions-refused-<UTC>-<step>.json`, and restores `records/` from the snapshot, whose path is known before it is copied; Ctrl-C and SIGTERM are ignored while it runs. The entry point exits 1 for a refusal. For an interruption it exits 130 and names the state left: rolled back before the marker, pending while the marker stands (the next `pixi run release <ID>` finishes it), or published once the marker is removed. The published Store and `validation.yaml` are untouched before the marker.
 
-The Validation Record is the published one with what this run measured: `status`, `checks.store`, `warnings` and `errors` from this `validate` (plus `register`'s resolver-engine warning), `validator`, `observed.format_version`, `store_bytes` and `validate_status`, `has_rho` when `rho` was added, `has_clumps`, `n_loci_5e8` and `n_unclumped_5e8` when `clump` was, and `build_elapsed_s` with this run's step times in place of the rerun steps'. `build_environment` keeps the engine that wrote the Store; its `engines` drop the rerun steps and add this run's. `acceptance`, a rewrite's `rewrite` block and every other block are carried, and a `post_additions` list gains an entry: `added_at`, `steps` (the steps added or regenerated), `records` (every record this run wrote), `release_id` and `replaced_archive`. The phase's register record keeps the published `inputs` but those this run reran, then adds this run's records, and carries `rewrite` and `post_additions`.
+The Validation Record is the published one with what this run measured: `status`, `checks.store`, `warnings` and `errors` from this `validate` (plus `register`'s resolver-engine warning), `validator`, `observed.format_version`, `store_bytes` and `validate_status`, `has_rho` when `rho` was added, and `build_elapsed_s` with this run's step times in place of the rerun steps'. Running `clump` refreshes `has_clumps`, `n_loci_5e8`, `n_unclumped_5e8` and `clumps_provenance` from this run's receipt. A validation-only run or unrelated post addition carries the published Clumps fields forward. `build_environment` keeps the engine that wrote the Store; its `engines` drop the rerun steps and add this run's. `acceptance`, a rewrite's `rewrite` block and every other block are carried, and a `post_additions` list gains an entry: `added_at`, `steps` (the steps added or regenerated), `records` (every record this run wrote), `release_id` and `replaced_archive`. The phase's register record keeps the published `inputs` but those this run reran, then adds this run's records, and carries `rewrite` and `post_additions`.
 
 The publication finishes through `release.finish_publication`, as every entry-point publication does: `complete_publication`, then Snakemake's metadata for every record the addition's register lists, in one `--cleanup-metadata` call (`release.publication_outputs`), then the marker, last. A step now follows an added one, so its recorded inputs changed and Snakemake's `input` rerun trigger would otherwise fire. Recovery runs the same function, so an interrupted cleanup keeps the marker and is replayed by the next run.
 
@@ -1008,13 +1010,18 @@ derived   store_id  label  layout  completion_state  status  derived_from  trial
           n_analyses  n_manifest  n_excluded  first_author  publication_pmid
           tissue  context  assigned_ancestry  sample_size  source_url
 observed  format_version  n_variants  n_associations  store_bytes
-          has_hm3  has_rho  has_clumps  n_top_hits  build_elapsed_s  validate_status
+          has_hm3  has_rho  has_clumps  n_loci_5e8  n_unclumped_5e8
+          n_top_hits  build_elapsed_s  validate_status
 ```
 
 `has_hm3`, `has_rho` and `has_clumps` are `true`, `false`, or empty when the Validation Record
 does not say; `n_top_hits` is the recorded mapping as compact JSON, empty while
 it is `null` (#502). `bundle.observed_flag` and `bundle.top_hit_counts_text` are
 the one rule for both, which the Analysis Catalog reads too.
+
+`n_loci_5e8` and `n_unclumped_5e8` are the Clumps step's totals across the
+Analyses it clumped (#454). An unreported count is empty in `stores.tsv` and
+`-` in `STORES.md`. A measured zero appears as `0` in both.
 
 `n_analyses` is admitted membership; `n_manifest` and `n_excluded` keep the
 excluded manifest rows visible (issue #217).
