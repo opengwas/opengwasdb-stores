@@ -918,10 +918,22 @@ class _BuildRecipeLoader(yaml.SafeLoader):
     def _mapping_branches(self, node: yaml.Node, name: str) -> list[yaml.Node]:
         if not isinstance(node, yaml.MappingNode):
             return []
-        # Inspect every explicit definition. An inherited default keeps YAML
-        # merge precedence when the recipe supplies no explicit definition.
         branches = self._named_values(node, name)
-        return branches or self._named_values(self._merged_mapping(node), name)[-1:]
+        if branches:
+            return branches
+
+        # Match SafeLoader's merge order while retaining the raw definitions
+        # from the selected source. Later merge clauses take precedence.
+        # Within one merge sequence, earlier sources take precedence.
+        for key, source in reversed(node.value):
+            if key.tag != "tag:yaml.org,2002:merge":
+                continue
+            mappings = source.value if isinstance(source, yaml.SequenceNode) else (source,)
+            for mapping in mappings:
+                branches = self._mapping_branches(mapping, name)
+                if branches:
+                    return branches
+        return []
 
     def _check_options(self, phase: str, options: yaml.Node, repeated: str | None) -> None:
         if not isinstance(options, yaml.MappingNode):

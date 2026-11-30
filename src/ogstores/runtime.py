@@ -355,11 +355,12 @@ def verify_runtime_for_releases(
     """Verify the runtime, scheduled writer requirements, and completion parents.
 
     `scheduled` is the Snakemake dry run's jobs, `(artifact_root, store_id)` or
-    `(artifact_root, store_id, step)`. A release supplied without a step name
-    in a two-item request is checked against every possible writer in its
-    plan. Every check happens before the entry point snapshots anything or
-    a build writes a Store. The returned `RuntimeIdentity` is what the run
-    records as its runtime.
+    `(artifact_root, store_id, step)`. For a 0.4.0 pin, a two-item request
+    checks every possible writer when the same release has no named steps.
+    If both forms are supplied for one release, the named steps define the
+    writer check. Every check happens before the entry point snapshots
+    anything or a build writes a Store. The returned `RuntimeIdentity` is
+    what the run records as its runtime.
 
     `handoff` is the entry point's `RuntimeIdentity.handoff()`, which the
     Snakefile's `onstart` check receives through `VERIFIED_RUNTIME_ENV`. Its

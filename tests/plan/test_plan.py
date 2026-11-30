@@ -2331,6 +2331,49 @@ class TestPlanCPRAReferences(unittest.TestCase):
             record_check()
             self.assertEqual(loaded.build["build"]["options"]["dbsnp"], self.DBSNP)
 
+    def test_selected_yaml_merge_anchor_cannot_hide_repeated_cpra_containers(self) -> None:
+        baseline = self.bundle()
+        pinned = f"{{byte-genome: {self.GENOME}, dbsnp: {self.DBSNP}}}"
+        legacy = "{n-workers: 2}"
+        with tempfile.TemporaryDirectory() as tmp:
+            registry = Path(tmp)
+            directory = registry / baseline.store_id
+            directory.mkdir()
+            (directory / "release.yaml").write_text(yaml.safe_dump(baseline.release), encoding="utf-8")
+            recipe = directory / "build.yaml"
+            for phase in ("build", "complete"):
+                for first, second in ((pinned, legacy), (legacy, pinned)):
+                    phase_entries = f"  {phase}:\n    options: {first}\n  {phase}:\n    options: {second}\n"
+                    option_entries = f"  options: {first}\n  options: {second}\n"
+                    for key, text in (
+                        (phase, f"defaults: &defaults\n{phase_entries}<<: *defaults\n"),
+                        (f"{phase}.options", f"defaults: &defaults\n{option_entries}{phase}:\n  <<: *defaults\n"),
+                    ):
+                        with self.subTest(container=key, pinned_first=first == pinned):
+                            recipe.write_text(text, encoding="utf-8")
+                            errors = check_bundle(load(baseline.store_id, registry_root=registry))
+                            record_check()
+                            self.assertTrue(
+                                any(f"repeats {key} with CPRA pins" in error for error in errors),
+                                errors,
+                            )
+
+            selected = f"preferred: &preferred\n  build:\n    options: {pinned}\n"
+            shadowed = (
+                f"fallback: &fallback\n  build:\n    options: {pinned}\n"
+                f"  build:\n    options: {legacy}\n"
+            )
+            merged = f"{selected}{shadowed}<<: [*preferred, *fallback]\n"
+            recipe.write_text(merged, encoding="utf-8")
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"]["dbsnp"], self.DBSNP)
+
+            recipe.write_text(f"{merged}build:\n  options: {legacy}\n", encoding="utf-8")
+            loaded = load(baseline.store_id, registry_root=registry)
+            record_check()
+            self.assertEqual(loaded.build["build"]["options"], {"n-workers": 2})
+
     def test_ld_ancestry_must_be_representable_in_the_cli_mapping(self) -> None:
         bundle = self.bundle()
         bundle.build["post"]["ld_stores_y"] = {"EUR=other": "/fixture/ld/eur-y"}
