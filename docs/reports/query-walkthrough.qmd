@@ -345,7 +345,7 @@ Clumping Configuration.
 
 To compute another Top-Hit tier, set `LD_STORE` to a compatible LD Store
 and select a threshold the Store Release indexes. Use a CPRA LD Store
-with the same Reference Assembly for format 0.4.0.
+built on the same reference sequence for format 0.4.0.
 
 ```bash
 ogdb query-top-hits "$CLUMPED_STORE" --analysis-id "$ANALYSIS_ID" \
@@ -356,7 +356,9 @@ Use `--r2` and `--kb` to set a different Clumping Configuration that
 the LD Store supports. For a computed query without an explicit LD Store,
 pass the registry's default with `--default-ld-store ANCESTRY=LOCATION`.
 The query uses the Analysis's Assigned Ancestry and reports a missing
-mapping as an error.
+mapping as an error. When a configuration uses separate LD Stores for Y
+or MT, pass them as `--ld-store-y ANCESTRY=LOCATION` or
+`--ld-store-mt ANCESTRY=LOCATION`.
 
 ## The four stores, and what each is good for
 
