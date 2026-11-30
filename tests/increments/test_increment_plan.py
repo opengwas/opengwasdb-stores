@@ -148,7 +148,7 @@ class TestIncrementPlan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed after the owner accepted"):
             self.plan()
 
-    def test_shared_cpra_pins_are_available_without_enabling_cpra_splice(self) -> None:
+    def test_shared_cpra_pins_are_available_while_cpra_addition_is_gated(self) -> None:
         byte_genome = self.root / "grch38.bytes"
         dbsnp = self.root / "dbsnp"
         for phase in ("build", "complete"):

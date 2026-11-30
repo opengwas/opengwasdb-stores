@@ -11,6 +11,7 @@ from typing import Any
 from ogstores import amendment, bundle, engine, increment, manifest, paths, register, run, runtime, staged_publication
 from ogstores.increment_plan import IncrementPlan, plan_increment
 from ogstores.release import ReleaseLocks
+from ogstores.source_record import cpra_naming_identity
 from ogstores.store_info import run_engine_json
 
 
@@ -60,8 +61,12 @@ def _validate_source(b: bundle.Bundle, source: dict[str, Any]) -> None:
             )
     if not isinstance(source.get("release_id"), str) or not source["release_id"]:
         raise IncrementExecutionRefused(f"published {b.store_id} has no release ID")
-    if source.get("format_version") not in {"0.3.0", "0.3.1"}:
-        raise IncrementExecutionRefused(f"{b.store_id} is not in the supported legacy splice series")
+    active = runtime.REQUIRED_FORMAT_VERSION
+    supported = {"0.3.0", "0.3.1"} if active == "0.3.0" else {active}
+    if source.get("format_version") not in supported:
+        raise IncrementExecutionRefused(
+            f"{b.store_id} format {source.get('format_version')!r} does not match the active {active} Stores runtime"
+        )
     count = source.get("n_analyses")
     if type(count) is not int or count < 1:
         raise IncrementExecutionRefused(f"{b.store_id} has no valid Analysis count")
@@ -99,6 +104,26 @@ def _require_accepted_content(b: bundle.Bundle, number: int, expected: str) -> i
     ):
         raise IncrementExecutionRefused("the accepted Increment changed during execution")
     return change
+
+
+def _bind_cpra_source(change: increment.Increment, source: dict[str, Any]) -> dict[str, Any] | None:
+    if source["format_version"] != increment.CPRA_SOURCE_RECORD_VERSION:
+        return None
+    record_path = change.root / increment.SOURCE_RECORD_FILE
+    record = _object(record_path.read_text(encoding="utf-8"), str(record_path))
+    expected = {
+        "format_version": source["format_version"],
+        "store_id": source["store_id"],
+        "release_id": source["release_id"],
+        "source_fingerprint": source["fingerprint"],
+        "cpra_normal_form": source["cpra_normal_form"],
+        "dbsnp": cpra_naming_identity(source["provenance"]),
+        "ld_panel_digest": source["provenance"]["completion"]["ld_panel_digest"],
+    }
+    for name, value in expected.items():
+        if record.get(name) != value:
+            raise IncrementExecutionRefused(f"accepted CPRA source record disagrees with the parent {name}")
+    return record
 
 
 def _run_increment_steps(
@@ -142,6 +167,7 @@ def _run_increment_steps(
 
 def _check_lineage(
     source: dict[str, Any], candidate: dict[str, Any], parent: Path, staged: Path, report: dict[str, Any],
+    cpra_record: dict[str, Any] | None,
 ) -> None:
     expected = {
         "source": str(parent),
@@ -166,6 +192,17 @@ def _check_lineage(
     for key in ("source_release_id", "source_fingerprint", "increment_release_id"):
         if key not in report or key not in lineage[-1] or lineage[-1][key] != report[key]:
             raise IncrementExecutionRefused(f"splice report disagrees with staged lineage {key}")
+    if cpra_record is not None:
+        # Compare the exact bytes recorded by the engine that consumed them.
+        # Names and counts alone cannot establish the accepted dbSNP identity.
+        consumed = lineage[-1].get("cpra_reference_inputs")
+        if not isinstance(consumed, dict):
+            raise IncrementExecutionRefused("the CPRA splice records no consumed reference inputs")
+        named = {key: value for key, value in consumed.items() if key.startswith("dbsnp/")}
+        if named != cpra_record["dbsnp_inputs"]:
+            raise IncrementExecutionRefused("the consumed dbSNP bytes differ from the accepted dbSNP input digests")
+        if consumed.get("byte_genome") != source["provenance"]["reference_sequence"]["sha256"]:
+            raise IncrementExecutionRefused("the consumed Byte Genome differs from the source reference sequence bytes")
 
 
 def _parent_generation(*files: Path) -> tuple[tuple[int, int, int], ...]:
@@ -198,6 +235,7 @@ def _run(
     initial = increment.get(b, number)
     accepted = increment.content_sha256(initial.root)
     plan = plan_increment(b, number, root, source_format=source["format_version"])
+    cpra_record = _bind_cpra_source(_require_accepted_content(b, number, accepted), source)
     runtime.verify_runtime_for_commands(
         (step.argv[1] for step in plan.steps if step.argv[1] != "splice-release"),
         executable=identity.executable, lock=lock,
@@ -220,7 +258,7 @@ def _run(
         or run.read_record(register_path) != register_record
     ):
         raise IncrementExecutionRefused("the published Store or its register record changed during the splice")
-    _check_lineage(source, candidate, parent, staged, report)
+    _check_lineage(source, candidate, parent, staged, report, cpra_record)
     # Check the declaration against the current bundle and the actual report.
     b = bundle.load(store_id, registry_root=registry)
     change = _require_accepted_content(b, number, accepted)
@@ -236,7 +274,7 @@ def stage_increment(
     store_id: str, number: int, *, artifact_root: Path, registry_root: Path,
     lock: Path | None = None, timeout: float | None = None,
 ) -> StagedIncrement:
-    """Run an accepted legacy Increment on explicit staged roots and retain its receipt.
+    """Run an accepted Increment on explicit staged roots and retain its receipt.
 
     The ordinary release lock is left available while the engine works. A
     separate Increment lock protects its private paths against a second
@@ -245,8 +283,8 @@ def stage_increment(
     Records available for diagnosis. It never overwrites a leftover Store.
     """
     paths.require_valid_store_id(store_id)
-    if runtime.REQUIRED_FORMAT_VERSION != "0.3.0":
-        raise IncrementExecutionRefused("this Increment execution route requires the legacy Stores runtime")
+    if runtime.REQUIRED_FORMAT_VERSION not in {"0.3.0", "0.4.0"}:
+        raise IncrementExecutionRefused("the active Stores runtime does not support staged Increment execution")
     root, registry = paths.staged_roots(artifact_root, registry_root)
     locks_root = root / ".increment-runs"
     locks = ReleaseLocks(locks_root, staged=True)

@@ -370,7 +370,8 @@ def _cpra_panel_digest(provenance: Mapping[str, Any], complete: Sequence[str], a
     return digest
 
 
-def _cpra_naming_identity(provenance: Mapping[str, Any]) -> dict[str, Any]:
+def cpra_naming_identity(provenance: Mapping[str, Any]) -> dict[str, Any]:
+    """The dbSNP input identity, apart from the names this Variant Index holds."""
     naming = _record_object(provenance.get("dbsnp"), "source provenance.dbsnp")
     identity = {key: naming.get(key) for key in ("build", "reference", "table")}
     for name in ("vcf", "merged"):
@@ -416,7 +417,7 @@ def _build_cpra_record(
         "release_id": info["release_id"],
         "source_fingerprint": info.get("fingerprint"),
         "cpra_normal_form": info.get("cpra_normal_form"),
-        "dbsnp": _cpra_naming_identity(provenance),
+        "dbsnp": cpra_naming_identity(provenance),
         "source_assembly": assembly,
         "variant_reference_sha256": _reference_digest(argv, "--variant-reference", variant_reference_sha256),
         "reference_panel_sha256": _reference_digest(argv, "--reference-panel", reference_panel_sha256),

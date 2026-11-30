@@ -50,7 +50,7 @@ def plan_increment(
     The lifecycle must check runtime and publication preconditions before running these
     commands. The engine owns both the splice proof and the validation verdict.
     """
-    if source_format not in {"0.3.0", "0.3.1"}:
+    if source_format not in {"0.3.0", "0.3.1", "0.4.0"}:
         raise ValueError(f"Store format {source_format} requires a compatible engine splice route")
     root = Path(artifact_root).resolve()
     errors = amendment.increment_changes(release, number, root)
@@ -58,7 +58,13 @@ def plan_increment(
         raise ValueError("\n".join(errors))
 
     refs = declared_increment_references(release)
-    if refs.build or refs.complete:
+    cpra = source_format == "0.4.0"
+    if cpra:
+        if not refs.build or not refs.complete:
+            raise ValueError(f"{release.store_id} 0.4.0 splice requires the Build and Completion CPRA reference pair")
+        if (release.build.get("post") or {}).get("validate", True) is not True:
+            raise ValueError(f"{release.store_id} 0.4.0 splice requires post.validate")
+    elif refs.build or refs.complete:
         raise ValueError(f"{release.store_id} declares CPRA inputs for a Store format {source_format} splice")
     change = increment.get(release, number)
     number_label = increment.directory_name(number)
@@ -72,6 +78,8 @@ def plan_increment(
         not manifest.classify_exclusion(row.get(manifest.EXCLUDE_COLUMN), i, row["analysis_id"])
         for i, row in enumerate(change.rows()[1])
     )
+    if cpra and adds:
+        raise ValueError(f"{release.store_id} adding Analyses to Store format 0.4.0 requires native Increment splice support")
     if not adds and not change.drop_ids:
         raise ValueError(f"{release.store_id} increment {number_label} has no admitted additions or drops")
     source_manifest = build_manifest = exclusions = completed = None
@@ -175,12 +183,18 @@ def _splice_step(
     completed: Path | None, source_record: Path, refs: IncrementReferences,
 ) -> plan.Step:
     attestation = json.loads(source_record.read_text(encoding="utf-8"))
+    if bool(refs.build) != (attestation.get("format_version") == increment.CPRA_SOURCE_RECORD_VERSION):
+        raise ValueError(f"{source_record} does not attest the splice's GWAS format")
     argv = [
         "opengwasdb", "splice-release", str(parent), str(staged),
         "--source-record", str(source_record), "--reason", change.document["reason"],
         *refs.ld_argv,
     ]
-    inputs = [parent, source_record, *refs.ld_inputs]
+    references = list(refs.ld_inputs)
+    for option, value in refs.build.items():
+        argv.extend((f"--{option}", value))
+        references.append(Path(value))
+    inputs = [parent, source_record, *references]
     if completed is not None:
         argv.extend(("--add", str(completed)))
         inputs.append(completed)
@@ -197,4 +211,4 @@ def _splice_step(
     workers = plan.declared_worker_count(release, "complete", "build")
     if workers is not None:
         argv.extend(("--n-workers", str(workers)))
-    return plan.Step(f"{stem}-splice", argv, inputs, [staged], reference_inputs=tuple(refs.ld_inputs))
+    return plan.Step(f"{stem}-splice", argv, inputs, [staged], reference_inputs=tuple(references))
