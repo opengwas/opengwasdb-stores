@@ -42,8 +42,9 @@ Set `OPENGWASDB_SERVING_ARTIFACT_ROOT` and
 [Store Release Build](store-release-workflow.md#staging-beside-the-serving-artifact-root).
 The publisher checks isolation before building. Both staged paths must resolve
 away from the serving locations, and the staged `catalog/` and
-`catalog/versions/` must be local directories. An existing staged `current`
-must name a version under those local `versions/`.
+`catalog/versions/` must be local directories. Version directories must be
+real directories, including a cached version selected on retry. An existing
+staged `current` must name a version under those local `versions/`.
 
 The same writer hashes the staged Release Bundles and Validation Records,
 publishes the version under `<staged-root>/catalog/versions/<version>/`, and

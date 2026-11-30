@@ -142,10 +142,10 @@ def serving_paths_configured() -> bool:
     return any(name in os.environ for name in (SERVING_ARTIFACT_ROOT_ENV, SERVING_REGISTRY_ROOT_ENV))
 
 
-def _stage_path(location: str, value: Path | str | None) -> Path:
+def _absolute_stage_path(location: str, value: Path | str | None) -> Path:
     if value is None or not Path(value).is_absolute():
         raise StageIsolationError(f"{location} must be an explicit absolute path")
-    return _resolve_stage_path(Path(value))
+    return Path(value)
 
 
 def _resolve_stage_path(path: Path) -> Path:
@@ -157,20 +157,23 @@ def _resolve_stage_path(path: Path) -> Path:
 
 def staged_roots(artifact: Path | str | None, registry: Path | str | None) -> tuple[Path, Path]:
     """Resolve both write roots against the serving deployment coordinates (#567)."""
-    stage = _stage_path("staged Artifact Root", artifact)
-    bundles = _stage_path("staged registry", registry)
-    serving = _stage_path(SERVING_ARTIFACT_ROOT_ENV, os.environ.get(SERVING_ARTIFACT_ROOT_ENV))
-    serving_bundles = _stage_path(SERVING_REGISTRY_ROOT_ENV, os.environ.get(SERVING_REGISTRY_ROOT_ENV))
+    stage = _resolve_stage_path(_absolute_stage_path("staged Artifact Root", artifact))
+    bundles = _resolve_stage_path(_absolute_stage_path("staged registry", registry))
+    serving_path = _absolute_stage_path(SERVING_ARTIFACT_ROOT_ENV, os.environ.get(SERVING_ARTIFACT_ROOT_ENV))
+    serving_registry = _absolute_stage_path(SERVING_REGISTRY_ROOT_ENV, os.environ.get(SERVING_REGISTRY_ROOT_ENV))
+    serving = _resolve_stage_path(serving_path)
+    serving_bundles = _resolve_stage_path(serving_registry)
 
     def refuse_overlap(target: Path, protected: Path) -> None:
         if target.is_relative_to(protected) or protected.is_relative_to(target):
             raise StageIsolationError(f"{target} overlaps {protected}")
 
-    # The registry's parent is the checkout where Snakemake keeps its metadata.
+    # Both registry parents matter when the serving checkout links its stores/ elsewhere.
     # Protect the serving Catalog paths even if its tree or pointer was misrouted.
     serving_catalog = serving / "catalog"
     protected = (
-        serving, serving_bundles.parent, _resolve_stage_path(serving_catalog),
+        serving, _resolve_stage_path(serving_registry.parent), serving_bundles.parent,
+        _resolve_stage_path(serving_catalog),
         _resolve_stage_path(serving_catalog / "versions"), _resolve_stage_path(serving_catalog / "current"),
     )
     for target in (stage, bundles.parent):

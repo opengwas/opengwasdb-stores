@@ -1142,7 +1142,9 @@ def publication_register_step(marker: Mapping[str, Any]) -> str:
     return str(step)
 
 
-def finish_build_phase_publication(store_id: str, root: Path | str) -> bool:
+def finish_build_phase_publication(
+    store_id: str, root: Path | str, *, staged_registry: Path | None = None,
+) -> bool:
     """Finish the build phase's deferred publication before the completion phase stages (ADR 0037).
 
     Under the entry point a register job leaves `publication.json` for the
@@ -1170,7 +1172,7 @@ def finish_build_phase_publication(store_id: str, root: Path | str) -> bool:
             f"{paths.publication_marker(store_id, root=resolved_root)} has not finished; "
             "`pixi run release` completes it first"
         )
-    complete_publication(store_id, resolved_root)
+    complete_publication(store_id, resolved_root, staged_registry=staged_registry)
     return True
 
 

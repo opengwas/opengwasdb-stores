@@ -693,6 +693,28 @@ class StagedCatalogTest(unittest.TestCase):
         self.assertEqual(pointer.resolve(strict=True), version)
         self.assertEqual(self.serving_snapshot(), self.live_before)
 
+    def test_stage_refuses_an_aliased_cached_version_before_moving_current(self) -> None:
+        staged = build_catalog(self.registry, self.stage_root)
+        versions = staged.path.parent
+        current = versions.parent / "current"
+        moved_version = versions.parent / "archive" / staged.version
+        moved_version.parent.mkdir()
+        staged.path.rename(moved_version)
+        staged.path.symlink_to(moved_version, target_is_directory=True)
+        shutil.copytree(self.live.path, versions / "previous")
+        current.unlink()
+        current.symlink_to("versions/previous")
+        before = snapshot(self.stage_root)
+
+        result = self.stage_catalog()
+
+        self.assertEqual(os.readlink(current), "versions/previous", result.stdout + result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stage isolation", result.stderr)
+        self.assertIn(str(staged.path), result.stderr)
+        self.assertEqual(snapshot(self.stage_root), before)
+        self.assertEqual(self.serving_snapshot(), self.live_before)
+
 
 class VersionsTest(TempDirCase):
     def edit_label(self, label: str) -> None:

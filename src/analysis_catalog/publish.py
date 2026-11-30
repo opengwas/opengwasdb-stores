@@ -54,6 +54,11 @@ def versions_dir(root: Path | str) -> Path:
     return catalog_dir(root) / "versions"
 
 
+def _require_real_version(directory: Path) -> None:
+    if directory.is_symlink() or not directory.is_dir():
+        raise paths.StageIsolationError(f"{directory} must be a local version directory")
+
+
 def require_staged_catalog(root: Path) -> None:
     """Check the publisher's tree before creating a version or moving current."""
     catalog = catalog_dir(root)
@@ -61,6 +66,9 @@ def require_staged_catalog(root: Path) -> None:
     for directory in (catalog, versions):
         if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
             raise paths.StageIsolationError(f"{directory} must be a local directory")
+    if versions.is_dir():
+        for directory in versions.iterdir():
+            _require_real_version(directory)
     paths.require_local_stage_links(catalog, catalog)
 
     current = catalog / "current"
@@ -180,6 +188,8 @@ def current_target(root: Path | str) -> str | None:
 
 def swap_current(root: Path | str, version: str) -> None:
     """Point `current` at a version atomically: a temporary symlink, then `os.replace`."""
+    if paths.serving_paths_configured():
+        _require_real_version(versions_dir(root) / version)
     catalog = catalog_dir(root)
     temporary = catalog / f".current.{os.getpid()}.tmp"
     if temporary.is_symlink() or temporary.exists():
