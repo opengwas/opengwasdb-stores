@@ -44,7 +44,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 from ogstores import bundle, engine, paths, release, resources, runtime  # noqa: E402
-from ogstores.plan import COMPLETION_PHASE, REGISTER_STEPS, plan  # noqa: E402
+from ogstores.plan import BUILD_PHASE, COMPLETION_PHASE, REGISTER_STEPS, plan  # noqa: E402
 
 LOCKED = engine.locked_commit()
 
@@ -679,18 +679,30 @@ class RuntimeGuardTestCase(unittest.TestCase):
 
         # Complete work has already run. Only the parent's replacement register
         # is missing; the child still depends on the parent's build register.
+        input_time = 1_700_000_000
         for reference in ("genome.bytes", "dbsnp"):
-            (self.tmp / reference).touch()
+            path = self.tmp / reference
+            path.touch()
+            os.utime(path, (input_time, input_time))
         (self.registry / parent_id / "analyses.tsv").write_text("analysis_id\n")
         manifest = paths.build_manifest_path(parent_id, root=self.artifact_root)
         manifest.parent.mkdir(parents=True)
         manifest.write_text("analysis_id\n")
+        for path in [*self.registry.joinpath(parent_id).iterdir(), manifest]:
+            os.utime(path, (input_time, input_time))
         parent_bundle = bundle.load(parent_id, registry_root=self.registry)
         planned_steps = plan(parent_bundle, artifact_root=self.artifact_root)
-        for name in [*(step.name for step in planned_steps), "register"]:
+        ordered_records = [
+            *(step.name for step in planned_steps if step.phase == BUILD_PHASE),
+            REGISTER_STEPS[BUILD_PHASE],
+            *(step.name for step in planned_steps if step.phase == COMPLETION_PHASE),
+        ]
+        for offset, name in enumerate(ordered_records, start=1):
             record = paths.record_path(parent_id, name, root=self.artifact_root)
             record.parent.mkdir(parents=True, exist_ok=True)
             record.write_text("{}\n")
+            timestamp = input_time + offset
+            os.utime(record, (timestamp, timestamp))
         parent = paths.store_path(parent_id, root=self.artifact_root)
         parent.mkdir()
         (parent / "manifest.json").write_text('{"format_version":"0.4.0","completion_state":"observed_only"}\n')
