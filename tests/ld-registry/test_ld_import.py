@@ -347,11 +347,17 @@ class TestTheFullImport(TempCase):
         registry = self.tmp / "registry"
         registry.mkdir()
         (registry / "OGL-00099").symlink_to(donor, target_is_directory=True)
+        aliased = self.tmp / "aliased-registry"
+        aliased.mkdir()
+        aliased_donor_dir = donor / "record-directory"
+        aliased_donor_dir.mkdir()
+        (aliased / "OGL-00099").symlink_to(aliased_donor_dir, target_is_directory=True)
+        (aliased_donor_dir / "record.yaml").symlink_to(self.tmp / "elsewhere.yaml")
         info = panukb_info()
         info["source"]["sha256"]["byte_genome"] = "b" * 64
         def info_runner(argv):
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
-        for index, root in enumerate((donor / "registry", registry)):
+        for index, root in enumerate((donor / "registry", registry, aliased)):
             with self.subTest(root=root):
                 out = self.tmp / f"out-{index}"
                 plan = importing.plan_import("EUR", out=out / "x.store", work=out / "work",
@@ -871,6 +877,61 @@ class TestAcceptingAnImport(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
 
         self.assertEqual(compare.accept(Path("/a.store"), Path("/b.store"), info_runner=runner), ([], []))
+
+    def test_joined_suffix_order_is_independent_of_chain_relocation(self) -> None:
+        def joined(label, chain):
+            info = panukb_info()
+            info["cpra_normal_form"] = cpra_form()
+            description = json.loads(info["source"]["description"])
+            description.update({
+                "far_bp_by_chromosome": {"1": 10, "2": 10, "3": 10, "10": 10},
+                "joined_onto": {"chromosomes": ["1", "3"], "provenance_sha256": "a" * 64},
+                "liftover_chain:3": "/older/chain",
+                f"liftover_chain:{label}": chain,
+                f"far_target_bp:{label}": 9,
+            })
+            info["source"]["description"] = json.dumps(description)
+            info["source"]["sha256"].update({
+                "variants:3": "b" * 64, f"variants:{label}": "c" * 64, f"chain:{label}": "d" * 64,
+            })
+            return info
+
+        def accept(before, after, relocation=None):
+            def runner(argv):
+                info = before if argv[-1] == "/a.store" else after
+                return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+            return compare.accept(Path("/a.store"), Path("/b.store"), info_runner=runner,
+                                  chain_relocation=relocation)
+
+        original = joined("10,2", "/old/chain")
+        for relocation in (None, (Path("/old/chain"), Path("/new/chain"))):
+            with self.subTest(relocation=relocation):
+                rebuilt = joined("2,10", str(relocation[1]) if relocation else "/old/chain")
+                found, problems = accept(original, rebuilt, relocation)
+                self.assertEqual(problems, [])
+                self.assertEqual(compare.failures(found), [])
+                self.assertEqual(sum(d.relocated for d in found), int(relocation is not None))
+                for name in ("variants", "chain"):
+                    with self.subTest(changed_digest=name):
+                        changed = deepcopy(rebuilt)
+                        changed["source"]["sha256"][f"{name}:2,10"] = "e" * 64
+                        differences, _ = accept(original, changed, relocation)
+                        self.assertIn(f"source.sha256.{name}:2,10", [d.field for d in compare.failures(differences)])
+
+        for section, key in (("sha256", "variants:10,2"), ("sha256", "variants:10,2,2"),
+                             ("description", "liftover_chain:10,2"), ("description", "liftover_chain:2,10,10")):
+            with self.subTest(section=section, key=key):
+                bad = joined("2,10", "/old/chain")
+                container = bad["source"][section]
+                if section == "description":
+                    description = json.loads(container)
+                    description[key] = "/old/chain"
+                    bad["source"][section] = json.dumps(description)
+                else:
+                    container[key] = "c" * 64
+                # Identical provenance must still fail when its qualified keys are malformed or ambiguous.
+                found, problems = accept(bad, bad)
+                self.assertTrue(compare.failures(found) or problems)
 
     def test_only_the_staged_cpra_chain_can_change_path(self) -> None:
         source, target = Path("/old/input.chain"), Path("/new/input.chain")

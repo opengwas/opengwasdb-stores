@@ -5,4 +5,5 @@
   imports and builds against the existing Stores lock remain available.
   CPRA replay checks the relocated chain against its exact staged path and
   digest, and joined imports preserve the engine's chromosome membership
-  and protect the donor from registry writes.
+  and protect the donor from registry writes. Replay matches validated join
+  qualifiers by chromosome set even when the engine emits a different order.

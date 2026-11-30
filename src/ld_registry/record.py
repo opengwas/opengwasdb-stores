@@ -407,6 +407,23 @@ def joined_import_key(entries: Mapping[str, Any], name: str, description: Any) -
     return matches[0] if matches else name
 
 
+def normalise_joined_keys(entries: Mapping[str, Any], description: Mapping[str, Any]) -> dict[str, Any]:
+    """Give validated join qualifiers one order while retaining every key's value."""
+    donor, imported = _joined_chromosomes(description)
+    if not imported:
+        raise ValueError("the donor and current import must both be represented in far_bp_by_chromosome")
+    normalised: dict[str, Any] = {}
+    for key, value in entries.items():
+        name, separator, suffix = key.partition(":")
+        if separator:
+            group = _qualifier(suffix, donor, imported)
+            key = f"{name}:{','.join(chrom for chrom in CHROMOSOMES if chrom in group)}"
+        if key in normalised:
+            raise ValueError(f"ambiguous qualified keys for {key!r}")
+        normalised[key] = value
+    return normalised
+
+
 def _import_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
     """An imported matrix's description is its object, and its licence is the record's;
     any other kind's description is text (#538)."""

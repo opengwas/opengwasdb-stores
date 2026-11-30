@@ -216,7 +216,8 @@ pixi run -e dev python3 -m ld_registry write <ld_id> <location> [--ld-root store
 - It runs `opengwasdb ld info <location>` and writes the writer's fields into
   `stores/ld/<ld_id>/record.yaml`, creating it if it does not exist. Every other
   field is kept as written. Comments are not kept: the writer writes its own
-  header.
+  header. It stages the record in an exclusively created temporary file in
+  the resolved record directory and replaces the record atomically.
 - **A published Store never changes, so a rewrite must find the same Store.**
   Once a record holds a Store's provenance, the writer refuses a Store whose
   `kind`, `location`, any `provenance` field or `provenance_sha256` differs
@@ -413,8 +414,10 @@ pixi run ld-stores import --ancestry EUR --metadata <bm-metadata.json> --variant
   `--download-workers` and `--threads` are forwarded when supplied. The
   engine checks the donor's format, sequence digest and join compatibility.
   The donor is read in place, and output and work paths must be disjoint from
-  it. A full import also refuses a registry root or record path inside the
-  donor, including paths that reach it through symbolic links.
+  it. A full import also refuses a registry root, record directory or record
+  path inside the donor, including paths that reach it through symbolic
+  links. It checks these destinations before running and again before writing
+  the record.
 - **A full import** runs it, then `opengwasdb ld validate` once (at
   `--threads` when given), each in the recipe's environment, then the writer,
   with `rebuild` set to this repository, the commit `git describe` names,
@@ -521,6 +524,10 @@ After the rebuild, whose own commands validated it, it compares
   destination pair the replay staged, both engine chain digests agree, and
   every other entry in the import description agrees. The comparison reports
   the accepted path change and compares all source digests as usual;
+- on changed qualified source digests or description values in a joined CPRA
+  import. The comparison validates each qualifier and matches it by chromosome
+  set, so `:10,2` and `:2,10` address the same entry. Malformed qualifiers or
+  multiple keys for the same entry fail acceptance;
 - on a difference beyond a relative tolerance of 1e-9 in the PC Check's
   diagnostic statistics, a closed list (`TOLERATED_SCAN_STATISTICS`): each
   `adjustment.pc_check.scan[*]`'s `ratio`, `rest_null_q99`, `rest_share`,

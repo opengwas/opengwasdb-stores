@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from ld_registry import byte_genome as genome, recipe
-from ld_registry.argv import options
+from ld_registry.argv import options, values
 from ld_registry.record import record_path
 from ld_registry.recipe import CommandRunner, RecipeRefusal, run_command, run_in_environment
 from ld_registry.writer import Written, write_record
@@ -159,6 +159,14 @@ def plan_store(plan: ImportPlan, *, run: CommandRunner = run_command, help_runne
     return plan.plan_path
 
 
+def _require_registry_outside_donor(plan: ImportPlan, ld_root: Path, ld_id: str) -> None:
+    path = record_path(ld_root, ld_id)
+    for value in values(plan.command, "--join-onto"):
+        donor = Path(value).resolve()
+        if any(target.resolve().is_relative_to(donor) for target in (ld_root, path.parent, path)):
+            raise RecipeRefusal(f"--ld-root {ld_root}: the registry write would be inside the read-only --join-onto Store {value}")
+
+
 def import_store(
     plan: ImportPlan,
     ld_root: Path,
@@ -178,15 +186,12 @@ def import_store(
     """
     if plan.plan_only:
         raise RecipeRefusal("a plan-only import writes no record; run it with plan_store")
-    for flag, value in options(plan.command):
-        if flag == "--join-onto":
-            donor = Path(value).resolve()
-            if any(path.resolve().is_relative_to(donor) for path in (ld_root, record_path(ld_root, ld_id))):
-                raise RecipeRefusal(f"--ld-root {ld_root}: the record would be inside the read-only --join-onto Store {value}")
+    _require_registry_outside_donor(plan, ld_root, ld_id)
     recording = recipe.refuse_before_recording(
         plan.store, plan.read_paths(), ld_root=Path(ld_root), ld_id=ld_id, version=version, environment=environment
     )
     run_in_environment(plan.commands, plan.store, run)
+    _require_registry_outside_donor(plan, ld_root, ld_id)
     return write_record(
         ld_root, ld_id, plan.store, runner=info_runner, size=size, rebuild=rebuild_section(plan, *recording),
     )

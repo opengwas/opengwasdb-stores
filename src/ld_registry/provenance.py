@@ -103,11 +103,20 @@ def record_provenance(info: dict[str, Any]) -> dict[str, Any]:
     return provenance
 
 
+def _unique_description_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    parsed: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in parsed:
+            raise ValueError(f"duplicate key {key!r} in the import description")
+        parsed[key] = value
+    return parsed
+
+
 def import_description(info: dict[str, Any]) -> dict[str, Any]:
     """An imported matrix's description, which `ld info` prints as JSON text, as the object it is."""
     description = lookup(info, "source.description")[1]
     try:
-        parsed = json.loads(description) if isinstance(description, str) else None
+        parsed = json.loads(description, object_pairs_hook=_unique_description_keys) if isinstance(description, str) else None
     except json.JSONDecodeError:
         parsed = None
     if not isinstance(parsed, dict):

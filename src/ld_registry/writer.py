@@ -27,6 +27,7 @@ import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
+from uuid import uuid4
 
 import yaml
 
@@ -286,12 +287,17 @@ def write_record(
     if malformed:
         raise WriterRefusal("; ".join(str(error) for error in malformed))
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staged = path.with_name(f".{path.name}.tmp")
-    staged.write_text(
-        HEADER + yaml.safe_dump(document, sort_keys=False, allow_unicode=True, width=10**6),
-        encoding="utf-8",
-    )
-    os.replace(staged, path)
+    text = HEADER + yaml.safe_dump(document, sort_keys=False, allow_unicode=True, width=10**6)
+    destination = path.parent.resolve() / path.name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staged = destination.with_name(f".{destination.name}.tmp.{uuid4().hex}")
+    handle = staged.open("x", encoding="utf-8")
+    try:
+        with handle:
+            handle.write(text)
+        os.replace(staged, destination)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
     previous = existing.get("measured", {}).get("store_bytes") if isinstance(existing.get("measured"), dict) else None
     return Written(path, previous, computed["measured"]["store_bytes"])

@@ -127,12 +127,38 @@ def render(found: list[Difference]) -> str:
     return "\n".join(f"{d.field}: {d.original!r} -> {d.rebuilt!r}{mark(d)}" for d in found)
 
 
+def _is_cpra_import(info: dict[str, Any]) -> bool:
+    return (record.lookup(info, "source.kind")[1] == record.IMPORTED_MATRIX
+            and isinstance(info.get("cpra_normal_form"), dict))
+
+
+def _normalise_joined(info: dict[str, Any], location: Path, problems: list[str]) -> dict[str, Any]:
+    """Canonicalise the join's key spelling for comparison, after checking the raw receipt."""
+    if not _is_cpra_import(info):
+        return info
+    field = "source.description"
+    try:
+        description = import_description(info)
+        if "joined_onto" not in description:
+            return info
+        normalised_description = record.normalise_joined_keys(description, description)
+        field = "source.sha256"
+        hashes = source_sha256(info)
+        if not isinstance(hashes, dict):
+            raise ValueError("the joined import must record its source digests")
+        normalised_hashes = record.normalise_joined_keys(hashes, description)
+    except ValueError as exc:
+        problems.append(f"{location}: {field}: {exc}")
+        return info
+    return {**info, "source": {**info["source"], "sha256": normalised_hashes,
+                               "description": json.dumps(normalised_description, sort_keys=True)}}
+
+
 def _chain_difference(
     before: dict[str, Any], after: dict[str, Any], relocation: tuple[Path, Path],
 ) -> Difference | None:
     """Recognise only the staged chain path, with equal engine chain digests."""
-    if any(record.lookup(info, "source.kind")[1] != record.IMPORTED_MATRIX or not isinstance(info.get("cpra_normal_form"), dict)
-           for info in (before, after)):
+    if not (_is_cpra_import(before) and _is_cpra_import(after)):
         return None
     old_path, new_path = map(str, relocation)
     if old_path == new_path:
@@ -192,6 +218,8 @@ def accept(
     # What an HGDP+1kGP Store must record is not an imported matrix's (#542): its comparison stands alone.
     if (after.get("source") or {}).get("kind") != record.IMPORTED_MATRIX:
         problems += [f"{rebuilt}: {problem}" for problem in provenance_problems(after, keep_count(keep) if keep else None)]
+    before = _normalise_joined(before, original, problems)
+    after = _normalise_joined(after, rebuilt, problems)
     found = differences(before, after)
     if chain_relocation is not None and (chain := _chain_difference(before, after, chain_relocation)) is not None:
         found = [chain if difference.field == "source.description" else difference for difference in found]
