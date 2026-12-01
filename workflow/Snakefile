@@ -176,7 +176,15 @@ def step_input(wildcards) -> list:
     parent = get_bundle(wildcards.store_id).derived_from
     if parent:
         return [record(parent, "register", wildcards.root), *reference_inputs]
-    return [str(p) for p in steps[0].inputs]
+    inputs = [str(p) for p in steps[0].inputs]
+    manifest_path = str(paths.build_manifest_path(wildcards.store_id, root=wildcards.root))
+    if (
+        manifest_path in inputs
+        and not forced(wildcards.store_id, wildcards.root)
+        and amendment.increment_work_current(get_bundle(wildcards.store_id), wildcards.root)
+    ):
+        return [ancient(path) if path == manifest_path else path for path in inputs]
+    return inputs
 
 
 def stage_column_map(store_id: str, destination: Path) -> None:

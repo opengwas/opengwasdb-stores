@@ -97,7 +97,9 @@ from ogstores.plan import (
     BUILD_PHASE,
     COMPLETION_PHASE,
     COMPLETION_STEP_PREFIX,
+    OBSERVED_VIEW_CHECK_COMMAND,
     OBSERVED_VIEW_CHECK_STEP,
+    OBSERVED_VIEW_VERDICT_FILENAME,
     REGISTER_STEPS,
     Step,
     completion_step_name,
@@ -121,12 +123,23 @@ VALID_STEP_NAMES: frozenset[str] = frozenset({
     # The in-place route's recount of a completed Hybrid's top-hit counts (#532).
     "recount-top-hits",
     *(completion_step_name(name) for name in ("rho", "clump", "overview", "validate", "recount-top-hits")),
+    OBSERVED_VIEW_CHECK_COMMAND,
     OBSERVED_VIEW_CHECK_STEP,
+    OBSERVED_VIEW_VERDICT_FILENAME,
     *REGISTER_STEPS.values(),
     # A rewrite `ogstores.publish_rewrite` records from the operator's evidence (#533).
     REWRITE_RELEASE_STEP,
     "unknown",
 })
+_INCREMENT_NAME = re.compile(r"increment-([0-9]{4})-(build|complete|observed-view-check|splice|splice-plan)")
+_INCREMENT_COMMANDS = {
+    "build": "build-hybrid",
+    "complete": "complete-hybrid",
+    "observed-view-check": OBSERVED_VIEW_CHECK_COMMAND,
+    "splice": "splice-release",
+    "splice-plan": "splice-release",
+}
+
 UNAVAILABLE: str = engine.UNAVAILABLE
 is_exact_commit_hash = engine.is_exact_commit_hash
 
@@ -270,9 +283,9 @@ def validate_step_name(name: str) -> str:
 
     A fixed name must be in :data:`VALID_STEP_NAMES`. A declared Indexed Variant
     Subset (#209) is allowed as ``indexed-subset-<name>``, where ``<name>`` is a
-    valid subset name; the prefix bounds the dynamic space without opening the
-    record filename to an arbitrary string. A completion phase's subset step is
-    ``completion-indexed-subset-<name>`` (ADR 0037).
+    valid subset name. A completion phase's subset step is
+    ``completion-indexed-subset-<name>`` (ADR 0037). ADR 0045 also
+    reserves the four-digit Increment's supported Step names.
     """
     if not isinstance(name, str) or "/" in name or "\\" in name or ".." in name:
         raise ValueError(
@@ -280,7 +293,7 @@ def validate_step_name(name: str) -> str:
             f"or '{INDEXED_SUBSET_STEP_PREFIX}<name>', and contain no path "
             "separators or traversal sequences."
         )
-    if name in VALID_STEP_NAMES:
+    if name in VALID_STEP_NAMES or _INCREMENT_NAME.fullmatch(name):
         return name
     subset_step = name.removeprefix(COMPLETION_STEP_PREFIX)
     if subset_step.startswith(INDEXED_SUBSET_STEP_PREFIX):
@@ -292,6 +305,73 @@ def validate_step_name(name: str) -> str:
         f"or '{INDEXED_SUBSET_STEP_PREFIX}<name>', and contain no path "
         "separators or traversal sequences."
     )
+
+
+def _increment_output_paths(
+    step: Step, store_id: str, root: Path, number: str, phase: str,
+) -> list[Path]:
+    """Check the Increment's exact argv before executing it without ordinary staging rewrites."""
+    work = paths.work_dir(store_id, root) / "increments" / number
+    store = paths.store_dir(store_id, root) / "increments" / number
+    published = paths.store_path(store_id, root)
+    partial = paths.partial_store_path(store_id, root)
+    observed = store / "observed.opengwasdb"
+    completed = store / "completed.opengwasdb"
+    admission = work / "admission"
+    verdict = work / OBSERVED_VIEW_VERDICT_FILENAME
+
+    def pinned_flag(flag: str, value: Path) -> bool:
+        positions = [i for i, arg in enumerate(step.argv[4:], 4) if arg.partition("=")[0] == flag]
+        return (
+            len(positions) == 1
+            and step.argv[positions[0]:positions[0] + 2] == [flag, str(value)]
+        )
+
+    if step.argv[:2] != ["opengwasdb", _INCREMENT_COMMANDS[phase]]:
+        raise ValueError(f"{step.name}: invalid Increment command")
+    if any(arg.partition("=")[0] in {"--overwrite", "--resume", "--prove-only"} for arg in step.argv[4:]):
+        raise ValueError(f"{step.name}: Increment cannot overwrite, resume or run a separate proof")
+    plan_flags = [arg for arg in step.argv[4:] if arg.partition("=")[0] == "--plan"]
+    if plan_flags != (["--plan"] if phase == "splice-plan" else []):
+        raise ValueError(f"{step.name}: Increment splice plan and execution are separate steps")
+    if phase == "build":
+        source, destination = work / "analyses.tsv", observed
+        outputs = [destination, admission]
+        if not pinned_flag("--increment-of", published) or not pinned_flag("--admission-record", admission):
+            raise ValueError(f"{step.name}: invalid Increment parent or admission path")
+    elif phase == "complete":
+        source, destination, outputs = observed, completed, [completed]
+        parent_flags = {"--increment-of", "--byte-genome", "--dbsnp"}
+        needs_parent = any(arg.partition("=")[0] in parent_flags for arg in step.argv[4:])
+        if needs_parent and not pinned_flag("--increment-of", published):
+            raise ValueError(f"{step.name}: invalid Increment Completion parent")
+    elif phase == "observed-view-check":
+        source, destination, outputs = observed, completed, [verdict]
+        if not pinned_flag("--output", verdict):
+            raise ValueError(f"{step.name}: invalid Increment Observed-View Check output")
+    else:
+        source, destination = published, partial
+        outputs = [] if phase == "splice-plan" else [partial]
+        if any(arg.partition("=")[0] == "--add" for arg in step.argv[4:]):
+            if not pinned_flag("--add", completed):
+                raise ValueError(f"{step.name}: invalid completed Increment path")
+            paths.require_unlinked_stage_path(completed, root)
+    if step.argv[2:4] != [str(source), str(destination)] or step.outputs != outputs:
+        raise ValueError(f"{step.name}: invalid Increment input or destination")
+
+    protected = set(step.inputs) | {source, published}
+    if phase == "observed-view-check":
+        paths.require_unlinked_stage_path(completed, root)
+        protected.add(completed)
+    for parent in (source, published):
+        paths.require_unlinked_stage_path(parent, root)
+    for out in outputs:
+        if out in protected:
+            raise ValueError(f"{step.name}: Increment output {out} is also an input")
+        paths.require_unlinked_stage_path(out, root)
+        if os.path.lexists(out):
+            raise ValueError(f"{step.name}: Increment destination {out} already exists")
+    return outputs
 
 
 def get_opengwasdb_executable(cmd: str = "opengwasdb", env: Mapping[str, str] | None = None) -> str:
@@ -490,7 +570,7 @@ def _phase_record_engines(step: Step, store_id: str, root: Path | str) -> dict[s
             continue
         completion_named = name.startswith(COMPLETION_STEP_PREFIX)
         in_phase = (completion_named or name == step.name) if step.phase == COMPLETION_PHASE else not completion_named
-        if name == "unknown" or not in_phase:
+        if name == "unknown" or _INCREMENT_NAME.fullmatch(name) or not in_phase:
             continue
         record = load_record(store_id, name, root=root) or {}
         engines[name] = str(record.get("opengwasdb_rev") or UNAVAILABLE)
@@ -1395,7 +1475,9 @@ def _record_completion_start(
 TEMP_VARIABLES = ("TMPDIR", "TMP", "TEMP")
 
 
-def step_env(env: Mapping[str, str] | None, store_id: str, root: Path | str) -> dict[str, str]:
+def step_env(
+    env: Mapping[str, str] | None, store_id: str, root: Path | str, *, scratch: Path | None = None,
+) -> dict[str, str]:
     """The environment every step's subprocess runs in: `env` (or ours), with temp files on the artifact root.
 
     `opengwasdb` spills through `tempfile`, which follows `TMPDIR`, and `/tmp`
@@ -1403,7 +1485,7 @@ def step_env(env: Mapping[str, str] | None, store_id: str, root: Path | str) -> 
     environment is built, so no step can miss it. The directory is the
     step's to use and is not removed here.
     """
-    tmp = paths.tmp_dir(store_id, root=root)
+    tmp = paths.tmp_dir(store_id, root=root) if scratch is None else scratch
     tmp.mkdir(parents=True, exist_ok=True)
     return {**(os.environ if env is None else env), **dict.fromkeys(TEMP_VARIABLES, str(tmp))}
 
@@ -1421,6 +1503,8 @@ def execute_step(
     env: Mapping[str, str] | None = None,
     cwd: Path | str | None = None,
     timeout: float | None = None,
+    required_engine: engine.EngineIdentity | None = None,
+    lock_fds: tuple[int, ...] = (),
 ) -> StepResult:
     """Execute one Step in a staged release transaction and record it atomically.
 
@@ -1436,6 +1520,8 @@ def execute_step(
         env: Optional environment variables for the subprocess.
         cwd: Optional working directory for the subprocess.
         timeout: Optional execution timeout in seconds.
+        required_engine: Verified Increment executable and commit, when the route has pinned it.
+        lock_fds: Private release locks the supervisor retains through process-group teardown.
     """
     if store_id is None:
         if bundle is not None:
@@ -1481,6 +1567,25 @@ def execute_step(
             write_record_atomically(err_res.to_dict(), record_p)
         raise val_err
 
+    increment = _INCREMENT_NAME.fullmatch(step.name)
+    increment_outputs: list[Path] | None = None
+    increment_tmp: Path | None = None
+    if increment:
+        if force or resume or publish:
+            raise ValueError(f"{step.name}: Increment steps only execute into staging")
+        resolved_root = resolved_root.resolve()
+        record = paths.record_path(store_id, step.name, root=resolved_root)
+        increment_tmp = paths.tmp_dir(store_id, root=resolved_root) / "increments" / increment.group(1)
+        for writable in (record, increment_tmp):
+            paths.require_unlinked_stage_path(writable, resolved_root)
+            paths.require_stage_write_path(writable, resolved_root)
+        paths.require_local_stage_links(increment_tmp, resolved_root, writable=True)
+        increment_outputs = _increment_output_paths(step, store_id, resolved_root, *increment.groups())
+        if required_engine is None:
+            raise ValueError(f"{step.name}: the Increment requires a verified engine")
+        for output in increment_outputs:
+            output.parent.mkdir(parents=True, exist_ok=True)
+
     # 2. Publication gating: reject publish=True on non-validate steps
     if publish and step.name != "validate":
         err_msg = (
@@ -1520,9 +1625,10 @@ def execute_step(
     ref_target_p = step.outputs[0] if (is_variant_reference and step.outputs) else None
 
     # 3. Preflight paths and recover any stale backup from prior crash/interruption
-    _preflight_paths(store_id, resolved_root)
-    _finish_build_phase_publication(step, store_id, resolved_root)
-    _recover_pending_backup(store_id, resolved_root)
+    if not increment:
+        _preflight_paths(store_id, resolved_root)
+        _finish_build_phase_publication(step, store_id, resolved_root)
+        _recover_pending_backup(store_id, resolved_root)
 
     # 4. Clean up stale partial store before starting a fresh build (unless explicit resume)
     if is_producing and _lstat_exists(partial_store_p) and not resume:
@@ -1535,7 +1641,9 @@ def execute_step(
 
     # 5. Prepare executed argv (with staging rewrite) and provenance
     try:
-        if is_variant_reference:
+        if increment:
+            executed_argv = list(step.argv)
+        elif is_variant_reference:
             if ref_target_p is None:
                 raise ValueError(
                     f"Step {step.name!r} requires a declared output path to extract to"
@@ -1574,13 +1682,14 @@ def execute_step(
         raise rewrite_err
 
     planned_argv = list(step.argv)
-    ogdb_exe = (
-        get_opengwasdb_executable(executed_argv[0], env=env)
-        if executed_argv
-        else UNAVAILABLE
-    )
+    command = required_engine.executable if required_engine is not None else (executed_argv or [""])[0]
+    ogdb_exe = get_opengwasdb_executable(command, env=env) if executed_argv else UNAVAILABLE
     ogdb_rev = get_opengwasdb_revision(executable=ogdb_exe, env=env)
     ogdb_ver = get_opengwasdb_version(executable=ogdb_exe, env=env)
+    if required_engine is not None and (ogdb_exe, ogdb_rev) != (
+        required_engine.executable, required_engine.commit,
+    ):
+        raise ValueError(f"{step.name}: the verified engine {required_engine.commit} at {command} changed")
 
     # Variant-reference skip-if-provided: an artifact already on disk (a shared
     # or pre-computed reference) is used as-is, so no subprocess is launched and
@@ -1675,17 +1784,18 @@ def execute_step(
         # errno, so the exception type and record stay unchanged.
         liveness_read, liveness_write = os.pipe()
         exec_status_read, exec_status_write = os.pipe()
-        spawn_argv = _supervised_command(executed_argv, liveness_read, exec_status_write)
+        launch_argv = [ogdb_exe, *executed_argv[1:]] if required_engine else executed_argv
+        spawn_argv = _supervised_command(launch_argv, liveness_read, exec_status_write)
 
         proc = subprocess.Popen(
             spawn_argv,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            env=step_env(env, store_id, resolved_root),
+            env=step_env(env, store_id, resolved_root, scratch=increment_tmp),
             cwd=str(cwd) if cwd is not None else None,
             start_new_session=True,  # Supervisor (and its build) lead a new process group
-            pass_fds=(liveness_read, exec_status_write),
+            pass_fds=(liveness_read, exec_status_write, *lock_fds),
         )
         os.close(liveness_read)
         liveness_read = None
@@ -1816,6 +1926,19 @@ def execute_step(
             )
             stderr_captured = (stderr_captured or "") + f"\n{err_msg}"
             proc_error = FileNotFoundError(err_msg)
+
+    if success and increment and increment_outputs is not None:
+        try:
+            for output in increment_outputs:
+                paths.require_unlinked_stage_path(output, resolved_root)
+                paths.require_local_stage_links(output, resolved_root, writable=True)
+                kind = output.is_file if increment.group(2) == "observed-view-check" else output.is_dir
+                if not kind():
+                    raise ValueError(f"Increment step produced no expected artifact at {output}")
+        except ValueError as exc:
+            success = False
+            exit_code = 1
+            stderr_captured = (stderr_captured or "") + f"\n{exc}"
 
     # 8. Terminal publication (permitted only on validate step when publish=True)
     if success and publish:

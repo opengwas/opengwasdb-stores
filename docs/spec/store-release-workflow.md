@@ -270,11 +270,19 @@ step record or Release Bundle resolves into those staged destinations.
 This includes links from a different serving Store Release ID. The serving
 check uses the release and bundle directories and their immediate entries
 at known artifact boundaries. It leaves nested Store payloads untraversed.
+Staged writes also refuse regular files with multiple hard links. The check
+covers selected release artifacts and Validation Records, declared outputs,
+the selected locks, and shared Snakemake metadata and scratch. Source inputs
+remain readable, including files under the release's `source/` directory.
+Lock acquisition checks the open file again before truncating it.
 A named staged run recovers pending publications for those releases.
 Registration checks the actual bundle and release paths. Every replay of a
 pending publication, including the handoff to Reference Completion, checks
 its recorded Validation Record path against the selected staged bundle.
-Retry with the same stage arguments and protected serving paths.
+Staged publication and replay recheck the writable tree before changing
+Stores, archives or records. If that check refuses, the pending marker stays
+in place. Clear the conflict and retry with the same stage arguments and
+protected serving paths.
 
 See the [cutover and rollback runbook](../staged-release-cutover.md) for the
 staged Analysis Catalog and the paired deployment activation.

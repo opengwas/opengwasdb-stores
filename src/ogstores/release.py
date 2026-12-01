@@ -597,8 +597,9 @@ class ReleaseLocks:
     holds its holder's pid for the refusal message.
     """
 
-    def __init__(self, root: Path | str) -> None:
+    def __init__(self, root: Path | str, *, staged: bool = False) -> None:
         self.root = Path(root)
+        self.staged = staged
         self._fds: dict[str, int] = {}
 
     def holds(self, store_id: str) -> bool:
@@ -611,16 +612,20 @@ class ReleaseLocks:
         lock_p.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(lock_p, os.O_RDWR | os.O_CREAT, 0o644)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            holder = _holder(fd)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ReleaseInProgressError(
+                    f"a run of {store_id} is in progress ({_holder(fd)}). Nothing was written; "
+                    "wait for it to finish."
+                ) from None
+            if self.staged:
+                paths.require_unshared_stage_file(lock_p, os.fstat(fd))
+            os.ftruncate(fd, 0)
+            os.pwrite(fd, f"pid {os.getpid()}, started {run.utc_stamp()}\n".encode(), 0)
+        except BaseException:
             os.close(fd)
-            raise ReleaseInProgressError(
-                f"a run of {store_id} is in progress ({holder}). Nothing was written; "
-                "wait for it to finish."
-            ) from None
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, f"pid {os.getpid()}, started {run.utc_stamp()}\n".encode(), 0)
+            raise
         self._fds[store_id] = fd
 
     def try_acquire(self, store_id: str) -> bool:
@@ -641,6 +646,41 @@ class ReleaseLocks:
 
     def fds(self) -> tuple[int, ...]:
         return tuple(self._fds.values())
+
+
+class _StagedReleaseLocks(ReleaseLocks):
+    """Keep normal staged writes out of the Increment's shared partial Store path."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root, staged=True)
+        self._increments = ReleaseLocks(paths.increment_locks_root(root), staged=True)
+
+    def acquire(self, store_id: str) -> None:
+        if self.holds(store_id):
+            return
+        lock_path = paths.release_lock_path(store_id, self._increments.root)
+        paths.require_no_serving_aliases((lock_path,))
+        paths.require_unlinked_stage_path(lock_path, self.root)
+        paths.require_stage_write_path(lock_path, self.root)
+        try:
+            self._increments.acquire(store_id)
+        except ReleaseInProgressError as exc:
+            raise ReleaseInProgressError(f"cannot take the private Increment lock for {store_id}: {exc}") from None
+        try:
+            super().acquire(store_id)
+        except BaseException:
+            self._increments.release(store_id)
+            raise
+
+    def release(self, store_id: str) -> None:
+        try:
+            super().release(store_id)
+        finally:
+            self._increments.release(store_id)
+
+    def fds(self) -> tuple[int, ...]:
+        # Snakemake must continue to hold both leases if its entry point dies.
+        return super().fds() + self._increments.fds()
 
 
 def lock_holder(store_id: str, root: Path | str) -> str | None:
@@ -1071,6 +1111,30 @@ GUARD_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+def _recover_staged_increment_publications(
+    inv: Invocation, requested: list[str], root: Path, locks: ReleaseLocks,
+) -> None:
+    """Settle committed Increment transitions before comparing bundle and work membership."""
+    for store_id in sorted(requested):
+        locks.acquire(store_id)
+    for store_id in sorted(inv.staged_store_ids or requested):
+        marker_path = paths.publication_marker(store_id, root)
+        if not os.path.lexists(marker_path):
+            continue
+        held_before = locks.holds(store_id)
+        if not held_before and not locks.try_acquire(store_id):
+            continue
+        try:
+            paths.require_unlinked_stage_path(marker_path, root)
+            paths.require_stage_write_path(marker_path, root)
+            marker = register.load_publication_marker(store_id, root)
+            if marker is not None and "increment" in marker and finish_publication(inv, store_id, root):
+                print(f"release: completed the interrupted publication of {store_id}")
+        finally:
+            if not held_before:
+                locks.release(store_id)
+
+
 def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: ReleaseLocks) -> int:
     """Recovery, preflight, snapshot, the run and settlement, with `locks` taken as needed."""
     # A named release the contract does not let this workflow build is
@@ -1078,11 +1142,11 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
     requested, left_out = resolve_targets(inv, registry_root)
     for refusal in left_out:
         print(f"release: left out of `all`: {refusal}")
-    # So is a bundle that no longer plans the Store it published, beyond the
-    # one amendment ADR 0037 allows, gaining a `complete` block (#305). One
-    # another live run holds has records that run may be rewriting: it is
-    # checked once this run holds its lock, before any job, or the run is
-    # refused as in progress.
+    if inv.stage:
+        _recover_staged_increment_publications(inv, requested, root, locks)
+    # Refuse a bundle whose plan changed beyond ADR 0037's permitted new
+    # `complete` block (#305). Defer an already locked release's check until
+    # this run can hold its lock, because that release's records may be changing.
     held = amendment.refuse_changed_bundles(
         requested,
         registry_root=registry_root,
@@ -1232,11 +1296,12 @@ def _stage_destinations(inv: Invocation) -> tuple[Path, Path]:
     root, registry = paths.staged_roots(inv.config.get("artifact_root"), inv.config.get("registry_root"))
     paths.require_local_stage_links(registry, registry)
     metadata = registry.parent / ".snakemake"
-    paths.require_local_stage_links(metadata, metadata)
-    shared = (paths.entry_point_tmp_dir(root), root / paths.RELEASE_LOCKS_DIRNAME)
-    for directory in shared:
-        paths.require_local_stage_links(directory, directory)
-    destinations = [metadata, *shared]
+    tmp = paths.entry_point_tmp_dir(root)
+    for directory in (metadata, tmp):
+        paths.require_local_stage_links(directory, directory, writable=True)
+    locks_dir = root / paths.RELEASE_LOCKS_DIRNAME
+    paths.require_local_stage_links(locks_dir, locks_dir)
+    destinations = [metadata, tmp, locks_dir]
     if inv.resolve_snapshot is None:
         requested, _ = resolve_targets(inv, registry)
         with_parents = _named_releases_and_parents(requested, registry)
@@ -1244,19 +1309,20 @@ def _stage_destinations(inv: Invocation) -> tuple[Path, Path]:
         requested, with_parents = inv.targets, []
     inv.staged_store_ids = frozenset(requested) | frozenset(store_id for store_id, _ in with_parents)
     for store_id in sorted(inv.staged_store_ids):
+        paths.require_stage_write_path(paths.release_lock_path(store_id, root), locks_dir)
+        paths.require_stage_release_writes(store_id, root, registry)
         artifacts = paths.store_dir(store_id, root=root)
-        paths.require_local_stage_links(artifacts, artifacts)
         staged_bundle = registry / store_id
         destinations.extend((artifacts, staged_bundle, staged_bundle / "validation.yaml"))
     for _, loaded in with_parents:
         for step in plan_steps(loaded, artifact_root=root):
             for output in step.outputs:
                 destination = registry.parent / output
-                paths.require_stage_path(destination, root)
+                paths.require_stage_write_path(destination, root)
                 destinations.append(destination)
                 if step.name == "variant-reference":
                     partial = run.variant_reference_partial_path(destination)
-                    paths.require_stage_path(partial, root)
+                    paths.require_stage_write_path(partial, root)
                     destinations.append(partial)
     paths.require_no_serving_aliases(destinations)
     inv.config.update(artifact_root=str(root), registry_root=str(registry))
@@ -1287,7 +1353,7 @@ def main(argv: Iterable[str]) -> int:
         print("release: --resolve-snapshot takes no --config force", file=sys.stderr)
         return 2
 
-    locks = ReleaseLocks(root)
+    locks = _StagedReleaseLocks(root) if inv.stage else ReleaseLocks(root)
     try:
         if inv.dry_run:
             return _dry_run(inv, registry_root, root, force)
