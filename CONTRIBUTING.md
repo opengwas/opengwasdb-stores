@@ -386,7 +386,8 @@ against, and the increment route folds one by. `increment` is also the one
 module besides `bundle` that reads `sidecars/quality_checks.tsv`: it checks an
 increment's table as `bundle` checks a bundle's, and folds it by appending rows
 and setting a drop's exclusion columns, never by reading a result to decide
-membership.
+membership. Manifest Generation and Increment publication share the
+stdlib-only `directory_exchange` helper for atomic directory swaps.
 `tests/packaging/test_boundary.py` enforces both directions.
 
 ### `src/manifest_generation/`
