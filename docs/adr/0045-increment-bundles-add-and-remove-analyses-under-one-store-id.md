@@ -390,22 +390,45 @@ pixi run publish-increment <ID> [--increment N] [--dry-run]
    `release._run` today checks amendments before recovery, so the route orders them itself.
    Then the lock is released.
 2. **Preflight**, before anything is written:
-   - the usual refusals: Release Status, leftovers (`refuse_leftovers`), the locked runtime;
-   - the published Store is `info`'s 0.3.0;
+   - the usual refusals: Release Status, leftovers (`refuse_leftovers`), the locked runtime, and
+     the serving-root guard on the explicit `--artifact-root` and `--registry-root` (the staged
+     roots, never the configured serving roots);
+   - **the published Store's `info` format is one the active runtime writes** (engine ADR 0112).
+     `runtime.REQUIRED_FORMAT_VERSION` is the active format, 0.3.0 until the format transition is
+     coordinated. A 0.3.0 or 0.3.1 parent takes the 0.3-series route (a collision-bearing add
+     publishes 0.3.1, ADR 0112 §9). A 0.4.0 parent takes the native CPRA route only when the
+     active format is 0.4.0, and the preflight refuses a mismatch before it plans anything. The
+     default stays 0.3.0 and the release guard is unchanged;
+   - **a 0.4.0 Increment pins its CPRA inputs.** The splice and the Increment's build and
+     completion take `build.yaml`'s declared Byte Genome and dbSNP pins
+     (`bundle.declared_reference_pins`), and `source-record.json` attests the same bytes. The
+     staged candidate's `cpra_reference_inputs` must equal the accepted pins at publication.
+     A 0.3-series plan that declares CPRA inputs is refused;
    - `increment_changes` holds;
    - `source-record.json` is accepted with the increment.
-3. **The steps run without the lock**, each through `run.execute_step`, with records
+3. **The steps run under the private Increment lease, without the ordinary release lock**, each
+   through `run.execute_step`, with records
    `records/increment-<nnnn>-{build,complete,observed-view-check,splice}.json`. Each record is
    held to its planned argv, and the splice runs `--plan` first.
    - The Increment builds from `work/increments/<nnnn>/analyses.tsv`, the increment's
      materialised manifest.
-   - The Increment, its completion and its check are skipped for a drop-only increment.
+   - The Increment, its completion and its check are planned only when a row is *admitted*
+     (`Increment.admits_rows`). A drop-only increment, and a drop whose Add rows are all
+     excluded audit rows, plan the splice alone. Planning and publication select their steps by
+     this one predicate, so publication never requires a record the plan did not make.
    - The splice's destination is `store.opengwasdb.partial`. Its `--source-record` is the
      increment's `source-record.json`, and its `--ld-store` pairs are `build.yaml`'s
      `post.ld_stores`.
 
-   The run takes 7–11 h (ADR 0109 §10), and the lock is not held for it. The fingerprint is
-   what makes that safe.
+   The run takes 7–11 h (ADR 0109 §10). **Two locks, two jobs.** The ordinary release lock
+   (`ReleaseLocks`) is *not* held while the engine works, so unrelated releases run. A private
+   Increment lease protects this Store's private paths for the whole invocation, and the Step
+   supervisor inherits it through process-group teardown, so a killed parent cannot free it
+   while the engine still writes. The ordinary staged release uses the same private lease and
+   refuses while an Increment holds it. Publication takes the ordinary release lock again
+   (step 5). The fingerprint is what makes the unlocked window safe. The stage receipt binds
+   the accepted Bundle digest, the splice Step Record bytes, the candidate fingerprint and the
+   parent generation, so a restart after a completed stage reuses it exactly.
 4. **The verdict.**
    - `increment_changes` item 5 holds on the splice's report.
    - Every `require_added` id is in its `added` and admitted in the fold. That is ruling 6's
@@ -427,6 +450,14 @@ pixi run publish-increment <ID> [--increment N] [--dry-run]
    - the published Store's fingerprint (`info --fingerprint`) equals the staged release's
      `source_fingerprint` (`info` on the staged release, ADR 0109 §9). An ADR 0044 addition
      published meanwhile keeps the `release_id` but changes the fingerprint;
+   - **every Step Record is the plan's step.** Each record's argv equals the plan's exactly, bar
+     the engine executable the Step verified, and each record names the splice's engine. The
+     comparison is not `register.check_argv_drift`: that owner rewrites `.partial` in every
+     executed token, so a changed canonical input such as `--increment-of` spelt as its
+     `.partial` alias would pass. The plan already names the private destination itself. A
+     record that still names this parent and destination but runs another membership change
+     refuses. This runs on every path into publication, a restart after a completed stage and a
+     prepared-payload retry included;
    - **the published Store directory and its register record are unchanged since the splice
      step's `start_time`**, by ADR 0043's rule. This is the registry's own check, and it covers
      what the fingerprint does not hash: the fingerprint lists every file's size but hashes only
@@ -436,7 +467,9 @@ pixi run publish-increment <ID> [--increment N] [--dry-run]
 6. **Publication, crash-safe** *(ruling, review 1)*. The marker is written, then
    `register.complete_publication` carries it out. The marker gains:
    - the staged bundle directory, `stores/.staging/<id>.increment-<nnnn>/`: the whole folded
-     bundle, `validation.yaml` included. It is held to `bundle.check` before the marker;
+     bundle, `validation.yaml` and a regenerated `summary.yaml` included
+     (`index.write_bundle_summary` on the staged bundle, before it is hashed). It is held to
+     `bundle.check` before the marker;
    - **for every bundle file and both `work/` files, the sha256 before and after.** These are
      durable, so a replay can tell for each file whether it is old (write it), new (done) or
      neither (stuck: refuse and keep the marker);
@@ -444,8 +477,8 @@ pixi run publish-increment <ID> [--increment N] [--dry-run]
 
    The bundle is replaced as a whole directory, by `renameat2(RENAME_EXCHANGE)` only. A
    filesystem that cannot exchange is refused before the marker, never sent through the emit's
-   two-rename fallback. The swap code moves from `manifest_generation.emit` into `ogstores`,
-   because Store Release Build imports nothing from Manifest Generation (ADR 0035). The order
+   two-rename fallback. The swap code is the stdlib-only `ogstores.directory_exchange`, shared by
+   the emit and the route (ADR 0035's boundary allows that one module). The order
    is:
    1. the Store swap and archive, as now;
    2. the bundle exchange;

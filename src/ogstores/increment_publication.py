@@ -6,7 +6,6 @@ import json
 import os
 import shutil
 import tempfile
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -65,9 +64,10 @@ def _check_recorded_steps(
 ) -> None:
     """Every Step Record is the plan's step, run by the splice's engine (ADR 0045 §6).
 
-    The comparison is `register.check_argv_drift`, the owner of what a record may
-    differ by. The plan names the private `.partial` destination itself, so it is
-    normalised the way an executed argv is before they are compared.
+    The comparison is exact. The plan already names the private `.partial` destination, and
+    `register.check_argv_drift` is not used: it rewrites `.partial` in every executed token
+    and so would accept a changed canonical input, such as `--increment-of`, spelt as the
+    staged alias. Only the executable differs: the engine path the Step verified.
     """
     try:
         steps = increment_plan.plan_increment(b, change.number, root, source_format=source_format).steps
@@ -85,11 +85,11 @@ def _check_recorded_steps(
         argv = list(record.get("argv") or [])
         if argv and argv[0] == record.get("opengwasdb_executable"):
             argv[0] = step.argv[0]
-        planned = replace(step, argv=register.normalize_executed_argv_for_staging(step.argv, b.store_id, root))
-        try:
-            register.check_argv_drift(planned, {**record, "argv": argv}, b.store_id, artifact_root=root)
-        except register.ArgvDriftError as exc:
-            raise IncrementPublicationRefused(f"the Step Record {step.name} differs from its plan:\n{exc}") from exc
+        if argv != step.argv:
+            raise IncrementPublicationRefused(
+                f"the Step Record {step.name} differs from its plan:\n"
+                f"  Planned:  {' '.join(step.argv)}\n  Executed: {' '.join(argv)}"
+            )
 
 
 def _check_splice(

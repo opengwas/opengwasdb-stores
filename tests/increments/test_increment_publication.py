@@ -488,6 +488,26 @@ class TestIncrementPublication(unittest.TestCase):
         self.tamper("build", opengwasdb_rev="e" * 40)
         self.assert_refused_untouched("splice engine")
 
+    def test_a_canonical_increment_parent_cannot_be_replaced_by_its_partial_alias(self) -> None:
+        # The generic argv normaliser rewrites `.partial` in every executed token, so it
+        # would accept this record as the planned published parent (#560 spec re-review).
+        shutil.rmtree(self.change)
+        self.change = write_increment(self.bundle_root, rows=[row("N1")], drops=[
+            {"analysis_id": "A2", "reason": "fixture", "defect": False},
+        ])
+        lineage = self.candidate_info["provenance"]["lineage"][-1]
+        lineage.update(added=["N1"], increment_release_id="private")
+        self.candidate_info["n_analyses"] = 2
+        self.report.update(added=["N1"], increment_release_id="private", n_analyses_after=2)
+        self.configure_cpra()
+        good = run.read_record(paths.record_path(STORE_ID, "increment-0001-complete", self.root))
+        aliased = list(good["argv"])
+        index = aliased.index("--increment-of") + 1
+        self.assertEqual(aliased[index], str(self.parent))
+        aliased[index] = f"{self.parent}.partial"
+        self.tamper("complete", argv=aliased)
+        self.assert_refused_untouched("differs from its plan")
+
     def test_an_accepted_exact_warning_can_publish(self) -> None:
         from test_increments import edit_increment
 
