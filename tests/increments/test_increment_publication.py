@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from ogstores import amendment, bundle, engine, increment, paths, plan, register, release, run
+from ogstores import amendment, bundle, engine, increment, increment_plan, paths, plan, register, release, run
 from ogstores.increment_publication import IncrementPublicationRefused, publish_increment
 from ogstores.release import ReleaseInProgressError, ReleaseLocks
 from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
@@ -47,12 +47,7 @@ class TestIncrementPublication(unittest.TestCase):
         self.candidate = paths.partial_store_path(STORE_ID, self.root)
         self.register = paths.record_path(STORE_ID, "completion-register", self.root)
         build_register = paths.record_path(STORE_ID, "register", self.root)
-        loaded = bundle.load(STORE_ID, registry_root=self.registry)
-        for step in plan.plan(loaded, self.root):
-            if step.name in {"build", "complete"}:
-                run.write_record_atomically(
-                    {"planned_argv": step.argv, "success": True}, paths.record_path(STORE_ID, step.name, self.root),
-                )
+        self.record_published_steps()
         run.write_record_atomically({
             "step": "register", "success": True, "inputs": [str(paths.record_path(STORE_ID, "build", self.root))],
         }, build_register)
@@ -91,7 +86,6 @@ class TestIncrementPublication(unittest.TestCase):
         self.step_record = {
             "step": self.step.stem, "store_id": STORE_ID, "record_path": str(self.step),
             "success": True, "exit_code": 0, "start_time": (datetime.now(UTC) + timedelta(seconds=1)).isoformat(),
-            "argv": ["/fixture/opengwasdb", "splice-release", str(self.parent), str(self.candidate)],
             "opengwasdb_executable": "/fixture/opengwasdb", "opengwasdb_rev": "f" * 40,
             "opengwasdb_version": "fixture", "elapsed_seconds": 1.25,
         }
@@ -108,9 +102,39 @@ class TestIncrementPublication(unittest.TestCase):
     def info(argv: list[str]) -> dict:
         return json.loads((Path(argv[2]) / "manifest.json").read_text(encoding="utf-8"))
 
+    def record_published_steps(self) -> None:
+        """The published Store's own build and completion records, as `plan()` now composes them."""
+        loaded = bundle.load(STORE_ID, registry_root=self.registry)
+        for step in plan.plan(loaded, self.root):
+            if step.name in {"build", "complete"}:
+                run.write_record_atomically(
+                    {"planned_argv": step.argv, "success": True}, paths.record_path(STORE_ID, step.name, self.root),
+                )
+
+    def declare_references(self, *, cpra: bool = False) -> None:
+        recipe = yaml.safe_load((self.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        recipe["build"]["options"]["variant-reference"] = "/data/variants.tsv"
+        if cpra:
+            for phase in ("build", "complete"):
+                recipe[phase]["options"].update({"byte-genome": "/data/byte-genome", "dbsnp": "/data/dbsnp"})
+        (self.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.record_published_steps()
+
+    def planned_steps(self) -> list:
+        loaded = bundle.load(STORE_ID, registry_root=self.registry)
+        fmt = str(self.parent_info["format_version"])
+        return increment_plan.plan_increment(loaded, 1, self.root, source_format=fmt).steps
+
     def write_step(self) -> None:
+        """Write the Step Records of the plan the Stage would have run, splice last."""
         self.step_record["stdout"] = json.dumps(self.report)
-        run.write_record_atomically(self.step_record, self.step)
+        for step in self.planned_steps():
+            path = paths.record_path(STORE_ID, step.name, self.root)
+            argv = ["/fixture/opengwasdb", *step.argv[1:]]
+            record = {**self.step_record, "step": step.name, "record_path": str(path), "argv": argv}
+            if path != self.step:
+                record.pop("stdout")
+            run.write_record_atomically(record, path)
 
     def publish(self) -> dict:
         return publish_increment(
@@ -346,6 +370,7 @@ class TestIncrementPublication(unittest.TestCase):
 
     def test_a_legacy_add_can_publish_to_collision_record_format(self) -> None:
         self.parent_info["format_version"] = "0.3.0"
+        self.declare_references()
         shutil.rmtree(self.change)
         self.change = write_increment(
             self.bundle_root, rows=[row("N1")],
@@ -359,9 +384,6 @@ class TestIncrementPublication(unittest.TestCase):
         self.report.update(added=["N1"], increment_release_id="private", n_analyses_after=2)
         for directory, info in ((self.parent, self.parent_info), (self.candidate, self.candidate_info)):
             (directory / "manifest.json").write_text(json.dumps(info), encoding="utf-8")
-        for name in ("build", "complete", "observed-view-check"):
-            p = paths.record_path(STORE_ID, f"increment-0001-{name}", self.root)
-            run.write_record_atomically({**self.step_record, "step": p.stem, "record_path": str(p)}, p)
         self.write_step()
         self.publish()
         self.assertEqual(self.info(["", "", str(self.parent)])["format_version"], "0.3.1")
@@ -383,6 +405,51 @@ class TestIncrementPublication(unittest.TestCase):
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
         steps = run.read_record(self.register)["increments"][0]["steps"]
         self.assertEqual([step["step"] for step in steps], ["increment-0001-splice"])
+
+    def tamper(self, name: str, **fields: object) -> Path:
+        path = paths.record_path(STORE_ID, f"increment-0001-{name}", self.root)
+        record = run.read_record(path)
+        run.write_record_atomically({**record, **fields}, path)
+        return path
+
+    def assert_refused_untouched(self, pattern: str) -> None:
+        files = self.validation, self.register, self.manifest, self.sidecar
+        before = {path: path.read_bytes() for path in files}
+        with self.assertRaisesRegex(IncrementPublicationRefused, pattern):
+            self.publish()
+        self.assertEqual({path: path.read_bytes() for path in files}, before)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+
+    def test_a_splice_record_beyond_the_checked_fields_must_match_the_plan(self) -> None:
+        # A valid Stage, then a record that still names this parent, destination
+        # and engine but runs a different membership change.
+        record = run.read_record(self.step)
+        self.tamper("splice", argv=[*record["argv"], "--drop", "A1"])
+        self.assert_refused_untouched("differs from its plan")
+
+    def test_every_planned_step_record_must_match_the_plan(self) -> None:
+        shutil.rmtree(self.change)
+        self.declare_references()
+        self.change = write_increment(self.bundle_root, rows=[row("N1")], drops=[
+            {"analysis_id": "A2", "reason": "fixture", "defect": False},
+        ])
+        accept(self.change)
+        self.digest = increment.content_sha256(self.change)
+        lineage = self.candidate_info["provenance"]["lineage"][-1]
+        lineage.update(added=["N1"], increment_release_id="private")
+        self.candidate_info["n_analyses"] = 2
+        self.report.update(added=["N1"], increment_release_id="private", n_analyses_after=2)
+        (self.candidate / "manifest.json").write_text(json.dumps(self.candidate_info), encoding="utf-8")
+        self.write_step()
+        for name in ("build", "complete", "observed-view-check"):
+            with self.subTest(name):
+                good = run.read_record(paths.record_path(STORE_ID, f"increment-0001-{name}", self.root))
+                self.tamper(name, argv=[*good["argv"], "--overwrite"])
+                self.assert_refused_untouched("differs from its plan")
+                self.tamper(name, argv=good["argv"])
+        self.tamper("build", opengwasdb_rev="e" * 40)
+        self.assert_refused_untouched("splice engine")
 
     def test_an_accepted_exact_warning_can_publish(self) -> None:
         from test_increments import edit_increment
@@ -414,6 +481,7 @@ class TestIncrementPublication(unittest.TestCase):
             },
             "completion": {"ld_panel_digest": SHA},
         }
+        self.declare_references(cpra=True)
         lineage = self.candidate_info["provenance"]["lineage"]
         lineage[-1]["cpra_reference_inputs"] = {"byte_genome": "e" * 64, **DBSNP_PINS}
         self.parent_info.update(format_version="0.4.0", cpra_normal_form=FORM, provenance=provenance)
@@ -436,6 +504,7 @@ class TestIncrementPublication(unittest.TestCase):
         (self.change / increment.SOURCE_RECORD_FILE).write_text(json.dumps(attestation), encoding="utf-8")
         accept(self.change)
         self.digest = increment.content_sha256(self.change)
+        self.write_step()
 
     def test_cpra_release_uses_the_exact_accepted_input_pins(self) -> None:
         self.configure_cpra()

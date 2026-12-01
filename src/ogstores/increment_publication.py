@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import tempfile
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from typing import Any
 import yaml
 
 from ogstores import (
-    amendment, bundle, directory_exchange, engine, increment, manifest, paths, register, run,
+    amendment, bundle, directory_exchange, engine, increment, increment_plan, manifest, paths, register, run,
     staged_publication,
 )
 from ogstores.increment_recovery import (
@@ -58,10 +59,44 @@ def _verified_record(path: Path, store_id: str) -> dict[str, Any]:
     return record
 
 
+def _check_recorded_steps(
+    b: bundle.Bundle, change: increment.Increment, root: Path, source_format: str,
+    records: dict[str, dict[str, Any]], splice: dict[str, Any],
+) -> None:
+    """Every Step Record is the plan's step, run by the splice's engine (ADR 0045 §6).
+
+    The comparison is `register.check_argv_drift`, the owner of what a record may
+    differ by. The plan names the private `.partial` destination itself, so it is
+    normalised the way an executed argv is before they are compared.
+    """
+    try:
+        steps = increment_plan.plan_increment(b, change.number, root, source_format=source_format).steps
+    except ValueError as exc:
+        raise IncrementPublicationRefused(f"the accepted Increment no longer plans: {exc}") from exc
+    if [step.name for step in steps] != list(records):
+        raise IncrementPublicationRefused(
+            f"the Step Records {sorted(records)} are not the planned steps {[step.name for step in steps]}"
+        )
+    wrote = register.recorded_engine(splice)
+    for step in steps:
+        record = records[step.name]
+        if register.recorded_engine(record) != wrote:
+            raise IncrementPublicationRefused(f"{step.name} did not run under the splice engine")
+        argv = list(record.get("argv") or [])
+        if argv and argv[0] == record.get("opengwasdb_executable"):
+            argv[0] = step.argv[0]
+        planned = replace(step, argv=register.normalize_executed_argv_for_staging(step.argv, b.store_id, root))
+        try:
+            register.check_argv_drift(planned, {**record, "argv": argv}, b.store_id, artifact_root=root)
+        except register.ArgvDriftError as exc:
+            raise IncrementPublicationRefused(f"the Step Record {step.name} differs from its plan:\n{exc}") from exc
+
+
 def _check_splice(
     b: bundle.Bundle, change: increment.Increment, root: Path, publish: Path,
-    staged: Path, register_path: Path, splice: dict[str, Any],
+    staged: Path, register_path: Path, records: dict[str, dict[str, Any]],
 ) -> tuple[dict, dict, str, list[str]]:
+    splice = next(reversed(records.values()))
     try:
         started = datetime.fromisoformat(splice["start_time"])
         if started.tzinfo is None:
@@ -109,6 +144,7 @@ def _check_splice(
             or type(info.get("n_analyses")) is not int or info["n_analyses"] < 1
         ):
             raise IncrementPublicationRefused(f"the parent and staged releases must be completed Hybrids for {b.store_id}")
+    _check_recorded_steps(b, change, root, str(old.get("format_version")), records, splice)
     registered_parent = (b.validation or {}).get("observed") or {}
     if any(
         registered_parent[key] != old[key]
@@ -365,7 +401,7 @@ def _prepare_under_lock(
     prior, records, splice = _records(store_id, change, root, register_path)
     if expected_splice is not None and expected_splice != splice:
         raise IncrementPublicationRefused("the splice Step Record changed after staging")
-    new, report, status, warnings = _check_splice(b, change, root, store, staged, register_path, splice)
+    new, report, status, warnings = _check_splice(b, change, root, store, staged, register_path, records)
     staged_bundle, staged_work = prepared_paths(store_id, number, root, registry)
     check_target(staged_bundle, registry)
     check_target(staged_work, root)
