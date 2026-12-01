@@ -366,6 +366,24 @@ class TestIncrementPublication(unittest.TestCase):
         self.publish()
         self.assertEqual(self.info(["", "", str(self.parent)])["format_version"], "0.3.1")
 
+    def test_a_drop_with_only_excluded_candidates_publishes_from_its_splice_alone(self) -> None:
+        # Planning and publication share one step selection (#560): an excluded
+        # audit row is kept in the Bundle but plans no build, completion or check.
+        shutil.rmtree(self.change)
+        self.change = write_increment(
+            self.bundle_root, rows=[row("X2", excluded="no_build_eligible_rows")],
+            drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}],
+        )
+        accept(self.change)
+        self.digest = increment.content_sha256(self.change)
+        self.assertTrue(increment.get(
+            bundle.load(STORE_ID, registry_root=self.registry), 1,
+        ).adds_rows)
+        self.publish()
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
+        steps = run.read_record(self.register)["increments"][0]["steps"]
+        self.assertEqual([step["step"] for step in steps], ["increment-0001-splice"])
+
     def test_an_accepted_exact_warning_can_publish(self) -> None:
         from test_increments import edit_increment
 

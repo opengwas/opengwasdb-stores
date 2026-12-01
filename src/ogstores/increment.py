@@ -146,6 +146,18 @@ class Increment:
     def adds_rows(self) -> bool:
         return self.analyses_path.exists()
 
+    @property
+    def admits_rows(self) -> bool:
+        """Whether any row enters the build: excluded audit rows plan no Store-writing step.
+
+        The one predicate planning and publication share to choose the Steps an
+        Increment runs and must record (ADR 0045 §6).
+        """
+        return any(
+            not manifest.classify_exclusion(row.get(manifest.EXCLUDE_COLUMN), i, row.get("analysis_id", ""))
+            for i, row in enumerate(self.rows()[1])
+        )
+
     def rows(self) -> tuple[list[str], list[dict[str, str]]]:
         """The increment's rows; an increment that adds nothing has none."""
         if not self.adds_rows:

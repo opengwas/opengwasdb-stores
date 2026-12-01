@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from ogstores import amendment, bundle, increment, manifest, paths, plan
+from ogstores import amendment, bundle, increment, paths, plan
 
 
 @dataclass(frozen=True)
@@ -74,10 +74,7 @@ def plan_increment(
     staged = paths.partial_store_path(release.store_id, root)
     paths.require_stage_path(parent, root)
 
-    adds = any(
-        not manifest.classify_exclusion(row.get(manifest.EXCLUDE_COLUMN), i, row["analysis_id"])
-        for i, row in enumerate(change.rows()[1])
-    )
+    adds = change.admits_rows
     if not adds and not change.drop_ids:
         raise ValueError(f"{release.store_id} increment {number_label} has no admitted additions or drops")
     source_manifest = build_manifest = exclusions = completed = None

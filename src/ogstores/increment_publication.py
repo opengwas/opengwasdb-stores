@@ -242,7 +242,7 @@ def _records(
         or any(not isinstance(path, str) for path in prior["inputs"])
     ):
         raise IncrementPublicationRefused(f"{register_path} is not a successful previous completion register record")
-    suffixes = ("build", "complete", "observed-view-check", "splice") if change.adds_rows else ("splice",)
+    suffixes = ("build", "complete", "observed-view-check", "splice") if change.admits_rows else ("splice",)
     records = {}
     for suffix in suffixes:
         path = paths.record_path(store_id, f"increment-{number}-{suffix}", root)
