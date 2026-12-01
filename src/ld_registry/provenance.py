@@ -35,13 +35,14 @@ PROVENANCE_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("n_variants", ("n_variants",)),
     ("ploidy", ("variant_filters", "ploidy")),
     ("pc_check_from", ("adjustment", "pc_check_from")),
+    ("cpra_normal_form", ("cpra_normal_form",)),
     ("counts", ("counts",)),
     ("variants_dropped", ("variants_dropped",)),
     ("software", ("software",)),
     ("created_at", ("build", "created_at")),
     ("wall_seconds", ("build", "wall_seconds")),
 )
-OPTIONAL = frozenset({"t_partner", "ploidy", "pc_check_from", "counts", "variants_dropped"})
+OPTIONAL = frozenset({"t_partner", "ploidy", "pc_check_from", "cpra_normal_form", "counts", "variants_dropped"})
 
 
 def ld_info(location: Path | str, runner: Runner | None = None) -> dict[str, Any]:
@@ -98,14 +99,24 @@ def record_provenance(info: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"`opengwasdb ld info` records no {'.'.join(keys)} (the record's provenance.{field})")
         provenance[field] = value
     if provenance["source_kind"] == IMPORTED_MATRIX:
-        provenance["source_description"] = _description_object(provenance["source_description"])
+        provenance["source_description"] = import_description(info)
     return provenance
 
 
-def _description_object(description: Any) -> dict[str, Any]:
+def _unique_description_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    parsed: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in parsed:
+            raise ValueError(f"duplicate key {key!r} in the import description")
+        parsed[key] = value
+    return parsed
+
+
+def import_description(info: dict[str, Any]) -> dict[str, Any]:
     """An imported matrix's description, which `ld info` prints as JSON text, as the object it is."""
+    description = lookup(info, "source.description")[1]
     try:
-        parsed = json.loads(description) if isinstance(description, str) else None
+        parsed = json.loads(description, object_pairs_hook=_unique_description_keys) if isinstance(description, str) else None
     except json.JSONDecodeError:
         parsed = None
     if not isinstance(parsed, dict):
@@ -119,9 +130,15 @@ def _description_object(description: Any) -> dict[str, Any]:
 def chromosomes_of(info: dict[str, Any]) -> list[str] | None:
     """The chromosomes the Store holds, from its own provenance; None for the autosomes, 1 to 22 (an absent field).
 
-    A Genotype Store names its filesets (`chr<N>.pgen`), which is exact; any other Store holds
-    the autosomes plus the non-autosomes `variant_filters.ploidy.chromosomes` records.
+    A CPRA matrix import names its chromosomes in its per-chromosome radii.
+    A Genotype Store names its filesets. Other Stores use the legacy fallback.
     """
+    if lookup(info, "source.kind")[1] == IMPORTED_MATRIX and info.get("cpra_normal_form") is not None:
+        radii = import_description(info).get("far_bp_by_chromosome")
+        if not isinstance(radii, dict) or not radii or not set(radii) <= set(CHROMOSOMES):
+            raise ValueError("source.description.far_bp_by_chromosome must name the CPRA import's chromosomes")
+        found = [c for c in CHROMOSOMES if c in radii]
+        return None if found == list(AUTOSOMES) else found
     pins = info.get("filesets")
     names: set[str] = set()
     if isinstance(pins, list):

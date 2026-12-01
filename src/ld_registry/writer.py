@@ -27,11 +27,12 @@ import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
+from uuid import uuid4
 
 import yaml
 
 from ld_registry import record
-from ld_registry.argv import values as argv_values
+from ld_registry.argv import input_flag, values as argv_values
 from ld_registry.ids import require_valid_ld_id
 from ld_registry.provenance import chromosomes_of, ld_info, provenance_sha256, record_provenance, source_sha256
 from ogstores.store_info import Runner
@@ -176,7 +177,7 @@ def _flag_values(commands: Any, flag: str) -> list[str]:
     return values
 
 
-def _pin_inputs(rebuild: Any, info: dict[str, Any]) -> tuple[Any, list[str]]:
+def _pin_inputs(rebuild: Any, info: dict[str, Any], description: Any) -> tuple[Any, list[str]]:
     """`rebuild` with each input's sha256 from the Store's `source.sha256`, and every problem with its inputs.
 
     It reads `source.sha256` through `provenance.source_sha256`, the field's one reader (#542). An input whose
@@ -196,17 +197,24 @@ def _pin_inputs(rebuild: Any, info: dict[str, Any]) -> tuple[Any, list[str]]:
         if not isinstance(entry, dict):
             pinned[name] = entry  # the record's validation names it
             continue
-        read = sorted(set(_flag_values(rebuild.get("commands"), f"--{name}")))
+        flag = input_flag(name)
+        read = sorted(set(_flag_values(rebuild.get("commands"), flag)))
         if read != [entry.get("path")]:
             problems.append(f"rebuild.inputs.{name}.path: {entry.get('path')!r}, but rebuild.commands read "
-                            f"--{name} as {', '.join(map(repr, read)) or 'nothing'}")
-        digest = recorded.get(name)
-        if not isinstance(digest, str):
-            problems.append(f"rebuild.inputs.{name}.sha256: the Store's source.sha256 holds no {name}")
+                            f"{flag} as {', '.join(map(repr, read)) or 'nothing'}")
+        try:
+            key = record.joined_import_key(recorded, name, description)
+        except ValueError as exc:
+            problems.append(f"rebuild.inputs.{name}.sha256: source.sha256: {exc}")
+            continue
+        digest = recorded.get(key)
+        if record.sha256_error(digest):
+            problems.append(f"rebuild.inputs.{name}.sha256: the Store's source.sha256 holds no valid {key}")
+            continue
         elif entry.get("sha256", digest) != digest:
             problems.append(f"rebuild.inputs.{name}.sha256: {entry['sha256']!r}, but the Store read {name} as "
                             f"{digest!r} (source.sha256)")
-        pinned[name] = {**entry, "sha256": digest} if isinstance(digest, str) else entry
+        pinned[name] = {**entry, "sha256": digest}
     return {**rebuild, "inputs": pinned}, problems
 
 
@@ -248,7 +256,8 @@ def write_record(
         },
     }
     # The given rebuild, or the one the record keeps, with its inputs pinned from the Store.
-    pinned, unread = _pin_inputs(rebuild if rebuild is not None else existing.get("rebuild"), info)
+    pinned, unread = _pin_inputs(rebuild if rebuild is not None else existing.get("rebuild"), info,
+                                computed["provenance"]["source_description"])
     differ = _differences(existing, computed)
     if rebuild is not None:
         differ += _rebuild_differences(existing.get("rebuild"), pinned)
@@ -278,12 +287,17 @@ def write_record(
     if malformed:
         raise WriterRefusal("; ".join(str(error) for error in malformed))
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staged = path.with_name(f".{path.name}.tmp")
-    staged.write_text(
-        HEADER + yaml.safe_dump(document, sort_keys=False, allow_unicode=True, width=10**6),
-        encoding="utf-8",
-    )
-    os.replace(staged, path)
+    text = HEADER + yaml.safe_dump(document, sort_keys=False, allow_unicode=True, width=10**6)
+    destination = path.parent.resolve() / path.name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staged = destination.with_name(f".{destination.name}.tmp.{uuid4().hex}")
+    handle = staged.open("x", encoding="utf-8")
+    try:
+        with handle:
+            handle.write(text)
+        os.replace(staged, destination)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
     previous = existing.get("measured", {}).get("store_bytes") if isinstance(existing.get("measured"), dict) else None
     return Written(path, previous, computed["measured"]["store_bytes"])

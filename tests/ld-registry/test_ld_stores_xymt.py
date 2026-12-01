@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shlex
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,17 @@ class TestThreeStoresAPanel(unittest.TestCase):
 
     def setUp(self) -> None:
         self.main, self.y, self.mt = recipe.plan_panel("EUR", OUT, HOST)
+
+    def test_the_explicit_byte_genome_is_rendered_in_every_build_and_record(self) -> None:
+        genome = Path("/references/GRCh38 reference.bytes")
+        inputs = recipe.Inputs(Path("/pgen"), Path("/keeps"), Path("/pcs"), byte_genome=genome)
+        plans = recipe.plan_panel("EUR", Path("/out"), inputs)
+        for plan in plans:
+            with self.subTest(chromosomes=plan.chromosomes):
+                self.assertEqual(recipe.argv_values(plan.build, "--byte-genome"), [str(genome)])
+                section = recipe.rebuild_section(plan.commands, "fixture", "dev", plan.script)
+                self.assertEqual(recipe.argv_values(shlex.split(section["commands"][0]), "--byte-genome"), [str(genome)])
+                self.assertNotIn("--byte-genome", plan.validate)
 
     def test_each_store_holds_its_chromosomes(self) -> None:
         self.assertEqual(self.main.chromosomes, (*map(str, range(1, 23)), "X"))
@@ -565,6 +577,17 @@ class TestTheTool(TempCase):
         root = Path(__file__).resolve().parents[2]
         return subprocess.run([sys.executable, str(root / "tools" / "ld-stores" / "ld_stores.py"), *args],
                               capture_output=True, text=True, check=False, cwd=root)
+
+    def test_the_cli_names_a_missing_byte_genome_or_sidecar(self) -> None:
+        genome = self.tmp / "hg38.bytes"
+        for missing in (genome, self.tmp / "hg38.bytes.json"):
+            with self.subTest(missing=missing):
+                done = self.run_tool("build", "--kind", "genotype_store", "--store", "main", "--panel", "EUR",
+                                     "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099", "--byte-genome", str(genome))
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn(f"missing Byte Genome", done.stderr)
+                self.assertIn(str(missing), done.stderr)
+                genome.touch()
 
     def test_a_store_is_a_genotype_store(self) -> None:
         done = self.run_tool("build", "--kind", "ld_store", "--store", "Y", "--panel", "EUR",

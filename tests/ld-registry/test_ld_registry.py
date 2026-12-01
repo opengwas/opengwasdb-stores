@@ -236,6 +236,20 @@ class TestTheWriter(RegistryCase):
                             measure_links=lambda _: {})
         self.assertEqual(seen, [["opengwasdb", "ld", "info", LOCATION]])
 
+    def test_atomic_record_write_leaves_a_preexisting_staging_link_untouched(self) -> None:
+        donor_file = self.tmp / "donor-entry"
+        donor_file.write_text("donor bytes\n")
+        self.path.parent.mkdir(parents=True)
+        link = self.path.with_name(f".{self.path.name}.tmp")
+        link.symlink_to(donor_file)
+
+        self.write()
+
+        self.assertEqual(donor_file.read_text(), "donor bytes\n")
+        self.assertTrue(link.is_symlink())
+        self.assertFalse(self.path.is_symlink())
+        self.assertEqual(self.read()["kind"], "ld_store")
+
     def test_it_writes_the_draft_rows_values(self) -> None:
         self.person_record()
         self.write()
