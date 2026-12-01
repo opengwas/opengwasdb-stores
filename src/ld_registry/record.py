@@ -116,7 +116,7 @@ def _inputs(value: Any) -> str | None:
         return problem
     for entry in value.values():
         if (not isinstance(entry, Mapping) or set(entry) != {"path", "sha256"}
-                or _absolute_path(entry["path"]) or _sha256(entry["sha256"])):
+                or _absolute_path(entry["path"]) or sha256_error(entry["sha256"])):
             return problem
     return None
 
@@ -175,7 +175,8 @@ def _utc_time(value: Any) -> str | None:
     return None if moment.utcoffset() == timedelta(0) else problem
 
 
-def _sha256(value: Any) -> str | None:
+def sha256_error(value: Any) -> str | None:
+    """Report a malformed SHA-256 from a record or its engine provenance."""
     if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
         return f"{value!r} is not a sha256 in lower-case hex"
     return None
@@ -226,6 +227,9 @@ FIELDS: tuple[Field, ...] = (
     Field("provenance.source_description.far_target_bp", WRITER, False, _whole),
     Field("provenance.source_description.displaced_cap", WRITER, False, _whole),
     Field("provenance.source_description.displaced_by_chromosome", WRITER, False, _mapping),
+    Field("provenance.source_description.joined_onto", WRITER, False, _mapping),
+    Field("provenance.source_description.joined_onto.chromosomes", WRITER, True, _chromosome_list),
+    Field("provenance.source_description.joined_onto.provenance_sha256", WRITER, True, sha256_error),
     Field("provenance.source_panel", WRITER, True, _text),
     Field("provenance.ancestry", WRITER, True, _text),
     Field("provenance.n", WRITER, True, _whole),
@@ -244,13 +248,20 @@ FIELDS: tuple[Field, ...] = (
     # `adjustment.pc_check_from`: the main Store whose passed PC Check a Y or MT Store borrowed (ADR 0109, D5): its
     # `kind`, `panel_id`, `ancestry`, `samples_sha256`, `format_version` and `provenance_sha256`.
     Field("provenance.pc_check_from", WRITER, False, _mapping),
+    Field("provenance.cpra_normal_form", WRITER, False, _mapping),
+    Field("provenance.cpra_normal_form.alleles", WRITER, True, _text),
+    Field("provenance.cpra_normal_form.signed_for", WRITER, True, _text),
+    Field("provenance.cpra_normal_form.indels", WRITER, True, _text),
+    Field("provenance.cpra_normal_form.sequence", WRITER, True, _mapping),
+    Field("provenance.cpra_normal_form.sequence.assembly", WRITER, True, _text),
+    Field("provenance.cpra_normal_form.sequence.digest", WRITER, True, sha256_error),
     Field("provenance.counts", WRITER, False, _mapping),
     Field("provenance.variants_dropped", WRITER, False, _mapping),
     Field("provenance.software", WRITER, True, _mapping),
     Field("provenance.software.ogld", WRITER, True, _text),
     Field("provenance.created_at", WRITER, True, _utc_time),
     Field("provenance.wall_seconds", WRITER, True, _number),
-    Field("provenance_sha256", WRITER, True, _sha256),
+    Field("provenance_sha256", WRITER, True, sha256_error),
     Field("measured", WRITER, True, _mapping),
     Field("measured.store_bytes", WRITER, True, _whole),
     Field("measured.links", WRITER, False, _links),
@@ -333,7 +344,7 @@ def _chromosome_errors(document: Mapping[str, Any], path: Path) -> list[RecordEr
             "the ones the build recorded"))
     for chromosome in (c for c in CONVERTED_CHROMOSOMES if c in chromosomes):
         entry = conversions.get(f"chr{chromosome}.pgen") if isinstance(conversions, Mapping) else None
-        if not isinstance(entry, Mapping) or _sha256(entry.get("keep_sha256")) or _sha256(entry.get("samples_sha256")):
+        if not isinstance(entry, Mapping) or sha256_error(entry.get("keep_sha256")) or sha256_error(entry.get("samples_sha256")):
             errors.append(RecordError(
                 path, "provenance.ploidy.conversions",
                 f"chr{chromosome}.pgen: a Store holding {chromosome} must carry that conversion's keep_sha256 "
@@ -349,14 +360,68 @@ LENDER_TEXT: tuple[str, ...] = ("kind", "panel_id", "ancestry", "samples_sha256"
 def _borrowed_check_errors(document: Mapping[str, Any], chromosomes: list[Any], path: Path) -> list[RecordError]:
     """A Store with no autosome (Y or MT alone) borrowed its PC Check and names its lender; one with an autosome ran its own."""
     lender = lookup(document, "provenance.pc_check_from")[1]
+    if lookup(document, "provenance.source_kind")[1] == IMPORTED_MATRIX and not lender:
+        return []  # a matrix import can hold X alone and runs no PC Check
     haploid_only = not any(c in AUTOSOMES for c in chromosomes)
     if not haploid_only:
         return [RecordError(path, "provenance.pc_check_from", "is a Y or MT Store's: a Store holding an autosome ran its own check")] if lender else []
     problem = "a Store holding no autosome borrows its PC Check: it must name its lender"
     if not isinstance(lender, Mapping) or set(lender) != {*LENDER_TEXT, "provenance_sha256"}:
         return [RecordError(path, "provenance.pc_check_from", f"{problem} ({', '.join((*LENDER_TEXT, 'provenance_sha256'))})")]
-    bad = [k for k in LENDER_TEXT if _text(lender[k])] + (["provenance_sha256"] if _sha256(lender["provenance_sha256"]) else [])
+    bad = [k for k in LENDER_TEXT if _text(lender[k])] + (["provenance_sha256"] if sha256_error(lender["provenance_sha256"]) else [])
     return [RecordError(path, f"provenance.pc_check_from.{k}", "is missing or malformed") for k in bad]
+
+
+def _joined_chromosomes(description: Any) -> tuple[set[str], set[str]]:
+    """The donor and imported chromosome sets from the engine's description."""
+    if not isinstance(description, Mapping):
+        return set(), set()
+    donor = lookup(description, "joined_onto.chromosomes")[1]
+    radii = description.get("far_bp_by_chromosome")
+    if _chromosome_list(donor) or not isinstance(radii, Mapping) or not set(radii) <= set(CHROMOSOMES):
+        return set(), set()
+    if not set(donor) <= set(radii):
+        return set(), set()
+    return set(donor), set(radii) - set(donor)
+
+
+def _qualifier(suffix: str, donor: set[str], imported: set[str]) -> set[str]:
+    chromosomes = suffix.split(",")
+    if _chromosome_list(chromosomes):
+        raise ValueError(f"malformed chromosome qualifier {suffix!r}")
+    group = set(chromosomes)
+    if group != imported and not group <= donor:
+        raise ValueError(f"chromosome qualifier {suffix!r} does not match the import or its donor")
+    return group
+
+
+def joined_import_key(entries: Mapping[str, Any], name: str, description: Any) -> str:
+    """Choose this join's key by membership, screening out earlier joins' qualifiers."""
+    donor, imported = _joined_chromosomes(description)
+    if not imported:
+        return name
+    matches = [key for key in entries if isinstance(key, str) and key.startswith(f"{name}:")
+               and _qualifier(key.split(":", 1)[1], donor, imported) == imported]
+    if len(matches) > 1:
+        raise ValueError(f"ambiguous qualified keys: {', '.join(sorted(matches))}")
+    return matches[0] if matches else name
+
+
+def normalise_joined_keys(entries: Mapping[str, Any], description: Mapping[str, Any]) -> dict[str, Any]:
+    """Give validated join qualifiers one order while retaining every key's value."""
+    donor, imported = _joined_chromosomes(description)
+    if not imported:
+        raise ValueError("the donor and current import must both be represented in far_bp_by_chromosome")
+    normalised: dict[str, Any] = {}
+    for key, value in entries.items():
+        name, separator, suffix = key.partition(":")
+        if separator:
+            group = _qualifier(suffix, donor, imported)
+            key = f"{name}:{','.join(chrom for chrom in CHROMOSOMES if chrom in group)}"
+        if key in normalised:
+            raise ValueError(f"ambiguous qualified keys for {key!r}")
+        normalised[key] = value
+    return normalised
 
 
 def _import_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
@@ -375,11 +440,29 @@ def _import_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]
     if not isinstance(description, Mapping):
         return [RecordError(path, "provenance.source_description",
                             f"must be the {IMPORTED_MATRIX} source's description object, not text")]
+    if "cpra_normal_form" in provenance and "joined_onto" in description and not _joined_chromosomes(description)[1]:
+        return [RecordError(path, "provenance.source_description.joined_onto",
+                            "the donor and current import must both be represented in far_bp_by_chromosome")]
     if "licence" in description and document.get("licence") != description["licence"]:
         return [RecordError(path, "licence", (
             f"{document.get('licence')!r} is not the imported matrix's own licence, "
             f"provenance.source_description.licence {description['licence']!r}"))]
     return []
+
+
+JOINED_OVERRIDES = {"liftover_chain": _text, "far_target_bp": _whole, "displaced_cap": _whole}
+
+
+def _joined_override_error(description: Mapping[str, Any], key: str, value: Any) -> str | None:
+    name, separator, suffix = key.partition(":")
+    donor, imported = _joined_chromosomes(description)
+    if not separator or name not in JOINED_OVERRIDES or not imported:
+        return "is not a record field"
+    try:
+        _qualifier(suffix, donor, imported)
+    except ValueError as exc:
+        return str(exc)
+    return JOINED_OVERRIDES[name](value)
 
 
 def validate(document: Mapping[str, Any], path: Path) -> list[RecordError]:
@@ -399,9 +482,13 @@ def validate(document: Mapping[str, Any], path: Path) -> list[RecordError]:
         if problem:
             errors.append(RecordError(path, field.name, problem))
         if isinstance(value, Mapping) and field.name not in OPEN_MAPPINGS:
-            for key in value:
-                if f"{field.name}.{key}" not in declared:
-                    errors.append(RecordError(path, f"{field.name}.{key}", "is not a record field"))
+            for key, entry in value.items():
+                name = f"{field.name}.{key}"
+                if name not in declared:
+                    problem = (_joined_override_error(value, str(key), entry)
+                               if field.name == "provenance.source_description" else "is not a record field")
+                    if problem:
+                        errors.append(RecordError(path, name, problem))
     errors.extend(_genotype_bytes_errors(document, path))
     errors.extend(_import_errors(document, path))
     errors.extend(_chromosome_errors(document, path))

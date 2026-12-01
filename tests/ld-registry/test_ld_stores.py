@@ -864,6 +864,16 @@ class TestWhatTheProvenanceMustRecord(unittest.TestCase):
         self.assertEqual(compare.provenance_problems(self.ld_store(), keep_n=665), [])
         self.assertEqual(compare.provenance_problems(genotype_info(), keep_n=341), [])
 
+    def test_rebuild_acceptance_uses_the_genotype_store_id_for_its_chromosomes(self) -> None:
+        for store, chromosome in (("main", "X"), ("Y", "Y"), ("MT", "MT")):
+            with self.subTest(store=store):
+                info = genotype_info()
+                info["panel"]["id"] = f"hgdp1kgp-v2-AMR-{store}"
+                info["variant_filters"] = {"ploidy": {"chromosomes": [chromosome]}}
+                self.assertEqual(compare.provenance_problems(info, keep_n=341), [])
+                info["panel"]["id"] = "hgdp1kgp-v2-AMR"
+                self.assertIn("panel.id", compare.provenance_problems(info, keep_n=341)[0])
+
     def test_n_must_be_the_keep_files(self) -> None:
         problems = compare.provenance_problems(genotype_info(), keep_n=340)
         self.assertEqual(len(problems), 1)

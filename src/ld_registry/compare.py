@@ -21,6 +21,7 @@ way, field by field, every difference reported (#542).
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Iterator
@@ -28,8 +29,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from ld_registry import record
-from ld_registry.provenance import ld_info, provenance_sha256
-from ld_registry.recipe import K, K_MIN, R_SCALE, RecipeRefusal, panel_id
+from ld_registry.provenance import import_description, ld_info, provenance_sha256, source_sha256
+from ld_registry.recipe import K, K_MIN, R_SCALE, SPECS, RecipeRefusal, panel_id
 from ogstores.store_info import Runner
 
 #: The record's check of an ISO 8601 UTC time, which `build.created_at` must be.
@@ -62,6 +63,7 @@ class Difference(NamedTuple):
     field: str
     original: Any
     rebuilt: Any
+    relocated: bool = False
 
     @property
     def build_own(self) -> bool:
@@ -111,15 +113,81 @@ def differences(original: dict[str, Any], rebuilt: dict[str, Any]) -> list[Diffe
 
 def failures(found: list[Difference]) -> list[Difference]:
     """The differences that fail the acceptance: all but the build's own and those within tolerance."""
-    return [difference for difference in found if not (difference.build_own or difference.within_tolerance)]
+    return [difference for difference in found if not (difference.build_own or difference.within_tolerance
+                                                        or difference.relocated)]
 
 
 def render(found: list[Difference]) -> str:
     """One line per difference, the build's own and those within tolerance marked as such."""
     def mark(d: Difference) -> str:
+        if d.relocated:
+            return " (replayed input path)"
         return " (the build's own)" if d.build_own else " (within tolerance)" if d.within_tolerance else ""
 
     return "\n".join(f"{d.field}: {d.original!r} -> {d.rebuilt!r}{mark(d)}" for d in found)
+
+
+def _is_cpra_import(info: dict[str, Any]) -> bool:
+    return (record.lookup(info, "source.kind")[1] == record.IMPORTED_MATRIX
+            and isinstance(info.get("cpra_normal_form"), dict))
+
+
+def _normalise_joined(info: dict[str, Any], location: Path, problems: list[str]) -> dict[str, Any]:
+    """Canonicalise the join's key spelling for comparison, after checking the raw receipt."""
+    if not _is_cpra_import(info):
+        return info
+    field = "source.description"
+    try:
+        description = import_description(info)
+        if "joined_onto" not in description:
+            return info
+        normalised_description = record.normalise_joined_keys(description, description)
+        field = "source.sha256"
+        hashes = source_sha256(info)
+        if not isinstance(hashes, dict):
+            raise ValueError("the joined import must record its source digests")
+        normalised_hashes = record.normalise_joined_keys(hashes, description)
+    except ValueError as exc:
+        problems.append(f"{location}: {field}: {exc}")
+        return info
+    return {**info, "source": {**info["source"], "sha256": normalised_hashes,
+                               "description": json.dumps(normalised_description, sort_keys=True)}}
+
+
+def _chain_difference(
+    before: dict[str, Any], after: dict[str, Any], relocation: tuple[Path, Path],
+) -> Difference | None:
+    """Recognise only the staged chain path, with equal engine chain digests."""
+    if not (_is_cpra_import(before) and _is_cpra_import(after)):
+        return None
+    old_path, new_path = map(str, relocation)
+    if old_path == new_path:
+        return None
+    old_hashes, new_hashes = source_sha256(before), source_sha256(after)
+    if not isinstance(old_hashes, dict) or not isinstance(new_hashes, dict):
+        return None
+    name = "liftover_chain"
+    try:
+        old, new = import_description(before), import_description(after)
+        old_key = record.joined_import_key(old, name, old)
+        new_key = record.joined_import_key(new, name, new)
+        old_digest = old_hashes.get(record.joined_import_key(old_hashes, "chain", old))
+        new_digest = new_hashes.get(record.joined_import_key(new_hashes, "chain", new))
+    except ValueError:
+        return None
+    if (record.sha256_error(old_digest) or old_digest != new_digest
+            or old.get(old_key) != old_path or new.get(new_key) != new_path):
+        return None
+    if old_key == new_key:
+        new[new_key] = old_path
+    elif old_key == name and new_key != name and new.get(name) == old_path:
+        # A chain shared with the donor gains a qualified override on relocation.
+        del new[new_key]
+    else:
+        return None
+    if json.dumps(old, sort_keys=True) != json.dumps(new, sort_keys=True):
+        return None
+    return Difference(f"source.description.{new_key}", old_path, new_path, relocated=True)
 
 
 def accept(
@@ -129,6 +197,7 @@ def accept(
     recorded_sha256: str | None = None,
     keep: Path | None = None,
     info_runner: Runner | None = None,
+    chain_relocation: tuple[Path, Path] | None = None,
 ) -> tuple[list[Difference], list[str]]:
     """The acceptance of `rebuilt` against `original`, through `opengwasdb ld info` alone (ADR 0023).
 
@@ -136,7 +205,8 @@ def accept(
     them: the original's provenance no longer being the one its record's digest
     names, and what the rebuilt Store's provenance must record
     (`provenance_problems`, n against `keep` when given). The rebuilt Store's
-    own commands validated it; this does not validate it again.
+    own commands validated it; this does not validate it again. The planned
+    CPRA chain relocation, if supplied, is checked and reported separately.
     """
     before = ld_info(original, runner=info_runner)
     problems: list[str] = []
@@ -148,7 +218,12 @@ def accept(
     # What an HGDP+1kGP Store must record is not an imported matrix's (#542): its comparison stands alone.
     if (after.get("source") or {}).get("kind") != record.IMPORTED_MATRIX:
         problems += [f"{rebuilt}: {problem}" for problem in provenance_problems(after, keep_count(keep) if keep else None)]
-    return differences(before, after), problems
+    before = _normalise_joined(before, original, problems)
+    after = _normalise_joined(after, rebuilt, problems)
+    found = differences(before, after)
+    if chain_relocation is not None and (chain := _chain_difference(before, after, chain_relocation)) is not None:
+        found = [chain if difference.field == "source.description" else difference for difference in found]
+    return found, problems
 
 
 #: The plan identity's field a re-plan differs in by design: the output path it pins.
@@ -216,7 +291,13 @@ def provenance_problems(info: dict[str, Any], keep_n: int | None = None) -> list
             problems.append(f"{dotted}: {at(dotted)!r}; {wanted}")
 
     ancestry = at("panel.ancestry")
-    need("panel.id", at("panel.id") == panel_id(str(ancestry)), f"must be {panel_id(str(ancestry))!r}")
+    store = None
+    if "filesets" in info:
+        non_autosomes = at("variant_filters.ploidy.chromosomes")
+        store = next((spec.name for spec in SPECS
+                      if non_autosomes == [chrom for chrom in spec.chromosomes if chrom in record.NON_AUTOSOMES]), None)
+    expected_panel = panel_id(str(ancestry), store)
+    need("panel.id", at("panel.id") == expected_panel, f"must be {expected_panel!r}")
     if keep_n is not None:
         need("panel.n", at("panel.n") == keep_n, f"must be the keep file's {keep_n} samples")
     need("encoding.r_scale", at("encoding.r_scale") == R_SCALE, f"must be {R_SCALE} (ADR 0090)")

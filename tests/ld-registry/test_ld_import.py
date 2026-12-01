@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,11 @@ def panukb_info() -> dict[str, Any]:
     info = json.loads((FIXTURES / "ld-info-panukb-eur.json").read_text(encoding="utf-8"))
     info["source"]["sha256"] = {**OGL_00012_INPUTS, "part-0-0": "a" * 64, "part-0-1": "b" * 64}
     return info
+
+
+def cpra_form() -> dict[str, Any]:
+    return {"alleles": "ref_alt", "signed_for": "alt", "indels": "left_aligned",
+            "sequence": {"assembly": "GRCh38", "digest": "c" * 64}}
 
 
 class Helps:
@@ -331,6 +337,38 @@ class TestTheFullImport(TempCase):
         self.assertIn("rebuild.inputs.fasta.sha256", str(caught.exception))
         self.assertFalse(record.record_path(self.ld_root, "OGL-00099").exists())
 
+    def test_full_import_refuses_a_record_inside_its_read_only_donor_before_running(self) -> None:
+        inputs = self.inputs()
+        genome = inputs.pop("fasta").with_suffix(".bytes")
+        genome.touch()
+        genome.with_suffix(".bytes.json").touch()
+        donor = self.tmp / "donor.store"
+        donor.mkdir()
+        registry = self.tmp / "registry"
+        registry.mkdir()
+        (registry / "OGL-00099").symlink_to(donor, target_is_directory=True)
+        aliased = self.tmp / "aliased-registry"
+        aliased.mkdir()
+        aliased_donor_dir = donor / "record-directory"
+        aliased_donor_dir.mkdir()
+        (aliased / "OGL-00099").symlink_to(aliased_donor_dir, target_is_directory=True)
+        (aliased_donor_dir / "record.yaml").symlink_to(self.tmp / "elsewhere.yaml")
+        info = panukb_info()
+        info["source"]["sha256"]["byte_genome"] = "b" * 64
+        def info_runner(argv):
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+        for index, root in enumerate((donor / "registry", registry, aliased)):
+            with self.subTest(root=root):
+                out = self.tmp / f"out-{index}"
+                plan = importing.plan_import("EUR", out=out / "x.store", work=out / "work",
+                                             byte_genome=genome, join_onto=donor, **inputs)
+                commands = Commands()
+                with self.assertRaisesRegex(RecipeRefusal, "--ld-root.*read-only.*--join-onto"):
+                    importing.import_store(plan, root, "OGL-00099", run=commands, version="fixture",
+                                           info_runner=info_runner)
+                self.assertEqual(commands.seen, [])
+                self.assertFalse(plan.store.exists())
+
     def test_it_refuses_before_running_anything(self) -> None:
         inputs = self.inputs()
         exists = self.tmp / "exists.store"
@@ -372,13 +410,13 @@ class TestTheWritersInputs(TempCase):
     """The writer, the one reader of the Store's `source.sha256`, pins each `rebuild.inputs` digest from it;
     a digest given must be that one, and each input's path must be the one the commands read."""
 
-    def write(self, inputs: dict[str, Any], command: str | None = None):
+    def write(self, inputs: dict[str, Any], command: str | None = None, info: dict[str, Any] | None = None):
         flags = "".join(f" --{name} {entry['path']}" for name, entry in inputs.items())
         section = {"repository": "opengwas/opengwasdb-stores", "version": "v0.48.0", "script": "opengwasdb ld import",
                    "commands": [command or f"opengwasdb ld import /x.store --work /w{flags}"], "inputs": inputs}
 
         def info_runner(argv):
-            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(panukb_info()), stderr="")
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info or panukb_info()), stderr="")
 
         return writer.write_record(self.ld_root, "OGL-00099", self.tmp / "x.store", runner=info_runner,
                                    size=lambda _: 1, measure_links=lambda _: {}, rebuild=section)
@@ -390,6 +428,74 @@ class TestTheWritersInputs(TempCase):
     def test_the_stores_own_digests_are_written(self) -> None:
         self.write({name: {"path": f"/in/{name}", "sha256": digest} for name, digest in OGL_00012_INPUTS.items()})
         self.assertEqual(self.written_inputs()["fasta"], {"path": "/in/fasta", "sha256": OGL_00012_INPUTS["fasta"]})
+
+    def test_a_cpra_record_keeps_the_sidecar_hash_and_sequence_digest_distinct(self) -> None:
+        info = panukb_info()
+        info["format_version"] = "0.3.0"
+        info["source"]["sha256"]["byte_genome"] = "b" * 64
+        info["cpra_normal_form"] = {
+            "alleles": "ref_alt", "signed_for": "alt", "indels": "left_aligned",
+            "sequence": {"assembly": "GRCh38", "digest": "c" * 64},
+        }
+        written = self.write({"byte_genome": {"path": "/in/hg38.bytes"}},
+                             "opengwasdb ld import /x.store --byte-genome=/in/hg38.bytes", info)
+        self.assertEqual(self.written_inputs()["byte_genome"], {"path": "/in/hg38.bytes", "sha256": "b" * 64})
+        self.assertEqual(yaml.safe_load(written.path.read_text())["provenance"]["cpra_normal_form"],
+                         info["cpra_normal_form"])
+
+    def test_a_cpra_matrix_record_uses_the_chromosomes_the_engine_imported(self) -> None:
+        info = panukb_info()
+        info["format_version"] = "0.3.0"
+        info["cpra_normal_form"] = cpra_form()
+        info["variant_filters"] = {"ploidy": {"chromosomes": ["X"]}}
+        description = json.loads(info["source"]["description"])
+        for index, chromosomes in enumerate((["1", "2", "X"], ["X"])):
+            with self.subTest(chromosomes=chromosomes):
+                self.ld_root = self.tmp / f"registry-{index}"
+                description["far_bp_by_chromosome"] = dict.fromkeys(chromosomes, 9_000_000)
+                info["source"]["description"] = json.dumps(description)
+                written = self.write({"variants": {"path": "/in/variants"}}, info=info)
+                self.assertEqual(yaml.safe_load(written.path.read_text())["chromosomes"], chromosomes)
+
+    def test_a_joined_import_pins_xs_inputs_when_the_donor_uses_different_files(self) -> None:
+        info = panukb_info()
+        description = json.loads(info["source"]["description"])
+        description["far_bp_by_chromosome"] = {"1": 9_000_000, "X": 9_000_000}
+        description["liftover_chain:X"] = "/in/x.chain"
+        description["joined_onto"] = {"chromosomes": ["1"], "provenance_sha256": "a" * 64}
+        info["source"]["description"] = json.dumps(description)
+        info["source"]["sha256"].update({"chain:X": "d" * 64, "variants:X": "e" * 64})
+        written = self.write(
+            {"chain": {"path": "/in/x.chain"}, "variants": {"path": "/in/variants-X"}},
+            "opengwasdb ld import /x.store --chain /in/x.chain --variants /in/variants-X --join-onto /donor",
+            info,
+        )
+        self.assertEqual(self.written_inputs()["chain"]["sha256"], "d" * 64)
+        self.assertEqual(self.written_inputs()["variants"]["sha256"], "e" * 64)
+        self.assertEqual(yaml.safe_load(written.path.read_text())["provenance"]["source_description"], description)
+
+    def test_joined_pins_match_chromosome_membership_and_ignore_earlier_join_pins(self) -> None:
+        info = panukb_info()
+        description = json.loads(info["source"]["description"])
+        description["far_bp_by_chromosome"] = dict.fromkeys(("1", "2", "3", "10"), 9_000_000)
+        description["joined_onto"] = {"chromosomes": ["1", "3"], "provenance_sha256": "a" * 64}
+        info["source"]["description"] = json.dumps(description)
+        hashes = info["source"]["sha256"]
+        hashes.update({"variants:3": "c" * 64, "variants:10,2": "e" * 64})
+        inputs = {"variants": {"path": "/in/variants"}}
+        for index, extra in enumerate(({"variants:2,10": "f" * 64}, {"variants:10,2": None},
+                                       {"variants:10,2,2": "d" * 64})):
+            with self.subTest(extra=extra):
+                self.ld_root = self.tmp / f"registry-{index}"
+                info["source"]["sha256"] = {**hashes, **extra}
+                with self.assertRaisesRegex(writer.WriterRefusal, r"rebuild.inputs.variants.sha256"):
+                    self.write(inputs, info=info)
+        self.ld_root = self.tmp / "valid"
+        info["source"]["sha256"] = hashes
+        description.update({"liftover_chain:3": "/in/earlier.chain", "liftover_chain:10,2": "/in/new.chain"})
+        info["source"]["description"] = json.dumps(description)
+        self.write(inputs, info=info)
+        self.assertEqual(self.written_inputs()["variants"]["sha256"], "e" * 64)
 
     def test_inputs_given_by_path_alone_are_pinned_from_source_sha256(self) -> None:
         self.write({name: {"path": f"/in/{name}"} for name in importing.INPUTS})
@@ -635,6 +741,44 @@ class TestRebuildingAnImport(TempCase):
         self.assertEqual(full.commands[-1], ("opengwasdb", "ld", "validate", "--threads", "4", str(out / "x.store")),
                          "the build's `--threads=4` sets the validation's")
 
+    def test_a_legacy_fasta_replay_preserves_an_explicit_read_only_donor_and_parts(self) -> None:
+        document = self.import_record("/s/d/work")
+        document["rebuild"]["commands"][0] += " --join-onto=/s/d/donor.store --parts /s/d/parts --ledger /s/d/ledger.json"
+        out = self.tmp / "replay"
+        planned = rebuild.plan_rebuild(document, out, plan_only=True)
+        command = planned.commands[0]
+        self.assertEqual(recipe.argv_values(command, "--fasta"), ["/in/f"])
+        self.assertEqual(recipe.argv_values(command, "--join-onto"), ["/s/d/donor.store"])
+        self.assertEqual(recipe.argv_values(command, "--parts"), ["/s/d/parts"])
+        self.assertEqual(recipe.argv_values(command, "--ledger"), [str(out / "ledger.json")])
+        self.assertEqual(planned.copies, ((Path("/s/d/ledger.json"), out / "ledger.json"),))
+
+    def test_cpra_replay_copies_a_local_genome_and_sidecar_and_preserves_an_external_pair(self) -> None:
+        out = self.tmp / "replay"
+        for local in (True, False):
+            with self.subTest(local=local):
+                genome = Path("/s/d/inputs/hg38.bytes" if local else "/in/hg38.bytes")
+                document = self.import_record("/s/d/work")
+                command = document["rebuild"]["commands"][0]
+                document["rebuild"]["commands"][0] = command.replace("--fasta /in/f", f"--byte-genome={genome}")
+                planned = rebuild.plan_rebuild(document, out, plan_only=True)
+                self.assertEqual(planned.store, out / "x.store")
+                self.assertEqual(planned.work, out / "work")
+                self.assertEqual(recipe.argv_values(planned.commands[0], "--byte-genome"),
+                                 [str(out / "inputs/hg38.bytes" if local else genome)])
+                self.assertEqual(planned.copies, (
+                    (genome, out / "inputs/hg38.bytes"),
+                    (Path(f"{genome}.json"), out / "inputs/hg38.bytes.json"),
+                ) if local else ())
+
+    def test_replay_cannot_write_inside_the_donor_or_the_original_work(self) -> None:
+        document = self.import_record("/s/d/work")
+        document["rebuild"]["commands"][0] += " --join-onto /s/d/donor.store"
+        for out in ("/s/d/donor.store/new", "/s/d/work/new"):
+            with self.subTest(out=out):
+                with self.assertRaisesRegex((rebuild.RebuildRefusal, RecipeRefusal), "donor|original work"):
+                    rebuild.plan_rebuild(document, Path(out), plan_only=True)
+
     def test_a_plan_only_rebuild_of_a_build_is_refused(self) -> None:
         document = {"ld_id": "OGL-00009", "kind": "genotype_store", "location": "/s/d/x.store", "rebuild": {
             "repository": "opengwas/ogld", "version": "0.5.0", "script": "ogld build",
@@ -650,8 +794,51 @@ class TestTheToolsPlanOnlyImport(unittest.TestCase):
 
     ENGINE = """#!/bin/sh
 case " $* " in *" --help "*) echo "Usage: opengwasdb ld import"; exit 0;; esac
+printf '%s\n' "$@"
 while [ $# -gt 0 ]; do if [ "$1" = --work ]; then mkdir -p "$2"; echo '{}' > "$2/plan.json"; fi; shift; done
 """
+
+    def test_cpra_plan_only_forwards_the_pan_ukb_inputs_and_read_only_donor(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            tmp = Path(name)
+            engine = tmp / "opengwasdb"
+            engine.write_text(self.ENGINE)
+            engine.chmod(0o755)
+            for name_ in ("metadata", "variants", "chain", "hg38.bytes", "hg38.bytes.json", "ledger"):
+                (tmp / name_).touch()
+            for name_ in ("donor.store", "parts"):
+                (tmp / name_).mkdir()
+            args = [
+                sys.executable, str(TOOL), "import", "--ancestry", "EUR",
+                "--metadata", str(tmp / "metadata"), "--variants", str(tmp / "variants"), "--chain", str(tmp / "chain"),
+                "--byte-genome", str(tmp / "hg38.bytes"), "--join-onto", str(tmp / "donor.store"),
+                "--ledger", str(tmp / "ledger"), "--parts", str(tmp / "parts"), "--threads", "4",
+                "--work", str(tmp / "work"), "--out", str(tmp / "out.store"), "--plan-only",
+            ]
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}
+            done = subprocess.run(args, capture_output=True, text=True, env=env, cwd=REPO_ROOT)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            for flag, value in (("--byte-genome", "hg38.bytes"), ("--join-onto", "donor.store"), ("--ledger", "ledger"),
+                                ("--parts", "parts")):
+                self.assertIn(f"{flag}\n{tmp / value}\n", done.stdout)
+            self.assertIn("--threads\n4\n", done.stdout)
+            self.assertNotIn("--fasta", done.stdout)
+            self.assertTrue((tmp / "work/plan.json").is_file())
+            self.assertFalse((tmp / "out.store").exists())
+            refused = subprocess.run([*args, "--fasta", str(tmp / "old.fa")], capture_output=True, text=True, env=env,
+                                     cwd=REPO_ROOT)
+            self.assertEqual(refused.returncode, 2)
+            self.assertIn("not allowed with argument", refused.stderr)
+
+    def test_the_cpra_record_plan_names_the_engine_source_key(self) -> None:
+        plan = importing.plan_import(
+            "EUR", out=Path("/run/out.store"), work=Path("/run/work"), metadata=Path("/in/meta"),
+            variants=Path("/in/variants"), chain=Path("/in/chain"), byte_genome=Path("/in/hg38.bytes"),
+        )
+        section = importing.rebuild_section(plan, "fixture", "dev")
+        self.assertEqual(section["inputs"]["byte_genome"], {"path": "/in/hg38.bytes"})
+        self.assertNotIn("fasta", section["inputs"])
+        self.assertIn("--byte-genome /in/hg38.bytes", section["commands"][0])
 
     def test_it_writes_the_plan_and_no_record(self) -> None:
         with tempfile.TemporaryDirectory() as name:
@@ -690,6 +877,106 @@ class TestAcceptingAnImport(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
 
         self.assertEqual(compare.accept(Path("/a.store"), Path("/b.store"), info_runner=runner), ([], []))
+
+    def test_joined_suffix_order_is_independent_of_chain_relocation(self) -> None:
+        def joined(label, chain):
+            info = panukb_info()
+            info["cpra_normal_form"] = cpra_form()
+            description = json.loads(info["source"]["description"])
+            description.update({
+                "far_bp_by_chromosome": {"1": 10, "2": 10, "3": 10, "10": 10},
+                "joined_onto": {"chromosomes": ["1", "3"], "provenance_sha256": "a" * 64},
+                "liftover_chain:3": "/older/chain",
+                f"liftover_chain:{label}": chain,
+                f"far_target_bp:{label}": 9,
+            })
+            info["source"]["description"] = json.dumps(description)
+            info["source"]["sha256"].update({
+                "variants:3": "b" * 64, f"variants:{label}": "c" * 64, f"chain:{label}": "d" * 64,
+            })
+            return info
+
+        def accept(before, after, relocation=None):
+            def runner(argv):
+                info = before if argv[-1] == "/a.store" else after
+                return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+            return compare.accept(Path("/a.store"), Path("/b.store"), info_runner=runner,
+                                  chain_relocation=relocation)
+
+        original = joined("10,2", "/old/chain")
+        for relocation in (None, (Path("/old/chain"), Path("/new/chain"))):
+            with self.subTest(relocation=relocation):
+                rebuilt = joined("2,10", str(relocation[1]) if relocation else "/old/chain")
+                found, problems = accept(original, rebuilt, relocation)
+                self.assertEqual(problems, [])
+                self.assertEqual(compare.failures(found), [])
+                self.assertEqual(sum(d.relocated for d in found), int(relocation is not None))
+                for name in ("variants", "chain"):
+                    with self.subTest(changed_digest=name):
+                        changed = deepcopy(rebuilt)
+                        changed["source"]["sha256"][f"{name}:2,10"] = "e" * 64
+                        differences, _ = accept(original, changed, relocation)
+                        self.assertIn(f"source.sha256.{name}:2,10", [d.field for d in compare.failures(differences)])
+
+        for section, key in (("sha256", "variants:10,2"), ("sha256", "variants:10,2,2"),
+                             ("description", "liftover_chain:10,2"), ("description", "liftover_chain:2,10,10")):
+            with self.subTest(section=section, key=key):
+                bad = joined("2,10", "/old/chain")
+                container = bad["source"][section]
+                if section == "description":
+                    description = json.loads(container)
+                    description[key] = "/old/chain"
+                    bad["source"][section] = json.dumps(description)
+                else:
+                    container[key] = "c" * 64
+                # Identical provenance must still fail when its qualified keys are malformed or ambiguous.
+                found, problems = accept(bad, bad)
+                self.assertTrue(compare.failures(found) or problems)
+
+    def test_only_the_staged_cpra_chain_can_change_path(self) -> None:
+        source, target = Path("/old/input.chain"), Path("/new/input.chain")
+        for mode in ("standalone", "joined", "shared-with-donor"):
+            with self.subTest(mode=mode):
+                before = panukb_info()
+                before["cpra_normal_form"] = cpra_form()
+                description = json.loads(before["source"]["description"])
+                description["liftover_chain"] = str(source)
+                key = "liftover_chain"
+                digest_key = "chain"
+                if mode != "standalone":
+                    description["far_bp_by_chromosome"] = {"1": 9, "X": 9}
+                    description["joined_onto"] = {"chromosomes": ["1"], "provenance_sha256": "a" * 64}
+                    key = "liftover_chain:X"
+                if mode == "joined":
+                    description["liftover_chain"] = "/donor/chain"
+                    description[key] = str(source)
+                    digest_key = "chain:X"
+                    before["source"]["sha256"][digest_key] = "e" * 64
+                before["source"]["description"] = json.dumps(description)
+                after = deepcopy(before)
+                description[key] = str(target)
+                after["source"]["description"] = json.dumps(description)
+
+                def accept(candidate, relocation=(source, target)):
+                    def runner(argv):
+                        info = before if argv[-1] == "/a.store" else candidate
+                        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+                    found, problems = compare.accept(Path("/a.store"), Path("/b.store"), info_runner=runner,
+                                                     chain_relocation=relocation)
+                    self.assertEqual(problems, [])
+                    return found
+
+                found = accept(after)
+                self.assertEqual(compare.failures(found), [])
+                self.assertEqual([(d.field, d.relocated) for d in found], [(f"source.description.{key}", True)])
+                self.assertTrue(compare.failures(accept(after, None)))
+                self.assertTrue(compare.failures(accept(after, (source, Path("/wrong/chain")))))
+                changed = deepcopy(after)
+                changed["source"]["sha256"][digest_key] = "f" * 64
+                self.assertTrue(compare.failures(accept(changed)))
+                changed = deepcopy(after)
+                changed["source"]["description"] = json.dumps({**description, "qc": "changed"})
+                self.assertEqual([d.field for d in compare.failures(accept(changed))], ["source.description"])
 
     def test_an_hgdp1kgp_store_is_still_checked(self) -> None:
         info = json.loads((FIXTURES / "ld-info-eur.json").read_text(encoding="utf-8"))
