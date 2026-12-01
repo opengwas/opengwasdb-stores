@@ -671,5 +671,89 @@ for _boundary in BOUNDARIES:
     )
 
 
+
+# The Increment route's refusal and interruption coverage (#560) sits in the named selectors
+# above, reusing its committed fixtures: a subclass runs only the cases named for it, and
+# the rest of its parent's tests stay in tests/increments.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "increments"))
+import test_increment_execution as _increment_execution  # noqa: E402
+import test_increment_publication as _increment_publication  # noqa: E402
+import test_publish_increment_entrypoint as _increment_entrypoint  # noqa: E402
+
+
+def _only(parent: type[unittest.TestCase], *names: str) -> dict[str, None]:
+    missing = set(names) - set(dir(parent))
+    assert not missing, f"{parent.__name__} has no {sorted(missing)}"
+    return {name: None for name in dir(parent) if name.startswith("test_") and name not in names}
+
+
+class TestEveryBoundaryThroughTheEntryPointOfAnIncrementPublication(_increment_publication.TestIncrementPublication):
+    """Each durable publication boundary and each refusal before the marker, on the Increment route."""
+
+    locals().update(_only(
+        _increment_publication.TestIncrementPublication,
+        "test_all_durable_post_marker_boundaries_recover",
+        "test_publication_syncs_parent_entries_before_marker_and_archive_moves",
+        "test_crash_after_first_prepare_rename_reuses_only_verified_orphan",
+        "test_changed_orphan_leaves_canonical_release_untouched",
+        "test_unrecognised_empty_directory_in_orphan_is_preserved",
+        "test_crash_before_marker_retries_verified_prepared_payload",
+        "test_corruption_of_live_bundle_refuses_before_restarting_store_swap",
+        "test_corruption_of_live_work_leaves_post_exchange_marker_pending",
+        "test_no_exchange_support_leaves_no_marker_or_live_changes",
+        "test_unchanged_bytes_on_a_newer_parent_register_refuse",
+        "test_changed_cpra_consumed_bytes_refuse_publication",
+        "test_a_splice_record_beyond_the_checked_fields_must_match_the_plan",
+        "test_every_planned_step_record_must_match_the_plan",
+        "test_a_canonical_increment_parent_cannot_be_replaced_by_its_partial_alias",
+        "test_a_replaced_observed_view_verdict_with_intact_metadata_is_refused",
+        "test_prepared_payload_binds_every_step_record_digest",
+        "test_a_drop_with_only_excluded_candidates_publishes_from_its_splice_alone",
+    ))
+
+
+class TestEveryBoundaryThroughTheEntryPointOfAnIncrementRecovery(_increment_entrypoint.TestPublishIncrementRecovery):
+    """The public task replays a prepared or published Increment from its durable marker."""
+
+    locals().update(_only(
+        _increment_entrypoint.TestPublishIncrementRecovery,
+        "test_replays_work_only_prepared_payload_without_staging_again",
+        "test_replays_complete_prepared_payload_without_staging_again",
+        "test_prepared_payload_refuses_changed_splice_record_bytes",
+        "test_default_retry_cleans_private_stores_after_marker_removal",
+    ))
+
+
+class TestEveryBoundaryThroughTheEntryPointOfAnIncrementStage(_increment_entrypoint.TestPublishIncrementEntrypoint):
+    """A completed Stage resumes only from its bound evidence."""
+
+    locals().update(_only(
+        _increment_entrypoint.TestPublishIncrementEntrypoint,
+        "test_completed_stage_retries_before_preparation_without_rebuilding",
+        "test_completed_stage_binds_every_step_record_digest",
+        "test_completed_stage_rechecks_the_active_format",
+        "test_changed_candidate_cannot_reuse_completed_stage_receipt",
+    ))
+
+
+class TestLiveAndInterruptedRunsOfAnIncrementPublication(_increment_publication.TestIncrementPublication):
+    """The ordinary release lock and the private Increment lease against concurrent runs."""
+
+    locals().update(_only(
+        _increment_publication.TestIncrementPublication,
+        "test_publication_uses_the_ordinary_release_lock",
+        "test_ordinary_staged_force_respects_the_private_increment_lock",
+        "test_ordinary_staged_release_replays_bundle_exchange_before_checking_amendments",
+    ))
+
+
+class TestLiveAndInterruptedRunsOfAnIncrementStage(_increment_execution.TestIncrementExecution):
+    """A killed Stage parent keeps the private lease until its Step supervisor ends."""
+
+    locals().update(_only(
+        _increment_execution.TestIncrementExecution,
+        "test_increment_lease_survives_stage_parent_death_until_supervisor_teardown",
+    ))
+
 if __name__ == "__main__":
     unittest.main()
