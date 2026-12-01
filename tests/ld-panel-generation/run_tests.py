@@ -43,6 +43,9 @@ assert pilot_spec.loader; pilot_spec.loader.exec_module(pilot)
 run_panels_spec = importlib.util.spec_from_file_location("run_panels", SCRIPT.with_name("run_panels.py"))
 run_panels_module = importlib.util.module_from_spec(run_panels_spec); sys.modules[run_panels_spec.name] = run_panels_module
 assert run_panels_spec.loader; run_panels_spec.loader.exec_module(run_panels_module)
+chromosomes_spec = importlib.util.spec_from_file_location("chromosomes", SCRIPT.with_name("chromosomes.py"))
+chromosomes = importlib.util.module_from_spec(chromosomes_spec); sys.modules[chromosomes_spec.name] = chromosomes
+assert chromosomes_spec.loader; chromosomes_spec.loader.exec_module(chromosomes)
 panel_spec = importlib.util.spec_from_file_location("build_amr_panel", SCRIPT.with_name("build_amr_panel.py"))
 panel = importlib.util.module_from_spec(panel_spec); sys.modules[panel_spec.name] = panel
 assert panel_spec.loader; panel_spec.loader.exec_module(panel)
@@ -615,7 +618,9 @@ def test_amr_regions() -> None:
     eur = [(r["chr"], r["start"], r["end"]) for r in rows(AMR_LD.parent / "hgdp1kgp-hg38-ld/ld_regions_hg38.tsv")
            if r["ancestry"] == "EUR"]
     amr = rows(AMR_LD / "ld_regions_hg38.amr.tsv")
-    check(len(eur) == 1357 and [(r["chr"], r["start"], r["end"]) for r in amr] == eur and
+    # The 1,357 autosomal blocks; X, Y and MT's (#519) are in their own file, not in these (#428).
+    check(len(eur) == 1357 and
+          [(r["chr"], r["start"], r["end"]) for r in amr] == eur and
           all(r["ancestry"] == "AMR" and r["boundary_layout"] == "EUR" for r in amr),
           "the AMR layout must be exactly the EUR blocks, relabelled AMR")
 

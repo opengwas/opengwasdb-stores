@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ld_registry.record import IMPORTED_MATRIX, lookup
+from ld_registry.record import AUTOSOMES, CHROMOSOMES, IMPORTED_MATRIX, lookup
 from ogstores.store_info import Runner, run_engine_json
 
 #: Each provenance field of a record, and where `opengwasdb ld info` keeps it.
@@ -33,13 +33,15 @@ PROVENANCE_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("t_far", ("t_far",)),
     ("t_partner", ("t_partner",)),
     ("n_variants", ("n_variants",)),
+    ("ploidy", ("variant_filters", "ploidy")),
+    ("pc_check_from", ("adjustment", "pc_check_from")),
     ("counts", ("counts",)),
     ("variants_dropped", ("variants_dropped",)),
     ("software", ("software",)),
     ("created_at", ("build", "created_at")),
     ("wall_seconds", ("build", "wall_seconds")),
 )
-OPTIONAL = frozenset({"t_partner", "counts", "variants_dropped"})
+OPTIONAL = frozenset({"t_partner", "ploidy", "pc_check_from", "counts", "variants_dropped"})
 
 
 def ld_info(location: Path | str, runner: Runner | None = None) -> dict[str, Any]:
@@ -60,6 +62,24 @@ def source_sha256(info: dict[str, Any]) -> Any:
     it, and the recipe checks a Genotype Store's staged copies against it.
     """
     return lookup(info, "source.sha256")[1]
+
+
+def pinned_sha256(info: dict[str, Any]) -> Any:
+    """What a published Store pins of its inputs, by file name: `source.sha256` (an LD Store's), else a Genotype
+    Store's own `filesets` (pgen, psam and pvar) and `inputs`; None when it pins none."""
+    recorded = source_sha256(info)
+    if isinstance(recorded, dict):
+        return recorded
+    pinned: dict[str, str] = {}
+    for fileset in info.get("filesets") or ():
+        for ext in ("pgen", "psam", "pvar"):
+            pin = fileset.get(ext) if isinstance(fileset, dict) else None
+            if isinstance(pin, dict) and isinstance(pin.get("path"), str) and isinstance(pin.get("sha256"), str):
+                pinned[Path(pin["path"]).name] = pin["sha256"]
+    for pin in info.get("inputs") or ():
+        if isinstance(pin, dict) and isinstance(pin.get("path"), str) and isinstance(pin.get("sha256"), str):
+            pinned[Path(pin["path"]).name] = pin["sha256"]
+    return pinned or None
 
 
 def pc_file_sha256(info: dict[str, Any]) -> Any:
@@ -94,3 +114,19 @@ def _description_object(description: Any) -> dict[str, Any]:
             "(ogld build-inputs.md §12)"
         )
     return parsed
+
+
+def chromosomes_of(info: dict[str, Any]) -> list[str] | None:
+    """The chromosomes the Store holds, from its own provenance; None for the autosomes, 1 to 22 (an absent field).
+
+    A Genotype Store names its filesets (`chr<N>.pgen`), which is exact; any other Store holds
+    the autosomes plus the non-autosomes `variant_filters.ploidy.chromosomes` records.
+    """
+    pins = info.get("filesets")
+    names: set[str] = set()
+    if isinstance(pins, list):
+        names = {Path(str(pin.get("pgen", {}).get("path", ""))).stem.removeprefix("chr") for pin in pins if isinstance(pin, dict)}
+    if not names & set(CHROMOSOMES):
+        names = {*AUTOSOMES, *(lookup(info, "variant_filters.ploidy.chromosomes")[1] or ())}
+    found = [c for c in CHROMOSOMES if c in names]
+    return None if found == list(AUTOSOMES) else found

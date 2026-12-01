@@ -40,14 +40,17 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
-from typing import Mapping
+from typing import Iterable, Mapping
 
 import yaml
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 DEFAULT_ARTIFACT_ROOT: Path = Path("/data/opengwasdb/stores")
 ARTIFACT_ROOT_ENV_VAR: str = "OPENGWASDB_ARTIFACT_ROOT"
+SERVING_ARTIFACT_ROOT_ENV = "OPENGWASDB_SERVING_ARTIFACT_ROOT"
+SERVING_REGISTRY_ROOT_ENV = "OPENGWASDB_SERVING_REGISTRY_ROOT"
 REPO_CONFIG_FILENAME: str = "ogstores.yaml"
 STORE_ID_PATTERN: re.Pattern[str] = re.compile(r"\AOGS-\d{5}\Z")
 #: Store Release ids retired unused. An id is never reused (ADR 0022), so no
@@ -127,6 +130,212 @@ def artifact_root(
             return Path(value)
 
     return DEFAULT_ARTIFACT_ROOT
+
+
+class StageIsolationError(ValueError):
+    """An explicit staging operation could not establish isolated paths."""
+
+    def __init__(self, reason: str):
+        super().__init__(f"stage isolation: {reason}")
+
+
+def require_unlinked_stage_path(path: Path, root: Path) -> None:
+    """Check a destination below its known root without following symbolic links."""
+    if not path.is_relative_to(root):
+        raise StageIsolationError(f"writable path {path} is outside {root}")
+    parts = path.relative_to(root).parts
+    if ".." in parts:
+        raise StageIsolationError(f"writable path {path} traverses '..' below {root}")
+    entry = root
+    for part in parts:
+        entry = entry / part
+        if entry.is_symlink():
+            raise StageIsolationError(f"writable path {path} crosses symbolic link {entry}")
+
+
+def serving_paths_configured() -> bool:
+    return any(name in os.environ for name in (SERVING_ARTIFACT_ROOT_ENV, SERVING_REGISTRY_ROOT_ENV))
+
+
+def _absolute_stage_path(location: str, value: Path | str | None) -> Path:
+    if value is None or not Path(value).is_absolute():
+        raise StageIsolationError(f"{location} must be an explicit absolute path")
+    return Path(value)
+
+
+def _resolve_stage_path(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise StageIsolationError(f"cannot resolve {path}: {exc}") from exc
+
+
+def _serving_paths() -> tuple[Path, Path]:
+    return (
+        _absolute_stage_path(SERVING_ARTIFACT_ROOT_ENV, os.environ.get(SERVING_ARTIFACT_ROOT_ENV)),
+        _absolute_stage_path(SERVING_REGISTRY_ROOT_ENV, os.environ.get(SERVING_REGISTRY_ROOT_ENV)),
+    )
+
+
+def _paths_overlap(first: Path, second: Path) -> bool:
+    return first.is_relative_to(second) or second.is_relative_to(first)
+
+
+def staged_roots(artifact: Path | str | None, registry: Path | str | None) -> tuple[Path, Path]:
+    """Resolve both write roots against the serving deployment coordinates (#567)."""
+    stage = _resolve_stage_path(_absolute_stage_path("staged Artifact Root", artifact))
+    bundles = _resolve_stage_path(_absolute_stage_path("staged registry", registry))
+    serving_path, serving_registry = _serving_paths()
+    serving = _resolve_stage_path(serving_path)
+    serving_bundles = _resolve_stage_path(serving_registry)
+
+    def refuse_overlap(target: Path, protected: Path) -> None:
+        if _paths_overlap(target, protected):
+            raise StageIsolationError(f"{target} overlaps {protected}")
+
+    # Both registry parents matter when the serving checkout links its stores/ elsewhere.
+    # Protect the serving Catalog paths even if its tree or pointer was misrouted.
+    serving_catalog = serving / "catalog"
+    protected = (
+        serving, _resolve_stage_path(serving_registry.parent), serving_bundles.parent,
+        _resolve_stage_path(serving_catalog),
+        _resolve_stage_path(serving_catalog / "versions"), _resolve_stage_path(serving_catalog / "current"),
+    )
+    for target in (stage, bundles.parent):
+        for location in protected:
+            refuse_overlap(target, location)
+    refuse_overlap(stage, bundles)
+    for location in (serving, serving_bundles, bundles):
+        if not location.is_dir():
+            raise StageIsolationError(f"{location} must be an existing directory")
+    if stage.exists() and not stage.is_dir():
+        raise StageIsolationError(f"{stage} must be a directory")
+    return stage, bundles
+
+
+def _child_symlinks(directory: Path) -> Iterable[Path]:
+    if directory.is_dir():
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_symlink():
+                    yield Path(entry.path)
+
+
+def _serving_aliases(artifact: Path, registry: Path, checkout: Path) -> Iterable[Path]:
+    catalog = artifact / "catalog"
+    shared = (
+        entry_point_tmp_dir(artifact), artifact / RELEASE_LOCKS_DIRNAME,
+        by_label_dir(artifact), by_label_dir(registry), checkout / ".snakemake",
+        registry.parent / ".snakemake", catalog, catalog / "versions", catalog / "current",
+    )
+    for directory in dict.fromkeys(shared):
+        if directory.is_symlink():
+            yield directory
+        yield from _child_symlinks(directory)
+
+    # A serving ID can link to a different staged ID. Check the known path
+    # boundaries and their immediate entries without descending into Store payloads.
+    for root in (artifact, registry):
+        for release in root.iterdir():
+            if not is_valid_store_id(release.name):
+                continue
+            if release.is_symlink():
+                yield release
+            yield from _child_symlinks(release)
+            if root == artifact:
+                for directory in (
+                    records_dir(release.name, root), work_dir(release.name, root), store_path(release.name, root),
+                ):
+                    yield from _child_symlinks(directory)
+
+
+def require_no_serving_aliases(destinations: Iterable[Path]) -> None:
+    """Refuse serving symlinks into the paths the staged operation can change."""
+    artifact, registry = _serving_paths()
+    targets = sorted({_resolve_stage_path(path) for path in set(destinations)})
+    try:
+        aliases = _serving_aliases(
+            _resolve_stage_path(artifact), _resolve_stage_path(registry), _resolve_stage_path(registry.parent),
+        )
+        for alias in aliases:
+            resolved = _resolve_stage_path(alias)
+            for target in targets:
+                if _paths_overlap(target, resolved):
+                    raise StageIsolationError(f"{target} overlaps serving path {alias} (resolves to {resolved})")
+    except OSError as exc:
+        raise StageIsolationError(f"cannot inspect serving paths: {exc}") from exc
+
+
+def require_stage_path(path: Path, root: Path) -> Path:
+    resolved = _resolve_stage_path(path)
+    if not resolved.is_relative_to(root):
+        raise StageIsolationError(f"{path} resolves outside {root}: {resolved}")
+    return resolved
+
+
+def require_unshared_stage_file(path: Path, metadata: os.stat_result) -> None:
+    """Refuse a writable regular file whose inode has another name."""
+    if stat.S_ISREG(metadata.st_mode) and metadata.st_nlink > 1:
+        raise StageIsolationError(f"{path} has {metadata.st_nlink} hard links")
+
+
+def _stage_stat(path: Path) -> os.stat_result | None:
+    try:
+        return path.stat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise StageIsolationError(f"cannot inspect {path}: {exc}") from exc
+
+
+def require_stage_write_path(path: Path, root: Path) -> None:
+    """Check containment and the inode of an existing staged destination."""
+    metadata = _stage_stat(require_stage_path(path, root))
+    if metadata is not None:
+        require_unshared_stage_file(path, metadata)
+
+
+def require_local_stage_links(
+    tree: Path, root: Path, *, writable: bool = False, read_only: Path | None = None,
+) -> None:
+    """Check local symlinks and refuse hard links in the writable part of a staged tree."""
+    resolved = require_stage_path(tree, root)
+    metadata = _stage_stat(resolved)
+    if metadata is None:
+        return
+    if writable:
+        require_unshared_stage_file(tree, metadata)
+    pending = [(resolved, writable)] if stat.S_ISDIR(metadata.st_mode) else []
+    seen: set[tuple[Path, bool]] = set()
+    try:
+        while pending:
+            directory, check_files = pending.pop()
+            if (directory, check_files) in seen:
+                continue
+            seen.add((directory, check_files))
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    path = Path(entry.path)
+                    check_entry = check_files and path != read_only
+                    if entry.is_symlink():
+                        target = require_stage_path(path, root)
+                        if check_entry and (metadata := _stage_stat(target)) is not None:
+                            require_unshared_stage_file(path, metadata)
+                            if stat.S_ISDIR(metadata.st_mode):
+                                pending.append((target, True))
+                    elif entry.is_dir(follow_symlinks=False):
+                        pending.append((path, check_entry))
+                    elif check_entry:
+                        require_unshared_stage_file(path, entry.stat(follow_symlinks=False))
+    except OSError as exc:
+        raise StageIsolationError(f"cannot inspect {tree}: {exc}") from exc
+
+
+def require_stage_release_writes(store_id: str, root: Path, registry: Path) -> None:
+    """Check release artifacts and its Validation Record. Source is read-only here."""
+    artifacts = store_dir(store_id, root)
+    require_local_stage_links(artifacts, artifacts, writable=True, read_only=source_dir(store_id, root))
+    require_stage_write_path(registry / store_id / "validation.yaml", registry)
 
 
 def store_dir(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
@@ -279,6 +488,11 @@ def publication_marker(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) 
 RELEASE_LOCKS_DIRNAME: str = ".release-locks"
 
 
+def increment_locks_root(root: Path | str) -> Path:
+    """The Artifact Root namespace for the per-Store private Increment locks."""
+    return Path(root) / ".increment-runs"
+
+
 def release_lock_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
     """A release's run lock: `<root>/.release-locks/<store_id>.lock` (#195).
 
@@ -350,6 +564,7 @@ __all__ = [
     "record_path",
     "records_dir",
     "regions_table_path",
+    "increment_locks_root",
     "release_lock_path",
     "release_root",
     "replaced_dir",

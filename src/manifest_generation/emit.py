@@ -39,8 +39,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import ctypes
-import errno
 import fcntl
 import os
 import shutil
@@ -54,6 +52,7 @@ from typing import Any
 
 import yaml
 
+from ogstores.directory_exchange import exchange as _exchange
 from ogstores import bundle, increment, index, paths
 from manifest_generation import REPO_ROOT, generation_rules
 
@@ -563,32 +562,6 @@ def _replace(staging: Path, target: Path) -> None:
         os.replace(previous, target)
         raise
     shutil.rmtree(previous)
-
-
-# From <linux/fcntl.h> and renameat2(2): resolve both paths against the
-# working directory, and exchange them rather than overwrite.
-_AT_FDCWD = -100
-_RENAME_EXCHANGE = 2
-
-
-def _exchange(a: Path, b: Path) -> bool:
-    """Swap two paths atomically; False where the platform or filesystem cannot.
-
-    ENOSYS is a kernel without renameat2, EINVAL a filesystem without the
-    exchange flag, and EOPNOTSUPP a filesystem that refuses it: each means
-    "use the fallback", not that anything went wrong.
-    """
-    try:
-        renameat2 = ctypes.CDLL(None, use_errno=True).renameat2
-    except (AttributeError, OSError):
-        return False
-    renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-    if renameat2(_AT_FDCWD, os.fsencode(a), _AT_FDCWD, os.fsencode(b), _RENAME_EXCHANGE) == 0:
-        return True
-    code = ctypes.get_errno()
-    if code in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
-        return False
-    raise OSError(code, os.strerror(code), str(a), None, str(b))
 
 
 def main(argv: Sequence[str] | None = None) -> int:

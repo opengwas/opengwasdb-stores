@@ -16,18 +16,24 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from construct_block import _plink_extract, construct_block, standardised_ea_dosages
+from construct_block import _plink_extract, construct_block, extracted_sexes, standardised_ea_dosages
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from construct_block import Sexes
 from scratch import scratch_dir
 
 R2_CUTS = (.2, .5, .8)
 
 
 def cross_boundary_ld(genotypes: np.ndarray, variants: list[dict[str, object]], edge: int, *,
-                      maf_threshold: float, max_missing_rate: float | None = None) -> dict[str, object]:
-    # construct_block applies exactly the panel's floor; its decomposition is unused.
+                      maf_threshold: float, max_missing_rate: float | None = None,
+                      sexes: Sexes | None = None) -> dict[str, object]:
+    # construct_block applies exactly the panel's floor; its decomposition is unused. ``sexes`` are
+    # the individuals' plink SEX, which a block outside the PARs of X, or on Y, needs (ADR 0109).
     rows = construct_block(genotypes, variants, maf_threshold=maf_threshold, max_missing_rate=max_missing_rate,
-                           component_floor=0).variant_table
-    x, _ = standardised_ea_dosages(genotypes, variants, rows)
+                           component_floor=0, sexes=sexes).variant_table
+    x, _ = standardised_ea_dosages(genotypes, variants, rows, sexes=sexes)
     position = np.array([int(r["BP"]) for r in rows])
     left, right = position < edge, position > edge
     r2 = (x[:, left].T @ x[:, right]) ** 2
@@ -51,9 +57,10 @@ def main() -> int:
     source = SimpleNamespace(plink2=args.plink2, pfile=args.pfile, bfile=None, chrom=args.chrom,
                              start=max(1, args.edge - args.window), end=args.edge + args.window, keep=args.keep)
     with scratch_dir("ld-boundary-") as tmp:
-        genotypes, variants, _ = _plink_extract(source, Path(tmp))
+        genotypes, variants, ids = _plink_extract(source, Path(tmp))
+        sexes = extracted_sexes(Path(tmp), ids)
     result = cross_boundary_ld(genotypes, variants, args.edge, maf_threshold=args.maf,
-                               max_missing_rate=args.max_missing)
+                               max_missing_rate=args.max_missing, sexes=sexes)
     result.update(chrom=args.chrom, window=args.window, keep=str(args.keep))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")

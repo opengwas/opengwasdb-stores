@@ -315,6 +315,8 @@ release-dry = { cmd = "python3 workflow/release.py --dry-run" }
 #
 #   pixi run publish-rewrite OGS-00015 --staged <store dir>/store.opengwasdb.0.3.0 --evidence <prefix>
 publish-rewrite = { cmd = "python3 -m ogstores.publish_rewrite" }
+# Publish an accepted Increment on explicit staged deployment roots (ADR 0045).
+publish-increment = { cmd = "python3 -m ogstores.publish_increment" }
 # Write an open Increment Bundle's owner-attested source-record.json from the
 # published release's records (ADR 0045 §6, #546):
 #

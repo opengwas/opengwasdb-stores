@@ -2,6 +2,7 @@
 """Build, import, rebuild and accept the LD Stores and Genotype Stores (#541, #542; docs/spec/ld-store-registry.md).
 
     pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out DIR --ld-id OGL-NNNNN
+    pixi run ld-stores build --kind genotype_store --store main|Y|MT --panel AMR --out DIR --ld-id OGL-NNNNN
     pixi run ld-stores import --ancestry EUR --metadata M --variants V --chain C --fasta F \
         --work WORK --out STORE (--ld-id OGL-NNNNN | --plan-only)
     pixi run ld-stores rebuild OGL-00009 --out DIR [--plan-only]
@@ -14,6 +15,13 @@ build's `rebuild`. A person then writes the record's label, status, licence and
 use. Its inputs are the plink2 conversion's (opengwasdb's
 `scripts/ld/build_hgdp1kgp.py convert`), from `$OPENGWASDB_LD_PGEN_V2`,
 `$OPENGWASDB_LD_KEEP` and `$OPENGWASDB_LD_PCS`, or the flags.
+
+`--store main|Y|MT` builds one of the panel's three Genotype Stores that hold X, Y and MT
+(opengwasdb#519, ADR 0109 decision 5: one sample axis each): `main` is chromosomes 1 to 22 and X
+over the unrelated keep, whose X psam must carry every kept sample's sex; `Y` and `MT` are each
+one chromosome over their effective keep, which must be the one its `.conversion.json` records.
+Each is built in `DIR/<store>/` and has its own record, `chromosomes` and conversion hashes
+included; without `--store` the autosomes alone are built, as before.
 
 `rebuild` rebuilds a recorded Store into a new directory by running its
 record's `rebuild` commands, which validate it once (a `validate` is added when
@@ -76,14 +84,18 @@ def main(argv: list[str] | None = None) -> int:
     build = commands.add_parser("build", help="build a panel's Store, validate it and write its record")
     build.add_argument("--kind", required=True, choices=record.KINDS)
     build.add_argument("--panel", required=True, choices=recipe.PANELS)
+    build.add_argument("--store", choices=recipe.STORES,
+                       help="one of the panel's Stores that hold X, Y or MT (genotype_store alone); default: autosomes. "
+                            "Run main, then Y, then MT, with the same --out: Y and MT borrow the PC Check of <out>/main/")
     build.add_argument("--out", required=True, type=Path, help="the directory the Store is built in")
     build.add_argument("--ld-id", required=True, help="the record's id, OGL-NNNNN")
     build.add_argument("--threads", type=int, help="default: the kind's, 16 for an LD Store and 8 for a Genotype Store")
     build.add_argument("--pgen-root", type=Path, default=host.pgen_root)
     build.add_argument("--keep-root", type=Path, default=host.keep_root)
     build.add_argument("--pcs-root", type=Path, default=host.pcs_root)
-    build.add_argument("--ld-stores-root", type=Path, default=host.ld_stores_root,
-                       help="the published LD Stores, whose source.sha256 a Genotype Store's staged copies must match")
+    build.add_argument("--ld-stores-root", type=Path,
+                       help="the published LD Stores, whose source.sha256 a Genotype Store's staged copies must match "
+                            f"(default: {host.ld_stores_root}); not for --store Y or MT, which have none")
     build.add_argument("--ld-root", type=Path, default=REPO_ROOT / record.LD_ROOT)
 
     again = commands.add_parser("rebuild", help="rebuild a recorded Store into a new directory, and accept it")
@@ -122,8 +134,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
-            inputs = recipe.Inputs(args.pgen_root, args.keep_root, args.pcs_root, ld_stores_root=args.ld_stores_root)
-            plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
+            if args.ld_stores_root is not None and args.store in recipe.HAPLOID_STORES:
+                raise recipe.RecipeRefusal(
+                    f"--ld-stores-root does not apply to --store {args.store}: no published LD Store holds it")
+            inputs = recipe.Inputs(args.pgen_root, args.keep_root, args.pcs_root,
+                                   ld_stores_root=args.ld_stores_root or host.ld_stores_root)
+            if args.store:
+                if args.kind != "genotype_store":
+                    raise recipe.RecipeRefusal(f"--store {args.store} builds a genotype_store, not an {args.kind}")
+                plan = dict(zip(recipe.STORES, recipe.plan_panel(args.panel, args.out.absolute(), inputs, args.threads)))[args.store]
+            else:
+                plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
             written = recipe.build_store(plan, args.ld_root, args.ld_id)
             print(f"wrote {written.path}")
             for error in record.load_record(written.path)[1]:

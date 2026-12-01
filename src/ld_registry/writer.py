@@ -33,7 +33,7 @@ import yaml
 from ld_registry import record
 from ld_registry.argv import values as argv_values
 from ld_registry.ids import require_valid_ld_id
-from ld_registry.provenance import ld_info, provenance_sha256, record_provenance, source_sha256
+from ld_registry.provenance import chromosomes_of, ld_info, provenance_sha256, record_provenance, source_sha256
 from ogstores.store_info import Runner
 from ogstores.store_size import store_size_on_disk, walk_no_follow
 
@@ -239,6 +239,7 @@ def write_record(
         "kind": kind,
         "location": str(location),
         "provenance": record_provenance(info),
+        "chromosomes": chromosomes_of(info),
         "provenance_sha256": provenance_sha256(info),
         "measured": {
             "store_bytes": size(location),
@@ -260,7 +261,9 @@ def write_record(
         raise WriterRefusal(f"{path}: {'; '.join(unread)}: a rebuild names its inputs as its commands read them "
                             "and the Store pinned them")
 
-    written = {**existing, "ld_id": ld_id, **{name: computed[name] for name in record.WRITER_FIELDS}}
+    written = {**existing, "ld_id": ld_id, **{name: computed[name] for name in record.WRITER_FIELDS if computed[name] is not None}}
+    if computed["chromosomes"] is None:
+        written.pop("chromosomes", None)  # absent is the autosomes
     if pinned is not None:
         written["rebuild"] = pinned
     order = [f.name for f in record.FIELDS if "." not in f.name]
