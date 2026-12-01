@@ -2,7 +2,8 @@
 """Build, import, rebuild and accept the LD Stores and Genotype Stores (#541, #542; docs/spec/ld-store-registry.md).
 
     pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out DIR --ld-id OGL-NNNNN
-    pixi run ld-stores import --ancestry EUR --metadata M --variants V --chain C --fasta F \
+    pixi run ld-stores build --kind genotype_store --store main|Y|MT --panel AMR --out DIR --ld-id OGL-NNNNN
+    pixi run ld-stores import --ancestry EUR --metadata M --variants V --chain C (--fasta F | --byte-genome B) \
         --work WORK --out STORE (--ld-id OGL-NNNNN | --plan-only)
     pixi run ld-stores rebuild OGL-00009 --out DIR [--plan-only]
     pixi run ld-stores compare ORIGINAL REBUILT [--keep KEEP]
@@ -14,6 +15,13 @@ build's `rebuild`. A person then writes the record's label, status, licence and
 use. Its inputs are the plink2 conversion's (opengwasdb's
 `scripts/ld/build_hgdp1kgp.py convert`), from `$OPENGWASDB_LD_PGEN_V2`,
 `$OPENGWASDB_LD_KEEP` and `$OPENGWASDB_LD_PCS`, or the flags.
+
+`--store main|Y|MT` builds one of the panel's three Genotype Stores that hold X, Y and MT
+(opengwasdb#519, ADR 0109 decision 5: one sample axis each): `main` is chromosomes 1 to 22 and X
+over the unrelated keep, whose X psam must carry every kept sample's sex; `Y` and `MT` are each
+one chromosome over their effective keep, which must be the one its `.conversion.json` records.
+Each is built in `DIR/<store>/` and has its own record, `chromosomes` and conversion hashes
+included; without `--store` the autosomes alone are built, as before.
 
 `rebuild` rebuilds a recorded Store into a new directory by running its
 record's `rebuild` commands, which validate it once (a `validate` is added when
@@ -28,7 +36,8 @@ comparison, and what the rebuilt one's provenance must record, n against
 
 `import` imports a Pan-UKB LD Store (EUR alone until ogld#104) with
 `opengwasdb ld import`, validates it once and writes its record, its `rebuild`
-pinning the four inputs as the Store's `source.sha256` read them. With
+pinning the four inputs as the Store's `source.sha256` read them. A CPRA
+import can forward a read-only `--join-onto` Store and its part ledger. With
 `--plan-only` it writes only the engine's plan and lifted tables, with no
 network access, and no record. `rebuild --plan-only` does the same from a
 record's import. `compare-plan` compares two such plans (`WORK/plan.json`)
@@ -49,7 +58,7 @@ import json
 import sys
 from pathlib import Path
 
-from ld_registry import REPO_ROOT, compare, importing, rebuild, recipe, record
+from ld_registry import REPO_ROOT, byte_genome, compare, importing, rebuild, recipe, record
 
 
 def report(found: list[compare.Difference], problems: list[str]) -> int:
@@ -61,9 +70,11 @@ def report(found: list[compare.Difference], problems: list[str]) -> int:
         print(f"FAIL {difference.field}: {difference.original!r} -> {difference.rebuilt!r}", file=sys.stderr)
     own = sum(1 for difference in found if difference.build_own)
     tolerated = sum(1 for difference in found if difference.within_tolerance)
+    relocated = sum(1 for difference in found if difference.relocated)
+    paths = f"{relocated} replayed input path(s), " if relocated else ""
     print(
         f"{len(failed)} failing difference(s), {own} of the build's own, {tolerated} within tolerance, "
-        f"{len(problems)} other problem(s)"
+        f"{paths}{len(problems)} other problem(s)"
     )
     return 1 if failed or problems else 0
 
@@ -76,14 +87,19 @@ def main(argv: list[str] | None = None) -> int:
     build = commands.add_parser("build", help="build a panel's Store, validate it and write its record")
     build.add_argument("--kind", required=True, choices=record.KINDS)
     build.add_argument("--panel", required=True, choices=recipe.PANELS)
+    build.add_argument("--store", choices=recipe.STORES,
+                       help="one of the panel's Stores that hold X, Y or MT (genotype_store alone); default: autosomes. "
+                            "Run main, then Y, then MT, with the same --out: Y and MT borrow the PC Check of <out>/main/")
     build.add_argument("--out", required=True, type=Path, help="the directory the Store is built in")
     build.add_argument("--ld-id", required=True, help="the record's id, OGL-NNNNN")
     build.add_argument("--threads", type=int, help="default: the kind's, 16 for an LD Store and 8 for a Genotype Store")
     build.add_argument("--pgen-root", type=Path, default=host.pgen_root)
     build.add_argument("--keep-root", type=Path, default=host.keep_root)
     build.add_argument("--pcs-root", type=Path, default=host.pcs_root)
-    build.add_argument("--ld-stores-root", type=Path, default=host.ld_stores_root,
-                       help="the published LD Stores, whose source.sha256 a Genotype Store's staged copies must match")
+    build.add_argument(byte_genome.FLAG, type=Path, help="the GRCh38 Byte Genome for a CPRA build")
+    build.add_argument("--ld-stores-root", type=Path,
+                       help="the published LD Stores, whose source.sha256 a Genotype Store's staged copies must match "
+                            f"(default: {host.ld_stores_root}); not for --store Y or MT, which have none")
     build.add_argument("--ld-root", type=Path, default=REPO_ROOT / record.LD_ROOT)
 
     again = commands.add_parser("rebuild", help="rebuild a recorded Store into a new directory, and accept it")
@@ -97,8 +113,13 @@ def main(argv: list[str] | None = None) -> int:
     pan = commands.add_parser("import", help="import a Pan-UKB LD Store, validate it and write its record")
     pan.add_argument("--ancestry", required=True,
                      help=f"{', '.join(importing.ANCESTRIES)} alone until {importing.ANCESTRY_ISSUE}")
-    for name in importing.INPUTS:
+    for name in importing.BASE_INPUTS:
         pan.add_argument(f"--{name}", required=True, type=Path)
+    reference = pan.add_mutually_exclusive_group(required=True)
+    reference.add_argument("--fasta", type=Path, help="the GRCh38 FASTA for a legacy import")
+    reference.add_argument(byte_genome.FLAG, type=Path, help="the GRCh38 Byte Genome for a CPRA import")
+    pan.add_argument("--join-onto", type=Path, help="a compatible read-only autosomal LD Store to join onto")
+    pan.add_argument("--ledger", type=Path, help="the import's source part ledger")
     pan.add_argument("--work", required=True, type=Path, help="the import's work directory; the same one resumes it")
     pan.add_argument("--out", required=True, type=Path, help="the Store to write; it must not exist")
     pan.add_argument("--parts", type=Path, help="a read-only directory of parts already downloaded")
@@ -122,8 +143,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
-            inputs = recipe.Inputs(args.pgen_root, args.keep_root, args.pcs_root, ld_stores_root=args.ld_stores_root)
-            plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
+            if args.ld_stores_root is not None and args.store in recipe.HAPLOID_STORES:
+                raise recipe.RecipeRefusal(
+                    f"--ld-stores-root does not apply to --store {args.store}: no published LD Store holds it")
+            inputs = recipe.Inputs(args.pgen_root, args.keep_root, args.pcs_root,
+                                   ld_stores_root=args.ld_stores_root or host.ld_stores_root,
+                                   byte_genome=args.byte_genome.absolute() if args.byte_genome is not None else None)
+            if args.store:
+                if args.kind != "genotype_store":
+                    raise recipe.RecipeRefusal(f"--store {args.store} builds a genotype_store, not an {args.kind}")
+                plan = dict(zip(recipe.STORES, recipe.plan_panel(args.panel, args.out.absolute(), inputs, args.threads)))[args.store]
+            else:
+                plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
             written = recipe.build_store(plan, args.ld_root, args.ld_id)
             print(f"wrote {written.path}")
             for error in record.load_record(written.path)[1]:
@@ -134,11 +165,16 @@ def main(argv: list[str] | None = None) -> int:
             if args.plan_only:
                 print(f"planned {importing.plan_path(plan.work)}; compare it with `ld-stores compare-plan`")
                 return 0
-            return report(*compare.accept(plan.original, plan.store, recorded_sha256=plan.recorded_sha256, keep=plan.keep))
+            return report(*compare.accept(plan.original, plan.store, recorded_sha256=plan.recorded_sha256,
+                                          keep=plan.keep, chain_relocation=plan.chain_relocation))
         if args.command == "import":
             plan = importing.plan_import(
                 args.ancestry, out=args.out.absolute(), work=args.work.absolute(),
-                **{name: getattr(args, name).absolute() for name in importing.INPUTS},
+                **{name: getattr(args, name).absolute() for name in importing.BASE_INPUTS},
+                fasta=args.fasta.absolute() if args.fasta is not None else None,
+                byte_genome=args.byte_genome.absolute() if args.byte_genome is not None else None,
+                join_onto=args.join_onto.absolute() if args.join_onto is not None else None,
+                ledger=args.ledger.absolute() if args.ledger is not None else None,
                 parts=args.parts.absolute() if args.parts else None, delete_parts=args.delete_parts,
                 download_workers=args.download_workers, threads=args.threads, plan_only=args.plan_only,
             )

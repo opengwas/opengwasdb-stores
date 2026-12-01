@@ -32,6 +32,7 @@ import pysam
 from scipy.stats import spearmanr
 from threadpoolctl import threadpool_limits
 
+from chromosomes import chromosome_rank
 from opengwasdb.completion.impute import impute_z_block, scalar_n_se
 from opengwasdb.encoding import DenseEafPlane, DenseSePlane, DenseZPlane
 from opengwasdb.store.open import open_store
@@ -189,7 +190,7 @@ def held_out_alids(store: Path, panels: dict[str, Path], chrom: str, block: str,
     for root in panels.values():
         shared &= panel_alids(root, chrom, block, indels_reference_first=indels_reference_first)
     ordered = np.array(sorted(shared), dtype=object)
-    rng = np.random.default_rng(seed + int(chrom) * 1_000_003)
+    rng = np.random.default_rng(seed + chromosome_rank(chrom) * 1_000_003)
     n = max(1, int(round(len(ordered) * fraction)))
     return set(rng.choice(ordered, size=n, replace=False).tolist()), len(ordered)
 

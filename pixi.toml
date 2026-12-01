@@ -315,6 +315,20 @@ release-dry = { cmd = "python3 workflow/release.py --dry-run" }
 #
 #   pixi run publish-rewrite OGS-00015 --staged <store dir>/store.opengwasdb.0.3.0 --evidence <prefix>
 publish-rewrite = { cmd = "python3 -m ogstores.publish_rewrite" }
+# Publish an accepted Increment on explicit staged deployment roots (ADR 0045 §6).
+# The engine is the pinned one (ADR 0112), and the Store's `info` format must be the
+# active `runtime.REQUIRED_FORMAT_VERSION` (0.3.0 until the transition is coordinated).
+# A 0.4.0 Increment pins its Byte Genome and dbSNP inputs through build.yaml and
+# source-record.json. A private Increment lease spans the invocation and the ordinary
+# release lock is taken only for recovery and publication, so unrelated releases run
+# while the engine works. Every Step Record must equal its plan and the Stage's digests.
+#
+#   pixi run publish-increment OGS-00011 [--increment N] [--dry-run] \
+#       --artifact-root <staged artifacts> --registry-root <staged checkout>/stores
+#
+# It never writes a configured serving root, and it leaves the Analysis Catalog to the
+# separate staged `pixi run catalog --stage` (ADR 0045 §8).
+publish-increment = { cmd = "python3 -m ogstores.publish_increment" }
 # Write an open Increment Bundle's owner-attested source-record.json from the
 # published release's records (ADR 0045 §6, #546):
 #

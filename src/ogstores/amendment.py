@@ -68,6 +68,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import shutil
 import tempfile
 from collections.abc import Iterable
@@ -360,7 +361,9 @@ def _publishing_register(b: Bundle, root: Path) -> dict[str, Any] | None:
     return latest
 
 
-def _recorded_work_files(b: Bundle, root: Path, manifest_p: Path, sidecar_p: Path) -> list[str]:
+def _recorded_work_files(
+    b: Bundle, root: Path, manifest_p: Path, sidecar_p: Path, *, register: dict[str, Any] | None = None,
+) -> list[str]:
     """The `work/` files must be the ones the last increment publication recorded (ADR 0045 §5).
 
     The increment route rewrites both files at publication and records their
@@ -375,7 +378,8 @@ def _recorded_work_files(b: Bundle, root: Path, manifest_p: Path, sidecar_p: Pat
     if problems:
         return [f"{b.store_id}: membership cannot be compared: {problem}" for problem in problems]
     try:
-        register = _publishing_register(b, root)
+        if register is None:
+            register = _publishing_register(b, root)
     except ValueError as exc:
         return [f"{b.store_id}: membership cannot be compared: {exc}"]
     entries = (register or {}).get("increments")
@@ -409,6 +413,24 @@ def _recorded_work_files(b: Bundle, root: Path, manifest_p: Path, sidecar_p: Pat
                 f"(sha256 {actual}, recorded {entry.get(key)!r}): no publication wrote it"
             )
     return changes
+
+
+def increment_work_current(b: Bundle, artifact_root: Path | str) -> bool:
+    """Whether committed Increment evidence accounts for both current build work files."""
+    root = Path(artifact_root)
+    if os.path.lexists(paths.publication_marker(b.store_id, root)):
+        return False
+    manifest_p = paths.build_manifest_path(b.store_id, root)
+    sidecar_p = paths.build_manifest_sidecar_path(b.store_id, root)
+    if not all(p.is_file() and not p.is_symlink() for p in (manifest_p, sidecar_p)):
+        return False
+    try:
+        recorded = _publishing_register(b, root)
+        if not recorded or recorded.get("success") is not True or not recorded.get("increments"):
+            return False
+        return not _recorded_work_files(b, root, manifest_p, sidecar_p, register=recorded)
+    except (OSError, ValueError):
+        return False
 
 
 def membership_changes(b: Bundle, artifact_root: Path | str) -> list[str]:
@@ -523,7 +545,14 @@ def increment_changes(
             ),
         )
         for relative, text in texts.items():
-            (folded_root / relative).write_text(text, encoding="utf-8")
+            destination = folded_root / relative
+            # Retain unrelated input links for bundle.check, but never follow a link
+            # when overlaying a folded file in this private scratch copy.
+            try:
+                paths.require_unlinked_stage_path(destination, folded_root)
+            except paths.StageIsolationError as exc:
+                return [f"{store_id}: increment {name} cannot fold {relative}: {exc}"]
+            destination.write_text(text, encoding="utf-8")
         folded = bundle_module.load(store_id, registry_root=folded_root.parent)
         errors = list(bundle_module.check(folded))
         if errors:

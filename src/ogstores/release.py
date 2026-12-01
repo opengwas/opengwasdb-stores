@@ -128,7 +128,7 @@ UNSAFE_OPTIONS: frozenset[str] = frozenset({
 })
 ALLOWED_OPTIONS: str = (
     "release ids or `all`, --config key=value ..., --cores N, --dry-run, "
-    "--keep-going, --rerun-incomplete, --resolve-snapshot restore|delete"
+    "--keep-going, --rerun-incomplete, --resolve-snapshot restore|delete, --stage"
 )
 SNAPSHOT_RESOLUTIONS: frozenset[str] = frozenset({"restore", "delete"})
 
@@ -152,6 +152,8 @@ class Invocation:
     keep_going: bool = False
     rerun_incomplete: bool = False
     resolve_snapshot: str | None = None
+    stage: bool = False
+    staged_store_ids: frozenset[str] | None = None
 
 
 def parse_invocation(argv: Iterable[str]) -> Invocation:
@@ -163,6 +165,8 @@ def parse_invocation(argv: Iterable[str]) -> Invocation:
         word = words[i]
         if word in ("-n", "--dry-run", "--dryrun"):
             inv.dry_run = True
+        elif word == "--stage":
+            inv.stage = True
         elif word in ("-k", "--keep-going"):
             inv.keep_going = True
         elif word in ("--rerun-incomplete", "--ri"):
@@ -224,8 +228,10 @@ def _cores(value: str) -> str:
     return value
 
 
-def snakemake_directory() -> Path:
-    """The directory every Snakemake run starts in: the repository root, unless a test names another."""
+def snakemake_directory(inv: Invocation | None = None) -> Path:
+    """Keep staged workflow metadata in the staged checkout."""
+    if inv is not None and inv.stage:
+        return Path(inv.config["registry_root"]).parent
     return Path(os.environ.get(SNAKEMAKE_DIRECTORY_ENV) or paths.REPO_ROOT)
 
 
@@ -445,12 +451,13 @@ def scheduled_releases(dry_run_output: str) -> list[tuple[str, str]]:
     return sorted({(root, store_id) for root, store_id, _step in scheduled_jobs(dry_run_output)})
 
 
-def registered_ids(registry_root: Path) -> list[str]:
+def registered_ids(registry_root: Path, *, selected: frozenset[str] | None = None) -> list[str]:
     if not registry_root.is_dir():
         return []
     return sorted(
         d.name for d in registry_root.iterdir()
-        if d.is_dir() and paths.is_valid_store_id(d.name) and (d / "release.yaml").is_file()
+        if (selected is None or d.name in selected)
+        and d.is_dir() and paths.is_valid_store_id(d.name) and (d / "release.yaml").is_file()
     )
 
 
@@ -490,7 +497,7 @@ def _cleanup_metadata(inv: Invocation, files: Iterable[Path], *, root: Path) -> 
     argv = [sys.executable, "-m", "snakemake", "--snakefile", str(SNAKEFILE), "--cleanup-metadata", *files]
     if inv.config:
         argv += ["--config", *(f"{key}={value}" for key, value in inv.config.items())]
-    result = subprocess.run(argv, cwd=snakemake_directory(), env=snakemake_env(root), capture_output=True, text=True)
+    result = subprocess.run(argv, cwd=snakemake_directory(inv), env=snakemake_env(root), capture_output=True, text=True)
     output = result.stdout + result.stderr
     if result.returncode != 0 and "because the metadata was not present" not in output:
         raise RuntimeError(f"Could not clear Snakemake's metadata for {', '.join(files)}:\n{output}")
@@ -557,7 +564,10 @@ def finish_publication(inv: Invocation, store_id: str, root: Path | str) -> bool
     the next run repeats this function, cleanup included. Returns whether a
     publication was pending.
     """
-    marker = register.complete_publication(store_id, root, finalize=False)
+    marker = register.complete_publication(
+        store_id, root, finalize=False,
+        staged_registry=Path(inv.config["registry_root"]) if inv.stage else None,
+    )
     if marker is None:
         return False
     _cleanup_metadata(inv, publication_outputs(marker, store_id, Path(root)), root=Path(root))
@@ -587,8 +597,9 @@ class ReleaseLocks:
     holds its holder's pid for the refusal message.
     """
 
-    def __init__(self, root: Path | str) -> None:
+    def __init__(self, root: Path | str, *, staged: bool = False) -> None:
         self.root = Path(root)
+        self.staged = staged
         self._fds: dict[str, int] = {}
 
     def holds(self, store_id: str) -> bool:
@@ -601,16 +612,20 @@ class ReleaseLocks:
         lock_p.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(lock_p, os.O_RDWR | os.O_CREAT, 0o644)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            holder = _holder(fd)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ReleaseInProgressError(
+                    f"a run of {store_id} is in progress ({_holder(fd)}). Nothing was written; "
+                    "wait for it to finish."
+                ) from None
+            if self.staged:
+                paths.require_unshared_stage_file(lock_p, os.fstat(fd))
+            os.ftruncate(fd, 0)
+            os.pwrite(fd, f"pid {os.getpid()}, started {run.utc_stamp()}\n".encode(), 0)
+        except BaseException:
             os.close(fd)
-            raise ReleaseInProgressError(
-                f"a run of {store_id} is in progress ({holder}). Nothing was written; "
-                "wait for it to finish."
-            ) from None
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, f"pid {os.getpid()}, started {run.utc_stamp()}\n".encode(), 0)
+            raise
         self._fds[store_id] = fd
 
     def try_acquire(self, store_id: str) -> bool:
@@ -633,6 +648,41 @@ class ReleaseLocks:
         return tuple(self._fds.values())
 
 
+class _StagedReleaseLocks(ReleaseLocks):
+    """Keep normal staged writes out of the Increment's shared partial Store path."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root, staged=True)
+        self._increments = ReleaseLocks(paths.increment_locks_root(root), staged=True)
+
+    def acquire(self, store_id: str) -> None:
+        if self.holds(store_id):
+            return
+        lock_path = paths.release_lock_path(store_id, self._increments.root)
+        paths.require_no_serving_aliases((lock_path,))
+        paths.require_unlinked_stage_path(lock_path, self.root)
+        paths.require_stage_write_path(lock_path, self.root)
+        try:
+            self._increments.acquire(store_id)
+        except ReleaseInProgressError as exc:
+            raise ReleaseInProgressError(f"cannot take the private Increment lock for {store_id}: {exc}") from None
+        try:
+            super().acquire(store_id)
+        except BaseException:
+            self._increments.release(store_id)
+            raise
+
+    def release(self, store_id: str) -> None:
+        try:
+            super().release(store_id)
+        finally:
+            self._increments.release(store_id)
+
+    def fds(self) -> tuple[int, ...]:
+        # Snakemake must continue to hold both leases if its entry point dies.
+        return super().fds() + self._increments.fds()
+
+
 def lock_holder(store_id: str, root: Path | str) -> str | None:
     """Who holds a release's lock, or None; it reads, never creates or writes."""
     lock_p = paths.release_lock_path(store_id, root=root)
@@ -650,9 +700,14 @@ def lock_holder(store_id: str, root: Path | str) -> str | None:
         os.close(fd)
 
 
-def held_by_live_runs(registry_root: Path, root: Path | str) -> frozenset[str]:
+def held_by_live_runs(
+    registry_root: Path, root: Path | str, *, selected: frozenset[str] | None = None,
+) -> frozenset[str]:
     """The registered releases whose lock a live run holds; it reads, never writes."""
-    return frozenset(store_id for store_id in registered_ids(registry_root) if lock_holder(store_id, root) is not None)
+    return frozenset(
+        store_id for store_id in registered_ids(registry_root, selected=selected)
+        if lock_holder(store_id, root) is not None
+    )
 
 
 def release_outputs(store_id: str, root: Path | str) -> list[Path]:
@@ -676,7 +731,7 @@ def recover_releases(inv: Invocation, registry_root: Path, root: Path, locks: Re
     business. A lock taken only for recovery is released at once.
     """
     messages: list[str] = []
-    for store_id in registered_ids(registry_root):
+    for store_id in registered_ids(registry_root, selected=inv.staged_store_ids):
         held_before = locks.holds(store_id)
         if not held_before and not locks.try_acquire(store_id):
             continue
@@ -798,7 +853,8 @@ def snakemake_env(
 
 
 def _run_snakemake(
-    argv: list[str], lock_fds: tuple[int, ...], extra_env: dict[str, str] | None = None, *, root: Path
+    argv: list[str], lock_fds: tuple[int, ...], extra_env: dict[str, str] | None = None, *,
+    root: Path, inv: Invocation | None = None,
 ) -> tuple[int, int | None]:
     """Run Snakemake under the parent-death supervisor; return its exit code and any interrupt.
 
@@ -816,7 +872,7 @@ def _run_snakemake(
     env = snakemake_env(root, {run.ENTRY_POINT_PID_ENV: str(os.getpid()), **(extra_env or {})})
     proc = subprocess.Popen(
         run._supervised_command(argv, liveness_read, status_write),
-        cwd=snakemake_directory(),
+        cwd=snakemake_directory(inv),
         env=env,
         start_new_session=True,
         pass_fds=(liveness_read, status_write, *lock_fds),
@@ -873,7 +929,7 @@ def _dry_run(inv: Invocation, registry_root: Path, root: Path, force: bool) -> i
             dry_run=True,
             force_run=force_run_files(inv, force, requested, registry_root, root),
         ),
-        cwd=snakemake_directory(), env=snakemake_env(root, create=False),
+        cwd=snakemake_directory(inv), env=snakemake_env(root, create=False),
         capture_output=True, text=True
     )
     sys.stdout.write(result.stdout)
@@ -881,6 +937,7 @@ def _dry_run(inv: Invocation, registry_root: Path, root: Path, force: bool) -> i
     if result.returncode != 0:
         return result.returncode
     scheduled = scheduled_releases(result.stdout + result.stderr)
+    _require_staged_schedule(inv, root, scheduled)
     jobs = scheduled_jobs(result.stdout + result.stderr)
     try:
         bundle.refuse_unbuildable(_bundles(registry_root, (store_id for _, store_id in scheduled)))
@@ -893,7 +950,7 @@ def _dry_run(inv: Invocation, registry_root: Path, root: Path, force: bool) -> i
             registry_root=registry_root,
             artifact_root=root,
             forced=run.forced_releases(force, inv.targets),
-            held=held_by_live_runs(registry_root, root),
+            held=held_by_live_runs(registry_root, root, selected=inv.staged_store_ids),
         )
     except amendment.AmendmentError as exc:
         print(f"release-dry: the real run would refuse:\n{exc}")
@@ -915,7 +972,7 @@ def _dry_run(inv: Invocation, registry_root: Path, root: Path, force: bool) -> i
     # A pending marker under a live run's lock is that run's publication in
     # progress, not one a crash interrupted, whether or not this plan schedules
     # the release (review round 4 of #196).
-    for store_id in registered_ids(registry_root):
+    for store_id in registered_ids(registry_root, selected=inv.staged_store_ids):
         if store_id in busy or not paths.publication_marker(store_id, root=root).exists():
             continue
         holder = lock_holder(store_id, root)
@@ -1044,6 +1101,7 @@ GUARD_ERRORS: tuple[type[BaseException], ...] = (
     run.ForceSnapshotPendingError,
     run.PublicationPendingError,
     register.PublicationError,
+    paths.StageIsolationError,
     runtime.RuntimeGuardError,
     resources.IndexedSubsetRuntimeError,
     resources.ObservedViewCheckRuntimeError,
@@ -1053,6 +1111,30 @@ GUARD_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+def _recover_staged_increment_publications(
+    inv: Invocation, requested: list[str], root: Path, locks: ReleaseLocks,
+) -> None:
+    """Settle committed Increment transitions before comparing bundle and work membership."""
+    for store_id in sorted(requested):
+        locks.acquire(store_id)
+    for store_id in sorted(inv.staged_store_ids or requested):
+        marker_path = paths.publication_marker(store_id, root)
+        if not os.path.lexists(marker_path):
+            continue
+        held_before = locks.holds(store_id)
+        if not held_before and not locks.try_acquire(store_id):
+            continue
+        try:
+            paths.require_unlinked_stage_path(marker_path, root)
+            paths.require_stage_write_path(marker_path, root)
+            marker = register.load_publication_marker(store_id, root)
+            if marker is not None and "increment" in marker and finish_publication(inv, store_id, root):
+                print(f"release: completed the interrupted publication of {store_id}")
+        finally:
+            if not held_before:
+                locks.release(store_id)
+
+
 def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: ReleaseLocks) -> int:
     """Recovery, preflight, snapshot, the run and settlement, with `locks` taken as needed."""
     # A named release the contract does not let this workflow build is
@@ -1060,17 +1142,17 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
     requested, left_out = resolve_targets(inv, registry_root)
     for refusal in left_out:
         print(f"release: left out of `all`: {refusal}")
-    # So is a bundle that no longer plans the Store it published, beyond the
-    # one amendment ADR 0037 allows, gaining a `complete` block (#305). One
-    # another live run holds has records that run may be rewriting: it is
-    # checked once this run holds its lock, before any job, or the run is
-    # refused as in progress.
+    if inv.stage:
+        _recover_staged_increment_publications(inv, requested, root, locks)
+    # Refuse a bundle whose plan changed beyond ADR 0037's permitted new
+    # `complete` block (#305). Defer an already locked release's check until
+    # this run can hold its lock, because that release's records may be changing.
     held = amendment.refuse_changed_bundles(
         requested,
         registry_root=registry_root,
         artifact_root=root,
         forced=run.forced_releases(force, inv.targets),
-        held=held_by_live_runs(registry_root, root),
+        held=held_by_live_runs(registry_root, root, selected=inv.staged_store_ids),
     )
     for store_id in sorted({*requested, *held}):
         locks.acquire(store_id)
@@ -1104,7 +1186,7 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
     force_run = force_run_files(inv, force, requested, registry_root, root)
     plan = subprocess.run(
         snakemake_argv(inv, dry_run=True, force_run=force_run),
-        cwd=snakemake_directory(), env=snakemake_env(root, create=False),
+        cwd=snakemake_directory(inv), env=snakemake_env(root, create=False),
         capture_output=True, text=True
     )
     if plan.returncode != 0:
@@ -1112,6 +1194,7 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
         sys.stderr.write(plan.stderr)
         return plan.returncode
     scheduled = scheduled_releases(plan.stdout + plan.stderr)
+    _require_staged_schedule(inv, root, scheduled)
     jobs = scheduled_jobs(plan.stdout + plan.stderr)
     if not scheduled:
         print("release: nothing to be done; every requested release is up to date")
@@ -1163,11 +1246,15 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
             run.fault_boundary("snapshots-taken")
             # The hand-off spares the Snakefile's `onstart` check from probing
             # the same runtime's subcommands again; it still checks the pin.
+            child_env = {runtime.VERIFIED_RUNTIME_ENV: identity.handoff()}
+            if inv.stage:
+                child_env[run.STAGED_REGISTRY_ROOT_ENV] = str(registry_root)
             returncode, interrupted = _run_snakemake(
                 snakemake_argv(inv, dry_run=False, extra_config={"release_run": stamp}, force_run=force_run),
                 locks.fds(),
-                extra_env={runtime.VERIFIED_RUNTIME_ENV: identity.handoff()},
+                extra_env=child_env,
                 root=root,
+                inv=inv,
             )
         except (KeyboardInterrupt, _Interrupted) as exc:
             # Interrupted before Snakemake started: any snapshot this run took is
@@ -1198,28 +1285,78 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
     return returncode
 
 
+def _require_staged_schedule(inv: Invocation, root: Path, scheduled: list[tuple[str, str]]) -> None:
+    if inv.staged_store_ids is not None:
+        for scheduled_root, store_id in scheduled:
+            if Path(scheduled_root) != root or store_id not in inv.staged_store_ids:
+                raise paths.StageIsolationError(f"unexpected scheduled release {scheduled_root}/{store_id}")
+
+
+def _stage_destinations(inv: Invocation) -> tuple[Path, Path]:
+    root, registry = paths.staged_roots(inv.config.get("artifact_root"), inv.config.get("registry_root"))
+    paths.require_local_stage_links(registry, registry)
+    metadata = registry.parent / ".snakemake"
+    tmp = paths.entry_point_tmp_dir(root)
+    for directory in (metadata, tmp):
+        paths.require_local_stage_links(directory, directory, writable=True)
+    locks_dir = root / paths.RELEASE_LOCKS_DIRNAME
+    paths.require_local_stage_links(locks_dir, locks_dir)
+    destinations = [metadata, tmp, locks_dir]
+    if inv.resolve_snapshot is None:
+        requested, _ = resolve_targets(inv, registry)
+        with_parents = _named_releases_and_parents(requested, registry)
+    else:
+        requested, with_parents = inv.targets, []
+    inv.staged_store_ids = frozenset(requested) | frozenset(store_id for store_id, _ in with_parents)
+    for store_id in sorted(inv.staged_store_ids):
+        paths.require_stage_write_path(paths.release_lock_path(store_id, root), locks_dir)
+        paths.require_stage_release_writes(store_id, root, registry)
+        artifacts = paths.store_dir(store_id, root=root)
+        staged_bundle = registry / store_id
+        destinations.extend((artifacts, staged_bundle, staged_bundle / "validation.yaml"))
+    for _, loaded in with_parents:
+        for step in plan_steps(loaded, artifact_root=root):
+            for output in step.outputs:
+                destination = registry.parent / output
+                paths.require_stage_write_path(destination, root)
+                destinations.append(destination)
+                if step.name == "variant-reference":
+                    partial = run.variant_reference_partial_path(destination)
+                    paths.require_stage_write_path(partial, root)
+                    destinations.append(partial)
+    paths.require_no_serving_aliases(destinations)
+    inv.config.update(artifact_root=str(root), registry_root=str(registry))
+    return root, registry
+
+
 def main(argv: Iterable[str]) -> int:
     try:
         inv = parse_invocation(argv)
         force = run.force_requested(inv.config.pop("force", None))
+        if inv.stage:
+            root, registry_root = _stage_destinations(inv)
+        else:
+            if paths.serving_paths_configured():
+                raise paths.StageIsolationError("serving paths are set; pass --stage with explicit staged paths")
+            registry_root = paths.REPO_ROOT / inv.config.get("registry_root", "stores")
+            root = paths.artifact_root(inv.config.get("artifact_root"))
+    except bundle.NotBuildableError as exc:
+        print(f"release: {exc}", file=sys.stderr)
+        return 1
     except (UsageError, ValueError) as exc:
         print(f"release: {exc}", file=sys.stderr)
         return 2
-    registry_root = Path(inv.config.get("registry_root", "stores"))
-    if not registry_root.is_absolute():
-        registry_root = paths.REPO_ROOT / registry_root
-    root = paths.artifact_root(inv.config.get("artifact_root"))
     if ", " in str(root):
         print(f"release: the artifact root {root} contains ', ', which the preflight cannot parse", file=sys.stderr)
         return 2
-    if inv.dry_run:
-        return _dry_run(inv, registry_root, root, force)
     if inv.resolve_snapshot is not None and force:
         print("release: --resolve-snapshot takes no --config force", file=sys.stderr)
         return 2
 
-    locks = ReleaseLocks(root)
+    locks = _StagedReleaseLocks(root) if inv.stage else ReleaseLocks(root)
     try:
+        if inv.dry_run:
+            return _dry_run(inv, registry_root, root, force)
         if inv.resolve_snapshot is not None:
             locks.acquire(inv.targets[0])
             print(resolve_snapshot(inv, inv.targets[0], root, inv.resolve_snapshot))

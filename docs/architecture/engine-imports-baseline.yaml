@@ -175,6 +175,10 @@ imports:
     name: opengwasdb.query.query_store
   - file: tools/check_allele_orientation.py
     name: opengwasdb.readers.gwas_ssf.GwasSsfReader
+  # Decided by the owner on 2026-11-29 (opengwas/opengwasdb#519, ADR 0109): the LD-panel tools'
+  # ploidy, PAR bounds, chromosome order and copy-weighted allele counts are the engine's, not copied here.
+  - file: tools/ld-panel/chromosomes.py
+    name: opengwasdb.variants.normalise.chromosome_rank
   - file: tools/ld-panel/compare_eur_imputation.py
     name: opengwasdb.completion.impute.impute_z_block
   - file: tools/ld-panel/compare_eur_imputation.py
@@ -190,8 +194,24 @@ imports:
     name: opengwasdb.encoding.DenseZPlane
   - file: tools/ld-panel/compare_eur_imputation.py
     name: opengwasdb.store.open.open_store
+  - file: tools/ld-panel/construct_block.py
+    name: opengwasdb.ld.build.alleles
+  - file: tools/ld-panel/construct_block.py
+    name: opengwasdb.variants.normalise.normalise_chromosome
+  - file: tools/ld-panel/construct_block.py
+    name: opengwasdb.variants.ploidy.MALE_X_CODING
+  - file: tools/ld-panel/construct_block.py
+    name: opengwasdb.variants.ploidy.Zone
+  - file: tools/ld-panel/construct_block.py
+    name: opengwasdb.variants.ploidy.span_zone
   - file: tools/ld-panel/heldout_calibration.py
     name: opengwasdb.completion.impute.impute_z_block
+  - file: tools/ld-panel/make_non_autosomal_regions.py
+    name: opengwasdb.variants.ploidy.X_PARS
+  - file: tools/ld-panel/make_non_autosomal_regions.py
+    name: opengwasdb.variants.ploidy.Y_PARS
+  - file: tools/ld-panel/make_non_autosomal_regions.py
+    name: opengwasdb.variants.ploidy.span_zone
   - file: tools/ld-panel/smoke_test_consumer.py
     name: opengwasdb.completion.ld_panel.list_all_blocks
   - file: tools/ld-panel/smoke_test_consumer.py

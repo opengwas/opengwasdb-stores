@@ -30,7 +30,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ld_registry import recipe
+from ld_registry import byte_genome as genome, recipe
+from ld_registry.argv import options, values
+from ld_registry.record import record_path
 from ld_registry.recipe import CommandRunner, RecipeRefusal, run_command, run_in_environment
 from ld_registry.writer import Written, write_record
 from ogstores.store_info import Runner
@@ -39,8 +41,9 @@ from ogstores.store_size import store_size_on_disk
 #: The ancestries the engine's importer can read: its source URL and panel are Pan-UKB EUR's.
 ANCESTRIES: tuple[str, ...] = ("EUR",)
 ANCESTRY_ISSUE = "opengwas/ogld#104"
-#: The four inputs, as the engine's options and its plan identity's `inputs` name them, in its order.
-INPUTS: tuple[str, ...] = ("metadata", "variants", "chain", "fasta")
+#: The three input files both engines read, followed by the legacy reference.
+BASE_INPUTS: tuple[str, ...] = ("metadata", "variants", "chain")
+INPUTS: tuple[str, ...] = (*BASE_INPUTS, "fasta")
 SCRIPT = "opengwasdb ld import"
 
 
@@ -77,6 +80,15 @@ class ImportPlan:
     def plan_path(self) -> Path:
         return plan_path(self.work)
 
+    def read_paths(self) -> list[Path]:
+        """The import's paths that must exist before the engine runs."""
+        paths = list(self.inputs.values())
+        if genome.SOURCE_KEY in self.inputs:
+            _, sidecar = recipe.require_byte_genome(self.inputs[genome.SOURCE_KEY])
+            paths.append(sidecar)
+        paths.extend(Path(value) for flag, value in options(self.command) if flag in ("--ledger", "--join-onto"))
+        return paths
+
 
 def plan_import(
     ancestry: str,
@@ -86,7 +98,10 @@ def plan_import(
     metadata: Path,
     variants: Path,
     chain: Path,
-    fasta: Path,
+    fasta: Path | None = None,
+    byte_genome: Path | None = None,
+    join_onto: Path | None = None,
+    ledger: Path | None = None,
     parts: Path | None = None,
     delete_parts: bool = False,
     download_workers: int | None = None,
@@ -95,10 +110,25 @@ def plan_import(
 ) -> ImportPlan:
     """The import of `ancestry`'s Store at `out`, in #10's argument order. An option not given is the engine's default."""
     require_ancestry(ancestry)
-    inputs = {"metadata": Path(metadata), "variants": Path(variants), "chain": Path(chain), "fasta": Path(fasta)}
+    if (fasta is None) == (byte_genome is None):
+        raise RecipeRefusal("give exactly one of --fasta and --byte-genome")
+    if join_onto is not None:
+        recipe.require_read_only_donor(join_onto, out, work)
+    inputs = {"metadata": Path(metadata), "variants": Path(variants), "chain": Path(chain)}
     command = ["opengwasdb", "ld", "import", str(out), "--work", str(work)]
-    for name in INPUTS:
+    for name in BASE_INPUTS:
         command += [f"--{name}", str(inputs[name])]
+    if byte_genome is not None:
+        inputs[genome.SOURCE_KEY] = Path(byte_genome)
+        command += [genome.FLAG, str(byte_genome)]
+    else:
+        assert fasta is not None
+        inputs["fasta"] = Path(fasta)
+        command += ["--fasta", str(fasta)]
+    if ledger is not None:
+        command += ["--ledger", str(ledger)]
+    if join_onto is not None:
+        command += ["--join-onto", str(join_onto)]
     if parts is not None:
         command += ["--parts", str(parts)]
     if delete_parts:
@@ -115,7 +145,7 @@ def plan_import(
 
 def rebuild_section(plan: ImportPlan, version: str, environment: str) -> dict[str, Any]:
     """The import's `rebuild` (`recipe.rebuild_section`), naming each input by its path."""
-    inputs = {name: {"path": str(plan.inputs[name])} for name in INPUTS}
+    inputs = {name: {"path": str(path)} for name, path in plan.inputs.items()}
     return recipe.rebuild_section(plan.commands, version, environment, SCRIPT, inputs=inputs)
 
 
@@ -123,10 +153,18 @@ def plan_store(plan: ImportPlan, *, run: CommandRunner = run_command, help_runne
     """Run `plan`'s plan-only import, and return its plan's path. It writes no record and creates no Store."""
     if not plan.plan_only:
         raise ValueError("plan_store runs a plan-only import; import_store runs a full one")
-    recipe.refuse_before_running(plan.store, plan.inputs.values())
+    recipe.refuse_before_running(plan.store, plan.read_paths())
     recipe.require_plan_only(help_runner)
     run_in_environment(plan.commands, plan.store, run)
     return plan.plan_path
+
+
+def _require_registry_outside_donor(plan: ImportPlan, ld_root: Path, ld_id: str) -> None:
+    path = record_path(ld_root, ld_id)
+    for value in values(plan.command, "--join-onto"):
+        donor = Path(value).resolve()
+        if any(target.resolve().is_relative_to(donor) for target in (ld_root, path.parent, path)):
+            raise RecipeRefusal(f"--ld-root {ld_root}: the registry write would be inside the read-only --join-onto Store {value}")
 
 
 def import_store(
@@ -148,10 +186,12 @@ def import_store(
     """
     if plan.plan_only:
         raise RecipeRefusal("a plan-only import writes no record; run it with plan_store")
+    _require_registry_outside_donor(plan, ld_root, ld_id)
     recording = recipe.refuse_before_recording(
-        plan.store, plan.inputs.values(), ld_root=Path(ld_root), ld_id=ld_id, version=version, environment=environment
+        plan.store, plan.read_paths(), ld_root=Path(ld_root), ld_id=ld_id, version=version, environment=environment
     )
     run_in_environment(plan.commands, plan.store, run)
+    _require_registry_outside_donor(plan, ld_root, ld_id)
     return write_record(
         ld_root, ld_id, plan.store, runner=info_runner, size=size, rebuild=rebuild_section(plan, *recording),
     )

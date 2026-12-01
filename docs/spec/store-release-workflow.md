@@ -195,8 +195,17 @@ naming `post.ld_stores`. The pairs are rendered sorted by ancestry. The LD Store
 here: the engine counts it unclumped and reports it under `not_clumped.no_ld_store`.
 
 The planned `validate` carries the same `--ld-store` pairs when `post.clumps` is declared,
-so that `clumps.reclump` runs instead of being reported as a skip. `register` records
-`observed.has_clumps` (null when the recipe plans no `clump` step, as `has_rho`) and the
+so that `clumps.reclump` runs instead of being reported as a skip. A recipe may also
+declare `post.ld_stores_y` and `post.ld_stores_mt` (#572). Both steps use the same
+`--ld-store-y` and `--ld-store-mt` pairs, sorted by ancestry within each mapping.
+Every Y or MT entry needs an ordinary `post.ld_stores` entry for that ancestry.
+An ancestry key cannot contain `=`, which separates it from the path in the CLI.
+For a CPRA recipe or a recipe declaring these optional mappings, validation takes
+the mapping even when the recipe skips the Clumps step. Each path is an explicit
+input of any Clumps or validation step that uses it.
+
+`register` records `observed.has_clumps` (null when the recipe plans no
+`clump` step, as `has_rho`) and the
 `n_loci_5e8` and `n_unclumped_5e8` the step's JSON printed; the engine prints both as null
 when it clumped nothing, which is recorded as null. The runtime guard probes `clump` like
 any command a scheduled plan names.
@@ -241,17 +250,74 @@ The Build Recipe says *what* to build; configuration says *where* it lands. An a
 
 A workflow config override and the environment variable are per-invocation overrides for CI, a developer laptop, or a one-off run. Name the Store Release ids before `--config`, because it takes every word after it as a `key=value`. The `release` and `release-dry` tasks pass those words to Snakemake as given; they once ended in a bare `--`, which made Snakemake read the override as a target (#195). The tracked `ogstores.yaml` names this deployment's default root and is the reviewed place to change it. `plan()` never reads the root from `build.yaml`: the workflow resolves it once and passes it in, and the build command published in the master list is rendered under the same resolved root.
 
+### Staging beside the serving Artifact Root
+
+For a side-by-side rebuild (#567), `pixi run release --stage` and `pixi run
+release-dry --stage` require explicit, absolute `--config artifact_root=...`
+and `registry_root=...` values. Set `OPENGWASDB_SERVING_ARTIFACT_ROOT` to the
+Artifact Root in use and `OPENGWASDB_SERVING_REGISTRY_ROOT` to the `stores/`
+directory of its registry checkout. The two environment variables describe
+the protected deployment and require `--stage` on the operator command.
+
+The staged Artifact Root holds Stores and records under their usual
+`OGS-xxxxx/` paths. The separate staged checkout holds the Release Bundles
+and Snakemake metadata. Before taking locks, the entry point resolves aliases
+and symlinks, checks both possible serving checkout locations when the
+serving registry is linked elsewhere, and refuses paths that escape the
+staged trees. It checks the selected Store Releases, their lineage parents,
+and the shared workflow directories. It also refuses when a serving Store,
+step record or Release Bundle resolves into those staged destinations.
+This includes links from a different serving Store Release ID. The serving
+check uses the release and bundle directories and their immediate entries
+at known artifact boundaries. It leaves nested Store payloads untraversed.
+Staged writes also refuse regular files with multiple hard links. The check
+covers selected release artifacts and Validation Records, declared outputs,
+the selected locks, and shared Snakemake metadata and scratch. Source inputs
+remain readable, including files under the release's `source/` directory.
+Lock acquisition checks the open file again before truncating it.
+A named staged run recovers pending publications for those releases.
+Registration checks the actual bundle and release paths. Every replay of a
+pending publication, including the handoff to Reference Completion, checks
+its recorded Validation Record path against the selected staged bundle.
+Staged publication and replay recheck the writable tree before changing
+Stores, archives or records. If that check refuses, the pending marker stays
+in place. Clear the conflict and retry with the same stage arguments and
+protected serving paths.
+
+See the [cutover and rollback runbook](../staged-release-cutover.md) for the
+staged Analysis Catalog and the paired deployment activation.
+
 ### Temporary files stay on the artifact root
 
 Every step's subprocess runs with `TMPDIR`, `TMP` and `TEMP` set to `<artifact root>/<store id>/tmp` (`paths.tmp_dir`, set once in `run.step_env`), and the entry point's own Snakemake run uses `<artifact root>/.tmp` (`paths.entry_point_tmp_dir`). `opengwasdb` spills through `tempfile`, which follows `TMPDIR`, and `/tmp` is on a small root filesystem: OGS-00009's release died with `No space left on device` that way (#312). Both directories are created when missing, with no configuration. Their contents belong to the step that wrote them, which removes them; nothing here deletes the directory. A step killed mid-run (a signal, or `ENOSPC`) leaves its spill there until it is removed by hand (#316).
 
 ### The passthrough rule
 
-`options` keys are `opengwasdb` flag names. `plan()` renders `key: value` as `--key value` and booleans as bare flags. Option semantics remain opaque apart from two bounded exceptions: validation worker-count forwarding ([ADR 0023, stores#358 amendment](../adr/0023-the-registry-store-seam-is-a-command-line.md)) and variant-reference destination equality ([ADR 0031](../adr/0031-pure-planning-runtime-artifact-existence.md)). The registry does not know what `--min-cor` means and must not acquire a copy of `opengwasdb`'s parameter schema.
+`options` keys are `opengwasdb` flag names. `plan()` renders `key: value` as `--key value` and booleans as bare flags. Validation reuses the writer's declared worker count and CPRA reference paths ([ADR 0023](../adr/0023-the-registry-store-seam-is-a-command-line.md)). The Variant Reference pre-stage checks destination equality ([ADR 0031](../adr/0031-pure-planning-runtime-artifact-existence.md)). The engine owns the rest of its option schema.
 
 Other unrecognised or invalid flags fail in the CLI argument parser in milliseconds, before any expensive work. That is the intended validation mechanism: the schema is enforced once, where it is defined.
 
 `plan()` composes only the arguments that are the registry's own facts — store identity, the derived build manifest path, and artifact paths. Everything else comes from `options`.
+
+### CPRA reference inputs
+
+For a 0.4.0 Store, declare `byte-genome` and `dbsnp` together in the applicable
+`build.options` or `complete.options`. Each takes one non-empty path. The
+recipe loader rejects duplicate pin keys before constructing the options map.
+The runtime guard requires the pair and enabled validation for each scheduled
+0.4.0 writer. Each phase's validation receives the two paths from its writer,
+and both Steps list them as inputs. The workflow schedules the external reference paths
+alongside the predecessor records for completion, Clumps and validation.
+A release that completes its own Store must explicitly
+declare the same two paths in both phases. A two-id child declares its own
+`complete.options`. The engine checks the inputs against the published
+parent's Reference Sequence and dbSNP provenance at completion.
+
+Before staging, freeze the Byte Genome and its matching sidecar, the derived
+dbSNP table and its provenance, and the ordinary and chromosome-specific LD
+Stores the recipe names. Use the released engine to confirm the applicable
+`variant_table.ref_alt`, `variant_table.indel_left_aligned`,
+`variant_table.rsid_dbsnp`, and `clumps.reclump` validation results (#566).
 
 ### Retired: `builder.entrypoint`
 
@@ -424,7 +490,7 @@ Internally it is a lookup table -- `("dense", "observed_only")` to `build-dense-
 
 It reads `build.yaml` and `release.yaml` and nothing else: no I/O beyond path construction, no store opened, no `analyses.tsv` row read. The artifact root is not one of those reads -- it is deployment configuration, resolved by the caller with `paths.artifact_root()` and passed in (issue #126). So it is deterministic and testable by string comparison, and it is the only place in this repository that knows how to invoke `opengwasdb` -- which is why the Snakefile's rules and the master list's `build_command` are two renderings of one thing and cannot disagree.
 
-A Build Recipe may also declare an optional `variant_reference` pre-build stage for the Dense-VCF and Hybrid builders (issue #145). `plan()` then prepends an `extract-variant-reference` Step and appends the artifact to the build step's inputs. The declared destination must equal the build step's `--variant-reference` option -- the bounded path-equality exception in [ADR 0031](../adr/0031-pure-planning-runtime-artifact-existence.md), alongside validation worker forwarding in [ADR 0023's stores#358 amendment](../adr/0023-the-registry-store-seam-is-a-command-line.md) -- but whether the artifact already exists is a runtime fact the executor decides when the step runs, never the planner (ADR 0031, issue #147). One present artifact is not used as provided: one whose header names the routing column `source_keys`, which `extract-variant-reference` wrote before opengwasdb v0.6.0 renamed it `routed_source_keys` and began recording the lift's re-orientation in `reoriented_keys` (opengwas/opengwasdb#354). Every reader at that engine refuses such an artifact, so the executor refuses it first, with `UnmarkedVariantReferenceError` and a failed record, runs nothing and deletes nothing; deleting it lets the next run extract it again (ADR 0031's amendment).
+A Build Recipe may also declare an optional `variant_reference` pre-build stage for the Dense-VCF and Hybrid builders (issue #145). `plan()` then prepends an `extract-variant-reference` Step and appends the artifact to the build step's inputs. The declared destination must equal the build step's `--variant-reference` option -- the bounded path-equality exception in [ADR 0031](../adr/0031-pure-planning-runtime-artifact-existence.md), alongside validation worker forwarding in [ADR 0023's stores#358 amendment](../adr/0023-the-registry-store-seam-is-a-command-line.md) -- but whether the artifact already exists is a runtime fact the executor decides when the step runs, never the planner (ADR 0031, issue #147). One present artifact is not used as provided: one whose header names the routing column `source_keys`, which `extract-variant-reference` wrote before opengwasdb v0.6.0 renamed it `routed_source_keys` and began recording the lift's re-orientation in `reoriented_keys` (opengwas/opengwasdb#354). Every reader at that engine refuses such an artifact, so the executor refuses it first, with `UnmarkedVariantReferenceError` and a failed record, runs nothing and deletes nothing; deleting it lets the next run extract it again (ADR 0031's amendment). Since opengwas/opengwasdb#258 every single-pass build runs Pass 1's rsid harvest, even given a reference that names its own rsids, so an artifact extracted by `extract-variant-reference` pays Pass 1 twice: once to extract it and once in the build that reads it. Measured on OGS-00004 the harvest is about 13.5 of a 44 min build (~30 %), on OGS-00005 about 7 of 31 min.
 
 The engine extractor now emits the versioned reference-first declaration
 (marker v1, engine ADR 0079 §9; stores #472). The planner/executor preserve its
@@ -596,7 +662,7 @@ direct `snakemake` run. See [the release runtime](../runtime.md).
 
 **Only buildable bundles are built** (#247). Before any of the stages above, a registered release named as a target whose Release Status is not buildable (see *Buildable statuses*) is refused, before any lock is taken or anything is written; an unregistered id still gets the Snakefile's "Unknown Store Release ID" guidance. The refusal names the status and, for a candidate, how to accept it. `all`, and an invocation naming no release, means every registered release that is buildable; the entry point lists each one it leaves out, with the reason, and so does `--dry-run`. A named child can schedule its unbuilt parent, so once the dry run lists the jobs, every scheduled release is checked the same way, before the snapshot or any build work.
 
-The entry point accepts only release ids or `all`, `--config key=value`, `--cores`, `--dry-run`, `--keep-going`, `--rerun-incomplete`, and `--resolve-snapshot restore|delete` (below). Anything else is refused before anything is written, including `--no-hooks`, `--touch`, `--forceall`, `--nolock`, `--ignore-incomplete` and `--snakefile`. `release_run` is reserved for the entry point. `--dry-run` writes nothing: it prints Snakemake's plan and what the guard would do.
+The entry point accepts only release ids or `all`, `--config key=value`, `--cores`, `--dry-run`, `--keep-going`, `--rerun-incomplete`, `--stage`, and `--resolve-snapshot restore|delete` (below). Anything else is refused before anything is written, including `--no-hooks`, `--touch`, `--forceall`, `--nolock`, `--ignore-incomplete` and `--snakefile`. `release_run` is reserved for the entry point. `--dry-run` writes nothing: it prints Snakemake's plan and what the guard would do.
 
 **Two runs never touch one release at once** (review round 3 of #196). Each run holds an exclusive `fcntl.flock` on `<artifact-root>/.release-locks/<ID>.lock` for every release it touches, from recovery through settlement. `--resolve-snapshot` holds it too. The lock is per release, not per artifact root, because a release build can run for hours, and one lock per root would stop every other release meanwhile. Locks are only ever tried, never waited for, so two runs cannot deadlock. The lock file holds its holder's pid. It lives outside the release's own directory, so taking it never changes a file of a release that a refused run promises it left alone.
 
@@ -680,7 +746,7 @@ pixi run publish-rewrite OGS-00015 \
    - a publishing-phase register record that cannot be read or names no `inputs`;
    - a runtime that `runtime.verify_runtime_for_releases` refuses for the validate step, as `pixi run release` would;
 3. copies `records/` to a forced run's snapshot (`run.snapshot_records`, the copy alone; a copy that fails removes its hidden `.records.before-force-<UTC>.copying` and leaves nothing to resolve), renames the staged release to `store.opengwasdb.partial`, writes `records/rewrite-release.json` from the evidence, and runs the Build Recipe's planned validate step for the publishing phase (`validate`, or `completion-validate` for a release that completed its own Store) through `run.execute_step`. `rewrite-release.json` is a `run.StepResult`. Its `argv` is the command, and `opengwasdb_rev` and `opengwasdb_version` come from that executable's install. Its `stdout` is the log. It adds `peak_rss_kb`, `budget_seconds`, `log_path` and `evidence`, the paths of the six files;
-4. refuses a validate step that did not exit 0, naming its errors, and any warning that is neither a recorded deviation nor carried. A deviation is accepted only from a `--convert-legacy` rewrite, only under `variant_table.indel_order`, `variant_table.lifted_contig`, `variant_table.source_alid` or `side_tables.se_exceptions_rounded`, and only when its message ends in the note the engine appends to a recorded deviation (`[a deviation recorded by ogdb rewrite-release --convert-legacy, which converted this release from format_version <v> (release <id>); a rebuild from source fixes it]`); a 0.2.3 rewrite accepts none. A warning is carried when the replaced Validation Record's `warnings` holds the same message, as exact text (a 0.2.x record keeps no rule or target; every warning a 0.3.0 rewrite can emit names its subject, except `variant_table.lifted_contig`'s "N not judged", which carries only a count); a deviation rule is never carried; each recorded copy accepts one finding, so a changed text, or a warning the record lacks, is refused (the owner's 25 Nov 2026 ruling, ADR 0043). The rules are read from `findings`. A rule's finding that no deviation records can be a plain warning (`variant_table.lifted_contig`'s "not judged"), so the rule alone does not make it the record's. The registry does not read `provenance.converted_from` (ADR 0023). Any failure before the marker exists (a refusal, an error, Ctrl-C, SIGTERM) moves the staged release back, copies this call's validate record byte for byte to `work/publish-rewrite-refused-<UTC>-validate.json` when there is one (any failure to copy it is only noted), and, whatever that raised, restores `records/` from the snapshot. The published Store and `validation.yaml` are not touched;
+4. refuses a validate step that did not exit 0, naming its errors, and any warning that is neither a recorded deviation nor carried. A deviation is accepted only from a `--convert-legacy` rewrite, only under `variant_table.indel_order`, `variant_table.lifted_contig`, `variant_table.source_alid` or `side_tables.se_exceptions_rounded`, and only when its message ends in the note the engine appends to a recorded deviation (`[a deviation recorded by ogdb rewrite-release --convert-legacy, which converted this release from format_version <v> (release <id>); a rebuild from source fixes it]`); a 0.2.3 rewrite accepts none. A warning is carried when the replaced Validation Record's `warnings` holds the same message, as exact text (a 0.2.x record keeps no rule or target; every warning a 0.3.0 rewrite can emit names its subject, except `variant_table.lifted_contig`'s "N not judged", which carries only a count); a deviation rule is never carried; each recorded copy accepts one finding, so a changed text, or a warning the record lacks, is refused (the owner's 25 Nov 2026 ruling, ADR 0043). **Named legacy warnings** (the owner's 28 Nov 2026 ruling, posted at opengwasdb-stores#563 issuecomment-7243082291, `publish_rewrite.LEGACY_WARNINGS`, pinned by a test): on a release built before the rule existed, a rewrite also accepts, with no copy in the replaced record, exactly `effect_consistency.unchecked` (opengwasdb#510), `completion.ld_panel_unrecorded` (opengwasdb#327) and `hybrid.overflow_associated` (opengwasdb#257), and no other new warning. The registry reads a Store only through `info` and `validate` (ADR 0023), so "built before" is the engine's own test, which `validate` ran on the staged release: the five `effect_consistency*` columns all absent (a rewrite keeps them absent), the four #327 panel fields all absent from `provenance.completion`. `hybrid.overflow_associated` cannot be tested on the release (`format_version` did not move with #257, and an older release cannot be told apart); it rests on the route's source being a 0.2-series release, written before #257, and is otherwise accepted only through the list. The replaced record's engine version is used for none of the three: no released engine version marks #510, #327 or #257. Each accepted warning is recorded in the Validation Record's `rewrite.legacy_warnings` with its `rule`, `ticket`, `status` (`legacy, accepted`), `why`, `decided_by` and `message`; a republication accepts only the rules its publication recorded there. The rules are read from `findings`. A rule's finding that no deviation records can be a plain warning (`variant_table.lifted_contig`'s "not judged"), so the rule alone does not make it the record's. The registry does not read `provenance.converted_from` (ADR 0023). Any failure before the marker exists (a refusal, an error, Ctrl-C, SIGTERM) moves the staged release back, copies this call's validate record byte for byte to `work/publish-rewrite-refused-<UTC>-validate.json` when there is one (any failure to copy it is only noted), and, whatever that raised, restores `records/` from the snapshot. The published Store and `validation.yaml` are not touched;
 5. writes `publication.json` with `replaced_store: archive` and the snapshot (`register.begin_publication`, through `staged_publication.republication`, from the builders `register_release` uses), and calls `complete_publication`. Steps 3 to 5, and the rollback in step 4, are `staged_publication.publish`, which `post_additions.py` shares. From the marker on, nothing is undone: a failure leaves it for the next call to finish. Its seven steps above archive the old Store, its records and its Validation Record under `replaced/<UTC>/`.
 
 The register record written is the publishing phase's: `completion-register` when `records/completion-register.json` exists, `register` otherwise. Its `inputs` are the replaced record's with `records/rewrite-release.json` added, so the amendment check above still finds the Store-writing steps that made the data. It carries the Validation Record's `rewrite` block. A killed run (SIGKILL, host crash) before the marker leaves the snapshot and the `.partial` release; the next call refuses and names the remedy, `--resolve-snapshot restore` and moving `.partial` back to the staged path.
@@ -705,7 +771,7 @@ Before Snakemake, and after recovery and the leftover-snapshot refusal, the entr
    - a runtime `runtime.verify_runtime_for_releases` refuses for the steps to run;
    - a filesystem on which a probe file beside the Store cannot be copied by `cp --reflink=always`, naming it (`stat -f -c %T`). There is no fallback to a full copy;
 2. through `staged_publication.publish`: copies `records/` to a forced run's snapshot, removes the records of the steps it reruns (they are in the snapshot), and stages the published Store at `store.opengwasdb.partial` with `cp -a --reflink=always`;
-3. runs the planned steps, then the phase's `validate` (with its `--ld-store` pairs), through `run.execute_step`. A step that does not succeed is refused, a failed `validate` naming its errors, and each record is held to its planned argv (`register.check_argv_drift`). A Store `publish_rewrite` published (a `rewrite` block in its register record) is held to ADR 0043's deviation rule (`publish_rewrite.judge_findings`): a warning refuses it unless it is a recorded deviation or one the publication carried (`rewrite.carried_warnings`, once per recorded copy);
+3. runs the planned steps, then the phase's `validate` (with its `--ld-store` pairs), through `run.execute_step`. A step that does not succeed is refused, a failed `validate` naming its errors, and each record is held to its planned argv (`register.check_argv_drift`). A Store `publish_rewrite` published (a `rewrite` block in its register record) is held to ADR 0043's deviation rule (`publish_rewrite.judge_findings`): a warning refuses it unless it is a recorded deviation or one the publication carried (`rewrite.carried_warnings`, once per recorded copy) or accepted as legacy (`rewrite.legacy_warnings`);
 4. writes `publication.json` with `replaced_store: archive` and the snapshot, through `staged_publication.republication`, and calls `complete_publication`: the old Store, its records and its Validation Record go under `replaced/<UTC>/`.
 
 For a completed Hybrid (`layout: hybrid`, the published phase reference-completed) the plan begins with `recount-top-hits <Store>` (`completion-recount-top-hits` in a completion phase; ADR 0044's 26 Nov 2026 amendment, opengwasdb#509): it corrects `n_hits_5e8`, `n_hits_5e6` and `n_hits_5e4` in place and regenerates the overview, and runs before the addable steps. It accompanies additions and does not make a release this mode's; `plan()` never holds it, so the runtime guard does not probe for the command and a missing one fails the step. Its record is an input of the new register record like any step this run ran.
@@ -1166,7 +1232,7 @@ The record's top-level `status` is the release-level verdict, and the generated 
 - **Verdict.** `status`, `checks.store`, `warnings` and `errors` are this run's `validate --format json`, read as above. A published record never holds an error, and holds only recorded deviations and carried warnings as warnings (Safety, *Publishing a rewritten release*).
 - **Engines.** `validator.version` names the engine that ran `validate`, and `build_environment` the one that ran the rewrite, with both in `engines`.
 - **`observed`.** It is the replaced record's, carried, because the rewrite answers every question its source does: the engine's digest proof refuses it otherwise. `format_version` is read from `opengwasdb info`, `store_bytes` is measured from the staged release, and `validate_status` is this run's. `build_elapsed_s` is the sum the schema defines: the replaced record's, plus the rewrite's and this validation's elapsed seconds, or `null` when the replaced record's is. For a `--convert-legacy` conversion, `n_associations` and `n_top_hits` are `null`: it masks every association whose SE is above 65,504, so the build's counts no longer describe it, and nothing reports the new ones.
-- **Kept and added.** `acceptance` is passed on, and `replaced` names the archive. A `rewrite` block names the command, the new and source `release_id` and `format_version`, `convert_legacy`, the `deviations` (the recorded rules the validator reported as warnings) and the `carried_warnings` (the messages of warnings the replaced record already carried, apart from the deviations).
+- **Kept and added.** `acceptance` is passed on, and `replaced` names the archive. A `rewrite` block names the command, the new and source `release_id` and `format_version`, `convert_legacy`, the `deviations` (the recorded rules the validator reported as warnings) the `carried_warnings` (the messages of warnings the replaced record already carried, apart from the deviations) and the `legacy_warnings` (the listed rules' warnings on a release built before them, each named "legacy, accepted").
 - **Release Status.** It is left as it is.
 
 ## Tests

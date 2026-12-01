@@ -511,6 +511,20 @@ class TestTheAmendmentCheck(IncrementTestCase):
                 changes = amendment.increment_changes(self.load(), 1, self.artifacts, splice_report=wrong)
                 self.assertTrue(any(fragment in c for c in changes), changes)
 
+    def test_increment_changes_refuses_a_fold_through_a_linked_sidecars_directory(self) -> None:
+        root = write_hybrid_bundle(self.registry)
+        materialise_work(root, self.artifacts)
+        accept(write_increment(root))
+        outside = self.artifacts / "protected-sidecars"
+        (root / "sidecars").rename(outside)
+        (root / "sidecars").symlink_to(outside, target_is_directory=True)
+        before = {path.name: path.read_bytes() for path in outside.iterdir()}
+
+        changes = amendment.increment_changes(self.load(), 1, self.artifacts)
+
+        self.assertEqual({path.name: path.read_bytes() for path in outside.iterdir()}, before)
+        self.assertTrue(any("symbolic link" in c and "sidecars" in c for c in changes), changes)
+
     def test_increment_changes_refuses_an_undeclared_change_beside_it(self) -> None:
         root = write_hybrid_bundle(self.registry)
         materialise_work(root, self.artifacts)

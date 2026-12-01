@@ -1,0 +1,286 @@
+"""Planning an accepted Hybrid Increment Bundle for the Registry route (#560)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+import yaml
+
+from ogstores import bundle, increment, paths, run
+from ogstores.increment_plan import IncrementPlan, declared_increment_references, plan_increment
+from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SHA, TABLE
+from test_increments import SOURCE_RECORD, STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment
+
+
+class TestIncrementPlan(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.artifacts = self.root / "artifacts"
+        self.registry = self.root / "stores"
+        self.bundle_root = write_hybrid_bundle(self.registry)
+        self.recipe = yaml.safe_load((self.bundle_root / "build.yaml").read_text())
+        self.variant_reference = self.root / "variants.tsv"
+        self.panel = self.root / "reference-panel"
+        self.ld = {key: self.root / key for key in ("ordinary", "y", "mt")}
+        self.recipe["build"]["options"] = {
+            "variant-reference": str(self.variant_reference),
+            "on-rsid-conflict": "drop",
+        }
+        self.recipe["complete"]["options"]["ld-panel"] = str(self.panel)
+        self.recipe["post"].update({
+            "clumps": True, "ld_stores": {"EUR": str(self.ld["ordinary"])},
+            "ld_stores_y": {"EUR": str(self.ld["y"])}, "ld_stores_mt": {"EUR": str(self.ld["mt"])},
+        })
+        self.write_recipe()
+        materialise_work(self.bundle_root, self.artifacts)
+
+    def write_recipe(self) -> None:
+        (self.bundle_root / "build.yaml").write_text(yaml.safe_dump(self.recipe))
+
+    def load(self) -> bundle.Bundle:
+        return bundle.load(STORE_ID, registry_root=self.registry)
+
+    def plan(self, source_format: str = "0.3.0") -> IncrementPlan:
+        return plan_increment(self.load(), 1, self.artifacts, source_format=source_format)
+
+    def test_accepted_add_and_drop_use_dedicated_paths_and_declared_references(self) -> None:
+        directory = write_increment(
+            self.bundle_root, drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}]
+        )
+        accept(directory)
+        before = {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        planned = self.plan()
+        self.assertEqual(before, {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()})
+
+        build, complete, check, splice = planned.steps
+        self.assertEqual(
+            [step.name for step in planned.steps],
+            [f"increment-0001-{name}" for name in ("build", "complete", "observed-view-check", "splice")],
+        )
+        self.assertEqual(planned.source_manifest, directory / "analyses.tsv")
+        self.assertEqual(planned.build_manifest, paths.work_dir(STORE_ID, self.artifacts) / "increments/0001/analyses.tsv")
+        self.assertEqual(planned.build_exclusions, planned.build_manifest.with_suffix(".exclusions.json"))
+
+        source = paths.store_path(STORE_ID, self.artifacts)
+        staging = paths.partial_store_path(STORE_ID, self.artifacts)
+        source_record = directory / increment.SOURCE_RECORD_FILE
+        self.assertEqual(build.argv[:4], ["opengwasdb", "build-hybrid", str(planned.build_manifest), str(build.outputs[0])])
+        self.assertIn(planned.build_manifest, build.inputs)
+        self.assertIn(source, build.inputs)
+        self.assertIn(source_record, build.inputs)
+        self.assertIn(self.variant_reference, build.inputs)
+        self.assertEqual(build.argv[build.argv.index("--increment-of") + 1], str(source))
+        self.assertEqual(build.argv[build.argv.index("--source-record") + 1], str(source_record))
+
+        self.assertEqual(complete.argv[:4], ["opengwasdb", "complete-hybrid", str(build.outputs[0]), str(complete.outputs[0])])
+        self.assertIn(self.panel, complete.inputs)
+        self.assertEqual(check.argv[:4], ["opengwasdb", "check-observed-view", str(build.outputs[0]), str(complete.outputs[0])])
+        self.assertEqual(check.inputs, [build.outputs[0], complete.outputs[0]])
+        self.assertEqual(splice.argv[:4], ["opengwasdb", "splice-release", str(source), str(staging)])
+        self.assertEqual(splice.outputs, [staging])
+        self.assertIn(complete.outputs[0], splice.inputs)
+        for flag, expected in (
+            ("--add", str(complete.outputs[0])), ("--drop", "A2"), ("--source-record", str(source_record)),
+            ("--indexed-subset", "hm3=/data/hm3.txt,skip"), ("--reason", "fixture increment"),
+            ("--ld-store", f"EUR={self.ld['ordinary']}"), ("--ld-store-y", f"EUR={self.ld['y']}"),
+            ("--ld-store-mt", f"EUR={self.ld['mt']}"),
+        ):
+            self.assertEqual(splice.argv[splice.argv.index(flag) + 1], expected)
+        self.assertEqual(list(splice.reference_inputs), list(self.ld.values()))
+        self.assertTrue(all(path in splice.inputs for path in self.ld.values()))
+        self.assertEqual(planned.splice_plan_argv, [*splice.argv, "--plan"])
+        self.assertNotIn("validate", [step.argv[1] for step in planned.steps])
+
+    def test_drop_without_admitted_additions_has_no_build_completion_or_check(self) -> None:
+        directory = write_increment(
+            self.bundle_root, rows=[row("X2", excluded="no_build_eligible_rows")],
+            drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}],
+        )
+        accept(directory)
+        planned = self.plan()
+        self.assertIsNone(planned.source_manifest)
+        self.assertIsNone(planned.build_manifest)
+        self.assertEqual([step.argv[1] for step in planned.steps], ["splice-release"])
+        self.assertNotIn("--add", planned.steps[0].argv)
+
+    def test_refuses_accepted_increment_without_an_effective_membership_change(self) -> None:
+        directory = write_increment(self.bundle_root, rows=[row("X2", excluded="no_build_eligible_rows")])
+        accept(directory)
+        with self.assertRaisesRegex(ValueError, "no admitted additions or drops"):
+            self.plan()
+
+    def test_refuses_fold_of_linked_analyses_without_mutating_the_target(self) -> None:
+        accept(write_increment(self.bundle_root))
+        original = self.bundle_root / "analyses.tsv"
+        external = self.root / "protected-analyses.tsv"
+        original.rename(external)
+        original.symlink_to(external)
+        before = external.read_bytes()
+
+        with self.assertRaises(ValueError) as refused:
+            self.plan()
+        self.assertEqual(external.read_bytes(), before)
+        self.assertRegex(str(refused.exception), "analyses.tsv.*symbolic link")
+
+    def test_preserves_an_unrelated_read_only_link(self) -> None:
+        accept(write_increment(self.bundle_root))
+        referenced = self.root / "retained-reference"
+        referenced.write_text("fixture reference")
+        link = self.bundle_root / "reference.link"
+        link.symlink_to(referenced)
+        self.assertEqual(len(self.plan().steps), 4)
+        self.assertEqual(referenced.read_text(), "fixture reference")
+        self.assertTrue(link.is_symlink())
+
+    def test_candidate_and_changed_attestation_refuse(self) -> None:
+        directory = write_increment(self.bundle_root)
+        with self.assertRaisesRegex(ValueError, "only an accepted increment"):
+            self.plan()
+        accept(directory)
+        path = directory / increment.SOURCE_RECORD_FILE
+        record = json.loads(path.read_text())
+        record["attested_by"] = "Changed owner"
+        path.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, "changed after the owner accepted"):
+            self.plan()
+
+    def test_cpra_add_pins_the_published_parent_and_paired_references(self) -> None:
+        byte_genome = self.root / "grch38.bytes"
+        dbsnp = self.root / "dbsnp"
+        for phase in ("build", "complete"):
+            self.recipe[phase]["options"].update({"byte-genome": str(byte_genome), "dbsnp": str(dbsnp)})
+        self.write_recipe()
+        refs = declared_increment_references(self.load())
+        self.assertEqual(refs.build, {"byte-genome": str(byte_genome), "dbsnp": str(dbsnp)})
+        self.assertEqual(refs.complete, refs.build)
+        self.assertEqual(refs.ld_inputs, list(self.ld.values()))
+        directory = write_increment(self.bundle_root)
+        validation = self.bundle_root / "validation.yaml"
+        validation.write_text(yaml.safe_dump({
+            "status": "passed", "checks": {"store": "passed"},
+            "observed": {"format_version": "0.4.0", "release_id": "source-release"},
+        }))
+        record = {
+            **{name: SOURCE_RECORD[name] for name in ("indexed_subsets", "attested_by")},
+            "format_version": "0.4.0",
+            "store_id": STORE_ID,
+            "release_id": "source-release",
+            "source_assembly": "GRCh38",
+            "source_fingerprint": FINGERPRINT,
+            "cpra_normal_form": FORM,
+            "dbsnp": {"build": "157", "reference": "GRCh38.p14", "table": TABLE,
+                      "vcf_sha256": SHA, "merged_sha256": SHA},
+            "dbsnp_inputs": DBSNP_PINS,
+            "variant_reference_sha256": SHA,
+            "reference_panel_sha256": None,
+            "ld_panel_digest": SHA,
+        }
+        record["evidence"] = {
+            **{name: "fixture receipt" for name in record if name != "attested_by"},
+            "indexed_subsets": SOURCE_RECORD["evidence"]["indexed_subsets"],
+        }
+        attestation = directory / increment.SOURCE_RECORD_FILE
+        attestation.write_text(json.dumps(record))
+        accept(directory)
+
+        build, complete, check, splice = self.plan(source_format="0.4.0").steps
+        parent = paths.store_path(STORE_ID, self.artifacts)
+        for step in (build, complete):
+            self.assertEqual(step.argv[step.argv.index("--increment-of") + 1], str(parent))
+            self.assertIn(parent, step.inputs)
+        for step in (build, complete, splice):
+            for flag, resource in (("--byte-genome", byte_genome), ("--dbsnp", dbsnp)):
+                self.assertEqual(step.argv[step.argv.index(flag) + 1], str(resource))
+                self.assertIn(resource, step.inputs)
+                self.assertIn(resource, step.reference_inputs)
+        self.assertEqual(complete.argv[2:4], [str(build.outputs[0]), str(complete.outputs[0])])
+        self.assertEqual(check.argv[2:4], complete.argv[2:4])
+        self.assertEqual(splice.argv[splice.argv.index("--add") + 1], str(complete.outputs[0]))
+        self.assertEqual(splice.argv[splice.argv.index("--source-record") + 1], str(attestation))
+        parent_option = complete.argv.index("--increment-of")
+        for suffix in ([], ["--increment-of", str(self.root / "other-store")]):
+            tampered = replace(complete, argv=complete.argv[:parent_option] + suffix)
+            with self.assertRaisesRegex(ValueError, "invalid Increment Completion parent"):
+                run.execute_step(tampered, STORE_ID, artifact_root=self.artifacts)
+        self.assertFalse(complete.outputs[0].exists())
+        with self.assertRaisesRegex(ValueError, "declares CPRA inputs"):
+            self.plan()
+
+        self.recipe["complete"]["options"]["dbsnp"] = str(self.root / "other-dbsnp")
+        self.write_recipe()
+        with self.assertRaisesRegex(ValueError, "same path"):
+            declared_increment_references(self.load())
+
+    def test_refuses_recipe_override_of_accepted_attestation(self) -> None:
+        directory = write_increment(self.bundle_root)
+        accept(directory)
+        self.recipe["build"]["options"]["source-record"] = str(self.root / "other-record.json")
+        self.write_recipe()
+        with self.assertRaisesRegex(ValueError, "source-record"):
+            self.plan()
+
+    def test_refs_in_inline_writer_options_are_inputs(self) -> None:
+        accept(write_increment(self.bundle_root))
+        self.recipe["build"]["options"].pop("variant-reference")
+        self.recipe["build"]["options"][f"variant-reference={self.variant_reference}"] = True
+        self.recipe["complete"]["options"].pop("ld-panel")
+        self.recipe["complete"]["options"][f"ld-panel={self.panel}"] = True
+        self.write_recipe()
+
+        build, complete, *_ = self.plan(source_format="0.3.1").steps
+        self.assertIn(self.variant_reference, build.inputs)
+        self.assertIn(self.panel, complete.inputs)
+
+    def test_an_increment_cannot_use_an_external_eaf_reference(self) -> None:
+        accept(write_increment(self.bundle_root))
+        self.recipe["build"]["options"]["eaf-reference"] = str(self.root / "other-eaf")
+        self.write_recipe()
+        with self.assertRaisesRegex(ValueError, "EAF Baselines"):
+            self.plan()
+
+    def test_refuses_increment_work_link_to_the_published_build_manifest_area(self) -> None:
+        accept(write_increment(self.bundle_root))
+        work = paths.work_dir(STORE_ID, self.artifacts)
+        increments = work / "increments"
+        increments.mkdir()
+        (increments / "0001").symlink_to(work, target_is_directory=True)
+        canonical = paths.build_manifest_path(STORE_ID, self.artifacts)
+        before = canonical.read_bytes()
+
+        with self.assertRaisesRegex(ValueError, "writable path.*symbolic link"):
+            self.plan()
+        self.assertEqual(canonical.read_bytes(), before)
+
+    def test_refuses_partial_store_link_to_the_published_store(self) -> None:
+        accept(write_increment(self.bundle_root))
+        published = paths.store_path(STORE_ID, self.artifacts)
+        published.mkdir()
+        target = published / "manifest.json"
+        target.write_text("published fixture")
+        partial = paths.partial_store_path(STORE_ID, self.artifacts)
+        partial.symlink_to(published, target_is_directory=True)
+
+        with self.assertRaisesRegex(ValueError, "writable path.*symbolic link"):
+            self.plan()
+        self.assertEqual(target.read_text(), "published fixture")
+
+    def test_refuses_destination_link_outside_artifact_root(self) -> None:
+        directory = write_increment(self.bundle_root)
+        accept(directory)
+        elsewhere = self.root / "unexpected"
+        elsewhere.mkdir()
+        area = paths.store_dir(STORE_ID, self.artifacts) / "increments"
+        area.symlink_to(elsewhere, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "resolves outside"):
+            self.plan()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

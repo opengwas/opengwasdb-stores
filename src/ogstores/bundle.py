@@ -19,6 +19,7 @@ import json
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -95,6 +96,7 @@ BUILD_REQUIRED_KEYS: tuple[str, ...] = (
 # release and `complete` for a Reference-Completed one. Each is also the name of
 # the execution Step it plans (`ogstores.run`).
 STORE_PRODUCING_STEPS: frozenset[str] = frozenset({"build", "complete"})
+CPRA_REFERENCE_FLAGS: tuple[str, ...] = ("byte-genome", "dbsnp")
 
 # Optional named Indexed Variant Subset declarations (stores #209, epic #214).
 # A Build Recipe may declare one or more; `plan()` turns each into a
@@ -896,7 +898,77 @@ def manifest_summary(bundle: Bundle) -> dict[str, Any]:
     }
 
 
-def _read_yaml(path: Path) -> dict[str, Any] | None:
+class _BuildRecipeLoader(yaml.SafeLoader):
+    """Refuse duplicate CPRA declarations before the recipe maps are constructed."""
+
+    @staticmethod
+    def _named_values(node: yaml.MappingNode, name: str) -> list[yaml.Node]:
+        return [
+            value for key, value in node.value
+            if key.tag == "tag:yaml.org,2002:str" and key.value == name
+        ]
+
+    def _merged_mapping(self, node: yaml.MappingNode) -> yaml.MappingNode:
+        if not any(key.tag == "tag:yaml.org,2002:merge" for key, _ in node.value):
+            return node
+        merged = deepcopy(node)
+        self.flatten_mapping(merged)
+        return merged
+
+    def _mapping_branches(self, node: yaml.Node, name: str) -> list[yaml.Node]:
+        if not isinstance(node, yaml.MappingNode):
+            return []
+        branches = self._named_values(node, name)
+        if branches:
+            return branches
+
+        # Match SafeLoader's merge order while retaining the raw definitions
+        # from the selected source. Later merge clauses take precedence.
+        # Within one merge sequence, earlier sources take precedence.
+        for key, source in reversed(node.value):
+            if key.tag != "tag:yaml.org,2002:merge":
+                continue
+            mappings = source.value if isinstance(source, yaml.SequenceNode) else (source,)
+            for mapping in mappings:
+                branches = self._mapping_branches(mapping, name)
+                if branches:
+                    return branches
+        return []
+
+    def _check_options(self, phase: str, options: yaml.Node, repeated: str | None) -> None:
+        if not isinstance(options, yaml.MappingNode):
+            return
+        seen: set[str] = set()
+        for key, _ in self._merged_mapping(options).value:
+            if key.tag != "tag:yaml.org,2002:str":
+                continue
+            flag = normalize_option_key(key.value).split("=", 1)[0]
+            if flag not in CPRA_REFERENCE_FLAGS:
+                continue
+            if repeated is not None:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"build.yaml repeats {repeated} with CPRA pins", key.start_mark
+                )
+            if flag in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"{phase}.options repeats CPRA pin --{flag}", key.start_mark
+                )
+            seen.add(flag)
+
+    def construct_document(self, node: yaml.Node) -> Any:
+        for phase in sorted(STORE_PRODUCING_STEPS):
+            phases = self._mapping_branches(node, phase)
+            for block in phases:
+                options = self._mapping_branches(block, "options")
+                repeated = phase if len(phases) > 1 else None
+                if repeated is None and len(options) > 1:
+                    repeated = f"{phase}.options"
+                for branch in options:
+                    self._check_options(phase, branch, repeated)
+        return super().construct_document(node)
+
+
+def _read_yaml(path: Path, *, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -> dict[str, Any] | None:
     """Read a mapping document, recording all read/shape failures as data."""
     try:
         if path.is_symlink():
@@ -904,7 +976,7 @@ def _read_yaml(path: Path) -> dict[str, Any] | None:
         if not path.is_file():
             return None
         with path.open("r", encoding="utf-8") as handle:
-            document = yaml.safe_load(handle)
+            document = yaml.load(handle, Loader=loader)
     except yaml.YAMLError as exc:
         return {"__yaml_error__": str(exc)}
     except (OSError, UnicodeError) as exc:
@@ -946,7 +1018,7 @@ def load(store_id: str, registry_root: Path | str | None = None) -> Bundle:
         store_id=store_id,
         root=root,
         release=_read_yaml(root / "release.yaml") or {},
-        build=_read_yaml(root / "build.yaml") or {},
+        build=_read_yaml(root / "build.yaml", loader=_BuildRecipeLoader) or {},
         analyses_path=root / "analyses.tsv",
         validation=_read_yaml(root / "validation.yaml"),
         **_carried_file(root, SPARSE_REGIONS_SIDECAR),
@@ -1275,10 +1347,15 @@ def _check_build(bundle: Bundle) -> list[str]:
         elif _is_missing(block, "command"):
             errors.append(f"build.yaml {block_name} block is missing required key: 'command'")
 
+    try:
+        declared_reference_pins(bundle, block_name)
+    except ValueError as exc:
+        errors.append(f"build.yaml {exc}")
+
     post = build.get("post")
     if post is not None and not isinstance(post, Mapping):
         errors.append("build.yaml post must be a mapping")
-    elif post is not None and ("clumps" in post or "ld_stores" in post):
+    elif post is not None:
         errors.extend(_check_clumps(post))
     if "artifacts" in build:
         errors.append(
@@ -1304,19 +1381,81 @@ def _check_build(bundle: Bundle) -> list[str]:
     return errors
 
 
-def ld_store_mapping_problem(value: Any) -> str | None:
-    """Why `value` is not a `post.ld_stores` mapping, or None when it is (#526).
+def _phase_reference_pins(bundle: Bundle, phase: str) -> dict[str, str]:
+    block = bundle.build.get(phase)
+    options = block.get("options") if isinstance(block, Mapping) else None
+    if not isinstance(options, Mapping):
+        return {}
+
+    pins: dict[str, str] = {}
+    for key, value in options.items():
+        flag, inline, _ = normalize_option_key(key).partition("=")
+        if flag not in CPRA_REFERENCE_FLAGS:
+            continue
+        if inline or flag in pins or not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{phase}.options must set --{flag} once as a non-empty path")
+        pins[flag] = value
+    if pins:
+        for flag in CPRA_REFERENCE_FLAGS:
+            if flag not in pins:
+                raise ValueError(f"{phase}.options must declare --{flag} for a CPRA recipe")
+    return {flag: pins[flag] for flag in CPRA_REFERENCE_FLAGS if flag in pins}
+
+
+def declared_reference_pins(bundle: Bundle, phase: str) -> dict[str, str]:
+    """The writer's explicit CPRA references, also used by its validation step (#572)."""
+    pins = _phase_reference_pins(bundle, phase)
+    if phase == "complete" and isinstance(bundle.release, Mapping) and bundle.completes_own_store:
+        build_pins = _phase_reference_pins(bundle, "build")
+        for flag in CPRA_REFERENCE_FLAGS:
+            if pins.get(flag) != build_pins.get(flag):
+                raise ValueError(
+                    f"complete.options must explicitly set --{flag} to the same path "
+                    "as build.options for same-ID reference completion"
+                )
+    return pins
+
+
+CLUMP_LD_STORE_FLAGS = {
+    "ld_stores": "--ld-store",
+    "ld_stores_y": "--ld-store-y",
+    "ld_stores_mt": "--ld-store-mt",
+}
+
+
+def ld_store_mapping_problem(value: Any, key: str = "ld_stores") -> str | None:
+    """Why `value` is not an LD Store mapping, or None when it is (#526).
 
     The one rule for the LD Store mapping, shared by the bundle check, the planner and the
     release config: a mapping from each Assigned Ancestry to the LD Store's path, both
     non-empty strings. Emptiness is the caller's to refuse (it depends on `post.clumps`).
     """
     if not isinstance(value, Mapping):
-        return f"post.ld_stores is {value!r}; it maps an ancestry to an LD Store path"
+        return f"post.{key} is {value!r}; it maps an ancestry to an LD Store path"
     for ancestry, path in value.items():
         if not isinstance(ancestry, str) or not ancestry.strip() or not isinstance(path, str) or not path.strip():
-            return f"post.ld_stores entry {ancestry!r}: {path!r}; both are non-empty strings (ANCESTRY: PATH)"
+            return f"post.{key} entry {ancestry!r}: {path!r}; both are non-empty strings (ANCESTRY: PATH)"
+        if "=" in ancestry:
+            return f"post.{key} ancestry {ancestry!r} contains '=' reserved by the CLI's ANCESTRY=PATH syntax"
     return None
+
+
+def clump_ld_store_mapping_problems(post: Mapping[str, Any]) -> list[str]:
+    """Validate each LD Store mapping and the ordinary entry needed by each Y or MT entry."""
+    errors: list[str] = []
+    ordinary = post.get("ld_stores", {})
+    for key in CLUMP_LD_STORE_FLAGS:
+        if key not in post:
+            continue
+        declared = post[key]
+        problem = ld_store_mapping_problem(declared, key)
+        if problem is not None:
+            errors.append(problem)
+        elif key != "ld_stores" and isinstance(ordinary, Mapping):
+            missing = sorted(declared.keys() - ordinary.keys())
+            if missing:
+                errors.append(f"post.{key} requires an entry in post.ld_stores for {', '.join(missing)}")
+    return errors
 
 
 def _check_clumps(post: Mapping[str, Any]) -> list[str]:
@@ -1329,10 +1468,7 @@ def _check_clumps(post: Mapping[str, Any]) -> list[str]:
     clumps = post.get("clumps", False)
     if not isinstance(clumps, bool):
         errors.append(f"build.yaml post.clumps is {clumps!r}; it is true or false")
-    if "ld_stores" in post:
-        problem = ld_store_mapping_problem(post["ld_stores"])
-        if problem is not None:
-            errors.append(f"build.yaml {problem}")
+    errors.extend(f"build.yaml {problem}" for problem in clump_ld_store_mapping_problems(post))
     if clumps is True and not post.get("ld_stores"):
         errors.append(
             "build.yaml post.clumps is true but post.ld_stores names no LD Store "
@@ -2279,6 +2415,7 @@ __all__ = [
     "build_refusal",
     "check",
     "column_map_path",
+    "declared_reference_pins",
     "is_authority_name_trait_ontology_label",
     "is_buildable",
     "is_canonical_trait_ontology_id",

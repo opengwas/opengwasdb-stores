@@ -8,7 +8,7 @@ attestation and the amendment check. [#560](https://github.com/opengwas/opengwas
 implements the route that publishes an increment (§6). OGS-00011's first increment,
 [#561](https://github.com/opengwas/opengwasdb-stores/issues/561), is the first to use both. This
 is the registry half of epic [opengwas/opengwasdb#508](https://github.com/opengwas/opengwasdb/issues/508).
-The engine half is opengwasdb ADR 0109, *Splice: Analyses enter and leave a published Hybrid
+The engine half is opengwasdb ADR 0112, *Splice: Analyses enter and leave a published Hybrid
 Store Release by building small and splicing* (opengwasdb#520).
 
 Where each decision comes from:
@@ -20,7 +20,10 @@ Where each decision comes from:
     Each increment is a new Store Release, with a new `release_id` and a lineage list in the
     manifest. The previous release moves to `replaced/<UTC>/`. A defect removal is also a
     Release Erratum (ADR 0005). ADR 0004 is amended, not superseded.
-  - **Ruling 1.** The route is built against format 0.3.0.
+  - **Ruling 1.** The route is built against format 0.3.0, the production serving default. The
+    engine's splice also takes a 0.3.1 collision-bearing Hybrid and a native 0.4.0 one (ADR 0112
+    §9, §11). §6 states which the route takes under the active format; the serving default stays
+    0.3.0 until the format transition is coordinated.
   - **Ruling 6.** The first increment adds the studies #557 moves into `hybrid__European`, each
     admitted or refused at resolution with ancestry evidence. GCST90132314 is checked by name.
 - **The orchestrator's rulings on this ADR's first review** (28 Nov 2026, in the orchestration
@@ -30,7 +33,7 @@ Where each decision comes from:
   - owner acceptance is bound to the reviewed ids and to the bytes of the Increment Bundle;
   - an attested `--source-record`, accepted by the owner, is the only anchor for a fact SOURCE
     did not record;
-  - the parent is checked by ADR 0109's content fingerprint, under a lock held only from that
+  - the parent is checked by ADR 0112's content fingerprint, under a lock held only from that
     check to the end of publication;
   - `validate` runs once, inside the splice;
   - the engine supplies `info` provenance, the splice's verdict and counts, and the LD-panel
@@ -55,13 +58,14 @@ re-emitted over its accepted bundle (3,169 → 3,245 Analyses), and its Release 
 `validated` back to `candidate`, a move `bundle.LEGAL_STATUS_TRANSITIONS`
 (`src/ogstores/bundle.py:52`) does not allow.
 
-`opengwasdb splice-release` (ADR 0109) is the third way. It takes a published
+`opengwasdb splice-release` (ADR 0112) is the third way. It takes a published
 Reference-Completed Hybrid, SOURCE, and writes a new release that drops the named Analyses and
 adds those of an **Increment**. An Increment is a small Hybrid holding the Analyses to add,
 built with `build-hybrid --increment-of SOURCE` and completed against SOURCE's panel. A
 drop-only splice has no Increment. Each splice appends an entry to the manifest's
 `provenance.lineage`. That entry names SOURCE by `source_release_id` and by
-`source_fingerprint`, a content digest. The new release stays at format 0.3.0 (ADR 0109 §9).
+`source_fingerprint`, a content digest. The new release stays in its parent's format series: 0.3.0, or 0.3.1 when it carries a
+collision record, and a native 0.4.0 parent stays 0.4.0 (ADR 0112 §9, §11).
 The splice never writes in place: moving the previous release aside, and deciding whether the
 new one may publish, are the registry's jobs.
 
@@ -93,7 +97,7 @@ What the registry holds today, which this design rests on:
   them leaves no bundle at the path (`emit.py:_replace`).
 - **The registry sees a Store only through `opengwasdb info --format json`** (ADR 0023).
   #521 makes `info` print `provenance` (and so the lineage) and `n_analyses`. With
-  `--fingerprint`, it also prints the release's fingerprint (ADR 0109 §12).
+  `--fingerprint`, it also prints the release's fingerprint (ADR 0112 §12).
 - **An in-place addition keeps the `release_id`.** OGS-00011's post additions kept
   `1459d7e2-48de-486a-ad7a-e6dc8d26f935` although they rewrote Rho, Clumps and the hit counts
   (`stores/OGS-00011/validation.yaml`). The fingerprint is what tells two such states apart.
@@ -105,7 +109,7 @@ What the registry holds today, which this design rests on:
 **A Store id names a sequence of Store Releases.** Each is identified by `(store_id,
 release_id)`, and all of them are built from the Store's one Release Bundle. Each release after
 the first is spliced from the one before. A kept Analysis keeps its public id,
-`<store_id>:<analysis_id>`. Its `analysis_index` is release-scoped (ADR 0109 §2), as the
+`<store_id>:<analysis_id>`. Its `analysis_index` is release-scoped (ADR 0112 §2), as the
 registry's derived manifest already makes it (ADR 0025).
 
 **A membership change keeps the Store id** when all of the following hold:
@@ -116,7 +120,7 @@ registry's derived manifest already makes it (ADR 0025).
 2. The change is declared in an Increment Bundle that the owner has accepted (§2).
 3. It changes no kept Analysis's row and no Build Recipe input. `build.yaml` is unchanged. An
    added Analysis is resolved under the bundle's own release config and resolver settings
-   (§3), and built under the release's pins (ADR 0109 §3).
+   (§3), and built under the release's pins (ADR 0112 §3).
 4. It is published through the increment route (§6), which splices.
 
 Two kinds of change qualify:
@@ -127,7 +131,7 @@ Two kinds of change qualify:
 
 **Each of the following still needs a new Store id**, as ADR 0004 said before:
 
-- a change to the Build Recipe, or to anything ADR 0109 §3 pins: Variant Reference, reference
+- a change to the Build Recipe, or to anything ADR 0112 §3 pins: Variant Reference, reference
   panel, LD panel, encoding, assemblies, rsID policy, EAF-orientation settings,
   `format_version`;
 - a change to a kept Analysis's row, including re-resolving kept rows under a newer resolver
@@ -246,7 +250,7 @@ Analyses as the spliced release does.
 one `analysis_id` on two `analyses.tsv` rows. Every per-id reader assumes one row per id:
 `_exclusion_reasons`, the quality-checks pairing, `amendment._manifest_rows`, and the
 resolver's per-Analysis filename. #561 needs neither: GCST008970 was never an OGS-00011 member
-(ADR 0109, Context). The engine already supports a replace in one splice, so the bundle can
+(ADR 0112, Context). The engine already supports a replace in one splice, so the bundle can
 admit one once those readers are audited.
 
 ### 3. Emitting an increment: rows are added, existing rows are never re-rendered *(this ADR)*
@@ -390,29 +394,57 @@ pixi run publish-increment <ID> [--increment N] [--dry-run]
    `release._run` today checks amendments before recovery, so the route orders them itself.
    Then the lock is released.
 2. **Preflight**, before anything is written:
-   - the usual refusals: Release Status, leftovers (`refuse_leftovers`), the locked runtime;
-   - the published Store is `info`'s 0.3.0;
+   - the usual refusals: Release Status, leftovers (`refuse_leftovers`), the locked runtime, and
+     the serving-root guard on the explicit `--artifact-root` and `--registry-root` (the staged
+     roots, never the configured serving roots);
+   - **the published Store's `info` format is one the active runtime writes** (engine ADR 0112).
+     `runtime.REQUIRED_FORMAT_VERSION` is the active format, 0.3.0 until the format transition is
+     coordinated. A 0.3.0 or 0.3.1 parent takes the 0.3-series route (a collision-bearing add
+     publishes 0.3.1, ADR 0112 §9). A 0.4.0 parent takes the native CPRA route only when the
+     active format is 0.4.0, and the preflight refuses a mismatch before it plans anything. The
+     default stays 0.3.0 and the release guard is unchanged;
+   - **a 0.4.0 Increment pins its CPRA inputs.** The splice and the Increment's build and
+     completion take `build.yaml`'s declared Byte Genome and dbSNP pins
+     (`bundle.declared_reference_pins`), and `source-record.json` attests the same bytes. The
+     staged candidate's `cpra_reference_inputs` must equal the accepted pins at publication.
+     A 0.3-series plan that declares CPRA inputs is refused;
    - `increment_changes` holds;
    - `source-record.json` is accepted with the increment.
-3. **The steps run without the lock**, each through `run.execute_step`, with records
+3. **The steps run under the private Increment lease, without the ordinary release lock**, each
+   through `run.execute_step`, with records
    `records/increment-<nnnn>-{build,complete,observed-view-check,splice}.json`. Each record is
    held to its planned argv, and the splice runs `--plan` first.
    - The Increment builds from `work/increments/<nnnn>/analyses.tsv`, the increment's
      materialised manifest.
-   - The Increment, its completion and its check are skipped for a drop-only increment.
+   - The Increment, its completion and its check are planned only when a row is *admitted*
+     (`Increment.admits_rows`). A drop-only increment, and a drop whose Add rows are all
+     excluded audit rows, plan the splice alone. Planning and publication select their steps by
+     this one predicate, so publication never requires a record the plan did not make.
    - The splice's destination is `store.opengwasdb.partial`. Its `--source-record` is the
      increment's `source-record.json`, and its `--ld-store` pairs are `build.yaml`'s
      `post.ld_stores`.
 
-   The run takes 7–11 h (ADR 0109 §10), and the lock is not held for it. The fingerprint is
-   what makes that safe.
+   The run takes 7–11 h (ADR 0112 §10). **Two locks, two jobs.** The ordinary release lock
+   (`ReleaseLocks`) is *not* held while the engine works, so unrelated releases run. A private
+   Increment lease protects this Store's private paths for the whole invocation, and the Step
+   supervisor inherits it through process-group teardown, so a killed parent cannot free it
+   while the engine still writes. The ordinary staged release uses the same private lease and
+   refuses while an Increment holds it. Publication takes the ordinary release lock again
+   (step 5). The fingerprint is what makes the unlocked window safe. The stage receipt binds
+   the accepted Bundle digest, the digest of every Step Record the Stage left (the splice plan and
+   the splice, and the build, completion and Observed-View check of an Add), the candidate
+   fingerprint and the parent generation, so a restart after a completed stage reuses it exactly.
+   The prepared payload and the publication marker carry the same digests, so recovery refuses
+   evidence replaced after the Stage, and the Observed-View Check record must still show
+   `passed: true` on its stdout (`register.require_passing_observed_view_check`). Every record's
+   `argv` must be a list of text tokens before it is compared.
 4. **The verdict.**
    - `increment_changes` item 5 holds on the splice's report.
    - Every `require_added` id is in its `added` and admitted in the fold. That is ruling 6's
      GCST90132314.
    - **The validation is the splice's verdict.** The splice prints `validate --format json`'s
      verdict, run with the `--ld-store` pairs, and the route runs no second `validate`
-     (ADR 0109 §9, §12).
+     (ADR 0112 §9, §12).
    - An error refuses. A warning carried unchanged from the replaced Validation Record is
      accepted, by exact message (ADR 0043, amended 25 Nov).
    - **Any other warning refuses**, unless `increment.yaml`'s `accepted_warnings` records the
@@ -425,8 +457,16 @@ pixi run publish-increment <ID> [--increment N] [--dry-run]
    - the published Store's `release_id` equals the staged release's
      `lineage[-1].source_release_id`;
    - the published Store's fingerprint (`info --fingerprint`) equals the staged release's
-     `source_fingerprint` (`info` on the staged release, ADR 0109 §9). An ADR 0044 addition
+     `source_fingerprint` (`info` on the staged release, ADR 0112 §9). An ADR 0044 addition
      published meanwhile keeps the `release_id` but changes the fingerprint;
+   - **every Step Record is the plan's step.** Each record's argv equals the plan's exactly, bar
+     the engine executable the Step verified, and each record names the splice's engine. The
+     comparison is not `register.check_argv_drift`: that owner rewrites `.partial` in every
+     executed token, so a changed canonical input such as `--increment-of` spelt as its
+     `.partial` alias would pass. The plan already names the private destination itself. A
+     record that still names this parent and destination but runs another membership change
+     refuses. This runs on every path into publication, a restart after a completed stage and a
+     prepared-payload retry included;
    - **the published Store directory and its register record are unchanged since the splice
      step's `start_time`**, by ADR 0043's rule. This is the registry's own check, and it covers
      what the fingerprint does not hash: the fingerprint lists every file's size but hashes only
@@ -436,7 +476,9 @@ pixi run publish-increment <ID> [--increment N] [--dry-run]
 6. **Publication, crash-safe** *(ruling, review 1)*. The marker is written, then
    `register.complete_publication` carries it out. The marker gains:
    - the staged bundle directory, `stores/.staging/<id>.increment-<nnnn>/`: the whole folded
-     bundle, `validation.yaml` included. It is held to `bundle.check` before the marker;
+     bundle, `validation.yaml` and a regenerated `summary.yaml` included
+     (`index.write_bundle_summary` on the staged bundle, before it is hashed). It is held to
+     `bundle.check` before the marker;
    - **for every bundle file and both `work/` files, the sha256 before and after.** These are
      durable, so a replay can tell for each file whether it is old (write it), new (done) or
      neither (stuck: refuse and keep the marker);
@@ -444,8 +486,8 @@ pixi run publish-increment <ID> [--increment N] [--dry-run]
 
    The bundle is replaced as a whole directory, by `renameat2(RENAME_EXCHANGE)` only. A
    filesystem that cannot exchange is refused before the marker, never sent through the emit's
-   two-rename fallback. The swap code moves from `manifest_generation.emit` into `ogstores`,
-   because Store Release Build imports nothing from Manifest Generation (ADR 0035). The order
+   two-rename fallback. The swap code is the stdlib-only `ogstores.directory_exchange`, shared by
+   the emit and the route (ADR 0035's boundary allows that one module). The order
    is:
    1. the Store swap and archive, as now;
    2. the bundle exchange;
@@ -506,12 +548,12 @@ changes the following:
     manifest's admitted count;
   - `n_variants` is the splice's `n_variants_after`;
   - `n_associations`, `n_top_hits`, `n_loci_5e8` and `n_unclumped_5e8` are the splice's
-    post-step counts (ADR 0109 §12);
+    post-step counts (ADR 0112 §12);
   - `has_hm3`, `has_rho` and `has_clumps` are carried, because the splice rewrites every
     structure SOURCE has;
   - `validate_status` and `completion_state` are set as usual.
 - **`build_elapsed_s` is the sum of this release's own steps:** the Increment's build, its
-  completion, its Observed-View Check and the splice. It is not cumulative (ADR 0109 §9). The
+  completion, its Observed-View Check and the splice. It is not cumulative (ADR 0112 §9). The
   previous release's cost is one archive away through the lineage, so a cumulative figure
   would count it again at every increment.
 - **The `increments` list gains one entry per publication**, with:
@@ -519,7 +561,7 @@ changes the following:
   - `release_id`, `source_release_id`, `source_fingerprint`, `increment_release_id`;
   - `added`, `dropped` (each id with its reason), and `erratum`;
   - `n_analyses_before` and `n_analyses_after`, `n_variants_before` and `n_variants_after`;
-  - the count of rsID and `source_alid` changes (ADR 0109 §7);
+  - the count of rsID and `source_alid` changes (ADR 0112 §7);
   - `accepted_warnings`;
   - `steps` (each `{step, record, elapsed_s}`), and `elapsed_s`;
   - the splice's phase timings;
@@ -552,11 +594,11 @@ stay as the Store's data lineage.
 
   The report's "added / removed / changed" counts describe the increment.
 - **Queries.** ogquery keys an Analysis on `analysis_id`. An index taken from an earlier
-  release is refused by its `release_id` guard (ADR 0109 §2).
+  release is refused by its `release_id` guard (ADR 0112 §2).
 
 ### 9. ADR 0044 after a splice *(this ADR)*
 
-ADR 0044's additions work on an incremented release, since the splice keeps it at 0.3.0. Two of
+ADR 0044's additions work on an incremented release, since the splice keeps it in its parent's format series (0.3.0, or 0.3.1 with a collision record). Two of
 its rules are qualified:
 
 - **Settling.** A spliced release's post-step records (`completion-rho`, `completion-clump`,
@@ -593,7 +635,7 @@ its rules are qualified:
   publication, with their sha256 recorded, keeps one meaning: the published Store's membership.
 - **Hold the run lock for the whole 7–11 h run.** Rejected. It would block every other route on
   the Store for that long. The fingerprint checked under a short lock gives the same guarantee.
-- **Re-validate in the registry.** Rejected. ADR 0109 has the splice print its verdict, and
+- **Re-validate in the registry.** Rejected. ADR 0112 has the splice print its verdict, and
   `validate` runs once.
 - **Attribute new warnings to added Analyses by their text.** Rejected. The verdict's warnings
   are strings, so attribution would be parsing. The owner accepts each one by its text.
