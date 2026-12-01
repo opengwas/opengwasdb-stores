@@ -705,6 +705,7 @@ class TestEveryBoundaryThroughTheEntryPointOfAnIncrementPublication(_increment_p
         "test_changed_cpra_consumed_bytes_refuse_publication",
         "test_a_splice_record_beyond_the_checked_fields_must_match_the_plan",
         "test_every_planned_step_record_must_match_the_plan",
+        "test_a_malformed_step_record_argv_is_a_controlled_refusal",
         "test_a_canonical_increment_parent_cannot_be_replaced_by_its_partial_alias",
         "test_a_replaced_observed_view_verdict_with_intact_metadata_is_refused",
         "test_prepared_payload_binds_every_step_record_digest",

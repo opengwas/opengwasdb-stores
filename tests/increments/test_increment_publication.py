@@ -483,6 +483,16 @@ class TestIncrementPublication(unittest.TestCase):
         self.tamper("splice", argv=[*record["argv"], "--drop", "A1"])
         self.assert_refused_untouched("differs from its plan")
 
+    def test_a_malformed_step_record_argv_is_a_controlled_refusal(self) -> None:
+        self.use_add_fixture()
+        for name in ("build", "splice"):
+            good = run.read_record(paths.record_path(STORE_ID, f"increment-0001-{name}", self.root))["argv"]
+            for bad in (7, "build-hybrid", [*good[:2], 7], None, {"argv": 1}):
+                with self.subTest(name=name, argv=bad):
+                    self.tamper(name, argv=bad)
+                    self.assert_refused_untouched("argv|engine execution")
+                    self.tamper(name, argv=good)
+
     def test_every_planned_step_record_must_match_the_plan(self) -> None:
         self.use_add_fixture()
         for name in ("build", "complete", "observed-view-check"):

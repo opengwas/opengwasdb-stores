@@ -88,8 +88,11 @@ def _check_recorded_steps(
                 raise IncrementPublicationRefused(str(exc)) from exc
         if register.recorded_engine(record) != wrote:
             raise IncrementPublicationRefused(f"{step.name} did not run under the splice engine")
-        argv = list(record.get("argv") or [])
-        if argv and argv[0] == record.get("opengwasdb_executable"):
+        argv = record.get("argv")
+        if not isinstance(argv, list) or not argv or any(not isinstance(token, str) for token in argv):
+            raise IncrementPublicationRefused(f"the Step Record {step.name} has no argv of text tokens")
+        argv = list(argv)
+        if argv[0] == record.get("opengwasdb_executable"):
             argv[0] = step.argv[0]
         if argv != step.argv:
             raise IncrementPublicationRefused(
