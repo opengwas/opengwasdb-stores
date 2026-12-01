@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from ogstores import amendment, bundle, engine, increment, increment_plan, paths, plan, register, release, run
+from ogstores import amendment, bundle, engine, increment, increment_plan, index, paths, plan, register, release, run
 from ogstores.increment_publication import IncrementPublicationRefused, publish_increment
 from ogstores.release import ReleaseInProgressError, ReleaseLocks
 from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
@@ -48,6 +48,7 @@ class TestIncrementPublication(unittest.TestCase):
         self.register = paths.record_path(STORE_ID, "completion-register", self.root)
         build_register = paths.record_path(STORE_ID, "register", self.root)
         self.record_published_steps()
+        index.write_bundle_summary(bundle.load(STORE_ID, registry_root=self.registry))
         run.write_record_atomically({
             "step": "register", "success": True, "inputs": [str(paths.record_path(STORE_ID, "build", self.root))],
         }, build_register)
@@ -387,6 +388,42 @@ class TestIncrementPublication(unittest.TestCase):
         self.write_step()
         self.publish()
         self.assertEqual(self.info(["", "", str(self.parent)])["format_version"], "0.3.1")
+
+    def summary(self) -> dict:
+        return yaml.safe_load((self.bundle_root / "summary.yaml").read_text(encoding="utf-8"))
+
+    def test_drop_regenerates_summary_in_the_atomic_fold(self) -> None:
+        before = self.summary()
+        self.publish()
+        after = self.summary()
+        self.assertEqual(after, bundle.summarise(bundle.load(STORE_ID, registry_root=self.registry)))
+        self.assertEqual(after["n_analyses"], before["n_analyses"] - 1)
+
+    def test_add_regenerates_summary_in_the_atomic_fold(self) -> None:
+        self.parent_info["format_version"] = "0.3.0"
+        self.declare_references()
+        shutil.rmtree(self.change)
+        self.change = write_increment(
+            self.bundle_root, rows=[row("N1"), row("N2", excluded="no_build_eligible_rows")],
+            drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}],
+        )
+        accept(self.change)
+        self.digest = increment.content_sha256(self.change)
+        before = self.summary()
+        lineage = self.candidate_info["provenance"]["lineage"][-1]
+        lineage.update(added=["N1"], increment_release_id="private")
+        self.candidate_info["n_analyses"] = 2
+        self.report.update(added=["N1"], increment_release_id="private", n_analyses_after=2)
+        for directory, info in ((self.parent, self.parent_info), (self.candidate, self.candidate_info)):
+            (directory / "manifest.json").write_text(json.dumps(info), encoding="utf-8")
+        self.write_step()
+        self.publish()
+        after = self.summary()
+        self.assertEqual(after, bundle.summarise(bundle.load(STORE_ID, registry_root=self.registry)))
+        self.assertEqual(
+            (after["n_manifest"], after["n_admitted"], after["n_excluded"]),
+            (before["n_manifest"] + 2, before["n_admitted"], before["n_excluded"] + 2),
+        )
 
     def test_a_drop_with_only_excluded_candidates_publishes_from_its_splice_alone(self) -> None:
         # Planning and publication share one step selection (#560): an excluded

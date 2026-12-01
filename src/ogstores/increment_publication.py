@@ -14,7 +14,7 @@ from typing import Any
 import yaml
 
 from ogstores import (
-    amendment, bundle, directory_exchange, engine, increment, increment_plan, manifest, paths, register, run,
+    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, manifest, paths, register, run,
     staged_publication,
 )
 from ogstores.increment_recovery import (
@@ -451,6 +451,8 @@ def _prepare_under_lock(
             )
             register.write_text_atomically(marker["validation_yaml"], folded / "validation.yaml")
             folded_bundle = bundle.load(store_id, registry_root=folded)
+            # ADR 0045 §2: the derived summary moves with the membership, in the same exchange.
+            index.write_bundle_summary(folded_bundle)
             if errors := bundle.check(folded_bundle, previous_status=b, registry_root=registry):
                 raise IncrementPublicationRefused("the staged folded Bundle is invalid:\n" + "\n".join(errors))
             if bundle_files(b.root) != old_bundle or digest(register_path) != old_register:
