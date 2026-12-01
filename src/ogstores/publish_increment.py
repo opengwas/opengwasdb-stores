@@ -13,7 +13,7 @@ from typing import Any, Iterator
 
 from ogstores import bundle, engine, increment, paths, register, release, run, runtime
 from ogstores.increment_execution import (
-    IncrementExecutionRefused, checked_splice_info, completed_stage_handoff,
+    IncrementExecutionRefused, checked_splice_info, completed_stage_handoff, staged_record_digests,
     increment_lock, preflight_increment, stage_increment,
 )
 from ogstores.increment_recovery import check_target, digest, prepared_paths
@@ -187,6 +187,7 @@ def _publish(
     publish_increment(
         store_id, number, artifact_root=root, registry_root=registry,
         accepted_content_sha256=accepted, expected_splice=splice,
+        expected_records=staged_record_digests(store_id, number, root),
     )
     with _release_lock(store_id, root):
         _clean_increment_stores(store_id, number, root)

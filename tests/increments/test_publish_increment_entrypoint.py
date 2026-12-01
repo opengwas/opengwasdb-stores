@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from ogstores import amendment, bundle, engine, paths, register, release, run
 from ogstores.publish_increment import main
+from ogstores.increment_recovery import step_records_sha256
 import test_increment_execution as stage_fixture
 import test_increment_publication as publication_fixture
 from test_increments import STORE_ID, edit_increment
@@ -81,13 +82,14 @@ class TestPublishIncrementEntrypoint(unittest.TestCase):
     def test_stage_runs_unlocked_and_hands_the_exact_splice_record_to_publication(self) -> None:
         self.make_private_stores()
 
-        def publish(store_id, number, *, artifact_root, registry_root, accepted_content_sha256, expected_splice):
+        def publish(store_id, number, *, artifact_root, registry_root, accepted_content_sha256, expected_splice, expected_records):
             self.assertEqual(number, 1)
             self.assertIsNone(release.lock_holder(store_id, artifact_root))
             self.assertIsNotNone(release.lock_holder(store_id, paths.increment_locks_root(artifact_root)))
             record = paths.record_path(STORE_ID, "increment-0001-splice", self.artifacts)
             self.assertEqual(expected_splice, run.read_record(record))
             self.assertEqual(len(accepted_content_sha256), 64)
+            self.assertEqual(expected_records, step_records_sha256(STORE_ID, 1, self.artifacts))
             return {}
 
         with patch("ogstores.increment_publication.publish_increment", side_effect=publish) as transaction:
@@ -109,7 +111,32 @@ class TestPublishIncrementEntrypoint(unittest.TestCase):
         transaction.assert_called_once_with(
             STORE_ID, 1, artifact_root=self.artifacts, registry_root=self.stage.registry,
             accepted_content_sha256=receipt.accepted_content_sha256, expected_splice=receipt.records[-1].to_dict(),
+            expected_records=step_records_sha256(STORE_ID, 1, self.artifacts),
         )
+
+    def test_completed_stage_binds_every_step_record_digest(self) -> None:
+        receipt = self.stage.stage()
+        bound = run.read_record(paths.work_dir(STORE_ID, self.artifacts) / "increments/0001/stage.json")
+        names = {f"increment-0001-{name}" for name in ("splice-plan", "splice")}  # a Drop plans no build
+        self.assertEqual(set(bound["step_records_sha256"]), names)
+        with patch("ogstores.publish_increment.stage_increment", side_effect=AssertionError("Stage reran")), patch(
+            "ogstores.increment_publication.publish_increment", return_value={},
+        ) as transaction:
+            result, _, errors = self.invoke()
+        self.assertEqual(result, 0, errors)  # unchanged records resume
+        self.assertEqual(transaction.call_args.kwargs["expected_records"], bound["step_records_sha256"])
+        plan_record = paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts)
+        record = run.read_record(plan_record)
+        # Argv and success metadata stay intact; only the payload is replaced.
+        run.write_record_atomically({**record, "stdout": '{"replaced": true}\n'}, plan_record)
+        with patch("ogstores.publish_increment.stage_increment", side_effect=AssertionError("Stage reran")), patch(
+            "ogstores.increment_publication.publish_increment", return_value={},
+        ) as transaction:
+            result, _, errors = self.invoke()
+        self.assertNotEqual(result, 0)
+        self.assertIn("Step Record changed after the completed Stage", errors)
+        transaction.assert_not_called()
+        self.assertEqual(receipt.number, 1)
 
     def test_completed_stage_rechecks_the_active_format(self) -> None:
         self.stage.stage()

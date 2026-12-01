@@ -25,6 +25,25 @@ def digest(path: Path) -> str:
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
+STEP_RECORD_SUFFIXES = ("build", "complete", "observed-view-check", "splice-plan", "splice")
+
+
+def step_records_sha256(store_id: str, number: int, root: Path) -> dict[str, str]:
+    """The digest of every Step Record the Increment's Stage left, by step name.
+
+    The Stage, prepare and recovery receipts bind all of them, so evidence replaced
+    after a valid Stage (an Observed-View payload that now says `passed: false`, say)
+    cannot be resumed from, whatever argv and success metadata it kept.
+    """
+    digests = {}
+    for suffix in STEP_RECORD_SUFFIXES:
+        path = paths.record_path(store_id, f"increment-{increment.directory_name(number)}-{suffix}", root)
+        if os.path.lexists(path):
+            check_target(path, root)
+            digests[path.stem] = digest(path)
+    return digests
+
+
 def bundle_files(root: Path) -> dict[str, str]:
     if root.is_symlink() or not root.is_dir():
         raise IncrementPublicationRefused(f"{root} must be a real bundle directory")
@@ -88,7 +107,7 @@ def _marker_paths(
     required = {
         "number", "accepted_content_sha256", "staged_bundle", "staged_work", "archive_work",
         "bundle_before", "bundle_after", "work", "register_before", "store_before", "store_after",
-        "splice_sha256",
+        "splice_sha256", "step_records_sha256",
     }
     if (
         not isinstance(payload, dict) or set(payload) != required
@@ -122,6 +141,8 @@ def _verify_recovery(
     check_target(splice, root)
     if run.read_record(prepared) != marker or digest(splice) != payload["splice_sha256"]:
         raise IncrementPublicationRefused("the prepared Increment receipt or splice Step Record changed")
+    if payload["step_records_sha256"] != step_records_sha256(store_id, payload["number"], root):
+        raise IncrementPublicationRefused("an Increment Step Record changed after it was bound to the publication")
     current_bundle = bundle_files(registry / store_id)
     stored_bundle = None if work_only_orphan and not os.path.lexists(staged_bundle) else bundle_files(staged_bundle)
     before, after = payload["bundle_before"], payload["bundle_after"]

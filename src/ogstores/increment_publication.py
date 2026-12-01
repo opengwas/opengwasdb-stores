@@ -18,7 +18,7 @@ from ogstores import (
 )
 from ogstores.increment_recovery import (
     IncrementPublicationRefused, REGISTER_STEP, bundle_files, check_target, copy_file, digest,
-    prepared_paths, store_inode, verify_recovery, verify_work_only_orphan, walk_error, work_paths,
+    prepared_paths, step_records_sha256, store_inode, verify_recovery, verify_work_only_orphan, walk_error, work_paths,
 )
 from ogstores.plan import COMPLETION_PHASE
 from ogstores.release import ReleaseLocks
@@ -80,6 +80,12 @@ def _check_recorded_steps(
     wrote = register.recorded_engine(splice)
     for step in steps:
         record = records[step.name]
+        if step.argv[1] == "check-observed-view":
+            try:
+                # The payload is the verdict: matching argv and success metadata prove nothing about it.
+                register.require_passing_observed_view_check(b.store_id, record, Path(record["record_path"]))
+            except register.ObservedViewCheckError as exc:
+                raise IncrementPublicationRefused(str(exc)) from exc
         if register.recorded_engine(record) != wrote:
             raise IncrementPublicationRefused(f"{step.name} did not run under the splice engine")
         argv = list(record.get("argv") or [])
@@ -375,7 +381,7 @@ def _receipt(
 
 def _prepare_under_lock(
     b: bundle.Bundle, number: int, root: Path, registry: Path, accepted_digest: str,
-    expected_splice: dict[str, Any] | None,
+    expected_splice: dict[str, Any] | None, expected_records: dict[str, str] | None = None,
 ) -> dict:
     change = increment.get(b, number)
     acceptance = change.document.get("acceptance")
@@ -401,6 +407,9 @@ def _prepare_under_lock(
     prior, records, splice = _records(store_id, change, root, register_path)
     if expected_splice is not None and expected_splice != splice:
         raise IncrementPublicationRefused("the splice Step Record changed after staging")
+    record_digests = step_records_sha256(store_id, number, root)
+    if expected_records is not None and expected_records != record_digests:
+        raise IncrementPublicationRefused("an Increment Step Record changed after the Stage bound it")
     new, report, status, warnings = _check_splice(b, change, root, store, staged, register_path, records)
     staged_bundle, staged_work = prepared_paths(store_id, number, root, registry)
     check_target(staged_bundle, registry)
@@ -415,6 +424,7 @@ def _prepare_under_lock(
             not marker or marker.get("store_id") != store_id
             or (marker.get("increment") or {}).get("accepted_content_sha256") != accepted_digest
             or (marker.get("increment") or {}).get("splice_sha256") != digest(Path(splice["record_path"]))
+            or (marker.get("increment") or {}).get("step_records_sha256") != record_digests
         ):
             raise IncrementPublicationRefused("the prepared Increment payload differs from the staged evidence")
         if staged_bundle.exists():
@@ -466,6 +476,7 @@ def _prepare_under_lock(
                 "bundle_before": old_bundle, "bundle_after": new_bundle,
                 "work": work_hashes, "register_before": old_register,
                 "splice_sha256": digest(Path(splice["record_path"])),
+                "step_records_sha256": record_digests,
                 "store_before": store_inode(store), "store_after": store_inode(staged),
             }
             run.write_record_atomically(marker, work / "prepared.json")
@@ -491,6 +502,7 @@ def _prepare_under_lock(
 def publish_increment(
     store_id: str, number: int, *, artifact_root: Path, registry_root: Path,
     accepted_content_sha256: str, expected_splice: dict[str, Any] | None = None,
+    expected_records: dict[str, str] | None = None,
 ) -> dict:
     """Verify and publish a completed Increment on explicit isolated roots.
 
@@ -516,7 +528,9 @@ def publish_increment(
             return pending
         b = bundle.load(store_id, registry_root=registry)
         check_target(b.root, registry)
-        _prepare_under_lock(b, number, root, registry, accepted_content_sha256, expected_splice)
+        _prepare_under_lock(
+            b, number, root, registry, accepted_content_sha256, expected_splice, expected_records,
+        )
         published = register.complete_publication(store_id, root, staged_registry=registry)
         if published is None:
             raise IncrementPublicationRefused("the prepared Increment publication marker disappeared")

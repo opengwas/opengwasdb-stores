@@ -135,6 +135,8 @@ class TestIncrementPublication(unittest.TestCase):
             record = {**self.step_record, "step": step.name, "record_path": str(path), "argv": argv}
             if path != self.step:
                 record.pop("stdout")
+            if step.argv[1] == "check-observed-view":
+                record["stdout"] = json.dumps({"passed": True, "failures": []})
             run.write_record_atomically(record, path)
 
     def publish(self) -> dict:
@@ -443,6 +445,22 @@ class TestIncrementPublication(unittest.TestCase):
         steps = run.read_record(self.register)["increments"][0]["steps"]
         self.assertEqual([step["step"] for step in steps], ["increment-0001-splice"])
 
+    def use_add_fixture(self) -> None:
+        """An Add of N1 with a Drop of A2: every planned step has its Step Record."""
+        shutil.rmtree(self.change)
+        self.declare_references()
+        self.change = write_increment(self.bundle_root, rows=[row("N1")], drops=[
+            {"analysis_id": "A2", "reason": "fixture", "defect": False},
+        ])
+        accept(self.change)
+        self.digest = increment.content_sha256(self.change)
+        lineage = self.candidate_info["provenance"]["lineage"][-1]
+        lineage.update(added=["N1"], increment_release_id="private")
+        self.candidate_info["n_analyses"] = 2
+        self.report.update(added=["N1"], increment_release_id="private", n_analyses_after=2)
+        (self.candidate / "manifest.json").write_text(json.dumps(self.candidate_info), encoding="utf-8")
+        self.write_step()
+
     def tamper(self, name: str, **fields: object) -> Path:
         path = paths.record_path(STORE_ID, f"increment-0001-{name}", self.root)
         record = run.read_record(path)
@@ -466,19 +484,7 @@ class TestIncrementPublication(unittest.TestCase):
         self.assert_refused_untouched("differs from its plan")
 
     def test_every_planned_step_record_must_match_the_plan(self) -> None:
-        shutil.rmtree(self.change)
-        self.declare_references()
-        self.change = write_increment(self.bundle_root, rows=[row("N1")], drops=[
-            {"analysis_id": "A2", "reason": "fixture", "defect": False},
-        ])
-        accept(self.change)
-        self.digest = increment.content_sha256(self.change)
-        lineage = self.candidate_info["provenance"]["lineage"][-1]
-        lineage.update(added=["N1"], increment_release_id="private")
-        self.candidate_info["n_analyses"] = 2
-        self.report.update(added=["N1"], increment_release_id="private", n_analyses_after=2)
-        (self.candidate / "manifest.json").write_text(json.dumps(self.candidate_info), encoding="utf-8")
-        self.write_step()
+        self.use_add_fixture()
         for name in ("build", "complete", "observed-view-check"):
             with self.subTest(name):
                 good = run.read_record(paths.record_path(STORE_ID, f"increment-0001-{name}", self.root))
@@ -507,6 +513,24 @@ class TestIncrementPublication(unittest.TestCase):
         aliased[index] = f"{self.parent}.partial"
         self.tamper("complete", argv=aliased)
         self.assert_refused_untouched("differs from its plan")
+
+    def test_a_replaced_observed_view_verdict_with_intact_metadata_is_refused(self) -> None:
+        self.use_add_fixture()
+        self.tamper("observed-view-check", stdout='{"passed": false, "failures": ["replaced"]}\n')
+        self.assert_refused_untouched("Observed-View Check")
+
+    def test_prepared_payload_binds_every_step_record_digest(self) -> None:
+        self.use_add_fixture()
+        self.crash("increment-work-prepared")
+        with self.subTest("unchanged records resume"):
+            marker = run.read_record(next(self.root.rglob("prepared.json")))
+            self.assertEqual(set(marker["increment"]["step_records_sha256"]), {
+                f"increment-0001-{name}" for name in ("build", "complete", "observed-view-check", "splice")
+            })
+        self.tamper("build", stderr="evidence replaced after the Stage; argv and success intact")
+        with self.assertRaisesRegex(IncrementPublicationRefused, "differs from the staged evidence"):
+            self.publish()
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
 
     def test_an_accepted_exact_warning_can_publish(self) -> None:
         from test_increments import edit_increment

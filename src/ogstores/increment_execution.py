@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from ogstores import amendment, bundle, engine, increment, manifest, paths, register, resources, run, runtime, staged_publication
+from ogstores.increment_recovery import step_records_sha256
 from ogstores.increment_plan import IncrementPlan, plan_increment
 from ogstores.release import ReleaseLocks
 from ogstores.source_record import cpra_naming_identity
@@ -255,6 +256,7 @@ def _record_staged(
         "store_id": store_id, "number": staged.number,
         "accepted_content_sha256": staged.accepted_content_sha256,
         "splice_sha256": resources.sha256_file(splice),
+        "step_records_sha256": step_records_sha256(store_id, staged.number, root),
         "parent_generation": parent_generation,
         "candidate_generation": _parent_generation(staged.candidate)[0],
         "candidate_fingerprint": candidate["fingerprint"],
@@ -274,6 +276,18 @@ def checked_splice_info(store_id: str, root: Path, splice: dict[str, Any]) -> di
     observed = _info(candidate, identity.executable)
     _require_active_format(store_id, observed.get("format_version"))
     return observed
+
+
+def staged_record_digests(store_id: str, number: int, root: Path) -> dict[str, str] | None:
+    """The Step Record digests a Stage receipt bound, or None where no Stage receipt exists."""
+    record_path = _stage_receipt_path(store_id, number, root)
+    if not os.path.lexists(record_path):
+        return None
+    _checked_stage_file(record_path, root)
+    digests = (run.read_record(record_path) or {}).get("step_records_sha256")
+    if not isinstance(digests, dict):
+        raise IncrementExecutionRefused("the Stage receipt binds no Step Record digests")
+    return digests
 
 
 def completed_stage_handoff(
@@ -305,6 +319,8 @@ def completed_stage_handoff(
     splice = run.read_record(splice_path)
     if splice is None or receipt.get("splice_sha256") != resources.sha256_file(splice_path):
         raise IncrementExecutionRefused("the completed Stage names a different splice Step Record")
+    if receipt.get("step_records_sha256") != step_records_sha256(store_id, change.number, root):
+        raise IncrementExecutionRefused("an Increment Step Record changed after the completed Stage")
     if (
         receipt.get("candidate_generation") != list(_parent_generation(candidate)[0])
         or not isinstance(receipt.get("candidate_fingerprint"), dict)
