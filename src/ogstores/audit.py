@@ -73,6 +73,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
+from ogquery.guard import ReleaseIdUnknown
 
 from opengwasdb.layouts.hybrid.layout import dense_component_path, dense_to_shared_path
 from opengwasdb.layouts.ragged.by_variant import ByVariantReader
@@ -1171,11 +1172,21 @@ def reconcile(
         raise AuditError(f"{path} holds a Ragged Overflow with no Analysis offsets")
     ragged_offsets = np.asarray(_array(group, "ragged/offsets")[:], dtype="int64")
     n_analyses = int(ragged_offsets.size) - 1
-    reader = ByVariantReader(path, manifest.encoding, n_axis=n_axis)
-    by_variant_n_axis = int(reader.n_axis)
-    by_variant_n_rows = int(reader.n_rows)
-    del reader
     by_variant_offsets = _array(group, "ragged/by_variant/offsets")
+    try:
+        reader = ByVariantReader(path, manifest.encoding, n_axis=n_axis)
+    except ReleaseIdUnknown as refusal:
+        # ogquery 0.11 refuses to open a `data.zarr` its manifest does not describe: an Analysis,
+        # row or Overflow count the manifest or `analyses.tsv` contradicts, or an unreadable
+        # `analyses.tsv`. That is what this audit reconciles and reports, so the refusal is a
+        # finding, and the counts are read from the arrays the reader would have counted.
+        inconsistency("engine_refuses_release", str(refusal))
+        by_variant_n_axis = array_length(by_variant_offsets) - 1
+        by_variant_n_rows = array_length(_array(group, "ragged/by_variant/analysis_index"))
+    else:
+        by_variant_n_axis = int(reader.n_axis)
+        by_variant_n_rows = int(reader.n_rows)
+        del reader
     by_variant_entries = array_length(by_variant_offsets)
     ragged_variant_index_entries = array_length(_array(group, "ragged/variant_index"))
     by_variant_rows_entries = array_length(_array(group, "ragged/by_variant/analysis_index"))
