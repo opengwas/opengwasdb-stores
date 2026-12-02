@@ -529,9 +529,75 @@ class TestChromosomesIsForGenotypeStoreProofsOnly(ToolCase):
         message = self.refused("--kind", "genotype_store", "--chromosomes", "22,Y,MT")
         self.assertIn("--ld-root", message)
 
+    def test_a_proof_build_cannot_write_into_the_tracked_registry(self) -> None:
+        from ld_registry import REPO_ROOT, record as rec
+
+        tracked = REPO_ROOT / rec.LD_ROOT
+        for root in (tracked, tracked / "OGL-00099", tracked / ".." / "ld"):
+            with self.subTest(root=str(root)):
+                message = self.refused("--kind", "genotype_store", "--chromosomes", "22,Y,MT", "--ld-root", str(root))
+                self.assertIn("stores/ld", message)
+
     def test_a_proof_build_with_a_registry_is_planned(self) -> None:
         plan = self.captured_plan("--chromosomes", "22,Y,MT")
         self.assertEqual(plan["chromosomes"], ["22", "Y", "MT"])
+
+
+class TestAStoreMissingAPlannedChromosomeIsNotRegistered(TempCase):
+    """Fix round 2, item 1: a small ancestry can lose all of Y's or MT's variants to MAC filtering; the engine then
+    writes a valid Store without it, and the recipe must not register that as the Store it planned."""
+
+    def build(self, drop: tuple[str, ...], planned: list[str]):
+        import subprocess
+        from test_ld_stores import Commands
+
+        info = one_store_info()
+        for chrom in drop:
+            info["chromosomes"].pop(chrom)
+        plan = recipe.plan_build("genotype_store", "EUR", self.tmp / "out", one_store_inputs(self.tmp, planned))
+
+        pgen = self.tmp / "in" / "pgen" / "EUR"
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        pinned = {"source": {"kind": "genotypes", "sha256": {
+            **{f"chr22.{e}": digest(pgen / f"chr22.{e}") for e in ("pgen", "psam", "pvar")},
+            "EUR.keep": digest(self.tmp / "in" / "keep" / "EUR.keep")}},
+            "adjustment": {"pc_file": {"sha256": digest(self.tmp / "in" / "pcs" / "EUR.eigenvec")}}}
+
+        def info_runner(argv):
+            payload = info if argv[-1] == str(plan.store) else pinned
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(payload), stderr="")
+
+        def build():
+            try:
+                return recipe.build_store(plan, self.tmp / "ld", "OGL-00099", run=Commands(), info_runner=info_runner,
+                                          version="v0", environment="dev", size=lambda _: 1)
+            except recipe.RecipeRefusal:
+                raise
+            except Exception as error:  # the writer, past the point the recipe should have refused
+                self.fail(f"the build went on to register the Store: {error}")
+
+        return info, plan, build
+
+    def test_a_build_whose_mt_has_no_variants_is_refused_naming_mt(self) -> None:
+        _, _, build = self.build(("MT",), ["22", "Y", "MT"])
+        with self.assertRaisesRegex(recipe.RecipeRefusal, r"\bMT\b"):
+            build()
+        self.assertFalse((self.tmp / "ld" / "OGL-00099").exists(), "no record is written")
+
+    def test_every_missing_chromosome_is_named(self) -> None:
+        _, _, build = self.build(("Y", "MT"), ["22", "Y", "MT"])
+        with self.assertRaises(recipe.RecipeRefusal) as caught:
+            build()
+        self.assertRegex(str(caught.exception), r"\bY\b")
+        self.assertRegex(str(caught.exception), r"\bMT\b")
+
+    def test_a_proof_is_judged_against_its_own_requested_list(self) -> None:
+        info, plan, _ = self.build((), ["22", "Y"])
+        self.assertEqual(plan.chromosomes, ("22", "Y"))
+        recipe.require_planned_chromosomes(plan, info)  # the Store also holds MT; the proof did not ask for it
+        info["chromosomes"].pop("22")
+        with self.assertRaisesRegex(recipe.RecipeRefusal, r"\b22\b"):
+            recipe.require_planned_chromosomes(plan, info)
 
 
 class TestAProofKeepsTheRecipesPanelId(unittest.TestCase):

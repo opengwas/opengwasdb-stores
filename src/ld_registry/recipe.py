@@ -41,7 +41,7 @@ from ld_registry.conversion import ConversionRefusal, effective_keep_provenance,
 from ld_registry.argv import options as argv_options
 from ld_registry.argv import values as argv_values
 from ld_registry.ids import require_valid_ld_id
-from ld_registry.provenance import ld_info, pc_file_sha256, pinned_sha256
+from ld_registry.provenance import chromosome_n, ld_info, pc_file_sha256, pinned_sha256
 from ld_registry.writer import Written, write_record
 from ogstores.store_info import Runner, run_engine
 from ogstores.store_size import store_size_on_disk
@@ -574,6 +574,23 @@ def preflight(
     return [source for source, _ in plan.copies]
 
 
+def require_planned_chromosomes(plan: Plan, info: Mapping[str, Any]) -> None:
+    """Refuse a built Store whose `chromosomes` map lacks a chromosome the plan named.
+
+    The engine writes a valid Store without a chromosome whose variants all fail a filter (a small ancestry's Y or MT
+    under the MAC floor), so the recipe judges the result against what it planned: the default plan's 25 chromosomes,
+    a proof build's own requested list. A Store that records no map (older than 0.3.0) is not judged.
+    """
+    held = chromosome_n(dict(info))
+    if not held:
+        return
+    missing = [c for c in plan.chromosomes if c not in held]
+    if missing:
+        raise RecipeRefusal(
+            f"{plan.store}: the built Store holds no variants of {', '.join(missing)}, which the plan named "
+            f"({', '.join(plan.chromosomes)}); it is not registered as this panel's Store")
+
+
 def build_store(
     plan: Plan,
     ld_root: Path,
@@ -608,6 +625,7 @@ def build_store(
                 directory.rmdir()
         raise
     run_in_environment(plan.commands, plan.store, run)
+    require_planned_chromosomes(plan, ld_info(plan.store, runner=info_runner))
     return write_record(
         ld_root, ld_id, plan.store, runner=info_runner, size=size,
         rebuild=rebuild_section(plan.commands, *recording, plan.script)

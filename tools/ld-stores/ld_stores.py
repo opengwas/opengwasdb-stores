@@ -166,6 +166,11 @@ def main(argv: list[str] | None = None) -> int:
                     raise recipe.RecipeRefusal(
                         "--chromosomes is a proof build, which would record a partial Store under the full panel's identity: "
                         "give a scratch --ld-root, never the tracked registry")
+                tracked = (REPO_ROOT / record.LD_ROOT).resolve()
+                if args.ld_root.resolve().is_relative_to(tracked):
+                    raise recipe.RecipeRefusal(
+                        f"--ld-root {args.ld_root}: inside the tracked registry {tracked}, where a proof build's partial Store "
+                        "would be recorded under the full panel's identity; give a scratch directory")
                 inputs = recipe.restrict(inputs, args.chromosomes.split(","))
             plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
             ld_root = args.ld_root or REPO_ROOT / record.LD_ROOT
