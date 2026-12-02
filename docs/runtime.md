@@ -466,6 +466,11 @@ builders apply the same test with no option: `build-dense-vcf`,
 `build-ragged-ssf` and `extract-variant-reference` refuse such a site, naming
 it and both rsids, and report no `rsid_conflicts`.
 
+`extract-variant-reference` with `--byte-genome` also requires `--dbsnp` (#593): the
+pre-stage names the build's own table, and `build-dense-vcf` and `build-hybrid` refuse
+an artifact extracted against another table or none. The planner passes the build's
+two values to the pre-stage and refuses a recipe that names either differently.
+
 What was measured, all read-only. The engine (opengwas/opengwasdb#379) routed
 OGS-00003, -00004 and -00008's recorded sources and harvested OGS-00006's and
 -00007's admitted rows, and found no disputed key; the other two-pass Stores
