@@ -92,7 +92,7 @@ class Inputs:
 
 
 def host_inputs() -> Inputs:
-    """The inputs on the IEU host, each overridable by opengwasdb's variable for it."""
+    """The inputs on the IEU host, each overridable by opengwasdb's variable for it (the Byte Genome by ours)."""
     def root(variable: str, default: str) -> Path:
         return Path(os.environ.get(variable, default))
 
@@ -101,6 +101,9 @@ def host_inputs() -> Inputs:
         keep_root=root("OPENGWASDB_LD_KEEP", "/data/opengwasdb/work/ogld/keep"),
         pcs_root=root("OPENGWASDB_LD_PCS", "/data/opengwasdb/work/ogld/pcs"),
         ld_stores_root=root("OPENGWASDB_LD_STORES", "/data/opengwasdb/work/ogld/stores"),
+        # `opengwasdb ld build` forms every CPRA on a GRCh38 Byte Genome and refuses to run without one
+        # (opengwasdb#525, ADR 0108 §7); its sidecar `<file>.json` is beside it.
+        byte_genome=root("OPENGWASDB_LD_BYTE_GENOME", "/data/opengwasdb/reference/grch38/GRCh38.primary.bytes"),
     )
 
 
@@ -237,7 +240,7 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
     this does not restate. Main's `--keep` is the panel's unrelated keep, and X's psam is
     to carry the sex of each kept sample (`sex_psam`); its autosomes stay pinned to the panel's published LD Store.
     Y's and MT's keep is their effective keep, and each stages its conversion record beside its pgen,
-    where the engine reads it.
+    where the engine reads it, as main stages X's drop record (`chrX.x-male-het.json`) beside chrX.
     """
     threads = THREADS["genotype_store"] if threads is None else threads
     plans: list[Plan] = []
@@ -253,6 +256,10 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
             for ext in ("pgen", "psam", "pvar"):
                 copies.append((inputs.pgen_root / panel / f"chr{chrom}.{ext}", pgen_dir / f"chr{chrom}.{ext}"))
         conversions: list[tuple[Path, Path]] = []
+        if not spec.haploid:
+            # X's drop record, which the build refuses an X fileset without (opengwasdb#526).
+            drops = inputs.pgen_root / panel / "chrX.x-male-het.json"
+            copies.append((drops, pgen_dir / drops.name))
         if spec.haploid:
             keep_source = inputs.pgen_root / panel / f"chr{store}.keep"
             conversion = inputs.pgen_root / panel / f"chr{store}.conversion.json"
@@ -284,7 +291,7 @@ def plan_panel(panel: str, out: Path, inputs: Inputs, threads: int | None = None
             chromosomes=chromosomes,
             sex_psam=None if spec.haploid else pgen_dir / "chrX.psam",
             conversions=tuple(conversions), pinned_by_ld_store=not spec.haploid,
-            unpinned=() if spec.haploid else tuple(f"chrX.{ext}" for ext in ("pgen", "psam", "pvar")),
+            unpinned=() if spec.haploid else tuple(f"chrX.{ext}" for ext in ("pgen", "psam", "pvar", "x-male-het.json")),
             lender=lender if spec.haploid else None,
         ))
     main, y, mt = plans

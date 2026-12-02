@@ -292,13 +292,15 @@ pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out <dir> 
   (`$OPENGWASDB_LD_PGEN_V2/<PANEL>/chr<N>.{pgen,psam,pvar}`), its keep file
   (`$OPENGWASDB_LD_KEEP/<PANEL>.keep`) and its PC File
   (`$OPENGWASDB_LD_PCS/<PANEL>.eigenvec`), each overridable by a flag.
-- **An explicit Byte Genome** is passed to the build and kept in the rebuild
-  command, including for main, Y and MT. Both the data file and its adjacent
-  `<file>.json` must exist. The engine verifies the reference. Omitting
-  `--byte-genome` preserves the build command for the locked legacy engine.
-  Run CPRA builds after the coordinated released Stores environment pin
-  supplies LD Store format 0.3.0 and Genotype Store format 0.2.0 with their
-  compatible reader. See [the R2 runbook](../ld-stores-x-y-mt-runbook.md).
+- **The Byte Genome** is passed to the build and kept in the rebuild command, including for
+  main, Y and MT. `opengwasdb ld build` forms every CPRA on one and refuses to run without
+  it (opengwasdb#525, ADR 0108 §7), so the tool always passes one: `--byte-genome`, else
+  `$OPENGWASDB_LD_BYTE_GENOME`, else the host's
+  `/data/opengwasdb/reference/grch38/GRCh38.primary.bytes`. Both the data file and its adjacent
+  `<file>.json` must exist. The engine verifies the reference. A build with the pinned engine
+  writes LD Store format 0.3.0 and Genotype Store format 0.2.0. A main Store holding X also
+  stages its drop record `chrX.x-male-het.json` beside `chrX.pgen`, which the engine refuses an
+  X fileset without (opengwasdb#526). See [the R2 runbook](../ld-stores-x-y-mt-runbook.md).
 - **Its flags are the Genotype Stores'** (OGL-00007 to OGL-00011), from their
   provenance and `build92.sh`: `--k 10 --k-min 5 --r-scale 511 --t-partner
   0.01 --mac-min 20 --info-min none`, the panel id `hgdp1kgp-v2-<PANEL>`, and

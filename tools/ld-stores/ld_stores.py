@@ -96,7 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--pgen-root", type=Path, default=host.pgen_root)
     build.add_argument("--keep-root", type=Path, default=host.keep_root)
     build.add_argument("--pcs-root", type=Path, default=host.pcs_root)
-    build.add_argument(byte_genome.FLAG, type=Path, help="the GRCh38 Byte Genome for a CPRA build")
+    build.add_argument(byte_genome.FLAG, type=Path, default=host.byte_genome,
+                       help=f"the GRCh38 Byte Genome every CPRA is formed on (default: {host.byte_genome})")
     build.add_argument("--ld-stores-root", type=Path,
                        help="the published LD Stores, whose source.sha256 a Genotype Store's staged copies must match "
                             f"(default: {host.ld_stores_root}); not for --store Y or MT, which have none")
@@ -148,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"--ld-stores-root does not apply to --store {args.store}: no published LD Store holds it")
             inputs = recipe.Inputs(args.pgen_root, args.keep_root, args.pcs_root,
                                    ld_stores_root=args.ld_stores_root or host.ld_stores_root,
-                                   byte_genome=args.byte_genome.absolute() if args.byte_genome is not None else None)
+                                   byte_genome=args.byte_genome.absolute())
             if args.store:
                 if args.kind != "genotype_store":
                     raise recipe.RecipeRefusal(f"--store {args.store} builds a genotype_store, not an {args.kind}")
