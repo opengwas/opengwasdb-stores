@@ -1,9 +1,9 @@
-# Runbook: the X, Y and MT Genotype Stores of the HGDP+1kGP panels (opengwas/opengwasdb#519, build R2)
+# Runbook: the one Genotype Store per HGDP+1kGP ancestry, holding X, Y and MT (opengwas/opengwasdb#519, #538; build R2)
 
 > **R2 waits for CPRA and LD Store format 0.3.0** (opengwasdb#462). [Owner ruling on opengwas/opengwasdb#526](https://github.com/opengwas/opengwasdb/issues/526#issuecomment-7254288411)
 > The checked-in legacy pair is opengwasdb v0.30.0 and ogquery v0.5.0. **The gate covers every step in R2**, including
 > sex-file preparation and conversion. Use the coordinated released Stores environment pin with LD Store format 0.3.0,
-> Genotype Store format 0.2.0 and their compatible reader. Run the lock check and the separate LD fixture preflight below
+> Genotype Store format 0.3.0 and their compatible reader. Run the lock check and the separate LD fixture preflight below
 > in the resolved Stores task environment before approval. The local preview wheel checks are fixture evidence.
 
 The production commands for build R2 need the owner's approval of the command, host, budget and publication effect
@@ -11,14 +11,16 @@ The production commands for build R2 need the owner's approval of the command, h
 It follows `docs/ld-panel-x-y-mt-runbook.md` (R1), **after R1's step 4** (the conversions and `derived/chrM.hardcalls.vcf.gz` it makes), which makes the reference data, and is built from the recipe in
 `docs/spec/ld-store-registry.md` ("The Stores that hold X, Y and MT").
 
-Each of the five panels (AFR, AMR, EAS, EUR, SAS) becomes **three new Genotype Stores**, each with its own record and
-a new OGL id, **assigned at approval time** (below), not fixed here: `main` (chromosomes 1 to 22 and X, the unrelated keep), `Y` (Y alone, its effective keep) and `MT`
-(MT alone, its effective keep). Nothing published is rebuilt or overwritten; OGL-00007 to OGL-00011 stay as they are.
+Each of the five panels (AFR, AMR, EAS, EUR, SAS) becomes **one new Genotype Store**, with its own record and
+a new OGL id, **assigned at approval time** (below), not fixed here: chromosomes 1 to 22, X with its PARs, Y and MT on
+one sample axis over the unrelated keep, each chromosome read from its own sample mask (opengwasdb ADR 0113; the
+earlier recipe built three Stores per panel, `--store main|Y|MT`, which is now refused). Nothing published is rebuilt or
+overwritten; OGL-00007 to OGL-00011 stay as they are.
 
 ## What each build needs
 
 Set `BYTE_GENOME` to the approved, absolute GRCh38 Byte Genome data path. Both it and its adjacent `.json` sidecar
-must be readable. Use the same reference for main, Y and MT of every panel. The build's record preserves the argument
+must be readable. Use the same reference for every panel. The build's record preserves the argument
 and the engine's sequence digest.
 
 ### Released environment preflight
@@ -57,7 +59,7 @@ import json, re, sys
 from pathlib import Path
 
 checks = Path(sys.argv[1])
-for name, expected in (("ld-fixture", "0.3.0"), ("genotype-fixture", "0.2.0")):
+for name, expected in (("ld-fixture", "0.3.0"), ("genotype-fixture", "0.3.0")):
     info = json.loads((checks / f"{name}.json").read_text())
     assert info["format_version"] == expected, info["format_version"]
     sequence = info["cpra_normal_form"]["sequence"]
@@ -73,14 +75,16 @@ PCS=/data/opengwasdb/work/ogld/pcs                 # $OPENGWASDB_LD_PCS:     <P>
 PINS=/data/opengwasdb/ld-stores                    # the published Genotype Stores: <PINS>/hgdp1kgp-v2-<P>/hgdp1kgp-v2-<P>-k10.store
 ```
 
-- **main**: `chr{1..22}` and `chrX` (X's psam carries `SEX`, 1 or 2, for every sample of `<P>.keep`), `<P>.keep`,
-  `<P>.eigenvec`. Its autosome files, keep and PC File are checked against the sha256 of the panel's published
-  Genotype Store (OGL-00007 to 00011; `pinning_store` also takes an LD Store, `<PINS>/hgdp1kgp-v2-<P>-k10.store`, where one
-  exists). The X files are not in any published Store and are not checked.
-- **Y and MT**: `chrY.{pgen,psam,pvar}` (`chrMT` for MT), their effective keep `chr<Y|MT>.keep` and
-  `chr<Y|MT>.conversion.json`, written by the engine's conversion beside the fileset, and `<P>.eigenvec`. A Y or MT build
-  refuses a keep that is not the one its conversion record names. Each also needs its panel's **main Store built first**, in
-  the same `--out`, at `<out>/main/`: it borrows that Store's PC Check (`--pc-check-from`).
+- **The one Store**: `chr{1..22}`, `chrX` (X's psam carries `SEX`, 1 or 2, for every sample of `<P>.keep`) and
+  `chrX.x-male-het.json` (the drop record `convert_x` writes beside it), `chrY.{pgen,psam,pvar}` and `chrMT.*` each with
+  its effective keep `chr<Y|MT>.keep` and `chr<Y|MT>.conversion.json`, written by the engine's conversion beside the
+  fileset, `<P>.keep` and `<P>.eigenvec`. The build refuses a Y or MT keep that is not the one its conversion record
+  names, and passes the engine one `--keep`, `<P>.keep`: the engine reads each Y and MT mask from the `chr<Y|MT>.keep`
+  staged beside its pgen (ADR 0113 D2). Its autosome files, keep and PC File are checked against the sha256 of the
+  panel's published Genotype Store (OGL-00007 to 00011; `pinning_store` also takes an LD Store,
+  `<PINS>/hgdp1kgp-v2-<P>-k10.store`, where one exists). X, Y and MT are in no published Store and are not checked
+  (an effective keep is checked against its conversion record). The engine runs its own PC Check on the autosomes, so
+  there is no build order.
 
 The X, Y and MT pgens come from opengwasdb's converter at the pinned release, in an opengwasdb checkout at that tag
 (`ENGINE`). Its inputs, and where each comes from:
@@ -106,27 +110,27 @@ cd $ENGINE && pixi run -e dev python scripts/ld/build_hgdp1kgp.py convert --chro
 # --chrom is 1-22, X, Y and MT: name X, Y and MT to leave the autosomes alone. Also --jobs, --threads, --memory.
 ```
 
-It writes `chr{X,Y,MT}.*` and, for Y and MT, `.keep` and `.conversion.json` under `$PGEN/<P>/`, only new files.
+It writes `chr{X,Y,MT}.*`, for X its `.x-male-het.json` drop record and for Y and MT `.keep` and `.conversion.json`, under `$PGEN/<P>/`, only new files. An X fileset converted before the drop record existed (the 1 Dec 2026 R2 one) has none and is reconverted.
 **Time:** the conversions are the engine's, untimed here: R1's measured Y conversion is about 70 s and MT's minutes, and an X conversion from BCFs
 about an hour per ancestry (R1's plink2 X, the nearest measured), run `--jobs` at a time, so budget **about 2 hours** and a
 few GB (the five panels' X, Y and MT filesets) on `$PGEN`; re-measure on the first panel. Check that each of `chrX.psam`,
-`chrY.keep` and `chrMT.keep` exists before building.
+`chrX.x-male-het.json`, `chrY.keep` and `chrMT.keep` exists before building.
 
 ## OGL ids: assigned at approval time
 
-The ids are **not fixed in advance**. The Stores need 15 ids, and they are the next free ones at the moment the owner approves the
+The ids are **not fixed in advance**. The Stores need 5 ids, and they are the next free ones at the moment the owner approves the
 build: R1 takes none (its panel's identity is opengwasdb#327's digest), but another resource (R3's record, an import) may
 claim some first. At 29 Nov 2026 the highest in use was OGL-00018, so the next free were OGL-00019 and up; **run `ls stores/ld`
-and `ls resources/reference-resources` at approval time**, give the ids in this order, and write them into the commands
+and `ls resources/reference-resources` at approval time**, give the ids in this order, one a panel, and write them into the commands
 below (`--ld-id`) then:
 
-| panel | main | Y | MT |
-|---|---|---|---|
-| AFR | `<id 1>` | `<id 2>` | `<id 3>` |
-| AMR | `<id 4>` | `<id 5>` | `<id 6>` |
-| EAS | `<id 7>` | `<id 8>` | `<id 9>` |
-| EUR | `<id 10>` | `<id 11>` | `<id 12>` |
-| SAS | `<id 13>` | `<id 14>` | `<id 15>` |
+| panel | Store |
+|---|---|
+| AFR | `<id 1>` |
+| AMR | `<id 2>` |
+| EAS | `<id 3>` |
+| EUR | `<id 4>` |
+| SAS | `<id 5>` |
 
 ## Before the run
 
@@ -139,7 +143,7 @@ set -euo pipefail
 cd $STORES
 export REF=/data/opengwasdb/ld-stores CHECKS=/data/opengwasdb/work/tmp/ldstores-xymt-check
 mkdir -p $CHECKS
-export EXCLUDE='' NEW_OK='^hgdp1kgp-v2-(AFR|AMR|EAS|EUR|SAS)-xymt(/|$|[.]main[.]log$)'
+export EXCLUDE='' NEW_OK='^hgdp1kgp-v2-(AFR|AMR|EAS|EUR|SAS)-xymt(/|$|[.]log$)'
 source docs/ld-panel-ref-check.sh
 ref_snapshot before
 trap ref_after_check EXIT          # the after-check runs even when a step fails
@@ -147,7 +151,7 @@ trap ref_after_check EXIT          # the after-check runs even when a step fails
 
 The check lists every existing entry under `$REF` (`find -printf '%i %s %T@ %m %n %y %P'`) and requires each to keep its
 inode, size, mtime, mode, link count and type. New entries may appear only at `hgdp1kgp-v2-<P>-xymt/` and the log files
-beside it, `hgdp1kgp-v2-<P>-xymt.main.log` (the check's `NEW_OK`). `$REF` itself, and the directories above a new entry,
+beside it, `hgdp1kgp-v2-<P>-xymt.log` (the check's `NEW_OK`). `$REF` itself, and the directories above a new entry,
 may change size, mtime and link count.
 
 **What it hashes.** Every file selected by `find -size -64M` in `$REF`, and 200 of the larger files chosen with a fixed seed. In
@@ -157,47 +161,41 @@ budget **35 minutes a snapshot**, and about 70 minutes for the pair.
 
 ## The commands, per panel
 
-Per panel `P`, one `--out`, in this order (Y and MT need `<out>/main/`). **Commit each record right after its build.** A build
-writes `stores/ld/<OGL id>/record.yaml`, and the next build refuses a checkout with an untracked or modified file (main's new
-`record.yaml` is what made the Y build refuse). The record is committed as the build wrote it, by explicit path; the
-person's fields come in a later commit.
+Per panel `P`, one `--out`. **Commit each record right after its build.** A build writes `stores/ld/<OGL id>/record.yaml`,
+and the next build refuses a checkout with an untracked or modified file. The record is committed as the build wrote it,
+by explicit path; the person's fields come in a later commit.
 
 ```
 P=AFR; OUT=/data/opengwasdb/ld-stores/hgdp1kgp-v2-$P-xymt        # then AMR, EAS, EUR, SAS
-ID_MAIN=<id 1>; ID_Y=<id 2>; ID_MT=<id 3>                          # the panel's row of the table above, assigned at approval
+ID=<id>                                                            # the panel's row of the table above, assigned at approval
 cd $STORES
 : "${BYTE_GENOME:?set the approved GRCh38 Byte Genome path}"
 commit_record() { git add stores/ld/$1/record.yaml \
-    && git commit --only -m "LD Store record $1: the $2 Store of $P, as its build wrote it (opengwas/opengwasdb#519)" -- "stores/ld/$1/record.yaml"; }
-nohup pixi run ld-stores build --kind genotype_store --store main --panel $P --out $OUT --ld-id $ID_MAIN \
-    --byte-genome "$BYTE_GENOME" --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS --ld-stores-root $PINS > $OUT.main.log 2>&1
-commit_record $ID_MAIN main
-pixi run ld-stores build --kind genotype_store --store Y  --panel $P --out $OUT --ld-id $ID_Y \
-    --byte-genome "$BYTE_GENOME" --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS
-commit_record $ID_Y Y
-pixi run ld-stores build --kind genotype_store --store MT --panel $P --out $OUT --ld-id $ID_MT \
-    --byte-genome "$BYTE_GENOME" --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS
-commit_record $ID_MT MT
+    && git commit --only -m "LD Store record $1: the one Genotype Store of $P, as its build wrote it (opengwas/opengwasdb#538)" -- "stores/ld/$1/record.yaml"; }
+nohup pixi run ld-stores build --kind genotype_store --panel $P --out $OUT --ld-id $ID \
+    --byte-genome "$BYTE_GENOME" --pgen-root $PGEN --keep-root $KEEP --pcs-root $PCS --ld-stores-root $PINS > $OUT.log 2>&1
+commit_record $ID
 ```
 
-(`mkdir -p` of `$OUT` is not needed; the build makes `$OUT/<store>/`. `--ld-stores-root` is for main alone and is refused with
-Y and MT.) Each build stages its inputs read-only beside its Store, runs
-`opengwasdb ld build --genotypes` then `opengwasdb ld validate` (8 threads), and writes
-`stores/ld/<OGL id>/record.yaml` with its `rebuild`; after all fifteen a person writes each record's `label`, `status`,
-`licence` and `used_for`, regenerates the index, and commits those. A rebuild of a Y or MT record needs its main Store at its recorded path.
+(`mkdir -p` of `$OUT` is not needed. The Store is `$OUT/hgdp1kgp-v2-$P-k10.store`; its inputs are staged read-only in
+`$OUT/pgen/` and `$OUT/inputs/`.) The build runs `opengwasdb ld build --genotypes` then `opengwasdb ld validate`
+(8 threads), and writes `stores/ld/<OGL id>/record.yaml` with its `rebuild`, `chromosomes`, `provenance.chromosome_n`
+(each chromosome's n) and the Byte Genome's digest; after all five a person writes each record's `label`, `status`,
+`licence` and `used_for`, regenerates the index, and commits those. `--chromosomes 22,Y,MT` builds a small proof Store of
+those chromosomes alone; do not register one.
 
-After all fifteen, the trap checks `$REF` (the exit above). Expect `existing entries unchanged (N new entries, all at named paths)`.
+After all five, the trap checks `$REF` (the exit above). Expect `existing entries unchanged (N new entries, all at named paths)`.
 
 ## Time and disk
 
-From OGL-00007 to 00011's records (`provenance.build.wall_seconds`, `measured`): **main** 0.15 to 0.3 h each (AMR 0.15,
-AFR 0.28), about 5% more for X; Store 1.3 to 2.5 GB plus the staged copies of its inputs, 3.6 to 4.6 GB (AFR the
-largest), so 5 to 7 GB a panel. **Y and MT** take seconds each (the real tiny test builds a Y Store in a few seconds) and
-under 0.1 GB. The builds are about 1.5 h and about 30 GB for the five panels, on `/data/opengwasdb` (15 TB free).
-
-**Total, once the engine carries format 0.3.0: about 4.7 hours and about 35 GB.** That is: `make_sex_file` seconds; the converter
-about 2 hours (estimated, untimed: see above) and a few GB; the two snapshots about 70 minutes (above); the builds about 1.5
-hours. The five Store builds could overlap, but the runbook runs them in order: the check, not speed, is the point.
+EUR's 1 Dec 2026 R2 build (opengwas/opengwasdb-stores#575): about 2 h and 15 GB on `app-dc3-ogws-p0`. From OGL-00007
+to 00011's records (`provenance.build.wall_seconds`, `measured`): 0.15 to 0.3 h each for 1 to 22 and X (AMR 0.15, AFR
+0.28), about 5% more for X; Store 1.3 to 2.5 GB plus the staged copies of its inputs, 3.6 to 4.6 GB (AFR the largest), so
+5 to 7 GB a panel. Y and MT add seconds and under 0.1 GB: the chr22, Y and MT proof of 2 Dec 2026 built in 32 s and
+validated in 3 s with 4 threads. Each panel's build is approved separately with its cost. The five builds are about
+1.5 h and about 30 GB, on `/data/opengwasdb` (15 TB free), beside the conversions (about 2 hours, a few GB, estimated,
+untimed: see above), `make_sex_file` (seconds) and the two snapshots (about 70 minutes): **about 4.7 hours and about
+35 GB** for all five once the engine carries format 0.3.0.
 
 
 ## R3 CPRA preparation v1

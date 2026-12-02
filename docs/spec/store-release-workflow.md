@@ -199,6 +199,9 @@ so that `clumps.reclump` runs instead of being reported as a skip. A recipe may 
 declare `post.ld_stores_y` and `post.ld_stores_mt` (#572). Both steps use the same
 `--ld-store-y` and `--ld-store-mt` pairs, sorted by ancestry within each mapping.
 Every Y or MT entry needs an ordinary `post.ld_stores` entry for that ancestry.
+The flags are for an ancestry whose `--ld-store` does not hold the chromosome: an LD Store, a Genotype Store before
+0.3.0, or a standalone 0.3.0 Y or MT Store beside a primary that lacks it (opengwasdb ADR 0113 D7, as the engine's
+`clump --help` says). A 0.3.0 one-Store Genotype Store given as `--ld-store` already holds its Y and MT.
 An ancestry key cannot contain `=`, which separates it from the path in the CLI.
 For a CPRA recipe or a recipe declaring these optional mappings, validation takes
 the mapping even when the recipe skips the Clumps step. Each path is an explicit

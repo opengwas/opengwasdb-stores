@@ -155,12 +155,13 @@ checksums, the variant filters and the PC checks stay in the Store.
 | `n_variants` | `n_variants` |
 | `counts` | `counts`, as the engine records it (optional) |
 | `variants_dropped` | `variants_dropped`: the variants dropped, per loss class, as the engine records it (optional) |
-| `cpra_normal_form` | the engine's `cpra_normal_form`, when present, including `sequence.assembly` and `sequence.digest` |
+| `cpra_normal_form` | the engine's `cpra_normal_form`, when present, including `sequence.assembly` and `sequence.digest` (the Byte Genome's) |
+| `chromosome_n` | each chromosome's own n, from `chromosomes.<c>.n` of a 0.3.0 Genotype Store (ADR 0113); required of one, absent from older Stores |
 | `software` | `software`, as the engine records it; `software.ogld` is required |
 | `created_at` | `build.created_at`, an ISO 8601 date and time in UTC, such as `2026-11-13T04:27:31Z` |
 | `wall_seconds` | `build.wall_seconds` |
 
-Every field but `t_partner`, `counts`, `variants_dropped` and `cpra_normal_form` is required. A
+Every field but `t_partner`, `counts`, `variants_dropped`, `cpra_normal_form` and `chromosome_n` is required. A
 required one `ld info` does not print is refused by the writer, never written
 as empty.
 
@@ -334,58 +335,43 @@ pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out <dir> 
   or untracked files. It reads its own command line as the engine does, so an
   input given as `--flag=value` is checked as `--flag value` is.
 
-### The Stores that hold X, Y and MT
+### The one Genotype Store of an ancestry
 
-`--store main|Y|MT` builds one of a panel's three Genotype Stores (opengwasdb#519,
-ADR 0109 decisions 5, 13 and 14): a Store has one sample axis, so the panel is
-three Stores, each with its own record and a new OGL id. Nothing published is
-rebuilt or overwritten; the autosome-only records stay as they are, and a build
-without `--store` is unchanged.
+A Genotype Store is **one per ancestry** (opengwasdb#538, ADR 0113, superseding the three-Store layout of
+ADR 0109 decisions 5 and 14 for Genotype Stores; opengwas/opengwasdb-stores#575): chromosomes 1 to 22, X with its
+PARs, Y and MT on one sample axis, the panel's unrelated keep, each chromosome read from its own sample mask. The
+build is `ld-stores build --kind genotype_store --panel <P>`, one engine `ld build --genotypes` whose `--pgen` flags
+are, in order, `chr1` to `chr22`, `chrX`, `chrY` and `chrMT`. `--store main|Y|MT`, which built the three Stores, is
+refused, saying the Store is now one. An LD Store holds the autosomes alone, as before. `--chromosomes 22,Y,MT` builds
+a smaller Store of those chromosomes, for a proof; it is not a published Store.
 
-| `--store` | chromosomes | `--keep` | its inputs |
-|---|---|---|---|
-| `main` | 1 to 22 and X | the panel's unrelated keep (`<keep_root>/<PANEL>.keep`) | `chr<N>.{pgen,psam,pvar}`; X's psam carries every kept sample's sex |
-| `Y` | Y | the Y conversion's effective keep (`pgen/<PANEL>/chrY.keep`, males) | `chrY.*` and `chrY.conversion.json` |
-| `MT` | MT | the MT conversion's effective keep (`pgen/<PANEL>/chrMT.keep`) | `chrMT.*` and `chrMT.conversion.json` |
+| chromosome | read from | its inputs, staged beside the pgens in `pgen/` |
+|---|---|---|
+| 1 to 22 | every kept sample | `chr<N>.{pgen,psam,pvar}` |
+| X | every kept sample | `chrX.{pgen,psam,pvar}`, whose psam carries every kept sample's sex, and `chrX.x-male-het.json`, the drop record |
+| Y | the conversion's Effective Keep (males the rule kept) | `chrY.{pgen,psam,pvar}`, `chrY.conversion.json` and `chrY.keep` |
+| MT | the conversion's Effective Keep (samples with a chrM call) | `chrMT.{pgen,psam,pvar}`, `chrMT.conversion.json` and `chrMT.keep` |
 
-- Each is built in `<dir>/<store>/` as `hgdp1kgp-v2-<PANEL>-<store>-k10.store`,
-  panel id `hgdp1kgp-v2-<PANEL>-<store>`, with its inputs staged beside it
-  (`pgen/`, `inputs/`): a Y or MT Store stages its conversion record beside its
-  pgen, where the engine reads it.
-- **Flags** are today's (`K`, `R_SCALE`, `T_PARTNER`, `MAC_MIN`); a Y or MT Store adds
-  `--mac-min-haploid 10`, the engine's default, so its recorded command says it.
-  All three share `r_scale` 511, since clumping refuses a Y or MT Store whose
-  `r_scale` differs from the ancestry's main Store's.
-- **Order, and the borrowed check.** A Y or MT Store is planned after its panel's
-  main Store and depends on it: by the owner's ruling (28 and 29 Nov 2026, #519) it is
-  PC-adjusted (k = 10, k_min 5, the panel's PC File) and borrows the main Store's PC Check,
-  since a build of Y or MT alone has no autosomal window to run it on. Its build passes
-  `--pc-check-from <the panel's main Store>` (opengwasdb#529, ADR 0109 D5; engine v0.30.0, the
-  lock's), which regresses out the PCs that Store's check
-  chose and records `adjustment.pc_check_from`. Before anything is staged or run the
-  recipe (`require_lender`) refuses a main Store that is not built yet, is not this
-  panel's main Store (panel id, ancestry), ran no PC Check or borrowed its own, reading its
-  provenance through `opengwasdb ld info`. The engine alone refuses, by field, a main Store whose PC
-  File sha256, k_target or k_min differs, one whose check did not pass, a borrower
-  holding an autosome, and k = 0; the recipe does not repeat those.
-- **Operator order.** The lender is `<out>/main/<main Store>`, so a panel's three builds share one
-  `--out` and run main, then Y, then MT. `--ld-stores-root` is for main alone. The commands for all
-  five panels are in `docs/ld-stores-x-y-mt-runbook.md`.
-- **Refusals**, before anything is staged or run: a Y or MT input whose keep's
-  sha256 is not the `provenance.keep_sha256` of its `.conversion.json` (naming both
-  files; one check, `ld_registry.conversion`, which the LD panel's block construction
-  calls too), or whose conversion record is missing; and an X psam with no `SEX`
-  column or a sample of the main keep whose sex is other than 1 or 2 (naming the
-  samples). `--ld-stores-root` is refused with `--store Y` or `MT`.
-- **Staged copies.** The main Store's autosomes, keep and PC File are checked
-  against the panel's published LD Store's `source.sha256`, as before; its X is not,
-  since that LD Store never held it. Y and MT have no LD Store: only their keep is
-  checked, against its conversion record.
-- The record's `chromosomes` and `provenance.ploidy` carry each Store's
-  chromosomes and the conversion hashes; a Y or MT Store's `provenance.pc_check_from`
-  names its lender (`kind`, `panel_id`, `ancestry`, `samples_sha256`, `format_version`,
-  `provenance_sha256`), required of a record with no autosome and refused on one with.
-  A rebuild from such a record reads the same main Store at its recorded path.
+- The Store is built in `<dir>/` as `hgdp1kgp-v2-<PANEL>-k10.store`, panel id `hgdp1kgp-v2-<PANEL>`, with its inputs
+  staged beside it (`pgen/`, `inputs/`). The one `--keep` is the panel's unrelated keep (`<keep_root>/<PANEL>.keep`);
+  the engine reads a Y or MT mask from `<stem>.keep` beside the fileset (ADR 0113 D2), so the recipe passes no keep
+  for them.
+- **Flags** are today's (`K`, `R_SCALE`, `T_PARTNER`, `MAC_MIN`); the haploid floor is the engine's default and is not
+  restated. The engine runs its own PC Check on the autosomes: nothing is borrowed (`--pc-check-from` is for a Store
+  of Y alone or MT alone), so there is no build order and no lender.
+- **Refusals**, before anything is staged or run: a Y or MT input whose Effective Keep's sha256 is not the
+  `provenance.keep_sha256` of its `.conversion.json` (naming both files; one check, `ld_registry.conversion`, which
+  the LD panel's block construction calls too), or whose conversion record or Effective Keep is missing; an X drop
+  record that is missing; and an X psam with no `SEX` column or a kept sample whose sex is other than 1 or 2 (naming
+  the samples).
+- **Staged copies.** The autosomes, keep and PC File are checked against the panel's published LD Store's
+  `source.sha256`, as before. X, Y and MT are in no LD Store and are not; an Effective Keep is checked against its
+  conversion record.
+- The record's `chromosomes` and `provenance.ploidy` carry the Store's chromosomes and the conversion hashes;
+  `provenance.chromosome_n` carries each chromosome's own n (the engine's `chromosomes.<c>.n`: Y its males, MT the
+  samples with a call, the rest the whole axis) and `provenance.cpra_normal_form.sequence.digest` the Byte Genome's
+  digest. A record of format 0.3.0 is invalid without both; a record of an older Store, a three-Store main, Y or MT
+  one included (`provenance.pc_check_from` naming its lender), carries no `chromosome_n` and is read as it was.
 
 ## The import recipe
 
