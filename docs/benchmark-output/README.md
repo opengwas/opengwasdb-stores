@@ -25,10 +25,15 @@ pixi run -e dev python <stores>/tools/benchmarks/release-benchmark-report.py \
   --report docs/benchmark-output/opengwasdb_hm3_release_benchmark.md
 ```
 
-While `--all` aborts on OGS-00004 (#518), a rebuilt Store is benchmarked with
-`--store <id>` into a report dated in its name, never into the aggregate's
-paths. The aggregate stays stale for those Stores until #518 is fixed and `--all` is run
-again. The stopgap reports are:
+The aggregate was regenerated with `--all` on 2026-12-02, at engine c8e59f6, and it covers
+every registered Store. The HM3 anchor now falls back to the Store's first Analysis when the
+bundle's first row was excluded, which fixes #518. That run passed no `--max-start-load`, so
+the harness waited for a 1-minute load below 3 before each timing. The run took 10 h 41 min,
+and its timings are quiet-host timings.
+
+While `--all` aborted on OGS-00004 (#518), each rebuilt Store was benchmarked with
+`--store <id>` into a report dated in its name, never into the aggregate's paths. Those
+stopgap reports are kept as the record of their runs. The aggregate now supersedes them:
 
 - `opengwasdb_514_canaries_benchmark_2026-11-25.{json,md}`: #514's three 0.3.0 canaries.
 - `opengwasdb_532_dense_rho_benchmark_2026-11-26.{json,md}`: the seven Dense Stores that
