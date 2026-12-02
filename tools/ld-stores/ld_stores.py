@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--kind", required=True, choices=record.KINDS)
     build.add_argument("--panel", required=True, choices=recipe.PANELS)
     build.add_argument("--store", help="refused: a Genotype Store is one per ancestry, holding X, Y and MT (ADR 0113)")
+    build.add_argument("--preflight", action="store_true", help="check the inputs and stage and build nothing")
     build.add_argument("--chromosomes", help="a Genotype Store's chromosomes, comma-separated (default: 1 to 22, X, Y, MT); "
                                               "for a small proof build")
     build.add_argument("--out", required=True, type=Path, help="the directory the Store is built in")
@@ -163,7 +164,12 @@ def main(argv: list[str] | None = None) -> int:
                         "give a scratch --ld-root, never the tracked registry")
                 inputs = recipe.restrict(inputs, args.chromosomes.split(","))
             plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
-            written = recipe.build_store(plan, args.ld_root or REPO_ROOT / record.LD_ROOT, args.ld_id)
+            ld_root = args.ld_root or REPO_ROOT / record.LD_ROOT
+            if args.preflight:
+                checked = recipe.preflight(plan, ld_root, args.ld_id)
+                print(f"preflight ok: {len(checked)} inputs checked; nothing staged or built")
+                return 0
+            written = recipe.build_store(plan, ld_root, args.ld_id)
             print(f"wrote {written.path}")
             for error in record.load_record(written.path)[1]:
                 print(f"  a person writes: {error}")

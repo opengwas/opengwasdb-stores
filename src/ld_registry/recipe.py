@@ -531,6 +531,49 @@ def _made_by_staging(plan: Plan) -> list[Path]:
     return sorted(made, key=lambda path: len(path.parts), reverse=True)
 
 
+def _prelude(
+    plan: Plan, ld_root: Path, ld_id: str, info_runner: Runner | None, version: str | None, environment: str | None
+) -> tuple[Recording, dict[Path, str]]:
+    """Every refusal that needs no staging, in the order a build makes them: the Byte Genome, X's sexes, each Effective
+    Keep against its conversion, the record's id and checkout, and the staged copies' expected checksums."""
+    read = [Path(value) for flag, value in argv_options(plan.build) if flag in ("--pgen", "--keep", "--pcs")]
+    for path in argv_values(plan.build, byte_genome.FLAG):
+        require_byte_genome(Path(path))
+    # What the inputs say of themselves comes first, so a refusal names it and not a dirty checkout.
+    if plan.sex_psam is not None:
+        staged = {target: source for source, target in plan.copies}
+        require_x_sex(staged[plan.sex_psam], staged[Path(argv_values(plan.build, "--keep")[0])])
+    keeps = require_conversion_matches(plan)
+    recording = refuse_before_recording(
+        plan.store, [source for source, _ in plan.copies] if plan.copies else read,
+        staged=[target for _, target in plan.copies], ld_root=Path(ld_root), ld_id=ld_id,
+        version=version, environment=environment,
+    )
+    return recording, staged_checksums(plan, info_runner, keeps)
+
+
+def preflight(
+    plan: Plan,
+    ld_root: Path,
+    ld_id: str,
+    *,
+    info_runner: Runner | None = None,
+    version: str | None = None,
+    environment: str | None = None,
+) -> list[Path]:
+    """`build_store`'s input checks, and nothing else: no copy, no engine command, no record.
+
+    It runs the build's own refusals (`_prelude`), then hashes each source the published LD Store pins and refuses one
+    that differs, naming it. It returns every source it checked, which the plan stages.
+    """
+    _, checksums = _prelude(plan, ld_root, ld_id, info_runner, version, environment)
+    expected = {target: sha for target, sha in checksums.items()}
+    for source, target in plan.copies:
+        if target in expected and (found := sha256_of(source)) != expected[target]:
+            raise RecipeRefusal(f"{source}: sha256 {found}, but the LD Store read {target.name} as {expected[target]}")
+    return [source for source, _ in plan.copies]
+
+
 def build_store(
     plan: Plan,
     ld_root: Path,
@@ -549,20 +592,7 @@ def build_store(
     staged copy whose sha256 is not the LD Store's refuses the build, and the
     copies staged so far are removed.
     """
-    read = [Path(value) for flag, value in argv_options(plan.build) if flag in ("--pgen", "--keep", "--pcs")]
-    for path in argv_values(plan.build, byte_genome.FLAG):
-        require_byte_genome(Path(path))
-    # What the inputs say of themselves comes first, so a refusal names it and not a dirty checkout.
-    if plan.sex_psam is not None:
-        staged = {target: source for source, target in plan.copies}
-        require_x_sex(staged[plan.sex_psam], staged[Path(argv_values(plan.build, "--keep")[0])])
-    keeps = require_conversion_matches(plan)
-    recording = refuse_before_recording(
-        plan.store, [source for source, _ in plan.copies] if plan.copies else read,
-        staged=[target for _, target in plan.copies], ld_root=Path(ld_root), ld_id=ld_id,
-        version=version, environment=environment,
-    )
-    checksums = staged_checksums(plan, info_runner, keeps)
+    recording, checksums = _prelude(plan, ld_root, ld_id, info_runner, version, environment)
     # Every target was refused above if it existed, so whatever is at one now, a partial copy
     # included, staging made; so are the directories `_made_by_staging` names. Nothing else is removed.
     made = _made_by_staging(plan)

@@ -580,6 +580,62 @@ class TestAProofKeepsTheRecipesPanelId(unittest.TestCase):
                 self.assertTrue(self.panel_problems(info))
 
 
+class TestPreflightChecksTheInputsAndBuildsNothing(ToolCase):
+    """Fix round 1, item 5: `--preflight` runs every input check of a build and stages and runs nothing."""
+
+    def plan(self, chromosomes=("21", "X", "Y", "MT")) -> recipe.Plan:
+        inputs = one_store_inputs(self.tmp, list(chromosomes))
+        return recipe.plan_build("genotype_store", "EUR", self.tmp / "out", inputs)
+
+    def info(self, plan: recipe.Plan):
+        import subprocess
+
+        pgen = self.tmp / "in" / "pgen" / "EUR"
+        digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+        pinned = {"source": {"kind": "genotypes", "sha256": {
+            **{f"chr21.{e}": digest(pgen / f"chr21.{e}") for e in ("pgen", "psam", "pvar")},
+            "EUR.keep": digest(self.tmp / "in" / "keep" / "EUR.keep")}},
+            "adjustment": {"pc_file": {"sha256": digest(self.tmp / "in" / "pcs" / "EUR.eigenvec")}}}
+        return lambda argv: subprocess.CompletedProcess(argv, 0, stdout=json.dumps(pinned), stderr="")
+
+    def test_a_complete_panel_passes_and_nothing_is_staged(self) -> None:
+        plan = self.plan()
+        checked = recipe.preflight(plan, self.tmp / "ld", "OGL-00099", info_runner=self.info(plan), version="v0", environment="dev")
+        self.assertGreater(len(checked), 10, "every input is named")
+        self.assertIn(self.tmp / "in" / "pgen" / "EUR" / "chrX.x-male-het.json", checked)
+        self.assertFalse((self.tmp / "out").exists())
+        self.assertFalse((self.tmp / "ld").exists())
+
+    def test_a_missing_x_drop_record_is_refused_by_name(self) -> None:
+        plan = self.plan()
+        (self.tmp / "in" / "pgen" / "EUR" / "chrX.x-male-het.json").unlink()
+        with self.assertRaisesRegex(recipe.RecipeRefusal, r"chrX\.x-male-het\.json"):
+            recipe.preflight(plan, self.tmp / "ld", "OGL-00099", info_runner=self.info(plan), version="v0", environment="dev")
+
+    def test_an_autosome_that_is_not_the_pinned_one_is_refused(self) -> None:
+        plan = self.plan()
+        info = self.info(plan)
+        (self.tmp / "in" / "pgen" / "EUR" / "chr21.pvar").write_text("changed")
+        with self.assertRaisesRegex(recipe.RecipeRefusal, r"chr21\.pvar"):
+            recipe.preflight(plan, self.tmp / "ld", "OGL-00099", info_runner=info, version="v0", environment="dev")
+
+    def test_the_cli_flag_checks_without_building(self) -> None:
+        from unittest import mock
+
+        tool = self.tool()
+        inputs = one_store_inputs(self.tmp, ["21", "X", "Y", "MT"])
+        info = self.info(self.plan())
+        with mock.patch.object(tool.recipe, "build_store", side_effect=AssertionError("built")), \
+                mock.patch.object(tool.recipe, "repository_version", lambda *a: "v0"), \
+                mock.patch.object(tool.recipe, "ld_info", lambda path, runner=None: json.loads(info(["x"]).stdout)):
+            code = tool.main(["build", "--kind", "genotype_store", "--panel", "EUR", "--preflight", "--chromosomes", "21,X,Y,MT",
+                              "--out", str(self.tmp / "out"), "--ld-id", "OGL-00099", "--ld-root", str(self.tmp / "ld"),
+                              "--pgen-root", str(inputs.pgen_root), "--keep-root", str(inputs.keep_root),
+                              "--pcs-root", str(inputs.pcs_root), "--ld-stores-root", str(self.tmp / "stores")])
+        self.assertEqual(code, 0)
+        self.assertFalse((self.tmp / "out").exists())
+
+
 class TestAnOlderThreeStoreRecordStillReads(unittest.TestCase):
     """Seam 4: a record of a main, Y or MT Store of 0.1.0 or 0.2.0 names no chromosome n, and is valid without one."""
 
