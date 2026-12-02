@@ -3856,10 +3856,13 @@ class TestWorkflowSingleIdRaggedReferenceCompletion(unittest.TestCase):
         # stamp the pinned engine writes, as every build and completion does: indel ALIDs
         # spell the reference first (0.2.2, opengwasdb#381; 0.9.0 stamped 0.2.1 here, #430),
         # each Analysis counts the SEs left out above 65,504 (0.2.3, opengwasdb#338), and
-        # from 0.3.0 the sidecars replace the files 0.2 carried (opengwasdb#467).
-        from opengwasdb.store.open import CURRENT_FORMAT_VERSION
+        # from 0.3.0 the sidecars replace the files 0.2 carried (opengwasdb#467). The stamp is the
+        # runtime's `REQUIRED_FORMAT_VERSION`, not the engine's `CURRENT_FORMAT_VERSION`: that is 0.4.0
+        # since opengwasdb#546 (the CPRA format), which a build writes only given `--byte-genome` and
+        # `--dbsnp`, and this recipe passes neither.
+        from ogstores.runtime import REQUIRED_FORMAT_VERSION
 
-        self.assertEqual(manifest_doc["format_version"], CURRENT_FORMAT_VERSION)
+        self.assertEqual(manifest_doc["format_version"], REQUIRED_FORMAT_VERSION)
         self.assertEqual(manifest_doc["regions"]["path"], "regions.tsv")
         self.assertTrue((self.store_p / "regions.tsv").is_file())
 
