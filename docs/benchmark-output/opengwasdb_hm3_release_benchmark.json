@@ -1,25 +1,20 @@
 {
   "artifact_root": "/data/opengwasdb/stores",
   "core": {
-    "checkout": "/data/opengwasdb/work/odb-v090",
-    "opengwasdb_fingerprint": "3ecb94560b3125d5f3c307fe90dfe8fa17827a65f6f8acd5440d7187b2bf3217",
-    "opengwasdb_path": "/data/opengwasdb/work/odb-v090/opengwasdb",
-    "revision": "ea81c4aa2c8854b8d6bb5de6ca2268d02bf340fc"
+    "checkout": "/data/opengwasdb/work/odb-c8e59f6",
+    "opengwasdb_fingerprint": "6fa733c28a65c52d5f7b2199279b2c6056a0b76901ed6baa61909bb0323804d4",
+    "opengwasdb_path": "/data/opengwasdb/work/odb-c8e59f6/opengwasdb",
+    "revision": "c8e59f6a56cbcb94e0f21a5875e78f8721c8bb0b"
   },
   "epic": "opengwas/opengwasdb-stores#214",
   "harness": "release_benchmark_report",
   "hm3_only": false,
   "hm3_source": "benchmarks._query_shapes.measure_hm3_extract",
   "issue": "opengwas/opengwasdb-stores#212",
-  "measured_at": "2026-11-12T12:20:08.360007+00:00",
+  "max_start_load": null,
+  "measured_at": "2026-12-02T10:56:57.405933+00:00",
   "reps": 5,
-  "shape_errors": [
-    "OGS-00003",
-    "OGS-00004",
-    "OGS-00005",
-    "OGS-00008",
-    "OGS-00011"
-  ],
+  "shape_errors": [],
   "shapes_source": "benchmarks.benchmark_store_comparison (one Store per run)",
   "stores": [
     {
@@ -32,6 +27,18 @@
         "subset": "hm3"
       },
       "layout": "ragged",
+      "load_average": {
+        "after": [
+          6.98,
+          8.03,
+          19.54
+        ],
+        "before": [
+          6.98,
+          8.03,
+          19.54
+        ]
+      },
       "shapes": {
         "detail": "Ragged-only Store: no Dense query shapes",
         "status": "not_applicable"
@@ -43,14 +50,14 @@
       "artifact_path": "/data/opengwasdb/stores/OGS-00002/store.opengwasdb",
       "dense_component": false,
       "hm3_extract": {
-        "detail": "Ragged layout carries no Dense Component; an Indexed Variant Subset is Dense-only (ADR 0061)",
-        "status": "not_applicable",
+        "detail": "/data/opengwasdb/stores/OGS-00002/store.opengwasdb is not a built Store Release; the report records absence rather than opening a non-Store",
+        "status": "artifact_absent",
         "subset": "hm3"
       },
       "layout": "ragged",
       "shapes": {
-        "detail": "Ragged-only Store: no Dense query shapes",
-        "status": "not_applicable"
+        "detail": "artifact absent",
+        "status": "not_run"
       },
       "store_id": "OGS-00002"
     },
@@ -59,17 +66,40 @@
       "artifact_path": "/data/opengwasdb/stores/OGS-00003/store.opengwasdb",
       "dense_component": true,
       "hm3_extract": {
-        "detail": "no Indexed Variant Subset named 'hm3' is published",
-        "status": "missing",
-        "subset": "hm3"
+        "analysis_id": "finngen-r13-BMI_IRN",
+        "detail": "",
+        "first_read_ms": 635.128,
+        "median_ms": 622.851,
+        "p95_ms": 634.483,
+        "reps": 5,
+        "result_count": 1195570,
+        "status": "measured",
+        "subset": "hm3",
+        "subset_absent_count": 11333,
+        "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+        "subset_n_analyses": 10,
+        "subset_n_variants": 1195570,
+        "subset_reference_assembly": "hg38",
+        "subset_requested_count": 1206903,
+        "subset_resolved_count": 1195570,
+        "warm_result_count": 1195570
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          6.98,
+          8.01,
+          19.47
+        ],
+        "before": [
+          6.98,
+          8.03,
+          19.54
+        ]
+      },
       "shapes": {
-        "detail": "generic harness exited 1; see stderr for the first failing shape",
-        "returncode": 1,
-        "status": "error",
-        "stderr_tail": "Traceback (most recent call last):\n  File \"<frozen runpy>\", line 198, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 1296, in <module>\n    main()\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 1230, in main\n    selection = _resolve_selection(\n                ^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 342, in _resolve_selection\n    random_alids, random_analyses = _query_shapes.resolve_axis_selections(\n                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/_query_shapes.py\", line 74, in resolve_axis_selections\n    for a in rng.choice(n_analyses, size=RANDOM_AXIS_SIZE, replace=False)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"numpy/random/_generator.pyx\", line 917, in numpy.random._generator.Generator.choice\nValueError: Cannot take a larger sample than population when replace is False\n",
-        "stdout_tail": ""
+        "detail": "OGS-00003 holds 10 Analyses, fewer than the core harness's RANDOM_AXIS_SIZE of 100; its random-Axis shapes draw that many without replacement",
+        "status": "not_applicable"
       },
       "store_id": "OGS-00003"
     },
@@ -77,18 +107,42 @@
       "analysis_id": "GCST003566",
       "artifact_path": "/data/opengwasdb/stores/OGS-00004/store.opengwasdb",
       "dense_component": true,
+      "hm3_anchor_note": "bundle's first Analysis GCST003566 is not in the Store; anchored on GCST005076",
       "hm3_extract": {
-        "detail": "no Indexed Variant Subset named 'hm3' is published",
-        "status": "missing",
-        "subset": "hm3"
+        "analysis_id": "GCST005076",
+        "detail": "",
+        "first_read_ms": 547.836,
+        "median_ms": 523.949,
+        "p95_ms": 533.829,
+        "reps": 5,
+        "result_count": 1184473,
+        "status": "measured",
+        "subset": "hm3",
+        "subset_absent_count": 931,
+        "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+        "subset_n_analyses": 9,
+        "subset_n_variants": 1189603,
+        "subset_reference_assembly": "hg38",
+        "subset_requested_count": 1206903,
+        "subset_resolved_count": 1189603,
+        "warm_result_count": 1184473
       },
       "layout": "hybrid",
+      "load_average": {
+        "after": [
+          6.74,
+          7.94,
+          19.39
+        ],
+        "before": [
+          6.98,
+          8.01,
+          19.47
+        ]
+      },
       "shapes": {
-        "detail": "generic harness exited 1; see stderr for the first failing shape",
-        "returncode": 1,
-        "status": "error",
-        "stderr_tail": "Traceback (most recent call last):\n  File \"<frozen runpy>\", line 198, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 1296, in <module>\n    main()\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 1230, in main\n    selection = _resolve_selection(\n                ^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 313, in _resolve_selection\n    q, _plan = _query_shapes.open_benchmark_store(spec.path)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/_query_shapes.py\", line 345, in open_benchmark_store\n    return query_store(store), StoreManifest.load(store)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/opengwasdb/query/facade.py\", line 945, in query_store\n    return HybridStoreQuery(store)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/opengwasdb/query/facade.py\", line 724, in __init__\n    self._overflow.open_variant_index(self._variant_axis.n_variants)\n  File \"/data/opengwasdb/work/odb-v090/opengwasdb/associations/csr.py\", line 147, in open_variant_index\n    raise VariantIndexError(\nopengwasdb.layouts.ragged.by_variant.VariantIndexError: Store at /data/opengwasdb/stores/OGS-00004/store.opengwasdb carries no variant index (ragged/by_variant); build it with 'ogdb build-variant-index /data/opengwasdb/stores/OGS-00004/store.opengwasdb'\n",
-        "stdout_tail": ""
+        "detail": "OGS-00004 holds 9 Analyses, fewer than the core harness's RANDOM_AXIS_SIZE of 100; its random-Axis shapes draw that many without replacement",
+        "status": "not_applicable"
       },
       "store_id": "OGS-00004"
     },
@@ -97,17 +151,40 @@
       "artifact_path": "/data/opengwasdb/stores/OGS-00005/store.opengwasdb",
       "dense_component": true,
       "hm3_extract": {
-        "detail": "no Indexed Variant Subset named 'hm3' is published",
-        "status": "missing",
-        "subset": "hm3"
+        "analysis_id": "GCST002047",
+        "detail": "",
+        "first_read_ms": 702.332,
+        "median_ms": 664.285,
+        "p95_ms": 695.928,
+        "reps": 5,
+        "result_count": 1021684,
+        "status": "measured",
+        "subset": "hm3",
+        "subset_absent_count": 2462,
+        "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+        "subset_n_analyses": 10,
+        "subset_n_variants": 1189603,
+        "subset_reference_assembly": "hg38",
+        "subset_requested_count": 1206903,
+        "subset_resolved_count": 1189603,
+        "warm_result_count": 1021684
       },
       "layout": "hybrid",
+      "load_average": {
+        "after": [
+          6.92,
+          7.96,
+          19.33
+        ],
+        "before": [
+          6.74,
+          7.94,
+          19.39
+        ]
+      },
       "shapes": {
-        "detail": "generic harness exited 1; see stderr for the first failing shape",
-        "returncode": 1,
-        "status": "error",
-        "stderr_tail": "Traceback (most recent call last):\n  File \"<frozen runpy>\", line 198, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 1296, in <module>\n    main()\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 1230, in main\n    selection = _resolve_selection(\n                ^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 313, in _resolve_selection\n    q, _plan = _query_shapes.open_benchmark_store(spec.path)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/_query_shapes.py\", line 345, in open_benchmark_store\n    return query_store(store), StoreManifest.load(store)\n           ^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/opengwasdb/query/facade.py\", line 945, in query_store\n    return HybridStoreQuery(store)\n           ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/opengwasdb/query/facade.py\", line 724, in __init__\n    self._overflow.open_variant_index(self._variant_axis.n_variants)\n  File \"/data/opengwasdb/work/odb-v090/opengwasdb/associations/csr.py\", line 147, in open_variant_index\n    raise VariantIndexError(\nopengwasdb.layouts.ragged.by_variant.VariantIndexError: Store at /data/opengwasdb/stores/OGS-00005/store.opengwasdb carries no variant index (ragged/by_variant); build it with 'ogdb build-variant-index /data/opengwasdb/stores/OGS-00005/store.opengwasdb'\n",
-        "stdout_tail": ""
+        "detail": "OGS-00005 holds 10 Analyses, fewer than the core harness's RANDOM_AXIS_SIZE of 100; its random-Axis shapes draw that many without replacement",
+        "status": "not_applicable"
       },
       "store_id": "OGS-00005"
     },
@@ -121,6 +198,18 @@
         "subset": "hm3"
       },
       "layout": "ragged",
+      "load_average": {
+        "after": [
+          6.92,
+          7.96,
+          19.33
+        ],
+        "before": [
+          6.92,
+          7.96,
+          19.33
+        ]
+      },
       "shapes": {
         "detail": "Ragged-only Store: no Dense query shapes",
         "status": "not_applicable"
@@ -137,6 +226,18 @@
         "subset": "hm3"
       },
       "layout": "ragged",
+      "load_average": {
+        "after": [
+          6.92,
+          7.96,
+          19.33
+        ],
+        "before": [
+          6.92,
+          7.96,
+          19.33
+        ]
+      },
       "shapes": {
         "detail": "Ragged-only Store: no Dense query shapes",
         "status": "not_applicable"
@@ -153,12 +254,21 @@
         "subset": "hm3"
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          6.92,
+          7.96,
+          19.33
+        ],
+        "before": [
+          6.92,
+          7.96,
+          19.33
+        ]
+      },
       "shapes": {
-        "detail": "generic harness exited 1; see stderr for the first failing shape",
-        "returncode": 1,
-        "status": "error",
-        "stderr_tail": "Traceback (most recent call last):\n  File \"<frozen runpy>\", line 198, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 1296, in <module>\n    main()\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 1230, in main\n    selection = _resolve_selection(\n                ^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/benchmark_store_comparison.py\", line 342, in _resolve_selection\n    random_alids, random_analyses = _query_shapes.resolve_axis_selections(\n                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/opengwasdb/work/odb-v090/benchmarks/_query_shapes.py\", line 74, in resolve_axis_selections\n    for a in rng.choice(n_analyses, size=RANDOM_AXIS_SIZE, replace=False)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"numpy/random/_generator.pyx\", line 917, in numpy.random._generator.Generator.choice\nValueError: Cannot take a larger sample than population when replace is False\n",
-        "stdout_tail": ""
+        "detail": "OGS-00008 holds 10 Analyses, fewer than the core harness's RANDOM_AXIS_SIZE of 100; its random-Axis shapes draw that many without replacement",
+        "status": "not_applicable"
       },
       "store_id": "OGS-00008"
     },
@@ -169,9 +279,9 @@
       "hm3_extract": {
         "analysis_id": "ukb-b-10001",
         "detail": "",
-        "first_read_ms": 441.85,
-        "median_ms": 415.896,
-        "p95_ms": 427.441,
+        "first_read_ms": 763.179,
+        "median_ms": 699.347,
+        "p95_ms": 740.658,
         "reps": 5,
         "result_count": 1189911,
         "status": "measured",
@@ -186,14 +296,26 @@
         "warm_result_count": 1189911
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          10.24,
+          9.58,
+          9.05
+        ],
+        "before": [
+          6.92,
+          7.96,
+          19.33
+        ]
+      },
       "shapes": {
         "harness": "benchmark_store_comparison",
         "harness_hm3_extract": {
           "analysis_id": "ukb-b-10003",
           "detail": "",
-          "first_read_ms": 589.387,
-          "median_ms": 643.096,
-          "p95_ms": 670.969,
+          "first_read_ms": 761.348,
+          "median_ms": 711.899,
+          "p95_ms": 772.803,
           "reps": 5,
           "result_count": 1187986,
           "status": "measured",
@@ -210,193 +332,193 @@
         "status": "measured",
         "timings": [
           {
-            "first_call_ms": 9388.633,
+            "first_call_ms": 18597.805,
             "load_average_after": [
-              2.29,
-              2.8,
-              4.23
+              11.79,
+              9.74,
+              9.08
             ],
             "load_average_before": [
-              2.54,
-              2.94,
-              4.36
+              9.39,
+              8.87,
+              8.76
             ],
-            "median_ms": 8001.87,
-            "p95_ms": 8856.555,
+            "median_ms": 14541.004,
+            "p95_ms": 14831.845,
             "query": "bulk",
             "repetitions": 5,
             "result_count": 9883147,
             "timed_out": false,
             "warm_ms": [
-              7656.026,
-              8678.379,
-              7375.879,
-              8856.555,
-              8001.87
+              14831.845,
+              14679.152,
+              14490.354,
+              14541.004,
+              14447.585
             ],
-            "warmup_ms": 12758.977
+            "warmup_ms": 28689.793
           },
           {
-            "first_call_ms": 45.538,
+            "first_call_ms": 116.768,
             "load_average_after": [
-              2.29,
-              2.8,
-              4.23
+              11.79,
+              9.74,
+              9.08
             ],
             "load_average_before": [
-              2.29,
-              2.8,
-              4.23
+              11.79,
+              9.74,
+              9.08
             ],
-            "median_ms": 53.965,
-            "p95_ms": 57.843,
+            "median_ms": 99.202,
+            "p95_ms": 111.415,
             "query": "phewas",
             "repetitions": 5,
             "result_count": 2450,
             "timed_out": false,
             "warm_ms": [
-              57.843,
-              40.501,
-              57.788,
-              39.716,
-              53.965
+              99.202,
+              85.763,
+              98.488,
+              105.38,
+              111.415
             ],
-            "warmup_ms": 48.034
+            "warmup_ms": 122.207
           },
           {
-            "first_call_ms": 1129.805,
+            "first_call_ms": 2441.556,
             "load_average_after": [
-              2.17,
-              2.75,
-              4.2
+              10.4,
+              9.56,
+              9.04
             ],
             "load_average_before": [
-              2.29,
-              2.8,
-              4.23
+              11.79,
+              9.74,
+              9.08
             ],
-            "median_ms": 1123.182,
-            "p95_ms": 1133.643,
+            "median_ms": 1265.847,
+            "p95_ms": 1538.517,
             "query": "regional",
             "repetitions": 5,
             "result_count": 9669654,
             "timed_out": false,
             "warm_ms": [
-              1123.279,
-              1123.182,
-              1120.983,
-              1133.643,
-              1118.987
+              1245.05,
+              1248.348,
+              1265.847,
+              1532.806,
+              1538.517
             ],
-            "warmup_ms": 4408.508
+            "warmup_ms": 11845.916
           },
           {
-            "first_call_ms": 39.797,
+            "first_call_ms": 65.974,
             "load_average_after": [
-              2.17,
-              2.75,
-              4.2
+              10.4,
+              9.56,
+              9.04
             ],
             "load_average_before": [
-              2.17,
-              2.75,
-              4.2
+              10.4,
+              9.56,
+              9.04
             ],
-            "median_ms": 43.537,
-            "p95_ms": 78.164,
+            "median_ms": 50.425,
+            "p95_ms": 51.056,
             "query": "regional_one_analysis",
             "repetitions": 5,
             "result_count": 3786,
             "timed_out": false,
             "warm_ms": [
-              41.257,
-              78.164,
-              46.396,
-              41.628,
-              43.537
+              47.302,
+              51.056,
+              50.078,
+              50.82,
+              50.425
             ],
-            "warmup_ms": 42.731
+            "warmup_ms": 70.894
           },
           {
-            "first_call_ms": 23.841,
+            "first_call_ms": 29.523,
             "load_average_after": [
-              2.17,
-              2.75,
-              4.2
+              10.4,
+              9.56,
+              9.04
             ],
             "load_average_before": [
-              2.17,
-              2.75,
-              4.2
+              10.4,
+              9.56,
+              9.04
             ],
-            "median_ms": 10.821,
-            "p95_ms": 11.102,
+            "median_ms": 11.694,
+            "p95_ms": 12.039,
             "query": "tophits",
             "repetitions": 5,
             "result_count": 669,
             "timed_out": false,
             "warm_ms": [
-              10.841,
-              10.387,
-              11.102,
-              10.821,
-              10.729
+              12.039,
+              11.819,
+              11.694,
+              11.27,
+              11.437
             ],
-            "warmup_ms": 24.756
+            "warmup_ms": 31.606
           },
           {
-            "first_call_ms": 411.767,
+            "first_call_ms": 628.333,
             "load_average_after": [
-              2.07,
-              2.72,
-              4.19
+              10.4,
+              9.56,
+              9.04
             ],
             "load_average_before": [
-              2.17,
-              2.75,
-              4.2
+              10.4,
+              9.56,
+              9.04
             ],
-            "median_ms": 397.083,
-            "p95_ms": 397.936,
+            "median_ms": 411.68,
+            "p95_ms": 420.757,
             "query": "random_lookup_10_variants_100_analyses",
             "repetitions": 5,
             "result_count": 999,
             "timed_out": false,
             "warm_ms": [
-              397.083,
-              392.056,
-              395.24,
-              397.376,
-              397.936
+              414.199,
+              411.68,
+              410.261,
+              407.554,
+              420.757
             ],
-            "warmup_ms": 412.913
+            "warmup_ms": 631.121
           },
           {
-            "first_call_ms": 1265.92,
+            "first_call_ms": 2166.769,
             "load_average_after": [
-              2.23,
-              2.75,
-              4.18
+              10.19,
+              9.55,
+              9.04
             ],
             "load_average_before": [
-              2.07,
-              2.72,
-              4.19
+              10.4,
+              9.56,
+              9.04
             ],
-            "median_ms": 1261.808,
-            "p95_ms": 1266.753,
+            "median_ms": 1449.598,
+            "p95_ms": 1610.141,
             "query": "random_lookup_100_variants_10_analyses",
             "repetitions": 5,
             "result_count": 916,
             "timed_out": false,
             "warm_ms": [
-              1256.968,
-              1266.753,
-              1259.305,
-              1263.075,
-              1261.808
+              1309.117,
+              1334.882,
+              1449.598,
+              1587.352,
+              1610.141
             ],
-            "warmup_ms": 1267.031
+            "warmup_ms": 2169.409
           }
         ]
       },
@@ -406,32 +528,360 @@
       "analysis_id": "GCST000028",
       "artifact_path": "/data/opengwasdb/stores/OGS-00011/store.opengwasdb",
       "dense_component": true,
+      "hm3_anchor_note": "bundle's first Analysis GCST000028 is not in the Store; anchored on GCST000998",
       "hm3_extract": {
-        "analysis_id": "GCST000028",
+        "analysis_id": "GCST000998",
         "detail": "",
-        "first_read_ms": 234.414,
-        "median_ms": 233.315,
-        "p95_ms": 235.573,
+        "first_read_ms": 1508.208,
+        "median_ms": 1424.242,
+        "p95_ms": 1433.945,
         "reps": 5,
-        "result_count": 0,
+        "result_count": 1189670,
         "status": "measured",
         "subset": "hm3",
         "subset_absent_count": 152,
         "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
-        "subset_n_analyses": 3169,
+        "subset_n_analyses": 3245,
         "subset_n_variants": 1195931,
         "subset_reference_assembly": "hg38",
         "subset_requested_count": 1206903,
         "subset_resolved_count": 1195931,
-        "warm_result_count": 0
+        "warm_result_count": 1189670
       },
       "layout": "hybrid",
+      "load_average": {
+        "after": [
+          50.83,
+          37.01,
+          19.65
+        ],
+        "before": [
+          10.24,
+          9.58,
+          9.05
+        ]
+      },
       "shapes": {
-        "detail": "generic harness exited 1; see stderr for the first failing shape",
-        "returncode": 1,
-        "status": "error",
-        "stderr_tail": "/data/opengwasdb/stores/OGS-00011/store.opengwasdb: exposure Analysis 'GCST000028' is absent, so the shared selection cannot be resolved. Refusing to guess one; pass --exposure with an Analysis this store carries.\n",
-        "stdout_tail": ""
+        "harness": "benchmark_store_comparison",
+        "harness_hm3_extract": {
+          "analysis_id": "GCST000998",
+          "detail": "",
+          "first_read_ms": 3657.657,
+          "median_ms": 2370.814,
+          "p95_ms": 5284.748,
+          "reps": 5,
+          "result_count": 1189670,
+          "status": "measured",
+          "subset": "hm3",
+          "subset_absent_count": 152,
+          "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+          "subset_n_analyses": 3245,
+          "subset_n_variants": 1195931,
+          "subset_reference_assembly": "hg38",
+          "subset_requested_count": 1206903,
+          "subset_resolved_count": 1195931,
+          "warm_result_count": 1189670
+        },
+        "status": "measured",
+        "timings": [
+          {
+            "first_call_ms": 48265.419,
+            "load_average_after": [
+              28.27,
+              13.31,
+              9.0
+            ],
+            "load_average_before": [
+              5.59,
+              5.96,
+              6.52
+            ],
+            "median_ms": 31844.555,
+            "p95_ms": 39387.123,
+            "query": "bulk",
+            "repetitions": 5,
+            "result_count": 9770696,
+            "timed_out": false,
+            "warm_ms": [
+              31844.555,
+              39387.123,
+              30423.983,
+              30624.545,
+              33484.452
+            ],
+            "warmup_ms": 53410.445
+          },
+          {
+            "first_call_ms": 139.914,
+            "load_average_after": [
+              28.25,
+              13.56,
+              9.1
+            ],
+            "load_average_before": [
+              28.27,
+              13.31,
+              9.0
+            ],
+            "median_ms": 85.495,
+            "p95_ms": 87.324,
+            "query": "phewas",
+            "repetitions": 5,
+            "result_count": 3233,
+            "timed_out": false,
+            "warm_ms": [
+              83.121,
+              85.807,
+              82.38,
+              85.495,
+              87.324
+            ],
+            "warmup_ms": 145.544
+          },
+          {
+            "first_call_ms": 2642.722,
+            "load_average_after": [
+              78.68,
+              32.49,
+              16.0
+            ],
+            "load_average_before": [
+              28.25,
+              13.56,
+              9.1
+            ],
+            "median_ms": 2729.255,
+            "p95_ms": 5327.413,
+            "query": "regional",
+            "repetitions": 5,
+            "result_count": 13188558,
+            "timed_out": false,
+            "warm_ms": [
+              4826.605,
+              2722.389,
+              2729.255,
+              5327.413,
+              2049.409
+            ],
+            "warmup_ms": 50620.658
+          },
+          {
+            "first_call_ms": 264.181,
+            "load_average_after": [
+              78.68,
+              32.49,
+              16.0
+            ],
+            "load_average_before": [
+              78.68,
+              32.49,
+              16.0
+            ],
+            "median_ms": 221.719,
+            "p95_ms": 345.224,
+            "query": "regional_one_analysis",
+            "repetitions": 5,
+            "result_count": 3745,
+            "timed_out": false,
+            "warm_ms": [
+              209.197,
+              239.917,
+              221.719,
+              212.169,
+              345.224
+            ],
+            "warmup_ms": 269.624
+          },
+          {
+            "first_call_ms": 39.327,
+            "load_average_after": [
+              75.34,
+              32.56,
+              16.11
+            ],
+            "load_average_before": [
+              78.68,
+              32.49,
+              16.0
+            ],
+            "median_ms": 17.562,
+            "p95_ms": 17.703,
+            "query": "tophits",
+            "repetitions": 5,
+            "result_count": 580,
+            "timed_out": false,
+            "warm_ms": [
+              17.022,
+              17.703,
+              17.562,
+              17.02,
+              17.687
+            ],
+            "warmup_ms": 40.242
+          },
+          {
+            "first_call_ms": 1984.366,
+            "load_average_after": [
+              72.99,
+              32.78,
+              16.28
+            ],
+            "load_average_before": [
+              75.34,
+              32.56,
+              16.11
+            ],
+            "median_ms": 1527.861,
+            "p95_ms": 1639.805,
+            "query": "random_lookup_10_variants_100_analyses",
+            "repetitions": 5,
+            "result_count": 208,
+            "timed_out": false,
+            "warm_ms": [
+              1393.94,
+              1548.182,
+              1527.861,
+              1478.137,
+              1639.805
+            ],
+            "warmup_ms": 1985.869
+          },
+          {
+            "first_call_ms": 1565.535,
+            "load_average_after": [
+              70.31,
+              33.55,
+              16.7
+            ],
+            "load_average_before": [
+              72.99,
+              32.78,
+              16.28
+            ],
+            "median_ms": 832.652,
+            "p95_ms": 844.643,
+            "query": "random_lookup_100_variants_10_analyses",
+            "repetitions": 5,
+            "result_count": 203,
+            "timed_out": false,
+            "warm_ms": [
+              837.54,
+              832.652,
+              790.721,
+              805.026,
+              844.643
+            ],
+            "warmup_ms": 1567.631
+          },
+          {
+            "first_call_ms": 6991.925,
+            "load_average_after": [
+              55.2,
+              35.64,
+              18.46
+            ],
+            "load_average_before": [
+              70.31,
+              33.55,
+              16.7
+            ],
+            "median_ms": 8725.79,
+            "p95_ms": 10539.568,
+            "query": "regional_dense_only",
+            "repetitions": 5,
+            "result_count": 12537046,
+            "timed_out": false,
+            "warm_ms": [
+              10539.568,
+              9558.42,
+              8725.79,
+              2332.399,
+              5705.145
+            ],
+            "warmup_ms": 24494.025
+          },
+          {
+            "first_call_ms": 92.862,
+            "load_average_after": [
+              55.2,
+              35.64,
+              18.46
+            ],
+            "load_average_before": [
+              55.2,
+              35.64,
+              18.46
+            ],
+            "median_ms": 63.663,
+            "p95_ms": 65.447,
+            "query": "regional_one_analysis_dense_only",
+            "repetitions": 5,
+            "result_count": 3743,
+            "timed_out": false,
+            "warm_ms": [
+              60.038,
+              64.367,
+              63.663,
+              65.447,
+              62.708
+            ],
+            "warmup_ms": 97.518
+          },
+          {
+            "first_call_ms": 984.711,
+            "load_average_after": [
+              54.78,
+              35.88,
+              18.63
+            ],
+            "load_average_before": [
+              55.2,
+              35.64,
+              18.46
+            ],
+            "median_ms": 656.662,
+            "p95_ms": 691.337,
+            "query": "random_lookup_10_variants_100_analyses_dense_only",
+            "repetitions": 5,
+            "result_count": 659,
+            "timed_out": false,
+            "warm_ms": [
+              691.337,
+              677.387,
+              656.662,
+              637.116,
+              644.899
+            ],
+            "warmup_ms": 985.899
+          },
+          {
+            "first_call_ms": 2955.464,
+            "load_average_after": [
+              53.89,
+              36.31,
+              18.96
+            ],
+            "load_average_before": [
+              54.78,
+              35.88,
+              18.63
+            ],
+            "median_ms": 1638.264,
+            "p95_ms": 1733.651,
+            "query": "random_lookup_100_variants_10_analyses_dense_only",
+            "repetitions": 5,
+            "result_count": 621,
+            "timed_out": false,
+            "warm_ms": [
+              1685.898,
+              1733.651,
+              1638.264,
+              1527.931,
+              1617.328
+            ],
+            "warmup_ms": 2957.812
+          }
+        ]
       },
       "store_id": "OGS-00011"
     },
@@ -442,9 +892,9 @@
       "hm3_extract": {
         "analysis_id": "GCST90475091",
         "detail": "",
-        "first_read_ms": 562.004,
-        "median_ms": 520.525,
-        "p95_ms": 532.926,
+        "first_read_ms": 523.137,
+        "median_ms": 456.996,
+        "p95_ms": 492.201,
         "reps": 5,
         "result_count": 1202902,
         "status": "measured",
@@ -459,14 +909,26 @@
         "warm_result_count": 1202902
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          36.66,
+          37.4,
+          49.97
+        ],
+        "before": [
+          50.83,
+          37.01,
+          19.65
+        ]
+      },
       "shapes": {
         "harness": "benchmark_store_comparison",
         "harness_hm3_extract": {
           "analysis_id": "GCST90475091",
           "detail": "",
-          "first_read_ms": 563.814,
-          "median_ms": 606.316,
-          "p95_ms": 611.975,
+          "first_read_ms": 650.634,
+          "median_ms": 675.616,
+          "p95_ms": 702.579,
           "reps": 5,
           "result_count": 1202902,
           "status": "measured",
@@ -483,193 +945,193 @@
         "status": "measured",
         "timings": [
           {
-            "first_call_ms": 22596.157,
+            "first_call_ms": 35227.96,
             "load_average_after": [
-              2.16,
-              2.49,
-              3.9
+              26.48,
+              36.28,
+              50.48
             ],
             "load_average_before": [
-              1.8,
-              2.6,
-              4.1
+              36.95,
+              45.36,
+              55.96
             ],
-            "median_ms": 14168.736,
-            "p95_ms": 15105.386,
+            "median_ms": 25552.968,
+            "p95_ms": 27966.535,
             "query": "bulk",
             "repetitions": 5,
             "result_count": 20131241,
             "timed_out": false,
             "warm_ms": [
-              14168.736,
-              14400.878,
-              13768.738,
-              13726.986,
-              15105.386
+              27966.535,
+              25552.968,
+              22780.717,
+              24849.641,
+              26943.232
             ],
-            "warmup_ms": 29671.225
+            "warmup_ms": 58436.227
           },
           {
-            "first_call_ms": 73.422,
+            "first_call_ms": 120.255,
             "load_average_after": [
-              2.16,
-              2.49,
-              3.9
+              26.48,
+              36.28,
+              50.48
             ],
             "load_average_before": [
-              2.16,
-              2.49,
-              3.9
+              26.48,
+              36.28,
+              50.48
             ],
-            "median_ms": 51.165,
-            "p95_ms": 52.203,
+            "median_ms": 100.492,
+            "p95_ms": 104.796,
             "query": "phewas",
             "repetitions": 5,
             "result_count": 1669,
             "timed_out": false,
             "warm_ms": [
-              52.203,
-              49.093,
-              51.913,
-              49.759,
-              51.165
+              104.796,
+              92.978,
+              100.492,
+              102.197,
+              89.446
             ],
-            "warmup_ms": 75.299
+            "warmup_ms": 124.619
           },
           {
-            "first_call_ms": 1397.704,
+            "first_call_ms": 3230.195,
             "load_average_after": [
-              1.9,
-              2.42,
-              3.86
+              29.23,
+              35.92,
+              49.84
             ],
             "load_average_before": [
-              2.16,
-              2.49,
-              3.9
+              26.48,
+              36.28,
+              50.48
             ],
-            "median_ms": 1344.123,
-            "p95_ms": 1396.12,
+            "median_ms": 3232.165,
+            "p95_ms": 3354.088,
             "query": "regional",
             "repetitions": 5,
             "result_count": 12459718,
             "timed_out": false,
             "warm_ms": [
-              1350.82,
-              1344.123,
-              1326.936,
-              1338.088,
-              1396.12
+              3232.165,
+              3211.531,
+              3354.088,
+              3296.291,
+              3216.562
             ],
-            "warmup_ms": 5597.756
+            "warmup_ms": 18217.539
           },
           {
-            "first_call_ms": 69.972,
+            "first_call_ms": 151.31,
             "load_average_after": [
-              1.9,
-              2.42,
-              3.86
+              29.23,
+              35.92,
+              49.84
             ],
             "load_average_before": [
-              1.9,
-              2.42,
-              3.86
+              29.23,
+              35.92,
+              49.84
             ],
-            "median_ms": 63.318,
-            "p95_ms": 93.976,
+            "median_ms": 88.965,
+            "p95_ms": 103.851,
             "query": "regional_one_analysis",
             "repetitions": 5,
             "result_count": 7530,
             "timed_out": false,
             "warm_ms": [
-              93.976,
-              62.656,
-              62.994,
-              63.318,
-              83.279
+              85.782,
+              85.037,
+              88.965,
+              98.998,
+              103.851
             ],
-            "warmup_ms": 74.761
+            "warmup_ms": 163.733
           },
           {
-            "first_call_ms": 31.011,
+            "first_call_ms": 64.281,
             "load_average_after": [
-              1.9,
-              2.42,
-              3.86
+              29.23,
+              35.92,
+              49.84
             ],
             "load_average_before": [
-              1.9,
-              2.42,
-              3.86
+              29.23,
+              35.92,
+              49.84
             ],
-            "median_ms": 22.038,
-            "p95_ms": 24.601,
+            "median_ms": 30.052,
+            "p95_ms": 39.388,
             "query": "tophits",
             "repetitions": 5,
             "result_count": 103886,
             "timed_out": false,
             "warm_ms": [
-              24.601,
-              20.991,
-              22.017,
-              22.038,
-              22.892
+              39.388,
+              39.31,
+              30.052,
+              23.233,
+              22.842
             ],
-            "warmup_ms": 59.882
+            "warmup_ms": 137.903
           },
           {
-            "first_call_ms": 454.723,
+            "first_call_ms": 597.497,
             "load_average_after": [
-              1.9,
-              2.42,
-              3.86
+              39.78,
+              38.0,
+              50.43
             ],
             "load_average_before": [
-              1.9,
-              2.42,
-              3.86
+              29.23,
+              35.92,
+              49.84
             ],
-            "median_ms": 284.515,
-            "p95_ms": 291.046,
+            "median_ms": 355.254,
+            "p95_ms": 381.705,
             "query": "random_lookup_10_variants_100_analyses",
             "repetitions": 5,
             "result_count": 992,
             "timed_out": false,
             "warm_ms": [
-              291.046,
-              285.323,
-              283.318,
-              284.515,
-              282.516
+              381.705,
+              376.009,
+              355.254,
+              338.73,
+              337.119
             ],
-            "warmup_ms": 455.808
+            "warmup_ms": 600.538
           },
           {
-            "first_call_ms": 1973.493,
+            "first_call_ms": 2329.032,
             "load_average_after": [
-              1.76,
-              2.37,
-              3.82
+              37.84,
+              37.65,
+              50.19
             ],
             "load_average_before": [
-              1.9,
-              2.42,
-              3.86
+              39.78,
+              38.0,
+              50.43
             ],
-            "median_ms": 1215.549,
-            "p95_ms": 1241.148,
+            "median_ms": 1595.4,
+            "p95_ms": 1672.389,
             "query": "random_lookup_100_variants_10_analyses",
             "repetitions": 5,
             "result_count": 951,
             "timed_out": false,
             "warm_ms": [
-              1241.148,
-              1217.064,
-              1215.549,
-              1215.159,
-              1214.999
+              1597.985,
+              1567.779,
+              1581.812,
+              1595.4,
+              1672.389
             ],
-            "warmup_ms": 1974.621
+            "warmup_ms": 2331.886
           }
         ]
       },
@@ -682,9 +1144,9 @@
       "hm3_extract": {
         "analysis_id": "GCST90475090",
         "detail": "",
-        "first_read_ms": 663.467,
-        "median_ms": 640.969,
-        "p95_ms": 661.462,
+        "first_read_ms": 701.867,
+        "median_ms": 689.756,
+        "p95_ms": 732.042,
         "reps": 5,
         "result_count": 1203337,
         "status": "measured",
@@ -699,14 +1161,26 @@
         "warm_result_count": 1203337
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          16.49,
+          15.99,
+          20.18
+        ],
+        "before": [
+          36.66,
+          37.4,
+          49.97
+        ]
+      },
       "shapes": {
         "harness": "benchmark_store_comparison",
         "harness_hm3_extract": {
           "analysis_id": "GCST90475090",
           "detail": "",
-          "first_read_ms": 609.692,
-          "median_ms": 609.334,
-          "p95_ms": 612.895,
+          "first_read_ms": 398.87,
+          "median_ms": 395.382,
+          "p95_ms": 410.169,
           "reps": 5,
           "result_count": 1203337,
           "status": "measured",
@@ -723,193 +1197,193 @@
         "status": "measured",
         "timings": [
           {
-            "first_call_ms": 40336.674,
+            "first_call_ms": 48041.262,
             "load_average_after": [
-              1.66,
-              2.08,
-              3.42
+              9.85,
+              15.01,
+              20.09
             ],
             "load_average_before": [
-              1.83,
-              2.36,
-              3.79
+              11.62,
+              20.55,
+              22.82
             ],
-            "median_ms": 25463.901,
-            "p95_ms": 25954.949,
+            "median_ms": 29032.379,
+            "p95_ms": 31778.534,
             "query": "bulk",
             "repetitions": 5,
             "result_count": 40152381,
             "timed_out": false,
             "warm_ms": [
-              25693.348,
-              25036.072,
-              25954.949,
-              25463.901,
-              25425.067
+              28701.935,
+              31778.534,
+              29032.379,
+              30312.012,
+              26850.555
             ],
-            "warmup_ms": 55202.54
+            "warmup_ms": 72933.909
           },
           {
-            "first_call_ms": 61.471,
+            "first_call_ms": 66.222,
             "load_average_after": [
-              1.66,
-              2.08,
-              3.42
+              9.85,
+              15.01,
+              20.09
             ],
             "load_average_before": [
-              1.66,
-              2.08,
-              3.42
+              9.85,
+              15.01,
+              20.09
             ],
-            "median_ms": 45.488,
-            "p95_ms": 46.539,
+            "median_ms": 45.194,
+            "p95_ms": 46.431,
             "query": "phewas",
             "repetitions": 5,
             "result_count": 1368,
             "timed_out": false,
             "warm_ms": [
-              46.539,
-              44.098,
-              45.414,
-              45.488,
-              45.888
+              46.431,
+              44.495,
+              45.194,
+              45.591,
+              41.831
             ],
-            "warmup_ms": 62.958
+            "warmup_ms": 69.852
           },
           {
-            "first_call_ms": 2501.894,
+            "first_call_ms": 2599.214,
             "load_average_after": [
-              1.82,
-              2.09,
-              3.4
+              14.7,
+              15.64,
+              20.14
             ],
             "load_average_before": [
-              1.66,
-              2.08,
-              3.42
+              9.85,
+              15.01,
+              20.09
             ],
-            "median_ms": 2466.597,
-            "p95_ms": 2478.708,
+            "median_ms": 3053.359,
+            "p95_ms": 3084.257,
             "query": "regional",
             "repetitions": 5,
             "result_count": 23056507,
             "timed_out": false,
             "warm_ms": [
-              2466.597,
-              2460.803,
-              2465.486,
-              2476.115,
-              2478.708
+              2594.055,
+              2556.353,
+              3053.359,
+              3056.506,
+              3084.257
             ],
-            "warmup_ms": 10520.202
+            "warmup_ms": 16193.731
           },
           {
-            "first_call_ms": 176.518,
+            "first_call_ms": 192.792,
             "load_average_after": [
-              1.75,
-              2.07,
-              3.39
+              14.7,
+              15.64,
+              20.14
             ],
             "load_average_before": [
-              1.82,
-              2.09,
-              3.4
+              14.7,
+              15.64,
+              20.14
             ],
-            "median_ms": 157.005,
-            "p95_ms": 158.917,
+            "median_ms": 138.069,
+            "p95_ms": 153.801,
             "query": "regional_one_analysis",
             "repetitions": 5,
             "result_count": 17068,
             "timed_out": false,
             "warm_ms": [
-              136.115,
-              157.005,
-              137.393,
-              157.808,
-              158.917
+              139.575,
+              138.069,
+              153.801,
+              134.002,
+              133.277
             ],
-            "warmup_ms": 183.695
+            "warmup_ms": 204.923
           },
           {
-            "first_call_ms": 24.076,
+            "first_call_ms": 27.967,
             "load_average_after": [
-              1.75,
-              2.07,
-              3.39
+              14.7,
+              15.64,
+              20.14
             ],
             "load_average_before": [
-              1.75,
-              2.07,
-              3.39
+              14.7,
+              15.64,
+              20.14
             ],
-            "median_ms": 11.029,
-            "p95_ms": 13.329,
+            "median_ms": 11.609,
+            "p95_ms": 12.145,
             "query": "tophits",
             "repetitions": 5,
             "result_count": 1879,
             "timed_out": false,
             "warm_ms": [
-              13.329,
-              11.703,
-              10.427,
-              10.58,
-              11.029
+              11.511,
+              12.145,
+              11.626,
+              11.597,
+              11.609
             ],
-            "warmup_ms": 25.896
+            "warmup_ms": 32.307
           },
           {
-            "first_call_ms": 479.484,
+            "first_call_ms": 533.575,
             "load_average_after": [
-              1.75,
-              2.07,
-              3.39
+              14.7,
+              15.64,
+              20.14
             ],
             "load_average_before": [
-              1.75,
-              2.07,
-              3.39
+              14.7,
+              15.64,
+              20.14
             ],
-            "median_ms": 279.523,
-            "p95_ms": 284.702,
+            "median_ms": 291.917,
+            "p95_ms": 315.289,
             "query": "random_lookup_10_variants_100_analyses",
             "repetitions": 5,
             "result_count": 992,
             "timed_out": false,
             "warm_ms": [
-              284.702,
-              278.334,
-              273.476,
-              279.523,
-              279.74
+              296.146,
+              291.917,
+              290.554,
+              290.19,
+              315.289
             ],
-            "warmup_ms": 480.604
+            "warmup_ms": 536.266
           },
           {
-            "first_call_ms": 2130.434,
+            "first_call_ms": 2177.974,
             "load_average_after": [
-              1.95,
-              2.1,
-              3.38
+              15.84,
+              15.85,
+              20.16
             ],
             "load_average_before": [
-              1.75,
-              2.07,
-              3.39
+              14.7,
+              15.64,
+              20.14
             ],
-            "median_ms": 1243.048,
-            "p95_ms": 1270.904,
+            "median_ms": 1296.676,
+            "p95_ms": 1321.606,
             "query": "random_lookup_100_variants_10_analyses",
             "repetitions": 5,
             "result_count": 986,
             "timed_out": false,
             "warm_ms": [
-              1270.904,
-              1239.287,
-              1240.218,
-              1245.881,
-              1243.048
+              1300.936,
+              1273.331,
+              1296.676,
+              1293.917,
+              1321.606
             ],
-            "warmup_ms": 2131.583
+            "warmup_ms": 2180.692
           }
         ]
       },
@@ -922,9 +1396,9 @@
       "hm3_extract": {
         "analysis_id": "GCST90475089",
         "detail": "",
-        "first_read_ms": 656.613,
-        "median_ms": 607.245,
-        "p95_ms": 634.102,
+        "first_read_ms": 386.538,
+        "median_ms": 410.066,
+        "p95_ms": 411.877,
         "reps": 5,
         "result_count": 1205394,
         "status": "measured",
@@ -939,14 +1413,26 @@
         "warm_result_count": 1205394
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          12.79,
+          20.57,
+          22.26
+        ],
+        "before": [
+          16.49,
+          15.99,
+          20.18
+        ]
+      },
       "shapes": {
         "harness": "benchmark_store_comparison",
         "harness_hm3_extract": {
           "analysis_id": "GCST90475089",
           "detail": "",
-          "first_read_ms": 623.506,
-          "median_ms": 598.813,
-          "p95_ms": 612.075,
+          "first_read_ms": 669.441,
+          "median_ms": 661.677,
+          "p95_ms": 672.657,
           "reps": 5,
           "result_count": 1205394,
           "status": "measured",
@@ -963,193 +1449,193 @@
         "status": "measured",
         "timings": [
           {
-            "first_call_ms": 28950.451,
+            "first_call_ms": 52668.608,
             "load_average_after": [
-              2.15,
-              2.06,
-              3.16
+              18.14,
+              22.39,
+              22.89
             ],
             "load_average_before": [
-              1.89,
-              2.08,
-              3.35
+              31.04,
+              19.72,
+              22.01
             ],
-            "median_ms": 20247.233,
-            "p95_ms": 20969.173,
+            "median_ms": 28672.644,
+            "p95_ms": 32247.955,
             "query": "bulk",
             "repetitions": 5,
             "result_count": 30340760,
             "timed_out": false,
             "warm_ms": [
-              20247.233,
-              19368.985,
-              19827.349,
-              20535.708,
-              20969.173
+              32035.307,
+              32247.955,
+              28672.644,
+              26477.62,
+              25563.996
             ],
-            "warmup_ms": 39728.874
+            "warmup_ms": 87283.519
           },
           {
-            "first_call_ms": 58.265,
+            "first_call_ms": 59.151,
             "load_average_after": [
-              2.15,
-              2.06,
-              3.16
+              18.14,
+              22.39,
+              22.89
             ],
             "load_average_before": [
-              2.15,
-              2.06,
-              3.16
+              18.14,
+              22.39,
+              22.89
             ],
-            "median_ms": 41.292,
-            "p95_ms": 43.008,
+            "median_ms": 35.168,
+            "p95_ms": 36.856,
             "query": "phewas",
             "repetitions": 5,
             "result_count": 1053,
             "timed_out": false,
             "warm_ms": [
-              43.008,
-              39.992,
-              41.292,
-              42.619,
-              40.534
+              30.422,
+              36.673,
+              36.856,
+              35.168,
+              28.816
             ],
-            "warmup_ms": 59.468
+            "warmup_ms": 60.47
           },
           {
-            "first_call_ms": 1356.747,
+            "first_call_ms": 1739.635,
             "load_average_after": [
-              2.04,
-              2.04,
-              3.14
+              15.01,
+              21.49,
+              22.59
             ],
             "load_average_before": [
-              2.15,
-              2.06,
-              3.16
+              18.14,
+              22.39,
+              22.89
             ],
-            "median_ms": 1400.39,
-            "p95_ms": 1406.011,
+            "median_ms": 1744.098,
+            "p95_ms": 1767.966,
             "query": "regional",
             "repetitions": 5,
             "result_count": 12792334,
             "timed_out": false,
             "warm_ms": [
-              1369.495,
-              1389.72,
-              1406.011,
-              1400.39,
-              1403.54
+              1717.58,
+              1744.517,
+              1744.067,
+              1767.966,
+              1744.098
             ],
-            "warmup_ms": 5619.202
+            "warmup_ms": 8901.714
           },
           {
-            "first_call_ms": 138.48,
+            "first_call_ms": 124.099,
             "load_average_after": [
-              2.04,
-              2.04,
-              3.14
+              15.01,
+              21.49,
+              22.59
             ],
             "load_average_before": [
-              2.04,
-              2.04,
-              3.14
+              15.01,
+              21.49,
+              22.59
             ],
-            "median_ms": 100.104,
-            "p95_ms": 122.22,
+            "median_ms": 99.819,
+            "p95_ms": 108.959,
             "query": "regional_one_analysis",
             "repetitions": 5,
             "result_count": 12636,
             "timed_out": false,
             "warm_ms": [
-              95.116,
-              100.104,
-              122.22,
-              99.277,
-              122.036
+              99.819,
+              102.888,
+              108.959,
+              92.814,
+              97.603
             ],
-            "warmup_ms": 144.761
+            "warmup_ms": 131.722
           },
           {
-            "first_call_ms": 25.775,
+            "first_call_ms": 27.027,
             "load_average_after": [
-              2.04,
-              2.04,
-              3.14
+              15.01,
+              21.49,
+              22.59
             ],
             "load_average_before": [
-              2.04,
-              2.04,
-              3.14
+              15.01,
+              21.49,
+              22.59
             ],
-            "median_ms": 10.815,
-            "p95_ms": 11.755,
+            "median_ms": 12.403,
+            "p95_ms": 12.858,
             "query": "tophits",
             "repetitions": 5,
             "result_count": 752,
             "timed_out": false,
             "warm_ms": [
-              11.755,
-              11.668,
-              10.081,
-              10.607,
-              10.815
+              12.858,
+              12.452,
+              11.877,
+              11.636,
+              12.403
             ],
-            "warmup_ms": 26.743
+            "warmup_ms": 29.387
           },
           {
-            "first_call_ms": 436.057,
+            "first_call_ms": 413.464,
             "load_average_after": [
-              2.04,
-              2.04,
-              3.14
+              14.53,
+              21.28,
+              22.51
             ],
             "load_average_before": [
-              2.04,
-              2.04,
-              3.14
+              15.01,
+              21.49,
+              22.59
             ],
-            "median_ms": 249.059,
-            "p95_ms": 252.884,
+            "median_ms": 230.915,
+            "p95_ms": 246.39,
             "query": "random_lookup_10_variants_100_analyses",
             "repetitions": 5,
             "result_count": 880,
             "timed_out": false,
             "warm_ms": [
-              251.447,
-              252.884,
-              249.059,
-              247.464,
-              246.762
+              246.39,
+              233.707,
+              228.94,
+              230.915,
+              229.341
             ],
-            "warmup_ms": 437.158
+            "warmup_ms": 415.351
           },
           {
-            "first_call_ms": 1679.222,
+            "first_call_ms": 1571.829,
             "load_average_after": [
-              1.96,
-              2.02,
-              3.12
+              13.93,
+              21.05,
+              22.43
             ],
             "load_average_before": [
-              2.04,
-              2.04,
-              3.14
+              14.53,
+              21.28,
+              22.51
             ],
-            "median_ms": 1067.961,
-            "p95_ms": 1278.978,
+            "median_ms": 1281.365,
+            "p95_ms": 1323.417,
             "query": "random_lookup_100_variants_10_analyses",
             "repetitions": 5,
             "result_count": 947,
             "timed_out": false,
             "warm_ms": [
-              1067.961,
-              1031.001,
-              1030.358,
-              1156.218,
-              1278.978
+              1122.78,
+              1294.698,
+              1323.417,
+              1281.365,
+              1264.692
             ],
-            "warmup_ms": 1680.531
+            "warmup_ms": 1572.986
           }
         ]
       },
@@ -1162,9 +1648,9 @@
       "hm3_extract": {
         "analysis_id": "GCST90476550",
         "detail": "",
-        "first_read_ms": 612.642,
-        "median_ms": 601.736,
-        "p95_ms": 617.431,
+        "first_read_ms": 779.068,
+        "median_ms": 691.721,
+        "p95_ms": 706.511,
         "reps": 5,
         "result_count": 1131026,
         "status": "measured",
@@ -1179,14 +1665,26 @@
         "warm_result_count": 1131026
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          8.67,
+          11.72,
+          17.1
+        ],
+        "before": [
+          12.79,
+          20.57,
+          22.26
+        ]
+      },
       "shapes": {
         "harness": "benchmark_store_comparison",
         "harness_hm3_extract": {
           "analysis_id": "GCST90476556",
           "detail": "",
-          "first_read_ms": 348.715,
-          "median_ms": 355.369,
-          "p95_ms": 392.301,
+          "first_read_ms": 386.507,
+          "median_ms": 388.32,
+          "p95_ms": 432.475,
           "reps": 5,
           "result_count": 1131305,
           "status": "measured",
@@ -1203,193 +1701,193 @@
         "status": "measured",
         "timings": [
           {
-            "first_call_ms": 9585.403,
+            "first_call_ms": 11270.36,
             "load_average_after": [
-              2.26,
-              2.12,
-              3.07
+              8.38,
+              11.78,
+              17.18
             ],
             "load_average_before": [
-              2.21,
-              2.07,
-              3.12
+              11.63,
+              12.94,
+              17.89
             ],
-            "median_ms": 8998.654,
-            "p95_ms": 9286.992,
+            "median_ms": 8065.101,
+            "p95_ms": 9241.7,
             "query": "bulk",
             "repetitions": 5,
             "result_count": 11556283,
             "timed_out": false,
             "warm_ms": [
-              9286.992,
-              9097.906,
-              8290.012,
-              8998.654,
-              8680.123
+              8430.796,
+              7924.074,
+              8065.101,
+              7975.587,
+              9241.7
             ],
-            "warmup_ms": 15021.504
+            "warmup_ms": 17742.634
           },
           {
-            "first_call_ms": 25.32,
+            "first_call_ms": 32.699,
             "load_average_after": [
-              2.26,
-              2.12,
-              3.07
+              8.38,
+              11.78,
+              17.18
             ],
             "load_average_before": [
-              2.26,
-              2.12,
-              3.07
+              8.38,
+              11.78,
+              17.18
             ],
-            "median_ms": 20.212,
-            "p95_ms": 20.742,
+            "median_ms": 17.529,
+            "p95_ms": 18.057,
             "query": "phewas",
             "repetitions": 5,
             "result_count": 241,
             "timed_out": false,
             "warm_ms": [
-              20.742,
-              20.244,
-              20.212,
-              20.098,
-              20.037
+              18.057,
+              17.416,
+              17.027,
+              17.529,
+              17.645
             ],
-            "warmup_ms": 25.981
+            "warmup_ms": 34.087
           },
           {
-            "first_call_ms": 188.637,
+            "first_call_ms": 196.595,
             "load_average_after": [
-              2.26,
-              2.12,
-              3.07
+              8.38,
+              11.78,
+              17.18
             ],
             "load_average_before": [
-              2.26,
-              2.12,
-              3.07
+              8.38,
+              11.78,
+              17.18
             ],
-            "median_ms": 181.022,
-            "p95_ms": 182.054,
+            "median_ms": 192.342,
+            "p95_ms": 192.541,
             "query": "regional",
             "repetitions": 5,
             "result_count": 1126716,
             "timed_out": false,
             "warm_ms": [
-              177.343,
-              182.054,
-              181.022,
-              180.413,
-              181.475
+              180.727,
+              192.362,
+              192.541,
+              192.342,
+              189.962
             ],
-            "warmup_ms": 763.449
+            "warmup_ms": 973.575
           },
           {
-            "first_call_ms": 101.244,
+            "first_call_ms": 87.074,
             "load_average_after": [
-              2.26,
-              2.12,
-              3.07
+              8.03,
+              11.65,
+              17.11
             ],
             "load_average_before": [
-              2.26,
-              2.12,
-              3.07
+              8.38,
+              11.78,
+              17.18
             ],
-            "median_ms": 98.709,
-            "p95_ms": 134.022,
+            "median_ms": 69.308,
+            "p95_ms": 70.64,
             "query": "regional_one_analysis",
             "repetitions": 5,
             "result_count": 4705,
             "timed_out": false,
             "warm_ms": [
-              98.709,
-              134.022,
-              100.171,
-              96.97,
-              98.644
+              66.791,
+              70.64,
+              69.308,
+              68.777,
+              70.331
             ],
-            "warmup_ms": 105.248
+            "warmup_ms": 93.274
           },
           {
-            "first_call_ms": 22.128,
+            "first_call_ms": 22.905,
             "load_average_after": [
-              2.26,
-              2.12,
-              3.07
+              8.03,
+              11.65,
+              17.11
             ],
             "load_average_before": [
-              2.26,
-              2.12,
-              3.07
+              8.03,
+              11.65,
+              17.11
             ],
-            "median_ms": 9.449,
-            "p95_ms": 9.675,
+            "median_ms": 9.222,
+            "p95_ms": 9.397,
             "query": "tophits",
             "repetitions": 5,
             "result_count": 18,
             "timed_out": false,
             "warm_ms": [
-              9.502,
-              9.449,
-              9.675,
-              9.294,
-              9.279
+              8.821,
+              9.188,
+              9.247,
+              9.222,
+              9.397
             ],
-            "warmup_ms": 22.595
+            "warmup_ms": 23.788
           },
           {
-            "first_call_ms": 113.614,
+            "first_call_ms": 159.412,
             "load_average_after": [
-              2.26,
-              2.12,
-              3.07
+              8.03,
+              11.65,
+              17.11
             ],
             "load_average_before": [
-              2.26,
-              2.12,
-              3.07
+              8.03,
+              11.65,
+              17.11
             ],
-            "median_ms": 96.996,
-            "p95_ms": 100.426,
+            "median_ms": 96.102,
+            "p95_ms": 100.59,
             "query": "random_lookup_10_variants_100_analyses",
             "repetitions": 5,
             "result_count": 994,
             "timed_out": false,
             "warm_ms": [
-              100.426,
-              90.4,
-              94.082,
-              98.176,
-              96.996
+              100.59,
+              95.486,
+              96.125,
+              95.465,
+              96.102
             ],
-            "warmup_ms": 114.764
+            "warmup_ms": 162.106
           },
           {
-            "first_call_ms": 436.456,
+            "first_call_ms": 566.706,
             "load_average_after": [
-              2.16,
-              2.1,
-              3.05
+              8.03,
+              11.65,
+              17.11
             ],
             "load_average_before": [
-              2.26,
-              2.12,
-              3.07
+              8.03,
+              11.65,
+              17.11
             ],
-            "median_ms": 509.532,
-            "p95_ms": 509.961,
+            "median_ms": 520.321,
+            "p95_ms": 546.556,
             "query": "random_lookup_100_variants_10_analyses",
             "repetitions": 5,
             "result_count": 987,
             "timed_out": false,
             "warm_ms": [
-              509.961,
-              509.532,
-              443.846,
-              426.201,
-              509.632
+              516.495,
+              519.818,
+              522.816,
+              520.321,
+              546.556
             ],
-            "warmup_ms": 437.603
+            "warmup_ms": 569.64
           }
         ]
       },
@@ -1402,9 +1900,9 @@
       "hm3_extract": {
         "analysis_id": "GCST90479500",
         "detail": "",
-        "first_read_ms": 635.018,
-        "median_ms": 581.215,
-        "p95_ms": 603.115,
+        "first_read_ms": 447.325,
+        "median_ms": 438.013,
+        "p95_ms": 473.127,
         "reps": 5,
         "result_count": 1201645,
         "status": "measured",
@@ -1419,14 +1917,26 @@
         "warm_result_count": 1201645
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          16.06,
+          20.0,
+          22.08
+        ],
+        "before": [
+          8.67,
+          11.72,
+          17.1
+        ]
+      },
       "shapes": {
         "harness": "benchmark_store_comparison",
         "harness_hm3_extract": {
           "analysis_id": "GCST90479500",
           "detail": "",
-          "first_read_ms": 570.096,
-          "median_ms": 502.985,
-          "p95_ms": 557.216,
+          "first_read_ms": 670.531,
+          "median_ms": 629.742,
+          "p95_ms": 647.153,
           "reps": 5,
           "result_count": 1201645,
           "status": "measured",
@@ -1443,193 +1953,193 @@
         "status": "measured",
         "timings": [
           {
-            "first_call_ms": 33755.995,
+            "first_call_ms": 55818.526,
             "load_average_after": [
-              1.92,
-              2.0,
-              2.86
+              11.8,
+              19.93,
+              22.17
             ],
             "load_average_before": [
-              2.05,
-              2.08,
-              3.04
+              29.0,
+              28.31,
+              24.58
             ],
-            "median_ms": 20497.614,
-            "p95_ms": 21086.859,
+            "median_ms": 38066.897,
+            "p95_ms": 39268.811,
             "query": "bulk",
             "repetitions": 5,
             "result_count": 27891092,
             "timed_out": false,
             "warm_ms": [
-              20486.322,
-              20204.967,
-              20497.614,
-              20836.753,
-              21086.859
+              39268.811,
+              37874.391,
+              37438.392,
+              38066.897,
+              38254.884
             ],
-            "warmup_ms": 43456.462
+            "warmup_ms": 90535.07
           },
           {
-            "first_call_ms": 70.346,
+            "first_call_ms": 107.903,
             "load_average_after": [
-              1.92,
-              2.0,
-              2.86
+              11.66,
+              19.76,
+              22.11
             ],
             "load_average_before": [
-              1.92,
-              2.0,
-              2.86
+              11.8,
+              19.93,
+              22.17
             ],
-            "median_ms": 52.388,
-            "p95_ms": 54.8,
+            "median_ms": 85.16,
+            "p95_ms": 87.371,
             "query": "phewas",
             "repetitions": 5,
             "result_count": 1691,
             "timed_out": false,
             "warm_ms": [
-              54.8,
-              52.388,
-              49.254,
-              52.642,
-              52.149
+              86.51,
+              85.16,
+              87.371,
+              84.455,
+              83.268
             ],
-            "warmup_ms": 72.237
+            "warmup_ms": 112.636
           },
           {
-            "first_call_ms": 1885.574,
+            "first_call_ms": 3527.703,
             "load_average_after": [
-              1.72,
-              1.95,
-              2.83
+              19.29,
+              20.81,
+              22.37
             ],
             "load_average_before": [
-              1.92,
-              2.0,
-              2.86
+              11.66,
+              19.76,
+              22.11
             ],
-            "median_ms": 1908.248,
-            "p95_ms": 1914.51,
+            "median_ms": 3632.964,
+            "p95_ms": 3721.411,
             "query": "regional",
             "repetitions": 5,
             "result_count": 16861437,
             "timed_out": false,
             "warm_ms": [
-              1909.476,
-              1907.384,
-              1914.51,
-              1902.764,
-              1908.248
+              3656.403,
+              3721.411,
+              3632.964,
+              3548.398,
+              3301.843
             ],
-            "warmup_ms": 7495.384
+            "warmup_ms": 20181.643
           },
           {
-            "first_call_ms": 211.585,
+            "first_call_ms": 279.268,
             "load_average_after": [
-              1.72,
-              1.95,
-              2.83
+              19.29,
+              20.81,
+              22.37
             ],
             "load_average_before": [
-              1.72,
-              1.95,
-              2.83
+              19.29,
+              20.81,
+              22.37
             ],
-            "median_ms": 160.717,
-            "p95_ms": 184.934,
+            "median_ms": 270.254,
+            "p95_ms": 294.392,
             "query": "regional_one_analysis",
             "repetitions": 5,
             "result_count": 11103,
             "timed_out": false,
             "warm_ms": [
-              159.772,
-              160.717,
-              184.934,
-              159.0,
-              161.346
+              257.844,
+              268.697,
+              294.392,
+              270.254,
+              271.667
             ],
-            "warmup_ms": 217.629
+            "warmup_ms": 291.431
           },
           {
-            "first_call_ms": 27.082,
+            "first_call_ms": 53.404,
             "load_average_after": [
-              1.72,
-              1.95,
-              2.83
+              19.35,
+              20.8,
+              22.36
             ],
             "load_average_before": [
-              1.72,
-              1.95,
-              2.83
+              19.29,
+              20.81,
+              22.37
             ],
-            "median_ms": 12.171,
-            "p95_ms": 12.86,
+            "median_ms": 25.761,
+            "p95_ms": 26.577,
             "query": "tophits",
             "repetitions": 5,
             "result_count": 24491,
             "timed_out": false,
             "warm_ms": [
-              12.86,
-              12.171,
-              11.976,
-              12.245,
-              11.991
+              25.118,
+              25.76,
+              26.577,
+              25.999,
+              25.761
             ],
-            "warmup_ms": 38.536
+            "warmup_ms": 78.297
           },
           {
-            "first_call_ms": 463.701,
+            "first_call_ms": 591.41,
             "load_average_after": [
-              1.66,
-              1.93,
-              2.82
+              19.35,
+              20.8,
+              22.36
             ],
             "load_average_before": [
-              1.72,
-              1.95,
-              2.83
+              19.35,
+              20.8,
+              22.36
             ],
-            "median_ms": 261.169,
-            "p95_ms": 268.885,
+            "median_ms": 364.071,
+            "p95_ms": 391.012,
             "query": "random_lookup_10_variants_100_analyses",
             "repetitions": 5,
             "result_count": 905,
             "timed_out": false,
             "warm_ms": [
-              268.885,
-              261.169,
-              262.28,
-              260.218,
-              260.356
+              364.071,
+              391.012,
+              373.266,
+              352.442,
+              332.876
             ],
-            "warmup_ms": 464.743
+            "warmup_ms": 594.15
           },
           {
-            "first_call_ms": 1992.338,
+            "first_call_ms": 2452.242,
             "load_average_after": [
-              1.69,
-              1.93,
-              2.81
+              17.28,
+              20.31,
+              22.18
             ],
             "load_average_before": [
-              1.66,
-              1.93,
-              2.82
+              19.35,
+              20.8,
+              22.36
             ],
-            "median_ms": 1129.893,
-            "p95_ms": 1370.04,
+            "median_ms": 1476.919,
+            "p95_ms": 1511.051,
             "query": "random_lookup_100_variants_10_analyses",
             "repetitions": 5,
             "result_count": 910,
             "timed_out": false,
             "warm_ms": [
-              1129.893,
-              1107.013,
-              1103.072,
-              1230.619,
-              1370.04
+              1511.051,
+              1476.561,
+              1476.919,
+              1487.247,
+              1469.999
             ],
-            "warmup_ms": 1993.381
+            "warmup_ms": 2455.039
           }
         ]
       },
@@ -1642,9 +2152,9 @@
       "hm3_extract": {
         "analysis_id": "finngen-r13-AB1_ACTINOMYCOSIS",
         "detail": "",
-        "first_read_ms": 668.639,
-        "median_ms": 511.807,
-        "p95_ms": 658.921,
+        "first_read_ms": 795.377,
+        "median_ms": 711.117,
+        "p95_ms": 721.783,
         "reps": 5,
         "result_count": 1201363,
         "status": "measured",
@@ -1659,14 +2169,26 @@
         "warm_result_count": 1201363
       },
       "layout": "dense",
+      "load_average": {
+        "after": [
+          8.37,
+          10.41,
+          16.26
+        ],
+        "before": [
+          16.06,
+          20.0,
+          22.08
+        ]
+      },
       "shapes": {
         "harness": "benchmark_store_comparison",
         "harness_hm3_extract": {
           "analysis_id": "finngen-r13-AB1_ARTHROPOD_WIDE",
           "detail": "",
-          "first_read_ms": 646.746,
-          "median_ms": 599.928,
-          "p95_ms": 607.947,
+          "first_read_ms": 611.312,
+          "median_ms": 563.968,
+          "p95_ms": 594.093,
           "reps": 5,
           "result_count": 1201373,
           "status": "measured",
@@ -1683,193 +2205,193 @@
         "status": "measured",
         "timings": [
           {
-            "first_call_ms": 19373.032,
+            "first_call_ms": 28172.276,
             "load_average_after": [
-              1.71,
-              1.86,
-              2.69
+              7.52,
+              10.79,
+              16.76
             ],
             "load_average_before": [
-              1.67,
-              1.92,
-              2.79
+              8.8,
+              12.83,
+              18.39
             ],
-            "median_ms": 12650.105,
-            "p95_ms": 12878.604,
+            "median_ms": 21204.995,
+            "p95_ms": 21638.301,
             "query": "bulk",
             "repetitions": 5,
             "result_count": 21549493,
             "timed_out": false,
             "warm_ms": [
-              12878.604,
-              12714.751,
-              12650.105,
-              12341.676,
-              12332.708
+              21638.301,
+              21328.059,
+              21204.995,
+              21101.448,
+              21204.97
             ],
-            "warmup_ms": 26920.19
+            "warmup_ms": 48184.056
           },
           {
-            "first_call_ms": 103.275,
+            "first_call_ms": 135.708,
             "load_average_after": [
-              1.71,
-              1.86,
-              2.69
+              7.52,
+              10.79,
+              16.76
             ],
             "load_average_before": [
-              1.71,
-              1.86,
-              2.69
+              7.52,
+              10.79,
+              16.76
             ],
-            "median_ms": 67.308,
-            "p95_ms": 68.828,
+            "median_ms": 117.379,
+            "p95_ms": 128.164,
             "query": "phewas",
             "repetitions": 5,
             "result_count": 2754,
             "timed_out": false,
             "warm_ms": [
-              67.308,
-              61.4,
-              56.656,
-              68.828,
-              68.609
+              117.379,
+              128.164,
+              124.015,
+              117.375,
+              113.316
             ],
-            "warmup_ms": 106.078
+            "warmup_ms": 141.792
           },
           {
-            "first_call_ms": 2238.878,
+            "first_call_ms": 2998.807,
             "load_average_after": [
-              1.65,
-              1.83,
-              2.66
+              7.68,
+              10.47,
+              16.43
             ],
             "load_average_before": [
-              1.71,
-              1.86,
-              2.69
+              7.52,
+              10.79,
+              16.76
             ],
-            "median_ms": 2254.687,
-            "p95_ms": 2282.77,
+            "median_ms": 2960.392,
+            "p95_ms": 2982.832,
             "query": "regional",
             "repetitions": 5,
             "result_count": 21802695,
             "timed_out": false,
             "warm_ms": [
-              2247.947,
-              2256.322,
-              2254.687,
-              2232.291,
-              2282.77
+              2970.573,
+              2955.321,
+              2960.392,
+              2982.832,
+              2939.474
             ],
-            "warmup_ms": 9815.102
+            "warmup_ms": 23374.652
           },
           {
-            "first_call_ms": 109.938,
+            "first_call_ms": 144.988,
             "load_average_after": [
-              1.65,
-              1.83,
-              2.66
+              7.68,
+              10.47,
+              16.43
             ],
             "load_average_before": [
-              1.65,
-              1.83,
-              2.66
+              7.68,
+              10.47,
+              16.43
             ],
-            "median_ms": 66.531,
-            "p95_ms": 83.721,
+            "median_ms": 84.518,
+            "p95_ms": 89.417,
             "query": "regional_one_analysis",
             "repetitions": 5,
             "result_count": 7917,
             "timed_out": false,
             "warm_ms": [
-              62.692,
-              66.531,
-              67.396,
-              62.932,
-              83.721
+              84.518,
+              86.382,
+              83.494,
+              82.311,
+              89.417
             ],
-            "warmup_ms": 115.037
+            "warmup_ms": 156.922
           },
           {
-            "first_call_ms": 25.697,
+            "first_call_ms": 57.896,
             "load_average_after": [
-              1.65,
-              1.83,
-              2.66
+              7.68,
+              10.47,
+              16.43
             ],
             "load_average_before": [
-              1.65,
-              1.83,
-              2.66
+              7.68,
+              10.47,
+              16.43
             ],
-            "median_ms": 11.061,
-            "p95_ms": 11.48,
+            "median_ms": 22.452,
+            "p95_ms": 23.589,
             "query": "tophits",
             "repetitions": 5,
             "result_count": 1848,
             "timed_out": false,
             "warm_ms": [
-              11.48,
-              11.112,
-              10.878,
-              10.729,
-              11.061
+              22.85,
+              23.589,
+              22.452,
+              22.384,
+              22.315
             ],
-            "warmup_ms": 27.48
+            "warmup_ms": 61.661
           },
           {
-            "first_call_ms": 643.454,
+            "first_call_ms": 700.356,
             "load_average_after": [
-              1.65,
-              1.83,
-              2.66
+              7.71,
+              10.43,
+              16.39
             ],
             "load_average_before": [
-              1.65,
-              1.83,
-              2.66
+              7.68,
+              10.47,
+              16.43
             ],
-            "median_ms": 398.15,
-            "p95_ms": 406.54,
+            "median_ms": 434.941,
+            "p95_ms": 486.491,
             "query": "random_lookup_10_variants_100_analyses",
             "repetitions": 5,
             "result_count": 1000,
             "timed_out": false,
             "warm_ms": [
-              406.54,
-              398.15,
-              399.308,
-              394.541,
-              397.636
+              486.491,
+              454.391,
+              432.476,
+              431.917,
+              434.941
             ],
-            "warmup_ms": 644.579
+            "warmup_ms": 703.028
           },
           {
-            "first_call_ms": 2436.325,
+            "first_call_ms": 2541.535,
             "load_average_after": [
-              1.78,
-              1.86,
-              2.66
+              8.61,
+              10.53,
+              16.36
             ],
             "load_average_before": [
-              1.65,
-              1.83,
-              2.66
+              7.71,
+              10.43,
+              16.39
             ],
-            "median_ms": 1366.693,
-            "p95_ms": 1442.845,
+            "median_ms": 1419.771,
+            "p95_ms": 1456.413,
             "query": "random_lookup_100_variants_10_analyses",
             "repetitions": 5,
             "result_count": 997,
             "timed_out": false,
             "warm_ms": [
-              1389.732,
-              1352.799,
-              1366.693,
-              1355.897,
-              1442.845
+              1456.413,
+              1419.771,
+              1441.461,
+              1413.141,
+              1411.484
             ],
-            "warmup_ms": 2437.428
+            "warmup_ms": 2544.243
           }
         ]
       },
@@ -1917,6 +2439,18 @@
         "subset": "hm3"
       },
       "layout": "ragged",
+      "load_average": {
+        "after": [
+          8.37,
+          10.41,
+          16.26
+        ],
+        "before": [
+          8.37,
+          10.41,
+          16.26
+        ]
+      },
       "shapes": {
         "detail": "Ragged-only Store: no Dense query shapes",
         "status": "not_applicable"
@@ -1933,6 +2467,18 @@
         "subset": "hm3"
       },
       "layout": "ragged",
+      "load_average": {
+        "after": [
+          8.37,
+          10.41,
+          16.26
+        ],
+        "before": [
+          8.37,
+          10.41,
+          16.26
+        ]
+      },
       "shapes": {
         "detail": "Ragged-only Store: no Dense query shapes",
         "status": "not_applicable"
@@ -1949,6 +2495,18 @@
         "subset": "hm3"
       },
       "layout": "ragged",
+      "load_average": {
+        "after": [
+          8.37,
+          10.41,
+          16.26
+        ],
+        "before": [
+          8.37,
+          10.41,
+          16.26
+        ]
+      },
       "shapes": {
         "detail": "Ragged-only Store: no Dense query shapes",
         "status": "not_applicable"
@@ -1965,6 +2523,18 @@
         "subset": "hm3"
       },
       "layout": "ragged",
+      "load_average": {
+        "after": [
+          8.37,
+          10.41,
+          16.26
+        ],
+        "before": [
+          8.37,
+          10.41,
+          16.26
+        ]
+      },
       "shapes": {
         "detail": "Ragged-only Store: no Dense query shapes",
         "status": "not_applicable"
@@ -1976,14 +2546,358 @@
       "artifact_path": "/data/opengwasdb/stores/OGS-00032/store.opengwasdb",
       "dense_component": true,
       "hm3_extract": {
-        "detail": "/data/opengwasdb/stores/OGS-00032/store.opengwasdb is not a built Store Release; the report records absence rather than opening a non-Store",
-        "status": "artifact_absent",
-        "subset": "hm3"
+        "analysis_id": "GCST001404",
+        "detail": "",
+        "first_read_ms": 505.071,
+        "median_ms": 448.153,
+        "p95_ms": 465.035,
+        "reps": 5,
+        "result_count": 945521,
+        "status": "measured",
+        "subset": "hm3",
+        "subset_absent_count": 31515,
+        "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+        "subset_n_analyses": 369,
+        "subset_n_variants": 1064628,
+        "subset_reference_assembly": "hg38",
+        "subset_requested_count": 1206903,
+        "subset_resolved_count": 1064628,
+        "warm_result_count": 945521
       },
       "layout": "hybrid",
+      "load_average": {
+        "after": [
+          8.26,
+          11.77,
+          15.04
+        ],
+        "before": [
+          8.37,
+          10.41,
+          16.26
+        ]
+      },
       "shapes": {
-        "detail": "artifact absent",
-        "status": "not_run"
+        "harness": "benchmark_store_comparison",
+        "harness_hm3_extract": {
+          "analysis_id": "GCST90278664",
+          "detail": "",
+          "first_read_ms": 504.816,
+          "median_ms": 533.232,
+          "p95_ms": 582.477,
+          "reps": 5,
+          "result_count": 1055951,
+          "status": "measured",
+          "subset": "hm3",
+          "subset_absent_count": 31515,
+          "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+          "subset_n_analyses": 369,
+          "subset_n_variants": 1064628,
+          "subset_reference_assembly": "hg38",
+          "subset_requested_count": 1206903,
+          "subset_resolved_count": 1064628,
+          "warm_result_count": 1055951
+        },
+        "status": "measured",
+        "timings": [
+          {
+            "first_call_ms": 19258.443,
+            "load_average_after": [
+              8.69,
+              12.39,
+              15.39
+            ],
+            "load_average_before": [
+              10.58,
+              14.18,
+              16.27
+            ],
+            "median_ms": 15606.717,
+            "p95_ms": 15880.51,
+            "query": "bulk",
+            "repetitions": 5,
+            "result_count": 10695994,
+            "timed_out": false,
+            "warm_ms": [
+              15880.51,
+              15719.521,
+              15578.234,
+              15606.717,
+              15541.787
+            ],
+            "warmup_ms": 28656.768
+          },
+          {
+            "first_call_ms": 63.312,
+            "load_average_after": [
+              8.69,
+              12.39,
+              15.39
+            ],
+            "load_average_before": [
+              8.69,
+              12.39,
+              15.39
+            ],
+            "median_ms": 50.615,
+            "p95_ms": 55.858,
+            "query": "phewas",
+            "repetitions": 5,
+            "result_count": 363,
+            "timed_out": false,
+            "warm_ms": [
+              50.615,
+              48.744,
+              47.835,
+              55.858,
+              51.131
+            ],
+            "warmup_ms": 65.134
+          },
+          {
+            "first_call_ms": 435.699,
+            "load_average_after": [
+              8.79,
+              12.35,
+              15.36
+            ],
+            "load_average_before": [
+              8.69,
+              12.39,
+              15.39
+            ],
+            "median_ms": 320.127,
+            "p95_ms": 370.711,
+            "query": "regional",
+            "repetitions": 5,
+            "result_count": 1388865,
+            "timed_out": false,
+            "warm_ms": [
+              320.127,
+              307.811,
+              341.647,
+              370.711,
+              279.999
+            ],
+            "warmup_ms": 1409.205
+          },
+          {
+            "first_call_ms": 587.426,
+            "load_average_after": [
+              8.79,
+              12.35,
+              15.36
+            ],
+            "load_average_before": [
+              8.79,
+              12.35,
+              15.36
+            ],
+            "median_ms": 569.293,
+            "p95_ms": 587.046,
+            "query": "regional_one_analysis",
+            "repetitions": 5,
+            "result_count": 3995,
+            "timed_out": false,
+            "warm_ms": [
+              569.293,
+              564.566,
+              587.046,
+              563.355,
+              577.369
+            ],
+            "warmup_ms": 591.543
+          },
+          {
+            "first_call_ms": 105.227,
+            "load_average_after": [
+              8.79,
+              12.35,
+              15.36
+            ],
+            "load_average_before": [
+              8.79,
+              12.35,
+              15.36
+            ],
+            "median_ms": 60.246,
+            "p95_ms": 61.629,
+            "query": "tophits",
+            "repetitions": 5,
+            "result_count": 105506,
+            "timed_out": false,
+            "warm_ms": [
+              60.246,
+              59.849,
+              60.418,
+              61.629,
+              57.48
+            ],
+            "warmup_ms": 175.269
+          },
+          {
+            "first_call_ms": 2469.196,
+            "load_average_after": [
+              8.91,
+              12.19,
+              15.26
+            ],
+            "load_average_before": [
+              8.79,
+              12.35,
+              15.36
+            ],
+            "median_ms": 2354.609,
+            "p95_ms": 2361.187,
+            "query": "random_lookup_10_variants_100_analyses",
+            "repetitions": 5,
+            "result_count": 533,
+            "timed_out": false,
+            "warm_ms": [
+              2327.892,
+              2325.857,
+              2355.101,
+              2354.609,
+              2361.187
+            ],
+            "warmup_ms": 2471.509
+          },
+          {
+            "first_call_ms": 1371.002,
+            "load_average_after": [
+              8.53,
+              12.0,
+              15.17
+            ],
+            "load_average_before": [
+              8.91,
+              12.19,
+              15.26
+            ],
+            "median_ms": 1091.871,
+            "p95_ms": 1117.982,
+            "query": "random_lookup_100_variants_10_analyses",
+            "repetitions": 5,
+            "result_count": 562,
+            "timed_out": false,
+            "warm_ms": [
+              1080.982,
+              1091.871,
+              1117.982,
+              1080.407,
+              1095.107
+            ],
+            "warmup_ms": 1372.449
+          },
+          {
+            "first_call_ms": 253.932,
+            "load_average_after": [
+              8.53,
+              12.0,
+              15.17
+            ],
+            "load_average_before": [
+              8.53,
+              12.0,
+              15.17
+            ],
+            "median_ms": 243.595,
+            "p95_ms": 253.142,
+            "query": "regional_dense_only",
+            "repetitions": 5,
+            "result_count": 1285026,
+            "timed_out": false,
+            "warm_ms": [
+              216.456,
+              253.142,
+              241.138,
+              243.595,
+              251.604
+            ],
+            "warmup_ms": 1142.136
+          },
+          {
+            "first_call_ms": 154.415,
+            "load_average_after": [
+              8.53,
+              12.0,
+              15.17
+            ],
+            "load_average_before": [
+              8.53,
+              12.0,
+              15.17
+            ],
+            "median_ms": 154.69,
+            "p95_ms": 162.223,
+            "query": "regional_one_analysis_dense_only",
+            "repetitions": 5,
+            "result_count": 3569,
+            "timed_out": false,
+            "warm_ms": [
+              153.372,
+              154.69,
+              162.223,
+              161.592,
+              152.416
+            ],
+            "warmup_ms": 161.314
+          },
+          {
+            "first_call_ms": 308.031,
+            "load_average_after": [
+              8.49,
+              11.93,
+              15.13
+            ],
+            "load_average_before": [
+              8.53,
+              12.0,
+              15.17
+            ],
+            "median_ms": 276.017,
+            "p95_ms": 282.202,
+            "query": "random_lookup_10_variants_100_analyses_dense_only",
+            "repetitions": 5,
+            "result_count": 888,
+            "timed_out": false,
+            "warm_ms": [
+              275.399,
+              279.047,
+              282.202,
+              260.355,
+              276.017
+            ],
+            "warmup_ms": 310.572
+          },
+          {
+            "first_call_ms": 987.723,
+            "load_average_after": [
+              8.37,
+              11.85,
+              15.08
+            ],
+            "load_average_before": [
+              8.49,
+              11.93,
+              15.13
+            ],
+            "median_ms": 826.864,
+            "p95_ms": 854.277,
+            "query": "random_lookup_100_variants_10_analyses_dense_only",
+            "repetitions": 5,
+            "result_count": 748,
+            "timed_out": false,
+            "warm_ms": [
+              826.864,
+              820.342,
+              824.017,
+              854.277,
+              836.51
+            ],
+            "warmup_ms": 990.22
+          }
+        ]
       },
       "store_id": "OGS-00032"
     },
@@ -1991,23 +2905,368 @@
       "analysis_id": "GCST008027",
       "artifact_path": "/data/opengwasdb/stores/OGS-00033/store.opengwasdb",
       "dense_component": true,
+      "hm3_anchor_note": "bundle's first Analysis GCST008027 is not in the Store; anchored on GCST90002248",
       "hm3_extract": {
-        "detail": "/data/opengwasdb/stores/OGS-00033/store.opengwasdb is not a built Store Release; the report records absence rather than opening a non-Store",
-        "status": "artifact_absent",
-        "subset": "hm3"
+        "analysis_id": "GCST90002248",
+        "detail": "",
+        "first_read_ms": 450.456,
+        "median_ms": 411.504,
+        "p95_ms": 461.029,
+        "reps": 5,
+        "result_count": 1155744,
+        "status": "measured",
+        "subset": "hm3",
+        "subset_absent_count": 2798,
+        "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+        "subset_n_analyses": 193,
+        "subset_n_variants": 1185561,
+        "subset_reference_assembly": "hg38",
+        "subset_requested_count": 1206903,
+        "subset_resolved_count": 1185561,
+        "warm_result_count": 1155744
       },
       "layout": "hybrid",
+      "load_average": {
+        "after": [
+          20.06,
+          21.23,
+          29.77
+        ],
+        "before": [
+          8.26,
+          11.77,
+          15.04
+        ]
+      },
       "shapes": {
-        "detail": "artifact absent",
-        "status": "not_run"
+        "harness": "benchmark_store_comparison",
+        "harness_hm3_extract": {
+          "analysis_id": "GCST90245989",
+          "detail": "",
+          "first_read_ms": 425.609,
+          "median_ms": 414.996,
+          "p95_ms": 434.68,
+          "reps": 5,
+          "result_count": 1168899,
+          "status": "measured",
+          "subset": "hm3",
+          "subset_absent_count": 2798,
+          "subset_input_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+          "subset_n_analyses": 193,
+          "subset_n_variants": 1185561,
+          "subset_reference_assembly": "hg38",
+          "subset_requested_count": 1206903,
+          "subset_resolved_count": 1185561,
+          "warm_result_count": 1168899
+        },
+        "status": "measured",
+        "timings": [
+          {
+            "first_call_ms": 29339.904,
+            "load_average_after": [
+              19.15,
+              21.25,
+              30.1
+            ],
+            "load_average_before": [
+              18.22,
+              22.17,
+              32.16
+            ],
+            "median_ms": 26808.013,
+            "p95_ms": 32380.225,
+            "query": "bulk",
+            "repetitions": 5,
+            "result_count": 13138158,
+            "timed_out": false,
+            "warm_ms": [
+              26808.013,
+              27940.31,
+              32380.225,
+              23048.465,
+              26094.792
+            ],
+            "warmup_ms": 39115.413
+          },
+          {
+            "first_call_ms": 36.468,
+            "load_average_after": [
+              19.15,
+              21.25,
+              30.1
+            ],
+            "load_average_before": [
+              19.15,
+              21.25,
+              30.1
+            ],
+            "median_ms": 19.294,
+            "p95_ms": 20.335,
+            "query": "phewas",
+            "repetitions": 5,
+            "result_count": 192,
+            "timed_out": false,
+            "warm_ms": [
+              20.335,
+              19.294,
+              17.696,
+              19.842,
+              16.065
+            ],
+            "warmup_ms": 38.277
+          },
+          {
+            "first_call_ms": 309.456,
+            "load_average_after": [
+              19.15,
+              21.25,
+              30.1
+            ],
+            "load_average_before": [
+              19.15,
+              21.25,
+              30.1
+            ],
+            "median_ms": 239.791,
+            "p95_ms": 268.324,
+            "query": "regional",
+            "repetitions": 5,
+            "result_count": 1447269,
+            "timed_out": false,
+            "warm_ms": [
+              268.324,
+              245.949,
+              232.495,
+              227.605,
+              239.791
+            ],
+            "warmup_ms": 928.283
+          },
+          {
+            "first_call_ms": 188.271,
+            "load_average_after": [
+              18.98,
+              21.18,
+              30.03
+            ],
+            "load_average_before": [
+              19.15,
+              21.25,
+              30.1
+            ],
+            "median_ms": 157.737,
+            "p95_ms": 162.981,
+            "query": "regional_one_analysis",
+            "repetitions": 5,
+            "result_count": 5743,
+            "timed_out": false,
+            "warm_ms": [
+              154.528,
+              149.37,
+              162.981,
+              157.783,
+              157.737
+            ],
+            "warmup_ms": 194.8
+          },
+          {
+            "first_call_ms": 67.495,
+            "load_average_after": [
+              18.98,
+              21.18,
+              30.03
+            ],
+            "load_average_before": [
+              18.98,
+              21.18,
+              30.03
+            ],
+            "median_ms": 27.433,
+            "p95_ms": 28.202,
+            "query": "tophits",
+            "repetitions": 5,
+            "result_count": 12597,
+            "timed_out": false,
+            "warm_ms": [
+              26.196,
+              25.421,
+              27.559,
+              27.433,
+              28.202
+            ],
+            "warmup_ms": 77.737
+          },
+          {
+            "first_call_ms": 2674.301,
+            "load_average_after": [
+              19.62,
+              21.24,
+              29.96
+            ],
+            "load_average_before": [
+              18.98,
+              21.18,
+              30.03
+            ],
+            "median_ms": 2340.023,
+            "p95_ms": 2374.294,
+            "query": "random_lookup_10_variants_100_analyses",
+            "repetitions": 5,
+            "result_count": 422,
+            "timed_out": false,
+            "warm_ms": [
+              2364.496,
+              1984.011,
+              2070.038,
+              2374.294,
+              2340.023
+            ],
+            "warmup_ms": 2675.052
+          },
+          {
+            "first_call_ms": 1418.707,
+            "load_average_after": [
+              19.76,
+              21.22,
+              29.85
+            ],
+            "load_average_before": [
+              19.62,
+              21.24,
+              29.96
+            ],
+            "median_ms": 917.877,
+            "p95_ms": 1054.859,
+            "query": "random_lookup_100_variants_10_analyses",
+            "repetitions": 5,
+            "result_count": 482,
+            "timed_out": false,
+            "warm_ms": [
+              1054.859,
+              1046.0,
+              917.877,
+              814.19,
+              909.725
+            ],
+            "warmup_ms": 1420.872
+          },
+          {
+            "first_call_ms": 188.002,
+            "load_average_after": [
+              19.76,
+              21.22,
+              29.85
+            ],
+            "load_average_before": [
+              19.76,
+              21.22,
+              29.85
+            ],
+            "median_ms": 194.621,
+            "p95_ms": 197.421,
+            "query": "regional_dense_only",
+            "repetitions": 5,
+            "result_count": 1319776,
+            "timed_out": false,
+            "warm_ms": [
+              192.604,
+              197.421,
+              194.621,
+              197.34,
+              193.369
+            ],
+            "warmup_ms": 717.344
+          },
+          {
+            "first_call_ms": 72.21,
+            "load_average_after": [
+              19.76,
+              21.22,
+              29.85
+            ],
+            "load_average_before": [
+              19.76,
+              21.22,
+              29.85
+            ],
+            "median_ms": 78.275,
+            "p95_ms": 87.777,
+            "query": "regional_one_analysis_dense_only",
+            "repetitions": 5,
+            "result_count": 5726,
+            "timed_out": false,
+            "warm_ms": [
+              87.777,
+              73.911,
+              78.275,
+              76.587,
+              80.165
+            ],
+            "warmup_ms": 77.818
+          },
+          {
+            "first_call_ms": 136.219,
+            "load_average_after": [
+              19.76,
+              21.22,
+              29.85
+            ],
+            "load_average_before": [
+              19.76,
+              21.22,
+              29.85
+            ],
+            "median_ms": 147.488,
+            "p95_ms": 156.512,
+            "query": "random_lookup_10_variants_100_analyses_dense_only",
+            "repetitions": 5,
+            "result_count": 733,
+            "timed_out": false,
+            "warm_ms": [
+              152.65,
+              156.512,
+              147.488,
+              127.709,
+              134.146
+            ],
+            "warmup_ms": 138.59
+          },
+          {
+            "first_call_ms": 771.1,
+            "load_average_after": [
+              19.54,
+              21.15,
+              29.79
+            ],
+            "load_average_before": [
+              19.76,
+              21.22,
+              29.85
+            ],
+            "median_ms": 651.16,
+            "p95_ms": 763.152,
+            "query": "random_lookup_100_variants_10_analyses_dense_only",
+            "repetitions": 5,
+            "result_count": 749,
+            "timed_out": false,
+            "warm_ms": [
+              649.39,
+              763.152,
+              651.16,
+              643.359,
+              722.305
+            ],
+            "warmup_ms": 773.499
+          }
+        ]
       },
       "store_id": "OGS-00033"
     }
   ],
   "summary": {
-    "artifact_absent": 4,
-    "measured": 8,
-    "missing": 4,
-    "not_applicable": 8
+    "artifact_absent": 3,
+    "measured": 13,
+    "missing": 1,
+    "not_applicable": 7
   }
 }
