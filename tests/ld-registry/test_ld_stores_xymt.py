@@ -360,6 +360,98 @@ class TestTheRecordNamesChromosomesAndConversions(unittest.TestCase):
         self.assertNotIn("ploidy", record_provenance(genotype_info()))
 
 
+ONE_STORE_INFO = Path(__file__).parent / "fixtures" / "ld-info-one-store-eur-chr22-y-mt.json"
+
+
+def one_store_info() -> dict:
+    """The one-Store EUR proof's `opengwasdb ld info` (chromosomes 22, Y and MT, format 0.3.0), real engine output of
+    2 December 2026 with each mask's sample positions trimmed (the registry reads neither)."""
+    return json.loads(ONE_STORE_INFO.read_text(encoding="utf-8"))
+
+
+class TestTheRecordHoldsOneStorePerAncestry(TempCase):
+    """Seam 3: one Genotype Store per ancestry, each chromosome's n and the Byte Genome's digest, from the engine's provenance."""
+
+    def written(self, info: dict) -> dict:
+        import subprocess
+        from ld_registry import writer
+        import yaml
+
+        store = self.tmp / "store"
+        for fileset in info["filesets"]:
+            for ext in ("pgen", "psam", "pvar"):
+                path = (store / fileset[ext]["path"]).resolve()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("wb") as handle:
+                    handle.truncate(fileset[ext]["size"])
+        store.mkdir(exist_ok=True)
+
+        def runner(argv):
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
+
+        done = writer.write_record(self.tmp / "ld", "OGL-00099", store, runner=runner, size=lambda _: 1, measure_links=lambda _: {})
+        return yaml.safe_load(done.path.read_text(encoding="utf-8"))
+
+    def test_it_records_each_chromosomes_n_and_the_byte_genome_digest(self) -> None:
+        document = self.written(one_store_info())
+        self.assertEqual(document["chromosomes"], ["22", "Y", "MT"])
+        self.assertEqual(document["provenance"]["chromosome_n"], {"22": 665, "Y": 264, "MT": 514})
+        self.assertEqual(document["provenance"]["n"], 665)
+        self.assertEqual(
+            document["provenance"]["cpra_normal_form"]["sequence"]["digest"],
+            "263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258")
+        self.assertNotIn("pc_check_from", document["provenance"])
+        self.assertEqual({e.field for e in record.validate(document, Path("record.yaml"))
+                          if e.field.startswith(("chromosomes", "provenance"))}, set())
+
+    def test_a_0_3_0_store_must_name_each_chromosomes_n(self) -> None:
+        document = self.written(one_store_info())
+        for change, message in (
+            (lambda p: p.pop("chromosome_n"), "required"),
+            (lambda p: p["chromosome_n"].pop("Y"), "chromosomes"),
+            (lambda p: p["chromosome_n"].update({"X": 665}), "chromosomes"),
+            (lambda p: p["chromosome_n"].update({"Y": 0}), "whole number"),
+            (lambda p: p["chromosome_n"].update({"Y": 666}), "more than"),
+            (lambda p: p["cpra_normal_form"]["sequence"].pop("digest"), "digest"),
+        ):
+            broken = json.loads(json.dumps(document))
+            change(broken["provenance"])
+            with self.subTest(message=message):
+                found = [str(e) for e in record.validate(broken, Path("record.yaml"))
+                         if e.field.startswith(("provenance.chromosome_n", "provenance.cpra_normal_form"))]
+                self.assertTrue(any(message in m for m in found), found)
+
+
+class TestAnOlderThreeStoreRecordStillReads(unittest.TestCase):
+    """Seam 4: a record of a main, Y or MT Store of 0.1.0 or 0.2.0 names no chromosome n, and is valid without one."""
+
+    def document(self, chromosomes: list[str], ploidy: dict, lender: dict | None) -> dict:
+        document = TestTheRecordNamesChromosomesAndConversions().document(chromosomes, ploidy, lender)
+        document["provenance"]["format_version"] = "0.2.0"
+        return document
+
+    def test_a_main_y_and_mt_record_is_valid_without_chromosome_n(self) -> None:
+        lender = TestTheRecordNamesChromosomesAndConversions.LENDER
+        conversion = {"keep_sha256": sha("k"), "samples_sha256": sha("s")}
+        for chromosomes, ploidy, borrowed in (
+            ([*map(str, range(1, 23)), "X"], {"chromosomes": ["X"]}, None),
+            (["Y"], {"chromosomes": ["Y"], "conversions": {"chrY.pgen": conversion}}, lender),
+            (["MT"], {"chromosomes": ["MT"], "conversions": {"chrMT.pgen": conversion}}, lender),
+        ):
+            with self.subTest(chromosomes=chromosomes[-1]):
+                document = self.document(chromosomes, ploidy, borrowed)
+                self.assertNotIn("chromosome_n", document["provenance"])
+                found = [str(e) for e in record.validate(document, Path("record.yaml"))
+                         if e.field.startswith(("chromosomes", "provenance.chromosome_n", "provenance.pc_check_from"))]
+                self.assertEqual(found, [])
+
+    def test_the_writer_gives_an_older_info_no_chromosome_n(self) -> None:
+        from ld_registry.provenance import record_provenance
+        from test_ld_stores import genotype_info
+
+        self.assertNotIn("chromosome_n", record_provenance(genotype_info()))
+
+
 class TestTheTool(TempCase):
     def run_tool(self, *args: str):
         import subprocess

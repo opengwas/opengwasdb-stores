@@ -100,7 +100,19 @@ def record_provenance(info: dict[str, Any]) -> dict[str, Any]:
         provenance[field] = value
     if provenance["source_kind"] == IMPORTED_MATRIX:
         provenance["source_description"] = import_description(info)
+    held = chromosome_n(info)
+    if held:
+        provenance["chromosome_n"] = held
     return provenance
+
+
+def chromosome_n(info: dict[str, Any]) -> dict[str, Any]:
+    """Each chromosome's own n, from a 0.3.0 Genotype Store's `chromosomes.<chromosome>.n` (ADR 0113), in the
+    order the registry lists chromosomes; empty for a Store that records none (one n, `panel.n`)."""
+    found = info.get("chromosomes")
+    if not isinstance(found, dict) or not all(isinstance(v, dict) and "n" in v for v in found.values()):
+        return {}
+    return {c: found[c]["n"] for c in CHROMOSOMES if c in found} | {c: v["n"] for c, v in found.items() if c not in CHROMOSOMES}
 
 
 def _unique_description_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
