@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ld_registry.record import IMPORTED_MATRIX, lookup
+from ld_registry.record import AUTOSOMES, CHROMOSOMES, IMPORTED_MATRIX, lookup
 from ogstores.store_info import Runner, run_engine_json
 
 #: Each provenance field of a record, and where `opengwasdb ld info` keeps it.
@@ -33,13 +33,16 @@ PROVENANCE_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("t_far", ("t_far",)),
     ("t_partner", ("t_partner",)),
     ("n_variants", ("n_variants",)),
+    ("ploidy", ("variant_filters", "ploidy")),
+    ("pc_check_from", ("adjustment", "pc_check_from")),
+    ("cpra_normal_form", ("cpra_normal_form",)),
     ("counts", ("counts",)),
     ("variants_dropped", ("variants_dropped",)),
     ("software", ("software",)),
     ("created_at", ("build", "created_at")),
     ("wall_seconds", ("build", "wall_seconds")),
 )
-OPTIONAL = frozenset({"t_partner", "counts", "variants_dropped"})
+OPTIONAL = frozenset({"t_partner", "ploidy", "pc_check_from", "cpra_normal_form", "counts", "variants_dropped"})
 
 
 def ld_info(location: Path | str, runner: Runner | None = None) -> dict[str, Any]:
@@ -62,6 +65,24 @@ def source_sha256(info: dict[str, Any]) -> Any:
     return lookup(info, "source.sha256")[1]
 
 
+def pinned_sha256(info: dict[str, Any]) -> Any:
+    """What a published Store pins of its inputs, by file name: `source.sha256` (an LD Store's), else a Genotype
+    Store's own `filesets` (pgen, psam and pvar) and `inputs`; None when it pins none."""
+    recorded = source_sha256(info)
+    if isinstance(recorded, dict):
+        return recorded
+    pinned: dict[str, str] = {}
+    for fileset in info.get("filesets") or ():
+        for ext in ("pgen", "psam", "pvar"):
+            pin = fileset.get(ext) if isinstance(fileset, dict) else None
+            if isinstance(pin, dict) and isinstance(pin.get("path"), str) and isinstance(pin.get("sha256"), str):
+                pinned[Path(pin["path"]).name] = pin["sha256"]
+    for pin in info.get("inputs") or ():
+        if isinstance(pin, dict) and isinstance(pin.get("path"), str) and isinstance(pin.get("sha256"), str):
+            pinned[Path(pin["path"]).name] = pin["sha256"]
+    return pinned or None
+
+
 def pc_file_sha256(info: dict[str, Any]) -> Any:
     """The digest of the PC File an LD Store read, `adjustment.pc_file.sha256`, which `source.sha256` lacks."""
     return lookup(info, "adjustment.pc_file.sha256")[1]
@@ -78,14 +99,24 @@ def record_provenance(info: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"`opengwasdb ld info` records no {'.'.join(keys)} (the record's provenance.{field})")
         provenance[field] = value
     if provenance["source_kind"] == IMPORTED_MATRIX:
-        provenance["source_description"] = _description_object(provenance["source_description"])
+        provenance["source_description"] = import_description(info)
     return provenance
 
 
-def _description_object(description: Any) -> dict[str, Any]:
+def _unique_description_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    parsed: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in parsed:
+            raise ValueError(f"duplicate key {key!r} in the import description")
+        parsed[key] = value
+    return parsed
+
+
+def import_description(info: dict[str, Any]) -> dict[str, Any]:
     """An imported matrix's description, which `ld info` prints as JSON text, as the object it is."""
+    description = lookup(info, "source.description")[1]
     try:
-        parsed = json.loads(description) if isinstance(description, str) else None
+        parsed = json.loads(description, object_pairs_hook=_unique_description_keys) if isinstance(description, str) else None
     except json.JSONDecodeError:
         parsed = None
     if not isinstance(parsed, dict):
@@ -94,3 +125,25 @@ def _description_object(description: Any) -> dict[str, Any]:
             "(ogld build-inputs.md §12)"
         )
     return parsed
+
+
+def chromosomes_of(info: dict[str, Any]) -> list[str] | None:
+    """The chromosomes the Store holds, from its own provenance; None for the autosomes, 1 to 22 (an absent field).
+
+    A CPRA matrix import names its chromosomes in its per-chromosome radii.
+    A Genotype Store names its filesets. Other Stores use the legacy fallback.
+    """
+    if lookup(info, "source.kind")[1] == IMPORTED_MATRIX and info.get("cpra_normal_form") is not None:
+        radii = import_description(info).get("far_bp_by_chromosome")
+        if not isinstance(radii, dict) or not radii or not set(radii) <= set(CHROMOSOMES):
+            raise ValueError("source.description.far_bp_by_chromosome must name the CPRA import's chromosomes")
+        found = [c for c in CHROMOSOMES if c in radii]
+        return None if found == list(AUTOSOMES) else found
+    pins = info.get("filesets")
+    names: set[str] = set()
+    if isinstance(pins, list):
+        names = {Path(str(pin.get("pgen", {}).get("path", ""))).stem.removeprefix("chr") for pin in pins if isinstance(pin, dict)}
+    if not names & set(CHROMOSOMES):
+        names = {*AUTOSOMES, *(lookup(info, "variant_filters.ploidy.chromosomes")[1] or ())}
+    found = [c for c in CHROMOSOMES if c in names]
+    return None if found == list(AUTOSOMES) else found

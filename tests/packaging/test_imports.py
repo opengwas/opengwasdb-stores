@@ -58,6 +58,7 @@ EXEMPT_TESTS: dict[str, str] = {
         "the EUR-panel imputation comparison (tools/ld-panel), a script whose directory is not a package",
     "tests/ld-panel-generation/run_tests.py": "LD-panel Reference Resource scripts (tools/ld-panel)",
     "tests/ld-panel-repair/run_tests.py": "the #348 in-place panel repair and block verifier (tools/ld-panel)",
+    "tests/ld-panel-ploidy/run_tests.py": "the LD-panel tools for X, Y and MT (#519; tools/ld-panel), which import their siblings",
     "tests/hapmap3-resource/test_hapmap3_resource.py": "the HapMap3 Reference Resource verifier (tools/reference-resources)",
     "tests/hm3-benchmark-report/test_release_benchmark_report.py": "release-benchmark-report.py, which imports another checkout",
     "tests/packaging/test_discovery.py": "the test runner, tests/run_all_tests.py",

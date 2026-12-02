@@ -48,15 +48,31 @@ from typing import TypeVar
 
 import numpy as np
 
-from acquire_hgdp1kgp import META
-from materialize_reference import VCF, conversion_command
+from acquire_hgdp1kgp import META, cohort_name
+from ld_registry.conversion import sha256_of
+from ld_registry.record import AUTOSOMES, NON_AUTOSOMES
+from materialize_reference import (HAPLOID, MT_CALLS, MT_DENSE, NEEDS_SEX, VCF, convert_chromosome, convert_haploid,
+                                  mt_calls_command)
+from chromosomes import chromosome_rank
 # sample_blocks: the one sampling policy the gate, the repair and this build
 # share, imported so the identity is visible and testable here too (#348).
 from verify_block import ANCESTRY_REFERENCE, ANCESTRY_GROUPS, gate_panel, sample_blocks  # noqa: F401
 from run_amr_pilot import (AMR, HERE, PILOT, Steps, calibration_summary, directory_bytes, environment,
-                           preflight_sources, read_ids, reconcile_membership, revision, sha256, utc)
+                           preflight_sources, read_ids, reconcile_membership, revision, utc)
 
 T = TypeVar("T")
+#: X, Y and MT's blocks (`make_non_autosomal_regions.py` writes them), beside the autosomal regions file.
+NON_AUTOSOMAL = PILOT.parent / "ld_regions_non_autosomal_hg38.tsv"
+#: OGL-00017's directory: the published AMR panel, which a build must not write into.
+PUBLISHED = Path("/data/opengwasdb/reference/hgdp1kgp-hg38-amr")
+#: The AMR build's default chromosomes are the autosomes, as before: X, Y and MT are opt-in (`--chromosomes ... X Y MT`).
+#: Y and MT are the engine's conversion (`opengwasdb ld convert`) of the frozen AMR keep, as for the other panels.
+DEFAULT_CHROMOSOMES = list(AUTOSOMES)
+
+
+def ordered_chromosomes(rows: Iterable[dict[str, str]]) -> list[str]:
+    """The chromosomes the rows name, in the engine's order: 1-22, X, Y, MT."""
+    return sorted({r["chr"] for r in rows}, key=chromosome_rank)
 
 
 def block_label(row: dict[str, str]) -> str: return f"{row['chr']}_{row['start']}-{row['end']}"
@@ -107,8 +123,21 @@ def run_all(fn: Callable[[T], object], items: Iterable[T], workers: int) -> None
             raise
 
 
-def freeze_membership(candidate_dir: Path, members_dir: Path) -> str:
+#: What each requested chromosome needs beside AMR.keep (ADR 0109): X the sex file and the males' keep (its count of
+#: heterozygous male calls reads it), Y the sex file (the engine keeps the males). MT needs nothing beside the keep.
+COMPANIONS = {"X": ("AMR.sex", "AMR.males.keep"), "Y": ("AMR.sex",)}
+
+
+def companion_files(chromosomes: Iterable[str]) -> list[str]:
+    return sorted({name for chrom in chromosomes for name in COMPANIONS.get(chrom, ())})
+
+
+def freeze_membership(candidate_dir: Path, members_dir: Path, chromosomes: Iterable[str] = ()) -> str:
     """Freeze the membership this panel was started with; return its SHA-256.
+
+    The files the requested ``chromosomes`` need beside AMR.keep (``COMPANIONS``) must exist, and are
+    frozen the same way, each against its own ``<name>.sha256``: a missing one is refused here, not as a
+    late plink2 error, and a changed one is refused as a changed keep is.
 
     make_membership writes a fresh copy into the run directory, so a rerun
     compares a candidate against members/ instead of against itself (#354). A
@@ -118,14 +147,29 @@ def freeze_membership(candidate_dir: Path, members_dir: Path) -> str:
     members/ bytes the panel was started with.
     """
     frozen = members_dir / "AMR.keep.sha256"
-    candidate = sha256(candidate_dir / "AMR.keep")
+    candidate = sha256_of(candidate_dir / "AMR.keep")
     if frozen.exists() and frozen.read_text().strip() != candidate:
         raise SystemExit(f"AMR membership differs from the one this panel was started with "
                          f"({candidate} != {frozen.read_text().strip()})")
+    companions = companion_files(chromosomes)
+    pins = {"AMR.keep": candidate}
+    for name in companions:
+        if not (candidate_dir / name).exists():
+            raise SystemExit(f"{name} is missing from {candidate_dir}: chromosomes {' '.join(chromosomes)} need it "
+                             "(make_membership writes it from the cohort's sex column)")
+        pinned = members_dir / f"{name}.sha256"
+        pins[name] = sha256_of(candidate_dir / name)
+        if pinned.exists() and pinned.read_text().strip() != pins[name]:
+            raise SystemExit(f"{name} differs from the one this panel was started with")
     members_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("AMR.keep", "membership.json"):
-        shutil.copy(candidate_dir / name, members_dir / name)
-    frozen.write_text(candidate + "\n")
+    for name in ("AMR.keep", "membership.json", *companions):
+        source, target = candidate_dir / name, members_dir / name
+        if source.exists() and (not target.exists() or source.read_bytes() != target.read_bytes()):
+            shutil.copy(source, target)
+    for name, digest in pins.items():
+        pinned = members_dir / f"{name}.sha256"
+        if not pinned.exists():
+            pinned.write_text(digest + "\n")
     return candidate
 
 
@@ -255,6 +299,41 @@ def panel_summary(out: Path, regions_file: Path, calibration: list[dict[str, str
     }
 
 
+def require_dense(source: Path, chromosomes: Iterable[str]) -> Path | None:
+    """MT's dense chrM VCF when MT is requested (refused, naming it, when absent), else None."""
+    if "MT" not in chromosomes: return None
+    dense = source / MT_DENSE
+    if not dense.exists():
+        raise SystemExit(f"MT needs {dense} (the dense chrM VCF `scripts/ld/export_mt_dense_vcf.py` writes)")
+    return dense
+
+
+def convert_haploid_amr(chrom: str, source: Path, out: Path, members: Path, threads: int, memory_mb: int,
+                        run: Callable[..., object]) -> None:
+    """Y or MT of the AMR panel by the engine's conversion, from the frozen AMR keep. Y takes the frozen sex file
+    (the engine keeps the males); MT takes the hard calls `mt-calls` wrote under ``out``."""
+    convert_haploid(chrom, out / MT_CALLS if chrom == "MT" else source / VCF.format(chrom), members / "AMR.keep",
+                    out / "pgen/AMR" / f"chr{chrom}", "AMR", members / "AMR.sex" if chrom == "Y" else None, "plink2",
+                    threads, memory_mb, run=run)
+
+
+def conversion_receipt(out: Path, chromosomes: Iterable[str]) -> dict[str, object]:
+    """What the run's receipt says of the conversions: plink2's account for the chromosomes converted here, X's count
+    of heterozygous male calls set missing, and, for Y and MT, the engine's recorded drops (counts and hashes)."""
+    pgen = out / "pgen/AMR"
+    return {"conversion": {c: conversion_counts(conversion_log(pgen / f"chr{c}")) for c in chromosomes if c not in HAPLOID},
+            "haploid_conversion": {c: json.loads((pgen / f"chr{c}.conversion.json").read_text())["provenance"]
+                                   for c in chromosomes if c in HAPLOID},
+            "haploid_het": {c: json.loads((pgen / f"chr{c}.haploid_het.json").read_text())
+                            for c in chromosomes if (pgen / f"chr{c}.haploid_het.json").exists()}}
+
+
+def conversion_log(prefix: Path) -> Path:
+    """The log that holds plink2's account of the VCF read: X's is its first step's (``.x1``)."""
+    first = Path(f"{prefix}.x1.log")
+    return first if first.exists() else Path(f"{prefix}.log")
+
+
 def conversion_counts(log: Path) -> list[str]:
     """plink2's own account of what conversion loaded, filtered and kept."""
     return [line.strip() for line in log.read_text().splitlines()
@@ -265,13 +344,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--reference-root", type=Path, default=Path("/data/opengwasdb/reference/hgdp1kgp-hg38"),
                     help="Cache root holding source/ (the AMR members are derived, not read from it)")
-    ap.add_argument("--out", type=Path, default=Path("/data/opengwasdb/reference/hgdp1kgp-hg38-amr"),
-                    help="Panel root; reused across invocations so the build resumes")
-    ap.add_argument("--regions", type=Path, default=AMR / "ld_regions_hg38.amr.tsv")
+    ap.add_argument("--out", type=Path, required=True,
+                    help="Panel root; reused across invocations so the build resumes. There is no default: the published "
+                         f"panel's directory ({PUBLISHED}) is refused, so a run never rewrites OGL-00017's members or blocks")
+    ap.add_argument("--regions", type=Path, default=AMR / "ld_regions_hg38.amr.tsv",
+                    help="The autosomal blocks")
+    ap.add_argument("--non-autosomal", type=Path, default=NON_AUTOSOMAL,
+                    help="The X, Y and MT blocks, appended (relabelled AMR) when --chromosomes names any of them")
     ap.add_argument("--mapping", type=Path, default=AMR / "populations_to_superpop.tsv")
     ap.add_argument("--samples", type=Path, default=AMR / "phase3-amr-samples.tsv")
     ap.add_argument("--calibration-blocks", type=Path, default=PILOT / "blocks.tsv")
-    ap.add_argument("--chromosomes", nargs="+", default=[str(c) for c in range(1, 23)])
+    ap.add_argument("--chromosomes", nargs="+", default=DEFAULT_CHROMOSOMES)
     ap.add_argument("--maf", type=float, default=.01); ap.add_argument("--max-missing", type=float, default=.2)
     ap.add_argument("--readers", type=int, default=2, help="Chromosome VCFs read at once (the epic allows two)")
     ap.add_argument("--plink-threads", type=int, default=4); ap.add_argument("--plink-memory-mb", type=int, default=16000)
@@ -282,6 +365,8 @@ def main() -> int:
     ap.add_argument("--orientation-blocks", type=int, default=5)
     ap.add_argument("--min-orientation-matches", type=int, default=1000)
     args = ap.parse_args()
+    if args.out.resolve().is_relative_to(PUBLISHED.resolve()):
+        raise SystemExit(f"--out {args.out} is at or inside the published OGL-00017 panel ({PUBLISHED}). Give a new directory")
     affinity = len(os.sched_getaffinity(0))
     if affinity > args.cpus:
         raise SystemExit(f"run under taskset with at most {args.cpus} CPUs (affinity is {affinity})")
@@ -292,11 +377,17 @@ def main() -> int:
     for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
         os.environ[variable] = "1"
     source, out = args.reference_root / "source", args.out
-    with args.regions.open(newline="") as fh:
-        regions = [r for r in csv.DictReader(fh, delimiter="\t") if r["chr"] in set(args.chromosomes)]
+    with args.regions.open(newline="") as fh: declared = list(csv.DictReader(fh, delimiter="\t"))
+    # X, Y and MT's blocks are in their own file, not in the autosomal one the published panel names (#428).
+    extra_regions = bool(set(args.chromosomes).intersection(NON_AUTOSOMES))
+    if extra_regions:
+        from make_non_autosomal_regions import extend_regions
+        declared = extend_regions(declared, args.non_autosomal, "AMR", list(NON_AUTOSOMES))
+    regions = [r for r in declared if r["chr"] in set(args.chromosomes)]
+    cohort = source / cohort_name(args.chromosomes)
     with args.calibration_blocks.open(newline="") as fh:
         calibration = [r for r in csv.DictReader(fh, delimiter="\t") if r["chr"] in set(args.chromosomes)]
-    chromosomes = sorted({r["chr"] for r in regions}, key=int)
+    chromosomes = ordered_chromosomes(regions)
     # Everything that can refuse the run does so before anything is written.
     receipt: dict[str, object] = {
         "ticket": "opengwas/opengwasdb-stores#241", "started_utc": utc(), "argv": sys.argv,
@@ -306,8 +397,8 @@ def main() -> int:
         # The AMR build reads no EUR.keep: its members are derived from the
         # cohort and the population policy, so an EUR control member list is
         # not an input of this panel (#354).
-        "inputs": {str(p): sha256(p) for p in (args.regions, args.mapping, args.samples, args.calibration_blocks,
-                                               source / "cohort_populations.tsv", source / META)}}
+        "inputs": {str(p): sha256_of(p) for p in (args.regions, args.mapping, args.samples, args.calibration_blocks,
+                                               cohort, source / META, *([args.non_autosomal] if extra_regions else []))}}
     run = out / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for directory in ("tmp", "members", "pgen/AMR", "panel", "verify", "calibration"):
         (out / directory).mkdir(parents=True, exist_ok=True)
@@ -319,6 +410,14 @@ def main() -> int:
     with regions_file.open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(regions[0]), delimiter="\t", lineterminator="\n")
         writer.writeheader(); writer.writerows(regions)
+    declared_file = args.regions
+    if extra_regions:
+        # The summary counts all declared blocks, including across separate X/Y/MT invocations.
+        declared_file = run / "regions.declared.tsv"
+        with declared_file.open("w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=list(declared[0]), delimiter="\t", lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(declared)
     env = {**os.environ, "TMPDIR": str(out / "tmp"), "PYTHONNOUSERSITE": "1"}
     steps, py, members = Steps(run, env), sys.executable, out / "members"
     summary: dict[str, object] = {}
@@ -327,36 +426,56 @@ def main() -> int:
         # against the panel's own members/, so a rerun cannot compare the panel
         # with itself. Then preflight.
         candidate = run / "members"
-        steps.run("membership", [py, str(HERE / "make_membership.py"), "--cohort", str(source / "cohort_populations.tsv"),
+        steps.run("membership", [py, str(HERE / "make_membership.py"), "--cohort", str(cohort),
                                  "--mapping", str(args.mapping), "--panels", "AMR", "--samples", str(args.samples),
-                                 "--out", str(candidate)])
-        expected_marker = conversion_marker(pass_only=True, mac=1, members_sha=sha256(candidate / "AMR.keep"))
+                                 "--out", str(candidate), "--chromosomes", *args.chromosomes])
+        expected_marker = conversion_marker(pass_only=True, mac=1, members_sha=sha256_of(candidate / "AMR.keep"))
         # A converted chromosome whose marker records another conversion stops
         # the run here, before members/ or any converted file is touched.
         pending: list[str] = []
         for chrom in chromosomes:
             marker = out / "pgen/AMR" / f"chr{chrom}.complete"
+            # Y and MT always go to the engine, which reuses a current fileset by its own stamp.
+            if chrom in HAPLOID: pending.append(chrom); continue
             if not marker.exists(): pending.append(chrom); continue
             if not marker_matches(marker.read_text(), expected_marker):
                 raise SystemExit(f"pgen/AMR/chr{chrom}.complete records a different conversion "
                                  f"({marker.read_text().strip()}); refusing to reconvert chr{chrom}")
-        keep_sha = freeze_membership(candidate, members)
+        keep_sha = freeze_membership(candidate, members, chromosomes)
         amr = read_ids(members / "AMR.keep")
-        receipt["membership"] = {**reconcile_membership(amr, args.samples, source / "cohort_populations.tsv",
+        receipt["membership"] = {**reconcile_membership(amr, args.samples, cohort,
                                                         source / META), "amr_keep_sha256": keep_sha}
+        dense = require_dense(source, chromosomes)
         receipt["sources"] = preflight_sources(source, chromosomes, amr)
 
         # 2. Conversion, at most --readers chromosome VCFs at once.
+        mt_calls = out / MT_CALLS
+        if dense is not None:
+            mt_calls.parent.mkdir(parents=True, exist_ok=True)
+            steps.run("mt_calls", mt_calls_command(dense, mt_calls))
+
         def convert(chrom: str) -> None:
             prefix = out / "pgen/AMR" / f"chr{chrom}"
-            steps.run(f"convert_chr{chrom}", conversion_command(
+            step = 0
+            if chrom in HAPLOID:
+                convert_haploid_amr(chrom, source, out, members, args.plink_threads, args.plink_memory_mb,
+                                    lambda cmd, **_: steps.run(f"convert_chr{chrom}", list(cmd)))
+                return
+
+            def run(cmd) -> None:
+                nonlocal step
+                step += 1
+                steps.run(f"convert_chr{chrom}" if step == 1 else f"convert_chr{chrom}_{step}", list(cmd))
+            convert_chromosome(
                 Path("plink2"), source / VCF.format(chrom), members / "AMR.keep", prefix, 1,
-                threads=args.plink_threads, memory_mb=args.plink_memory_mb, pass_only=True))
+                args.plink_threads, args.plink_memory_mb, pass_only=True,
+                sex=members / "AMR.sex" if chrom in NEEDS_SEX else None,
+                x_par=chrom == "X", males=members / "AMR.males.keep" if chrom == "X" else None, run=run)
             for suffix in (".pgen", ".pvar.zst", ".psam"):
                 if not Path(f"{prefix}{suffix}").exists(): raise SystemExit(f"conversion wrote no {prefix}{suffix}")
             Path(f"{prefix}.complete").write_text(expected_marker)
         run_all(convert, pending, args.readers)
-        receipt["conversion"] = {c: conversion_counts(out / "pgen/AMR" / f"chr{c}.log") for c in chromosomes}
+        receipt.update(conversion_receipt(out, chromosomes))
 
         # 3. Construction.
         steps.run("construct", [py, str(HERE / "run_panels.py"), "--genotype-root", str(out / "pgen"),
@@ -399,7 +518,7 @@ def main() -> int:
             steps.run(f"calibrate_{label}", [
                 py, str(HERE / "heldout_calibration.py"), "--pfile", str(out / "pgen/AMR" / f"chr{row['chr']}"),
                 "--keep", str(members / "AMR.keep"), "--chrom", row["chr"], "--start", row["start"],
-                "--end", row["end"], "--cohort", str(source / "cohort_populations.tsv"), "--maf", str(args.maf),
+                "--end", row["end"], "--cohort", str(cohort), "--maf", str(args.maf),
                 "--max-missing", str(args.max_missing), "--replicates", str(args.replicates),
                 "--out", str(result)], check=False)
 
@@ -409,7 +528,7 @@ def main() -> int:
         finish_panel(out, args, receipt)
 
         # The panel as it stands, over every invocation so far.
-        summary = panel_summary(out, args.regions, calibration, run, maf=args.maf,
+        summary = panel_summary(out, declared_file, calibration, run, maf=args.maf,
                                 max_missing=args.max_missing, replicates=args.replicates,
                                 n_individuals=len(amr))
         receipt["status"] = "completed"

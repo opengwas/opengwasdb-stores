@@ -17,7 +17,9 @@ import tempfile
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from ld_registry.conversion import effective_keep_provenance
 from scratch import scratch_dir
 
 # Block-level process parallelism is the only parallel layer. Prevent each
@@ -31,6 +33,21 @@ for _thread_var in (
 import numpy as np
 import scipy.linalg
 
+from opengwasdb.variants.normalise import normalise_chromosome
+from opengwasdb.variants.ploidy import MALE_X_CODING, Zone, span_zone
+
+
+if TYPE_CHECKING:
+    from opengwasdb.ld.build import alleles
+    Sexes = alleles.Sexes   # for the gates' annotations, which then import no engine name of their own
+
+
+def _alleles():
+    """The engine's `alleles`, imported when a block outside the diploid zones needs it: the package it sits in
+    pulls zarr, which an autosomal block never uses (0.3 s a process, across every block of a panel)."""
+    from opengwasdb.ld.build import alleles
+    return alleles
+
 
 @dataclass(frozen=True)
 class BlockResult:
@@ -40,9 +57,14 @@ class BlockResult:
     provenance: dict[str, object]
 
 
+def chromosome_label(chrom: object) -> str:
+    """The canonical chromosome label: ``chrM`` is ``MT``, ``chrX`` is ``X`` (ADR 0052)."""
+    return str(normalise_chromosome(str(chrom)))
+
+
 def canonical_alid(chrom: object, pos: object, allele1: str, allele2: str) -> str:
     """Return the store ALID, with the two uppercase alleles sorted."""
-    chrom = str(chrom).removeprefix("chr")
+    chrom = chromosome_label(chrom)
     a1, a2 = sorted((allele1.upper(), allele2.upper()))
     if not chrom or int(pos) < 1 or not a1 or not a2 or a1 == a2:
         raise ValueError("invalid chromosome, position, or alleles")
@@ -80,8 +102,76 @@ def counted_alleles(variants: list[dict[str, object]]) -> list[str]:
     return counted
 
 
+#: Labels that name a PAR rather than a chromosome: a PAR variant is kept on X (ADR 0109, D3).
+PAR_LABELS = ("XY", "PAR1", "PAR2")
+
+
+def unknown_sexes(ids: list[str]) -> alleles.Sexes:
+    """No individual's sex is known: what a caller that gives none says."""
+    none = np.zeros(len(ids), dtype=bool)
+    return _alleles().Sexes(tuple(ids), none, none.copy())
+
+
+def take_sexes(sexes: alleles.Sexes | None, rows: np.ndarray) -> alleles.Sexes | None:
+    """``sexes`` of the individuals ``rows`` (a boolean mask or indices), as a half of a split takes them."""
+    if sexes is None: return None
+    return _alleles().Sexes(tuple(np.asarray(sexes.iids)[rows]), sexes.male[rows], sexes.known[rows])
+
+
+def extracted_sexes(work: Path, ids: list[str]) -> alleles.Sexes:
+    """The sexes of ``ids`` from the psam of the individuals ``_plink_extract`` wrote into ``work``,
+    read by the engine's `sexes` (an id the psam lacks, or a psam without SEX, is unknown)."""
+    return _alleles().sexes([work / "block.psam"], tuple(ids), "block")
+
+
+def block_ploidy(variants: list[dict[str, object]], sexes: alleles.Sexes | None, n: int,
+                 ids: list[str] | None = None, panel: str = "block") -> tuple[dict[str, object] | None, Zone | None]:
+    """The block's ploidy record and its one-copy zone (``None``: everyone has two copies, as on the
+    autosomes and X's PARs).
+
+    Outside the PARs a sample with one copy (a male on X, anyone on MT, a male on Y) is coded 0/2
+    (``MALE_X_CODING``) and carries one allele; the engine's `alleles.counts` counts that. X needs
+    every sex (`require_known`) and Y every sample male (`require_males`). A block across a PAR
+    boundary, or one that mixes chromosomes, is refused (ADR 0109).
+    """
+    labels = {chromosome_label(v["chrom"]) for v in variants}
+    if len(labels) > 1:
+        raise ValueError(f"a block lies on one chromosome, not {sorted(labels)}")
+    chrom = labels.pop() if labels else ""
+    if chrom in PAR_LABELS:
+        raise ValueError(f"chromosome {chrom!r} names a pseudoautosomal region: PAR variants are kept "
+                         "on X with their X positions (ADR 0109); convert X with --split-par and --merge-par")
+    if chrom not in ("X", "Y", "MT"):
+        return None, None
+    positions = np.array([int(v["pos"]) for v in variants], dtype=np.int64)
+    zone = span_zone(chrom, int(positions.min()), int(positions.max()))     # refuses a PAR boundary crossing
+    record: dict[str, object] = {"chromosome": chrom, "zone": zone.name}
+    if sexes is not None and len(sexes.iids) != n:
+        raise ValueError("sexes length does not match genotypes")
+    if zone is Zone.DIPLOID:
+        return record, None
+    if zone is not Zone.MT:
+        known = sexes if sexes is not None else unknown_sexes(ids if ids is not None else [str(i) for i in range(n)])
+        if zone is Zone.Y_MALE: _alleles().require_males(known, panel)
+        else: _alleles().require_known(known, chrom, panel)
+        record.update(n_males=known.males, n_females=known.females)
+    if zone is Zone.X_HEMIZYGOUS:
+        record["male_x_coding"] = MALE_X_CODING
+    return record, zone
+
+
+def copy_counts(g: np.ndarray, variants: list[dict[str, object]], zone: Zone, sexes: alleles.Sexes | None,
+                ids: list[str] | None, panel: str = "block") -> tuple[np.ndarray, np.ndarray]:
+    """Each column's counted-allele copies and allele total over the called individuals, by the
+    engine's `alleles.counts` (a one-copy individual weighs 1/2; a call that is not 0 or 2 is refused)."""
+    names = ids if ids is not None else [str(i) for i in range(len(g))]
+    return _alleles().counts(np.full(len(variants), zone.value, dtype=np.int8), np.asarray(g, dtype=np.float64).T,
+                             sexes if sexes is not None else unknown_sexes(names), [f"{v['chrom']}:{v['pos']}" for v in variants], panel)
+
+
 def standardised_ea_dosages(genotypes: np.ndarray, variants: list[dict[str, object]],
-                            rows: list[dict[str, object]]) -> tuple[np.ndarray, np.ndarray]:
+                            rows: list[dict[str, object]], *,
+                            sexes: alleles.Sexes | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Unit-norm centred effect-allele dosages for panel ``rows``, and their EAF.
 
     ``genotypes`` and ``variants`` are as :func:`construct_block` takes them;
@@ -92,8 +182,10 @@ def standardised_ea_dosages(genotypes: np.ndarray, variants: list[dict[str, obje
     :func:`counted_alleles` reads: this plink2 counts REF, so a dosage read as
     ALT would give the other allele's EAF (#348). Missing calls are
     mean-imputed, as in construction, so for a block built from these genotypes
-    ``x.T @ x`` is the LD its eigendecomposition stores.
+    ``x.T @ x`` is the LD its eigendecomposition stores. On X outside the PARs, Y and MT the EAF
+    counts allele copies (``block_ploidy``), which needs ``sexes`` on X and Y.
     """
+    _, zone = block_ploidy(variants, sexes, len(genotypes))
     if all("REF" in r and "ALT" in r for r in rows):
         keys = [(int(v["pos"]), str(v["allele1"]).upper(), str(v["allele2"]).upper()) for v in variants]
         wanted = [(int(r["BP"]), str(r["REF"]), str(r["ALT"])) for r in rows]
@@ -110,7 +202,12 @@ def standardised_ea_dosages(genotypes: np.ndarray, variants: list[dict[str, obje
     dosage = np.where(counted_is_ea, raw, 2 - raw)
     means = np.nanmean(dosage, axis=0)
     x = np.where(np.isnan(dosage), means, dosage) - means
-    return x / np.sqrt((x * x).sum(axis=0)), means / 2
+    if zone is None:
+        return x / np.sqrt((x * x).sum(axis=0)), means / 2
+    alt, total = copy_counts(np.asarray(genotypes, dtype=np.float64)[:, columns], [variants[c] for c in columns],
+                             zone, sexes, None)
+    freq = alt / total
+    return x / np.sqrt((x * x).sum(axis=0)), np.where(counted_is_ea, freq, 1 - freq)
 
 
 def construct_block(
@@ -124,6 +221,8 @@ def construct_block(
     max_missing_rate: float | None = None,
     cumulative_variance_target: float = 0.99,
     component_floor: int = 250,
+    sexes: alleles.Sexes | None = None,
+    conversion: dict[str, object] | None = None,
 ) -> BlockResult:
     """Filter by one variant floor and return a stable eigendecomposition and provenance.
 
@@ -132,6 +231,12 @@ def construct_block(
     minor-allele count over twice the called individuals, so missing calls do
     not dilute it. ``max_missing_rate``, when given, drops variants with a
     larger share of individuals uncalled.
+
+    ``sexes`` is the engine's `alleles.Sexes` of the individuals (`extracted_sexes` reads it from the psam). On X outside the PARs, Y and
+    MT an individual has one copy and is coded 0/2 (owner ruling D1, ADR 0109), so EAF and MAC
+    count allele copies, not twice the individuals: a male outside X's PARs weighs 1/2, Y is built
+    from males, and MT is haploid in everyone. X outside the PARs and Y need every ``sexes``. The
+    autosomes and X's PARs are diploid and count as they always did.
     """
     g = np.asarray(genotypes, dtype=np.float64)
     if g.ndim != 2 or g.shape[1] != len(variants):
@@ -144,6 +249,8 @@ def construct_block(
         raise ValueError("invalid construction threshold")
     if g.shape[0] < 2:
         raise ValueError("at least two individuals are required")
+    ploidy, zone = block_ploidy(variants, sexes, g.shape[0], individual_ids, interval)
+    if zone is not None: copies_alt, copies_total = copy_counts(g, variants, zone, sexes, individual_ids, interval)
 
     # Mean-impute missing calls before centring.  All-missing variants become
     # non-finite and are excluded along with invariant variants.
@@ -151,8 +258,9 @@ def construct_block(
     called = np.sum(~np.isnan(g), axis=0)
     means = np.divide(ac, called, out=np.full(g.shape[1], np.nan), where=called > 0)
     filled = np.where(np.isnan(g), means, g)
-    mac = np.minimum(ac, 2 * called - ac)
-    maf = np.divide(mac, 2 * called, out=np.zeros(g.shape[1]), where=called > 0)
+    if zone is None: copies_alt, copies_total = ac, 2 * called
+    mac = np.minimum(copies_alt, copies_total - copies_alt)
+    maf = np.divide(mac, copies_total, out=np.zeros(g.shape[1]), where=called > 0)
     all_missing = called == 0
     invariant = ~all_missing & (mac == 0)
     polymorphic = ~all_missing & ~invariant
@@ -237,10 +345,11 @@ def construct_block(
         a1, a2 = sorted((str(v["allele1"]).upper(), str(v["allele2"]).upper()))
         # EAF is for canonical A1, whose frequency follows from the allele the
         # column counts (#348).
-        counted_freq = float(means[source_i] / 2)
+        counted_freq = (float(means[source_i] / 2) if zone is None
+                        else float(copies_alt[source_i] / copies_total[source_i]))
         eaf = counted_freq if a1 == counted[source_i] else 1 - counted_freq
         table.append({
-            "CHR": str(v["chrom"]).removeprefix("chr"), "BP": int(v["pos"]),
+            "CHR": chromosome_label(v["chrom"]), "BP": int(v["pos"]),
             "SNP": canonical_alid(v["chrom"], v["pos"], a1, a2),
             "OA": a2, "EA": a1, "EAF": eaf, "MAC": float(mac[source_i]),
             # The source record, which an ALID alone cannot name (#348).
@@ -265,7 +374,17 @@ def construct_block(
         "component_floor": component_floor, "components_retained": k,
         "achieved_variance": achieved,
     }
+    if ploidy is not None: provenance["ploidy"] = ploidy
+    if conversion is not None: provenance["conversion"] = conversion
     return BlockResult(table, vals, vecs[:, :k], provenance)
+
+
+def conversion_provenance(record: Path, keep: Path) -> dict[str, object]:
+    """The counts and hashes the engine's conversion recorded for its fileset (its record's ``provenance``
+    entry), which a block built from that fileset carries. ``keep`` is the keep the block is built from: it must be
+    the conversion's effective keep (its ``keep_sha256``), or the block would not be of the samples converted.
+    The check is the registry's, `ld_registry.conversion` (opengwasdb#519)."""
+    return effective_keep_provenance(record, keep)
 
 
 def _atomic_outputs(base: Path, result: BlockResult) -> None:
@@ -378,13 +497,21 @@ def main() -> int:
     ap.add_argument("--max-missing", type=float, help="Drop variants with a larger share of individuals uncalled")
     ap.add_argument("--cumvar", type=float, default=.99); ap.add_argument("--min-k", type=int, default=250)
     ap.add_argument("--plink2", default="plink2")
+    ap.add_argument("--conversion", type=Path,
+                    help="the Y or MT conversion's record (`<prefix>.conversion.json`); its drop counts go into the provenance")
     args = ap.parse_args()
+    # The requested interval must lie in one ploidy zone, whatever variants it holds (ADR 0109).
+    label = chromosome_label(args.chrom)
+    if label in ("X", "Y"): span_zone(label, args.start, args.end)
     with scratch_dir("ld-block-") as tmp:
         g, variants, ids = _plink_extract(args, Path(tmp))
-        result = construct_block(g, variants, individual_ids=ids,
+        # The psam of the extracted fileset carries SEX where conversion was given --update-sex.
+        sexes = extracted_sexes(Path(tmp), ids) if label in ("X", "Y") else None
+        result = construct_block(g, variants, individual_ids=ids, sexes=sexes,
             interval=f"{args.chrom}:{args.start}-{args.end}", mac_threshold=args.mac,
             maf_threshold=args.maf, max_missing_rate=args.max_missing,
-            cumulative_variance_target=args.cumvar, component_floor=args.min_k)
+            cumulative_variance_target=args.cumvar, component_floor=args.min_k,
+            conversion=conversion_provenance(args.conversion, args.keep) if args.conversion else None)
     _atomic_outputs(args.out, result)
     return 0
 

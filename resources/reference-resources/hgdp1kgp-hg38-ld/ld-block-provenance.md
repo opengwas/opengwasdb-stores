@@ -56,3 +56,26 @@ what a rebuild or an in-place repair must reproduce (stores#348):
   the panel's `EAF` against the UKB ancestry mixture, one group per ancestry,
   and require `r > 0.9` on matched variants; all four refuse, rather than pass,
   a sample too few variants match to decide on.
+
+## X, Y and MT blocks (opengwas/opengwasdb#519, ADR 0109)
+
+`ld_regions_non_autosomal_hg38.tsv` (sha256 `1ad80ecf5b190da121a77c77f0efe4391453b690233344b9f938c14773a702db`,
+89 blocks) is written by `tools/ld-panel/make_non_autosomal_regions.py`. `ld_regions_hg38.tsv` and `ld_regions_hg38.amr.tsv`
+are **not changed**: published panels name them as their `block_file`. A new panel's regions file is a copy that
+`make_non_autosomal_regions.py --merge` extends with these rows after each ancestry's autosomal rows (the autosomal rows
+are byte-identical), and `build_amr_panel` appends them, relabelled AMR, when X, Y or MT is asked for. Its input is Eagle's HapMap2 map with X,
+`reference/genetic-map/eagle-hapmap2-hg38/original/genetic_map_hg38_withX.txt.gz`
+(sha256 `01ebe9f1e40a9b7e0bc96ae26543ca54702fc78b05c0d8726d8eab608c2c76c9`, chromosome `23`).
+
+- PAR1 `X:10001-2781479` and PAR2 `X:155701383-156030895`: one block each, kept on `X`; no block crosses a PAR.
+- X outside the PARs, `X:2781480-155701382`: 85 blocks, median 1.82 Mb, cut at recombination-rate peaks, the
+  centromere cut at `X:59550000`; neighbours share their boundary position, as the autosomal blocks do.
+- Y `2781480-56887902` (male-specific region) and MT `1-16569`: one block each.
+
+Their variant tables count allele copies (a male outside X's PARs weighs 1/2; Y is males only; MT is haploid),
+and Y and MT use MAC >= 10 and complete variants only. Y and MT are converted by the engine
+(`opengwasdb ld convert`) from the keep the panel run uses (the unrelated set), and their blocks are built from the
+conversion's effective `<prefix>.keep`: for Y the males the owner's rule kept (sites missing in more than 5% of the
+ancestry's males dropped, then males missing more than 2% of the rest, then complete variants with MAC >= 10), for MT
+the keep less the samples with no chrM call. Each block's provenance carries the conversion's recorded drops
+(`conversion`). X is built from `<ancestry>.keep`.
