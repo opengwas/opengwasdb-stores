@@ -10,8 +10,6 @@ allele_columns:
   freq: null
 location: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra
 location_kind: external_directory
-# Planned final location (stores#577): the orchestrator installs the files here, read-only,
-# after review. Until then they sit under the 577 scratch directory.
 variant_reference:
   format: 2
   marker: "#opengwasdb-variant-reference\t2"
@@ -41,8 +39,8 @@ derived_from:
   generation: "format-1 reference-first lists of 2026-11-17 (epic #232), which carry the accepted inclusion policy"
   byte_genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
   byte_genome_sequence_digest: 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258
-  command: "opengwasdb convert-variant-reference <v2 list> <output> --byte-genome <byte genome>"
-  engine_commit: "7a948a6c (opengwas/opengwasdb, branch orch/367/577-engine; convert-variant-reference is unreleased)"
+  command: "opengwasdb convert-variant-reference <format-1 list under gnomad-v4-common-hg38-v2/> <output> --byte-genome <byte genome>"
+  engine_commit: "eb7d9819 (opengwas/opengwasdb, branch orch/367/577-engine; convert-variant-reference is unreleased)"
   ogquery: 0.10.0
   counts: "every key kept; none merged or refused. Respelt: EUR 5235943, EAS 4197384, AFR 8124272."
 description: >
