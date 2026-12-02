@@ -143,13 +143,17 @@ def chromosomes_of(info: dict[str, Any]) -> list[str] | None:
     """The chromosomes the Store holds, from its own provenance; None for the autosomes, 1 to 22 (an absent field).
 
     A CPRA matrix import names its chromosomes in its per-chromosome radii.
-    A Genotype Store names its filesets. Other Stores use the legacy fallback.
+    A 0.3.0 Genotype Store names them in its `chromosomes` map, an older one in its filesets. Other Stores use the legacy fallback.
     """
     if lookup(info, "source.kind")[1] == IMPORTED_MATRIX and info.get("cpra_normal_form") is not None:
         radii = import_description(info).get("far_bp_by_chromosome")
         if not isinstance(radii, dict) or not radii or not set(radii) <= set(CHROMOSOMES):
             raise ValueError("source.description.far_bp_by_chromosome must name the CPRA import's chromosomes")
         found = [c for c in CHROMOSOMES if c in radii]
+        return None if found == list(AUTOSOMES) else found
+    held = chromosome_n(info)
+    if held:  # a 0.3.0 Genotype Store: its `chromosomes` map is the authority (ADR 0113 D1), not its pgens' names
+        found = [c for c in CHROMOSOMES if c in held]
         return None if found == list(AUTOSOMES) else found
     pins = info.get("filesets")
     names: set[str] = set()

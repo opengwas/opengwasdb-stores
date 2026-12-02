@@ -348,9 +348,9 @@ def _one_store_errors(document: Mapping[str, Any], path: Path) -> list[RecordErr
     if found is None:
         errors.append(RecordError(path, "provenance.chromosome_n", "is required for a 0.3.0 Genotype Store (ADR 0113)"))
     elif isinstance(found, Mapping):
-        if set(found) != expected:
+        if {str(k) for k in found} != expected:
             errors.append(RecordError(
-                path, "provenance.chromosome_n", f"names {sorted(found)!r}, but the record's chromosomes are {sorted(expected)!r}"))
+                path, "provenance.chromosome_n", f"names {sorted(map(str, found))!r}, but the record's chromosomes are {sorted(expected)!r}"))
         n = lookup(document, "provenance.n")[1]
         over = [f"{k}: {v!r}" for k, v in found.items() if isinstance(v, int) and isinstance(n, int) and v > n]
         if over:

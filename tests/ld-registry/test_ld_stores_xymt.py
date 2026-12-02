@@ -389,7 +389,11 @@ class TestTheRecordHoldsOneStorePerAncestry(TempCase):
         def runner(argv):
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(info), stderr="")
 
-        done = writer.write_record(self.tmp / "ld", "OGL-00099", store, runner=runner, size=lambda _: 1, measure_links=lambda _: {})
+        try:
+            done = writer.write_record(self.tmp / "ld", "OGL-00099", store, runner=runner, size=lambda _: 1,
+                                       measure_links=lambda _: {})
+        except writer.WriterRefusal as refused:
+            self.fail(f"a valid receipt was refused registration: {refused}")
         return yaml.safe_load(done.path.read_text(encoding="utf-8"))
 
     def test_it_records_each_chromosomes_n_and_the_byte_genome_digest(self) -> None:
@@ -420,6 +424,160 @@ class TestTheRecordHoldsOneStorePerAncestry(TempCase):
                 found = [str(e) for e in record.validate(broken, Path("record.yaml"))
                          if e.field.startswith(("provenance.chromosome_n", "provenance.cpra_normal_form"))]
                 self.assertTrue(any(message in m for m in found), found)
+
+
+class TestMembershipComesFromTheEnginesChromosomeMap(TempCase):
+    """Fix round 1, item 1 (ADR 0113 D1): the Store's chromosomes and their n are the engine's `chromosomes` map."""
+
+    def test_a_differently_named_pgen_still_registers_its_chromosome(self) -> None:
+        info = one_store_info()
+        for fileset in info["filesets"]:
+            for ext in ("pgen", "psam", "pvar"):
+                fileset[ext]["path"] = fileset[ext]["path"].replace("chr22", "part-a")
+        document = TestTheRecordHoldsOneStorePerAncestry.written(self, info)
+        self.assertEqual(document["chromosomes"], ["22", "Y", "MT"])
+        self.assertEqual(document["provenance"]["chromosome_n"], {"22": 665, "Y": 264, "MT": 514})
+
+    def test_a_pinned_fileset_the_map_lacks_is_not_a_chromosome_of_the_store(self) -> None:
+        """A fileset whose every variant was filtered out is pinned but holds no chromosome the map names."""
+        info = one_store_info()
+        del info["chromosomes"]["MT"]
+        info["variant_filters"]["ploidy"]["chromosomes"] = ["Y"]  # the engine's ploidy lists what the Store holds
+        document = TestTheRecordHoldsOneStorePerAncestry.written(self, info)
+        self.assertEqual(document["chromosomes"], ["22", "Y"])
+        self.assertEqual(set(document["provenance"]["chromosome_n"]), {"22", "Y"})
+        self.assertEqual([str(e) for e in record.validate(document, Path("record.yaml"))
+                          if e.field in ("chromosomes", "provenance.chromosome_n")], [])
+
+
+class TestAMixedKeyIsAFindingNotACrash(unittest.TestCase):
+    """Fix round 1, item 2: an unquoted `21: 665` beside quoted keys is a named finding."""
+
+    def test_an_integer_key_is_refused_by_name(self) -> None:
+        document = TestTheRecordNamesChromosomesAndConversions().document(["22", "Y"], {"chromosomes": ["Y"]}, None)
+        document["provenance"].update({"format_version": "0.3.0", "n": 665, "chromosome_n": {"22": 665, 21: 665, "Y": 264}})
+        try:
+            errors = record.validate(document, Path("record.yaml"))
+        except TypeError as crash:
+            self.fail(f"validation crashed instead of naming the key: {crash}")
+        found = [str(e) for e in errors if e.field == "provenance.chromosome_n"]
+        self.assertTrue(any("21" in m for m in found), found)
+
+
+class ToolCase(TempCase):
+    """Runs the CLI in process with the engine build replaced by a recorder of its plan."""
+
+    def tool(self):
+        import importlib.util
+
+        path = Path(__file__).resolve().parents[2] / "tools" / "ld-stores" / "ld_stores.py"
+        spec = importlib.util.spec_from_file_location("ld_stores_tool", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(path.parent))
+        spec.loader.exec_module(module)
+        return module
+
+    def captured_plan(self, *args: str) -> recipe.Plan:
+        """The one engine build the CLI makes: `recipe.build_store` is replaced by a recorder of its plan."""
+        import types
+        from unittest import mock
+
+        tool, plans = self.tool(), []
+        done = types.SimpleNamespace(path=self.tmp / "record.yaml")
+        with mock.patch.object(tool.recipe, "build_store", lambda plan, *a, **k: plans.append(plan) or done), \
+                mock.patch.object(tool.record, "load_record", lambda path: (None, [])):
+            code = tool.main(["build", "--kind", "genotype_store", "--panel", "EUR", "--out", str(self.tmp / "o"),
+                              "--ld-id", "OGL-00099", "--ld-root", str(self.tmp / "ld"), *args])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(plans), 1, "one engine build")
+        return plans[0]
+
+
+class TestRegressionsTheMutationsFound(ToolCase):
+    """Fix round 1, item 3: each of these failed under the mutation named."""
+
+    def test_the_default_cli_build_is_the_one_store_with_both_effective_keeps(self) -> None:
+        plan = self.captured_plan()
+        pgens = [Path(p).name for p in recipe.argv_values(plan.build, "--pgen")]
+        self.assertEqual(pgens, [f"chr{c}.pgen" for c in (*range(1, 23), "X", "Y", "MT")])
+        self.assertEqual(plan.chromosomes, (*map(str, range(1, 23)), "X", "Y", "MT"))
+        staged = {target.name for _, target in plan.copies}
+        for name in ("chrY.keep", "chrMT.keep", "chrY.conversion.json", "chrMT.conversion.json", "chrX.x-male-het.json"):
+            self.assertIn(name, staged)
+        self.assertEqual(len(plan.conversions), 2)
+
+    def test_a_0_3_0_record_missing_its_whole_cpra_mapping_is_invalid(self) -> None:
+        document = self.written_document()
+        del document["provenance"]["cpra_normal_form"]
+        found = [e.field for e in record.validate(document, Path("record.yaml")) if e.field.startswith("provenance.cpra_normal_form")]
+        self.assertIn("provenance.cpra_normal_form.sequence.digest", found)
+
+    def written_document(self) -> dict:
+        case = TestTheRecordHoldsOneStorePerAncestry()
+        case.tmp = self.tmp
+        case.fail = self.fail
+        return case.written(one_store_info())
+
+    def test_a_real_0_1_0_genotype_record_is_valid_without_chromosome_n(self) -> None:
+        import yaml
+
+        fixture = Path(__file__).parent / "fixtures" / "record-ogl-00009-genotype-0.1.0.yaml"
+        document = yaml.safe_load(fixture.read_text(encoding="utf-8"))
+        self.assertEqual((document["kind"], document["provenance"]["format_version"]), ("genotype_store", "0.1.0"))
+        found = [str(e) for e in record.validate(document, Path("OGL-00009") / "record.yaml")]
+        self.assertEqual(found, [])
+
+
+class TestChromosomesIsForGenotypeStoreProofsOnly(ToolCase):
+    """Fix round 1, item 4: `--chromosomes` never changes an LD Store, and a proof never lands in the tracked registry."""
+
+    def refused(self, *args: str) -> str:
+        done = TestTheTool.run_tool(self, "build", "--panel", "EUR", "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099", *args)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertFalse((self.tmp / "o").exists())
+        return done.stderr
+
+    def test_it_is_refused_for_an_ld_store(self) -> None:
+        self.assertIn("genotype_store", self.refused("--kind", "ld_store", "--chromosomes", "22", "--ld-root", str(self.tmp / "ld")))
+
+    def test_a_proof_build_names_a_scratch_registry(self) -> None:
+        message = self.refused("--kind", "genotype_store", "--chromosomes", "22,Y,MT")
+        self.assertIn("--ld-root", message)
+
+    def test_a_proof_build_with_a_registry_is_planned(self) -> None:
+        plan = self.captured_plan("--chromosomes", "22,Y,MT")
+        self.assertEqual(plan.chromosomes, ("22", "Y", "MT"))
+
+
+class TestAProofKeepsTheRecipesPanelId(unittest.TestCase):
+    """Fix round 1, item 4: a 0.3.0 chr22 + Y + MT Store is `hgdp1kgp-v2-EUR`; legacy ids are not inferred from ploidy."""
+
+    def panel_problems(self, info: dict) -> list[str]:
+        from ld_registry import compare
+
+        return [p for p in compare.provenance_problems(info) if p.startswith("panel.id")]
+
+    def test_the_one_store_proof_is_accepted_under_the_recipes_id(self) -> None:
+        self.assertEqual(self.panel_problems(one_store_info()), [])
+
+    def test_a_0_3_0_store_of_one_non_autosome_is_not_mistaken_for_a_legacy_y_store(self) -> None:
+        for chromosomes in (["X"], ["Y"], ["MT"]):
+            info = one_store_info()
+            info["variant_filters"]["ploidy"]["chromosomes"] = chromosomes
+            with self.subTest(chromosomes=chromosomes):
+                self.assertEqual(info["format_version"], "0.3.0")
+                self.assertEqual(self.panel_problems(info), [])
+
+    def test_a_three_store_main_y_or_mt_keeps_its_suffix(self) -> None:
+        for chromosomes, suffix in ((["X"], "main"), (["Y"], "Y"), (["MT"], "MT")):
+            info = one_store_info()
+            info["format_version"] = "0.2.0"
+            info["variant_filters"]["ploidy"]["chromosomes"] = chromosomes
+            info["panel"]["id"] = f"hgdp1kgp-v2-EUR-{suffix}"
+            with self.subTest(suffix=suffix):
+                self.assertEqual(self.panel_problems(info), [])
+                info["panel"]["id"] = "hgdp1kgp-v2-EUR"
+                self.assertTrue(self.panel_problems(info))
 
 
 class TestAnOlderThreeStoreRecordStillReads(unittest.TestCase):
@@ -486,7 +644,7 @@ class TestTheTool(TempCase):
         (self.tmp / "in" / "pgen" / "EUR" / "chrY.conversion.json").write_text(
             json.dumps({"provenance": {"keep_sha256": sha("else")}}))
         done = self.run_tool("build", "--kind", "genotype_store", "--chromosomes", "22,Y", "--panel", "EUR",
-                             "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099", "--pgen-root", str(inputs.pgen_root),
+                             "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099", "--ld-root", str(self.tmp / "ld"), "--pgen-root", str(inputs.pgen_root),
                              "--keep-root", str(inputs.keep_root), "--pcs-root", str(inputs.pcs_root))
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("chrY.conversion.json", done.stderr)

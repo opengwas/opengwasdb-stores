@@ -21,7 +21,7 @@ Y and MT with their conversion record and Effective Keep beside them (the mask o
 conversion kept) and X with its drop record, and X's psam must carry every kept sample's sex. The
 Store is built in `DIR/` as `hgdp1kgp-v2-<PANEL>-k10.store`. `--store main|Y|MT`, which built three
 Stores per panel, is refused. `--chromosomes 22,Y,MT` builds a smaller Store of those
-chromosomes alone, as a proof; the default is all 26. An LD Store holds the autosomes alone.
+chromosomes alone, as a proof; the default is all 25. It needs a scratch `--ld-root`, and is refused for an LD Store. An LD Store holds the autosomes alone.
 
 `rebuild` rebuilds a recorded Store into a new directory by running its
 record's `rebuild` commands, which validate it once (a `validate` is added when
@@ -100,7 +100,9 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--ld-stores-root", type=Path,
                        help="the published LD Stores, whose source.sha256 a Genotype Store's autosome copies must match "
                             f"(default: {host.ld_stores_root})")
-    build.add_argument("--ld-root", type=Path, default=REPO_ROOT / record.LD_ROOT)
+    build.add_argument("--ld-root", type=Path,
+                       help=f"the registry the record is written to (default: {REPO_ROOT / record.LD_ROOT}, the tracked one; "
+                            "required with --chromosomes: a proof build writes into a scratch registry)")
 
     again = commands.add_parser("rebuild", help="rebuild a recorded Store into a new directory, and accept it")
     again.add_argument("ld_id")
@@ -151,9 +153,17 @@ def main(argv: list[str] | None = None) -> int:
                                    ld_stores_root=args.ld_stores_root or host.ld_stores_root,
                                    byte_genome=args.byte_genome.absolute() if args.byte_genome is not None else None)
             if args.chromosomes:
+                if args.kind != "genotype_store":
+                    raise recipe.RecipeRefusal(
+                        f"--chromosomes builds a smaller genotype_store as a proof, not an {args.kind}: an LD Store holds "
+                        "the autosomes")
+                if args.ld_root is None:
+                    raise recipe.RecipeRefusal(
+                        "--chromosomes is a proof build, which would record a partial Store under the full panel's identity: "
+                        "give a scratch --ld-root, never the tracked registry")
                 inputs = recipe.restrict(inputs, args.chromosomes.split(","))
             plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
-            written = recipe.build_store(plan, args.ld_root, args.ld_id)
+            written = recipe.build_store(plan, args.ld_root or REPO_ROOT / record.LD_ROOT, args.ld_id)
             print(f"wrote {written.path}")
             for error in record.load_record(written.path)[1]:
                 print(f"  a person writes: {error}")

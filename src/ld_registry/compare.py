@@ -300,7 +300,9 @@ def provenance_problems(info: dict[str, Any], keep_n: int | None = None) -> list
         non_autosomes = at("variant_filters.ploidy.chromosomes")
         # A Store of X alone beside the autosomes, of Y alone or of MT alone is one of the three Stores a panel was
         # built as before ADR 0113 (their panel ids end in main, Y and MT); a Store of more is the one Store.
-        store = LEGACY_STORES.get(tuple(non_autosomes) if isinstance(non_autosomes, list) else ())
+        # Only before format 0.3.0: from 0.3.0 the panel id is the recipe's, whatever chromosomes the Store holds.
+        legacy = at("format_version") != "0.3.0"
+        store = LEGACY_STORES.get(tuple(non_autosomes) if isinstance(non_autosomes, list) else ()) if legacy else None
     expected_panel = panel_id(str(ancestry), store)
     need("panel.id", at("panel.id") == expected_panel, f"must be {expected_panel!r}")
     if keep_n is not None:
