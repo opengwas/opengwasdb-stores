@@ -74,7 +74,10 @@ CPRA_SOURCE_RECORD_KEYS: tuple[str, ...] = (
     "source_assembly", "variant_reference_sha256", "reference_panel_sha256", "dbsnp_inputs",
     "ld_panel_digest", "indexed_subsets", "attested_by", "evidence",
 )
-#: The logical inputs the engine consumes from a version 1 derived dbSNP table.
+#: The derived dbSNP table version the engine reads (opengwasdb#541: version 1 withheld a disputed
+#: CPRA, so the engine refuses it).
+CPRA_DBSNP_TABLE_VERSION = 2
+#: The logical inputs the engine consumes from a derived dbSNP table.
 CPRA_DBSNP_INPUTS: frozenset[str] = frozenset(f"dbsnp/{name}" for name in (
     "provenance.json", "snv_key.npy", "snv_rsid.npy", "other_site.npy", "other_alleles_utf8.npy",
     "other_alleles_offsets.npy", "other_rsid.npy", "merged_rsid.npy", "merged_current_rsid.npy",
@@ -473,7 +476,7 @@ def _is_cpra_dbsnp(value: object, normal_form: object) -> bool:
         and isinstance(table, Mapping) and isinstance(sequence, Mapping)
         and set(table) == {"format", "format_version", "sequence_digest"}
         and table.get("format") == "opengwasdb-dbsnp-rsids"
-        and type(table.get("format_version")) is int and table["format_version"] == 1
+        and type(table.get("format_version")) is int and table["format_version"] == CPRA_DBSNP_TABLE_VERSION
         and table.get("sequence_digest") == sequence.get("digest")
     )
 
