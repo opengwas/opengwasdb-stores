@@ -625,7 +625,8 @@ def build_store(
                 directory.rmdir()
         raise
     run_in_environment(plan.commands, plan.store, run)
-    require_planned_chromosomes(plan, ld_info(plan.store, runner=info_runner))
+    if plan.kind == "genotype_store":
+        require_planned_chromosomes(plan, ld_info(plan.store, runner=info_runner))
     return write_record(
         ld_root, ld_id, plan.store, runner=info_runner, size=size,
         rebuild=rebuild_section(plan.commands, *recording, plan.script)
