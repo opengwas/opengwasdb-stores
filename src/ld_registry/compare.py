@@ -30,7 +30,7 @@ from typing import Any, NamedTuple
 
 from ld_registry import record
 from ld_registry.provenance import import_description, ld_info, provenance_sha256, source_sha256
-from ld_registry.recipe import K, K_MIN, R_SCALE, SPECS, RecipeRefusal, panel_id
+from ld_registry.recipe import K, K_MIN, R_SCALE, RecipeRefusal, panel_id
 from ogstores.store_info import Runner
 
 #: The record's check of an ISO 8601 UTC time, which `build.created_at` must be.
@@ -260,6 +260,10 @@ def render_plan(found: list[Difference]) -> str:
     return "\n".join(f"{d.field}: {_shown(d.original)} -> {_shown(d.rebuilt)}{mark(d)}" for d in found)
 
 
+#: The three-Store layout's panel-id suffixes, by the non-autosomes the Store holds (ADR 0109 D5, before ADR 0113).
+LEGACY_STORES: dict[tuple[str, ...], str] = {("X",): "main", ("Y",): "Y", ("MT",): "MT"}
+
+
 def keep_count(keep: Path) -> int:
     """A keep file's samples: one IID a line under its `#IID` header."""
     lines = [line for line in Path(keep).read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -294,8 +298,9 @@ def provenance_problems(info: dict[str, Any], keep_n: int | None = None) -> list
     store = None
     if "filesets" in info:
         non_autosomes = at("variant_filters.ploidy.chromosomes")
-        store = next((spec.name for spec in SPECS
-                      if non_autosomes == [chrom for chrom in spec.chromosomes if chrom in record.NON_AUTOSOMES]), None)
+        # A Store of X alone beside the autosomes, of Y alone or of MT alone is one of the three Stores a panel was
+        # built as before ADR 0113 (their panel ids end in main, Y and MT); a Store of more is the one Store.
+        store = LEGACY_STORES.get(tuple(non_autosomes) if isinstance(non_autosomes, list) else ())
     expected_panel = panel_id(str(ancestry), store)
     need("panel.id", at("panel.id") == expected_panel, f"must be {expected_panel!r}")
     if keep_n is not None:

@@ -51,7 +51,7 @@ def write_panel(root: Path) -> recipe.Inputs:
         + "".join(s + "\t" + "\t".join(f"{v:.6f}" for v in row) + "\n" for s, row in zip(ids, pcs))
     )
     write_pgen_chromosomes(root / "pgen" / PANEL, CHROMS, ids, N_VARIANTS, rng)
-    return recipe.Inputs(root / "pgen", root / "keep", root / "pcs", chroms=CHROMS, ld_stores_root=root / "stores")
+    return recipe.Inputs(root / "pgen", root / "keep", root / "pcs", chroms=CHROMS, non_autosomes=(), ld_stores_root=root / "stores")
 
 
 def answering_the_ld_store(inputs: recipe.Inputs):
@@ -107,92 +107,6 @@ class TestATinyRealBuild(unittest.TestCase):
             self.assertEqual(compare.failures(found), [], compare.render(found))
             self.assertIn("build.created_at", [d.field for d in found])
             self.assertEqual(written.path.read_bytes(), before, "a rebuild never writes the record")
-
-
-def engine_has_pc_check_from() -> bool:
-    """The real Y test's skip guard alone: whether plink2 and an `opengwasdb` with `ld build --pc-check-from` are on
-    PATH. The lock's engine (v0.30.0) has it, so the test runs wherever the environment is installed."""
-    if not (shutil.which("opengwasdb") and shutil.which("plink2")):
-        return False
-    done = subprocess.run(["opengwasdb", "ld", "build", "--help"], capture_output=True, text=True, check=False)
-    return "--pc-check-from" in done.stdout
-
-
-def write_x_and_y(root: Path, ids: list[str], rng: np.random.Generator) -> None:
-    """chrX (males homozygous, as the conversion leaves them; sex in the psam) and chrY, by the engine's own
-    `ld convert` from a tiny unphased VCF, which writes its effective keep and conversion record."""
-    import pgenlib
-
-    males = set(ids[: 2 * N_SAMPLES // 3])  # 40 males: n - k - 1 must exceed 20.84 (ld-store §12)
-    pgen = root / "pgen" / PANEL
-    (root / "keep" / "sex.tsv").write_text("#IID\tSEX\n" + "".join(f"{s}\t{1 if s in males else 2}\n" for s in ids))
-    (pgen / "chrX.psam").write_text("#IID\tSEX\n" + "".join(f"{s}\t{1 if s in males else 2}\n" for s in ids))
-    positions = np.sort(rng.choice(np.arange(10_000_000, 12_000_000), N_VARIANTS, replace=False))
-    lines = ["#CHROM\tPOS\tID\tREF\tALT\tFILTER"] + [
-        f"X\t{p}\tX:{p}:{'ACGT'[p % 4]}:{'ACGT'[(p + 1) % 4]}\t{'ACGT'[p % 4]}\t{'ACGT'[(p + 1) % 4]}\tPASS" for p in positions
-    ]
-    (pgen / "chrX.pvar").write_text("\n".join(lines) + "\n")
-    writer = pgenlib.PgenWriter(str(pgen / "chrX.pgen").encode(), N_SAMPLES, N_VARIANTS, False, hardcall_phase_present=True)
-    for _ in range(N_VARIANTS):
-        alleles = rng.integers(0, 2, size=N_SAMPLES, dtype=np.int32)
-        pairs = np.stack([alleles, alleles], axis=1)
-        for index, sample in enumerate(ids):
-            if sample not in males:
-                pairs[index, 1] = rng.integers(0, 2)
-        writer.append_alleles(pairs.reshape(-1).astype(np.int32), all_phased=True)
-    writer.close()
-    vcf = ["##fileformat=VCFv4.2", '##FILTER=<ID=PASS,Description="p">', "##contig=<ID=chrY,length=57227415>",
-           '##FORMAT=<ID=GT,Number=1,Type=String,Description="g">',
-           "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(ids)]
-    for k in range(80):
-        gts = [("1" if rng.random() < 0.4 else "0") if s in males else "." for s in ids]
-        vcf.append(f"chrY\t{8_000_000 + k * 5000}\t.\t{'ACGT'[k % 4]}\t{'ACGT'[(k + 1) % 4]}\t.\tPASS\t.\tGT\t" + "\t".join(gts))
-    (root / "chrY.vcf").write_text("\n".join(vcf) + "\n")
-    subprocess.run(
-        ["opengwasdb", "ld", "convert", "Y", "--source", str(root / "chrY.vcf"), "--keep", str(root / "keep" / f"{PANEL}.keep"),
-         "--out", str(pgen / "chrY"), "--panel", PANEL, "--sex", str(root / "keep" / "sex.tsv")],
-        check=True, capture_output=True, text=True,
-    )
-
-
-@unittest.skipUnless(engine_has_pc_check_from(), "needs plink2 and an engine with `ld build --pc-check-from` (opengwasdb#529)")
-class TestATinyRealYBuildBorrowingItsMainsCheck(unittest.TestCase):
-    """The main Store (chromosomes 21, 22 and X), then a Y Store borrowing its PC Check, through the recipe's real argv."""
-
-    def test_the_y_store_builds_validates_and_names_its_lender(self) -> None:
-        with tempfile.TemporaryDirectory() as name:
-            tmp = Path(name)
-            ld_root = tmp / "stores" / "ld"
-            inputs = write_panel(tmp / "in")
-            ids = [f"S{i:03d}" for i in range(N_SAMPLES)]
-            write_x_and_y(tmp / "in", ids, np.random.default_rng(519))
-            main, y, _ = recipe.plan_panel(PANEL, tmp / "built", inputs, threads=2)
-            self.assertEqual(main.chromosomes, ("21", "22", "X"))
-            # no published LD Store of this panel exists: answer its `source.sha256` as test_the_recipe_builds does
-            real_info = answering_the_ld_store(inputs)
-
-            def info_runner(argv):
-                if argv[-1] == str(main.checksums_from):
-                    done = real_info(argv)
-                    payload = json.loads(done.stdout)
-                    payload["source"]["sha256"].update(
-                        {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                         for p in (inputs.pgen_root / PANEL).glob("chrX.*")})
-                    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(payload), stderr="")
-                return real_info(argv)
-
-            recipe.build_store(main, ld_root, "OGL-00098", version="test", environment="dev", info_runner=info_runner)
-            written = recipe.build_store(y, ld_root, "OGL-00099", version="test", environment="dev", info_runner=info_runner)
-
-            document = yaml.safe_load(written.path.read_text(encoding="utf-8"))
-            self.assertEqual(document["chromosomes"], ["Y"])
-            lender = document["provenance"]["pc_check_from"]
-            self.assertEqual(lender["panel_id"], "hgdp1kgp-v2-T-main")
-            self.assertEqual(lender["kind"], "genotype_store")
-            self.assertEqual(document["provenance"]["k"], 10)
-            self.assertEqual(
-                {e.field for e in record.load_record(written.path)[1]}, {"label", "status", "licence", "used_for"})
-            self.assertTrue(any(c[2] == "validate" for c in y.commands), "ld validate ran, and passed, or the build raised")
 
 
 if __name__ == "__main__":
