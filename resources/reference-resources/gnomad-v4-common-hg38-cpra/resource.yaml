@@ -1,0 +1,58 @@
+resource_id: gnomad-v4-common-hg38-cpra
+label: gnomAD v4.1 common-variant axes per ancestry as format-2 CPRA Variant References (GRCh38, MAF >= 1%)
+kind: variant_axis
+ancestry: [AFR, EAS, EUR]
+genome_build: GRCh38
+variant_id_convention: "CPRA chrom:pos:REF:ALT normalised on the GRCh38 Byte Genome (opengwasdb ADR 0108; REF first, indels left-aligned); chromosome without 'chr' prefix"
+allele_columns:
+  effect: null
+  other: null
+  freq: null
+location: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra
+location_kind: external_directory
+# Planned final location (stores#577): the orchestrator installs the files here, read-only,
+# after review. Until then they sit under the 577 scratch directory.
+variant_reference:
+  format: 2
+  marker: "#opengwasdb-variant-reference\t2"
+  form: "plain list, gzip, one CPRA a line in genomic order"
+  files:
+    EUR:
+      path: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz
+      variants: 13718605
+      file_sha256: eb7bcdf20c75c6c97b84d569d6d40f426391a990ad1bc7ffbf4aab8961c776c0
+      content_sha256: ae0010241d24091e5b743af050e2396344c7ef8deadc94f33e2671cf4a493df1
+      source_sha256: ad58c355c9e08dc5e8bc9289f4af658b45740713958d5f8937e8fa9106ca3ed3
+    EAS:
+      path: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EAS-variants.cpra.txt.gz
+      variants: 10912248
+      file_sha256: 61175d12bb715675cca7777495602bee68b53d34c798a708aafea6045c83271f
+      content_sha256: 6b2264690b6db670b1cde4e159243f760bf7d28b74f52f60549cadebbe45c891
+      source_sha256: e9e1336555ec55933b08820ebd22c9ac32b64b1c9e7528230181b4d8668ccfb1
+    AFR:
+      path: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/AFR-variants.cpra.txt.gz
+      variants: 20600947
+      file_sha256: 4b2fcdf4ab87d364fea8c386cc3c3b3eb0accf07b67786fcbf7ba2124daaad3b
+      content_sha256: 35157d5841588daae3db4b3d091725980ec8b8722c96c1f979bc57a057c5f002
+      source_sha256: 42002fa8e2b9b18b55f3fe87e6b64b919a85342ea95a6a7caf28d3934cd37f9c
+derived_from:
+  resource_id: gnomad-v4-common-hg38
+  location: /data/opengwasdb/reference/gnomad-v4-common-hg38-v2
+  generation: "format-1 reference-first lists of 2026-11-17 (epic #232), which carry the accepted inclusion policy"
+  byte_genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+  byte_genome_sequence_digest: 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258
+  command: "opengwasdb convert-variant-reference <v2 list> <output> --byte-genome <byte genome>"
+  engine_commit: "3e7dd2e2 (opengwas/opengwasdb, branch orch/367/577-engine; convert-variant-reference is unreleased)"
+  ogquery: 0.10.0
+  counts: "every key kept; none merged or refused. Respelt: EUR 5235943, EAS 4197384, AFR 8124272."
+description: >
+  The EUR, EAS and AFR axes of `gnomad-v4-common-hg38` re-spelt as CPRAs for 0.4.0 builds
+  (stores#577, epic #566). The keys are the same variants as the format-1 lists; a sorted SNV
+  is respelt REF first and an indel left-aligned. Each file lists its key counts, `file_sha256`
+  (the gzip bytes of the run that produced it) and `content_sha256` (the decompressed text,
+  which does not depend on the gzip header). The sidecars `<file>.json` (provenance) and
+  `<file>.dispositions.tsv` (header only: no merges or refusals) install beside them.
+status: planned
+notes: >
+  Build Recipes pin the paths, not digests, as they do for the format-1 lists.
+  The `-v2` lists and the 0.3.0 records are unchanged and still name the format-1 resource.
