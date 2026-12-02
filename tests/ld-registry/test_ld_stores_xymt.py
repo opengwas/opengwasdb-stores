@@ -465,32 +465,17 @@ class TestAMixedKeyIsAFindingNotACrash(unittest.TestCase):
 
 
 class ToolCase(TempCase):
-    """Runs the CLI in process with the engine build replaced by a recorder of its plan."""
+    """Runs the CLI as a person does, with `--plan-only`: the one engine build it would make, printed as JSON."""
 
-    def tool(self):
-        import importlib.util
-
-        path = Path(__file__).resolve().parents[2] / "tools" / "ld-stores" / "ld_stores.py"
-        spec = importlib.util.spec_from_file_location("ld_stores_tool", path)
-        module = importlib.util.module_from_spec(spec)
-        sys.path.insert(0, str(path.parent))
-        spec.loader.exec_module(module)
-        return module
-
-    def captured_plan(self, *args: str) -> recipe.Plan:
-        """The one engine build the CLI makes: `recipe.build_store` is replaced by a recorder of its plan."""
-        import types
-        from unittest import mock
-
-        tool, plans = self.tool(), []
-        done = types.SimpleNamespace(path=self.tmp / "record.yaml")
-        with mock.patch.object(tool.recipe, "build_store", lambda plan, *a, **k: plans.append(plan) or done), \
-                mock.patch.object(tool.record, "load_record", lambda path: (None, [])):
-            code = tool.main(["build", "--kind", "genotype_store", "--panel", "EUR", "--out", str(self.tmp / "o"),
-                              "--ld-id", "OGL-00099", "--ld-root", str(self.tmp / "ld"), *args])
-        self.assertEqual(code, 0)
-        self.assertEqual(len(plans), 1, "one engine build")
-        return plans[0]
+    def captured_plan(self, *args: str, kind: str = "genotype_store") -> dict:
+        done = TestTheTool.run_tool(self, "build", "--kind", kind, "--panel", "EUR", "--plan-only", "--out", str(self.tmp / "o"),
+                                    "--ld-id", "OGL-00099", "--ld-root", str(self.tmp / "ld"), *args)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        plan = json.loads(done.stdout)
+        self.assertEqual(len(plan["commands"]), 2, "one engine build and its validation")
+        self.assertEqual(plan["commands"][0][:3], ["opengwasdb", "ld", "build"])
+        self.assertFalse((self.tmp / "o").exists() or (self.tmp / "ld").exists(), "nothing staged or written")
+        return plan
 
 
 class TestRegressionsTheMutationsFound(ToolCase):
@@ -498,13 +483,13 @@ class TestRegressionsTheMutationsFound(ToolCase):
 
     def test_the_default_cli_build_is_the_one_store_with_both_effective_keeps(self) -> None:
         plan = self.captured_plan()
-        pgens = [Path(p).name for p in recipe.argv_values(plan.build, "--pgen")]
+        pgens = [Path(p).name for p in recipe.argv_values(plan["commands"][0], "--pgen")]
         self.assertEqual(pgens, [f"chr{c}.pgen" for c in (*range(1, 23), "X", "Y", "MT")])
-        self.assertEqual(plan.chromosomes, (*map(str, range(1, 23)), "X", "Y", "MT"))
-        staged = {target.name for _, target in plan.copies}
+        self.assertEqual(plan["chromosomes"], [*map(str, range(1, 23)), "X", "Y", "MT"])
+        staged = {Path(target).name for _, target in plan["copies"]}
         for name in ("chrY.keep", "chrMT.keep", "chrY.conversion.json", "chrMT.conversion.json", "chrX.x-male-het.json"):
             self.assertIn(name, staged)
-        self.assertEqual(len(plan.conversions), 2)
+        self.assertEqual(len(recipe.argv_values(plan["commands"][0], "--keep")), 1, "only the ancestry's keep is passed")
 
     def test_a_0_3_0_record_missing_its_whole_cpra_mapping_is_invalid(self) -> None:
         document = self.written_document()
@@ -546,7 +531,7 @@ class TestChromosomesIsForGenotypeStoreProofsOnly(ToolCase):
 
     def test_a_proof_build_with_a_registry_is_planned(self) -> None:
         plan = self.captured_plan("--chromosomes", "22,Y,MT")
-        self.assertEqual(plan.chromosomes, ("22", "Y", "MT"))
+        self.assertEqual(plan["chromosomes"], ["22", "Y", "MT"])
 
 
 class TestAProofKeepsTheRecipesPanelId(unittest.TestCase):
@@ -619,20 +604,15 @@ class TestPreflightChecksTheInputsAndBuildsNothing(ToolCase):
         with self.assertRaisesRegex(recipe.RecipeRefusal, r"chr21\.pvar"):
             recipe.preflight(plan, self.tmp / "ld", "OGL-00099", info_runner=info, version="v0", environment="dev")
 
-    def test_the_cli_flag_checks_without_building(self) -> None:
-        from unittest import mock
-
-        tool = self.tool()
+    def test_the_cli_flag_refuses_a_missing_x_drop_record_and_builds_nothing(self) -> None:
         inputs = one_store_inputs(self.tmp, ["21", "X", "Y", "MT"])
-        info = self.info(self.plan())
-        with mock.patch.object(tool.recipe, "build_store", side_effect=AssertionError("built")), \
-                mock.patch.object(tool.recipe, "repository_version", lambda *a: "v0"), \
-                mock.patch.object(tool.recipe, "ld_info", lambda path, runner=None: json.loads(info(["x"]).stdout)):
-            code = tool.main(["build", "--kind", "genotype_store", "--panel", "EUR", "--preflight", "--chromosomes", "21,X,Y,MT",
-                              "--out", str(self.tmp / "out"), "--ld-id", "OGL-00099", "--ld-root", str(self.tmp / "ld"),
-                              "--pgen-root", str(inputs.pgen_root), "--keep-root", str(inputs.keep_root),
-                              "--pcs-root", str(inputs.pcs_root), "--ld-stores-root", str(self.tmp / "stores")])
-        self.assertEqual(code, 0)
+        (self.tmp / "in" / "pgen" / "EUR" / "chrX.x-male-het.json").unlink()
+        done = TestTheTool.run_tool(self, "build", "--kind", "genotype_store", "--panel", "EUR", "--preflight",
+                                    "--chromosomes", "21,X,Y,MT", "--out", str(self.tmp / "out"), "--ld-id", "OGL-00099",
+                                    "--ld-root", str(self.tmp / "ld"), "--pgen-root", str(inputs.pgen_root),
+                                    "--keep-root", str(inputs.keep_root), "--pcs-root", str(inputs.pcs_root))
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("chrX.x-male-het.json", done.stderr)
         self.assertFalse((self.tmp / "out").exists())
 
 

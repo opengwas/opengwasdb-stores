@@ -21,7 +21,9 @@ Y and MT with their conversion record and Effective Keep beside them (the mask o
 conversion kept) and X with its drop record, and X's psam must carry every kept sample's sex. The
 Store is built in `DIR/` as `hgdp1kgp-v2-<PANEL>-k10.store`. `--store main|Y|MT`, which built three
 Stores per panel, is refused. `--chromosomes 22,Y,MT` builds a smaller Store of those
-chromosomes alone, as a proof; the default is all 25. It needs a scratch `--ld-root`, and is refused for an LD Store. An LD Store holds the autosomes alone.
+chromosomes alone, as a proof; the default is all 25. It needs a scratch `--ld-root`, and is refused for an LD Store.
+`--plan-only` prints the planned engine commands and staged copies and touches nothing; `--preflight` runs
+every input check of a build (the pinned checksums included) and stages and builds nothing. An LD Store holds the autosomes alone.
 
 `rebuild` rebuilds a recorded Store into a new directory by running its
 record's `rebuild` commands, which validate it once (a `validate` is added when
@@ -88,6 +90,8 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--kind", required=True, choices=record.KINDS)
     build.add_argument("--panel", required=True, choices=recipe.PANELS)
     build.add_argument("--store", help="refused: a Genotype Store is one per ancestry, holding X, Y and MT (ADR 0113)")
+    build.add_argument("--plan-only", action="store_true",
+                       help="print the planned engine commands and staged copies as JSON, and read, stage and build nothing")
     build.add_argument("--preflight", action="store_true", help="check the inputs and stage and build nothing")
     build.add_argument("--chromosomes", help="a Genotype Store's chromosomes, comma-separated (default: 1 to 22, X, Y, MT); "
                                               "for a small proof build")
@@ -165,6 +169,10 @@ def main(argv: list[str] | None = None) -> int:
                 inputs = recipe.restrict(inputs, args.chromosomes.split(","))
             plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
             ld_root = args.ld_root or REPO_ROOT / record.LD_ROOT
+            if args.plan_only:
+                print(json.dumps({"chromosomes": list(plan.chromosomes), "commands": [list(c) for c in plan.commands],
+                                  "copies": [[str(a), str(b)] for a, b in plan.copies]}, indent=1))
+                return 0
             if args.preflight:
                 checked = recipe.preflight(plan, ld_root, args.ld_id)
                 print(f"preflight ok: {len(checked)} inputs checked; nothing staged or built")
