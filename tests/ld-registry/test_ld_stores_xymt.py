@@ -611,9 +611,13 @@ class TestTheTool(TempCase):
             (base / f"chrY.{ext}").write_text("x")
         (self.tmp / "pcs").mkdir()
         (self.tmp / "pcs" / "EUR.eigenvec").write_text("#IID\n")
+        # A Byte Genome and its sidecar, so the host's default (absent on CI) is not what refuses.
+        genome = self.tmp / "hg38.bytes"
+        genome.touch()
+        (self.tmp / "hg38.bytes.json").touch()
         done = self.run_tool("build", "--kind", "genotype_store", "--store", "Y", "--panel", "EUR",
                              "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099", "--pgen-root", str(self.tmp / "pgen"),
-                             "--pcs-root", str(self.tmp / "pcs"))
+                             "--pcs-root", str(self.tmp / "pcs"), "--byte-genome", str(genome))
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("chrY.conversion.json", done.stderr)
         self.assertFalse((self.tmp / "o").exists())
