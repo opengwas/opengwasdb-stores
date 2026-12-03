@@ -189,4 +189,37 @@ notes: 'The candidate pool is 6,219 Analyses (GWAS Catalog release 2026-11-19). 
   rest null), rho_row gives 3,244 pairs, the Clumps read, a sample of 14 Analyses has `top_hits`
   counts equal to the stored n_hits_* at all three thresholds, and z, se and eaf of four Analyses
   (including GCST90271757) equal the archived Store''s. The previous Store, records and Validation
-  Record are archived at replaced/20261126T210738Z.'
+  Record are archived at replaced/20261126T210738Z.
+
+  Staged 0.4.0 Observed-Only recipe (#566, #589, 2026-12-03). This paragraph and the Build Recipe
+  beside it belong to the staged registry checkout used for the 0.4.0 rebuild beside the serving
+  0.3.0 Release (docs/staged-release-cutover.md); the serving bundle, its Store and the
+  catalogue''s `current` are not changed by it. It is stage 1 of the owner''s order of
+  1 Dec 2026: the build phase only, completion_state observed_only, with no complete block, no
+  HM3 Indexed Variant Subset, no Rho, no Top-Hit step and no Clumps. Reference Completion, the
+  HM3 subset, Rho, Top Hits and Clumps follow on the staged Release once the CPRA completion panels
+  and LD Stores are registered (opengwas/opengwasdb#526, #576).
+  The build pins the GRCh38 Byte Genome
+  /data/opengwasdb/reference/grch38/GRCh38.primary.bytes and the derived dbSNP 157 table
+  /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b. That table supersedes the
+  `cpra-rsids-v4` the ticket names: it holds the same v4
+  data (the lowest rs number names a disputed CPRA, the owner''s D3 ruling on opengwas/opengwasdb#367)
+  with opengwas/opengwasdb#536''s receipt, decided on #566''s run on 2 Dec 2026.
+  The Variant Reference is the format-2 CPRA list /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz (#577,
+  resource gnomad-v4-common-hg38-cpra), the same gnomAD v4.1 keys as the format-1 list the
+  0.3.0 build read, re-spelt REF first and left-aligned on the same Byte Genome.
+  Membership is unchanged: analyses.tsv and the sidecars are byte-identical to the serving 0.3.0
+  bundle''s, and admit the Analyses the serving Store holds.
+  OGS-00011''s earlier declarations carry forward unchanged through that analyses.tsv: the
+  reviewed p-value tests (resources/generators/gwas-catalog-eur-hybrid/p-value-tests.tsv; the
+  MR-MEGA Analyses stay excluded), the MAF-threshold overrides (maf-threshold-overrides.tsv)
+  and sidecars/exclusions.tsv (1,641 rows). Among the overrides, GCST90572747 is held to a MAF
+  floor of 0.1 (case-control, N 6,355: 0 of 42 hits false at 0.1; opengwas/opengwasdb#371),
+  which the earlier notes did not state. The 89 re-pooled accessions of #557 are not added
+  here: whether and how they join is an open owner question on #566.
+
+  The 0.3.0 recipe''s `on-rsid-conflict: drop` is not carried into this one. With --dbsnp the
+  0.4.0 builder names every variant from the dbSNP table and does not consult that policy
+  (opengwasdb 0.33.0, variants/routing/route.py), and the Stores Increment route refuses a
+  0.4.0 Build that declares it (src/ogstores/source_record.py, ADR 0045): the staged Release
+  must be able to take an Increment. OGS-00032''s recipe never declared it.'
