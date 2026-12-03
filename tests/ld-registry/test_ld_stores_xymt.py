@@ -673,10 +673,15 @@ class TestPreflightChecksTheInputsAndBuildsNothing(ToolCase):
     def test_the_cli_flag_refuses_a_missing_x_drop_record_and_builds_nothing(self) -> None:
         inputs = one_store_inputs(self.tmp, ["21", "X", "Y", "MT"])
         (self.tmp / "in" / "pgen" / "EUR" / "chrX.x-male-het.json").unlink()
+        # A Byte Genome and its sidecar, so the host's default (absent on CI) is not what refuses.
+        genome = self.tmp / "hg38.bytes"
+        genome.touch()
+        (self.tmp / "hg38.bytes.json").touch()
         done = TestTheTool.run_tool(self, "build", "--kind", "genotype_store", "--panel", "EUR", "--preflight",
                                     "--chromosomes", "21,X,Y,MT", "--out", str(self.tmp / "out"), "--ld-id", "OGL-00099",
                                     "--ld-root", str(self.tmp / "ld"), "--pgen-root", str(inputs.pgen_root),
-                                    "--keep-root", str(inputs.keep_root), "--pcs-root", str(inputs.pcs_root))
+                                    "--keep-root", str(inputs.keep_root), "--pcs-root", str(inputs.pcs_root),
+                                    "--byte-genome", str(genome))
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("chrX.x-male-het.json", done.stderr)
         self.assertFalse((self.tmp / "out").exists())
