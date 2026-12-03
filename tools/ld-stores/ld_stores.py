@@ -2,7 +2,6 @@
 """Build, import, rebuild and accept the LD Stores and Genotype Stores (#541, #542; docs/spec/ld-store-registry.md).
 
     pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out DIR --ld-id OGL-NNNNN
-    pixi run ld-stores build --kind genotype_store --store main|Y|MT --panel AMR --out DIR --ld-id OGL-NNNNN
     pixi run ld-stores import --ancestry EUR --metadata M --variants V --chain C (--fasta F | --byte-genome B) \
         --work WORK --out STORE (--ld-id OGL-NNNNN | --plan-only)
     pixi run ld-stores rebuild OGL-00009 --out DIR [--plan-only]
@@ -16,12 +15,15 @@ use. Its inputs are the plink2 conversion's (opengwasdb's
 `scripts/ld/build_hgdp1kgp.py convert`), from `$OPENGWASDB_LD_PGEN_V2`,
 `$OPENGWASDB_LD_KEEP` and `$OPENGWASDB_LD_PCS`, or the flags.
 
-`--store main|Y|MT` builds one of the panel's three Genotype Stores that hold X, Y and MT
-(opengwasdb#519, ADR 0109 decision 5: one sample axis each): `main` is chromosomes 1 to 22 and X
-over the unrelated keep, whose X psam must carry every kept sample's sex; `Y` and `MT` are each
-one chromosome over their effective keep, which must be the one its `.conversion.json` records.
-Each is built in `DIR/<store>/` and has its own record, `chromosomes` and conversion hashes
-included; without `--store` the autosomes alone are built, as before.
+A Genotype Store is **one per ancestry** (opengwasdb ADR 0113): chromosomes 1 to 22, X with its PARs, Y and
+MT on one sample axis over the unrelated keep, each read from its own sample mask. The recipe stages
+Y and MT with their conversion record and Effective Keep beside them (the mask of the samples the
+conversion kept) and X with its drop record, and X's psam must carry every kept sample's sex. The
+Store is built in `DIR/` as `hgdp1kgp-v2-<PANEL>-k10.store`. `--store main|Y|MT`, which built three
+Stores per panel, is refused. `--chromosomes 22,Y,MT` builds a smaller Store of those
+chromosomes alone, as a proof; the default is all 25. It needs a scratch `--ld-root`, and is refused for an LD Store.
+`--plan-only` prints the planned engine commands and staged copies and touches nothing; `--preflight` runs
+every input check of a build (the pinned checksums included) and stages and builds nothing. An LD Store holds the autosomes alone.
 
 `rebuild` rebuilds a recorded Store into a new directory by running its
 record's `rebuild` commands, which validate it once (a `validate` is added when
@@ -87,9 +89,12 @@ def main(argv: list[str] | None = None) -> int:
     build = commands.add_parser("build", help="build a panel's Store, validate it and write its record")
     build.add_argument("--kind", required=True, choices=record.KINDS)
     build.add_argument("--panel", required=True, choices=recipe.PANELS)
-    build.add_argument("--store", choices=recipe.STORES,
-                       help="one of the panel's Stores that hold X, Y or MT (genotype_store alone); default: autosomes. "
-                            "Run main, then Y, then MT, with the same --out: Y and MT borrow the PC Check of <out>/main/")
+    build.add_argument("--store", help="refused: a Genotype Store is one per ancestry, holding X, Y and MT (ADR 0113)")
+    build.add_argument("--plan-only", action="store_true",
+                       help="print the planned engine commands and staged copies as JSON, and read, stage and build nothing")
+    build.add_argument("--preflight", action="store_true", help="check the inputs and stage and build nothing")
+    build.add_argument("--chromosomes", help="a Genotype Store's chromosomes, comma-separated (default: 1 to 22, X, Y, MT); "
+                                              "for a small proof build")
     build.add_argument("--out", required=True, type=Path, help="the directory the Store is built in")
     build.add_argument("--ld-id", required=True, help="the record's id, OGL-NNNNN")
     build.add_argument("--threads", type=int, help="default: the kind's, 16 for an LD Store and 8 for a Genotype Store")
@@ -99,9 +104,11 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument(byte_genome.FLAG, type=Path, default=host.byte_genome,
                        help=f"the GRCh38 Byte Genome every CPRA is formed on (default: {host.byte_genome})")
     build.add_argument("--ld-stores-root", type=Path,
-                       help="the published LD Stores, whose source.sha256 a Genotype Store's staged copies must match "
-                            f"(default: {host.ld_stores_root}); not for --store Y or MT, which have none")
-    build.add_argument("--ld-root", type=Path, default=REPO_ROOT / record.LD_ROOT)
+                       help="the published LD Stores, whose source.sha256 a Genotype Store's autosome copies must match "
+                            f"(default: {host.ld_stores_root})")
+    build.add_argument("--ld-root", type=Path,
+                       help=f"the registry the record is written to (default: {REPO_ROOT / record.LD_ROOT}, the tracked one; "
+                            "required with --chromosomes: a proof build writes into a scratch registry)")
 
     again = commands.add_parser("rebuild", help="rebuild a recorded Store into a new directory, and accept it")
     again.add_argument("ld_id")
@@ -144,19 +151,39 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
-            if args.ld_stores_root is not None and args.store in recipe.HAPLOID_STORES:
+            if args.store:
                 raise recipe.RecipeRefusal(
-                    f"--ld-stores-root does not apply to --store {args.store}: no published LD Store holds it")
+                    f"--store {args.store}: a Genotype Store is now one per ancestry, holding chromosomes 1 to 22, X, "
+                    "Y and MT (opengwasdb ADR 0113); build it without --store")
             inputs = recipe.Inputs(args.pgen_root, args.keep_root, args.pcs_root,
                                    ld_stores_root=args.ld_stores_root or host.ld_stores_root,
                                    byte_genome=args.byte_genome.absolute())
-            if args.store:
+            if args.chromosomes:
                 if args.kind != "genotype_store":
-                    raise recipe.RecipeRefusal(f"--store {args.store} builds a genotype_store, not an {args.kind}")
-                plan = dict(zip(recipe.STORES, recipe.plan_panel(args.panel, args.out.absolute(), inputs, args.threads)))[args.store]
-            else:
-                plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
-            written = recipe.build_store(plan, args.ld_root, args.ld_id)
+                    raise recipe.RecipeRefusal(
+                        f"--chromosomes builds a smaller genotype_store as a proof, not an {args.kind}: an LD Store holds "
+                        "the autosomes")
+                if args.ld_root is None:
+                    raise recipe.RecipeRefusal(
+                        "--chromosomes is a proof build, which would record a partial Store under the full panel's identity: "
+                        "give a scratch --ld-root, never the tracked registry")
+                tracked = (REPO_ROOT / record.LD_ROOT).resolve()
+                if args.ld_root.resolve().is_relative_to(tracked):
+                    raise recipe.RecipeRefusal(
+                        f"--ld-root {args.ld_root}: inside the tracked registry {tracked}, where a proof build's partial Store "
+                        "would be recorded under the full panel's identity; give a scratch directory")
+                inputs = recipe.restrict(inputs, args.chromosomes.split(","))
+            plan = recipe.plan_build(args.kind, args.panel, args.out.absolute(), inputs, args.threads)
+            ld_root = args.ld_root or REPO_ROOT / record.LD_ROOT
+            if args.plan_only:
+                print(json.dumps({"chromosomes": list(plan.chromosomes), "commands": [list(c) for c in plan.commands],
+                                  "copies": [[str(a), str(b)] for a, b in plan.copies]}, indent=1))
+                return 0
+            if args.preflight:
+                checked = recipe.preflight(plan, ld_root, args.ld_id)
+                print(f"preflight ok: {len(checked)} inputs checked; nothing staged or built")
+                return 0
+            written = recipe.build_store(plan, ld_root, args.ld_id)
             print(f"wrote {written.path}")
             for error in record.load_record(written.path)[1]:
                 print(f"  a person writes: {error}")

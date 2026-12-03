@@ -479,8 +479,8 @@ ref_compare"""
     with tempfile.TemporaryDirectory() as tmp:
         exclude, new_ok = r2.groups()
         ok, out = verdict(tree(Path(tmp)), "mkdir -p $REF/hgdp1kgp-v2-AFR-xymt/main; echo s > $REF/hgdp1kgp-v2-AFR-xymt/main/s; "
-                          "echo l > $REF/hgdp1kgp-v2-AFR-xymt.main.log", f"EXCLUDE={exclude} NEW_OK='{new_ok}'")
-        check(ok, f"R2: a build's store directory and its .main.log are new entries at named paths: {out}")
+                          "echo l > $REF/hgdp1kgp-v2-AFR-xymt.log", f"EXCLUDE={exclude} NEW_OK='{new_ok}'")
+        check(ok, f"R2: a build's store directory and its .log are new entries at named paths: {out}")
 
 
 def test_haploid_failure_is_loud() -> None:

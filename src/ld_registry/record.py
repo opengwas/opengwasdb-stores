@@ -85,6 +85,15 @@ def _whole(value: Any) -> str | None:
     return None
 
 
+def _chromosome_n(value: Any) -> str | None:
+    """Each chromosome's own n (ADR 0113): a mapping of chromosomes to whole numbers above 0."""
+    if not isinstance(value, Mapping) or not value:
+        return "must be a mapping of each chromosome to its n"
+    bad = [f"{k}: {v!r}" for k, v in value.items()
+           if k not in CHROMOSOMES or isinstance(v, bool) or not isinstance(v, int) or v < 1]
+    return f"{', '.join(bad)}: each key a chromosome and each n a whole number above 0" if bad else None
+
+
 def _number(value: Any) -> str | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return f"{value!r} is not a number"
@@ -245,6 +254,9 @@ FIELDS: tuple[Field, ...] = (
     # `variant_filters.ploidy`: the non-autosomes built and, for Y and MT, each conversion's keep and
     # sample hashes (`conversions`, by fileset). Written for a Store that holds X, Y or MT.
     Field("provenance.ploidy", WRITER, False, _mapping),
+    # Each chromosome's own n, from a 0.3.0 Genotype Store's `chromosomes.<c>.n`: Y reads its males, MT the samples
+    # with a call, the rest every sample (ADR 0113). Older Stores have one n, `provenance.n`, and record none.
+    Field("provenance.chromosome_n", WRITER, False, _chromosome_n),
     # `adjustment.pc_check_from`: the main Store whose passed PC Check a Y or MT Store borrowed (ADR 0109, D5): its
     # `kind`, `panel_id`, `ancestry`, `samples_sha256`, `format_version` and `provenance_sha256`.
     Field("provenance.pc_check_from", WRITER, False, _mapping),
@@ -271,6 +283,7 @@ FIELDS: tuple[Field, ...] = (
 #: Mappings whose keys are the engine's, copied as it records them.
 OPEN_MAPPINGS = frozenset({
     "provenance.ploidy",
+    "provenance.chromosome_n",
     "provenance.pc_check_from",
     "provenance.counts",
     "provenance.variants_dropped",
@@ -315,6 +328,37 @@ def _genotype_bytes_errors(document: Mapping[str, Any], path: Path) -> list[Reco
     if document["kind"] != "genotype_store" and held:
         return [RecordError(path, "measured.genotype_bytes", f"is a Genotype Store's; a {document['kind']} has none")]
     return []
+
+
+#: The Genotype Store format that holds every chromosome on one axis, each read from its own sample mask (ADR 0113).
+ONE_STORE_FORMAT = "0.3.0"
+
+
+def _one_store_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
+    """A 0.3.0 Genotype Store records each chromosome's n and the Byte Genome's digest; older Stores are not asked.
+
+    The n of each chromosome the record holds is required (no more, no fewer), and none exceeds the Store's own n.
+    """
+    if document.get("kind") != "genotype_store" or lookup(document, "provenance.format_version")[1] != ONE_STORE_FORMAT:
+        return []
+    errors: list[RecordError] = []
+    held = document.get("chromosomes")
+    expected = set(held) if isinstance(held, list) else set(AUTOSOMES)
+    found = lookup(document, "provenance.chromosome_n")[1]
+    if found is None:
+        errors.append(RecordError(path, "provenance.chromosome_n", "is required for a 0.3.0 Genotype Store (ADR 0113)"))
+    elif isinstance(found, Mapping):
+        if {str(k) for k in found} != expected:
+            errors.append(RecordError(
+                path, "provenance.chromosome_n", f"names {sorted(map(str, found))!r}, but the record's chromosomes are {sorted(expected)!r}"))
+        n = lookup(document, "provenance.n")[1]
+        over = [f"{k}: {v!r}" for k, v in found.items() if isinstance(v, int) and isinstance(n, int) and v > n]
+        if over:
+            errors.append(RecordError(path, "provenance.chromosome_n", f"{', '.join(over)} is more than the Store's n, {n}"))
+    if lookup(document, "provenance.cpra_normal_form.sequence.digest")[1] is None:
+        errors.append(RecordError(
+            path, "provenance.cpra_normal_form.sequence.digest", "is required for a 0.3.0 Genotype Store: its Byte Genome's digest"))
+    return errors
 
 
 def _unrecorded_ploidy(document: Mapping[str, Any], path: Path) -> list[RecordError]:
@@ -492,6 +536,7 @@ def validate(document: Mapping[str, Any], path: Path) -> list[RecordError]:
     errors.extend(_genotype_bytes_errors(document, path))
     errors.extend(_import_errors(document, path))
     errors.extend(_chromosome_errors(document, path))
+    errors.extend(_one_store_errors(document, path))
     for key in document:
         if key not in declared:
             errors.append(RecordError(path, str(key), "is not a record field"))

@@ -100,7 +100,19 @@ def record_provenance(info: dict[str, Any]) -> dict[str, Any]:
         provenance[field] = value
     if provenance["source_kind"] == IMPORTED_MATRIX:
         provenance["source_description"] = import_description(info)
+    held = chromosome_n(info)
+    if held:
+        provenance["chromosome_n"] = held
     return provenance
+
+
+def chromosome_n(info: dict[str, Any]) -> dict[str, Any]:
+    """Each chromosome's own n, from a 0.3.0 Genotype Store's `chromosomes.<chromosome>.n` (ADR 0113), in the
+    order the registry lists chromosomes; empty for a Store that records none (one n, `panel.n`)."""
+    found = info.get("chromosomes")
+    if not isinstance(found, dict) or not all(isinstance(v, dict) and "n" in v for v in found.values()):
+        return {}
+    return {c: found[c]["n"] for c in CHROMOSOMES if c in found} | {c: v["n"] for c, v in found.items() if c not in CHROMOSOMES}
 
 
 def _unique_description_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -131,13 +143,17 @@ def chromosomes_of(info: dict[str, Any]) -> list[str] | None:
     """The chromosomes the Store holds, from its own provenance; None for the autosomes, 1 to 22 (an absent field).
 
     A CPRA matrix import names its chromosomes in its per-chromosome radii.
-    A Genotype Store names its filesets. Other Stores use the legacy fallback.
+    A 0.3.0 Genotype Store names them in its `chromosomes` map, an older one in its filesets. Other Stores use the legacy fallback.
     """
     if lookup(info, "source.kind")[1] == IMPORTED_MATRIX and info.get("cpra_normal_form") is not None:
         radii = import_description(info).get("far_bp_by_chromosome")
         if not isinstance(radii, dict) or not radii or not set(radii) <= set(CHROMOSOMES):
             raise ValueError("source.description.far_bp_by_chromosome must name the CPRA import's chromosomes")
         found = [c for c in CHROMOSOMES if c in radii]
+        return None if found == list(AUTOSOMES) else found
+    held = chromosome_n(info)
+    if held:  # a 0.3.0 Genotype Store: its `chromosomes` map is the authority (ADR 0113 D1), not its pgens' names
+        found = [c for c in CHROMOSOMES if c in held]
         return None if found == list(AUTOSOMES) else found
     pins = info.get("filesets")
     names: set[str] = set()
