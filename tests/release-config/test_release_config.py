@@ -752,7 +752,15 @@ class ShippedReleaseConfigTests(unittest.TestCase):
             if command.startswith("opengwasdb resolve-analyses")
         ).split()
         settings = resolved[4:resolved.index("--n-workers")]
-        self.assertEqual(resolver_settings(config), settings)
+        # The registered 0.3.0 record keeps the format-1 path it was resolved with; the
+        # recipe now pins the format-2 CPRA list (#577). Each is asserted as an exact value.
+        v1 = "/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz"
+        v2 = "/data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz"
+        current = resolver_settings(config)
+        recorded, recipe = settings.index(v1), current.index(v2)
+        self.assertEqual(recorded, recipe)
+        self.assertEqual(settings[:recorded] + settings[recorded + 1:],
+                         current[:recipe] + current[recipe + 1:])
 
     def test_the_gwas_catalog_snapshots_refrozen_for_the_metadata_columns_keep_their_inventories(self) -> None:
         """#347 re-froze the three snapshots under new ids for two new Source Metadata Table
