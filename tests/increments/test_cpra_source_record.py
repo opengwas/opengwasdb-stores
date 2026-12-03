@@ -19,7 +19,7 @@ VARIANTS = "/fixture/variants.tsv.gz"
 SHA = "a" * 64
 SEQUENCE = {"assembly": "GRCh38", "digest": SHA}
 FORM = {"alleles": "ref_alt", "signed_for": "alt", "indels": "left_aligned", "sequence": SEQUENCE}
-TABLE = {"format": "opengwasdb-dbsnp-rsids", "format_version": 1, "sequence_digest": SHA}
+TABLE = {"format": "opengwasdb-dbsnp-rsids", "format_version": 2, "sequence_digest": SHA}
 FINGERPRINT = {"algorithm": "opengwasdb-release-fingerprint-v1", "sha256": "b" * 64, "n_files": 83}
 DBSNP_PINS = {
     f"dbsnp/{name}": SHA for name in (
@@ -107,6 +107,17 @@ class TestCpraSourceRecord(AttestationTestCase):
         recorded["dbsnp_inputs"]["dbsnp/snv_rsid.npy"] = "f" * 64
         record_path.write_text(json.dumps(recorded))
         self.assertTrue(any("changed after the owner accepted" in err for err in increment.check(self.load())))
+
+    def test_a_version_1_dbsnp_table_is_not_recorded(self) -> None:
+        """The engine reads only table version 2 (opengwasdb#541: version 1 withheld a
+        disputed CPRA), so a record naming version 1 names a table it would refuse."""
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 0, error)
+        recorded = self.written()
+        accept(self.increment_path)
+        recorded["dbsnp"]["table"]["format_version"] = 1
+        (self.increment_path / increment.SOURCE_RECORD_FILE).write_text(json.dumps(recorded))
+        self.assertTrue(any("'dbsnp'" in err for err in increment.check(self.load())))
 
     def test_refuse_missing_or_ambiguous_attested_physical_pins(self) -> None:
         cases = (

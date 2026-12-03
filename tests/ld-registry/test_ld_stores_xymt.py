@@ -745,9 +745,14 @@ class TestTheTool(TempCase):
         inputs = one_store_inputs(self.tmp, ["22", "Y"])
         (self.tmp / "in" / "pgen" / "EUR" / "chrY.conversion.json").write_text(
             json.dumps({"provenance": {"keep_sha256": sha("else")}}))
+        # A Byte Genome and its sidecar, so the host's default (absent on CI) is not what refuses.
+        genome = self.tmp / "hg38.bytes"
+        genome.touch()
+        (self.tmp / "hg38.bytes.json").touch()
         done = self.run_tool("build", "--kind", "genotype_store", "--chromosomes", "22,Y", "--panel", "EUR",
                              "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099", "--ld-root", str(self.tmp / "ld"), "--pgen-root", str(inputs.pgen_root),
-                             "--keep-root", str(inputs.keep_root), "--pcs-root", str(inputs.pcs_root))
+                             "--keep-root", str(inputs.keep_root), "--pcs-root", str(inputs.pcs_root),
+                             "--byte-genome", str(genome))
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("chrY.conversion.json", done.stderr)
         self.assertFalse((self.tmp / "o").exists())

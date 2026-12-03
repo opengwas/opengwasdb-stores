@@ -75,16 +75,13 @@ def engine(*argv: str) -> subprocess.CompletedProcess[str]:
 
 
 def build_ld_store(destination: Path) -> Path:
-    """The Test Panel's EUR LD Store at `destination`, with `opengwasdb ld build` (about 2 s)."""
-    panel = FIXTURES / "test-panel"
-    built = engine(
-        "ld", "build", str(destination), "--pgen", str(panel / "panel.pgen"),
-        "--keep", str(panel / "panel.keep"), "--pcs", str(panel / "pcs.eigenvec"),
-        "--pc-source", "Test Panel", "--panel-id", "test-panel", "--ancestry", "EUR",
-        "--genotype-source", "Test Panel", "--r-scale", "511", "--t-partner", "0.01",
-        "--k", "10", "--info-min", "none",
-    )
-    assert built.returncode == 0, built.stderr
+    """The Test Panel's EUR LD Store at `destination`: a copy of the engine's committed Test Store.
+
+    It is a sorted-form Store (LD Store format 0.2.0), which is what a 0.3.0 Release clumps against:
+    `opengwasdb ld build` writes CPRA-form Stores only since opengwasdb#525, and the engine refuses
+    to join a 0.3 release to one (ADR 0108 §9). See `fixtures/README.md`.
+    """
+    shutil.copytree(FIXTURES / "test-panel-ld-store", destination)
     return destination
 
 

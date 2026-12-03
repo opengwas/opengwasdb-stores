@@ -31,6 +31,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import yaml
 
@@ -132,6 +133,18 @@ class Copies:
 
 class TestTheRecipesCommandLines(unittest.TestCase):
     """Seam 1."""
+
+    def test_the_host_names_a_byte_genome_as_it_names_its_other_inputs(self) -> None:
+        """`opengwasdb ld build` requires `--byte-genome` since opengwasdb#525, so the host's inputs hold one,
+        overridable by its variable like the pgen, keep and PC roots; a build command then carries it."""
+        with mock.patch.dict(os.environ, {}, clear=False) as env:
+            env.pop("OPENGWASDB_LD_BYTE_GENOME", None)
+            host = recipe.host_inputs()
+            self.assertEqual(host.byte_genome, Path("/data/opengwasdb/reference/grch38/GRCh38.primary.bytes"))
+            env["OPENGWASDB_LD_BYTE_GENOME"] = "/elsewhere/g.bytes"
+            self.assertEqual(recipe.host_inputs().byte_genome, Path("/elsewhere/g.bytes"))
+        plan = recipe.plan_build("ld_store", "AMR", Path("/o"), host)
+        self.assertEqual(plan.build[plan.build.index("--byte-genome") + 1], str(host.byte_genome))
 
     def test_the_literal_is_ogl_00009s_record(self) -> None:
         self.assertEqual(OGL_00009_COMMAND, recorded_command("OGL-00009"))

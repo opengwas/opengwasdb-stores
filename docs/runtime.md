@@ -175,7 +175,14 @@ Before the entry point snapshots anything or a build writes a Store,
 When `REQUIRED_FORMAT_VERSION` is `0.4.0`, the guard also requires
 `--byte-genome` and `--dbsnp` in each scheduled writer's phase and a
 validation step in that phase (#572). A validation-only run on an existing
-Store uses the references its recipe declares.
+Store uses the references its recipe declares. The `--dbsnp` table is the
+version-2 derived table (`format_version: 2`, #541), which the engine alone
+reads: it names a disputed CPRA by its lowest rsid, and a version-1 table is
+refused. The engine checks that table and the Byte Genome once, at derivation,
+and records a receipt (size, mtime and SHA-256 of every file); a later open
+compares sizes and mtimes with the receipt instead of re-reading about 19 GB
+(#536). `opengwasdb validate-reference --dbsnp TABLE` re-hashes everything and
+re-runs the order scan, writes nothing and exits 1 on any finding.
 
 The gate is scheduled-step-aware, because an id appearing in the dry run is not
 proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
@@ -349,7 +356,7 @@ so `validate` fails OGS-00005 until it is rebuilt without it. The owner ruled
 some rsids no longer leaves the rest blank: every single-pass build harvests, so a
 build can refuse on `--liftover-failure-threshold` or on a dispute among its
 sources (`--on-rsid-conflict`), and costs about 30 % more (OGS-00004: 13.5 of 44
-min). A Hybrid checkpoint is format 9; older ones are refused.
+min). A Hybrid checkpoint was format 9 here; it is format 12 now (#542, #543), and an older one is refused at resume.
 
 **New Admission reasons and validate rules.**
 
@@ -363,6 +370,17 @@ min). A Hybrid checkpoint is format 9; older ones are refused.
 | #362 | `completion.imputed_total`, `completion.missing_total` | Errors: a completion's declared totals must equal its mask's counts. They fail OGS-00009, -12, -14, -15 and -17 until rebuilt. |
 | #510 | `associations.z_plausible`, `effect_consistency.evidence`, `effect_consistency.unchecked` | As above. |
 | #327 | `completion.ld_panel`, `completion.ld_panel_unrecorded` | As above. |
+| #540 | `lift_reference_changed`, `manifest.lift_reference_changed` | Rules `admission/18`. A lifted SNV whose GRCh38 REF is its other allele is re-signed and kept, not dropped as `lift_reference_mismatch` (OGS-00009's ukb-b-10001: 12,109 dropped became 41). `validate` flags an `admission/17` Store as needing a rebuild, and `splice-release` refuses one. |
+| #542 | `hm_unplaced_verified` | Rules `admission/18`. A GWAS Catalog `hm_code` 14, 15 or 16 row from a GRCh38 source is kept where its raw position and alleles form a CPRA dbSNP names and its rsid is dbSNP's for it; any other such row is still dropped as `hm_unplaced`. Hybrid checkpoint format 11. |
+| #543 | `lift_rsid_disagrees` | Rules `admission/18`. A lifted site whose source rsid dbSNP places 100 kb or more away, or only on another chromosome, is dropped (the owner's ruling, 2 Dec 2026). Dense and Hybrid judge a site by its first-ranked hg19 source's rsid. Hybrid checkpoint format 12. |
+| #545 | `completion.recorded_total` | `complete-hybrid` records the imputed total after the Overflow fold. The rule checks it against the mask: a warning on a 0.3.x Store, an error from 0.4.0. |
+| #544 | `rsid_absent`, `cpra_absent` | Not Admission reasons: a 0.4.0 query names each miss and alias on stderr and exits 1 on a miss (see the [query walkthrough](reports/query-walkthrough.qmd)). |
+
+`opengwasdb convert-variant-reference SOURCE OUTPUT --byte-genome GENOME` (stores#577)
+turns a format-1 Variant Reference into format 2 for a 0.4.0 build: each key is
+respelt as a CPRA on the Byte Genome, two keys onto one CPRA merge, and a key the
+genome refuses is refused. Both are listed in `OUTPUT.dispositions.tsv`, the
+provenance is `OUTPUT.json`, and an existing output is never overwritten.
 
 ## Coordination with core #295
 
@@ -447,6 +465,11 @@ and name it differently, it kept the first source's name before. The other
 builders apply the same test with no option: `build-dense-vcf`,
 `build-ragged-ssf` and `extract-variant-reference` refuse such a site, naming
 it and both rsids, and report no `rsid_conflicts`.
+
+`extract-variant-reference` with `--byte-genome` also requires `--dbsnp` (#593): the
+pre-stage names the build's own table, and `build-dense-vcf` and `build-hybrid` refuse
+an artifact extracted against another table or none. The planner passes the build's
+two values to the pre-stage and refuses a recipe that names either differently.
 
 What was measured, all read-only. The engine (opengwas/opengwasdb#379) routed
 OGS-00003, -00004 and -00008's recorded sources and harvested OGS-00006's and

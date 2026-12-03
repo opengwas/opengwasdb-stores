@@ -18,6 +18,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import shutil
@@ -30,7 +31,7 @@ import numpy as np
 import yaml
 
 from ld_registry import compare, rebuild, recipe, record
-from yardstick.fixture import write_pgen_chromosomes
+from yardstick.fixture import write_byte_genome_for, write_pgen_chromosomes
 
 PANEL = "T"
 CHROMS = (21, 22)
@@ -50,8 +51,12 @@ def write_panel(root: Path) -> recipe.Inputs:
         "#IID\t" + "\t".join(f"PC{i + 1}" for i in range(12)) + "\n"
         + "".join(s + "\t" + "\t".join(f"{v:.6f}" for v in row) + "\n" for s, row in zip(ids, pcs))
     )
-    write_pgen_chromosomes(root / "pgen" / PANEL, CHROMS, ids, N_VARIANTS, rng)
-    return recipe.Inputs(root / "pgen", root / "keep", root / "pcs", chroms=CHROMS, non_autosomes=(), ld_stores_root=root / "stores")
+    pgens = write_pgen_chromosomes(root / "pgen" / PANEL, CHROMS, ids, N_VARIANTS, rng)
+    genome = write_byte_genome_for(pgens, root / "genome" / "T.bytes")
+    return recipe.Inputs(
+        root / "pgen", root / "keep", root / "pcs", chroms=CHROMS, non_autosomes=(), ld_stores_root=root / "stores",
+        byte_genome=genome,
+    )
 
 
 def answering_the_ld_store(inputs: recipe.Inputs):

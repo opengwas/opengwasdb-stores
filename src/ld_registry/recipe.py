@@ -103,7 +103,7 @@ def restrict(inputs: Inputs, chromosomes: Sequence[str]) -> Inputs:
 
 
 def host_inputs() -> Inputs:
-    """The inputs on the IEU host, each overridable by opengwasdb's variable for it."""
+    """The inputs on the IEU host, each overridable by opengwasdb's variable for it (the Byte Genome by ours)."""
     def root(variable: str, default: str) -> Path:
         return Path(os.environ.get(variable, default))
 
@@ -112,6 +112,9 @@ def host_inputs() -> Inputs:
         keep_root=root("OPENGWASDB_LD_KEEP", "/data/opengwasdb/work/ogld/keep"),
         pcs_root=root("OPENGWASDB_LD_PCS", "/data/opengwasdb/work/ogld/pcs"),
         ld_stores_root=root("OPENGWASDB_LD_STORES", "/data/opengwasdb/work/ogld/stores"),
+        # `opengwasdb ld build` forms every CPRA on a GRCh38 Byte Genome and refuses to run without one
+        # (opengwasdb#525, ADR 0108 §7); its sidecar `<file>.json` is beside it.
+        byte_genome=root("OPENGWASDB_LD_BYTE_GENOME", "/data/opengwasdb/reference/grch38/GRCh38.primary.bytes"),
     )
 
 

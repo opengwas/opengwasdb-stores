@@ -522,7 +522,7 @@ class LdRunnerOnFixtureStoresTest(unittest.TestCase):
         import ogquery.ld
 
         store = ogquery.ld.open(cls.stores["ld_store"])
-        cls.variants = [str(a) for c in ("22", "21") for a in store.variants_in(c, 0, 10**9).alid]
+        cls.variants = [str(a) for c in ("22", "21") for a in store.variants_in(c, 0, 10**9).keys]
         store.close()
         cls.analyses = ld_fixture.analyses(cls.root / "403", cls.variants)
 

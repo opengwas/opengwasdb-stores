@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 import yaml
 
-from yardstick.fixture import write_pgen_chromosomes
+from yardstick.fixture import write_byte_genome_for, write_pgen_chromosomes
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CHROMS = (21, 22)
@@ -38,6 +38,7 @@ def build_stores(root: Path) -> dict[str, Path]:
     keep = panel / "T.keep"
     keep.write_text("#IID\n" + "".join(f"{s}\n" for s in ids))
     inputs = ld.BuildInputs(
+        byte_genome=write_byte_genome_for(pgens, panel / "genome.bytes"),
         pgen=tuple(pgens), keep=keep, pcs=None, pc_source=None, panel_id="T", ancestry="EUR",
         genotype_source="synthetic (tests/yardstick/ld_fixture.py)", r_scale=511, t_partner=0.01,
         k=0, k_min=0, mac_min=1, info_min=None,
