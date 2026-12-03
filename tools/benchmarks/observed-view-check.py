@@ -59,7 +59,7 @@ def axis_map(parent: Path, child: Path) -> tuple[np.ndarray, np.ndarray, dict]:
     child_axis = open_store(child).variant_axis(aliases=False)
     try:
         n_parent, n_child = parent_axis.n_variants, child_axis.n_variants
-        alids = parent_axis.alid_index.alids(np.arange(n_parent))
+        alids = parent_axis.alid_index.alids(np.arange(n_parent), expect_space=parent_axis.index_space)
         held = np.fromiter((alid is not None for alid in alids), dtype=bool, count=n_parent)
         p2c = np.full(n_parent, -1, dtype=np.int64)
         found_rows = np.asarray(child_axis.alid_index.search(list(alids[held])), dtype=np.int64)

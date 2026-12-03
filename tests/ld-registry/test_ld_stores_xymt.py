@@ -435,7 +435,7 @@ class TestWhatStagingChecks(TempCase):
     def test_main_pins_its_autosomes_and_not_x(self) -> None:
         pgen = self.tmp / "in" / "pgen" / "EUR"
         names = [f"chr{c}.{e}" for c in ("21", "X") for e in ("pgen", "psam", "pvar")]
-        self.write(pgen, names)
+        self.write(pgen, [*names, "chrX.x-male-het.json"])  # X's drop record is staged with it (opengwasdb#526)
         (pgen / "chrX.psam").write_text("#IID\tSEX\nHG1\t1\n")
         self.write(self.tmp / "in" / "keep", ["EUR.keep"], "#IID\nHG1\n")
         self.write(self.tmp / "in" / "pcs", ["EUR.eigenvec"], "#IID\n")
@@ -453,7 +453,7 @@ class TestWhatStagingChecks(TempCase):
         seen = self.run_build(main, pinned)
         self.assertEqual(seen["chr21.pgen"], digest(pgen / "chr21.pgen"), "the autosomes are pinned to the LD Store")
         self.assertEqual(seen["EUR.keep"], digest(self.tmp / "in" / "keep" / "EUR.keep"))
-        for name in ("chrX.pgen", "chrX.psam", "chrX.pvar"):
+        for name in ("chrX.pgen", "chrX.psam", "chrX.pvar", "chrX.x-male-het.json"):
             self.assertIsNone(seen[name], f"{name} is in no LD Store's source.sha256")
 
     def test_y_checks_its_keep_against_the_conversion_and_nothing_else(self) -> None:
@@ -611,9 +611,13 @@ class TestTheTool(TempCase):
             (base / f"chrY.{ext}").write_text("x")
         (self.tmp / "pcs").mkdir()
         (self.tmp / "pcs" / "EUR.eigenvec").write_text("#IID\n")
+        # A Byte Genome and its sidecar, so the host's default (absent on CI) is not what refuses.
+        genome = self.tmp / "hg38.bytes"
+        genome.touch()
+        (self.tmp / "hg38.bytes.json").touch()
         done = self.run_tool("build", "--kind", "genotype_store", "--store", "Y", "--panel", "EUR",
                              "--out", str(self.tmp / "o"), "--ld-id", "OGL-00099", "--pgen-root", str(self.tmp / "pgen"),
-                             "--pcs-root", str(self.tmp / "pcs"))
+                             "--pcs-root", str(self.tmp / "pcs"), "--byte-genome", str(genome))
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("chrY.conversion.json", done.stderr)
         self.assertFalse((self.tmp / "o").exists())

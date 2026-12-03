@@ -1076,15 +1076,30 @@ def plan(
             "--output-path",
             str(ref_output),
         ]
+        # A CPRA build names its Byte Genome and dbSNP table, and extraction against
+        # them records the table, which the build checks (opengwasdb 79959537). The
+        # pre-stage takes the build's values, so the two cannot diverge; a declaration
+        # that names either flag differently is a recipe error.
+        for flag, value in reference_pins.items():
+            for key in reserved_options(ref_options, (flag,)):
+                if ref_options[key] != value:
+                    raise ValueError(
+                        f"Bundle {bundle.store_id}: variant_reference.options sets --{flag} "
+                        f"to {ref_options[key]!r}, but the build's is {value!r}; the "
+                        "extraction takes the build's"
+                    )
+                del ref_options[key]
         ref_argv.extend(render_options(ref_options))
         # The pre-stage reads the same source files, so it reads them through
         # the same map (opengwasdb ADR 0063).
         ref_argv.extend(column_map_args)
+        for flag, value in reference_pins.items():
+            ref_argv.extend([f"--{flag}", value])
         steps.append(
             Step(
                 name="variant-reference",
                 argv=ref_argv,
-                inputs=[manifest_p, *column_map_inputs],
+                inputs=[manifest_p, *column_map_inputs, *reference_inputs],
                 outputs=[ref_output],
             )
         )

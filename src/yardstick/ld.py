@@ -270,7 +270,7 @@ def draw(store: Any, count: int, seed: int, chromosome: str | None) -> list[str]
     for i, c in enumerate(chromosomes):
         local = rows[(rows >= starts[i]) & (rows < starts[i + 1])] - starts[i]
         if len(local):
-            alids = store.variants_in(c, 0, 2**40).alid
+            alids = store.variants_in(c, 0, 2**40).keys
             picked += [str(alids[j]) for j in local]
     return picked
 

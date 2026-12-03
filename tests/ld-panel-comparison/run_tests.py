@@ -242,11 +242,15 @@ def test_the_fixture_holds_imputed_cells(store: Path) -> None:
     check(all(imputed[index].sum() == len(ANALYSES) for index in IMPUTED),
           "a panel-only variant is not flagged imputed")
     manifest = comparison.store_metadata(store)
-    # A completion writes the format the pinned engine does (0.2.3 added
-    # n_missing_se_out_of_range, opengwasdb#338; 0.3.0 the sidecars, opengwasdb#467).
-    from opengwasdb.store.open import CURRENT_FORMAT_VERSION
-    check(manifest["format_version"] == CURRENT_FORMAT_VERSION,
-          f"the fixture is not a format-{CURRENT_FORMAT_VERSION} Store: {manifest['format_version']}")
+    # A completion writes the format of the Store it completes, and `build-dense` without a Byte
+    # Genome writes 0.3.0 (the sidecars of opengwasdb#467; 0.2.3 added `n_missing_se_out_of_range`,
+    # opengwasdb#338). It was asserted equal to the engine's CURRENT_FORMAT_VERSION, which is
+    # 0.4.0 since opengwasdb#546: the CPRA format, which a build writes only given `--byte-genome`
+    # and `--dbsnp`, as this fixture's does not. So the fixture is held to what it was built as.
+    observed = comparison.store_metadata(store.parent / "observed.opengwasdb")
+    check(manifest["format_version"] == observed["format_version"] == "0.3.0",
+          f"the fixture is not a format-0.3.0 Store completed from one: {manifest['format_version']} "
+          f"from {observed['format_version']}")
     check(manifest["completion_state"] == "reference_completed",
           f"the fixture is not Reference-Completed: {manifest['completion_state']}")
     check(manifest["has_imputed_plane"] is True, "the fixture has no imputed plane")

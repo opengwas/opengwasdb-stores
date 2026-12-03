@@ -18,6 +18,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import shutil
@@ -30,7 +31,7 @@ import numpy as np
 import yaml
 
 from ld_registry import compare, rebuild, recipe, record
-from yardstick.fixture import write_pgen_chromosomes
+from yardstick.fixture import write_byte_genome_for, write_pgen_chromosomes
 
 PANEL = "T"
 CHROMS = (21, 22)
@@ -50,8 +51,11 @@ def write_panel(root: Path) -> recipe.Inputs:
         "#IID\t" + "\t".join(f"PC{i + 1}" for i in range(12)) + "\n"
         + "".join(s + "\t" + "\t".join(f"{v:.6f}" for v in row) + "\n" for s, row in zip(ids, pcs))
     )
-    write_pgen_chromosomes(root / "pgen" / PANEL, CHROMS, ids, N_VARIANTS, rng)
-    return recipe.Inputs(root / "pgen", root / "keep", root / "pcs", chroms=CHROMS, ld_stores_root=root / "stores")
+    pgens = write_pgen_chromosomes(root / "pgen" / PANEL, CHROMS, ids, N_VARIANTS, rng)
+    genome = write_byte_genome_for(pgens, root / "genome" / "T.bytes")
+    return recipe.Inputs(
+        root / "pgen", root / "keep", root / "pcs", chroms=CHROMS, ld_stores_root=root / "stores", byte_genome=genome
+    )
 
 
 def answering_the_ld_store(inputs: recipe.Inputs):
@@ -141,6 +145,15 @@ def write_x_and_y(root: Path, ids: list[str], rng: np.random.Generator) -> None:
                 pairs[index, 1] = rng.integers(0, 2)
         writer.append_alleles(pairs.reshape(-1).astype(np.int32), all_phased=True)
     writer.close()
+    # X's drop record, which `ld convert` writes beside a converted X (opengwasdb#526) and the build refuses
+    # an X fileset without: this X was written by hand, no male heterozygous, so no site is dropped.
+    from opengwasdb.ld.build.conversion import X_MALE_HET_RULE
+    from opengwasdb.ld.build.inputs import Samples
+
+    (pgen / "chrX.x-male-het.json").write_text(json.dumps({
+        "chromosome": "X", "rule": X_MALE_HET_RULE, "dropped": 0, "sites": [],
+        "samples_sha256": Samples(tuple(ids)).sha256(),
+    }, indent=1) + "\n")
     vcf = ["##fileformat=VCFv4.2", '##FILTER=<ID=PASS,Description="p">', "##contig=<ID=chrY,length=57227415>",
            '##FORMAT=<ID=GT,Number=1,Type=String,Description="g">',
            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(ids)]
@@ -166,6 +179,9 @@ class TestATinyRealYBuildBorrowingItsMainsCheck(unittest.TestCase):
             inputs = write_panel(tmp / "in")
             ids = [f"S{i:03d}" for i in range(N_SAMPLES)]
             write_x_and_y(tmp / "in", ids, np.random.default_rng(519))
+            # the main Store holds chrX and the Y Store chrY: a genome of every chromosome's records (opengwasdb#525)
+            inputs = dataclasses.replace(inputs, byte_genome=write_byte_genome_for(
+                sorted((tmp / "in" / "pgen" / PANEL).glob("chr*.pgen")), tmp / "in" / "genome" / "all.bytes"))
             main, y, _ = recipe.plan_panel(PANEL, tmp / "built", inputs, threads=2)
             self.assertEqual(main.chromosomes, ("21", "22", "X"))
             # no published LD Store of this panel exists: answer its `source.sha256` as test_the_recipe_builds does

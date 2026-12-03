@@ -120,6 +120,36 @@ def write_pgen_chromosomes(
     return pgens
 
 
+def write_byte_genome_for(pgens: list[Path], path: Path) -> Path:
+    """A GRCh38 Byte Genome holding each pvar record's REF at its span and `N` elsewhere.
+
+    An `opengwasdb ld build` forms every record's CPRA against a Byte Genome (opengwasdb#525,
+    ADR 0108 §7), and a test has no GRCh38. This is the genome the records themselves imply, as
+    the engine's own LD tests make (`tests/ld/panel_genome.py`): every record's REF is the
+    genome's, so each forms its CPRA unchanged. Its digest is not GRCh38's. `path` gets a
+    sidecar `<path>.json` beside it.
+    """
+    import numpy as np
+    from ogquery.genome import write_byte_genome
+
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    spans: dict[str, dict[int, str]] = {}
+    for pgen in pgens:
+        for line in Path(pgen).with_suffix(".pvar").read_text().splitlines():
+            if line and not line.startswith("#"):
+                chrom, pos, _, ref = line.split("\t")[:4]
+                spans.setdefault(chrom, {})[int(pos)] = ref.upper()
+    contigs = []
+    # the variant order: 1-22, X, Y, MT
+    for chrom in sorted(spans, key=lambda c: (int(c) if c.isdigit() else 100 + ["X", "Y", "MT"].index(c))):
+        length = max(pos + len(ref) for pos, ref in spans[chrom].items()) + 64
+        bases = np.full(length, ord("N"), dtype=np.uint8)
+        for pos, ref in spans[chrom].items():
+            bases[pos - 1:pos - 1 + len(ref)] = np.frombuffer(ref.encode(), dtype=np.uint8)
+        contigs.append((chrom, [bases.tobytes()]))
+    return write_byte_genome(path, contigs, assembly="GRCh38", provenance={"source": "yardstick.fixture"})
+
+
 def write_ld_records(ld_root: Path, *documents: dict[str, Any]) -> Path:
     """`ld_root` holding each LD Store Registry record at `<ld_id>/record.yaml`, as YAML.
 

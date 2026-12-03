@@ -3088,6 +3088,39 @@ class TestColumnMapPlan(unittest.TestCase):
                 self.assertEqual(self.value(steps[0]), self.value(steps[1]))
                 self.assertIn(paths.column_map_path("OGS-00093", "mvp-map.toml", root="/art"), steps[0].inputs)
 
+    def test_a_cpra_builds_pre_stage_names_the_builds_references(self) -> None:
+        """#593: extraction against a CPRA build needs the build's Byte Genome and dbSNP table,
+        and the build refuses an artifact made against another."""
+        refs = {"byte-genome": "/ref/g.bytes", "dbsnp": "/ref/dbsnp"}
+        steps = plan(
+            self.bundle(
+                binding=self.CARRIED, variant_reference={"output": "/ref/panel.txt"}, build_options=refs
+            ),
+            artifact_root="/art",
+        )
+        record_check()
+        extract, build = steps
+        for flag, value in refs.items():
+            self.assertEqual(extract.argv[extract.argv.index(f"--{flag}") + 1], value)
+            self.assertEqual(build.argv[build.argv.index(f"--{flag}") + 1], value)
+            self.assertIn(Path(value), extract.inputs)
+
+    def test_a_pre_stage_may_repeat_the_builds_references_but_not_differ(self) -> None:
+        refs = {"byte-genome": "/ref/g.bytes", "dbsnp": "/ref/dbsnp"}
+        same = self.bundle(
+            binding=self.CARRIED, build_options=refs,
+            variant_reference={"output": "/ref/panel.txt", "options": {"dbsnp": "/ref/dbsnp"}},
+        )
+        extract = plan(same, artifact_root="/art")[0]
+        record_check()
+        self.assertEqual(extract.argv.count("--dbsnp"), 1)
+        other = self.bundle(
+            binding=self.CARRIED, build_options=refs,
+            variant_reference={"output": "/ref/panel.txt", "options": {"dbsnp": "/ref/other"}},
+        )
+        with self.assertRaisesRegex(ValueError, r"variant_reference.options .*dbsnp"):
+            plan(other, artifact_root="/art")
+
     def test_every_planned_argv_parses_against_the_real_cli(self) -> None:
         for binding in (self.BUILTIN, self.CARRIED):
             for step in plan(

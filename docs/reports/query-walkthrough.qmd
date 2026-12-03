@@ -21,7 +21,10 @@ opengwas/opengwasdb#394 made each JSON row the whole association record. The
 same day the `association_status` counts under "Observed versus
 reference-completed" were re-run against OGS-00002, reading the last column
 rather than a numbered one: the TSV has since gained an `eaf` column before
-`association_status`, and the counts are unchanged.
+`association_status`, and the counts are unchanged. The "Gotchas" miss section was
+rewritten on 2026-12-02 against the opengwasdb epic #367 integration engine; the
+other blocks were not re-run (the `/data/opengwasdb/pilot/` Stores they read are
+no longer on disk).
 
 If you want the inventory of what exists rather than how to use it, see
 [the store master list](https://github.com/opengwas/opengwasdb-stores/blob/main/STORES.md).
@@ -741,16 +744,34 @@ from the upstream harness; never hand-edit it.
 
 ## Gotchas — things that will trip you up {#gotchas}
 
-**Queries take `alid`, not rsid.** This is the big one. Every store here has
-an empty variant-alias table, so passing an rsid returns nothing at all — not
-an error, just an empty result (a header line and nothing else) you could
-easily misread as "no association":
+**A miss on a 0.3.0 Store is an empty result, not an error.** A query for a
+variant the Store does not hold, or holds under the other allele order, prints
+a header line and nothing else, with nothing on stderr and exit status 0. That
+is easy to misread as "no association". On OGS-00001 (this Store's published
+release, format 0.3.0) an rsid is answered, because the release has an rsid
+index, and the same variant asked in the wrong allele order is not:
 
 ```bash
-STORE=/data/opengwasdb/pilot/eqtlgen-cis-pilot/releases/pilot-10/store/ragged__eqtlgen-cis-pilot__pilot-10
-ogdb query-phewas "$STORE" rs16902359         # -> header only
-ogdb query-phewas "$STORE" 8:127730605:C:T    # -> the association
+STORE=/data/opengwasdb/stores/OGS-00001/store.opengwasdb
+ogdb query-phewas "$STORE" rs16902359         # -> the association
+ogdb query-phewas "$STORE" 8:127730605:C:T    # -> the same association
+ogdb query-phewas "$STORE" 8:127730605:T:C    # -> header only
 ```
+
+**A 0.4.0 Store says why it found nothing.** From format 0.4.0 (opengwasdb#544)
+each identifier a query could not answer is named on stderr, in the order asked,
+with a reason: `cpra_absent` (the Store holds no such CPRA), `swapped_alleles`
+(it holds the same alleles the other way round, and the line names that CPRA),
+or `rsid_absent` (the Store holds no variant for that rsid). A merged rsid is answered and reported as an alias of its
+current rsid. A query that answers none of its identifiers exits 1; one that answers
+some of them exits 0 and still names the rest. With `--format json` each
+diagnostic is a JSON line, `{"kind": "variant_miss", "identifier": ..., "reason": ...,
+"cpra": ...}`, and stdout still holds `[]`. The rows carry a `cpra` and an `rsid`
+key. A CPRA asked in another spelling the Store holds (`chr1:100003:t:c`) is
+answered without a diagnostic. The 0.3.0 output above does not change, byte
+for byte. No published Store is 0.4.0 yet, so this paragraph is taken from the
+engine's own tests (`tests/test_cli_query_json.py`), not from a run on a pilot
+Store.
 
 To go from an rsid to its `alid`, ask the Store Reader, which reads the release's
 own rsID index and is the same call on every format version (`variants()` takes

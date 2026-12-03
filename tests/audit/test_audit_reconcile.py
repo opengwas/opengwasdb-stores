@@ -235,6 +235,34 @@ def write_manifest(
     )
 
 
+def write_dense_component_manifest(dense: Path, *, store_id: str = STORE_ID) -> None:
+    """The Dense Component's own `manifest.json`: ogquery 0.11 opens a Hybrid only with the pair
+    (`open_release` reads `dense/manifest.json` before it checks the envelope), and the component
+    shares the root's rsid files, so it carries no `provenance.dbsnp`."""
+    manifest = StoreManifest.from_dict(
+        {
+            "store_id": f"{store_id}-dense",
+            "release_id": store_id,
+            "format_version": layouts.FORMAT_VERSION[LAYOUT],
+            "primary_layout": "dense",
+            "association_coverage": "full",
+            "completion_state": "observed_only",
+            "reference_assembly": "GRCh38",
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "encoding": {
+                "version": 3,
+                "z": {"kind": "int16_fixed", "scale": 1024},
+                "se": {"kind": "float16"},
+                "eaf": {"kind": "absent"},
+            },
+            "provenance": {"builder": "fixture.hybrid.dense"},
+        }
+    )
+    (dense / "manifest.json").write_text(
+        json.dumps(manifest.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
 def write_reference(path: Path, alids: list[str]) -> None:
     """Write a construction variant reference in the real one-ALID-per-line form."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -338,6 +366,7 @@ def build_hybrid_store(
             n_overflow=int(sum(counts)),
         )
     write_manifest(store, provenance, store_id=store_id, layout=layout)
+    write_dense_component_manifest(dense_dir, store_id=store_id)
     return store, reference
 
 

@@ -40,8 +40,10 @@ class AxisMapTest(unittest.TestCase):
         path.mkdir()
         manifest = StoreManifest.from_dict(
             {
-                "store_id": name,
-                "release_id": name,
+                # one id per layout: ogquery 0.11 warns (`MixedCpraNormalForms`) when one process
+                # opens a release id in two normal forms, as the 0.2 and 0.3 classes would
+                "store_id": f"{name}-{self.LAYOUT}",
+                "release_id": f"{name}-{self.LAYOUT}",
                 "format_version": layouts.FORMAT_VERSION[self.LAYOUT],
                 "primary_layout": "ragged",
                 "association_coverage": "full",
