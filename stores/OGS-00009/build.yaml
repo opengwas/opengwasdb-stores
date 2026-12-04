@@ -6,7 +6,7 @@ build:
   options:
     source-reader-capability: opengwasdb.gwas-vcf
     source-assembly: hg19
-    n-workers: 32
+    n-workers: 16
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
