@@ -12,7 +12,8 @@ The statistical outcomes are supplied by a JSON file through
 makes it exit non-zero after writing that many records, to test interruption;
 ``FAKE_RESOLVER_LOG`` names a file it appends each Analysis it actually resolves
 to (not the ones it resumes), so a test can see what a run re-resolved;
-``FAKE_RESOLVER_PAUSE_FILE`` holds it before it writes anything. Its record
+``FAKE_RESOLVER_PAUSE_FILE`` holds it before it writes anything;
+``FAKE_RESOLVER_VERSION`` is the opengwasdb version it reports. Its record
 metrics vary per resolution, as the real resolver's timings do.
 Like the real resolver it re-runs a ``controlled_failure`` record even under
 ``--resume``. A BESD row (``opengwasdb.besd``) must name its ``source_probe_id`` and
@@ -41,6 +42,9 @@ BESD_MEMBER_SUFFIXES = (".besd", ".epi", ".esi")
 
 
 def _opengwasdb_version() -> str:
+    # A stand-in for another engine's resolver reports that engine's version (#557).
+    if os.environ.get("FAKE_RESOLVER_VERSION"):
+        return os.environ["FAKE_RESOLVER_VERSION"]
     try:
         return importlib.metadata.version("opengwasdb")
     except Exception:

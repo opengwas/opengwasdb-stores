@@ -50,6 +50,7 @@ from manifest_generation.candidate_workflow import (
     recompute_fingerprint_digest,
     resolver_settings,
     resolver_settings_digest,
+    resolver_tool_identity,
 )
 from manifest_generation.freeze import CollectionIntent, FreezeError, load_collection_intent
 from manifest_generation.resolution_area import (
@@ -466,7 +467,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         # The chain a release declares need not be on every host: its
         # declaration, not its bytes, composes this routing key (#292).
         digest = resolver_settings_digest(
-            resolver_settings(config), declared_checksums=declared_setting_checksums(config)
+            resolver_settings(config),
+            declared_checksums=declared_setting_checksums(config),
+            tool_identity=resolver_tool_identity(config),
         )
         total_imported = total_skipped = 0
         for source in args.source:

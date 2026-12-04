@@ -56,6 +56,7 @@ left every other key of theirs unchanged.
 | `trait_ontology_mapping` | Yes | The Canonical Trait Mapping Table (below). |
 | `column_map` | No; required exactly when `build.options.source-reader-capability` is `opengwasdb.column-map` | The Column Map the release reads its sources through: `builtin: <name>` or `path: <file>`, one of the two (below, #292). |
 | `region_policy` | No | For a region-filtered release, the regions acquisition filters its files to (below, #300). |
+| `resolver` | No | For a release that keeps an earlier resolution, the resolver its Resolution Records come from: `executable`, `commit` and an optional `variant-reference` (below, #557). |
 | `runtime` | No | `cores` (default 1, capped at 64 by preflight) and `min_free_gb` (default 0). |
 | `output` | Yes | `work_root`: the root of the Store Release's Work Root, absolute or repository-relative like every path here. The resolution root is deployment configuration and `output.resolution_root` is refused (#284). |
 
@@ -289,6 +290,30 @@ contract: a changed map makes every Resolution Record stale and the resolver
 re-resolves them. The Column Map's contract and how Store Release Build uses it
 are in [Source connectors](source-connectors.md) and the
 [release metadata schema](../release-metadata-schema.md#column-map-binding).
+
+### `resolver`
+
+A release resolves with the pinned engine, and its resolver measures overlap
+against the build's `variant-reference`. A release that keeps an earlier
+resolution names the resolver its Resolution Records come from instead (#557):
+
+- `executable` is the absolute path of an `opengwasdb` executable, used read-only.
+- `commit` is the exact 40-character commit that executable's install records
+  (`direct_url.json`). An install recording another commit is refused before
+  the resolver starts, and again at `verify`.
+- `variant-reference` (optional) is the Variant Reference the resolver is
+  passed, when it is not the build's: an older engine reads only the format it
+  was released with. `build.yaml` keeps the build's own, and
+  `sidecars/reference_overlap.tsv` names the one the resolver measured against.
+
+The settings digest and the resolution contract then take the engine version
+and the `resolve_manifest.py` digest from that executable's own install, not
+from the interpreter that runs Manifest Generation. So a run finds the
+checkpoint those records were resolved into and reuses every record whose
+fingerprint still matches. The contract also names `opengwasdb_executable` and
+`opengwasdb_commit`, so `verify` refuses a receipt whose install has changed
+since, just as it refuses a stale or edited record. A config without the block
+composes exactly the settings and contract it did before.
 
 ### Reference Resources
 

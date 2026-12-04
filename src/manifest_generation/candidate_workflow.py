@@ -63,6 +63,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import yaml
 
+from ogstores import engine
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
     SUPERPOPULATIONS,
@@ -106,7 +107,7 @@ from manifest_generation.p_value_tests import (
     read_maf_threshold_overrides,
     read_p_value_tests,
 )
-from manifest_generation.release_config import ReleaseConfig, load_release_config
+from manifest_generation.release_config import DeclaredResolver, ReleaseConfig, load_release_config
 from manifest_generation.connector_tsv import FreezeError
 from manifest_generation.freeze import (
     OriginalMissingError,
@@ -1425,9 +1426,9 @@ def resolver_settings(config: CandidateConfiguration) -> list[str]:
     extraction_panel = config.ancestry_block.get("extraction_panel")
     if extraction_panel:
         settings.extend(["--extraction-panel", str(extraction_panel)])
-    axis = config.build_options.get("variant-reference")
+    axis = resolver_variant_reference(config)
     if axis:
-        settings.extend(["--variant-reference", str(axis)])
+        settings.extend(["--variant-reference", axis])
     for spec in _resolve_af_reference_specs(config):
         settings.extend(["--af-reference", spec])
     settings.extend(
@@ -1447,6 +1448,25 @@ def resolver_settings(config: CandidateConfiguration) -> list[str]:
         ]
     )
     return settings
+
+
+def resolver_variant_reference(config: CandidateConfiguration) -> str | None:
+    """The Variant Reference the resolver measures overlap against.
+
+    The release's declared resolver's own (``resolver.variant-reference``, #557)
+    when it names one, else the build's (``build.options.variant-reference``).
+    """
+    declared = config.base.resolver
+    if declared is not None and declared.variant_reference:
+        return declared.variant_reference
+    axis = config.build_options.get("variant-reference")
+    return str(axis) if axis else None
+
+
+def resolver_executable(config: CandidateConfiguration) -> str:
+    """The resolver a release runs: its declared one (#557), else the pinned engine on PATH."""
+    declared = config.base.resolver
+    return declared.executable if declared is not None else DEFAULT_RESOLVER_BIN
 
 
 def resolver_argv(
@@ -1495,7 +1515,10 @@ def _column_map_sha256(spec: str) -> str:
 
 
 def resolver_settings_digest(
-    settings: Sequence[str], *, declared_checksums: Mapping[str, str] | None = None
+    settings: Sequence[str],
+    *,
+    declared_checksums: Mapping[str, str] | None = None,
+    tool_identity: tuple[str, str | None] | None = None,
 ) -> str:
     """The digest that routes a run to its checkpoint in the Resolution Area (#284).
 
@@ -1507,7 +1530,8 @@ def resolver_settings_digest(
     composing the key reads no host file that is declared (#292). It is only a
     routing key -- the resolver checks each Analysis's full fingerprint on
     ``--resume`` -- so a setting it misses causes a re-resolve, never a wrong
-    reuse.
+    reuse. ``tool_identity`` is the resolver's (:func:`resolver_tool_identity`);
+    without it, the installed engine's.
     """
     declared = dict(declared_checksums or {})
     files: dict[str, str] = {}
@@ -1533,7 +1557,9 @@ def resolver_settings_digest(
                 "to resolve against it"
             )
         files[path] = sha256_file(Path(path))
-    version, resolver_sha256 = _opengwasdb_tool_identity()
+    version, resolver_sha256 = (
+        tool_identity if tool_identity is not None else _opengwasdb_tool_identity()
+    )
     payload = {
         "settings": list(settings),
         "file_sha256": files,
@@ -2151,6 +2177,46 @@ def _opengwasdb_tool_identity() -> tuple[str, str | None]:
     return version, resolver_sha256
 
 
+def resolver_tool_identity(config: CandidateConfiguration) -> tuple[str, str | None]:
+    """The version and resolver-module digest of the resolver a release runs.
+
+    The installed engine's (:func:`_opengwasdb_tool_identity`), unless the
+    release config declares its resolver (#557); then that executable's own
+    install's, read from its files, never the current interpreter's.
+    """
+    declared = config.base.resolver
+    if declared is None:
+        return _opengwasdb_tool_identity()
+    return _declared_resolver_identity(declared)
+
+
+def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
+    """A declared resolver's version and resolve_manifest.py digest; refuses another commit."""
+    identity = engine.identify(declared.executable)
+    if identity.commit != declared.commit:
+        raise CandidateError(
+            f"resolver.executable {declared.executable}'s install records commit "
+            f"{identity.commit!r}, not the declared {declared.commit}; a release resolves only "
+            "with the resolver it declares"
+        )
+    if identity.version == engine.UNAVAILABLE:
+        raise CandidateError(
+            f"resolver.executable {declared.executable}'s install records no opengwasdb version"
+        )
+    prefix = Path(declared.executable).resolve().parents[1]
+    modules = {
+        found.resolve()
+        for found in prefix.glob("lib/python*/site-packages/opengwasdb/build/resolve_manifest.py")
+    }
+    if len(modules) != 1:
+        raise CandidateError(
+            f"resolver.executable {declared.executable}'s install {prefix} holds "
+            f"{len(modules)} opengwasdb/build/resolve_manifest.py, not exactly one: its resolver "
+            "cannot be identified"
+        )
+    return identity.version, sha256_file(modules.pop())
+
+
 def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any]:
     """The registry-recomputable slice of what a resolution run depends on.
 
@@ -2193,7 +2259,7 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
             }
         )
 
-    opengwasdb_version, opengwasdb_resolver_sha256 = _opengwasdb_tool_identity()
+    opengwasdb_version, opengwasdb_resolver_sha256 = resolver_tool_identity(config)
     contract = {
         "source_reader_capability": config.reader_capability,
         "maf_floor": config.ancestry_block.get("maf_floor", 0.01),
@@ -2215,6 +2281,11 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
         "opengwasdb_version": opengwasdb_version,
         "opengwasdb_resolver_sha256": opengwasdb_resolver_sha256,
     }
+    # A declared resolver (#557) is named in the contract, and its install is
+    # read again at verify: a release with none adds no keys.
+    if config.base.resolver is not None:
+        contract["opengwasdb_executable"] = config.base.resolver.executable
+        contract["opengwasdb_commit"] = config.base.resolver.commit
     # A Column Map and a liftover chain are part of the contract by checksum, so
     # a record resolved under another one is stale (#292). A release with
     # neither adds no keys, so every existing receipt's contract is unchanged.
@@ -3066,13 +3137,14 @@ def _off_reference_sum(
 ) -> int | None:
     """Sum off-reference build-eligible rows, or ``None`` when it is not knowable.
 
-    The config must declare a ``build.options.variant-reference`` axis and every
+    The resolver must have measured against a Variant Reference
+    (:func:`resolver_variant_reference`) and every
     counted Analysis must carry a valid non-negative integer
     ``build_eligible_rows_off_variant_reference``; absence is never summed as
     zero. With zero counted Analyses and a declared axis the sum is a definite
     ``0``.
     """
-    if not config.build_options.get("variant-reference"):
+    if not resolver_variant_reference(config):
         return None
     total = 0
     for outcome in outcomes:
@@ -3122,7 +3194,7 @@ def _reference_overlap(
     row without a successful scan is an explicit missing measurement. Only
     build-included Analyses contribute to projected overflow.
     """
-    axis = str(config.build_options.get("variant-reference") or "")
+    axis = resolver_variant_reference(config) or ""
     rows: list[dict[str, str]] = []
     measured: list[tuple[str, int, int, str]] = []
     ancestry_measured: list[tuple[str, int, int]] = []

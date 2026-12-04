@@ -109,8 +109,10 @@ from manifest_generation.candidate_workflow import (
     render_resolver_manifest,
     render_validation_yaml,
     resolver_argv,
+    resolver_executable,
     resolver_settings,
     resolver_settings_digest,
+    resolver_tool_identity,
     run_resolver,
     sha256_file,
     sha256_text,
@@ -372,6 +374,7 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
     current_digest = resolver_settings_digest(
         resolver_settings(pipeline.config),
         declared_checksums=declared_setting_checksums(pipeline.config),
+        tool_identity=resolver_tool_identity(pipeline.config),
     )
     if recorded_digest != current_digest:
         raise CandidateError(
@@ -419,15 +422,20 @@ def stage_prepare(pipeline: Pipeline) -> tuple[list, dict]:
     return manifest, metadata
 
 
-def require_locked_engine(resolver_bin: str) -> None:
+def require_locked_engine(resolver_bin: str, config: CandidateConfiguration | None = None) -> None:
     """The pinned resolver must be the engine pixi.lock resolves (#253).
 
     The same check, in the same words, as the release guard: Manifest
     Generation and Store Release Build cannot run under different engines
     without one of them saying so. A `--resolver` override is for verification
     into a temporary registry, which `refuse_overridden_resolver` keeps out of
-    `stores/`, so it is not checked here.
+    `stores/`, so it is not checked here. A resolver the release config
+    declares (#557) must be the commit it declares, not the lock's.
     """
+    if config is not None and config.base.resolver is not None:
+        if resolver_bin == config.base.resolver.executable:
+            resolver_tool_identity(config)  # refuses an install recording another commit
+            return
     if resolver_bin != DEFAULT_RESOLVER_BIN:
         return
     try:
@@ -440,7 +448,13 @@ def require_locked_engine(resolver_bin: str) -> None:
 
 
 def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
-    require_locked_engine(pipeline.args.resolver)
+    # A --resolver override (verification only) wins; else the release's own (#557).
+    resolver_bin = (
+        pipeline.args.resolver
+        if pipeline.args.resolver != DEFAULT_RESOLVER_BIN
+        else resolver_executable(pipeline.config)
+    )
+    require_locked_engine(resolver_bin, pipeline.config)
     area = pipeline.resolution_area
     # The resolver opens the declared liftover chain, so its bytes are checked
     # before anything else here (#292): composing the settings below reads no
@@ -451,10 +465,11 @@ def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
     settings_digest = resolver_settings_digest(
         resolver_settings(pipeline.config),
         declared_checksums=declared_setting_checksums(pipeline.config),
+        tool_identity=resolver_tool_identity(pipeline.config),
     )
     checkpoint = area.checkpoint_dir(settings_digest)
     argv = resolver_argv(
-        resolver_bin=pipeline.args.resolver,
+        resolver_bin=resolver_bin,
         manifest_path=pipeline.resolver_manifest_path,
         records_dir=checkpoint,
         config=pipeline.config,

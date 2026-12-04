@@ -28,7 +28,11 @@ one, written for each Store Release. It says, and nothing else says:
   (ADR 0037);
 - for a region-filtered release, the **region policy** acquisition filters its
   files to (``region_policy``, #300), with the QC panel it always keeps;
-- the run's **runtime** and **Work Root** (``runtime``, ``output``).
+- the run's **runtime** and **Work Root** (``runtime``, ``output``);
+- for a release that keeps an earlier resolution, the **resolver** it was
+  resolved by (``resolver``, #557): its executable, the commit its install
+  records and the Variant Reference it measures overlap against, when these are
+  not the pinned engine and the build's own.
 
 Loading is a gate: an unknown key at any level, a missing required field, a
 value outside its vocabulary and the legacy Selection grammar are refused,
@@ -79,6 +83,7 @@ __all__ = [
     "RELEASE_CONFIG_VERSION",
     "BuildRecipeShape",
     "Connectors",
+    "DeclaredResolver",
     "ReleaseConfig",
     "ReleaseConfigError",
     "load_release_config",
@@ -139,6 +144,21 @@ class BuildRecipeShape:
     command: str
     options: Mapping[str, Any]
     post: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class DeclaredResolver:
+    """The resolver a release's Resolution Records come from, when it is not the pinned engine (#557).
+
+    ``executable`` is an absolute path to an ``opengwasdb`` executable whose
+    install records ``commit``. ``variant_reference`` is the Variant Reference
+    the resolver is passed, or ``None`` for the build's own
+    (``build.options.variant-reference``).
+    """
+
+    executable: str
+    commit: str
+    variant_reference: str | None = None
 
 
 @dataclass(frozen=True)
@@ -224,6 +244,9 @@ class ReleaseConfig:
     #: The completion recipe a reference-completed release declares (#340,
     #: ADR 0037), or ``None`` for a release that declares no completion block.
     completion: CompletionRecipe | None = None
+    #: ``resolver`` (#557): the resolver the release's records come from, or
+    #: ``None`` for the pinned engine with the build's Variant Reference.
+    resolver: DeclaredResolver | None = None
 
     # -- what preflight reads ---------------------------------------------------
 
@@ -258,7 +281,7 @@ TOP_LEVEL_REQUIRED = (
 TOP_LEVEL_OPTIONAL = (
     "access_posture", "trial", "notes", INDEXED_SUBSETS_KEY, INDEXED_SUBSETS_OPT_OUT_KEY,
     "quality_checks", "effect_scale_validation", "runtime", "region_policy", "column_map",
-    "completion",
+    "completion", "resolver",
 )
 #: The Build Recipe shapes the release config reads: observed-only, or one that
 #: completes its own Store under its id (ADR 0037).
@@ -787,6 +810,11 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
             "'reference_completed' to complete, or no completion block at all (ADR 0037)"
         )
 
+    # -- the resolver, when it is not the pinned engine (#557) -----------------------
+    declared_resolver = None
+    if document.get("resolver") is not None:
+        declared_resolver = _declared_resolver(document["resolver"], _where(path, "resolver"))
+
     # -- runtime and Work Root -----------------------------------------------------
     runtime = _block(document.get("runtime") or {}, _where(path, "runtime"), (),
                      ("cores", "min_free_gb"))
@@ -874,7 +902,31 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         column_map_path=column_map_path,
         liftover_chain_resource_id=liftover_chain_resource_id,
         completion=recipe,
+        resolver=declared_resolver,
     )
+
+
+def _declared_resolver(value: Any, where: str) -> DeclaredResolver:
+    """``resolver``: an absolute executable, the exact commit its install records, and its own axis."""
+    block = _block(value, where, ("executable", "commit"), ("variant-reference",))
+    executable = _text(block["executable"], f"{where}.executable")
+    if not Path(executable).is_absolute():
+        raise ReleaseConfigError(
+            f"{where}.executable {executable!r} must be an absolute path: the receipt records "
+            "the path it ran"
+        )
+    commit = _text(block["commit"], f"{where}.commit")
+    if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+        raise ReleaseConfigError(
+            f"{where}.commit {commit!r} must be the exact 40-character commit the install records"
+        )
+    axis = block.get("variant-reference")
+    variant_reference = None
+    if axis is not None:
+        variant_reference = _text(axis, f"{where}.variant-reference")
+        if not Path(variant_reference).is_absolute():
+            raise ReleaseConfigError(f"{where}.variant-reference {variant_reference!r} must be an absolute path")
+    return DeclaredResolver(executable=executable, commit=commit, variant_reference=variant_reference)
 
 
 def _region_policy(value: Any, where: str, declared) -> tuple[RegionPolicy, str]:
