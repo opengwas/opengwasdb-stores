@@ -11,21 +11,29 @@
 # the GWAS Catalog's 2026-11-19 release:
 #   - the Source Metadata Table the GWAS Catalog adapter writes from
 #     providers/gwas_catalog/ebi-studies.r's candidate table, curated from that
-#     release (sha256 80e29438...);
-#   - the Acquisition Manifest the GWAS Catalog writer overlays from five
+#     release;
+#   - the Acquisition Manifest the GWAS Catalog writer overlays from six
 #     download passes: September's base, retry_transient and
 #     rescue_upstream_harmonised; refresh_2026_11_19, the candidates new to the
-#     pool; and reacquire_changed_upstream, the 21 sources EBI replaced since
-#     September (each in reacquired-2026-11-20/, beside the September bytes).
+#     pool; reacquire_changed_upstream, the 21 sources EBI replaced since
+#     September (each in reacquired-2026-11-20/, beside the September bytes);
+#     and repool_557_2026_12_04, the 89 candidates #557's ancestry correction
+#     moves into hybrid__European (76 acquired, 13 with no harmonised file at
+#     EBI).
 #     resources/generators/gwas-catalog-eur-hybrid/acquisition-retirements.tsv
 #     retires the candidates the release no longer lists.
 # The connector files, the pass lineage and the candidate table are kept,
-# read-only, in /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-11-20/;
-# 2026-10-24/ holds OGS-00011's first set (curated from the 2026-07-10
-# release). Their selected rows are frozen beside the inventory and
-# checksummed into its provenance. A new acquisition or a changed Selection is
-# a re-freeze under a new snapshot id, with source_collection.connectors naming
-# the new connector files.
+# read-only, in /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-04/.
+# Its candidate table, connectors/2026-12-04/store-candidates-analyses.tsv,
+#   sha256 95917443e45b3eac4f2bce7090a98339fe70b7d268cfc7c690c99a6799948ed6,
+# is the 2026-11-19 release curated by ebi-studies.r at 6c8ec3a9 (#557, PR
+# #562). That revision drops an `NR` beside a real ancestry, so a study such
+# as `European, NR` is no longer Multiple/Mixed, and it reads numberless case
+# and control counts. 2026-11-20/ holds the set before it, and 2026-10-24/
+# OGS-00011's first set (curated from the 2026-07-10 release). Their selected
+# rows are frozen beside the inventory and checksummed into its provenance. A
+# new acquisition or a changed Selection is a re-freeze under a new snapshot
+# id, with source_collection.connectors naming the new connector files.
 
 release_config_version: 1
 
@@ -96,17 +104,19 @@ notes: >
 source_collection:
   source_collection_id: gwas-catalog-ssf
   inventory:
-    # Refreshed from the GWAS Catalog's 2026-11-19 release (#491). The
-    # 2026-10-24 snapshot (#347) is the one OGS-00011's published Store was
-    # built from; its inventory TSV is byte-identical to the 2026-09-22 one.
-    snapshot_id: gwas-catalog-ssf-eur-hybrid-2026-11-20
+    # Refreshed from the GWAS Catalog's 2026-11-19 release (#491), then
+    # re-frozen with #557's 89 re-pooled candidates. The 2026-11-20 snapshot
+    # is the set before them. The 2026-10-24 snapshot (#347) is the one
+    # OGS-00011's published Store was built from; its inventory TSV is
+    # byte-identical to the 2026-09-22 one.
+    snapshot_id: gwas-catalog-ssf-eur-hybrid-2026-12-04
     directory: resources/inventories
   connectors:
-    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-11-20/gwas-catalog-ssf.source-metadata.tsv
-    acquisition_manifest: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-11-20/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
+    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-04/gwas-catalog-ssf.source-metadata.tsv
+    acquisition_manifest: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-04/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
 
 # Every Analysis the candidate table's curation groups as hybrid__European
-# (its ancestry_group is European for all 6,219).
+# (its ancestry_group is European for all 6,308).
 selection:
   where:
     store_key: hybrid__European
