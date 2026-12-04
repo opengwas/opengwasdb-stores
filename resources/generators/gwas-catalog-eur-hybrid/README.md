@@ -51,6 +51,7 @@ pixi run python3 -m manifest_generation.providers.gwas_catalog.write_acquisition
   --pass rescue_upstream_harmonised=$R/eur-hybrid-rescue-upstream-harmonised-manifest.tsv \
   --pass refresh_2026_11_19=$R/eur-hybrid-download-refresh-2026-11-19-manifest.tsv \
   --pass reacquire_changed_upstream=$R/eur-hybrid-download-reacquire-2026-11-20-manifest.tsv \
+  --pass repool_557_2026_12_04=$R/eur-hybrid-download-repool-557-2026-12-04-manifest.tsv \
   --retire resources/generators/gwas-catalog-eur-hybrid/acquisition-retirements.tsv \
   --out <dir>/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
 # 5. The Source Metadata Table:
@@ -67,11 +68,11 @@ so a candidate that leaves is retired by name, never dropped by silence. The
 pass lineage records each one with its reason and last status. Naming an
 Analysis no pass covers is refused.
 
-`release-eur-hybrid-full.yaml` names the set written on 2026-11-20 from the
-GWAS Catalog's 2026-11-19 release, kept read-only with a `SHA256SUMS` in
-`$R/connectors/2026-11-20/`. Against OGS-00011's set (`2026-10-24/`, curated
-from the 2026-07-10 release) the `hybrid__European` pool moved from 6,035 to
-6,219 candidates, and from 4,783 to 4,886 ready Analyses:
+The set written on 2026-11-20 from the GWAS Catalog's 2026-11-19 release is
+kept read-only with a `SHA256SUMS` in `$R/connectors/2026-11-20/`. Against
+OGS-00011's set (`2026-10-24/`, curated from the 2026-07-10 release) the
+`hybrid__European` pool moved from 6,035 to 6,219 candidates, and from 4,783
+to 4,886 ready Analyses:
 
 - 187 candidates joined. 186 are new to the catalogue, and one,
   GCST90129505, moved from `hybrid__East-Asian` and was already on disk. 103
@@ -122,6 +123,30 @@ read whole (#491):
   with a finite effect and positive standard error") and the record's
   `skip_reason: no_source_p_value` both name the wrong cause.
 
+`release-eur-hybrid-full.yaml` names the set written on 2026-12-04, kept
+read-only with a `SHA256SUMS` in `$R/connectors/2026-12-04/` (#557). Its
+candidate table is the same 2026-11-19 release curated with #557's corrected
+sample-size parser, which reads `European, NR` as European. The pool moves from
+6,219 to 6,308 candidates and from 4,886 to 4,962 ready Analyses:
+
+- 89 candidates join `hybrid__European`, none leaves. The
+  `repool_557_2026_12_04` pass acquired 76 of them into the mirror (21.4 GB,
+  each at the size EBI advertises), GCST90132314 among them. EBI publishes no
+  harmonised GRCh38 file for the other 13 (`missing_remote_harmonised_yaml`).
+- No existing row of the Acquisition Manifest changes. In the Source Metadata
+  Table, 14 Analyses that were already ready get corrected case, control or
+  sample counts, and GCST008970, which was never ready, becomes case-control.
+
+`repool-557-2026-12-04.tsv` lists the 89 (`analysis_id`, `change`, `detail`):
+each one acquired, with its sha256, or not acquired, with EBI's evidence. #491's
+checks, run on each of the 76 read whole, add 17 rows to
+`score-declarations.tsv` and nothing to the other reviewed tables:
+- the p-value scan finds no false and no lost hit. The largest median |Δ| is
+  0.083 (GCST90267390);
+- no source writes the placeholder effect or an all-zero frequency;
+- GCST004131/2/3 write no frequency, so, like the eight above, they fail the
+  MAF floor and are not exempted.
+
 `2026-10-24/` holds OGS-00011's set, and `2026-10-20/` the first set, whose
 Source Metadata Table lacks the `source_genome_build` and
 `genotyping_technology` sidecar columns (#347); Chen 2023's and Sun 2018's
@@ -131,7 +156,7 @@ A release config whose `source_collection.connectors` names them freezes its
 Selection with `pixi run inventory-freeze --config <release config>` (or the
 entry point's `freeze` stage) into `resources/inventories/`, and preflights it
 with `pixi run preflight --config <release config>`. The full release names
-`gwas-catalog-ssf-eur-hybrid-2026-11-20`. The two pilot configs keep their
+`gwas-catalog-ssf-eur-hybrid-2026-12-04`. The two pilot configs keep their
 `2026-10-24` snapshots, and the full release's `2026-10-24` inventory TSV is
 byte-identical to `gwas-catalog-ssf-eur-hybrid-2026-09-22.tsv`, the one
 OGS-00011 was built from. A later acquisition, or a changed Selection, is a
