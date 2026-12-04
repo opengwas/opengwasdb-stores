@@ -845,7 +845,7 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         # releases, each deriving its own from its pool's headers (#441).
         # FinnGen publishes no INFO column, so its release declares none (#288).
         declarations_by_generator = {
-            "gwas-catalog-eur-hybrid": 712,  # 704 + 8 for the 2026-11-20 snapshot (#491)
+            "gwas-catalog-eur-hybrid": 729,  # 704 + 8 for 2026-11-20 (#491) + 17 for 2026-12-04 (#557)
             "gwas-catalog-eas-hybrid": 128,
             "gwas-catalog-afr-hybrid": 6,
         }
