@@ -125,9 +125,18 @@ read whole (#491):
 
 `release-eur-hybrid-full.yaml` names the set written on 2026-12-04, kept
 read-only with a `SHA256SUMS` in `$R/connectors/2026-12-04/` (#557). Its
-candidate table is the same 2026-11-19 release curated with #557's corrected
-sample-size parser, which reads `European, NR` as European. The pool moves from
-6,219 to 6,308 candidates and from 4,886 to 4,962 ready Analyses:
+candidate table, `$R/connectors/2026-12-04/store-candidates-analyses.tsv`
+(sha256 `95917443e45b3eac4f2bce7090a98339fe70b7d268cfc7c690c99a6799948ed6`), is the same 2026-11-19 release curated by `ebi-studies.r`
+at `6c8ec3a9` (#557, PR #562). That revision corrects two things:
+- **Ancestry.** `major_group_for_row` drops an `NR` beside a real group, so a
+  study whose ancestry reads `European, NR` is European rather than
+  Multiple/Mixed. This moves the 89 into the pool.
+- **Sample size.** Numberless case and control counts are now read, which
+  changes study designs and counts, among them GCST90132314's 181,522 cases.
+  It moves no candidate in or out of the pool.
+
+The pool moves from 6,219 to 6,308 candidates and from 4,886 to 4,962 ready
+Analyses:
 
 - 89 candidates join `hybrid__European`, none leaves. The
   `repool_557_2026_12_04` pass acquired 76 of them into the mirror (21.4 GB,
@@ -143,6 +152,10 @@ checks, run on each of the 76 read whole, add 17 rows to
 `score-declarations.tsv` and nothing to the other reviewed tables:
 - the p-value scan finds no false and no lost hit. The largest median |Δ| is
   0.083 (GCST90267390);
+- GCST004787 writes its effect in `logor`, which is not a GWAS-SSF spelling,
+  and leaves `beta` and `odds_ratio` empty on every row. The reader therefore
+  finds no effect, and the Analysis contributes no row. Read as the log-OR,
+  `logor` shows no false or lost hit among 2,691 hits (median |Δ| 1e-4);
 - no source writes the placeholder effect or an all-zero frequency;
 - GCST004131/2/3 write no frequency, so, like the eight above, they fail the
   MAF floor and are not exempted.
@@ -416,8 +429,11 @@ numeric threshold.
 deterministically from the header of every ready inventory row:
 
 ```sh
+# <snapshot_id> is the one release-eur-hybrid-full.yaml names
+# (source_collection.inventory.snapshot_id), gwas-catalog-ssf-eur-hybrid-2026-12-04
+# since #557:
 pixi run python3 -m manifest_generation.providers.gwas_catalog.derive_score_declarations \
-  --inventory resources/inventories/gwas-catalog-ssf-eur-hybrid-2026-11-20.tsv
+  --inventory resources/inventories/<snapshot_id>.tsv
 ```
 
 The synonym table is fixed and case-sensitive (the OGS-00011 admission

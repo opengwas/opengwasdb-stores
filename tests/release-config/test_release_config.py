@@ -731,18 +731,27 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         path = EUR_HYBRID / "release-eur-hybrid-full.yaml"
         config = load_candidate_configuration(path, REPO_ROOT)
         # Refreshed from the GWAS Catalog's 2026-11-19 release (#491): every
-        # Analysis OGS-00011 was built from is still ready, and 103 joined. The
-        # 2026-12-04 re-freeze adds the 76 of #557's 89 re-pooled candidates
-        # that EBI publishes harmonised.
+        # Analysis OGS-00011 was built from is still ready. The 2026-12-04
+        # re-freeze adds exactly the re-pooled candidates the #557 pass
+        # acquired, as its dispositions table records them, and loses none.
         def ready(inventory: Path) -> set[str]:
             return {row.analysis_id for row in read_inventory(inventory) if row.ready}
 
         self.assertEqual(config.base.inventory_path.name, "gwas-catalog-ssf-eur-hybrid-2026-12-04.tsv")
-        built_from = ready(REPO_ROOT / "resources/inventories/gwas-catalog-ssf-eur-hybrid-2026-09-22.tsv")
+        inventories = REPO_ROOT / "resources/inventories"
+        built_from = ready(inventories / "gwas-catalog-ssf-eur-hybrid-2026-09-22.tsv")
+        before_repool = ready(inventories / "gwas-catalog-ssf-eur-hybrid-2026-11-20.tsv")
         refreshed = ready(config.base.inventory_path)
         self.assertEqual(len(built_from), 4783)
         self.assertEqual(built_from - refreshed, set())
-        self.assertEqual(len(refreshed - built_from), 103 + 76)
+        self.assertEqual(before_repool - refreshed, set())
+        with (EUR_HYBRID / "repool-557-2026-12-04.tsv").open(newline="") as handle:
+            acquired = {
+                row["analysis_id"]
+                for row in csv.DictReader(handle, delimiter="\t")
+                if row["change"] == "acquired"
+            }
+        self.assertEqual(refreshed - before_repool, acquired)
         self.assertTrue(config.require_maf_filtered)
         self.assertEqual(config.target_ancestry, "EUR")
         self.assertEqual(len(config.effect_placeholder_exclusions), 48)
