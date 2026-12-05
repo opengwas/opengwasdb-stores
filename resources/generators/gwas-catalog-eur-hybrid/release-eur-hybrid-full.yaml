@@ -48,58 +48,212 @@ description: >
   and case-control Analyses are stored on the log-OR scale with SD estimation
   explicitly skipped rather than defaulted.
 notes: >
-  The candidate pool is 6,219 Analyses (GWAS Catalog release 2026-11-19). Only the
-  subset the frozen Source Inventory records as ready becomes release membership;
-  the remaining inputs stay inventory facts and are never selected. Two
-  accession pairs are byte-identical under different accessions and are reported
-  for an explicit review decision instead of being silently collapsed
-  (`sidecars/source_readiness.tsv` and `duplicates` in the preflight report).
+  The candidate pool is 6,308 Analyses (GWAS Catalog release 2026-11-19, with
+  #557's 89 re-pooled candidates). Only the subset the frozen Source Inventory
+  records as ready becomes release membership; the remaining inputs stay
+  inventory facts and are never selected. Two accession pairs are byte-identical
+  under different accessions and are reported for an explicit review decision
+  instead of being silently collapsed (`sidecars/source_readiness.tsv` and
+  `duplicates` in the preflight report).
 
   Release Erratum (issue #478, 2026-11-22): this bundle replaces the one the
   OGS-00011 Store published on 2026-11-01 was built from, on the owner's
   decision of 2026-11-22 to re-emit and rebuild it under its own id. It is
   re-resolved at opengwasdb 0.14.1 from the GWAS Catalog's 2026-11-19 release
-  (#491). Membership moves from 3,169 to 3,245 Analyses. Thirteen leave,
-  refused at resolution: GCST002047, GCST004461 and GCST90165257, whose effect
+  (#491). Membership moves from 3,169 to 3,245 Analyses. Thirteen leave, refused
+  at resolution: GCST002047, GCST004461 and GCST90165257, whose effect
   contradicts their own p-value (#403, #412, ADR 0069), the Store having held
   statistics read from a mislabelled effect column; GCST90014299 to
   GCST90014304, GCST90444480 and GCST90833021, whose p-value test is MR-MEGA
   (opengwasdb#371, ADR 0085); and GCST90572740 and GCST90572741, whose beta/se
-  is deflated against their own p-value (ADR 0069). Eighty-nine join: 66 of
-  the 103 Analyses new to the catalogue; 19 previously excluded as
+  is deflated against their own p-value (ADR 0069). Eighty-nine join: 66 of the
+  103 Analyses new to the catalogue; 19 previously excluded as
   ancestry_unassigned whose sources EBI has since re-harmonised; GCST90278455
-  and GCST90278456, previously ancestry_unassigned, whose sources are
-  unchanged and whose ancestry residual now falls below the gate; and
-  GCST90627758 and GCST90627773, which the catalogue now records as
-  quantitative. The Dense axis is the reference-first gnomAD generation
-  (opengwasdb ADR 0079, #381): a deletion is spelt reference first, so its z
-  has the opposite sign to the published Store's, and a deletion and an
-  insertion at one position are two variants. The rebuild writes format
-  0.2.3, which stores an SE beyond float16's range as missing and counts it
-  (opengwasdb ADR 0068), so the eight +inf SE cells of the 2026-11-01 erratum
-  (#401) are not stored again. #225's on-rsid-conflict: drop and hm3
-  overflow-only: skip are carried.
+  and GCST90278456, previously ancestry_unassigned, whose sources are unchanged
+  and whose ancestry residual now falls below the gate; and GCST90627758 and
+  GCST90627773, which the catalogue now records as quantitative. The Dense axis
+  is the reference-first gnomAD generation (opengwasdb ADR 0079, #381): a
+  deletion is spelt reference first, so its z has the opposite sign to the
+  published Store's, and a deletion and an insertion at one position are two
+  variants. The rebuild writes format 0.2.3, which stores an SE beyond float16's
+  range as missing and counts it (opengwasdb ADR 0068), so the eight +inf SE
+  cells of the 2026-11-01 erratum (#401) are not stored again. #225's
+  on-rsid-conflict: drop and hm3 overflow-only: skip are carried.
 
   Per Analysis, #478 refuses rather than remaps. GCST90165257 cannot be
   remapped: its standard_error is NA throughout. GCST002047 (odds ratios in
   `beta`) and GCST004461 (log-odds in `odds_ratio`) could be read through a
-  Column Map of their own, but a release reads one Column Map and the
-  resolver takes one per run, so remapping them is left as a separate change.
+  Column Map of their own, but a release reads one Column Map and the resolver
+  takes one per run, so remapping them is left as a separate change.
 
   #487's gwas-ssf-no-p Column Map is not carried. Without it GCST90446466 is
-  refused at resolution as `resolution_failed`, and the recorded detail
-  calls its z deflated; that is the effect-consistency check reading its
-  `p_value`, which holds 1 - p/2 (owner ruling of 2 Nov 2026,
-  opengwasdb#370), not a fault in its beta/se. Through the map it resolves at
-  0.14.1 but fails the ancestry gate (residual 0.219 against 0.06), so it is
-  excluded either way.
+  refused at resolution as `resolution_failed`, and the recorded detail calls
+  its z deflated; that is the effect-consistency check reading its `p_value`,
+  which holds 1 - p/2 (owner ruling of 2026-11-02, opengwasdb#370), not a fault
+  in its beta/se. Through the map it resolves at 0.14.1 but fails the ancestry
+  gate (residual 0.219 against 0.06), so it is excluded either way.
 
-  Until the rebuild publishes, the Store served as OGS-00011 is the
-  3,169-Analysis build of 2026-10-26/27, completed and validated on
-  2026-11-01, from the bundle committed at 373f9a0f, whose notes carry its
-  errata (#225, #401, #403, #412). In that Store the statistics of
-  GCST002047, GCST004461 and GCST90165257, and every cell Reference
-  Completion imputed from them, are wrong and must not be used.
+  The rebuild was published on 2026-11-25, completed under its id: format 0.2.3,
+  3,245 Analyses, 47,920,732 variants. It replaces the 3,169-Analysis Store of
+  2026-10-26/27, completed on 2026-11-01 from the bundle committed at 373f9a0f,
+  whose notes carry its errata (#225, #401, #403, #412); that Store is archived
+  under replaced/20261122T224238Z. Reference Completion left out 668 shared-axis
+  variants on which no Analysis has an association; the Observed-View Check
+  lists them, finds no association on any, and compares the rest with no
+  mismatch (opengwasdb#490). In the completed Dense Component's own variant
+  table, 844,992 of 14,564,257 rows carry no rsid where the shared table has one
+  (opengwasdb#481): a lookup by rsid over Dense Analyses misses those variants,
+  and a lookup by ALID or position finds them. No statistic is affected. The
+  owner approved marking it validated on 2026-11-25, after its benchmark on the
+  published Store (opengwasdb
+  docs/benchmark-output/opengwasdb_ogs00011_hybrid_benchmark.html).
+
+  2026-11-25: recipe amended (#530, epic #520) to add `post.rho` and
+  `post.clumps` with `post.ld_stores` (EUR: the `hgdp1kgp-v2-EUR-k10.store` LD
+  Store). These amendments are the owner's, accepted on #522.
+
+  2026-11-25: rewritten to format 0.3.0 (#499, epic #520) by `opengwasdb
+  rewrite-release` (no `--convert-legacy`: the source is 0.2.3) at opengwasdb
+  0.21.0 (931ac166), from the completed 0.2.3 release OGS-00011-completed. The
+  rewrite took 2 h 35 min (19:15:21-21:50:27Z, peak RSS 85.2 GB), the validation
+  of the result in `publish-rewrite` 35 min 40 s (peak 10.5 GB). The rewrite
+  asked the source and the staged release 142 questions, 9 ALID probes, 20 range
+  probes, 16 Indexed Variant Subset questions and 3 rsID misses; every answer
+  matched. Size 167,840,022,356 to 165,420,689,705 bytes: the fixed-width ALID
+  pair and `variant_offsets.npy` give way to the ALID, position and source_alid
+  sidecars, and the root `index.sqlite` and the Dense Component's variant table,
+  index files and overview are dropped. The Dense Component reads the shared
+  sidecars through `dense/dense_to_shared.npy`, and keeps `dense/index.sqlite`
+  for `completion_quality`. Counts are unchanged: 3,245 Analyses, 47,920,732
+  variants. The rsID gap of opengwasdb#481 is closed: the Dense Component's rows
+  read the shared rsIDs, 844,992 of 14,564,257 rows that carried none in 0.2.3
+  (none the other way, none that differ); a lookup by rsID over the Dense
+  Component alone found nothing for rs761832497 at 0.2.3 and every Dense
+  Analysis now. `source_alid`, counted over the 47,920,732 rows of the shared
+  table: 47,920,110 rows equal `alid` and 622 are empty, none lifted. The 622
+  are the rows completion added to the shared axis from the LD panel. The
+  completion log counts 845,652 new panel variants on the Dense axis (14,564,257
+  rows, against 13,718,605 in the construction reference), and 845,030 of those
+  were already rows of the observed-only shared table, observed in the Ragged
+  Overflow, so they rightly keep their own ALID; 845,030 + 622 = 845,652. The
+  Observed-View Check counts 668 differently: the observed-only release's shared
+  rows (47,920,778) that no row of the completed axis (47,920,732) carries, so
+  47,920,778 - 668 + 622 = 47,920,732 and 47,920,110 + 668 = 47,920,778. The
+  0.2.3 release holds the same state on every row, and the rewrite reads it from
+  the shared table, not from the Dense copy, which was blank (opengwasdb#449).
+  Acceptance criterion 3 of #499 is met by this count. The manifest's
+  `provenance.chain_file` is pyliftover_builtin_hg19_hg38 because a Hybrid build
+  records the built-in chain whenever it is given none, and nothing was lifted.
+  The validation keeps its one warning, GCST90271757's
+  `eaf_orientation.unverified` (345 overlapping variants, fewer than 500),
+  carried unchanged from the 0.2.3 record and recorded under
+  `rewrite.carried_warnings`; the owner ruled on 2026-11-25 (#520 comment
+  7185997253, item 4; recorded in ADR 0043's amendment) that this carried
+  warning does not stop publication. It was published with no deviation under
+  `publish-rewrite`; the 0.2.3 Store and its records are archived under
+  replaced/20261125T215224Z.
+
+  2026-11-26: top-hit counts recounted, Rho and Clumps added in place (#532,
+  epic #520). The owner approved the run on 2026-11-26 (command, host, budget
+  and publication effect) and the in-place recount (#520 comment 7202276131,
+  item 10): the stored `n_hits_5e8`, `n_hits_5e6` and `n_hits_5e4` of a
+  completed Hybrid were stale (opengwas/opengwasdb#509), and the validator's
+  rule `analyses.top_hit_counts` refused the first attempt (21 Analyses had more
+  loci and unclumped rows than n_hits_5e8). An unforced `pixi run -e workflow
+  release OGS-00011` (ADR 0044, engine 0.26.0 (964ac1b2), with #533) staged a
+  reflink copy and ran `completion-recount-top-hits` (2.6 s), `opengwasdb
+  build-dense-rho` (2,144.6 s, 5,263,390 Analysis pairs, the largest of the
+  priority Stores), `opengwasdb clump --ld-store
+  EUR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR/hgdp1kgp-v2-EUR-k10.store`
+  (590.6 s), the overview (2.1 s) and validate (2,307.7 s), from 21:07:34 to
+  22:31:55 UTC (1 h 24 min 21 s wall, peak RSS 27,512,904 kB; 1-minute load
+  average 76 at the start and 69 at the end, 80 on average, up to 123). The new
+  record is `passed_with_warnings` for the one warning it carried
+  (GCST90271757's `eaf_orientation.unverified`, accepted by exact message) and
+  register's note that the Analyses were resolved with opengwasdb 0.14.1 and the
+  Store was built with 0.21.0. has_rho and has_clumps are true, n_loci_5e8 is
+  327,706 and n_unclumped_5e8 4,109,382; store_bytes 165,482,030,621. The
+  recount changed `n_hits_*` for 3,047 of 3,245 Analyses (1,028 in n_hits_5e8,
+  2,080 in n_hits_5e6, 3,037 in n_hits_5e4; the rule now passes) and no other
+  analyses.tsv column: every other cell is identical to the archive's, in the
+  same order, and the file gains only `n_loci_5e8` and `n_unclumped_5e8`. Read
+  without pysam, rho_matrix is 3,245 x 3,245 (10,268,476 of 10,526,780
+  off-diagonal pairs finite, the rest null), rho_row gives 3,244 pairs, the
+  Clumps read, a sample of 14 Analyses has `top_hits` counts equal to the stored
+  n_hits_* at all three thresholds, and z, se and eaf of four Analyses
+  (including GCST90271757) equal the archived Store's. The previous Store,
+  records and Validation Record are archived at replaced/20261126T210738Z.
+
+  Staged 0.4.0 Observed-Only recipe (#566, #589, 2026-12-03). This paragraph and
+  the Build Recipe beside it belong to the staged registry checkout used for the
+  0.4.0 rebuild beside the serving 0.3.0 Release
+  (docs/staged-release-cutover.md); the serving bundle, its Store and the
+  catalogue's `current` are not changed by it. It is stage 1 of the owner's
+  order of 1 Dec 2026: the build phase only, completion_state observed_only,
+  with no complete block, no HM3 Indexed Variant Subset, no Rho, no Top-Hit step
+  and no Clumps. Reference Completion, the HM3 subset, Rho, Top Hits and Clumps
+  follow on the staged Release once the CPRA completion panels and LD Stores are
+  registered (opengwas/opengwasdb#526, #576). The build pins the GRCh38 Byte
+  Genome /data/opengwasdb/reference/grch38/GRCh38.primary.bytes and the derived
+  dbSNP 157 table /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b.
+  That table supersedes the `cpra-rsids-v4` the ticket names: it holds the same
+  v4 data (the lowest rs number names a disputed CPRA, the owner's D3 ruling on
+  opengwas/opengwasdb#367) with opengwas/opengwasdb#536's receipt, decided on
+  #566's run on 2 Dec 2026. The Variant Reference is the format-2 CPRA list
+  /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz
+  (#577, resource gnomad-v4-common-hg38-cpra), the same gnomAD v4.1 keys as the
+  format-1 list the 0.3.0 build read, re-spelt REF first and left-aligned on the
+  same Byte Genome. Membership is unchanged: analyses.tsv and the sidecars are
+  byte-identical to the serving 0.3.0 bundle's, and admit the Analyses the
+  serving Store holds. OGS-00011's earlier declarations carry forward unchanged
+  through that analyses.tsv: the reviewed p-value tests
+  (resources/generators/gwas-catalog-eur-hybrid/p-value-tests.tsv; the MR-MEGA
+  Analyses stay excluded), the MAF-threshold overrides
+  (maf-threshold-overrides.tsv) and sidecars/exclusions.tsv (1,641 rows). Among
+  the overrides, GCST90572747 is held to a MAF floor of 0.1 (case-control, N
+  6,355: 0 of 42 hits false at 0.1; opengwas/opengwasdb#371), which the earlier
+  notes did not state. The 89 re-pooled accessions of #557 are not added here:
+  whether and how they join is an open owner question on #566.
+
+  The 0.3.0 recipe's `on-rsid-conflict: drop` is not carried into this one. With
+  --dbsnp the 0.4.0 builder names every variant from the dbSNP table and does
+  not consult that policy (opengwasdb 0.33.0, variants/routing/route.py), and
+  the Stores Increment route refuses a 0.4.0 Build that declares it
+  (src/ogstores/source_record.py, ADR 0045): the staged Release must be able to
+  take an Increment. OGS-00032's recipe never declared it.
+
+  Re-pooled joiners (#557, 2026-12-05). This bundle adds the 89 Analyses that
+  #557's ancestry correction moves into hybrid__European (`European, NR` now
+  groups as European rather than Multiple/Mixed), from the frozen Source
+  Inventory gwas-catalog-ssf-eur-hybrid-2026-12-04 (6,308 candidates, 4,962
+  ready). It supersedes the staged 0.4.0 paragraph's statement that membership
+  is unchanged. Membership moves from 3,245 to 3,317 Analyses, and none leaves.
+  Seventy-two join, all assigned EUR: 71 quantitative and GCST90132314 (coronary
+  artery disease), case-control on the log-OR scale with 181,522 cases and
+  984,168 controls. Four acquired joiners are excluded as
+  no_build_eligible_rows. GCST004131, GCST004132 and GCST004133 write no allele
+  frequency, so no row meets the MAF floor. GCST004787 publishes its effect only
+  in a `logor` column, which GWAS-SSF does not name, and it is refused rather
+  than remapped, as #478 refused. EBI has no harmonised GRCh38 file for the
+  other 13, which are not acquired.
+  resources/generators/gwas-catalog-eur-hybrid/repool-557-2026-12-04-dispositions.tsv
+  gives each of the 89's disposition. The 0.3.0 resolution is kept (owner ruling
+  of 4 Dec 2026): the Resolution Records come from opengwasdb 0.14.1 (1230629a),
+  measured against the format-1 gnomAD list gnomad-v4-common-hg38-v2, in the
+  checkpoint 0.3.0 resolved into (release config `resolver`). Of 4,962 records,
+  4,858 are reused unchanged and 104 are resolved afresh: the 76 new sources,
+  three whose reviewed sample size changed, and the 25 that failed, which the
+  resolver always re-runs and which all fail again. Five members carry the
+  curated candidate table's reviewed counts: GCST90301704 (Preeclampsia) has
+  192,399 controls, not 1,728, and GCST90454540 to GCST90454543 (Long COVID)
+  have 3,018, 6,450, 2,964 and 6,396 cases, not 319, 433, 265 and 379. Their
+  sample sizes are unchanged, except GCST90301704's (3,456 to 194,127). Every
+  other cell of an existing row of analyses.tsv, ancestry.tsv, sd_estimation.tsv
+  and reference_overlap.tsv is unchanged. Fifteen Analyses excluded as
+  resolution_failed are now effect_consistency_refused, from the same records
+  (#563), and analyses.tsv gains its `p_value_test` column (#563). The Build
+  Recipe is #566's; build.yaml also states `indexed_subsets: []`, whose reason
+  follows.
 
 source_collection:
   source_collection_id: gwas-catalog-ssf
@@ -148,26 +302,37 @@ build:
     # 2026-11-22). --checkpoint lets a failed build --resume (#227).
     n-workers: 10
     checkpoint: true
-    # A variant its sources name with two rsids stores none, and the build
-    # counts them (#225, opengwasdb#306).
-    on-rsid-conflict: drop
+    # #225's on-rsid-conflict: drop is not carried (#566): with --dbsnp the
+    # 0.4.0 builder names every variant from the dbSNP table and does not
+    # consult it, and the Increment route refuses a 0.4.0 Build declaring it.
     source-reader-capability: opengwasdb.gwas-ssf
     source-assembly: hg38
+    # The 0.4.0 Build Recipe (#566, #572): the GRCh38 Byte Genome and the
+    # derived dbSNP 157 table cpra-rsids-v4b (decided on #566's run, 2 Dec 2026).
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
   post:
     top_hits: false
     overview: true
 
-# The maintained hm3 Indexed Variant Subset, plus #225's overflow-only: skip:
-# an hm3 ALID only the Hybrid's Overflow carries stays out of the subset, which
-# records how many (opengwasdb#324).
-indexed_subsets:
-  - name: hm3
-    resource_id: hapmap3-hg38
-    variant_list: /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt
-    reference_assembly: GRCh38
-    checksum: 4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398
-    options:
-      overflow-only: skip
+# Stage 1 of the 0.4.0 rebuild (#566) declares no Indexed Variant Subset; the
+# hm3 subset follows on the staged Release (opengwas/opengwasdb#526, #576).
+indexed_subsets: []
+indexed_subsets_opt_out: >-
+  Staged 0.4.0 Observed-Only build, stage 1 of the owner's order of 1 Dec 2026
+  (#566): the HM3 Indexed Variant Subset follows on the staged Release once the
+  CPRA completion panels and LD Stores are registered (opengwas/opengwasdb#526,
+  #576).
+
+# The resolver OGS-00011's Resolution Records come from (#557; owner ruling of
+# 4 Dec 2026 at Gate A): its 0.3.0 resolution is kept, not re-resolved at the
+# pinned engine. opengwasdb 0.14.1 (1230629a), read-only from the environment
+# #491's resolve ran in, against the format-1 gnomAD list with the same keys as
+# the build's CPRA list, which 0.14.1 cannot read. Its checkpoint is 79e2d2c3.
+resolver:
+  executable: /data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb
+  commit: 1230629a2c0958851f8ed5e1bcc8db9472b7516a
+  variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz
 
 defaults:
   # Collection-wide facts the GWAS Catalog adapter does not write (#283): the
@@ -281,4 +446,4 @@ runtime:
   min_free_gb: 50
 
 output:
-  work_root: /data/opengwasdb/work/gwas-catalog-eur-hybrid
+  work_root: /data/opengwasdb/work/ogs00011-557-20261204

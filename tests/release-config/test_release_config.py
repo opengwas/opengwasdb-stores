@@ -756,22 +756,28 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         self.assertEqual(config.target_ancestry, "EUR")
         self.assertEqual(len(config.effect_placeholder_exclusions), 48)
         self.assertEqual(set(config.maf_filter_exempt_analyses), {"GCST90428462", "GCST90428463"})
-        # The resolver is passed the settings OGS-00011 was resolved under (#478).
+        # The resolver is passed the settings OGS-00011 was resolved under (#478), and
+        # since #557 by the same resolver, which the config declares (owner ruling of
+        # 4 Dec 2026): opengwasdb 0.14.1 and the format-1 list it reads. The Build
+        # Recipe keeps the format-2 CPRA list (#577). Each is asserted as an exact value.
         release = yaml.safe_load((REPO_ROOT / "stores/OGS-00011/release.yaml").read_text())
         resolved = next(
-            command for command in release["generator"]["commands"]
-            if command.startswith("opengwasdb resolve-analyses")
-        ).split()
+            command.split() for command in release["generator"]["commands"]
+            if command.split()[1:2] == ["resolve-analyses"]
+        )
         settings = resolved[4:resolved.index("--n-workers")]
-        # The registered 0.3.0 record keeps the format-1 path it was resolved with; the
-        # recipe now pins the format-2 CPRA list (#577). Each is asserted as an exact value.
         v1 = "/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz"
         v2 = "/data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz"
-        current = resolver_settings(config)
-        recorded, recipe = settings.index(v1), current.index(v2)
-        self.assertEqual(recorded, recipe)
-        self.assertEqual(settings[:recorded] + settings[recorded + 1:],
-                         current[:recipe] + current[recipe + 1:])
+        self.assertEqual(resolver_settings(config), settings)
+        self.assertEqual(settings[settings.index("--variant-reference") + 1], v1)
+        self.assertEqual(config.build_options["variant-reference"], v2)
+        declared = config.base.resolver
+        self.assertEqual(
+            declared.executable,
+            "/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb",
+        )
+        self.assertEqual(declared.commit, "1230629a2c0958851f8ed5e1bcc8db9472b7516a")
+        self.assertEqual(declared.variant_reference, v1)
 
     def test_the_gwas_catalog_snapshots_refrozen_for_the_metadata_columns_keep_their_inventories(self) -> None:
         """#347 re-froze the three snapshots under new ids for two new Source Metadata Table

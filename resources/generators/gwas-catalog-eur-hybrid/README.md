@@ -160,6 +160,17 @@ checks, run on each of the 76 read whole, add 17 rows to
 - GCST004131/2/3 write no frequency, so, like the eight above, they fail the
   MAF floor and are not exempted.
 
+`repool-557-2026-12-04-dispositions.tsv` (`analysis_id`, `disposition`,
+`reason`, `evidence`) records what the OGS-00011 bundle regenerated from that
+inventory did with each of the 89. 72 joined and 4 are excluded as
+`no_build_eligible_rows`: GCST004131/2/3 for want of a frequency, and
+GCST004787 because its effect is only in `logor`. The other 13 were not
+acquired. The `evidence` column quotes the bundle's exclusion detail, the
+Resolution Record's counts and the `ancestry.tsv` assignment. That bundle
+keeps OGS-00011's 0.3.0 resolution (the owner's ruling of 4 Dec 2026), so the
+release config's `resolver` block names opengwasdb 0.14.1 and the format-1
+gnomAD list, and the run reuses 0.3.0's checkpoint `79e2d2c3…`.
+
 `2026-10-24/` holds OGS-00011's set, and `2026-10-20/` the first set, whose
 Source Metadata Table lacks the `source_genome_build` and
 `genotyping_technology` sidecar columns (#347); Chen 2023's and Sun 2018's
