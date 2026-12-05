@@ -388,23 +388,32 @@ class TestBundleContract(unittest.TestCase):
         "OGS-00016": AT_0_23_0,
     }
 
-    def test_ogs_00011_record_is_the_in_place_recount_rho_and_clumps_at_the_lock(self) -> None:
-        """#532 recounted OGS-00011's top-hit counts and added Rho and Clumps in place at engine 0.26.0."""
+    def test_ogs_00011_record_is_the_staged_re_emit_s_until_its_build_validates(self) -> None:
+        """#557 re-emitted OGS-00011's staged 0.4.0 bundle, so its record is Manifest Generation's.
+
+        #532's in-place recount, Rho and Clumps record (engine 0.26.0, 3,245
+        Analyses) stays with the serving 0.3.0 bundle. The staged bundle's
+        record is the emit's: no Store is observed until the staged build
+        validates it, and the Resolution Records come from the declared
+        resolver, opengwasdb 0.14.1 at 1230629a.
+        """
         loaded = bundle.load("OGS-00011", registry_root=REPO_ROOT / "stores")
         validation = loaded.validation
         record_check()
-        self.assertEqual(validation["validator"]["version"], f"opengwasdb@{self.AT_0_26_0}")
+        self.assertEqual(
+            (validation["validator"]["name"], validation["validator"]["version"]),
+            ("manifest_generation.generate_candidate", None),
+        )
+        record_check()
+        self.assertEqual(
+            validation["build_environment"],
+            {"opengwasdb_version": "0.14.1", "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"},
+        )
         observed = validation["observed"]
         record_check()
-        self.assertEqual(
-            (observed["n_analyses"], observed["has_rho"], observed["has_clumps"], observed["n_loci_5e8"]),
-            (3245, True, True, 327706),
-        )
+        self.assertEqual((observed["n_analyses"], observed["format_version"]), (None, None))
         record_check()
-        self.assertEqual(
-            validation["post_additions"][0]["steps"],
-            ["completion-recount-top-hits", "completion-rho", "completion-clump", "completion-overview"],
-        )
+        self.assertEqual(validation["reference_overlap"]["included_measured"], 3317)
 
     def test_ogs_00032_record_is_the_forced_rebuild_and_completion_at_the_lock(self) -> None:
         """#532 rebuilt OGS-00032 without its ten mis-scaled Analyses and completed it, at engine 0.26.0."""
@@ -863,7 +872,8 @@ class TestBundleContract(unittest.TestCase):
         """opengwasdb#370: GCST90446466's `p_value` holds 1 - p/2.
 
         Read through the dedicated reader, the effect-consistency check refuses
-        it on that column, so it is excluded as `resolution_failed`. #487 read
+        it on that column, so it is excluded, as `effect_consistency_refused`
+        since #563 relabelled such refusals (`resolution_failed` before). #487 read
         it through a map without its p column instead; through that map it
         resolves but fails the ancestry gate (residual), so it is excluded
         either way, and #478's re-emit carries no map: every Analysis reads
@@ -879,7 +889,7 @@ class TestBundleContract(unittest.TestCase):
         exclusions = registry / "OGS-00011" / "sidecars" / "exclusions.tsv"
         with open(exclusions, newline="", encoding="utf-8") as handle:
             excluded = {row["analysis_id"]: row for row in csv.DictReader(handle, delimiter="\t")}
-        self.assertEqual(excluded["GCST90446466"]["reason"], "resolution_failed")
+        self.assertEqual(excluded["GCST90446466"]["reason"], "effect_consistency_refused")
         self.assertIn("deflated against the source's own p-value", excluded["GCST90446466"]["detail"])
         self.assertEqual(excluded["GCST90446466"]["exclude_from_build"], "true")
         record_check()

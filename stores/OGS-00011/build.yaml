@@ -14,3 +14,4 @@ build:
 post:
   top_hits: false
   overview: true
+indexed_subsets: []

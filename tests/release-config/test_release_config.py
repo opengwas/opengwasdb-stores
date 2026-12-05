@@ -760,10 +760,15 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         # since #557 by the same resolver, which the config declares (owner ruling of
         # 4 Dec 2026): opengwasdb 0.14.1 and the format-1 list it reads. The Build
         # Recipe keeps the format-2 CPRA list (#577). Each is asserted as an exact value.
+        # The resolve stage ran the resolver, so its argv is quoted in the notes as
+        # evidence (#557), not listed among generator.commands.
         release = yaml.safe_load((REPO_ROOT / "stores/OGS-00011/release.yaml").read_text())
+        self.assertFalse(
+            any("resolve-analyses" in command for command in release["generator"]["commands"])
+        )
         resolved = next(
-            command.split() for command in release["generator"]["commands"]
-            if command.split()[1:2] == ["resolve-analyses"]
+            quoted.split() for quoted in release["notes"].split("`")[1::2]
+            if quoted.split()[1:2] == ["resolve-analyses"]
         )
         settings = resolved[4:resolved.index("--n-workers")]
         v1 = "/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz"
