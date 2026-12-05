@@ -1746,7 +1746,10 @@ bundle was set back to `candidate` by hand first; see ADR 0004.) A killed resolv
 candidate untouched.
 
 The command log in `release.yaml` records the operator invocation and the exact
-`opengwasdb resolve-analyses` argv that ran; the candidate remains `status:
-candidate` until a human accepts it (see the family README's human-review
-section).
+`opengwasdb resolve-analyses` argv that ran. When a separate `--stage resolve`
+run wrote the receipt, the log is that invocation, then the emitting one: the
+stage ran the resolver, so its argv is evidence in the receipt
+(`resolver.argv`, whose sha256 `release.yaml` records), not a command (#557).
+The candidate remains `status: candidate` until a human accepts it (see the
+family README's human-review section).
 

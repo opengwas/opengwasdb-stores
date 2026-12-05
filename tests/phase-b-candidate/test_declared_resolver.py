@@ -440,7 +440,8 @@ class DeclaredResolverTests(unittest.TestCase):
 class GeneratorCommandsTests(unittest.TestCase):
     """release.yaml's generator.commands reproduce the bundle in order (#557 review)."""
 
-    def test_a_split_run_records_the_resolve_invocation_its_resolver_and_the_emit(self) -> None:
+    def test_a_split_run_records_the_resolve_stage_then_the_emit(self) -> None:
+        """The resolve stage runs the resolver, so its argv is evidence in the receipt, not a command."""
         with tempfile.TemporaryDirectory(prefix="generator-commands-") as tmp:
             fixture = FixtureBuilder(Path(tmp)).build()
             self.assertEqual(_run_cli(fixture, "--stage", "resolve").returncode, 0)
@@ -448,12 +449,12 @@ class GeneratorCommandsTests(unittest.TestCase):
             self.assertEqual(emitted.returncode, 0, emitted.stderr)
             release = yaml.safe_load((fixture.registry_root / STORE_ID / "release.yaml").read_text())
             commands = release["generator"]["commands"]
-            self.assertEqual(len(commands), 3, commands)
+            self.assertEqual(len(commands), 2, commands)
             self.assertIn("generate_candidate", commands[0])
             self.assertIn("--stage resolve", commands[0])
-            self.assertIn("resolve-analyses", commands[1])
-            self.assertEqual(commands[1], " ".join(_receipt_of(fixture)["resolver"]["argv"]))
-            self.assertIn("--stage emit", commands[2])
+            self.assertIn("--stage emit", commands[1])
+            self.assertFalse(any("resolve-analyses" in command for command in commands), commands)
+            self.assertIn("resolve-analyses", _receipt_of(fixture)["resolver"]["argv"])
 
     def test_a_single_run_records_itself_then_its_resolver(self) -> None:
         with tempfile.TemporaryDirectory(prefix="generator-commands-") as tmp:

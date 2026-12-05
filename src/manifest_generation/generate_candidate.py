@@ -660,10 +660,11 @@ def stage_render(
         if isinstance(recorded_argv, list) and recorded_argv:
             commands = list(dict.fromkeys([*commands, " ".join(str(t) for t in recorded_argv)]))
         # A receipt written by another invocation (a separate resolve stage):
-        # that command, the resolver it ran, then this one, in order (#557).
+        # that command, then this one, in order (#557). The stage ran the
+        # resolver, so its argv stays evidence in the receipt, not a command.
         invocation = resolver_block.get("invocation") if isinstance(resolver_block, dict) else None
         if isinstance(invocation, str) and invocation and invocation != pipeline.commands[0]:
-            commands = list(dict.fromkeys([invocation, *commands[1:], pipeline.commands[0]]))
+            commands = [invocation, pipeline.commands[0]]
     receipt_sha256 = (
         sha256_file(pipeline.receipt_path) if pipeline.receipt_path.is_file() else None
     )
