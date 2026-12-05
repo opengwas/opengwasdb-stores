@@ -249,10 +249,15 @@ notes: >
   read-only: don't install into it, re-lock it or edit its checkout. To rebuild
   it, run `pixi install --frozen` in a checkout of opengwasdb-stores d185cedc,
   whose pixi.lock pins opengwasdb 1230629a2c0958851f8ed5e1bcc8db9472b7516a, and
-  point `resolver.executable` at the new environment's bin/opengwasdb. Of 4,962
-  records, 4,858 are reused unchanged and 104 are resolved afresh: the 76 new
-  sources, three whose reviewed sample size changed, and the 25 that failed,
-  which the resolver always re-runs and which all fail again.
+  point `resolver.executable` at the new environment's bin/opengwasdb. The first
+  resolve under the block (4 Dec 2026) reused 4,858 of the 4,962 records
+  unchanged and resolved 104 afresh: the 76 new sources, three whose reviewed
+  sample size changed, and the 25 that failed, which the resolver always re-runs
+  and which all failed again. The resolve the receipt records was rerun on 5 Dec
+  2026 so the receipt carries its invocation and the resolver's Variant
+  Reference; it reused the 4,937 successful records and re-ran the same 25,
+  which failed again. generator.commands lists that resolve, the resolver argv
+  it ran and the emit, in order.
 
   Against the serving 0.3.0 bundle, these are all the changes to existing rows.
   Five members carry the curated candidate table's reviewed counts: GCST90301704
