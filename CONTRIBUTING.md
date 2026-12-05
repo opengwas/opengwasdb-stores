@@ -353,8 +353,8 @@ is an accepted Increment Bundle (`increments/<nnnn>/`): a Reference-Completed
 Hybrid's membership changes under the same Store id, as a new Store Release,
 when the increment route splices it and folds it in (ADR 0045). Correcting
 Analytical Metadata after publication is a Release Erratum. The one exception,
-OGS-00011's re-emit under its own id before the first release (#478), is
-recorded in ADR 0004.
+OGS-00011's re-emit under its own id before the first release (#478), extended
+to its staged 0.4.0 rebuild (#557), is recorded in ADR 0004.
 
 This is the *only* home for a Release Bundle. The family-first archive that
 once sat beside it held bundles in the pre-ADR-0022 schema and is gone (#252):
