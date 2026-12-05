@@ -51,6 +51,7 @@ pixi run python3 -m manifest_generation.providers.gwas_catalog.write_acquisition
   --pass rescue_upstream_harmonised=$R/eur-hybrid-rescue-upstream-harmonised-manifest.tsv \
   --pass refresh_2026_11_19=$R/eur-hybrid-download-refresh-2026-11-19-manifest.tsv \
   --pass reacquire_changed_upstream=$R/eur-hybrid-download-reacquire-2026-11-20-manifest.tsv \
+  --pass repool_557_2026_12_04=$R/eur-hybrid-download-repool-557-2026-12-04-manifest.tsv \
   --retire resources/generators/gwas-catalog-eur-hybrid/acquisition-retirements.tsv \
   --out <dir>/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
 # 5. The Source Metadata Table:
@@ -67,11 +68,11 @@ so a candidate that leaves is retired by name, never dropped by silence. The
 pass lineage records each one with its reason and last status. Naming an
 Analysis no pass covers is refused.
 
-`release-eur-hybrid-full.yaml` names the set written on 2026-11-20 from the
-GWAS Catalog's 2026-11-19 release, kept read-only with a `SHA256SUMS` in
-`$R/connectors/2026-11-20/`. Against OGS-00011's set (`2026-10-24/`, curated
-from the 2026-07-10 release) the `hybrid__European` pool moved from 6,035 to
-6,219 candidates, and from 4,783 to 4,886 ready Analyses:
+The set written on 2026-11-20 from the GWAS Catalog's 2026-11-19 release is
+kept read-only with a `SHA256SUMS` in `$R/connectors/2026-11-20/`. Against
+OGS-00011's set (`2026-10-24/`, curated from the 2026-07-10 release) the
+`hybrid__European` pool moved from 6,035 to 6,219 candidates, and from 4,783
+to 4,886 ready Analyses:
 
 - 187 candidates joined. 186 are new to the catalogue, and one,
   GCST90129505, moved from `hybrid__East-Asian` and was already on disk. 103
@@ -122,6 +123,56 @@ read whole (#491):
   with a finite effect and positive standard error") and the record's
   `skip_reason: no_source_p_value` both name the wrong cause.
 
+`release-eur-hybrid-full.yaml` names the set written on 2026-12-04, kept
+read-only with a `SHA256SUMS` in `$R/connectors/2026-12-04/` (#557). Its
+candidate table, `$R/connectors/2026-12-04/store-candidates-analyses.tsv`
+(sha256 `95917443e45b3eac4f2bce7090a98339fe70b7d268cfc7c690c99a6799948ed6`), is the same 2026-11-19 release curated by `ebi-studies.r`
+at `6c8ec3a9` (#557, PR #562). That revision corrects two things:
+- **Ancestry.** `major_group_for_row` drops an `NR` beside a real group, so a
+  study whose ancestry reads `European, NR` is European rather than
+  Multiple/Mixed. This moves the 89 into the pool.
+- **Sample size.** Numberless case and control counts are now read, which
+  changes study designs and counts, among them GCST90132314's 181,522 cases.
+  It moves no candidate in or out of the pool.
+
+The pool moves from 6,219 to 6,308 candidates and from 4,886 to 4,962 ready
+Analyses:
+
+- 89 candidates join `hybrid__European`, none leaves. The
+  `repool_557_2026_12_04` pass acquired 76 of them into the mirror (21.4 GB,
+  each at the size EBI advertises), GCST90132314 among them. EBI publishes no
+  harmonised GRCh38 file for the other 13 (`missing_remote_harmonised_yaml`).
+- No existing row of the Acquisition Manifest changes. In the Source Metadata
+  Table, 14 Analyses that were already ready get corrected case, control or
+  sample counts, and GCST008970, which was never ready, becomes case-control.
+
+`repool-557-2026-12-04.tsv` lists the 89 (`analysis_id`, `change`, `detail`):
+each one acquired, with its sha256, or not acquired, with EBI's evidence. #491's
+checks, run on each of the 76 read whole, add 17 rows to
+`score-declarations.tsv` and nothing to the other reviewed tables:
+- the p-value scan finds no false and no lost hit. The largest median |Δ| is
+  0.083 (GCST90267390);
+- GCST004787 writes its effect in `logor`, which is not a GWAS-SSF spelling,
+  and leaves `beta` and `odds_ratio` empty on every row. The reader therefore
+  finds no effect, and the Analysis contributes no row. Read as the log-OR,
+  `logor` shows no false or lost hit among 2,691 hits (median |Δ| 1e-4);
+- no source writes the placeholder effect or an all-zero frequency;
+- GCST004131/2/3 write no frequency, so, like the eight above, they fail the
+  MAF floor and are not exempted.
+
+`repool-557-2026-12-04-dispositions.tsv` (`analysis_id`, `disposition`,
+`reason`, `evidence`) records what the OGS-00011 bundle regenerated from that
+inventory did with each of the 89. 72 joined and 4 are excluded as
+`no_build_eligible_rows`: GCST004131/2/3 for want of a frequency, and
+GCST004787 because its effect is only in `logor`. GCST004787 stays excluded:
+as #478 did, it is refused rather than remapped, by the orchestrator's ruling
+under the owner's delegation (#557 comment 7427110614). The other 13 were not
+acquired. The `evidence` column quotes the bundle's exclusion detail, the
+Resolution Record's counts and the `ancestry.tsv` assignment. That bundle
+keeps OGS-00011's 0.3.0 resolution (the owner's ruling of 4 Dec 2026), so the
+release config's `resolver` block names opengwasdb 0.14.1 and the format-1
+gnomAD list, and the run reuses 0.3.0's checkpoint `79e2d2c3…`.
+
 `2026-10-24/` holds OGS-00011's set, and `2026-10-20/` the first set, whose
 Source Metadata Table lacks the `source_genome_build` and
 `genotyping_technology` sidecar columns (#347); Chen 2023's and Sun 2018's
@@ -131,7 +182,7 @@ A release config whose `source_collection.connectors` names them freezes its
 Selection with `pixi run inventory-freeze --config <release config>` (or the
 entry point's `freeze` stage) into `resources/inventories/`, and preflights it
 with `pixi run preflight --config <release config>`. The full release names
-`gwas-catalog-ssf-eur-hybrid-2026-11-20`. The two pilot configs keep their
+`gwas-catalog-ssf-eur-hybrid-2026-12-04`. The two pilot configs keep their
 `2026-10-24` snapshots, and the full release's `2026-10-24` inventory TSV is
 byte-identical to `gwas-catalog-ssf-eur-hybrid-2026-09-22.tsv`, the one
 OGS-00011 was built from. A later acquisition, or a changed Selection, is a
@@ -198,6 +249,26 @@ pixi run generate-candidate OGS-00011 \
   --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml \
   --cores 64
 ```
+
+**The resolver install the receipt depends on (#557).** The config's
+`resolver` block declares opengwasdb 0.14.1 at commit `1230629a`, the engine
+OGS-00011's 0.3.0 Resolution Records came from, so the rerun resolves (and
+reuses) under that engine rather than the Stores' locked one. Its executable is
+`/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb`,
+in the install `/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default`.
+The install's opengwasdb version and `resolve_manifest.py` checksum enter the
+settings digest; the receipt's contract records the launcher's path and the
+commit. `verify` and `emit` refuse a launcher that is missing, resolves outside
+that install or names a missing interpreter, and an install at another commit.
+Keep that install read-only: don't install into it, re-lock it or edit its
+checkout. To rebuild it, check out opengwasdb-stores `d185cedc` (its
+`pixi.lock`, sha256 `752776fe…f408`, pins opengwasdb
+`1230629a2c0958851f8ed5e1bcc8db9472b7516a`) into a new directory and run
+`pixi install --frozen`; then point the block's `executable` at that
+environment's `bin/opengwasdb`. A rebuilt or repointed install needs a fresh
+receipt: rerun the resolve stage. If the rebuilt install reports another
+version or checksum, the settings digest changes too and every record is
+resolved again.
 
 The resolver owns the worker pool and the per-Analysis checkpoints, so
 `--cores` is passed to `opengwasdb resolve-analyses`. Every run reuses each
@@ -391,8 +462,11 @@ numeric threshold.
 deterministically from the header of every ready inventory row:
 
 ```sh
+# <snapshot_id> is the one release-eur-hybrid-full.yaml names
+# (source_collection.inventory.snapshot_id), gwas-catalog-ssf-eur-hybrid-2026-12-04
+# since #557:
 pixi run python3 -m manifest_generation.providers.gwas_catalog.derive_score_declarations \
-  --inventory resources/inventories/gwas-catalog-ssf-eur-hybrid-2026-11-20.tsv
+  --inventory resources/inventories/<snapshot_id>.tsv
 ```
 
 The synonym table is fixed and case-sensitive (the OGS-00011 admission

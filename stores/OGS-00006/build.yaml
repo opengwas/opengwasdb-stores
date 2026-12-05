@@ -1,18 +1,11 @@
 store_id: OGS-00006
 layout: ragged
-completion_state: reference_completed
+completion_state: observed_only
 build:
   command: build-ragged-ssf
-  options: {}
-post:
-  top_hits: true
-  overview: false
-  clumps: true
-  ld_stores:
-    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR/hgdp1kgp-v2-EUR-k10.store
-complete:
-  command: complete-ragged
   options:
-    ld-panel: /data/opengwasdb/reference/ld
-    ancestry: EUR
-    n-workers: 32
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+post:
+  top_hits: false
+  overview: false

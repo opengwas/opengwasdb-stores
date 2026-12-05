@@ -236,15 +236,18 @@ releases:
   OGS-00011:
     built_analyses: 3169
     built_baseline_ref: af266cc3
-    intended_source_inventory: 6219
+    intended_source_inventory: 6308
     intended_state: frozen
-    intended_source: 'frozen Source Inventory gwas-catalog-ssf-eur-hybrid-2026-11-20; manifest is the selected subset'
+    intended_source: 'frozen Source Inventory gwas-catalog-ssf-eur-hybrid-2026-12-04; manifest is the selected subset'
     baseline_note: >-
       The published Store's 3,169 Analyses, as the #203 re-emit (af266cc3)
       admitted them. #478 re-emits the bundle from the GWAS Catalog's
       2026-11-19 release at opengwasdb 0.14.1: 13 leave, refused at resolution
       (#403, #412, opengwasdb#371, ADR 0069), and 89 join. The retired
-      3,317-Analysis Store of 2026-09-30 (26fb1ec) predates both.
+      3,317-Analysis Store of 2026-09-30 (26fb1ec) predates both. #557's
+      staged 0.4.0 re-emit, from the 2026-12-04 inventory (6,308 candidates),
+      adds 72 of its 89 re-pooled Analyses to #478's 3,245 and removes none:
+      3,317 Analyses, a different set from the retired Store's.
     published_format: '0.2.0'
     host_validation: >-
       published Store reference-completed and validated 2026-11-01 through the

@@ -89,6 +89,9 @@ GCST004030	GCST004030	skipped	non_quantitative_effect_scale				binary_trait					
 GCST004074	GCST004074	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
 GCST004075	GCST004075	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
 GCST004076	GCST004076	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
+GCST004131	GCST004131	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
+GCST004132	GCST004132	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
+GCST004133	GCST004133	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST004137	GCST004137	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
 GCST004158	GCST004158	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
 GCST004162	GCST004162	passed		source		1.10337	estimated_from_source_maf	8427116						20000	0.01	0.5	1.10337	0.012657	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
@@ -187,6 +190,9 @@ GCST004747	GCST004747	skipped	non_quantitative_effect_scale				binary_trait					
 GCST004748	GCST004748	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST004749	GCST004749	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST004750	GCST004750	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
+GCST004770	GCST004770	passed		source		1.00215	estimated_from_source_maf	2276761						20000	0.01	0.5	1.00215	0.00817219	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST004772	GCST004772	passed		source		1.0018	estimated_from_source_maf	2276761						20000	0.01	0.5	1.0018	0.00730998	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST004787	GCST004787	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST004824	GCST004824	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
 GCST004826	GCST004826	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
 GCST004833	GCST004833	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
@@ -247,6 +253,9 @@ GCST005223	GCST005223	passed		source		1.08293	estimated_from_source_maf	2429413	
 GCST005232	GCST005232	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
 GCST005314	GCST005314	passed		source		1.18139	estimated_from_source_maf	8738949						20000	0.01	0.5	1.18139	0.025938	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST005327	GCST005327	passed		source		0.41947	estimated_from_source_maf	9149204						20000	0.01	0.5	0.41947	0.132515	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST005344	GCST005344	passed		source		1.074	estimated_from_source_maf	8518480						20000	0.01	0.5	1.074	0.0435213	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST005345	GCST005345	passed		source		1.02032	estimated_from_source_maf	9368493						20000	0.01	0.5	1.02032	0.0323421	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST005346	GCST005346	passed		source		1.09773	estimated_from_source_maf	9671179						20000	0.01	0.5	1.09773	0.0592617	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST005348	GCST005348	passed		source		1.46277	estimated_from_source_maf	16203003						20000	0.01	0.5	1.46277	0.427408	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST005350	GCST005350	passed		source		1.09269	estimated_from_source_maf	10324090						20000	0.01	0.5	1.09269	0.0645474	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST005362	GCST005362	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
@@ -1686,6 +1695,7 @@ GCST90102624	GCST90102624	passed		source		1.00007	estimated_from_source_maf	2451
 GCST90103632	GCST90103632	passed		source		0.342195	estimated_from_source_maf	8146075						20000	0.01	0.5	0.342195	0.0208278	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90103633	GCST90103633	passed		source		0.222373	estimated_from_source_maf	8235043						20000	0.01	0.5	0.222373	0.0121174	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90103634	GCST90103634	passed		source		0.204104	estimated_from_source_maf	8753613						20000	0.01	0.5	0.204104	0.00947369	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90103635	GCST90103635	passed		source		0.225972	estimated_from_source_maf	7632132						20000	0.01	0.5	0.225972	0.00792505	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90104003	GCST90104003	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90104004	GCST90104004	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90104005	GCST90104005	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
@@ -1826,6 +1836,7 @@ GCST90129635	GCST90129635	passed		source		0.940384	estimated_from_source_maf	907
 GCST90132223	GCST90132223	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90132226	GCST90132226	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90132313	GCST90132313	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
+GCST90132314	GCST90132314	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90134254	GCST90134254	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90134279	GCST90134279	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90134288	GCST90134288	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
@@ -2028,6 +2039,30 @@ GCST90255375	GCST90255375	skipped	non_quantitative_effect_scale				binary_trait	
 GCST90255613	GCST90255613	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90255676	GCST90255676	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90255677	GCST90255677	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
+GCST90255778	GCST90255778	passed		source		0.887519	estimated_from_source_maf	8552766						20000	0.01	0.5	0.887519	0.00960355	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255779	GCST90255779	passed		source		0.822395	estimated_from_source_maf	8552766						20000	0.01	0.5	0.822395	0.0438088	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255780	GCST90255780	passed		source		0.876364	estimated_from_source_maf	8552766						20000	0.01	0.5	0.876364	0.0319727	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255781	GCST90255781	passed		source		0.834893	estimated_from_source_maf	8552766						20000	0.01	0.5	0.834893	0.00898401	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255782	GCST90255782	passed		source		0.795272	estimated_from_source_maf	8552766						20000	0.01	0.5	0.795272	0.00861494	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255783	GCST90255783	passed		source		0.795103	estimated_from_source_maf	8552766						20000	0.01	0.5	0.795103	0.00864839	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255784	GCST90255784	passed		source		0.833159	estimated_from_source_maf	8552766						20000	0.01	0.5	0.833159	0.0089398	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255785	GCST90255785	passed		source		0.85931	estimated_from_source_maf	8552766						20000	0.01	0.5	0.85931	0.00925911	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255786	GCST90255786	passed		source		0.660808	estimated_from_source_maf	8552766						20000	0.01	0.5	0.660808	0.0071348	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255787	GCST90255787	passed		source		0.829343	estimated_from_source_maf	8552766						20000	0.01	0.5	0.829343	0.00892636	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255788	GCST90255788	passed		source		0.875815	estimated_from_source_maf	8552766						20000	0.01	0.5	0.875815	0.0467121	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255789	GCST90255789	passed		source		0.784661	estimated_from_source_maf	8552766						20000	0.01	0.5	0.784661	0.0417674	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255790	GCST90255790	passed		source		0.784645	estimated_from_source_maf	8552766						20000	0.01	0.5	0.784645	0.0417445	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255791	GCST90255791	passed		source		0.822243	estimated_from_source_maf	8552766						20000	0.01	0.5	0.822243	0.0436244	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255792	GCST90255792	passed		source		0.847089	estimated_from_source_maf	8552766						20000	0.01	0.5	0.847089	0.0449565	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255793	GCST90255793	passed		source		0.651986	estimated_from_source_maf	8552766						20000	0.01	0.5	0.651986	0.0346237	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255794	GCST90255794	passed		source		0.815556	estimated_from_source_maf	8552766						20000	0.01	0.5	0.815556	0.0432963	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255795	GCST90255795	passed		source		0.82469	estimated_from_source_maf	8552766						20000	0.01	0.5	0.82469	0.0300852	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255796	GCST90255796	passed		source		0.786493	estimated_from_source_maf	8552766						20000	0.01	0.5	0.786493	0.0286547	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255797	GCST90255797	passed		source		0.786406	estimated_from_source_maf	8552766						20000	0.01	0.5	0.786406	0.0286906	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255798	GCST90255798	passed		source		0.824122	estimated_from_source_maf	8552766						20000	0.01	0.5	0.824122	0.0300829	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255799	GCST90255799	passed		source		0.849953	estimated_from_source_maf	8552766						20000	0.01	0.5	0.849953	0.0309332	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255800	GCST90255800	passed		source		0.653569	estimated_from_source_maf	8552766						20000	0.01	0.5	0.653569	0.0237286	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90255801	GCST90255801	passed		source		0.815127	estimated_from_source_maf	8552766						20000	0.01	0.5	0.815127	0.0296311	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90256401	GCST90256401	passed		source		1.53501	estimated_from_source_maf	43035						20000	0.01	0.5	1.53501	0.0653779	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90256402	GCST90256402	passed		source		1.5576	estimated_from_source_maf	44143						20000	0.01	0.5	1.5576	0.0743797	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90256405	GCST90256405	passed		source		0.485916	estimated_from_source_maf	42891						20000	0.01	0.5	0.485916	0.0141349	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
@@ -2228,6 +2263,13 @@ GCST90267362	GCST90267362	passed		source		1.00717	estimated_from_source_maf	5889
 GCST90267363	GCST90267363	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90267364	GCST90267364	passed		source		1.00167	estimated_from_source_maf	4906245						20000	0.01	0.5	1.00167	0.00112324	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90267372	GCST90267372	failed	no_qualifying_evidence	source			estimated_from_source_maf	0						0	0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	unavailable: no_qualifying_evidence
+GCST90267385	GCST90267385	passed		source		0.801323	estimated_from_source_maf	10516925						20000	0.01	0.5	0.801323	0.00456834	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90267386	GCST90267386	passed		source		0.815666	estimated_from_source_maf	10518325						20000	0.01	0.5	0.815666	0.00460661	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90267387	GCST90267387	passed		source		0.957921	estimated_from_source_maf	10518343						20000	0.01	0.5	0.957921	0.00537586	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90267388	GCST90267388	passed		source		0.829579	estimated_from_source_maf	10520977						20000	0.01	0.5	0.829579	0.00471338	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90267389	GCST90267389	passed		source		0.839129	estimated_from_source_maf	10521672						20000	0.01	0.5	0.839129	0.00472934	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90267390	GCST90267390	passed		source		0.862174	estimated_from_source_maf	10521480						20000	0.01	0.5	0.862174	0.00541053	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90267391	GCST90267391	passed		source		0.782352	estimated_from_source_maf	10521639						20000	0.01	0.5	0.782352	0.0045784	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90267408	GCST90267408	passed		source		7.41293	estimated_from_source_maf	4656188						20000	0.01	0.5	7.41293	0.255832	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90267409	GCST90267409	passed		source		6.79662	estimated_from_source_maf	4656794						20000	0.01	0.5	6.79662	0.234291	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90267410	GCST90267410	passed		source		3.09656	estimated_from_source_maf	4650925						20000	0.01	0.5	3.09656	0.121771	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
@@ -3301,6 +3343,16 @@ GCST90435147	GCST90435147	skipped	non_quantitative_effect_scale				binary_trait	
 GCST90435148	GCST90435148	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90435150	GCST90435150	passed		source		0.937524	estimated_from_source_maf	7385484						20000	0.01	0.5	0.937524	0.00725036	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90435254	GCST90435254	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
+GCST90435258	GCST90435258	passed		source		12.3852	estimated_from_source_maf	9164347						20000	0.01	0.5	12.3852	0.0574533	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435259	GCST90435259	passed		source		7.34951	estimated_from_source_maf	9164347						20000	0.01	0.5	7.34951	0.0344233	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435260	GCST90435260	passed		source		6.18104	estimated_from_source_maf	9164347						20000	0.01	0.5	6.18104	0.0290622	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435261	GCST90435261	passed		source		5.7143	estimated_from_source_maf	9164347						20000	0.01	0.5	5.7143	0.0261272	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435262	GCST90435262	passed		source		0.0725734	estimated_from_source_maf	9164347						20000	0.01	0.5	0.0725734	0.000335154	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435263	GCST90435263	passed		source		1.18232	estimated_from_source_maf	9164349						20000	0.01	0.5	1.18232	0.00544183	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435264	GCST90435264	passed		source		0.493033	estimated_from_source_maf	9164282						20000	0.01	0.5	0.493033	0.00230053	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435265	GCST90435265	passed		source		7.68464	estimated_from_source_maf	9164323						20000	0.01	0.5	7.68464	0.0352498	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435266	GCST90435266	passed		source		2.69517	estimated_from_source_maf	9163794						20000	0.01	0.5	2.69517	0.0122722	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90435267	GCST90435267	passed		source		3.08763	estimated_from_source_maf	9164323						20000	0.01	0.5	3.08763	0.0143191	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90435353	GCST90435353	passed		source		4.67605	estimated_from_source_maf	9121586						20000	0.01	0.5	4.67605	0.013435	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90435354	GCST90435354	passed		source		5.93158	estimated_from_source_maf	9125448						20000	0.01	0.5	5.93158	0.0169388	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90435355	GCST90435355	passed		source		9.0028	estimated_from_source_maf	9135522						20000	0.01	0.5	9.0028	0.0267934	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
@@ -4475,6 +4527,30 @@ GCST90668013	GCST90668013	skipped	non_quantitative_effect_scale				binary_trait	
 GCST90668014	GCST90668014	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90668015	GCST90668015	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
 GCST90668016	GCST90668016	skipped	non_quantitative_effect_scale				binary_trait								0.01	0.5			opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	case-control effect scale; phenotype-SD estimation not applicable
+GCST90668049	GCST90668049	passed		source		18.6979	estimated_from_source_maf	3677444						20000	0.01	0.5	18.6979	0.189159	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668050	GCST90668050	passed		source		18.7738	estimated_from_source_maf	3677444						20000	0.01	0.5	18.7738	0.192731	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668051	GCST90668051	passed		source		26.9503	estimated_from_source_maf	3677444						20000	0.01	0.5	26.9503	0.361314	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668052	GCST90668052	passed		source		23.6191	estimated_from_source_maf	3677444						20000	0.01	0.5	23.6191	0.286319	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668053	GCST90668053	passed		source		2.79975	estimated_from_source_maf	3677444						20000	0.01	0.5	2.79975	0.00877937	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668054	GCST90668054	passed		source		3.477	estimated_from_source_maf	3677444						20000	0.01	0.5	3.477	0.0125352	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668055	GCST90668055	passed		source		3.97015	estimated_from_source_maf	3677444						20000	0.01	0.5	3.97015	0.0150121	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668056	GCST90668056	passed		source		4.29307	estimated_from_source_maf	3677444						20000	0.01	0.5	4.29307	0.0173986	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668057	GCST90668057	passed		source		5.11783	estimated_from_source_maf	3677444						20000	0.01	0.5	5.11783	0.023832	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668058	GCST90668058	passed		source		6.06707	estimated_from_source_maf	3677444						20000	0.01	0.5	6.06707	0.0316332	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668059	GCST90668059	passed		source		6.76589	estimated_from_source_maf	3677444						20000	0.01	0.5	6.76589	0.037171	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668060	GCST90668060	passed		source		5.16032	estimated_from_source_maf	3677444						20000	0.01	0.5	5.16032	0.0229009	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668061	GCST90668061	passed		source		6.59042	estimated_from_source_maf	3677444						20000	0.01	0.5	6.59042	0.0332181	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668062	GCST90668062	passed		source		6.73107	estimated_from_source_maf	3677444						20000	0.01	0.5	6.73107	0.0348829	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668063	GCST90668063	passed		source		6.29497	estimated_from_source_maf	3677444						20000	0.01	0.5	6.29497	0.0313701	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668064	GCST90668064	passed		source		8.32573	estimated_from_source_maf	3677444						20000	0.01	0.5	8.32573	0.0474073	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668065	GCST90668065	passed		source		11.4053	estimated_from_source_maf	3677444						20000	0.01	0.5	11.4053	0.0800472	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668066	GCST90668066	passed		source		10.365	estimated_from_source_maf	3677444						20000	0.01	0.5	10.365	0.0677259	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668067	GCST90668067	passed		source		26.188	estimated_from_source_maf	3674886						20000	0.01	0.5	26.188	0.261989	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668068	GCST90668068	passed		source		34.5557	estimated_from_source_maf	3674886						20000	0.01	0.5	34.5557	0.445798	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668069	GCST90668069	passed		source		33.4546	estimated_from_source_maf	3674886						20000	0.01	0.5	33.4546	0.417833	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668070	GCST90668070	passed		source		3.97364	estimated_from_source_maf	3677444						20000	0.01	0.5	3.97364	0.0254036	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668071	GCST90668071	passed		source		4.57339	estimated_from_source_maf	3677444						20000	0.01	0.5	4.57339	0.0308479	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
+GCST90668072	GCST90668072	passed		source		4.63322	estimated_from_source_maf	3677444						20000	0.01	0.5	4.63322	0.0316055	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90671996	GCST90671996	passed		source		2.64565	estimated_from_source_maf	6405511						20000	0.01	0.5	2.64565	0.328044	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90672009	GCST90672009	warning		source		241.054	estimated_from_source_maf	4666268						20000	0.01	0.5	241.054	103.42	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	
 GCST90672010	GCST90672010	passed		source		0.851897	estimated_from_source_maf	4666268						20000	0.01	0.5	0.851897	0.00629193	opengwasdb@1230629a2c0958851f8ed5e1bcc8db9472b7516a	

@@ -56,6 +56,7 @@ left every other key of theirs unchanged.
 | `trait_ontology_mapping` | Yes | The Canonical Trait Mapping Table (below). |
 | `column_map` | No; required exactly when `build.options.source-reader-capability` is `opengwasdb.column-map` | The Column Map the release reads its sources through: `builtin: <name>` or `path: <file>`, one of the two (below, #292). |
 | `region_policy` | No | For a region-filtered release, the regions acquisition filters its files to (below, #300). |
+| `resolver` | No | For a release that keeps an earlier resolution, the resolver its Resolution Records come from: `executable`, `commit` and an optional `variant-reference` (below, #557). |
 | `runtime` | No | `cores` (default 1, capped at 64 by preflight) and `min_free_gb` (default 0). |
 | `output` | Yes | `work_root`: the root of the Store Release's Work Root, absolute or repository-relative like every path here. The resolution root is deployment configuration and `output.resolution_root` is refused (#284). |
 
@@ -289,6 +290,59 @@ contract: a changed map makes every Resolution Record stale and the resolver
 re-resolves them. The Column Map's contract and how Store Release Build uses it
 are in [Source connectors](source-connectors.md) and the
 [release metadata schema](../release-metadata-schema.md#column-map-binding).
+
+### `resolver`
+
+A release resolves with the pinned engine, and its resolver measures overlap
+against the build's `variant-reference`. A release that keeps an earlier
+resolution names the resolver its Resolution Records come from instead (#557):
+
+- `executable` is the absolute path of an `opengwasdb` launcher, used
+  read-only. Its install is the parent of the directory the path names, as
+  written: a symlink's target does not move it. The launcher must be an
+  executable file that resolves inside that install, and its `#!` line must
+  name an interpreter in the install's `bin/` that is itself an executable
+  file.
+- `commit` is the exact 40-character commit that executable's install records
+  (`direct_url.json`).
+- `variant-reference` (optional) is the Variant Reference the resolver is
+  passed, when it is not the build's: an older engine reads only the format it
+  was released with. `build.yaml` keeps the build's own, and
+  `sidecars/reference_overlap.tsv` names the one the resolver measured against.
+
+An explicit `null` for the block or for `variant-reference` is refused. Omit
+the key instead.
+
+The settings digest takes the engine version and the `resolve_manifest.py`
+digest from that install, not from the interpreter that runs Manifest
+Generation. So a run finds the checkpoint those records were resolved into and
+reuses every record whose fingerprint still matches. Before the resolver starts,
+the resolve stage refuses:
+
+- a missing executable;
+- a launcher that resolves outside the declared install, or whose interpreter
+  is outside its `bin/` or missing;
+- an install recording another commit.
+
+The receipt is refused if the resolver's index reports another commit. The
+contract adds `opengwasdb_executable`, `opengwasdb_commit`,
+`resolver_variant_reference` and `resolver_variant_reference_sha256`, so
+`verify` and `emit` refuse a candidate when:
+
+- that executable is missing, resolves outside the install, or names a
+  missing interpreter or one outside the install's `bin/`;
+- the install records another commit or holds another `resolve_manifest.py`;
+- the Variant Reference's path or bytes have changed, or the file is missing;
+- the run's resolver index reports a version or commit other than the
+  receipt's.
+
+The launcher's and the interpreter's own bytes are not hashed: the identity
+is the install's recorded version and commit and its `resolve_manifest.py`.
+
+A config without the block composes exactly the settings digest and contract
+it did before (`tests/release-config/test_resolver_settings_digests.py` pins
+them). ADR 0035's #557 note records why this exception to the locked engine
+exists: the owner's Gate A ruling of 4 Dec 2026.
 
 ### Reference Resources
 
