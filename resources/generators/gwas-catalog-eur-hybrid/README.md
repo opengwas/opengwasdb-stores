@@ -164,7 +164,9 @@ checks, run on each of the 76 read whole, add 17 rows to
 `reason`, `evidence`) records what the OGS-00011 bundle regenerated from that
 inventory did with each of the 89. 72 joined and 4 are excluded as
 `no_build_eligible_rows`: GCST004131/2/3 for want of a frequency, and
-GCST004787 because its effect is only in `logor`. The other 13 were not
+GCST004787 because its effect is only in `logor`. GCST004787 stays excluded:
+as #478 did, it is refused rather than remapped, by the orchestrator's ruling
+under the owner's delegation (#557 comment 7427110614). The other 13 were not
 acquired. The `evidence` column quotes the bundle's exclusion detail, the
 Resolution Record's counts and the `ancestry.tsv` assignment. That bundle
 keeps OGS-00011's 0.3.0 resolution (the owner's ruling of 4 Dec 2026), so the
@@ -247,6 +249,23 @@ pixi run generate-candidate OGS-00011 \
   --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml \
   --cores 64
 ```
+
+**The resolver install the receipt binds (#557).** The config's `resolver`
+block declares opengwasdb 0.14.1 at commit `1230629a`, the engine OGS-00011's
+0.3.0 Resolution Records came from, so the rerun resolves (and reuses) under
+that engine rather than the Stores' locked one. Its executable is
+`/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb`,
+and the receipt binds the install
+`/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default`: its version,
+commit and `resolve_manifest.py` checksum enter the settings digest, and
+`verify` and `emit` refuse a launcher that is missing, outside that install or
+at another commit. Keep that install read-only: don't install into it, re-lock
+it or edit its checkout. To rebuild it, check out opengwasdb-stores `d185cedc`
+(its `pixi.lock`, sha256 `752776fe…f408`, pins opengwasdb
+`1230629a2c0958851f8ed5e1bcc8db9472b7516a`) into a new directory and run
+`pixi install --frozen`; then point the block's `executable` at that
+environment's `bin/opengwasdb`. A rebuilt install must report the same version
+and checksum, or the settings digest changes and every record is resolved again.
 
 The resolver owns the worker pool and the per-Analysis checkpoints, so
 `--cores` is passed to `opengwasdb resolve-analyses`. Every run reuses each
