@@ -106,9 +106,15 @@ gate, becomes **Rehearsal Run**, so that no Preflight builds anything.
   names that executable, the exact commit its install must record and the
   Variant Reference it reads. Only then does the resolve stage check the
   declared commit in place of the lock's, and refuse a launcher outside the
-  declared install. The receipt binds the declared executable, commit and
-  Variant Reference by content, and `verify` refuses a resolver index or
-  install that differs from them. A config without the block is held to the
+  declared install. The settings digest takes the install's version and
+  `resolve_manifest.py` digest; the receipt's contract records the
+  executable's path, the commit and the Variant Reference's path and sha256.
+  `verify` checks that the launcher exists, resolves inside the install and
+  names an existing interpreter in its `bin/`; that the install records the
+  commit and holds that module; that the Variant Reference's path and bytes
+  are unchanged; and that the resolver index reports the receipt's version
+  and commit. It does not hash the launcher or the interpreter themselves. A
+  config without the block is held to the
   lock as before, and Store Release Build's guard is unchanged: the build
   still runs the locked engine. The exception is the resolver's identity
   only, declared and checked, never an executable substituted on `PATH`.

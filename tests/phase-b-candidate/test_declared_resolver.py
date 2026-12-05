@@ -261,6 +261,24 @@ class DeclaredResolverTests(unittest.TestCase):
         with self.assertRaisesRegex(CandidateError, "not a launcher of the install"):
             compute_resolution_contract(self._config())
 
+    def _link_to_another_install(self) -> None:
+        """Replace the declared launcher by a link to another install whose metadata and module match."""
+        other = _prior_install(self.fixture.root / "other-env")
+        self.executable.unlink()
+        os.symlink(other, self.executable)
+
+    def test_a_launcher_linked_into_another_install_is_refused(self) -> None:
+        self._declare()
+        self._link_to_another_install()
+        with self.assertRaisesRegex(CandidateError, "leaves the install"):
+            compute_resolution_contract(self._config())
+
+    def test_a_launcher_whose_interpreter_is_gone_is_refused(self) -> None:
+        self._declare()
+        (self.executable.parent / "python3").unlink()
+        with self.assertRaisesRegex(CandidateError, "interpreter .* is not an executable file"):
+            compute_resolution_contract(self._config())
+
     def test_an_executable_with_no_resolver_module_is_refused(self) -> None:
         _module(self.executable).unlink()
         self._declare()
@@ -350,6 +368,18 @@ class DeclaredResolverTests(unittest.TestCase):
     def test_verify_refuses_a_removed_executable(self) -> None:
         self._resolved()
         self.executable.unlink()
+        self.assertTrue(any("is not an executable file" in f for f in self._verify()), self._verify())
+        self._assert_emit_refused()
+
+    def test_verify_refuses_a_launcher_linked_into_another_install(self) -> None:
+        self._resolved()
+        self._link_to_another_install()
+        self.assertTrue(any("leaves the install" in f for f in self._verify()), self._verify())
+        self._assert_emit_refused()
+
+    def test_verify_refuses_a_launcher_whose_interpreter_is_gone(self) -> None:
+        self._resolved()
+        (self.executable.parent / "python3").unlink()
         self.assertTrue(any("is not an executable file" in f for f in self._verify()), self._verify())
         self._assert_emit_refused()
 

@@ -298,8 +298,11 @@ against the build's `variant-reference`. A release that keeps an earlier
 resolution names the resolver its Resolution Records come from instead (#557):
 
 - `executable` is the absolute path of an `opengwasdb` launcher, used
-  read-only. It must be an executable file whose `#!` line runs an interpreter
-  in the same install's `bin/`.
+  read-only. Its install is the parent of the directory the path names, as
+  written: a symlink's target does not move it. The launcher must be an
+  executable file that resolves inside that install, and its `#!` line must
+  name an interpreter in the install's `bin/` that is itself an executable
+  file.
 - `commit` is the exact 40-character commit that executable's install records
   (`direct_url.json`).
 - `variant-reference` (optional) is the Variant Reference the resolver is
@@ -317,7 +320,8 @@ reuses every record whose fingerprint still matches. Before the resolver starts,
 the resolve stage refuses:
 
 - a missing executable;
-- a launcher outside the declared install;
+- a launcher that resolves outside the declared install, or whose interpreter
+  is outside its `bin/` or missing;
 - an install recording another commit.
 
 The receipt is refused if the resolver's index reports another commit. The
@@ -325,11 +329,15 @@ contract adds `opengwasdb_executable`, `opengwasdb_commit`,
 `resolver_variant_reference` and `resolver_variant_reference_sha256`, so
 `verify` and `emit` refuse a candidate when:
 
-- that executable is missing or no longer launches the install;
+- that executable is missing, resolves outside the install, or names a
+  missing interpreter or one outside the install's `bin/`;
 - the install records another commit or holds another `resolve_manifest.py`;
 - the Variant Reference's path or bytes have changed, or the file is missing;
 - the run's resolver index reports a version or commit other than the
   receipt's.
+
+The launcher's and the interpreter's own bytes are not hashed: the identity
+is the install's recorded version and commit and its `resolve_manifest.py`.
 
 A config without the block composes exactly the settings digest and contract
 it did before (`tests/release-config/test_resolver_settings_digests.py` pins

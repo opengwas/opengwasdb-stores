@@ -2238,22 +2238,34 @@ def resolver_tool_identity(config: CandidateConfiguration) -> tuple[str, str | N
 def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
     """A declared resolver's version and resolve_manifest.py digest.
 
-    Refuses an executable that is absent, a launcher that does not run the
-    declared install's own interpreter, and an install that records another
-    commit: the identity is read from the install's files, so they must be the
-    ones the launcher runs.
+    The install is the declared executable's own directory's parent, taken as
+    written, never a symlink's target. Refuses an executable that is absent; a
+    launcher that resolves outside that install; a launcher whose shebang
+    interpreter is not in the install's ``bin/`` or is not an executable file;
+    and an install that records another commit. The identity is read from the
+    install's files, so they must be the ones the launcher runs.
     """
     launcher = Path(declared.executable)
     if not launcher.is_file() or not os.access(launcher, os.X_OK):
         raise CandidateError(f"resolver.executable {declared.executable} is not an executable file")
-    prefix = launcher.resolve().parents[1]
+    prefix = launcher.absolute().parents[1]
+    if not launcher.resolve().is_relative_to(prefix.resolve()):
+        raise CandidateError(
+            f"resolver.executable {declared.executable} resolves to {launcher.resolve()}, which "
+            f"leaves the install {prefix}"
+        )
     with launcher.open("rb") as handle:
         first = handle.readline(4096).decode("utf-8", "replace").strip()
     interpreter = first[2:].split()[0] if first.startswith("#!") and first[2:].split() else ""
-    if not interpreter or Path(interpreter).parent != prefix / "bin":
+    if not interpreter or Path(interpreter).parent.resolve() != (prefix / "bin").resolve():
         raise CandidateError(
             f"resolver.executable {declared.executable} is not a launcher of the install {prefix}: "
             f"it runs {interpreter or 'no interpreter'!r}, not one in {prefix / 'bin'}"
+        )
+    if not Path(interpreter).is_file() or not os.access(interpreter, os.X_OK):
+        raise CandidateError(
+            f"resolver.executable {declared.executable}'s interpreter {interpreter} "
+            "is not an executable file"
         )
     identity = engine.identify(declared.executable)
     if identity.commit != declared.commit:
