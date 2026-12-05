@@ -2,9 +2,10 @@ store_id: OGS-00011
 label: eur-hybrid-full
 association_coverage: gwas
 access_posture: public
-status: candidate
+status: accepted
 derived_from: null
 created_at: '2026-12-05T01:45:40Z'
+accepted_at: '2026-12-05T00:32:24Z'
 source_snapshot_id: gwas-catalog-ssf-eur-hybrid-2026-12-04
 source_snapshot:
   inventory_snapshot_id: gwas-catalog-ssf-eur-hybrid-2026-12-04
@@ -18,8 +19,13 @@ generator:
   commands:
   - python3 -m manifest_generation.generate_candidate OGS-00011 --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml
     --work-root /data/opengwasdb/work/ogs00011-557-20261204 --cores 16 --stage resolve
+  - 'sed -i -E ''s/^status: (validated|accepted)$/status: candidate/'' stores/OGS-00011/release.yaml'
   - python3 -m manifest_generation.generate_candidate OGS-00011 --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml
     --work-root /data/opengwasdb/work/ogs00011-557-20261204 --stage emit
+  - git checkout HEAD -- stores/OGS-00011/reference-overlap-assessment.md stores/OGS-00011/sidecars/allele-check
+  - 'accept (Gate B, accepted by the orchestrator under the owner''s delegation, #557 comments 7427110614
+    and 7428358182): in stores/OGS-00011/release.yaml set status: accepted and accepted_at: ''2026-12-05T00:32:24Z'',
+    state the acceptance in notes, and record these commands'
 description: 'Every ready Analysis in the hybrid__European candidate pool of the EBI GWAS Catalog harmonised
   GWAS-SSF Source Collection, resolved through AF-based ancestry assignment and phenotype-SD effect-scale
   estimation. Mixed study designs: quantitative Analyses carry an empirically estimated phenotype SD,
@@ -215,8 +221,11 @@ notes: 'The candidate pool is 6,308 Analyses (GWAS Catalog release 2026-11-19, w
   []`, whose reason follows.
 
 
-  Candidate status: human review required before acceptance (issue #153). 3317 included, 1645 excluded
-  of 6308 frozen inventory rows.
+  Accepted on 2026-12-05T00:32:24Z: the orchestrator accepted the membership diff (Gate B) under the owner''s
+  delegation (#557 comments 7427110614 and 7428358182). 3317 included, 1645 excluded of 6308 frozen inventory
+  rows. generator.commands holds strings only, so it lists the commands run, in order (the resolve stage;
+  the hand transition back to candidate, under ADR 0004''s 5 Dec 2026 amendment; the emit; the carried
+  files), and states the acceptance as a sentence.
 
 
   Evidence: frozen Source Inventory gwas-catalog-ssf-eur-hybrid-2026-12-04 (sha256 120bbbc61e8992f96d22d1520c06f297e9b2442f49489a77fc7a2d932c06b743);
