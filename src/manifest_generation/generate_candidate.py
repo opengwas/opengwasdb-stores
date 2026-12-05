@@ -96,7 +96,6 @@ from manifest_generation.candidate_workflow import (
     apply_release_policy,
     build_candidate_tables,
     build_resolution_receipt,
-    declared_setting_checksums,
     derive_resolver_manifest,
     load_candidate_configuration,
     map_candidate_trait_ontologies,
@@ -110,8 +109,7 @@ from manifest_generation.candidate_workflow import (
     render_validation_yaml,
     resolver_argv,
     resolver_executable,
-    resolver_settings,
-    resolver_settings_digest,
+    release_settings_digest,
     resolver_tool_identity,
     run_resolver,
     sha256_file,
@@ -371,11 +369,7 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
         raise CandidateError(f"{pipeline.store_id}: release.yaml records no resolver receipt to compare settings with")
     bundle_receipt = read_resolution_receipt(Path(receipt_path))
     recorded_digest = (bundle_receipt.get("resolver") or {}).get("settings_digest")
-    current_digest = resolver_settings_digest(
-        resolver_settings(pipeline.config),
-        declared_checksums=declared_setting_checksums(pipeline.config),
-        tool_identity=resolver_tool_identity(pipeline.config),
-    )
+    current_digest = release_settings_digest(pipeline.config)
     if recorded_digest != current_digest:
         raise CandidateError(
             f"{pipeline.store_id}: the release config's resolver settings ({current_digest}) are not the ones "
@@ -462,11 +456,7 @@ def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
     verify_liftover_chain(pipeline.config)
     # Each set of resolver settings has its own checkpoint, so a Selection
     # resolved under other settings never evicts this one's records (#284).
-    settings_digest = resolver_settings_digest(
-        resolver_settings(pipeline.config),
-        declared_checksums=declared_setting_checksums(pipeline.config),
-        tool_identity=resolver_tool_identity(pipeline.config),
-    )
+    settings_digest = release_settings_digest(pipeline.config)
     checkpoint = area.checkpoint_dir(settings_digest)
     argv = resolver_argv(
         resolver_bin=resolver_bin,
@@ -514,6 +504,7 @@ def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
             settings_digest=settings_digest,
             index=index,
             override=resolver_override(pipeline.args.resolver),
+            invocation=pipeline.commands[0],
         )
         write_resolution_receipt(pipeline.receipt_path, receipt)
     print(
@@ -668,6 +659,11 @@ def stage_render(
         recorded_argv = resolver_block.get("argv") if isinstance(resolver_block, dict) else None
         if isinstance(recorded_argv, list) and recorded_argv:
             commands = list(dict.fromkeys([*commands, " ".join(str(t) for t in recorded_argv)]))
+        # A receipt written by another invocation (a separate resolve stage):
+        # that command, the resolver it ran, then this one, in order (#557).
+        invocation = resolver_block.get("invocation") if isinstance(resolver_block, dict) else None
+        if isinstance(invocation, str) and invocation and invocation != pipeline.commands[0]:
+            commands = list(dict.fromkeys([invocation, *commands[1:], pipeline.commands[0]]))
     receipt_sha256 = (
         sha256_file(pipeline.receipt_path) if pipeline.receipt_path.is_file() else None
     )

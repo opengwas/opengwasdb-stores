@@ -25,7 +25,9 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import os
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,9 +41,9 @@ from manifest_generation.candidate_workflow import (
     derive_resolver_manifest,
     load_candidate_configuration,
     read_analysis_metadata,
+    release_settings_digest,
     render_build_yaml,
     resolver_settings,
-    resolver_settings_digest,
     verify_records,
 )
 from manifest_generation.release_config import ReleaseConfigError
@@ -78,10 +80,19 @@ def _prior_install(root: Path, *, version: str = PRIOR_VERSION, commit: str = PR
         json.dumps({"url": "https://github.com/opengwas/opengwasdb",
                     "vcs_info": {"vcs": "git", "commit_id": commit}})
     )
+    # As pixi writes it: a launcher whose shebang names the install's own
+    # interpreter, here a link to this one, so the fake runs in this environment.
+    (root / "bin").mkdir()
+    os.symlink(sys.executable, root / "bin" / "python3")
     executable = root / "bin" / "opengwasdb"
-    executable.parent.mkdir()
-    shutil.copy2(FAKE_RESOLVER, executable)
+    body = FAKE_RESOLVER.read_text(encoding="utf-8").split("\n", 1)[1]
+    executable.write_text(f"#!{root / 'bin' / 'python3'}\n" + body, encoding="utf-8")
+    executable.chmod(0o755)
     return executable
+
+
+def _module(executable: Path) -> Path:
+    return executable.parents[1] / "lib" / "python3.12" / "site-packages" / "opengwasdb" / "build" / "resolve_manifest.py"
 
 
 class DeclaredResolverTests(unittest.TestCase):
@@ -166,17 +177,21 @@ class DeclaredResolverTests(unittest.TestCase):
             self._flag(resolver_settings(self._config()), "--variant-reference"), str(self.build_axis)
         )
 
-    def test_the_digest_is_the_declared_resolvers_own(self) -> None:
-        self._declare()
-        config = self._config()
-        settings = resolver_settings(config)
+    def _expected_digest(self) -> str:
+        """The digest from the fixture's declared values and file bytes, not from production code."""
+        reference = self.fixture.root / "reference"
+        settings = [
+            "--ancestry-reference", str(reference / "ref_freqs.tsv.gz"),
+            "--ancestry-groups", str(reference / "ancestry_groups.tsv"),
+            "--reference-build", "GRCh38",
+            "--variant-reference", str(self.resolver_axis),
+            "--default-source-reader-capability", "opengwasdb.gwas-ssf",
+            "--maf-floor", "0.01", "--tau", "0.5", "--delta", "0.2",
+            "--n-min", "5000", "--residual-max", "0.06",
+        ]
         files = {
             str(path): _sha256(path.read_bytes())
-            for path in (
-                Path(self._flag(settings, "--ancestry-reference")),
-                Path(self._flag(settings, "--ancestry-groups")),
-                self.resolver_axis,
-            )
+            for path in (reference / "ref_freqs.tsv.gz", reference / "ancestry_groups.tsv", self.resolver_axis)
         }
         payload = {
             "settings": settings,
@@ -184,13 +199,11 @@ class DeclaredResolverTests(unittest.TestCase):
             "opengwasdb_version": PRIOR_VERSION,
             "opengwasdb_resolver_sha256": _sha256(PRIOR_MODULE),
         }
-        expected = _sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
-        self.assertEqual(
-            resolver_settings_digest(
-                settings, tool_identity=candidate_workflow.resolver_tool_identity(config)
-            ),
-            expected,
-        )
+        return _sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
+
+    def test_the_digest_is_the_declared_resolvers_own(self) -> None:
+        self._declare()
+        self.assertEqual(release_settings_digest(self._config()), self._expected_digest())
 
     def test_the_contract_names_the_declared_resolver(self) -> None:
         self._declare()
@@ -199,6 +212,8 @@ class DeclaredResolverTests(unittest.TestCase):
         self.assertEqual(contract["opengwasdb_resolver_sha256"], _sha256(PRIOR_MODULE))
         self.assertEqual(contract["opengwasdb_executable"], str(self.executable))
         self.assertEqual(contract["opengwasdb_commit"], PRIOR_COMMIT)
+        self.assertEqual(contract["resolver_variant_reference"], str(self.resolver_axis))
+        self.assertEqual(contract["resolver_variant_reference_sha256"], _sha256(b"format-1 axis\n"))
 
     def test_a_config_without_the_block_keeps_its_contract_and_settings(self) -> None:
         config = self._config()
@@ -206,6 +221,7 @@ class DeclaredResolverTests(unittest.TestCase):
         contract = compute_resolution_contract(config)
         self.assertNotIn("opengwasdb_executable", contract)
         self.assertNotIn("opengwasdb_commit", contract)
+        self.assertNotIn("resolver_variant_reference", contract)
         self.assertEqual(
             candidate_workflow.resolver_tool_identity(config),
             candidate_workflow._opengwasdb_tool_identity(),
@@ -217,20 +233,76 @@ class DeclaredResolverTests(unittest.TestCase):
         with self.assertRaisesRegex(CandidateError, f"{PRIOR_COMMIT}.*{'2' * 40}|{'2' * 40}.*{PRIOR_COMMIT}"):
             compute_resolution_contract(self._config())
 
+    def test_an_explicit_null_block_or_axis_is_refused_by_name(self) -> None:
+        def null_block(document: dict) -> None:
+            document["resolver"] = None
+
+        self._edit_config(null_block)
+        with self.assertRaisesRegex(ReleaseConfigError, r"resolver is null"):
+            self._config()
+        self._declare(**{"variant-reference": None})
+
+        def null_axis(document: dict) -> None:
+            document["resolver"]["variant-reference"] = None
+
+        self._edit_config(null_axis)
+        with self.assertRaisesRegex(ReleaseConfigError, r"resolver.variant-reference is null"):
+            self._config()
+
+    def test_a_removed_executable_is_refused(self) -> None:
+        self._declare()
+        self.executable.unlink()
+        with self.assertRaisesRegex(CandidateError, "is not an executable file"):
+            compute_resolution_contract(self._config())
+
+    def test_a_launcher_that_is_not_the_declared_installs_is_refused(self) -> None:
+        self._declare()
+        self.executable.write_text("#!/usr/bin/env python3\n" + FAKE_RESOLVER.read_text().split("\n", 1)[1])
+        with self.assertRaisesRegex(CandidateError, "not a launcher of the install"):
+            compute_resolution_contract(self._config())
+
     def test_an_executable_with_no_resolver_module_is_refused(self) -> None:
-        (self.executable.parents[1] / "lib" / "python3.12" / "site-packages" / "opengwasdb"
-         / "build" / "resolve_manifest.py").unlink()
+        _module(self.executable).unlink()
         self._declare()
         with self.assertRaisesRegex(CandidateError, "resolve_manifest.py"):
             compute_resolution_contract(self._config())
 
     # -- end to end -------------------------------------------------------------------
 
-    def _generate(self, *args: str):
+    def _generate(self, *args: str, git_hash: str = PRIOR_COMMIT, **kwargs):
         return _run_cli(
             self.fixture, *args, resolver="opengwasdb",
-            extra_env={"FAKE_RESOLVER_VERSION": PRIOR_VERSION},
+            extra_env={"FAKE_RESOLVER_VERSION": PRIOR_VERSION, "FAKE_RESOLVER_GIT_HASH": git_hash},
+            **kwargs,
         )
+
+    def _verify(self) -> list[str]:
+        config = self._config()
+        rows = read_inventory(self.fixture.inventory_path)
+        manifest = derive_resolver_manifest(
+            rows, config,
+            read_analysis_metadata(self.fixture.provenance_path, [r.analysis_id for r in rows if r.ready]),
+        )
+        run_root = self.fixture.work_root / STORE_ID / "resolver"
+        _, failures = verify_records(
+            manifest,
+            config=config,
+            manifest_path=run_root / "analyses.tsv",
+            receipt_path=run_root / "resolution_receipt.json",
+            index_path=run_root / "index.json",
+        )
+        return failures
+
+    def _assert_emit_refused(self) -> None:
+        emitted = self._generate("--stage", "emit")
+        self.assertNotEqual(emitted.returncode, 0)
+        self.assertFalse((self.fixture.registry_root / STORE_ID).exists())
+
+    def _resolved(self) -> None:
+        self._declare()
+        result = self._generate("--stage", "resolve")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._verify(), [])
 
     def test_a_candidate_resolves_with_the_declared_resolver_and_emits(self) -> None:
         self._declare()
@@ -242,13 +314,8 @@ class DeclaredResolverTests(unittest.TestCase):
         self.assertEqual(self._flag(resolver["argv"], "--variant-reference"), str(self.resolver_axis))
         self.assertIsNone(resolver["override"])
         self.assertEqual(resolver["opengwasdb_version"], PRIOR_VERSION)
-        self.assertEqual(
-            resolver["settings_digest"],
-            resolver_settings_digest(
-                resolver_settings(self._config()),
-                tool_identity=candidate_workflow.resolver_tool_identity(self._config()),
-            ),
-        )
+        self.assertEqual(resolver["opengwasdb_git_hash"], PRIOR_COMMIT)
+        self.assertEqual(resolver["settings_digest"], self._expected_digest())
         directory = self.fixture.registry_root / STORE_ID
         release = yaml.safe_load((directory / "release.yaml").read_text())
         self.assertEqual(release["source_snapshot"]["resolver_opengwasdb_version"], PRIOR_VERSION)
@@ -266,42 +333,107 @@ class DeclaredResolverTests(unittest.TestCase):
         self.assertIn("2" * 40, result.stderr)
         self.assertFalse((self.fixture.work_root / STORE_ID / "resolver" / "resolve.log").exists())
 
-    def test_verify_fails_when_the_declared_install_changes_under_the_receipt(self) -> None:
+    def test_resolve_refuses_an_index_from_another_commit_than_the_declared(self) -> None:
         self._declare()
-        self.assertEqual(self._generate("--stage", "resolve").returncode, 0)
-        module = (self.executable.parents[1] / "lib" / "python3.12" / "site-packages"
-                  / "opengwasdb" / "build" / "resolve_manifest.py")
-        module.write_bytes(PRIOR_MODULE + b"# edited\n")
-        config = self._config()
-        rows = read_inventory(self.fixture.inventory_path)
-        manifest = derive_resolver_manifest(
-            rows, config,
-            read_analysis_metadata(self.fixture.provenance_path, [r.analysis_id for r in rows if r.ready]),
-        )
-        run_root = self.fixture.work_root / STORE_ID / "resolver"
-        _, failures = verify_records(
-            manifest,
-            config=config,
-            manifest_path=run_root / "analyses.tsv",
-            receipt_path=run_root / "resolution_receipt.json",
-            index_path=run_root / "index.json",
-        )
-        self.assertTrue(any("opengwasdb_resolver_sha256" in f for f in failures), failures)
-        emitted = self._generate("--stage", "emit")
-        self.assertNotEqual(emitted.returncode, 0)
-        self.assertFalse((self.fixture.registry_root / STORE_ID).exists())
+        result = self._generate("--stage", "resolve", git_hash="testgithash")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("testgithash", result.stderr)
+        self.assertIn(PRIOR_COMMIT, result.stderr)
+        self.assertFalse((self.fixture.work_root / STORE_ID / "resolver" / "resolution_receipt.json").exists())
+
+    def test_verify_refuses_a_changed_resolver_module(self) -> None:
+        self._resolved()
+        _module(self.executable).write_bytes(PRIOR_MODULE + b"# edited\n")
+        self.assertTrue(any("opengwasdb_resolver_sha256" in f for f in self._verify()))
+        self._assert_emit_refused()
+
+    def test_verify_refuses_a_removed_executable(self) -> None:
+        self._resolved()
+        self.executable.unlink()
+        self.assertTrue(any("is not an executable file" in f for f in self._verify()), self._verify())
+        self._assert_emit_refused()
+
+    def test_verify_refuses_a_changed_resolver_axis_path(self) -> None:
+        self._resolved()
+        moved = self.fixture.root / "reference" / "variants-copy.txt.gz"
+        moved.write_bytes(self.resolver_axis.read_bytes())
+
+        def edit(document: dict) -> None:
+            document["resolver"]["variant-reference"] = str(moved)
+
+        self._edit_config(edit)
+        self.assertTrue(any("resolver_variant_reference was" in f for f in self._verify()), self._verify())
+        self._assert_emit_refused()
+
+    def test_verify_refuses_changed_resolver_axis_bytes(self) -> None:
+        self._resolved()
+        self.resolver_axis.write_bytes(b"another axis\n")
+        self.assertTrue(any("resolver_variant_reference_sha256" in f for f in self._verify()), self._verify())
+        self._assert_emit_refused()
+
+    def test_verify_refuses_a_missing_resolver_axis(self) -> None:
+        self._resolved()
+        self.resolver_axis.unlink()
+        failures = self._verify()
+        self.assertTrue(any(str(self.resolver_axis) in f for f in failures), failures)
+        self._assert_emit_refused()
+
+    def _edit_index(self, key: str, value: str) -> None:
+        index = self.fixture.work_root / STORE_ID / "resolver" / "index.json"
+        data = json.loads(index.read_text())
+        data[key] = value
+        index.write_text(json.dumps(data))
+
+    def test_verify_refuses_an_index_whose_version_differs_from_the_receipt(self) -> None:
+        self._resolved()
+        self._edit_index("opengwasdb_version", "0.99.0")
+        self.assertTrue(any("opengwasdb_version '0.99.0'" in f for f in self._verify()), self._verify())
+        self._assert_emit_refused()
+
+    def test_verify_refuses_an_index_whose_commit_differs_from_the_receipt(self) -> None:
+        self._resolved()
+        self._edit_index("opengwasdb_git_hash", "2" * 40)
+        self.assertTrue(any("opengwasdb_git_hash '" + "2" * 40 in f for f in self._verify()), self._verify())
+        self._assert_emit_refused()
 
     def test_a_second_run_reuses_every_record(self) -> None:
         self._declare()
         self.assertEqual(self._generate("--stage", "resolve").returncode, 0)
         log = self.fixture.root / "second.log"
-        second = _run_cli(
-            self.fixture, "--stage", "resolve", resolver="opengwasdb", resolved_log=log,
-            extra_env={"FAKE_RESOLVER_VERSION": PRIOR_VERSION},
-        )
+        second = self._generate("--stage", "resolve", resolved_log=log)
         self.assertEqual(second.returncode, 0, second.stderr)
         # Only the fixture's controlled failure, which the resolver always re-runs.
         self.assertEqual(log.read_text().split(), ["GCST90000008"])
+
+
+
+class GeneratorCommandsTests(unittest.TestCase):
+    """release.yaml's generator.commands reproduce the bundle in order (#557 review)."""
+
+    def test_a_split_run_records_the_resolve_invocation_its_resolver_and_the_emit(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="generator-commands-") as tmp:
+            fixture = FixtureBuilder(Path(tmp)).build()
+            self.assertEqual(_run_cli(fixture, "--stage", "resolve").returncode, 0)
+            emitted = _run_cli(fixture, "--stage", "emit")
+            self.assertEqual(emitted.returncode, 0, emitted.stderr)
+            release = yaml.safe_load((fixture.registry_root / STORE_ID / "release.yaml").read_text())
+            commands = release["generator"]["commands"]
+            self.assertEqual(len(commands), 3, commands)
+            self.assertIn("generate_candidate", commands[0])
+            self.assertIn("--stage resolve", commands[0])
+            self.assertIn("resolve-analyses", commands[1])
+            self.assertEqual(commands[1], " ".join(_receipt_of(fixture)["resolver"]["argv"]))
+            self.assertIn("--stage emit", commands[2])
+
+    def test_a_single_run_records_itself_then_its_resolver(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="generator-commands-") as tmp:
+            fixture = FixtureBuilder(Path(tmp)).build()
+            self.assertEqual(_run_cli(fixture).returncode, 0)
+            release = yaml.safe_load((fixture.registry_root / STORE_ID / "release.yaml").read_text())
+            commands = release["generator"]["commands"]
+            self.assertEqual(len(commands), 2, commands)
+            self.assertIn("generate_candidate", commands[0])
+            self.assertIn("resolve-analyses", commands[1])
 
 
 if __name__ == "__main__":

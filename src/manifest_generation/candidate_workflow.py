@@ -1571,6 +1571,20 @@ def resolver_settings_digest(
     ).hexdigest()
 
 
+def release_settings_digest(config: CandidateConfiguration) -> str:
+    """The settings digest a release's resolve routes to: the one place it is assembled.
+
+    The full resolve, an increment's settings check and the Resolution Area
+    import all call this: :func:`resolver_settings`, the declared checksums and
+    the resolver's identity (:func:`resolver_tool_identity`).
+    """
+    return resolver_settings_digest(
+        resolver_settings(config),
+        declared_checksums=declared_setting_checksums(config),
+        tool_identity=resolver_tool_identity(config),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Resolver execution and record accounting
 # ---------------------------------------------------------------------------
@@ -1738,6 +1752,7 @@ def verify_records(
         return [], failures + [str(exc)]
     kept, parse_failures = parse_receipt_records(manifest_rows, receipt["records"])
     failures.extend(parse_failures)
+    failures.extend(_index_identity_failures(index_path, receipt))
     try:
         binding = column_map_binding(config)
     except CandidateError as exc:
@@ -1759,6 +1774,36 @@ def verify_records(
         )
     )
     return records, failures
+
+
+def _index_identity_failures(index_path: Path, receipt: Mapping[str, Any]) -> list[str]:
+    """The run's index must name the engine the receipt bound (#557 review).
+
+    Render reads the index's version and commit for provenance, so an index
+    whose ``opengwasdb_version`` or ``opengwasdb_git_hash`` differs from the
+    receipt's resolver block or contract is refused, not reported.
+    """
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []  # _account_index reported it.
+    if not isinstance(index, Mapping):
+        return []
+    resolver = receipt.get("resolver") if isinstance(receipt.get("resolver"), Mapping) else {}
+    contract = receipt.get("contract") if isinstance(receipt.get("contract"), Mapping) else {}
+    expected = {
+        "opengwasdb_version": {resolver.get("opengwasdb_version"), contract.get("opengwasdb_version")},
+        "opengwasdb_git_hash": {resolver.get("opengwasdb_git_hash")}
+        | ({contract["opengwasdb_commit"]} if contract.get("opengwasdb_commit") else set()),
+    }
+    failures = []
+    for key, wanted in expected.items():
+        if len(wanted) != 1 or index.get(key) not in wanted:
+            failures.append(
+                f"resolver index {index_path} reports {key} {index.get(key)!r}, but the resolution "
+                f"receipt bound {sorted(map(str, wanted))}; the index is not the run's"
+            )
+    return failures
 
 
 def parse_receipt_records(
@@ -2191,7 +2236,25 @@ def resolver_tool_identity(config: CandidateConfiguration) -> tuple[str, str | N
 
 
 def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
-    """A declared resolver's version and resolve_manifest.py digest; refuses another commit."""
+    """A declared resolver's version and resolve_manifest.py digest.
+
+    Refuses an executable that is absent, a launcher that does not run the
+    declared install's own interpreter, and an install that records another
+    commit: the identity is read from the install's files, so they must be the
+    ones the launcher runs.
+    """
+    launcher = Path(declared.executable)
+    if not launcher.is_file() or not os.access(launcher, os.X_OK):
+        raise CandidateError(f"resolver.executable {declared.executable} is not an executable file")
+    prefix = launcher.resolve().parents[1]
+    with launcher.open("rb") as handle:
+        first = handle.readline(4096).decode("utf-8", "replace").strip()
+    interpreter = first[2:].split()[0] if first.startswith("#!") and first[2:].split() else ""
+    if not interpreter or Path(interpreter).parent != prefix / "bin":
+        raise CandidateError(
+            f"resolver.executable {declared.executable} is not a launcher of the install {prefix}: "
+            f"it runs {interpreter or 'no interpreter'!r}, not one in {prefix / 'bin'}"
+        )
     identity = engine.identify(declared.executable)
     if identity.commit != declared.commit:
         raise CandidateError(
@@ -2203,7 +2266,6 @@ def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
         raise CandidateError(
             f"resolver.executable {declared.executable}'s install records no opengwasdb version"
         )
-    prefix = Path(declared.executable).resolve().parents[1]
     modules = {
         found.resolve()
         for found in prefix.glob("lib/python*/site-packages/opengwasdb/build/resolve_manifest.py")
@@ -2286,6 +2348,13 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     if config.base.resolver is not None:
         contract["opengwasdb_executable"] = config.base.resolver.executable
         contract["opengwasdb_commit"] = config.base.resolver.commit
+        # The Variant Reference the declared resolver measured against, by path
+        # and content: a changed or missing file makes the records stale (#557).
+        axis = resolver_variant_reference(config)
+        contract["resolver_variant_reference"] = axis
+        if axis is not None and not Path(axis).is_file():
+            raise CandidateError(f"the resolver's Variant Reference {axis} is not a file")
+        contract["resolver_variant_reference_sha256"] = sha256_file(Path(axis)) if axis else None
     # A Column Map and a liftover chain are part of the contract by checksum, so
     # a record resolved under another one is stale (#292). A release with
     # neither adds no keys, so every existing receipt's contract is unchanged.
@@ -2361,8 +2430,12 @@ def build_resolution_receipt(
     settings_digest: str,
     index: Mapping[str, Any],
     override: Mapping[str, Any] | None = None,
+    invocation: str | None = None,
 ) -> dict[str, Any]:
     """Bind a successful resolver run to its contract and the records it kept.
+
+    ``invocation`` is the Manifest Generation command that ran the resolve
+    stage, so a later emit can record the commands that reproduce its bundle.
 
     ``override`` is the executable that ran in place of the pinned
     ``opengwasdb`` (its ``path`` and ``sha256``), or ``None``: the
@@ -2389,6 +2462,12 @@ def build_resolution_receipt(
             f"{index_version!r} but the installed opengwasdb is "
             f"{contract['opengwasdb_version']!r}; refusing to write a resolution receipt"
         )
+    declared_commit = contract.get("opengwasdb_commit")
+    if declared_commit is not None and index_git_hash != declared_commit:
+        raise CandidateError(
+            f"resolver index reports opengwasdb commit {index_git_hash!r} but the release "
+            f"declares {declared_commit}; refusing to write a resolution receipt"
+        )
     records: dict[str, dict[str, str]] = {}
     for row in manifest_rows:
         record = kept.get(row.analysis_id)
@@ -2406,6 +2485,7 @@ def build_resolution_receipt(
             "opengwasdb_version": index_version,
             "opengwasdb_git_hash": index_git_hash,
             "override": dict(override) if override is not None else None,
+            **({"invocation": invocation} if invocation else {}),
         },
         "contract": contract,
         "resolution_area": str(area.root),

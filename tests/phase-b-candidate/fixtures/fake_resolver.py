@@ -13,7 +13,8 @@ makes it exit non-zero after writing that many records, to test interruption;
 ``FAKE_RESOLVER_LOG`` names a file it appends each Analysis it actually resolves
 to (not the ones it resumes), so a test can see what a run re-resolved;
 ``FAKE_RESOLVER_PAUSE_FILE`` holds it before it writes anything;
-``FAKE_RESOLVER_VERSION`` is the opengwasdb version it reports. Its record
+``FAKE_RESOLVER_VERSION`` and ``FAKE_RESOLVER_GIT_HASH`` are the opengwasdb
+version and commit it reports. Its record
 metrics vary per resolution, as the real resolver's timings do.
 Like the real resolver it re-runs a ``controlled_failure`` record even under
 ``--resume``. A BESD row (``opengwasdb.besd``) must name its ``source_probe_id`` and
@@ -54,6 +55,8 @@ def _opengwasdb_version() -> str:
 #: The distribution version the registry's resolution contract cross-checks, so a
 #: stand-in resolver must report the same one the installed environment has.
 TOOL_VERSION = _opengwasdb_version()
+#: The commit it reports; ``FAKE_RESOLVER_GIT_HASH`` names another engine's (#557).
+GIT_HASH = os.environ.get("FAKE_RESOLVER_GIT_HASH") or "testgithash"
 DEFAULT_OUTCOME = {
     "status": "success",
     "assigned_ancestry": "EUR",
@@ -201,7 +204,7 @@ def compute_fingerprints(row: dict, options: dict) -> dict:
             **chain_fingerprint(options),
         },
         "opengwasdb_version": TOOL_VERSION,
-        "opengwasdb_git_hash": "testgithash",
+        "opengwasdb_git_hash": GIT_HASH,
         "ancestry_reference_id": Path(str(options.get("ancestry_reference", "reference"))).name,
         # Content hashes, as the real resolver records them, so a changed
         # reference invalidates a resumed record here as it does upstream.
@@ -552,7 +555,7 @@ def main(argv: list[str]) -> int:
         "manifest_path": str(manifest_path),
         "records_dir": str(records_dir),
         "opengwasdb_version": TOOL_VERSION,
-        "opengwasdb_git_hash": "testgithash",
+        "opengwasdb_git_hash": GIT_HASH,
         "n_total": len(rows),
         "n_success": n_success,
         "n_resumed": n_resumed,

@@ -98,3 +98,17 @@ gate, becomes **Rehearsal Run**, so that no Preflight builds anything.
   workflows cannot run under different engines without saying so. The module
   knows nothing of either workflow: it reads an executable's install and the
   lock. The Analysis Catalog's surface is unchanged.
+- **Clarified 5 Dec 2026 (#557): a release config may declare the resolver
+  its records come from.** On the owner's Gate A ruling of 4 Dec 2026 on #557,
+  OGS-00011's staged 0.4.0 bundle keeps its 0.3.0 resolution, so it is
+  resolved by opengwasdb 0.14.1 (`1230629a`), not by the commit `pixi.lock`
+  resolves. The release config's `resolver` block (`docs/spec/release-config.md`)
+  names that executable, the exact commit its install must record and the
+  Variant Reference it reads. Only then does the resolve stage check the
+  declared commit in place of the lock's, and refuse a launcher outside the
+  declared install. The receipt binds the declared executable, commit and
+  Variant Reference by content, and `verify` refuses a resolver index or
+  install that differs from them. A config without the block is held to the
+  lock as before, and Store Release Build's guard is unchanged: the build
+  still runs the locked engine. The exception is the resolver's identity
+  only, declared and checked, never an executable substituted on `PATH`.

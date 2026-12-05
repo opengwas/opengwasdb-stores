@@ -812,7 +812,13 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
 
     # -- the resolver, when it is not the pinned engine (#557) -----------------------
     declared_resolver = None
-    if document.get("resolver") is not None:
+    if "resolver" in document:
+        # Omitting the block is the pinned engine; an explicit null is a mistake.
+        if document["resolver"] is None:
+            raise ReleaseConfigError(
+                f"{_where(path, 'resolver')} is null: omit the key for the pinned engine, or "
+                "declare executable and commit"
+            )
         declared_resolver = _declared_resolver(document["resolver"], _where(path, "resolver"))
 
     # -- runtime and Work Root -----------------------------------------------------
@@ -920,9 +926,14 @@ def _declared_resolver(value: Any, where: str) -> DeclaredResolver:
         raise ReleaseConfigError(
             f"{where}.commit {commit!r} must be the exact 40-character commit the install records"
         )
-    axis = block.get("variant-reference")
     variant_reference = None
-    if axis is not None:
+    if "variant-reference" in block:
+        axis = block["variant-reference"]
+        if axis is None:
+            raise ReleaseConfigError(
+                f"{where}.variant-reference is null: omit the key for the build's Variant "
+                "Reference, or name the resolver's own"
+            )
         variant_reference = _text(axis, f"{where}.variant-reference")
         if not Path(variant_reference).is_absolute():
             raise ReleaseConfigError(f"{where}.variant-reference {variant_reference!r} must be an absolute path")
