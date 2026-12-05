@@ -160,6 +160,19 @@ checks, run on each of the 76 read whole, add 17 rows to
 - GCST004131/2/3 write no frequency, so, like the eight above, they fail the
   MAF floor and are not exempted.
 
+`repool-557-2026-12-04-dispositions.tsv` (`analysis_id`, `disposition`,
+`reason`, `evidence`) records what the OGS-00011 bundle regenerated from that
+inventory did with each of the 89. 72 joined and 4 are excluded as
+`no_build_eligible_rows`: GCST004131/2/3 for want of a frequency, and
+GCST004787 because its effect is only in `logor`. GCST004787 stays excluded:
+as #478 did, it is refused rather than remapped, by the orchestrator's ruling
+under the owner's delegation (#557 comment 7427110614). The other 13 were not
+acquired. The `evidence` column quotes the bundle's exclusion detail, the
+Resolution Record's counts and the `ancestry.tsv` assignment. That bundle
+keeps OGS-00011's 0.3.0 resolution (the owner's ruling of 4 Dec 2026), so the
+release config's `resolver` block names opengwasdb 0.14.1 and the format-1
+gnomAD list, and the run reuses 0.3.0's checkpoint `79e2d2c3…`.
+
 `2026-10-24/` holds OGS-00011's set, and `2026-10-20/` the first set, whose
 Source Metadata Table lacks the `source_genome_build` and
 `genotyping_technology` sidecar columns (#347); Chen 2023's and Sun 2018's
@@ -236,6 +249,26 @@ pixi run generate-candidate OGS-00011 \
   --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml \
   --cores 64
 ```
+
+**The resolver install the receipt depends on (#557).** The config's
+`resolver` block declares opengwasdb 0.14.1 at commit `1230629a`, the engine
+OGS-00011's 0.3.0 Resolution Records came from, so the rerun resolves (and
+reuses) under that engine rather than the Stores' locked one. Its executable is
+`/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb`,
+in the install `/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default`.
+The install's opengwasdb version and `resolve_manifest.py` checksum enter the
+settings digest; the receipt's contract records the launcher's path and the
+commit. `verify` and `emit` refuse a launcher that is missing, resolves outside
+that install or names a missing interpreter, and an install at another commit.
+Keep that install read-only: don't install into it, re-lock it or edit its
+checkout. To rebuild it, check out opengwasdb-stores `d185cedc` (its
+`pixi.lock`, sha256 `752776fe…f408`, pins opengwasdb
+`1230629a2c0958851f8ed5e1bcc8db9472b7516a`) into a new directory and run
+`pixi install --frozen`; then point the block's `executable` at that
+environment's `bin/opengwasdb`. A rebuilt or repointed install needs a fresh
+receipt: rerun the resolve stage. If the rebuilt install reports another
+version or checksum, the settings digest changes too and every record is
+resolved again.
 
 The resolver owns the worker pool and the per-Analysis checkpoints, so
 `--cores` is passed to `opengwasdb resolve-analyses`. Every run reuses each

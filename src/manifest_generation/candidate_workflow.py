@@ -63,6 +63,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import yaml
 
+from ogstores import engine
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
     SUPERPOPULATIONS,
@@ -106,7 +107,7 @@ from manifest_generation.p_value_tests import (
     read_maf_threshold_overrides,
     read_p_value_tests,
 )
-from manifest_generation.release_config import ReleaseConfig, load_release_config
+from manifest_generation.release_config import DeclaredResolver, ReleaseConfig, load_release_config
 from manifest_generation.connector_tsv import FreezeError
 from manifest_generation.freeze import (
     OriginalMissingError,
@@ -1425,9 +1426,9 @@ def resolver_settings(config: CandidateConfiguration) -> list[str]:
     extraction_panel = config.ancestry_block.get("extraction_panel")
     if extraction_panel:
         settings.extend(["--extraction-panel", str(extraction_panel)])
-    axis = config.build_options.get("variant-reference")
+    axis = resolver_variant_reference(config)
     if axis:
-        settings.extend(["--variant-reference", str(axis)])
+        settings.extend(["--variant-reference", axis])
     for spec in _resolve_af_reference_specs(config):
         settings.extend(["--af-reference", spec])
     settings.extend(
@@ -1447,6 +1448,25 @@ def resolver_settings(config: CandidateConfiguration) -> list[str]:
         ]
     )
     return settings
+
+
+def resolver_variant_reference(config: CandidateConfiguration) -> str | None:
+    """The Variant Reference the resolver measures overlap against.
+
+    The release's declared resolver's own (``resolver.variant-reference``, #557)
+    when it names one, else the build's (``build.options.variant-reference``).
+    """
+    declared = config.base.resolver
+    if declared is not None and declared.variant_reference:
+        return declared.variant_reference
+    axis = config.build_options.get("variant-reference")
+    return str(axis) if axis else None
+
+
+def resolver_executable(config: CandidateConfiguration) -> str:
+    """The resolver a release runs: its declared one (#557), else the pinned engine on PATH."""
+    declared = config.base.resolver
+    return declared.executable if declared is not None else DEFAULT_RESOLVER_BIN
 
 
 def resolver_argv(
@@ -1495,7 +1515,10 @@ def _column_map_sha256(spec: str) -> str:
 
 
 def resolver_settings_digest(
-    settings: Sequence[str], *, declared_checksums: Mapping[str, str] | None = None
+    settings: Sequence[str],
+    *,
+    declared_checksums: Mapping[str, str] | None = None,
+    tool_identity: tuple[str, str | None] | None = None,
 ) -> str:
     """The digest that routes a run to its checkpoint in the Resolution Area (#284).
 
@@ -1507,7 +1530,8 @@ def resolver_settings_digest(
     composing the key reads no host file that is declared (#292). It is only a
     routing key -- the resolver checks each Analysis's full fingerprint on
     ``--resume`` -- so a setting it misses causes a re-resolve, never a wrong
-    reuse.
+    reuse. ``tool_identity`` is the resolver's (:func:`resolver_tool_identity`);
+    without it, the installed engine's.
     """
     declared = dict(declared_checksums or {})
     files: dict[str, str] = {}
@@ -1533,7 +1557,9 @@ def resolver_settings_digest(
                 "to resolve against it"
             )
         files[path] = sha256_file(Path(path))
-    version, resolver_sha256 = _opengwasdb_tool_identity()
+    version, resolver_sha256 = (
+        tool_identity if tool_identity is not None else _opengwasdb_tool_identity()
+    )
     payload = {
         "settings": list(settings),
         "file_sha256": files,
@@ -1543,6 +1569,20 @@ def resolver_settings_digest(
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+
+
+def release_settings_digest(config: CandidateConfiguration) -> str:
+    """The settings digest a release's resolve routes to: the one place it is assembled.
+
+    The full resolve, an increment's settings check and the Resolution Area
+    import all call this: :func:`resolver_settings`, the declared checksums and
+    the resolver's identity (:func:`resolver_tool_identity`).
+    """
+    return resolver_settings_digest(
+        resolver_settings(config),
+        declared_checksums=declared_setting_checksums(config),
+        tool_identity=resolver_tool_identity(config),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1712,6 +1752,7 @@ def verify_records(
         return [], failures + [str(exc)]
     kept, parse_failures = parse_receipt_records(manifest_rows, receipt["records"])
     failures.extend(parse_failures)
+    failures.extend(_index_identity_failures(index_path, receipt))
     try:
         binding = column_map_binding(config)
     except CandidateError as exc:
@@ -1733,6 +1774,36 @@ def verify_records(
         )
     )
     return records, failures
+
+
+def _index_identity_failures(index_path: Path, receipt: Mapping[str, Any]) -> list[str]:
+    """The run's index must name the engine the receipt bound (#557 review).
+
+    Render reads the index's version and commit for provenance, so an index
+    whose ``opengwasdb_version`` or ``opengwasdb_git_hash`` differs from the
+    receipt's resolver block or contract is refused, not reported.
+    """
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []  # _account_index reported it.
+    if not isinstance(index, Mapping):
+        return []
+    resolver = receipt.get("resolver") if isinstance(receipt.get("resolver"), Mapping) else {}
+    contract = receipt.get("contract") if isinstance(receipt.get("contract"), Mapping) else {}
+    expected = {
+        "opengwasdb_version": {resolver.get("opengwasdb_version"), contract.get("opengwasdb_version")},
+        "opengwasdb_git_hash": {resolver.get("opengwasdb_git_hash")}
+        | ({contract["opengwasdb_commit"]} if contract.get("opengwasdb_commit") else set()),
+    }
+    failures = []
+    for key, wanted in expected.items():
+        if len(wanted) != 1 or index.get(key) not in wanted:
+            failures.append(
+                f"resolver index {index_path} reports {key} {index.get(key)!r}, but the resolution "
+                f"receipt bound {sorted(map(str, wanted))}; the index is not the run's"
+            )
+    return failures
 
 
 def parse_receipt_records(
@@ -2151,6 +2222,75 @@ def _opengwasdb_tool_identity() -> tuple[str, str | None]:
     return version, resolver_sha256
 
 
+def resolver_tool_identity(config: CandidateConfiguration) -> tuple[str, str | None]:
+    """The version and resolver-module digest of the resolver a release runs.
+
+    The installed engine's (:func:`_opengwasdb_tool_identity`), unless the
+    release config declares its resolver (#557); then that executable's own
+    install's, read from its files, never the current interpreter's.
+    """
+    declared = config.base.resolver
+    if declared is None:
+        return _opengwasdb_tool_identity()
+    return _declared_resolver_identity(declared)
+
+
+def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
+    """A declared resolver's version and resolve_manifest.py digest.
+
+    The install is the declared executable's own directory's parent, taken as
+    written, never a symlink's target. Refuses an executable that is absent; a
+    launcher that resolves outside that install; a launcher whose shebang
+    interpreter is not in the install's ``bin/`` or is not an executable file;
+    and an install that records another commit. The identity is read from the
+    install's files, so they must be the ones the launcher runs.
+    """
+    launcher = Path(declared.executable)
+    if not launcher.is_file() or not os.access(launcher, os.X_OK):
+        raise CandidateError(f"resolver.executable {declared.executable} is not an executable file")
+    prefix = launcher.absolute().parents[1]
+    if not launcher.resolve().is_relative_to(prefix.resolve()):
+        raise CandidateError(
+            f"resolver.executable {declared.executable} resolves to {launcher.resolve()}, which "
+            f"leaves the install {prefix}"
+        )
+    with launcher.open("rb") as handle:
+        first = handle.readline(4096).decode("utf-8", "replace").strip()
+    interpreter = first[2:].split()[0] if first.startswith("#!") and first[2:].split() else ""
+    if not interpreter or Path(interpreter).parent.resolve() != (prefix / "bin").resolve():
+        raise CandidateError(
+            f"resolver.executable {declared.executable} is not a launcher of the install {prefix}: "
+            f"it runs {interpreter or 'no interpreter'!r}, not one in {prefix / 'bin'}"
+        )
+    if not Path(interpreter).is_file() or not os.access(interpreter, os.X_OK):
+        raise CandidateError(
+            f"resolver.executable {declared.executable}'s interpreter {interpreter} "
+            "is not an executable file"
+        )
+    identity = engine.identify(declared.executable)
+    if identity.commit != declared.commit:
+        raise CandidateError(
+            f"resolver.executable {declared.executable}'s install records commit "
+            f"{identity.commit!r}, not the declared {declared.commit}; a release resolves only "
+            "with the resolver it declares"
+        )
+    if identity.version == engine.UNAVAILABLE:
+        raise CandidateError(
+            f"resolver.executable {declared.executable}'s install records no opengwasdb version"
+        )
+    modules = {
+        found.resolve()
+        for found in prefix.glob("lib/python*/site-packages/opengwasdb/build/resolve_manifest.py")
+    }
+    if len(modules) != 1:
+        raise CandidateError(
+            f"resolver.executable {declared.executable}'s install {prefix} holds "
+            f"{len(modules)} opengwasdb/build/resolve_manifest.py, not exactly one: its resolver "
+            "cannot be identified"
+        )
+    return identity.version, sha256_file(modules.pop())
+
+
 def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any]:
     """The registry-recomputable slice of what a resolution run depends on.
 
@@ -2193,7 +2333,7 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
             }
         )
 
-    opengwasdb_version, opengwasdb_resolver_sha256 = _opengwasdb_tool_identity()
+    opengwasdb_version, opengwasdb_resolver_sha256 = resolver_tool_identity(config)
     contract = {
         "source_reader_capability": config.reader_capability,
         "maf_floor": config.ancestry_block.get("maf_floor", 0.01),
@@ -2215,6 +2355,18 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
         "opengwasdb_version": opengwasdb_version,
         "opengwasdb_resolver_sha256": opengwasdb_resolver_sha256,
     }
+    # A declared resolver (#557) is named in the contract, and its install is
+    # read again at verify: a release with none adds no keys.
+    if config.base.resolver is not None:
+        contract["opengwasdb_executable"] = config.base.resolver.executable
+        contract["opengwasdb_commit"] = config.base.resolver.commit
+        # The Variant Reference the declared resolver measured against, by path
+        # and content: a changed or missing file makes the records stale (#557).
+        axis = resolver_variant_reference(config)
+        contract["resolver_variant_reference"] = axis
+        if axis is not None and not Path(axis).is_file():
+            raise CandidateError(f"the resolver's Variant Reference {axis} is not a file")
+        contract["resolver_variant_reference_sha256"] = sha256_file(Path(axis)) if axis else None
     # A Column Map and a liftover chain are part of the contract by checksum, so
     # a record resolved under another one is stale (#292). A release with
     # neither adds no keys, so every existing receipt's contract is unchanged.
@@ -2290,8 +2442,12 @@ def build_resolution_receipt(
     settings_digest: str,
     index: Mapping[str, Any],
     override: Mapping[str, Any] | None = None,
+    invocation: str | None = None,
 ) -> dict[str, Any]:
     """Bind a successful resolver run to its contract and the records it kept.
+
+    ``invocation`` is the Manifest Generation command that ran the resolve
+    stage, so a later emit can record the commands that reproduce its bundle.
 
     ``override`` is the executable that ran in place of the pinned
     ``opengwasdb`` (its ``path`` and ``sha256``), or ``None``: the
@@ -2318,6 +2474,12 @@ def build_resolution_receipt(
             f"{index_version!r} but the installed opengwasdb is "
             f"{contract['opengwasdb_version']!r}; refusing to write a resolution receipt"
         )
+    declared_commit = contract.get("opengwasdb_commit")
+    if declared_commit is not None and index_git_hash != declared_commit:
+        raise CandidateError(
+            f"resolver index reports opengwasdb commit {index_git_hash!r} but the release "
+            f"declares {declared_commit}; refusing to write a resolution receipt"
+        )
     records: dict[str, dict[str, str]] = {}
     for row in manifest_rows:
         record = kept.get(row.analysis_id)
@@ -2335,6 +2497,7 @@ def build_resolution_receipt(
             "opengwasdb_version": index_version,
             "opengwasdb_git_hash": index_git_hash,
             "override": dict(override) if override is not None else None,
+            **({"invocation": invocation} if invocation else {}),
         },
         "contract": contract,
         "resolution_area": str(area.root),
@@ -3066,13 +3229,14 @@ def _off_reference_sum(
 ) -> int | None:
     """Sum off-reference build-eligible rows, or ``None`` when it is not knowable.
 
-    The config must declare a ``build.options.variant-reference`` axis and every
+    The resolver must have measured against a Variant Reference
+    (:func:`resolver_variant_reference`) and every
     counted Analysis must carry a valid non-negative integer
     ``build_eligible_rows_off_variant_reference``; absence is never summed as
     zero. With zero counted Analyses and a declared axis the sum is a definite
     ``0``.
     """
-    if not config.build_options.get("variant-reference"):
+    if not resolver_variant_reference(config):
         return None
     total = 0
     for outcome in outcomes:
@@ -3122,7 +3286,7 @@ def _reference_overlap(
     row without a successful scan is an explicit missing measurement. Only
     build-included Analyses contribute to projected overflow.
     """
-    axis = str(config.build_options.get("variant-reference") or "")
+    axis = resolver_variant_reference(config) or ""
     rows: list[dict[str, str]] = []
     measured: list[tuple[str, int, int, str]] = []
     ancestry_measured: list[tuple[str, int, int]] = []
