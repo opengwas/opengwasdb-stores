@@ -243,40 +243,65 @@ notes: >
   The 0.3.0 resolution is kept (owner ruling of 4 Dec 2026, #557 comment
   7427013036). The Resolution Records come from opengwasdb 0.14.1 (1230629a),
   measured against the format-1 gnomAD list gnomad-v4-common-hg38-v2, in the
-  checkpoint 0.3.0 resolved into (release config `resolver`). The receipt binds
-  the resolver install
-  /data/opengwasdb/work/refresh-491/stores/.pixi/envs/default. Keep it
-  read-only: don't install into it, re-lock it or edit its checkout. To rebuild
-  it, run `pixi install --frozen` in a checkout of opengwasdb-stores d185cedc,
-  whose pixi.lock pins opengwasdb 1230629a2c0958851f8ed5e1bcc8db9472b7516a, and
-  point `resolver.executable` at the new environment's bin/opengwasdb. The first
-  resolve under the block (4 Dec 2026) reused 4,858 of the 4,962 records
-  unchanged and resolved 104 afresh: the 76 new sources, three whose reviewed
-  sample size changed, and the 25 that failed, which the resolver always re-runs
-  and which all failed again. The resolve the receipt records was rerun on 5 Dec
-  2026 so the receipt carries its invocation and the resolver's Variant
-  Reference; it reused the 4,937 successful records and re-ran the same 25,
-  which failed again. generator.commands lists that resolve, the resolver argv
-  it ran and the emit, in order.
+  checkpoint 0.3.0 resolved into (release config `resolver`). Their resolver is
+  the install /data/opengwasdb/work/refresh-491/stores/.pixi/envs/default. The
+  settings digest takes its opengwasdb version and resolve_manifest.py digest,
+  and the receipt's contract records its launcher's path and its commit, so a
+  rebuilt or repointed install needs a fresh receipt. Keep it read-only: don't
+  install into it, re-lock it or edit its checkout. To rebuild it, run `pixi
+  install --frozen` in a checkout of opengwasdb-stores d185cedc, whose pixi.lock
+  pins opengwasdb 1230629a2c0958851f8ed5e1bcc8db9472b7516a, point
+  `resolver.executable` at the new environment's bin/opengwasdb, and rerun the
+  resolve stage. The first resolve under the block (4 Dec 2026) reused 4,858 of
+  the 4,962 records unchanged and resolved 104 afresh: the 76 new sources, three
+  whose reviewed sample size changed, and the 25 that failed, which the resolver
+  always re-runs and which all failed again. The resolve the receipt records was
+  rerun on 5 Dec 2026 so the receipt carries its invocation and the resolver's
+  Variant Reference; it reused the 4,937 successful records and re-ran the same
+  25, which failed again. That resolve stage ran the resolver as
+  `/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb
+  resolve-analyses
+  /data/opengwasdb/work/ogs00011-557-20261204/OGS-00011/resolver/analyses.tsv
+  /data/opengwasdb/work/resolution/gwas-catalog-ssf/checkpoint/79e2d2c326fd2388d47e3d78a48b2505604f78137ae3a2379f89203da2f4079a
+  --ancestry-reference
+  /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+  --ancestry-groups
+  /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  --reference-build GRCh38 --variant-reference
+  /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz
+  --default-source-reader-capability opengwasdb.gwas-ssf --maf-floor 0.01 --tau
+  0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers 16 --resume` (the
+  receipt's resolver.argv); that argv is evidence, not a command to run.
+  generator.commands records the resolve stage and the emit. The hand steps of
+  ADR 0004's route are added to it when the bundle is accepted: setting the
+  bundle back to candidate before the emit, carrying
+  reference-overlap-assessment.md and sidecars/allele-check/ after it, and the
+  acceptance itself.
 
-  Against the serving 0.3.0 bundle, these are all the changes to existing rows.
-  Five members carry the curated candidate table's reviewed counts: GCST90301704
-  (Preeclampsia) has 192,399 controls, not 1,728, and GCST90454540 to
-  GCST90454543 (Long COVID) have 3,018, 6,450, 2,964 and 6,396 cases, not 319,
-  433, 265 and 379. Their sample sizes are unchanged, except GCST90301704's
-  (3,456 to 194,127). Nine Analyses that are excluded in both bundles carry
-  reviewed counts too: GCST004296, GCST007515, GCST007516, GCST90013411,
-  GCST90134599 to GCST90134602 and GCST90572740. sidecars/source_readiness.tsv
-  records three of these as sample-size changes (GCST004296, GCST90013411 and
-  GCST90301704), and five reviewed corrections to sources that are not acquired:
-  the sample sizes of GCST004462, GCST004478, GCST004480 and GCST004785, and
-  GCST008970's study design. The 76 new rows (72 members and the 4 excluded
-  joiners) are inserted among them, which re-numbers analysis_index on 4,796 of
-  the 4,886 existing rows without reordering them. Merged #563 behaviour adds
-  analyses.tsv's `p_value_test` column and relabels 15 exclusions from
-  resolution_failed to effect_consistency_refused, from the same records, in
-  analyses.tsv, sidecars/exclusions.tsv and sidecars/quality_checks.tsv. Every
-  other cell of an existing row of analyses.tsv and the sidecars is unchanged.
+  Against the serving 0.3.0 bundle, compared cell by cell on analysis_id, these
+  are all the changes to existing rows. Five members carry the curated candidate
+  table's reviewed counts. GCST90301704 (Preeclampsia) has sample size 194,127,
+  not 3,456, and 192,399 controls, not 1,728. GCST90454540 to GCST90454543 (Long
+  COVID) have 3,018, 6,450, 2,964 and 6,396 cases, not 319, 433, 265 and 379,
+  and 994,582, 1,093,995, 37,935 and 46,208 controls, not 9,121, 9,363, 299 and
+  541; their sample sizes are unchanged. Nine Analyses excluded in both bundles
+  carry reviewed counts too: GCST004296's sample size (135,957 to 133,073) and
+  cases (20,815 to 17,931); GCST90013411's sample size (12,214 to 405,346) and
+  controls (6,107 to 399,239); and the cases and controls of GCST007515,
+  GCST007516, GCST90134599 to GCST90134602 and GCST90572740. In all,
+  analyses.tsv changes sample_size on 3 rows, n_cases on 12 and n_controls on
+  13. sidecars/source_readiness.tsv changes sample_size on 7 rows, GCST004296,
+  GCST90013411 and GCST90301704 and four sources that are not acquired
+  (GCST004462, GCST004478, GCST004480 and GCST004785), and GCST008970's
+  study_design (quantitative to case-control). The 76 new rows (72 members and
+  the 4 excluded joiners) are inserted among the existing ones, which re-numbers
+  analysis_index on 4,796 of the 4,886 existing rows without reordering them;
+  source_readiness.tsv gains 89 rows and exclusions.tsv 4. Merged #563 behaviour
+  adds analyses.tsv's `p_value_test` column and relabels 15 exclusions from
+  resolution_failed to effect_consistency_refused, from the same records:
+  analyses.tsv's inclusion_reason, sidecars/exclusions.tsv's reason and
+  sidecars/quality_checks.tsv's exclusion_reason. Every other cell of an
+  existing row of analyses.tsv and the six sidecars is unchanged.
 
   Gate B (the membership diff) was accepted by the orchestrator on 5 Dec 2026
   under the owner's delegation (#557 comments 7427110614 and 7428358182). The

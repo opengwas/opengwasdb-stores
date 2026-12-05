@@ -1742,15 +1742,17 @@ then swaps it into `stores/<id>/` in one step (`renameat2(RENAME_EXCHANGE)`,
 falling back to a move with restore). It replaces only an earlier candidate: a
 bundle with any later Release Status is refused, and needs a new Store Release
 id. (OGS-00011's re-emit for #478 was the one owner-approved exception, and
-its staged 0.4.0 rebuild for #557 extends it: each time its bundle was set back
-to `candidate` by hand first; see ADR 0004.) A killed resolver, a failed check or a refused emit leaves the previous
+the regeneration of its staged 0.4.0 bundle that the owner's #557 plan orders
+followed the same route: each time its bundle was set back to `candidate` by
+hand first; see ADR 0004.) A killed resolver, a failed check or a refused emit leaves the previous
 candidate untouched.
 
 The command log in `release.yaml` records the operator invocation and the exact
 `opengwasdb resolve-analyses` argv that ran. When a separate `--stage resolve`
 run wrote the receipt, the log is that invocation, then the emitting one: the
 stage ran the resolver, so its argv is evidence in the receipt
-(`resolver.argv`, whose sha256 `release.yaml` records), not a command (#557).
+(`resolver.argv`; `release.yaml` records the receipt's sha256), not a command
+(#557).
 The candidate remains `status: candidate` until a human accepts it (see the
 family README's human-review section).
 

@@ -14,21 +14,21 @@ that the committed bundle does not describe the published Store until the
 rebuild publishes. Like #326's and #409's in-place changes (CONTEXT.md, Store
 Release), it sets no precedent after the first release; the rule above stands.
 
-**Amended 5 December 2026 (issue #557): #478's exception extends to OGS-00011's
-staged 0.4.0 rebuild.** The owner's plan of 4 December 2026 (#557, Part 3,
-step 4: "Regenerate the staged OGS-00011 Release Bundle through Manifest
-Generation") routes #557's 89 re-pooled Analyses into OGS-00011 through its
-0.4.0 Observed-Only rebuild under #566, not through an Increment on 0.3.0 (the
-owner's routing of 29 November on #561 and of 4 December on #557). In the
-staged registry checkout, the accepted bundle went from `validated` back to
+**Amended 5 December 2026 (issue #557): OGS-00011's staged 0.4.0 bundle is
+regenerated under its own id.** This records a step of the owner's plan of
+4 December 2026 for #557 (Part 3, step 4): "Regenerate the staged OGS-00011
+Release Bundle through Manifest Generation." The plan routes #557's 89
+re-pooled Analyses into OGS-00011 through its 0.4.0 Observed-Only rebuild
+under #566, not through an Increment on 0.3.0. To carry that step out in the
+staged registry checkout, the bundle went from `validated` back to
 `candidate` by hand, as #478's did, so that emit could replace it with the
-regenerated bundle (3,245 to 3,317 Analyses). The serving 0.3.0 bundle, its
-Store and the catalogue's `current` are not touched; the staged Release
-replaces them only at the #566 cutover. Its membership diff was accepted on
-5 December 2026 by the orchestrator under the owner's delegation (#557
-comments 7427110614 and 7428358182). This is the same Store's same staged
-rebuild, so the exception still sets no precedent for any other Store or any
-later release.
+regenerated bundle (3,245 to 3,317 Analyses). Its membership diff (Gate B) was
+accepted on 5 December 2026 by the orchestrator under the owner's delegation
+(#557 comments 7427110614 and 7428358182). The amendment covers only this
+staged 0.4.0 rebuild of OGS-00011. The serving 0.3.0 bundle, its Store and the
+catalogue's `current` are untouched; the staged Release replaces them only at
+the #566 cutover. The owner confirms this amendment when merging #557's pull
+request to `main`.
 
 **Amended 28 November 2026 (ADR 0045, issue #546).** On the owner's ruling of
 2026-11-28 (Gibran Hemani, recorded on opengwas/opengwasdb#508), a Store id
