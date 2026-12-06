@@ -1,49 +1,46 @@
 status: passed_with_warnings
-validated_at: '2026-11-27T00:51:20.526483Z'
+validated_at: '2026-12-03T10:37:59.829008Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@964ac1b28a3096553559d4a8565d877a884470e9
+  version: opengwasdb@2ae3490e0d3662e0adf169f4effd0b3fae1abf50
 build_environment:
-  opengwasdb_version: 0.26.0
-  opengwasdb_commit: 964ac1b28a3096553559d4a8565d877a884470e9
+  opengwasdb_version: 0.33.0
+  opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: 964ac1b28a3096553559d4a8565d877a884470e9
-    opengwasdb_version: 0.26.0
+  - opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+    opengwasdb_version: 0.33.0
     steps:
-    - complete
-    - completion-rho
-    - completion-clump
-    - completion-indexed-subset-hm3
-    - completion-overview
-    - completion-validate
-    - completion-observed-view-check
+    - build
+    - overview
+    - validate
 observed:
-  format_version: 0.3.0
+  format_version: 0.4.0
   n_analyses: 369
-  n_variants: 18286586
+  n_variants: 17876975
   n_associations: null
   association_coverage: gwas
   reference_assembly: null
-  store_bytes: 16382628113
-  has_hm3: true
-  has_rho: true
+  store_bytes: 12189281863
+  has_hm3: false
+  has_rho: null
   n_top_hits: null
-  has_clumps: true
-  n_loci_5e8: 11953
-  n_unclumped_5e8: 162796
-  build_elapsed_s: 13301.009
+  has_clumps: null
+  n_loci_5e8: null
+  n_unclumped_5e8: null
+  build_elapsed_s: 8313.506
   validate_status: passed
-  completion_state: reference_completed
+  completion_state: observed_only
+  variant_reference: provided
   rsid_conflicts:
     policy: refuse
-    n_keys: 0
-    n_variants: 0
+    n_keys: null
+    n_variants: null
 checks:
   store: passed
 warnings:
-- built with opengwasdb 0.26.0 (964ac1b28a3096553559d4a8565d877a884470e9), but its
+- built with opengwasdb 0.33.0 (2ae3490e0d3662e0adf169f4effd0b3fae1abf50), but its
   Analyses were resolved with opengwasdb 0.3.3 (1f1e289a47e84f79434263235e01ff8a94c4d37c);
   regenerate the candidate under this engine if the resolver changed between them
 errors: []
@@ -224,6 +221,3 @@ acceptance:
   - 27 included Analysis/Analyses have a high-dispersion SD estimate; see sidecars/sd_estimation.tsv
   - 132 Analysis/Analyses had no MAF floor applied and were excluded from this shared
     Store as not_maf_filtered (#203); see sidecars/exclusions.tsv
-replaced:
-  archive: /data/opengwasdb/stores/OGS-00032/replaced/20261127T005120Z
-  replaced_at: '2026-11-27T00:51:20.526483Z'
