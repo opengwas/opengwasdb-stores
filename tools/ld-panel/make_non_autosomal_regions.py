@@ -4,8 +4,14 @@
 The autosomal blocks were not computed here (`ld-block-provenance.md`), so there was no method to
 re-run for X. These follow the owner's rulings on #519 and #428:
 
-- **PAR1** `X:10,001-2,781,479` and **PAR2** `X:155,701,383-156,030,895`: one block each, kept on `X`
-  with their X positions (ADR 0109, D3). A block never crosses a PAR boundary.
+- **PAR1** `X:10,001-2,781,479`: 16 blocks, `PAR1_BLOCKS`, frozen (opengwas/opengwasdb#428, owner ruling
+  6 Dec 2026, amending ADR 0109 D4). As one block, PAR1 held 11,003-18,164 panel rows; its components/n
+  was the highest of any block (0.91-0.94) and completion's gate passed 0-15% of calibration replicates.
+  Cut at equal counts of the five panels' pooled PAR1 rows, it passed 97-100% (opengwas/opengwasdb#428,
+  owner-ruling comment). Contiguous, no shared position. Not derived from the map: HapMap II
+  has no PAR1 point below 233 kb and is nearly flat over its densest stretch.
+- **PAR2** `X:155,701,383-156,030,895`: one block. Both PARs are kept on `X` with their X positions
+  (ADR 0109, D3). A block never crosses a PAR boundary.
 - **X outside the PARs** `X:2,781,480-155,701,382`: cut at local recombination-rate peaks of Eagle's
   HapMap2 map with X (`genetic_map_hg38_withX.txt.gz`, chromosome `23`), about 1.8 Mb a block (~85),
   with the centromere (`X:58.1-61.0 Mb`) a boundary: one cut at its midpoint, `CENTROMERE_CUT`.
@@ -35,9 +41,18 @@ import numpy as np
 from ld_registry.record import NON_AUTOSOMES
 from opengwasdb.variants.ploidy import X_PARS, Y_PARS, span_zone
 
-#: The PARs are the engine's. PAR1 and PAR2 are one block each; X outside them lies between; Y's male-specific
-#: region lies between Y's own PARs.
+#: The PARs are the engine's. PAR1 is PAR1_BLOCKS and PAR2 one block; X outside them lies between; Y's
+#: male-specific region lies between Y's own PARs.
 PAR1, PAR2 = X_PARS
+#: PAR1's 16 blocks, frozen: equal counts of the union of the AFR, AMR, EAS, SAS and EUR panels' PAR1 row
+#: positions (20,832), 564-1,220 rows a block in each panel (opengwas/opengwasdb#428, "PAR1 split experiment",
+#: pooled-16; owner ruling 6 Dec 2026). One boundary set for every panel.
+PAR1_BLOCKS: list[tuple[str, int, int]] = [
+    ("X", 10_001, 383_706), ("X", 383_707, 507_527), ("X", 507_528, 636_280), ("X", 636_281, 763_493),
+    ("X", 763_494, 911_972), ("X", 911_973, 1_045_739), ("X", 1_045_740, 1_173_719), ("X", 1_173_720, 1_318_154),
+    ("X", 1_318_155, 1_443_631), ("X", 1_443_632, 1_602_448), ("X", 1_602_449, 1_737_176), ("X", 1_737_177, 1_889_007),
+    ("X", 1_889_008, 2_225_262), ("X", 2_225_263, 2_423_410), ("X", 2_423_411, 2_599_768), ("X", 2_599_769, 2_781_479),
+]
 X_NON_PAR = (PAR1[1] + 1, PAR2[0] - 1)
 Y_MALE_SPECIFIC = (Y_PARS[0][1] + 1, Y_PARS[1][0] - 1)
 MT = (1, 16_569)
@@ -79,7 +94,10 @@ def non_autosomal_blocks(positions: np.ndarray, cm: np.ndarray) -> list[Block]:
     cm = np.asarray(cm, dtype=float)
     edges = [X_NON_PAR[0], *_cuts(positions, cm, X_NON_PAR[0], CENTROMERE_CUT), CENTROMERE_CUT,
              *_cuts(positions, cm, CENTROMERE_CUT, X_NON_PAR[1]), X_NON_PAR[1]]
-    blocks: list[Block] = [("X", *PAR1)]
+    if (PAR1_BLOCKS[0][1], PAR1_BLOCKS[-1][2]) != PAR1 or any(
+            a[2] + 1 != b[1] for a, b in zip(PAR1_BLOCKS, PAR1_BLOCKS[1:])):
+        raise ValueError(f"PAR1_BLOCKS do not tile the engine's PAR1 {PAR1}")
+    blocks: list[Block] = list(PAR1_BLOCKS)
     blocks += [("X", a, b) for a, b in zip(edges, edges[1:])]
     blocks += [("X", *PAR2), ("Y", *Y_MALE_SPECIFIC), ("MT", *MT)]
     return checked(blocks)
