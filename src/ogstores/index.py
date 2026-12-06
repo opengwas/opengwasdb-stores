@@ -82,6 +82,8 @@ COLUMNS: tuple[str, ...] = (
     "has_hm3",
     "has_rho",
     "has_clumps",
+    "n_loci_5e8",
+    "n_unclumped_5e8",
     "n_top_hits",
     "build_elapsed_s",
     "validate_status",
@@ -93,6 +95,15 @@ COLUMNS: tuple[str, ...] = (
     "sample_size",
     "source_url",
 )
+
+
+def _clump_count_cell(observed: dict[str, Any], name: str) -> str:
+    value = observed.get(name)
+    if value is None:
+        return ""
+    if type(value) is not int or value < 0:
+        raise ValueError(f"observed.{name} {value!r} is not a non-negative integer or null")
+    return str(value)
 
 
 def render_stores_row(
@@ -274,6 +285,8 @@ def render_stores_row(
         "has_hm3": has_hm3_str,
         "has_rho": has_rho_str,
         "has_clumps": has_clumps_str,
+        "n_loci_5e8": _clump_count_cell(obs, "n_loci_5e8"),
+        "n_unclumped_5e8": _clump_count_cell(obs, "n_unclumped_5e8"),
         "n_top_hits": n_top_hits_str,
         "build_elapsed_s": build_elapsed_s_str,
         "validate_status": validate_status_str,
@@ -347,8 +360,9 @@ def render_stores_md(
         "",
         "> Generated from Release Bundles in `stores/`. Do not edit by hand; regenerate with `pixi run index`.",
         "",
-        "| Store ID | Label | Trial | Layout | Completion | Status | Format | Analyses (admitted) | Excluded | Variants | Associations | Clumps | Validated |",
-        "|:---|:---|:---|:---|:---|:---|:---|:---|---:|---:|---:|:---|:---|",
+        "| Store ID | Label | Trial | Layout | Completion | Status | Format | Analyses (admitted) | "
+        "Excluded | Variants | Associations | Clumps | 5e-8 loci | 5e-8 unclumped rows | Validated |",
+        "|:---|:---|:---|:---|:---|:---|:---|:---|---:|---:|---:|:---|---:|---:|:---|",
     ]
 
     for row in rows:
@@ -370,9 +384,14 @@ def render_stores_md(
         n_var = _format_cell(row["n_variants"])
         n_assoc = _format_cell(row["n_associations"])
         clumps = row["has_clumps"] or "-"
+        n_loci = _format_cell(row["n_loci_5e8"])
+        n_unclumped = _format_cell(row["n_unclumped_5e8"])
         val_st = row["validate_status"] or "-"
 
-        lines.append(f"| {sid} | {lbl} | {trial} | {lay} | {comp} | {st} | {fmt} | {n_ana} | {n_exc} | {n_var} | {n_assoc} | {clumps} | {val_st} |")
+        lines.append(
+            f"| {sid} | {lbl} | {trial} | {lay} | {comp} | {st} | {fmt} | {n_ana} | {n_exc} | "
+            f"{n_var} | {n_assoc} | {clumps} | {n_loci} | {n_unclumped} | {val_st} |"
+        )
 
     lines.extend([
         "",

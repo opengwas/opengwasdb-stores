@@ -304,10 +304,9 @@ variant is only in *MYC*'s cis window.
 
 ### query-top-hits, filtered to one analysis
 
-`query-top-hits` has no per-Analysis flag; it returns hits across the whole
-store. Because `analysis_id` is now a real column rather than a row number
-you'd have to look up first, filtering to one Analysis is a plain `awk`
-match on the text you already know:
+Use `query-top-hits --analysis-id ID` to read one Analysis. In the original
+pilot run below, the command read the whole Store and `awk` selected the
+Analysis by its ID:
 
 ```bash
 ogdb query-top-hits "$STORE" --threshold 5e-8 \
@@ -328,6 +327,41 @@ ENSG00000136997::whole_blood  ENSG00000136997  8           127891027  8:12789102
 (For one Analysis specifically, `query-analysis` piped through `sort` on the
 `p` column, as in the next section's examples, works just as well and skips
 the threshold entirely.)
+
+### Clumped Top Hits
+
+Set `CLUMPED_STORE` to a format 0.3.0 or 0.4.0 Store Release with stored
+Clumps, and `ANALYSIS_ID` to an Analysis with a recorded Clumping
+Configuration. The default 5e-8 query reads the stored Clumps.
+
+```bash
+ogdb query-top-hits "$CLUMPED_STORE" --analysis-id "$ANALYSIS_ID" \
+  --clump --format json
+```
+
+Each returned row has a `clump_status` and a `source` of `stored` or
+`computed`. A member's `lead_variant_index` names its lead in the same
+Analysis and Store Release. Its signed `r` is for ALT in 0.4.0 and for
+the Store's effect alleles in 0.3.0. Rows without a lead have a null
+lead index and r in JSON. `ld_store` identifies the LD Store and its
+Clumping Configuration.
+
+To compute another Top-Hit tier, set `LD_STORE` to a compatible LD Store
+and select a threshold the Store Release indexes. Use a CPRA LD Store
+built on the same reference sequence for format 0.4.0.
+
+```bash
+ogdb query-top-hits "$CLUMPED_STORE" --analysis-id "$ANALYSIS_ID" \
+  --threshold 5e-6 --clump --ld-store "$LD_STORE" --format json
+```
+
+Use `--r2` and `--kb` to set a different Clumping Configuration that
+the LD Store supports. For a computed query without an explicit LD Store,
+pass the registry's default with `--default-ld-store ANCESTRY=LOCATION`.
+The query uses the Analysis's Assigned Ancestry and reports a missing
+mapping as an error. When a configuration uses separate LD Stores for Y
+or MT, pass them as `--ld-store-y ANCESTRY=LOCATION` or
+`--ld-store-mt ANCESTRY=LOCATION`.
 
 ## The four stores, and what each is good for
 

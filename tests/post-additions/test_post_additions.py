@@ -73,6 +73,7 @@ STORE_ID = "OGS-99528"
 ENGINE_COMMIT = "5" * 40
 RELEASE_ID = "rel-1"
 N_LOCI = 3
+LD_IDENTITY = {"name": "eur-fixture", "provenance_sha256": "e" * 64, "r2": 0.1}
 
 STUB = """#!{python}
 import json, sys
@@ -95,7 +96,7 @@ elif command == "build-dense-rho":
     (store / "rho").write_text("rho\\n")
 elif command == "clump":
     (store / "clumps").write_text(" ".join(sys.argv[3:]) + "\\n")
-    print(json.dumps({{"n_loci_5e8": {n_loci}, "n_unclumped_5e8": 0}}))
+    print(json.dumps({{"n_loci_5e8": {n_loci}, "n_unclumped_5e8": 0, "ld_stores": {ld_stores}}}))
 elif command == "recount-top-hits":
     (store / "recount").write_text("after-rho" if (store / "rho").exists() else "before-rho")
 elif command == "regenerate-overview":
@@ -144,7 +145,7 @@ class Fixture:
         bin_dir = self.tmp / "engine" / "bin"
         bin_dir.mkdir(parents=True)
         exe = bin_dir / "opengwasdb"
-        exe.write_text(STUB.format(python=sys.executable, n_loci=N_LOCI))
+        exe.write_text(STUB.format(python=sys.executable, n_loci=N_LOCI, ld_stores={"EUR": LD_IDENTITY}))
         exe.chmod(0o755)
         dist = self.tmp / "engine" / "lib" / "python3.12" / "site-packages" / "opengwasdb-0.20.0.dist-info"
         dist.mkdir(parents=True)
@@ -290,6 +291,24 @@ class PostAdditionsCase(unittest.TestCase):
 
 
 class TestAdding(PostAdditionsCase):
+    def test_clumps_provenance_survives_revalidation_without_clumping(self) -> None:
+        first = self.add()
+        assert first is not None
+        self.assertEqual(first["observed"]["clumps_provenance"], {"ld_stores": {"EUR": LD_IDENTITY}})
+        # A validation-only run need not re-harvest the original Clumps receipt.
+        receipt_path = paths.record_path(STORE_ID, "clump", root=self.fx.root)
+        receipt = run.read_record(receipt_path)
+        payload = json.loads(receipt["stdout"])
+        del payload["ld_stores"]
+        run.write_record_atomically({**receipt, "stdout": json.dumps(payload)}, receipt_path)
+        paths.record_path(STORE_ID, "validate", root=self.fx.root).unlink()
+        self.assertEqual([step.name for step in self.fx.assess().steps], ["validate"])
+
+        self.assertIsNotNone(self.add())
+
+        after = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))
+        self.assertEqual(after["observed"]["clumps_provenance"], {"ld_stores": {"EUR": LD_IDENTITY}})
+
     def test_the_plan_is_the_missing_steps_the_overview_validate_and_register(self) -> None:
         before = self.fx.state()
 
