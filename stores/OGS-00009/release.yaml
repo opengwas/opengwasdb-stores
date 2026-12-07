@@ -187,4 +187,13 @@ notes: 'Membership is the frozen Source Inventory ukb-b-restored-2026-10-11: 2,5
   data (the lowest rs number names a disputed CPRA, the owner''s D3 ruling on opengwas/opengwasdb#367)
   with opengwas/opengwasdb#536''s receipt, decided on #566''s run on 2 Dec 2026.
   Membership is unchanged: analyses.tsv and the sidecars are byte-identical to the serving 0.3.0
-  bundle''s, and admit the Analyses the serving Store holds.'
+  bundle''s, and admit the Analyses the serving Store holds.
+
+  Explicit HM3 opt-out (#602, 2026-12-07). `indexed_subsets: []` was added to this Build Recipe
+  after the stage-1 build and validation above, so that the registry audit (stores #211) reads the
+  HM3 subset stage 1 left out as an explicit opt-out rather than a miss, as OGS-00011''s 0.4.0 emit
+  declares it. Every planned Step is byte-identical with and without it (argv, inputs and outputs),
+  so the Store and its Validation Record are unchanged. Reference Completion (#601) declares the hm3
+  subset again. The exception rests on the owner''s ruling of 7 Dec 2026 on #566 that the Artifact
+  Root is switched to the 0.4.0 Store Releases now, and on the release coordinator''s ruling on #602
+  to record the opt-out in the recipe rather than change the audit.'
