@@ -513,16 +513,19 @@ all-Analysis**:
 
 ### Build one
 
-The Store Release used below is the authoritative OGS-00009 Dense release.
-**It currently carries no Indexed Variant Subset.** The #267 benchmark measured
-on a reflinked copy under
-`/data/opengwasdb/work/270-indexed/store-copy.opengwasdb` so the authoritative
-release stayed untouched. Building an index writes derived data into the
-release in place (it is non-authoritative and deletable); copy the release first
-if you want the benchmark's isolation.
+The Store Release used below is OGS-00009's Dense release under the repository's
+Artifact Root, `/data/opengwasdb/stores-0.4.0` since #602: the published
+format-0.4.0 Observed-Only build. **It carries no Indexed Variant Subset** until
+Reference Completion (#601) declares the hm3 subset again. Building an index
+writes derived data into the release in place (it is non-authoritative and
+deletable), so never build one in a published release: reflink a copy and build
+there, as the #267 benchmark did under
+`/data/opengwasdb/work/270-indexed/store-copy.opengwasdb`.
 
 ```bash
-STORE=/data/opengwasdb/stores/OGS-00009/store.opengwasdb
+SERVED=/data/opengwasdb/stores-0.4.0/OGS-00009/store.opengwasdb
+STORE=/data/opengwasdb/work/270-indexed/store-copy.opengwasdb
+cp -a --reflink=always "$SERVED" "$STORE"
 ALIDS=/data/opengwasdb/work/270-indexed/hm3.grch38.alid.txt
 
 ogdb build-indexed-subset "$STORE" hm3 \
@@ -628,7 +631,9 @@ Component does, so the same two commands accept the Hybrid release root
 (opengwas/opengwasdb#271). Name the root, not `<root>/dense`:
 
 ```bash
-HYBRID=/data/opengwasdb/stores/OGS-00004/store.opengwasdb
+# a reflinked copy of a Hybrid release, as above: never the published one
+HYBRID=/data/opengwasdb/work/270-indexed/OGS-00004-copy.opengwasdb
+cp -a --reflink=always /data/opengwasdb/stores-0.4.0/OGS-00004/store.opengwasdb "$HYBRID"
 
 ogdb build-indexed-subset "$HYBRID" hm3 \
   --variant-list hm3.grch38.alid.txt \
@@ -752,7 +757,7 @@ release, format 0.3.0) an rsid is answered, because the release has an rsid
 index, and the same variant asked in the wrong allele order is not:
 
 ```bash
-STORE=/data/opengwasdb/stores/OGS-00001/store.opengwasdb
+STORE=/data/opengwasdb/stores-0.4.0/OGS-00001/store.opengwasdb
 ogdb query-phewas "$STORE" rs16902359         # -> the association
 ogdb query-phewas "$STORE" 8:127730605:C:T    # -> the same association
 ogdb query-phewas "$STORE" 8:127730605:T:C    # -> header only

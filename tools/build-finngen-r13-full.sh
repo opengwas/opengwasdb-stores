@@ -7,7 +7,7 @@
 #
 # The recipe reads all 2,754 endpoint files under
 # /data/opengwasdb/finngen-r13/releases/r13-full/source and writes
-# /data/opengwasdb/stores/OGS-00016/store.opengwasdb. This is a multi-day,
+# <artifact root>/OGS-00016/store.opengwasdb. This is a multi-day,
 # ~0.5 TB job: the pilot measured 20 Analyses / 21.2M variants in ~1.3 h at 10
 # workers, and OpenGWASDB's union-axis Pass 1 is intentionally serial, so wall
 # time does not scale only with worker count. Run it detached and resumable.
@@ -19,9 +19,17 @@
 # the build if the discrepancy has not been resolved.
 set -uo pipefail
 
-REPO=/home/gh13047/repo/opengwasdb-stores
+# The checkout this script belongs to, and the Artifact Root it resolves
+# (`paths.artifact_root()`: OPENGWASDB_ARTIFACT_ROOT, then ogstores.yaml, then the
+# built-in default; ADR 0014, #126), so the log lands beside the Store that
+# `pixi run release` writes. Refuse to run if the root cannot be resolved.
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
 STORE_ID=OGS-00016
-ARTIFACT_ROOT=/data/opengwasdb/stores
+ARTIFACT_ROOT=$(cd "$REPO" && pixi run python3 -c 'from ogstores import paths; print(paths.artifact_root())' 2>/dev/null | tail -n1)
+if [ -z "$ARTIFACT_ROOT" ] || [ ! -d "$ARTIFACT_ROOT" ]; then
+  echo "ABORT: could not resolve the Artifact Root (got '${ARTIFACT_ROOT}'); refusing to build." >&2
+  exit 1
+fi
 SOURCE_DIR=/data/opengwasdb/finngen-r13/releases/r13-full/source
 LOG="$ARTIFACT_ROOT/$STORE_ID/build.log"
 # OpenGWASDB's Dense Pass 1 spills variant shards through Python's tempfile,
