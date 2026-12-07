@@ -174,7 +174,9 @@ releases to `/data/opengwasdb/stores-0.4.0/<OGS-ID>/store.opengwasdb` with sibli
 `/data/opengwasdb/stores-0.4.0/by-label/`. It holds the format-0.4.0 Store
 Releases and copies of the Stores outside #566's priority set (#602). The
 previous root, `/data/opengwasdb/stores`, is kept unchanged as the rollback and
-the 0.3.0 archive; Release Records written before the switch name it.
+the 0.3.0 archive. No Release Record was rewritten: the stage-1 Stores' records
+were written in the new root and name `/data/opengwasdb/stores-0.4.0`, and the 7
+copied Stores' records name `/data/opengwasdb/stores`, where they were written.
 
 The root is deployment configuration, not part of a Release Bundle. It
 resolves, highest precedence first, from a workflow `--config artifact_root=`,
