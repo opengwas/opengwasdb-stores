@@ -43,6 +43,11 @@ FULL_CONFIG = REPO_ROOT / "resources" / "generators" / "ukb-b" / "release-full.y
 PROBE_CONFIG = REPO_ROOT / "resources" / "generators" / "ukb-b" / "release-probe-10.yaml"
 ACCEPTED_BUILD = REPO_ROOT / "stores" / "OGS-00009" / "build.yaml"
 ACCEPTED_ANALYSES = REPO_ROOT / "stores" / "OGS-00009" / "analyses.tsv"
+# OGS-00009's accepted Reference-Completed recipe, as `main` held it before #602
+# (frozen byte for byte for the plan suite). The config must still render it.
+ACCEPTED_COMPLETED_BUILD = (
+    REPO_ROOT / "tests" / "plan" / "fixtures" / "reference-completed-0.3.0" / "OGS-00009.build.yaml"
+)
 
 PROBE_IDS = [
     "ukb-b-10001",
@@ -62,8 +67,9 @@ PROBE_IDS = [
 # Observed-Only build (stores/OGS-00009/release.yaml, 3 Dec 2026), and #602 made
 # that build the served Release. The release config still describes the
 # Reference-Completed release that #601 completes it into, so the accepted recipe
-# is the config's rendering with exactly these changes, which the tests below
-# apply and check rather than skip: the build phase only, no `complete` block,
+# is the accepted Reference-Completed recipe (ACCEPTED_COMPLETED_BUILD, which the
+# config must still render exactly) with exactly these changes, which the tests
+# below apply and check rather than skip: the build phase only, no `complete` block,
 # no HM3 Indexed Variant Subset (the explicit `indexed_subsets: []` opt-out the
 # registry audit requires), no Rho, Top Hits or Clumps, the GRCh38 Byte Genome
 # and dbSNP 157 table the 0.4.0 writer needs, and 16 build workers.
@@ -156,24 +162,25 @@ class FullReleaseConfigTest(unittest.TestCase):
         self.assertEqual(by_design, {"case-control": 1846, "quantitative": 668})
 
     def test_the_build_recipe_is_the_accepted_one(self) -> None:
-        # Until #602 the config's options, post steps and hm3 subset were the
-        # accepted recipe's exactly. The accepted recipe is now stage 1's 0.4.0
-        # Observed-Only build, so the config's values must be the ones the stage-1
-        # amendment changed, and every other option the accepted one.
+        # The config's options, post steps and hm3 subset are the accepted
+        # Reference-Completed recipe's exactly, as they were until #602; that
+        # recipe is now the frozen ACCEPTED_COMPLETED_BUILD. The committed recipe
+        # is stage 1's 0.4.0 Observed-Only build, checked through the amendment.
+        completed = yaml.safe_load(ACCEPTED_COMPLETED_BUILD.read_text(encoding="utf-8"))
         accepted = yaml.safe_load(ACCEPTED_BUILD.read_text(encoding="utf-8"))
+        self.assertEqual(self.config.build.command, completed["build"]["command"])
+        self.assertEqual(self.config.build.options, completed["build"]["options"])
+        self.assertEqual(self.config.build.post, completed["post"])
+        self.assertEqual(self.config.build.layout, completed["layout"])
+        self.assertEqual(
+            [dict(entry) for entry in self.config.indexed_subsets or []],
+            completed["indexed_subsets"],
+        )
         self.assertEqual(self.config.build.command, accepted["build"]["command"])
         self.assertEqual({**self.config.build.options, **STAGE1_BUILD_OPTIONS}, accepted["build"]["options"])
-        self.assertNotIn("byte-genome", self.config.build.options)
-        self.assertEqual(self.config.build.options["n-workers"], 32)
         self.assertEqual(accepted["post"], STAGE1_POST)
-        self.assertTrue(self.config.build.post["top_hits"], "the completed release keeps its Top Hits")
-        self.assertEqual(self.config.build.layout, accepted["layout"])
         self.assertEqual(accepted["completion_state"], STAGE1_COMPLETION_STATE)
         self.assertEqual(accepted["indexed_subsets"], [], "stage 1 builds no HM3 subset, and says so")
-        self.assertEqual(
-            [entry["name"] for entry in self.config.indexed_subsets or []], ["hm3"],
-            "the completed release keeps its hm3 subset",
-        )
 
     def test_the_rendered_recipe_is_the_accepted_build_yaml(self) -> None:
         # The strongest form of "reproduces OGS-00009's complete recipe": the
@@ -183,15 +190,29 @@ class FullReleaseConfigTest(unittest.TestCase):
         # The one difference is `--ld-panel-id` (opengwasdb#327): the pipeline now
         # names the Reference Resource the completion reads, and the published
         # recipe, a record of what ran, is never edited to say it.
-        # Since #602 the accepted recipe is stage 1's 0.4.0 Observed-Only build, so
-        # the rendering is compared through the stage-1 amendment, which drops the
-        # `complete` block this check reads first (STAGE1_* above).
+        # Since #602 the committed recipe is stage 1's 0.4.0 Observed-Only build,
+        # so the rendering is compared, whole, with the accepted Reference-Completed
+        # recipe it reproduced until then (ACCEPTED_COMPLETED_BUILD), and that
+        # recipe, through the stage-1 amendment, with the committed one.
         candidate = load_candidate_configuration(FULL_CONFIG, REPO_ROOT)
+        completed = yaml.safe_load(ACCEPTED_COMPLETED_BUILD.read_text(encoding="utf-8"))
         accepted = yaml.safe_load(ACCEPTED_BUILD.read_text(encoding="utf-8"))
         rendered = render_build_yaml("OGS-00009", candidate)
         self.assertEqual(rendered["complete"]["options"].pop("ld-panel-id"), "ukb-hg38-eur-ld")
-        self.assertNotEqual(rendered, accepted, "the config renders the completed release")
-        self.assertEqual(stage1_observed_only(rendered), accepted)
+        self.assertEqual(rendered, completed)
+        self.assertEqual(stage1_observed_only(completed), accepted)
+        # What the completed release adds, pinned on the rendering itself.
+        self.assertIs(rendered["post"]["rho"], True)
+        self.assertIs(rendered["post"]["clumps"], True)
+        self.assertEqual(
+            rendered["post"]["ld_stores"],
+            {"EUR": "/data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR/hgdp1kgp-v2-EUR-k10.store"},
+        )
+        self.assertEqual(
+            [(entry["name"], entry["checksum"]) for entry in rendered["indexed_subsets"]],
+            [("hm3", "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398")],
+        )
+        self.assertEqual(rendered["complete"]["options"]["n-workers"], 32)
 
     def test_the_cross_build_lift_chain_is_declared_and_passed(self) -> None:
         # The VCFs are GRCh37 and the ancestry mixture is GRCh38, so the resolver
