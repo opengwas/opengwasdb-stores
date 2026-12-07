@@ -22,12 +22,21 @@ set -uo pipefail
 # The checkout this script belongs to, and the Artifact Root it resolves
 # (`paths.artifact_root()`: OPENGWASDB_ARTIFACT_ROOT, then ogstores.yaml, then the
 # built-in default; ADR 0014, #126), so the log lands beside the Store that
-# `pixi run release` writes. Refuse to run if the root cannot be resolved.
+# `pixi run release` writes. Refuse to run, before anything is created or the
+# log is opened, unless the resolver succeeds and names an existing absolute
+# directory; its stderr stays on the terminal.
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
 STORE_ID=OGS-00016
-ARTIFACT_ROOT=$(cd "$REPO" && pixi run python3 -c 'from ogstores import paths; print(paths.artifact_root())' 2>/dev/null | tail -n1)
-if [ -z "$ARTIFACT_ROOT" ] || [ ! -d "$ARTIFACT_ROOT" ]; then
-  echo "ABORT: could not resolve the Artifact Root (got '${ARTIFACT_ROOT}'); refusing to build." >&2
+if ! ARTIFACT_ROOT=$(cd "$REPO" && pixi run python3 -c 'from ogstores import paths; print(paths.artifact_root())' | tail -n1); then
+  echo "ABORT: the Artifact Root resolver failed (it printed '${ARTIFACT_ROOT}'); refusing to build." >&2
+  exit 1
+fi
+case "$ARTIFACT_ROOT" in
+  /*) ;;
+  *) echo "ABORT: the Artifact Root '${ARTIFACT_ROOT}' is not an absolute path; refusing to build." >&2; exit 1 ;;
+esac
+if [ ! -d "$ARTIFACT_ROOT" ]; then
+  echo "ABORT: the Artifact Root '${ARTIFACT_ROOT}' is not a directory; refusing to build." >&2
   exit 1
 fi
 SOURCE_DIR=/data/opengwasdb/finngen-r13/releases/r13-full/source

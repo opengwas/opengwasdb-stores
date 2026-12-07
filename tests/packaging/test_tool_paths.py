@@ -50,6 +50,14 @@ STUB_RSCRIPT = """#!/usr/bin/env bash
 mkdir -p resources/data/derived && echo stub > resources/data/derived/store-prioritisation-dashboard.html
 """
 
+# A stand-in for pixi that answers the FinnGen build script's Artifact Root query:
+# it prints $STUB_ROOT and exits with $STUB_STATUS, and runs nothing else.
+STUB_PIXI = """#!/usr/bin/env bash
+echo "stub pixi: $*" >&2
+printf '%s\\n' "$STUB_ROOT"
+exit "$STUB_STATUS"
+"""
+
 
 def load_tool(relative: str) -> ModuleType:
     path = REPO_ROOT / relative
@@ -123,6 +131,50 @@ class MovedToolPathsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for page in PUBLISHED_PAGES:
                 self.assertTrue((checkout / "docs" / page).is_file(), page)
+
+
+class FinngenBuildRootTest(unittest.TestCase):
+    """tools/build-finngen-r13-full.sh refuses before writing anything when the Artifact Root resolver fails (#602).
+
+    The script runs from a copy in a scratch checkout, with a stub `pixi` and no
+    other on PATH, so it can never reach a real build.
+    """
+
+    def run_script(self, root: str, status: int, prepare: tuple[str, ...] = ()) -> tuple[subprocess.CompletedProcess[str], Path]:
+        """Run the script from `<scratch>/checkout/tools`, in `<scratch>`, with pixi resolving `root` with `status`."""
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        checkout, stubs = tmp / "checkout", tmp / "bin"
+        (checkout / "tools").mkdir(parents=True)
+        shutil.copy2(REPO_ROOT / "tools" / "build-finngen-r13-full.sh", checkout / "tools")
+        stubs.mkdir()
+        (stubs / "pixi").write_text(STUB_PIXI, encoding="utf-8")
+        (stubs / "pixi").chmod(0o755)
+        for name in prepare:
+            (tmp / name).mkdir()
+        # Drop every PATH entry that holds a real pixi: the stub is the only one.
+        path = [str(stubs), *(d for d in os.environ["PATH"].split(os.pathsep) if d and not (Path(d) / "pixi").exists())]
+        result = subprocess.run(
+            ["bash", str(checkout / "tools" / "build-finngen-r13-full.sh")],
+            cwd=tmp, capture_output=True, text=True, timeout=60,
+            env={**os.environ, "PATH": os.pathsep.join(path), "STUB_ROOT": root, "STUB_STATUS": str(status)},
+        )
+        return result, tmp
+
+    def assertRefusedBeforeWriting(self, result: subprocess.CompletedProcess[str], tmp: Path, root: Path) -> None:
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(root.iterdir()), [], "a directory or log was created under the root")
+        self.assertEqual([p.name for p in (tmp / "checkout").iterdir()], ["tools"], "the script wrote into its checkout")
+        self.assertIn("ABORT", result.stderr)
+
+    def test_a_failed_resolver_is_refused_even_when_it_prints_an_existing_directory(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        result, tmp = self.run_script(str(root), status=1)
+        self.assertRefusedBeforeWriting(result, tmp, root)
+        self.assertIn("stub pixi:", result.stderr, "the resolver's stderr must stay visible")
+
+    def test_a_relative_root_is_refused(self) -> None:
+        result, tmp = self.run_script("relative-root", status=0, prepare=("relative-root",))
+        self.assertRefusedBeforeWriting(result, tmp, tmp / "relative-root")
 
 
 class AlleleOrientationPoolTest(unittest.TestCase):
