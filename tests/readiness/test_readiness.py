@@ -823,21 +823,24 @@ class TestRenderingAndRepoView(unittest.TestCase):
         by_id = {r.store_id: r for r in releases}
         self.assertIn("OGS-00011", by_id)
         eleven = by_id["OGS-00011"]
-        # #478 re-emits OGS-00011 from the GWAS Catalog's 2026-11-19 release.
-        self.assertEqual(eleven.membership.n_manifest, 4886)
-        self.assertEqual(eleven.membership.n_admitted, 3245)
-        self.assertEqual(eleven.membership.n_excluded, 1641)
+        # #478 re-emits OGS-00011 from the GWAS Catalog's 2026-11-19 release;
+        # #557's staged re-emit adds 72 re-pooled Analyses from the 2026-12-04
+        # inventory.
+        self.assertEqual(eleven.membership.n_manifest, 4962)
+        self.assertEqual(eleven.membership.n_admitted, 3317)
+        self.assertEqual(eleven.membership.n_excluded, 1645)
         self.assertIsNotNone(eleven.membership.intended)
-        self.assertEqual(eleven.membership.intended.count, 6219)
+        self.assertEqual(eleven.membership.intended.count, 6308)
         # The delta needs the baseline commit; a shallow checkout may not carry
         # it, in which case the tool records a blocker instead of inventing one.
         if eleven.delta is not None:
             # Against the published Store's 3,169: the 13 the resolver now
-            # refuses leave, and 89 join.
+            # refuses leave, and #478's 89 and #557's 72 join.
             self.assertEqual(eleven.delta.baseline_admitted, 3169)
             self.assertEqual(len(eleven.delta.removed), 13)
             self.assertIn("GCST002047", eleven.delta.removed)
-            self.assertEqual(len(eleven.delta.added), 89)
+            self.assertEqual(len(eleven.delta.added), 161)
+            self.assertIn("GCST90132314", eleven.delta.added)
         else:
             self.assertTrue(
                 any("baseline" in blocker for blocker in eleven.blockers),

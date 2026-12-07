@@ -268,7 +268,12 @@ Manifest Generation's increment mode writes only `increments/<nnnn>/`.
   increments have never held. An unknown, unready or held id refuses before anything is
   resolved. Only the listed Analyses are resolved and rendered. Rows already in the bundle,
   admitted or excluded, are neither resolved nor rendered again.
-- **Resolution.** The listed Analyses are resolved under the locked engine. The increment
+- **Resolution.** The listed Analyses are resolved under the locked engine, or under the
+  resolver the bundle's own release config declares (clarified 5 Dec 2026, #557: see ADR
+  0035's #557 note; the owner's Gate A ruling of 4 Dec 2026 kept OGS-00011's 0.3.0 resolution
+  at opengwasdb 0.14.1). An increment's config is the bundle's own, so its resolver settings
+  digest, which binds the declared resolver's identity, must still equal the bundle receipt's.
+  The increment
   records the resolver's `settings_digest`, `opengwasdb_version` and git hash, read from the
   verified receipt's `resolver` block. Where the resolver differs from the bundle's, the
   Validation Record's resolver-mismatch warning names both.
