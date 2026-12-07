@@ -90,10 +90,10 @@ Data API on this host, so the cutover was a switch of the repository's Artifact
 Root rather than an API and worker deployment change.
 [Stores #602](https://github.com/opengwas/opengwasdb-stores/issues/602)
 
-| Record | Rollback | Serving since #602 |
+| Record | Rollback | The repository's Artifact Root from #602 |
 |---|---|---|
-| Artifact Root | `/data/opengwasdb/stores`, unchanged: the 0.3.0 archive | `/data/opengwasdb/stores-0.4.0`, named by the tracked `ogstores.yaml` |
-| Store Releases | the 0.3.0 priority Stores and the 7 outside the priority set | the format-0.4.0 Observed-Only priority Stores, and reflink copies of the 7 others and `by-label/` |
+| Artifact Root | `/data/opengwasdb/stores`, unchanged: the 0.3.0 archive | `/data/opengwasdb/stores-0.4.0`, named by the tracked `ogstores.yaml`; its catalogue is built after OGS-00011 (#589) |
+| Store Releases | the 0.3.0 priority Stores and the 7 outside the priority set | 20 published Stores now, 21 with OGS-00011: the format-0.4.0 Observed-Only priority Stores, and reflink copies of the 7 others (OGS-00002 is superseded and holds no Store) and `by-label/` |
 
 The staged Stores' records already name the new root, so no Release Record was
 rewritten and no Store moved. Rolling back means pointing `artifact_root` (and
