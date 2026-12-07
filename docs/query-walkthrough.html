@@ -2582,7 +2582,7 @@ ENSG00000136997  rs539723246  126739095  0.618164  0.0176697  0.072499  .     0.
 ENSG00000136997  rs55708623   126739231  0.481445  0.016983   0.252595  9187  .                   .                  observed
 ENSG00000136997  rs1586620    126739894  0.646484  0.0148468  0.445212  9187  .                   .                  observed
 ENSG00000136997  rs4526327    126739984  0.642578  0.0148468  0.445856  9188  .                   .                  observed</code></pre>
-<p>Two columns are new:</p>
+<p>Two columns are new (an imputed row has no sample size of its own, so its <code>n</code> is <code>.</code> and <code>effective_n</code> stands in for it):</p>
 <ul>
 <li><strong><code>r2_pred</code></strong> — the imputation-quality score, between 0 and 1. It is the r² of the target as predicted from the Analysis’s own observed variants in the LD panel, so it reads like an imputation INFO score. It is <code>.</code> (<code>null</code> in JSON) on an observed row.</li>
 <li><strong><code>effective_n</code></strong> — the sample size the imputed row’s <code>se</code> corresponds to: the Analysis’s <code>sample_size</code> times the stored score code over 254. MYC’s is 26,355, and 26,355 × 0.8976 = 23,657, the first row above. It is <code>.</code> on an observed row, whose own <code>n</code> column says how many samples it had.</li>
@@ -2598,7 +2598,7 @@ ENSG00000136997  rs4526327    126739984  0.642578  0.0148468  0.445856  9188  . 
 <span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="fu">awk</span> <span class="at">-F</span><span class="st">&#39;\t&#39;</span> <span class="st">&#39;$NF==&quot;observed&quot; || ($NF==&quot;imputed&quot; &amp;&amp; $(NF-2)&gt;=0.8) {print $NF}&#39;</span> <span class="kw">|</span> <span class="fu">sort</span> <span class="kw">|</span> <span class="fu">uniq</span> <span class="at">-c</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <pre><code>   1076 imputed
    7584 observed</code></pre>
-<p>Of MYC’s 1,308 imputed rows, 1,076 score 0.8 or more and 54 score under 0.6. The format specification’s calibration tables (§12.2 of the store format) say what a band means. Its production table is the 24 eQTLGen Analyses with half of each block’s observed variants masked, completed on the composite EUR panel with each Analysis’s Observed MAF Floor; the share of imputed betas within 1.96 standard errors of the held-out truth was:</p>
+<p>Of MYC’s 1,308 imputed rows, 1,076 score 0.8 or more and 54 score under 0.6. The format specification’s calibration tables (§12.2 of the store format) say what a band means. Its production table is the same 24 eQTLGen Analyses with observed variants held out, completed at each Analysis’s Observed MAF Floor on the composite EUR panel and read back from the stored release; the share of imputed betas within 1.96 standard errors of the held-out truth was:</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 20%">

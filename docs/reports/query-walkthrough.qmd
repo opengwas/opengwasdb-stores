@@ -513,7 +513,7 @@ ENSG00000136997  rs1586620    126739894  0.646484  0.0148468  0.445212  9187  . 
 ENSG00000136997  rs4526327    126739984  0.642578  0.0148468  0.445856  9188  .                   .                  observed
 ```
 
-Two columns are new:
+Two columns are new (an imputed row has no sample size of its own, so its `n` is `.` and `effective_n` stands in for it):
 
 - **`r2_pred`** — the imputation-quality score, between 0 and 1. It is the
   r² of the target as predicted from the Analysis's own observed variants in
@@ -560,9 +560,9 @@ ogdb query-analysis "$OGS27_COMPLETED" ENSG00000136997 \
 
 Of MYC's 1,308 imputed rows, 1,076 score 0.8 or more and 54 score under 0.6.
 The format specification's calibration tables (§12.2 of the store format) say
-what a band means. Its production table is the 24 eQTLGen Analyses with half
-of each block's observed variants masked, completed on the composite EUR panel
-with each Analysis's Observed MAF Floor; the share of imputed betas within
+what a band means. Its production table is the same 24 eQTLGen Analyses with
+observed variants held out, completed at each Analysis's Observed MAF Floor on
+the composite EUR panel and read back from the stored release; the share of imputed betas within
 1.96 standard errors of the held-out truth was:
 
 | r2_pred | share of targets | coverage at 1.96 SE | slope of true on imputed beta |
