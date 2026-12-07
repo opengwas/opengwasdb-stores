@@ -340,26 +340,20 @@ def load_anchors(path: Path | str | None) -> dict[str, Anchor]:
 def resolve_artifact_root(
     override: Path | str | None, repo_root: Path | str = REPO_ROOT
 ) -> Path:
-    """Resolve the deployment artifact root the documented way (issue #126)."""
+    """Resolve the deployment artifact root the documented way (issue #126, ADR 0014).
+
+    An explicit override wins; otherwise `ogstores.paths.artifact_root()` is the
+    one resolver (environment, then `ogstores.yaml`, then its default). A failure
+    to resolve is raised, not replaced by a root spelt here (#602).
+    """
     if override is not None and str(override).strip():
         return Path(override)
     src = Path(repo_root) / "src"
     if src.is_dir() and str(src) not in sys.path:
         sys.path.insert(0, str(src))
-    try:
-        from ogstores import paths  # type: ignore[import-not-found]
+    from ogstores import paths  # type: ignore[import-not-found]
 
-        return Path(paths.artifact_root(repo_root=repo_root))
-    except Exception:
-        env = os.environ.get("OPENGWASDB_ARTIFACT_ROOT")
-        if env:
-            return Path(env)
-        config = Path(repo_root) / "ogstores.yaml"
-        if config.is_file():
-            raw = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
-            if raw.get("artifact_root"):
-                return Path(str(raw["artifact_root"]))
-        return Path("/data/opengwasdb/stores-0.4.0")
+    return Path(paths.artifact_root(repo_root=repo_root))
 
 
 # --------------------------------------------------------------------------- #

@@ -3062,6 +3062,11 @@ class TestArtifactRootResolution(unittest.TestCase):
         """The committed ogstores.yaml supplies the default production artifact root."""
         record_check()
         self.assertTrue(paths.repo_config_path(REPO_ROOT).is_file())
+        # The tracked file must name the root itself (ADR 0014): without the key,
+        # resolution would fall back to the default and still compare equal (#602).
+        tracked = yaml.safe_load(paths.repo_config_path(REPO_ROOT).read_text(encoding="utf-8"))
+        record_check()
+        self.assertEqual(Path(tracked["artifact_root"]), paths.DEFAULT_ARTIFACT_ROOT)
         self.assertEqual(paths.artifact_root(env={}), paths.DEFAULT_ARTIFACT_ROOT)
 
     def test_config_file_without_key_falls_back_to_default(self) -> None:
