@@ -211,10 +211,12 @@ COMPLETION_STEPS_00001 = ("complete", "completion-validate", "completion-observe
 # since #514. OGS-00009 declared it from #530 until #602: its committed recipe is
 # now #566's 0.4.0 Observed-Only build, and #601 declares Rho again.
 RHO_BUNDLES = frozenset({"OGS-00003"})
-# Of the early-registered bundles, those that declare `post.clumps: true` with
-# `post.ld_stores`. OGS-00006 and OGS-00009 did from #530 until #602 (epic #520);
-# their 0.4.0 Observed-Only recipes declare no Clumps until #601.
-CLUMP_BUNDLES: frozenset[str] = frozenset()
+# No committed early-registered recipe declares `post.clumps` since #602. OGS-00006
+# and OGS-00009 did from #530 until #602 (epic #520); their 0.4.0 Observed-Only
+# recipes declare no Clumps until #601, so the Clumps rule is held on their frozen
+# 0.3.0 recipes (`load_030`): Rho with them for OGS-00009.
+FROZEN_030_CLUMP_BUNDLES = frozenset({"OGS-00006", "OGS-00009"})
+FROZEN_030_RHO_BUNDLES = frozenset({"OGS-00009"})
 
 
 def without_ld_stores(argv: list[str]) -> list[str]:
@@ -3305,19 +3307,46 @@ class TestPostDefaults(unittest.TestCase):
         for sid in EARLY_REGISTERED:
             post = load(sid).build.get("post") or {}
             record_check()
-            # OGS-00003 (#514) declares rho; every other recipe leaves rho and
-            # clumps to the defaults (RHO_BUNDLES, CLUMP_BUNDLES).
-            expected_keys = (
-                {"top_hits", "overview"}
-                | ({"rho"} if sid in RHO_BUNDLES else set())
-                | ({"clumps", "ld_stores"} if sid in CLUMP_BUNDLES else set())
-            )
+            # OGS-00003 (#514) declares rho; every other recipe leaves rho to the
+            # default (RHO_BUNDLES), and none declares clumps since #602.
+            expected_keys = {"top_hits", "overview"} | ({"rho"} if sid in RHO_BUNDLES else set())
             self.assertEqual(set(post), expected_keys, f"{sid} post keys")
             record_check()
             if sid not in RHO_BUNDLES:
                 self.assertNotIn("rho", post)
             record_check()
             self.assertNotIn("validate", post)
+
+    def test_frozen_030_recipes_declare_and_plan_their_clumps(self) -> None:
+        """OGS-00006's and OGS-00009's 0.3.0 recipes declared Clumps (and Rho for OGS-00009); the planner follows them.
+
+        Their committed 0.4.0 recipes declare neither until #601 (#602), so the rule
+        the committed recipes held until then is held here on the frozen ones.
+        """
+        for sid in sorted(FROZEN_030_CLUMP_BUNDLES):
+            with self.subTest(sid):
+                bundle = load_030(sid)
+                post = bundle.build["post"]
+                record_check()
+                self.assertEqual(
+                    set(post),
+                    {"top_hits", "overview", "clumps", "ld_stores"} | ({"rho"} if sid in FROZEN_030_RHO_BUNDLES else set()),
+                )
+                build_phase = [s for s in plan(bundle) if s.phase == "build"]
+                names = [s.name for s in build_phase]
+                record_check()
+                self.assertIn("clump", names)
+                record_check()
+                self.assertEqual("rho" in names, sid in FROZEN_030_RHO_BUNDLES)
+                if "rho" in names:
+                    record_check()
+                    self.assertLess(names.index("rho"), names.index("clump"))
+                pairs = [arg for ancestry, path in post["ld_stores"].items() for arg in ("--ld-store", f"{ancestry}={path}")]
+                clump = build_phase[names.index("clump")]
+                record_check()
+                self.assertEqual(clump.argv, ["opengwasdb", "clump", str(paths.store_path(sid, root=paths.DEFAULT_ARTIFACT_ROOT)), *pairs])
+                record_check()
+                self.assertEqual(build_phase[names.index("validate")].argv[-len(pairs):], pairs)
 
     def test_committed_recipes_still_plan_validate_and_no_rho(self) -> None:
         """Removing the defaulted keys from the recipes did not change planned steps."""

@@ -134,24 +134,10 @@ DECLARATION_OPTIONS: dict[str, dict[str, Any]] = {
     "OGS-00033": HAPMAP3_OVERFLOW_ONLY_OPTIONS,
 }
 
-# What #530 added to the priority Stores' `post` (epic #520, accepted on #522): Rho for the
-# Dense and Hybrid Stores, and Clumps with its LD Store mapping for all of them.
-# Stage 1's 0.4.0 Observed-Only recipes carry none of it (STAGE1_POST); #601
-# restores it, so the map is kept but not applied to them.
-_LD = "/data/opengwasdb/ld-stores/hgdp1kgp-v2-{0}/hgdp1kgp-v2-{0}-k10.store"
-POST_530: dict[str, dict[str, Any]] = {
-    store_id: {**({"rho": True} if rho else {}), "clumps": True, "ld_stores": {a: _LD.format(a) for a in ancestries}}
-    for store_id, rho, ancestries in (
-        ("OGS-00009", True, ("EUR",)),
-        ("OGS-00011", True, ("EUR",)),
-        ("OGS-00012", True, ("EUR",)),
-        ("OGS-00013", True, ("AFR",)),
-        ("OGS-00014", True, ("AMR",)),
-        ("OGS-00015", True, ("EAS",)),
-        ("OGS-00016", True, ("EUR",)),
-        ("OGS-00017", True, ("EUR",)),
-    )
-}
+# #530's Rho and Clumps (epic #520) are not in any committed recipe since #602: stage 1's
+# 0.4.0 Observed-Only recipes carry STAGE1_POST, and #601 restores them. The frozen 0.3.0
+# recipes keep them (tests/plan/fixtures/reference-completed-0.3.0), where the plan suite
+# holds the Clumps rule.
 
 # The pre-#211 Build Recipe values, frozen so a future edit that quietly changes
 # a builder option or a post choice fails here as well as in the plan goldens.
@@ -387,7 +373,6 @@ class TestRegistryMigration(unittest.TestCase):
             build = load_build(store_id)
             phase = expected["phase"]
             completion = {"complete"} if "complete" in expected else set()
-            post_530 = {} if store_id in EXPECTED_DEFERRED_TO_COMPLETION else POST_530.get(store_id, {})
             record_check()
             self.assertEqual(
                 set(build),
@@ -402,7 +387,7 @@ class TestRegistryMigration(unittest.TestCase):
             record_check()
             self.assertEqual(build[phase]["options"], expected["options"], store_id)
             record_check()
-            self.assertEqual(build["post"], {**expected["post"], **post_530}, store_id)
+            self.assertEqual(build["post"], expected["post"], store_id)
 
     def test_plan_builds_hm3_before_overview_and_validation(self) -> None:
         for store_id in EXPECTED_IN_SCOPE:
