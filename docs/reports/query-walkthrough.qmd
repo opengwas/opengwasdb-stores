@@ -24,7 +24,11 @@ rather than a numbered one: the TSV has since gained an `eaf` column before
 `association_status`, and the counts are unchanged. The "Gotchas" miss section was
 rewritten on 2026-12-02 against the opengwasdb epic #367 integration engine; the
 other blocks were not re-run (the `/data/opengwasdb/pilot/` Stores they read are
-no longer on disk).
+no longer on disk). The "A 0.4.0 completed release" subsection was run on
+2026-12-07 at opengwasdb 0.34.3.dev133+g010b82657 (commit 010b8265, the epic
+opengwas/opengwasdb#556 integration branch), against the 0.4.0 completion of
+OGS-00027 (eQTLGen) verified in opengwas/opengwasdb#563, and against its
+Observed-Only source: verification outputs, not published Store Releases.
 
 If you want the inventory of what exists rather than how to use it, see
 [the store master list](https://github.com/opengwas/opengwasdb-stores/blob/main/STORES.md).
@@ -477,13 +481,140 @@ ogdb query-analysis "$EQ/ragged__eqtlgen-cis-pilot__pilot-10-completed" "ENSG000
 both the default TSV and `--format json`. In the TSV it is always the last
 column, but which number that is depends on the query: `--variant-info` adds
 `rsid` as the third column, and a store with per-association sample sizes adds
-`n` just before `association_status`. So filter on the last column, not a
+`n` just before `association_status`. (A 0.4.0 completed release adds
+`r2_pred` and `effective_n` too: see
+[below](#a-0.4.0-completed-release).) So filter on the last column, not a
 numbered one (`awk -F'\t' '$NF=="observed"'`), or use
 `jq '[.[] | select(.association_status == "observed")]'` on the JSON form, or
 query the `observed_only` release instead. Filter on the status, never on
 `eaf`: an imputed row carries the LD reference panel's frequency where an
 observed one may have none.
 :::
+
+### A 0.4.0 completed release {#a-0.4.0-completed-release}
+
+The `-completed` releases above are 0.3.x. A **0.4.0 Reference-Completed**
+release says how good each imputed row is, and gives it a sample size to match.
+The examples here are the 0.4.0 completion of OGS-00027 (eQTLGen, a Ragged Store
+with an `n` plane), as verified in opengwas/opengwasdb#563, and the same Store's
+Observed-Only source. MYC is `ENSG00000136997` in it. The Store IDs below
+stand for those two verification outputs, not for published releases:
+`OGS27_COMPLETED` and `OGS27_OBSERVED` are the two Store directories.
+
+```bash
+ogdb query-analysis "$OGS27_COMPLETED" ENSG00000136997 | cut -f1,3,5,9,10,13,14,15,16,17 | head -5 | column -t -s$'\t'
+```
+
+```
+analysis_id      rsid         position   z         se         eaf       n     r2_pred             effective_n        association_status
+ENSG00000136997  rs539723246  126739095  0.618164  0.0176697  0.072499  .     0.8976377952755905  23657.24409448819  imputed
+ENSG00000136997  rs55708623   126739231  0.481445  0.016983   0.252595  9187  .                   .                  observed
+ENSG00000136997  rs1586620    126739894  0.646484  0.0148468  0.445212  9187  .                   .                  observed
+ENSG00000136997  rs4526327    126739984  0.642578  0.0148468  0.445856  9188  .                   .                  observed
+```
+
+Two columns are new (an imputed row has no sample size of its own, so its `n` is `.` and `effective_n` stands in for it):
+
+- **`r2_pred`** — the imputation-quality score, between 0 and 1. It is the
+  r² of the target as predicted from the Analysis's own observed variants in
+  the LD panel, so it reads like an imputation INFO score.
+  It is `.` (`null` in JSON) on an observed row.
+- **`effective_n`** — the sample size the imputed row's `se` corresponds to:
+  the Analysis's `sample_size` times the stored score code over 254. MYC's is
+  26,355, and 26,355 × 0.8976 = 23,657, the first row above. It is `.` on an
+  observed row, whose own `n` column says how many samples it had.
+
+**Where they sit.** In the TSV they come after `eaf`, and after `n` where the
+Store has an `n` plane, in the order `n`, `r2_pred`, `effective_n`, and
+`association_status` stays the last column. `awk -F'\t' '$NF=="observed"'`
+works on every release. `r2_pred` is therefore the third from last, as in the
+filter below. The same order holds for all five query commands. `--format json`
+keys them by name, as `r2_pred` and `effective_n`, and holds `null` where the TSV
+prints `.`:
+
+```bash
+ogdb query-analysis "$OGS27_COMPLETED" ENSG00000136997 --format json \
+  | jq -c '[.[] | select(.association_status=="imputed")][0], [.[] | select(.association_status=="observed")][0]'
+```
+
+```json
+{"analysis_index":8413,"association_status":"imputed","beta":0.010922759771347046,"cpra":"8:126739095:TTTTTC:T","eaf":0.07249899953603745,"effective_n":23657.24409448819,"log10_p":-0.2704568285547815,"n":null,"pval":0.5364671968084002,"r2_pred":0.8976377952755905,"rsid":"rs539723246","se":0.017669677734375,"variant_index":10471524,"z":0.6181640625}
+{"analysis_index":8413,"association_status":"observed","beta":0.008176401257514954,"cpra":"8:126739231:G:A","eaf":0.2525950074195862,"effective_n":null,"log10_p":-0.2005215745752635,"n":9187,"pval":0.6302000385797533,"r2_pred":null,"rsid":"rs55708623","se":0.0169830322265625,"variant_index":10471527,"z":0.4814453125}
+```
+
+A 0.4.0 Store always has `rsid`, so `--variant-info` changes nothing there. A
+0.3.x release's columns are as they were.
+
+**Filtering on `r2_pred`.** Treat it as you would an INFO score: keep observed
+rows, and keep imputed rows above a threshold.
+
+```bash
+ogdb query-analysis "$OGS27_COMPLETED" ENSG00000136997 \
+  | awk -F'\t' '$NF=="observed" || ($NF=="imputed" && $(NF-2)>=0.8) {print $NF}' | sort | uniq -c
+```
+
+```
+   1076 imputed
+   7584 observed
+```
+
+Of MYC's 1,308 imputed rows, 1,076 score 0.8 or more and 54 score under 0.6.
+The format specification's calibration tables (§12.2 of the store format) say
+what a band means. Its production table is the same 24 eQTLGen Analyses with
+observed variants held out, completed at each Analysis's Observed MAF Floor on
+the composite EUR panel and read back from the stored release; the share of imputed betas within
+1.96 standard errors of the held-out truth was:
+
+| r2_pred | share of targets | coverage at 1.96 SE | slope of true on imputed beta |
+|---|---:|---:|---:|
+| all | 100% | 0.961 | 0.985 |
+| ≥ 0.8 | 87% | 0.975 | 0.973 |
+| 0.6 to 0.8 | 9% | 0.898 | 1.008 |
+| < 0.6 | 4% | 0.795 | 1.254 |
+
+So 0.8 is a sound default cut. Below 0.6, imputed betas run too small, and
+the interval is too narrow. The specification's earlier table, from the
+771-sample HGDP+1kGP panel before the observed MAF floor, is in the same
+section. **A known limitation:** the standard error carries the panel's
+uncertainty about the target, not the difference between the panel's LD and
+the study cohort's. Below r² 0.8 the error grows with |z| (coverage 0.87 at
+|z| ≤ 2 but 0.36 at |z| of 10 to 30), so treat a strong imputed signal at a
+low score as a pointer to a region, not a measurement.
+
+**The Observed MAF Floor.** The completed Analysis has far fewer rows than the
+panel's variants in its blocks, because it has none at a panel variant rarer
+than anything the Analysis itself reported (its **observed MAF floor**): such a
+variant is skipped, not imputed and not missing. Two columns of `analyses.tsv`
+record it for each Analysis:
+
+```bash
+python3 -c "
+import csv
+for a in csv.DictReader(open('$OGS27_COMPLETED/analyses.tsv'), delimiter='\t'):
+    if a['analysis_id'] == 'ENSG00000136997':
+        print('\t'.join(a[k] for k in ['analysis_id', 'sample_size', 'completion_n_imputed_total', 'completion_observed_maf_floor', 'completion_n_below_floor_total']))"
+```
+
+```
+ENSG00000136997	26355	1308	0.010293199680745602	7898
+```
+
+`completion_observed_maf_floor` is MYC's floor, a minor allele frequency of about
+1.0%. `completion_n_below_floor_total` counts the 7,898 targets skipped because
+their panel frequency was below it, each once. Observed-Only and 0.3.x Stores
+do not have the columns, and an Analysis that was not completed has the floor
+blank. The Observed-Only source has the 7,584 observed rows, and the completed release
+adds the 1,308 imputed ones:
+
+```bash
+ogdb query-analysis "$OGS27_OBSERVED" ENSG00000136997 | tail -n +2 | wc -l
+ogdb query-analysis "$OGS27_COMPLETED" ENSG00000136997 | tail -n +2 | wc -l
+```
+
+```
+7584
+8892
+```
 
 ## Indexed Variant Subsets — fast repeated extraction {#indexed-variant-subsets}
 

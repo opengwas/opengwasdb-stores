@@ -1048,7 +1048,7 @@ candidate increment, from the published release's records:
 | `source_assembly` | the effective assembly of every admitted `work/analyses.tsv` row (its `source_assembly`, else the build's `--source-assembly`), one for all, agreeing with each row's `source_genome_build`, which must not be blank |
 | `variant_reference_sha256` | the owner's attested digest |
 | `reference_panel_sha256` | `null` when the build took no `--reference-panel`; otherwise the owner's attested digest |
-| `ld_panel_digest` | the owner's attested `opengwasdb ld-panel-digest` output |
+| `ld_panel_digest` | the owner's attested `opengwasdb ld-panel-digest` output (`--byte-genome` for a CPRA-native panel) |
 | `indexed_subsets` | for each subset `build.yaml` declares, its `completion-indexed-subset-<name>.json`'s `--variant-list` and `--overflow-only`; a declared subset without its record refuses |
 | `attested_by` | the owner |
 | `evidence` | for each attested key, the record and field it was read from, or "owner attestation" with the recorded path; for `indexed_subsets`, one entry per subset. `bundle-check` refuses an empty or incomplete `evidence`, a `variant_reference_sha256` that is not a sha256, and a `reference_panel_sha256` that is neither null nor one |

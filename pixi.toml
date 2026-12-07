@@ -59,11 +59,15 @@ threadpoolctl = ">=3.0"
 # The `ld-build` extra is pgenlib, which `opengwasdb clump` needs to read the
 # HGDP+1kGP Genotype Stores the Clumps step maps ancestries to (stores#522;
 # without it the step refuses each one as "reading a pgen needs pgenlib").
-opengwasdb = { git = "https://github.com/opengwas/opengwasdb", branch = "main", extras = ["ld-build"] }
+opengwasdb = { git = "https://github.com/opengwas/opengwasdb", branch = "orch/556-r2-pred", extras = ["ld-build"] }
+# TEMPORARY (epic opengwas/opengwasdb#556, stores#599): the engine pin above follows the
+# integration branch, not `main`, and the ogquery pin below mirrors the engine branch's own
+# (its pyproject.toml). Both go when opengwas/opengwasdb#564 merges, ogquery publishes a
+# release with opengwas/ogquery#35, and the engine pin returns to `main`.
 # The yardstick reads LD Stores and Genotype Stores through ogquery (#504), never the
 # engine (docs/architecture/engine-imports-baseline.yaml), so it declares ogquery itself,
 # with the constraint and the `genotype` extra opengwasdb's `ld-build` extra carries.
-ogquery = { version = ">=0.12,<0.13", extras = ["genotype"] }
+ogquery = { git = "https://github.com/opengwas/ogquery.git", rev = "42d3e7ca1a924893bb08c5292b9ed7039cc34ad0", extras = ["genotype"] }
 
 [feature.r.dependencies]
 r-base = ">=4.3"

@@ -114,7 +114,7 @@ owns this vocabulary.
 | `reference.qualification` | Yes | The owner's: `qualified`, `pending`, `hold` or `not_applicable`. |
 | `reference.activation` | Yes | The panel's usability on this host: `active`, `pending` or `blocked`. |
 | `command` | Yes | `complete-dense`. ADR 0037's Observed-View Check also covers the Dense Component of Hybrid Stores; this pipeline emits Dense completion only so far, which is why no other command is accepted here. |
-| `options` | No | The `complete-dense` flags beside the panel, passed through verbatim (ADR 0023). `ld-panel` and `ancestry` are refused here: they are the Reference Resource's. |
+| `options` | No | The `complete-dense` flags beside the panel, passed through verbatim (ADR 0023). `ld-panel` and `ancestry` are refused here: they are the Reference Resource's. A 0.4.0 completion takes an optional `--r2-gram-cache DIR`, the panel's precomputed per-block Gram matrices for the `r2_pred` score (store format §12.2); a cache is bound to its panel (it is refused if it names another's eigendecomposition) and changes no value beyond rounding. |
 
 The reference's *declared status* is not a key here. It is the Reference
 Resource declaration's own `status` (`available`), read from its `resource.yaml`
