@@ -34,7 +34,14 @@ import yaml
 from ld_registry import record
 from ld_registry.argv import input_flag, values as argv_values
 from ld_registry.ids import require_valid_ld_id
-from ld_registry.provenance import chromosomes_of, ld_info, provenance_sha256, record_provenance, source_sha256
+from ld_registry.provenance import (
+    chromosomes_of,
+    engine_provenance_sha256,
+    ld_info,
+    provenance_sha256,
+    record_provenance,
+    source_sha256,
+)
 from ogstores.store_info import Runner
 from ogstores.store_size import store_size_on_disk, walk_no_follow
 
@@ -46,7 +53,7 @@ HEADER = (
 )
 
 #: Writer fields that must not change once written: they say which Store it is.
-UNCHANGING = ("kind", "location", "provenance_sha256")
+UNCHANGING = ("kind", "location", "provenance_sha256", "engine_provenance_sha256")
 
 
 class WriterRefusal(ValueError):
@@ -249,6 +256,7 @@ def write_record(
         "provenance": record_provenance(info),
         "chromosomes": chromosomes_of(info),
         "provenance_sha256": provenance_sha256(info),
+        "engine_provenance_sha256": engine_provenance_sha256(info),
         "measured": {
             "store_bytes": size(location),
             **({"genotype_bytes": genotype_bytes(location, info)} if kind == "genotype_store" else {}),

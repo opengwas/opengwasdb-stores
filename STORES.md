@@ -97,3 +97,14 @@ Generated from the LD Store Registry's records in `stores/ld/` (docs/spec/ld-sto
 | `OGL-00016` | hgdp1kgp-hg38-ld (SAS) | ld_panel | available | SAS | 783 | - | - | 9,618,254 | 38,938,295,375 | to confirm |
 | `OGL-00017` | hgdp1kgp-hg38-amr-ld | ld_panel | available | AMR | 345 | - | - | 12,669,255 | 21,012,529,996 | to confirm |
 | `OGL-00018` | hgdp1kgp-hg38-eur-calibration | ld_panel | available | EUR | 771 | - | - | 9,783,946 | 37,123,596,583 | to confirm |
+| `OGL-00019` | hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0) | genotype_store | built | EUR | 665 | 10 | 0.3.0 | 8,897,322 | 1,532,406,467 | to confirm |
+| `OGL-00020` | hgdp1kgp-v2-AFR-k10 (one Store, 0.3.0) | genotype_store | built | AFR | 608 | 10 | 0.3.0 | 15,003,992 | 2,574,153,384 | to confirm |
+| `OGL-00021` | hgdp1kgp-v2-AMR-k10 (one Store, 0.3.0) | genotype_store | built | AMR | 341 | 10 | 0.3.0 | 7,826,850 | 1,347,522,346 | to confirm |
+| `OGL-00022` | hgdp1kgp-v2-EAS-k10 (one Store, 0.3.0) | genotype_store | built | EAS | 724 | 10 | 0.3.0 | 8,119,585 | 1,399,096,503 | to confirm |
+| `OGL-00023` | hgdp1kgp-v2-SAS-k10 (one Store, 0.3.0) | genotype_store | built | SAS | 672 | 10 | 0.3.0 | 9,200,944 | 1,581,811,874 | to confirm |
+| `OGL-00024` | panukb-EUR-X-k15-cpra | ld_store | built | EUR | 420,542 | 15 | 0.3.0 | 23,910,306 | 642,585,639,441 | CC BY 4.0 |
+| `OGL-00025` | panukb-hgdp1kgp-cpra-eur-ld-f22266a1 | ld_panel | built | EUR | - | - | - | 20,842,455 | 904,675,679,897 | to confirm |
+| `OGL-00026` | hgdp1kgp-v2-cpra-afr-ld-00c20e1c | ld_panel | built | AFR | 608 | - | - | 10,283,793 | 35,489,851,131 | to confirm |
+| `OGL-00027` | hgdp1kgp-v2-cpra-amr-ld-d31c36b5 | ld_panel | built | AMR | 341 | - | - | 5,987,412 | 10,722,143,782 | to confirm |
+| `OGL-00028` | hgdp1kgp-v2-cpra-eas-ld-9b18a84e | ld_panel | built | EAS | 724 | - | - | 6,577,663 | 22,115,020,083 | to confirm |
+| `OGL-00029` | hgdp1kgp-v2-cpra-sas-ld-4a26006f | ld_panel | built | SAS | 672 | - | - | 7,229,197 | 22,686,509,842 | to confirm |

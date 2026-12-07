@@ -955,7 +955,9 @@ class TestWhatTheProvenanceMustRecord(unittest.TestCase):
 class TestTheCommittedRecords(unittest.TestCase):
     """Which recorded Stores a rebuild can run: the Genotype Stores' `ogld build`, and OGL-00012's import (#542)."""
 
-    def test_only_ogl_00007_to_00012_are_runnable(self) -> None:
+    def test_only_ogl_00007_to_00012_and_00019_to_00023_are_runnable(self) -> None:
+        # OGL-00019 to OGL-00023 are #576's one-Store Genotype Stores (format 0.3.0): 25 chromosomes' filesets,
+        # Y's and MT's conversion records, the keep and the PC files. OGL-00024 is a conversion, not runnable.
         ld_root = REPO_ROOT / record.LD_ROOT
         runnable = []
         for path in sorted(ld_root.glob("OGL-*/record.yaml")):
@@ -966,11 +968,14 @@ class TestTheCommittedRecords(unittest.TestCase):
                 self.assertIn("no runnable rebuild", str(refusal))
                 continue
             runnable.append(document["ld_id"])
-            if document["kind"] == "genotype_store":
+            if document["kind"] == "genotype_store" and document["provenance"]["format_version"] == "0.3.0":
+                self.assertEqual(len(plan.copies), 25 * 3 + 2 + 2, "25 filesets, 2 conversion records, keep and PCs")
+            elif document["kind"] == "genotype_store":
                 self.assertEqual(len(plan.copies), 22 * 3 + 2, "each chromosome's fileset, the keep and PC files")
             else:
                 self.assertEqual(plan.copies, (), "an import reads its inputs where they are")
-        self.assertEqual(runnable, ["OGL-00007", "OGL-00008", "OGL-00009", "OGL-00010", "OGL-00011", "OGL-00012"])
+        self.assertEqual(runnable, ["OGL-00007", "OGL-00008", "OGL-00009", "OGL-00010", "OGL-00011", "OGL-00012",
+                                    "OGL-00019", "OGL-00020", "OGL-00021", "OGL-00022", "OGL-00023"])
 
 
 class TestTheRealLdStoresChecksums(unittest.TestCase):

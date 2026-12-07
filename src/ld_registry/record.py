@@ -239,6 +239,24 @@ FIELDS: tuple[Field, ...] = (
     Field("provenance.source_description.joined_onto", WRITER, False, _mapping),
     Field("provenance.source_description.joined_onto.chromosomes", WRITER, True, _chromosome_list),
     Field("provenance.source_description.joined_onto.provenance_sha256", WRITER, True, sha256_error),
+    # A converted CPRA import (`opengwasdb ld convert-legacy`, #532): its donor, as the engine records it; its
+    # donor-rows-only ruling; and Pan-UKB's frequency basis (0.3.0). Its per-chromosome `conversion` ledger
+    # stays in the Store, as `source.sha256` does (`provenance.STORE_ONLY_DESCRIPTION`).
+    Field("provenance.source_description.converted_from", WRITER, False, _mapping),
+    Field("provenance.source_description.converted_from.path", WRITER, True, _absolute_path),
+    Field("provenance.source_description.converted_from.format_version", WRITER, True, _text),
+    Field("provenance.source_description.converted_from.far_bp", WRITER, True, _whole),
+    Field("provenance.source_description.converted_from.provenance_sha256", WRITER, True, sha256_error),
+    Field("provenance.source_description.converted_from.bindings_sha256", WRITER, False, _mapping),
+    Field("provenance.source_description.donor_rows_only", WRITER, False, _mapping),
+    Field("provenance.source_description.donor_rows_only.cpra_sha256", WRITER, True, sha256_error),
+    Field("provenance.source_description.donor_rows_only.rows_excluded", WRITER, True, _whole),
+    Field("provenance.source_description.donor_rows_only.ruling", WRITER, True, _text),
+    Field("provenance.source_description.frequency", WRITER, False, _mapping),
+    Field("provenance.source_description.frequency.basis", WRITER, True, _text),
+    Field("provenance.source_description.frequency.n", WRITER, True, _whole),
+    Field("provenance.source_description.frequency.url", WRITER, True, _text),
+    Field("provenance.source_description.frequency.commit", WRITER, True, _text),
     Field("provenance.source_panel", WRITER, True, _text),
     Field("provenance.ancestry", WRITER, True, _text),
     Field("provenance.n", WRITER, True, _whole),
@@ -274,6 +292,9 @@ FIELDS: tuple[Field, ...] = (
     Field("provenance.created_at", WRITER, True, _utc_time),
     Field("provenance.wall_seconds", WRITER, True, _number),
     Field("provenance_sha256", WRITER, True, sha256_error),
+    # The Store's own digest (ADR 0106 §4): the one a panel's sources, a Clumps `ld_stores` entry and a pin name.
+    # Required of a 0.3.0 Store's record (`_one_store_errors`); older records predate it.
+    Field("engine_provenance_sha256", WRITER, False, sha256_error),
     Field("measured", WRITER, True, _mapping),
     Field("measured.store_bytes", WRITER, True, _whole),
     Field("measured.links", WRITER, False, _links),
@@ -290,6 +311,7 @@ OPEN_MAPPINGS = frozenset({
     "provenance.software",
     "provenance.source_description.far_bp_by_chromosome",
     "provenance.source_description.displaced_by_chromosome",
+    "provenance.source_description.converted_from.bindings_sha256",
     "measured.links",
     "rebuild.inputs",
 })
@@ -335,13 +357,19 @@ ONE_STORE_FORMAT = "0.3.0"
 
 
 def _one_store_errors(document: Mapping[str, Any], path: Path) -> list[RecordError]:
-    """A 0.3.0 Genotype Store records each chromosome's n and the Byte Genome's digest; older Stores are not asked.
+    """A 0.3.0 Store's record carries the engine's digest of it (ADR 0106 §4); a 0.3.0 Genotype Store's also records
+    each chromosome's n and the Byte Genome's digest. Older Stores are not asked.
 
     The n of each chromosome the record holds is required (no more, no fewer), and none exceeds the Store's own n.
     """
-    if document.get("kind") != "genotype_store" or lookup(document, "provenance.format_version")[1] != ONE_STORE_FORMAT:
+    if lookup(document, "provenance.format_version")[1] != ONE_STORE_FORMAT:
         return []
     errors: list[RecordError] = []
+    if document.get("engine_provenance_sha256") is None:
+        errors.append(RecordError(path, "engine_provenance_sha256",
+                                  "is required for a 0.3.0 Store: the digest a panel, a Clumps entry or a pin names it by"))
+    if document.get("kind") != "genotype_store":
+        return errors
     held = document.get("chromosomes")
     expected = set(held) if isinstance(held, list) else set(AUTOSOMES)
     found = lookup(document, "provenance.chromosome_n")[1]

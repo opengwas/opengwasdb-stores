@@ -263,7 +263,8 @@ class TestTypedCounts(PanelCase):
         self.assertIn("EUR", str(caught.exception))
 
     def test_the_committed_declarations_pass(self) -> None:
-        self.assertEqual(len(panels.panel_rows(REPO_ROOT / "resources" / "reference-resources")), 6)
+        # The draft's six, and #576's five CPRA-native panels.
+        self.assertEqual(len(panels.panel_rows(REPO_ROOT / "resources" / "reference-resources")), 11)
 
 
 class TestDeclarationFiles(PanelCase):
@@ -360,7 +361,9 @@ class TestTheRealDeclarations(unittest.TestCase):
         self.found = {row["ld_id"]: row for row in panels.panel_rows(REPO_ROOT / REFERENCE_RESOURCES)}
 
     def test_the_six_ids_are_the_drafts(self) -> None:
-        self.assertEqual(sorted(self.found), sorted(DRAFT))
+        # OGL-00025 to OGL-00029 are #576's CPRA-native panels (tests/ld-registry/test_ld_cpra_references.py).
+        cpra = [f"OGL-000{n}" for n in range(25, 30)]
+        self.assertEqual(sorted(self.found), sorted([*DRAFT, *cpra]))
 
     def test_each_row_has_the_drafts_label_ancestry_status_n_variants_and_blocks(self) -> None:
         for ld_id, (label, ancestry, status, n, n_variants, n_blocks) in DRAFT.items():

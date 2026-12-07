@@ -1,0 +1,217 @@
+# LD Store record (docs/spec/ld-store-registry.md, ADR 0042).
+# kind, location, provenance, provenance_sha256 and measured are written by
+# `python3 -m ld_registry write`; a person writes every other field, and the
+# writer keeps it as written.
+ld_id: OGL-00024
+kind: ld_store
+label: panukb-EUR-X-k15-cpra
+status: built
+licence: CC BY 4.0
+used_for: '0.4.0 rebuild (opengwasdb#526): the Pan-UKB EUR CPRA LD Store (autosomes and non-PAR X), a source of the EUR composite completion panel OGL-00025, and a Clumps reference a 0.4.0 recipe may pin'
+issue: opengwasdb#532
+notes: 'Converted once, in format 0.3.0 (signed for ALT, keyed by CPRA on the Byte Genome 263979d2…e258), from the 0.2.0 A1-signed Pan-UKB EUR + non-PAR X LD Store at /data/opengwasdb/ld-stores/panukb-EUR-X-k15 (its provenance digest is provenance.source_description.converted_from; that donor has no record), by opengwasdb ld convert-legacy --donor-rows-only (owner rulings of 1 and 2 December 2026), keeping its radius 8,032,456 bp, its 3,000,000 bp Near Band and scale 2047. Closed with 23 chromosomes, 370 parts and 23,910,306 variants (closed-store.json), and opengwasdb ld validate read ok on every rule (validate.log); both, with time.log, time-validate.log and convert.json, are copied beside the Store. Its per-chromosome conversion ledger (source.description.conversion: parts, rows, crossings, losses) stays in the Store. Written at /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-convert/panukb-EUR-X-k15-cpra.store and moved here on the same filesystem on 7 December 2026 (stores#576); that path is now a symbolic link here. rebuild.commands are what ran with one change: the Store they write is named by its location, not that scratch path; the --work checkpoint, the --variants export and the repair parts stay in the #526 run''s scratch. They ran through the run''s ops/532/convert.sh as `python -c ''...opengwasdb.ld.cli main'' convert-legacy ...` in the released locked runtime with engine 57f0caa2 on the path, and are written here as `opengwasdb ld convert-legacy`; `ld-stores rebuild` does not run them (only build, import and validate are runnable). Re-verified here and through the link: engine_provenance_sha256, the digest the EUR composite panel names it by. Not OGL-00012 (autosomes, 0.2.0, A1-signed), which is unchanged.'
+chromosomes:
+- '1'
+- '2'
+- '3'
+- '4'
+- '5'
+- '6'
+- '7'
+- '8'
+- '9'
+- '10'
+- '11'
+- '12'
+- '13'
+- '14'
+- '15'
+- '16'
+- '17'
+- '18'
+- '19'
+- '20'
+- '21'
+- '22'
+- X
+rebuild:
+  repository: opengwas/opengwasdb
+  version: 57f0caa2 (orch/526/532; run as the git archive ops/532/engine-57f0caa2 in the opengwasdb-526 run)
+  script: opengwasdb ld convert-legacy
+  commands:
+  - pixi run -e dev opengwasdb ld convert-legacy /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store --donor /data/opengwasdb/ld-stores/panukb-EUR-X-k15/panukb-EUR-X-k15.store --bindings /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-autosomes.NcaL4vbs/receipts --far-bp 8032456 --metadata /data/opengwasdb/reference/panukb-ld-eur-chrX/metadata.json --variants /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-convert/variants-all.tsv --chain /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz --byte-genome /data/opengwasdb/reference/grch38/GRCh38.primary.bytes --byte-genome-digest 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258 --ledger /data/opengwasdb/reference/panukb-ld-eur-chrX/ledger.json --work /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-convert/convert --parts /data/opengwasdb/reference/panukb-ld-eur-chrX/parts --parts /data/opengwasdb/work/ogld/scratch/88/blocks --parts /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-repair-parts --threads 4 --workers 8 --donor-rows-only
+  - pixi run -e dev opengwasdb ld validate --threads 8 /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+  inputs:
+    metadata:
+      path: /data/opengwasdb/reference/panukb-ld-eur-chrX/metadata.json
+      sha256: 80090e3ffe90add91d5f917d3cbd25b80ff125e6f76c973b8cce004b4e718d2d
+    variants:
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-convert/variants-all.tsv
+      sha256: 30ec834cedef6762d1d3458bdc97643307e5b84ae73170afa63e75251d52cfbd
+    chain:
+      path: /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz
+      sha256: 5c0598e500ceb5a78c73086929e8ef993aec309bcafb595139b53d440b125a1d
+    byte_genome:
+      path: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+      sha256: a7c6383807767849275fe23139eb1c893134a91f41467e974466346b7d671e3b
+location: /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+provenance:
+  source_kind: ld_matrix
+  source_description:
+    converted_from:
+      bindings_sha256:
+        '1': b9cdbd71fad6d97ff9d3747cfff6386baba7fb0af47b730ac765d4d5b0c5cfc6
+        '10': a7350b4c646d053c0f04016b775fcfeca5c435b4d5a62cf94ea4d9b9a64e4132
+        '11': 0e7027dbac9e08417f9d94b70079484a120d69fc85046310e08446105f646a52
+        '12': 83772cd9b94a1b7b182877d3909412ba7e10990f58763639d32d9499fa0c54c6
+        '13': d1845d4deee2ad04d81ab8bce1ca78f0c003211dcf005fc9bf83f2fb8dcc8feb
+        '14': bc6650e1e21724d1589bc2308770271553e61ee1e56b94049a5752a1cda9a784
+        '15': 1da71be2220963b1568632f4ed13671845de558a16955a3dbcb6b7891a246968
+        '16': 3f6392c0cf3b49fa46154cb3327d85d2e7bf5876326313218988d9e93dcdb18f
+        '17': ca9d9054dda2623a94bf92fd37a19ac802769d5734eceb926079a10b48cd0f41
+        '18': d7027a44513900d52d726d630677c7f8436c2c4d16ddcd55040001bed0be98a2
+        '19': 4839cb4c4e2143daed6c2d3bc4dcf751a506fa21f366d4df0686d4f3c676efd7
+        '2': efd47b4bf1478ad6fcc551ef40767e4771654c6ff97f92be10a1a28f1bc83577
+        '20': 83b2b49d6fae8c27d8b91ccaf77cf263d51893b0c74d8b28b48e40e0267022ae
+        '21': c8ea540ac83e3f301b50c20a103eacadd3a7e0ba9c7e442526a871fe20bbd8d0
+        '22': 83dd2f9034fd8172cd801d3c004f387af97c2f013cd2034a7c10e9a99c7e7b35
+        '3': cd0ab348bc7e625334fdf7164d707a310d03e3a6696a7b3b2c98b7ec361dc6c1
+        '4': efbfc8f339175a449f48b5f6fe2a8a78ef46e34898925189ba0f24de55599fbb
+        '5': 37b00155fb65af2f72d00085414527f700e109e6253dd6605fc3def6ec3de9c4
+        '6': 4c7ff8e19fe84ea254179ff7f699baa4e7a854d7712dbd0ff9d5223d48018a1f
+        '7': 3fb84609470e3b77516a6cf25e75154d937fbb8b0ed0b89e87cbc4cfd7c63733
+        '8': c45f9153b9978bb382200a3c95f1e0c8028c93effcc21d08d8b8c6d8ad4638a5
+        '9': c984a5bdcb1b411409c39a0edbb3717f273a73d38341955b37a4326d7b5aa8f6
+        X: 4739188b9d59b34f960dc523d112be9d464f72f6d94e5ecb755e7845e2aff3d4
+      far_bp: 8032456
+      format_version: 0.2.0
+      path: /data/opengwasdb/ld-stores/panukb-EUR-X-k15/panukb-EUR-X-k15.store
+      provenance_sha256: 4993e6b57b4644ff8b1815f31b675293e7d9501371ead522b47b99ad7050b94a
+    displaced_by_chromosome:
+      '1': 315
+      '10': 662
+      '11': 5024
+      '12': 0
+      '13': 0
+      '14': 0
+      '15': 0
+      '16': 6
+      '17': 0
+      '18': 0
+      '19': 0
+      '2': 4
+      '20': 0
+      '21': 0
+      '22': 0
+      '3': 0
+      '4': 0
+      '5': 0
+      '6': 5503
+      '7': 1
+      '8': 0
+      '9': 863
+      X: 7
+    displaced_cap: 10000
+    donor_rows_only:
+      cpra_sha256: dc5179690e5156de8102cc7dcff15076e176331cfd495deeb4e4f2fa12d77681
+      rows_excluded: 519
+      ruling: '2026-12-02'
+    far_bp_by_chromosome:
+      '1': 8977300
+      '10': 8084271
+      '11': 9839799
+      '12': 9759131
+      '13': 9882939
+      '14': 9998677
+      '15': 9143750
+      '16': 9956141
+      '17': 9946474
+      '18': 9859135
+      '19': 9619901
+      '2': 9354575
+      '20': 9959107
+      '21': 8523810
+      '22': 9591521
+      '3': 9935303
+      '4': 9135850
+      '5': 9952546
+      '6': 8847189
+      '7': 9514744
+      '8': 8937840
+      '9': 8032456
+      X: 9722197
+    far_target_bp: 8032456
+    frequency:
+      basis: dosage_mean_over_2n
+      commit: 2dea609c1daf3db374f0fd95c7c99f0647a3df36
+      n: 420542
+      url: https://github.com/atgu/ukbb_pan_ancestry/blob/2dea609c1daf3db374f0fd95c7c99f0647a3df36/compute_ld_matrix.py#L217-L227
+    licence: CC BY 4.0
+    liftover_chain: /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz
+    producer_commit: ca9a04cd4c95ebcd6eb92b2096281508b8becf86
+    qc: 'Pan-UKB published QC: MAC >= 20, INFO > 0.8; not reapplied'
+    transformation: 'r_ij = C_ij / sqrt(C_ii * C_jj); signed for ALT, the source''s ALT; converted from a legacy A1-signed Store: each shared pair''s stored code multiplied by s_i × s_j (s = −1 where A1 was REF, from the donor''s alleles), every other pair from the source'
+    url: https://pan-ukb-us-east-1.s3.us-east-1.amazonaws.com/ld_release/UKBB.EUR.ldadj.bm
+  source_panel: Pan-UKB-EUR
+  ancestry: EUR
+  n: 420542
+  k: 15
+  reference_assembly: GRCh38
+  format_version: 0.3.0
+  r_scale: 2047
+  near_bp: 3000000
+  far_bp: 8032456
+  t_far: 0.001
+  t_partner: 0.001
+  n_variants: 23910306
+  ploidy:
+    chromosomes:
+    - X
+    females: null
+    mac_min_haploid: 20
+    male_x_coding: 0/2
+    male_x_coding_evidence: atgu/ukbb_pan_ancestry compute_ld_matrix.py L242-258 unions chrX's UKB v3 imputed BGEN dosages, in which males are diploid (Hail's import_bgen admits only ploidy 2), unchanged into the matrix, and regresses out sex, age, age2, age*sex, age2*sex and PC1-10; Pan-UKB's LD page (website/docs/ld.md L19) says males are coded 0/1, which no published code implements
+    males: null
+    sex_source: 'Pan-UKB: UKB sex, regressed out as a covariate; counts unpublished'
+    x_pars_grch38:
+    - - 10001
+      - 2781479
+    - - 155701383
+      - 156030895
+  cpra_normal_form:
+    alleles: ref_alt
+    indels: left_aligned
+    sequence:
+      assembly: GRCh38
+      digest: 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258
+    signed_for: alt
+  counts:
+    cpras_left_out: 27883
+    far_candidates: 961019072876
+    far_pairs: 5863763715
+    near_pairs: 613181072875
+    partner_entries: 75500019896
+  variants_dropped:
+    allele_not_reference: 15
+    invalid_frequency: 7
+    lift_off_primary: 2938
+    lift_reference_mismatch: 21791
+    lift_unmapped: 9796
+    liftover_displaced: 12385
+    liftover_identity_collision: 2495
+    liftover_other_chromosome: 98
+    nonfinite_diagonal: 0
+    nonpositive_diagonal: 0
+    source_only_excluded: 519
+    zero_variance: 0
+  software:
+    numpy: 2.4.6
+    ogld: 0.31.0
+    zarr: 3.4.1
+    zstd: 1.5.6
+  created_at: '2026-12-04T17:11:38.633868+00:00'
+  wall_seconds: 61751.245257677045
+provenance_sha256: 9a85199ab110d88a29ccc7351048046f485e331e85cd360aa0900d86fad69cbd
+engine_provenance_sha256: 9a85199ab110d88a29ccc7351048046f485e331e85cd360aa0900d86fad69cbd
+measured:
+  store_bytes: 642585639441

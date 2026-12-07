@@ -22,7 +22,10 @@ STORES.md                         generated: its "LD resources" section
 - **An id** is `OGL-` and five digits, assigned once, in order, and never
   reused (ADR 0022's rule for `OGS-`). It is the record's directory name.
   OGL-00001 to OGL-00018 are taken by #496's draft, which later tickets keep.
-  OGL-00013 to OGL-00018 are the LD panels' (below).
+  OGL-00013 to OGL-00018 are the LD panels' (below). OGL-00019 to OGL-00029 are
+  the 0.4.0 rebuild's CPRA references (stores#576): the five one-Store Genotype
+  Stores (OGL-00019 to OGL-00023), the Pan-UKB EUR CPRA LD Store (OGL-00024) and
+  the five CPRA-native panels (OGL-00025 to OGL-00029).
 - **`stores/ld/` holds only `OGL-NNNNN/` directories**, each holding its
   `record.yaml`. Anything else there, a file, a symbolic link or a directory
   not named by an id, is an error that names it.
@@ -55,6 +58,7 @@ the writer owns.
 | `location` | writer | yes | the Store's absolute path, as the writer was given it |
 | `provenance` | writer | yes | the Store's own provenance; below |
 | `provenance_sha256` | writer | yes | the sha256, in lower-case hex, of the provenance as `opengwasdb ld info` prints it, in canonical form: `json.dumps(info, sort_keys=True, separators=(",", ":"))`, encoded as UTF-8 |
+| `engine_provenance_sha256` | writer | a 0.3.0 Store | the Store's own digest, as the engine computes it (opengwasdb ADR 0106 §4, `opengwasdb.ld.format.provenance.provenance_sha256`): the same canonical JSON with `ensure_ascii=False`, so a non-ASCII character is hashed as itself rather than escaped. It is the digest a panel's `cpra_panel.sources`, a Clumps `ld_stores` entry and a recipe's pin name the Store by. It differs from `provenance_sha256` wherever the provenance holds a non-ASCII character as text (a Genotype Store's description holds `§`), and equals it otherwise. Required of a record whose `provenance.format_version` is 0.3.0; older records predate it (#576) |
 | `measured.store_bytes` | writer | yes | the bytes of every regular file under `location`, from an `lstat` of each (`ogstores.store_size.store_size_on_disk`). No link is followed, to a file or a directory, so an overlay's bytes are its own files alone; an unreadable directory is an error, never skipped. A Genotype Store's is its sidecar alone |
 | `measured.links` | writer | no | every symbolic link under `location`, by its path in the Store (such as `near` or `variants/x`), and its target with every link resolved (an absolute path). The walk follows no link (`ogstores.store_size.walk_no_follow`, the walk `store_bytes` takes); a dangling link is refused, and an unreadable directory is an error, never skipped. Written when the Store has any; such a Store is an overlay |
 | `measured.genotype_bytes` | writer | a Genotype Store | the bytes of the pgen, psam and pvar files its provenance pins, from a stat of each; below. An LD Store has none |
@@ -184,6 +188,14 @@ be text; a record of the wrong shape is refused, naming the field. Its fields:
 | `far_target_bp`, `displaced_cap` | no | the import's radius target and displaced-segment cap |
 | `displaced_by_chromosome` | no | the variants each chromosome's displaced segments lost |
 | `joined_onto` | no | the donor's `chromosomes` and `provenance_sha256`, as recorded by the engine |
+| `converted_from` | no | a converted Store's donor (`opengwasdb ld convert-legacy`, opengwasdb#532): its `path` (absolute), `format_version`, `far_bp` and `provenance_sha256`, and optionally its per-chromosome `bindings_sha256`, as recorded by the engine |
+| `donor_rows_only` | no | a conversion that kept only the donor's rows: the `cpra_sha256` of the rows it excluded, how many (`rows_excluded`), and the `ruling` that decided it |
+| `frequency` | no | the source's frequency basis (Pan-UKB, 0.3.0): its `basis`, `n`, `url` and `commit` |
+
+A conversion's per-chromosome ledger, `conversion` (each chromosome's parts,
+rows, crossings and losses), is not copied: it stays in the Store, as
+`source.sha256` does, and the provenance digests cover it
+(`ld_registry.provenance.STORE_ONLY_DESCRIPTION`).
 
 The engine can add a suffix for the imported chromosomes when a joined import
 uses a different chain or planning limits, for example `liftover_chain:X`.
@@ -648,6 +660,25 @@ The counts are measured on the host from each panel directory, by
 `tools/ld-panel/measure_panel.py`: `n_blocks` is the `.ldeig.npz` files,
 `n_variants` the rows of every block's `.tsv`, `bytes` the size of every file
 under the directory (`ogstores.store_size.store_size_on_disk`, a stat of each, so no directory entries).
+
+**A CPRA-native panel** (`opengwasdb ld panel`, format `cpra_native`;
+opengwasdb#428, #539) declares one ancestry and a `cpra_panel` mapping (#576):
+
+| field | value |
+|---|---|
+| `digest` | the panel's identity: `opengwasdb ld-panel-digest <location> --ancestry <ancestry> --byte-genome <genome>`, a sha256 in lower-case hex. It hashes each file's path under the ancestry's directory, its size and its sha256, so a move does not change it |
+| `sequence_digest` | its Byte Genome's digest, the one its manifest records |
+| `sources` | its source Stores, in the manifest's order, each with exactly `ld_id` (its record), `kind`, `id` (the Store's panel id) and `digest`, the Store's `engine_provenance_sha256`, which is the digest the manifest names it by |
+
+The index refuses, naming the file and the source, a declaration whose source
+is no valid record, or a record of another kind, panel id, ancestry or engine
+digest, or of a Byte Genome other than the panel's `sequence_digest`
+(`ld_registry.panels.lineage_errors`). A source named by the registry's
+`provenance_sha256` is therefore refused wherever the two digests differ. The
+manifest (`cpra_panel.json`) names its sources' and regions files' locations as
+they were when it was generated; it is inside the digest and is never edited,
+so the declaration's `cpra_panel.sources` and `ld.block_files` (each regions
+file's repository path and sha256) are what name them now.
 
 **An LD panel's id must not be a record's.** The index refuses a collision,
 naming the id and the panel, before it writes anything
