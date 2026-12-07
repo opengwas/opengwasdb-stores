@@ -59,15 +59,18 @@ what a rebuild or an in-place repair must reproduce (stores#348):
 
 ## X, Y and MT blocks (opengwas/opengwasdb#519, ADR 0109)
 
-`ld_regions_non_autosomal_hg38.tsv` (sha256 `1ad80ecf5b190da121a77c77f0efe4391453b690233344b9f938c14773a702db`,
-89 blocks) is written by `tools/ld-panel/make_non_autosomal_regions.py`. `ld_regions_hg38.tsv` and `ld_regions_hg38.amr.tsv`
+`ld_regions_non_autosomal_hg38.tsv` (sha256 `79009f45c1800f45351bd2576a09a9801619de61221c9d5ed65b21a2c6ac8716`,
+104 blocks) is written by `tools/ld-panel/make_non_autosomal_regions.py`. `ld_regions_hg38.tsv` and `ld_regions_hg38.amr.tsv`
 are **not changed**: published panels name them as their `block_file`. A new panel's regions file is a copy that
 `make_non_autosomal_regions.py --merge` extends with these rows after each ancestry's autosomal rows (the autosomal rows
 are byte-identical), and `build_amr_panel` appends them, relabelled AMR, when X, Y or MT is asked for. Its input is Eagle's HapMap2 map with X,
 `reference/genetic-map/eagle-hapmap2-hg38/original/genetic_map_hg38_withX.txt.gz`
 (sha256 `01ebe9f1e40a9b7e0bc96ae26543ca54702fc78b05c0d8726d8eab608c2c76c9`, chromosome `23`).
 
-- PAR1 `X:10001-2781479` and PAR2 `X:155701383-156030895`: one block each, kept on `X`; no block crosses a PAR.
+- PAR1 `X:10001-2781479`: 16 blocks, frozen in the generator (`PAR1_BLOCKS`): equal counts of the five panels' pooled
+  PAR1 rows (opengwas/opengwasdb#428, owner ruling 6 Dec 2026, amending ADR 0109 D4). As one block (the previous file,
+  sha256 `1ad80ecf…`, 89 blocks) completion's gate passed 0–15% of calibration replicates; split, 97–100%.
+- PAR2 `X:155701383-156030895`: one block. Both PARs are kept on `X`; no block crosses a PAR.
 - X outside the PARs, `X:2781480-155701382`: 85 blocks, median 1.82 Mb, cut at recombination-rate peaks, the
   centromere cut at `X:59550000`; neighbours share their boundary position, as the autosomal blocks do.
 - Y `2781480-56887902` (male-specific region) and MT `1-16569`: one block each.

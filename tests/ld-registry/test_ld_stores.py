@@ -72,6 +72,9 @@ HOST = recipe.Inputs(
     pcs_root=Path("/data/opengwasdb/work/ogld/pcs"),
     ld_stores_root=Path("/data/opengwasdb/work/ogld/stores"),
 )
+#: The same inputs for an autosomes-only Genotype Store, which OGL-00008 to 00011 are (a panel's one Store, ADR 0113,
+#: also holds X, Y and MT: tests/ld-registry/test_ld_stores_xymt.py).
+AUTOSOME_HOST = dataclasses.replace(HOST, non_autosomes=())
 #: The environment build92.sh exported, which the recipe sets for every engine command.
 ENVIRONMENT = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "PYTHONNOUSERSITE": "1"}
 
@@ -147,7 +150,7 @@ class TestTheRecipesCommandLines(unittest.TestCase):
         self.assertEqual(OGL_00009_COMMAND, recorded_command("OGL-00009"))
 
     def test_a_genotype_store_is_ogl_00009s_command_modernised(self) -> None:
-        plan = recipe.plan_build("genotype_store", "AMR", Path(AMR_DIR), HOST)
+        plan = recipe.plan_build("genotype_store", "AMR", Path(AMR_DIR), AUTOSOME_HOST)
         recorded = shlex.split(recorded_command("OGL-00009"))
         self.assertEqual(recorded[:4], ["pixi", "run", "-e", "dev"])
         self.assertEqual(recorded[4], "ogld")
@@ -155,7 +158,7 @@ class TestTheRecipesCommandLines(unittest.TestCase):
 
     def test_a_genotype_store_stages_its_inputs_beside_the_sidecar(self) -> None:
         """build92.sh: each chromosome's pgen, psam and pvar into pgen/, the keep and PC files into inputs/."""
-        plan = recipe.plan_build("genotype_store", "AMR", Path(AMR_DIR), HOST)
+        plan = recipe.plan_build("genotype_store", "AMR", Path(AMR_DIR), AUTOSOME_HOST)
         expected = [
             (f"/data/opengwasdb/work/ogld/phased_v2_pgen/AMR/chr{c}.{e}", f"{AMR_DIR}/pgen/chr{c}.{e}")
             for c in range(1, 23) for e in ("pgen", "psam", "pvar")
@@ -187,7 +190,7 @@ class TestTheRecipesCommandLines(unittest.TestCase):
         self.assertEqual(plan.validate[3:5], ("--threads", "4"))
 
     def test_the_rebuild_it_records_is_its_own_commands(self) -> None:
-        plan = recipe.plan_build("genotype_store", "AMR", Path(AMR_DIR), HOST)
+        plan = recipe.plan_build("genotype_store", "AMR", Path(AMR_DIR), AUTOSOME_HOST)
         section = recipe.rebuild_section(plan.commands, version="v0.47.0", environment="dev", script=plan.script)
         self.assertEqual(section["repository"], "opengwas/opengwasdb-stores")
         self.assertEqual(section["version"], "v0.47.0")
@@ -225,7 +228,7 @@ class TestTheRecipeBuilds(TempCase):
         (root / "keep" / "T.keep").write_text("#IID\n")
         (root / "pcs").mkdir(exist_ok=True)
         (root / "pcs" / "T.eigenvec").write_text("#IID\tPC1\n")
-        return recipe.Inputs(root / "pgen", root / "keep", root / "pcs", chroms=(21, 22), ld_stores_root=root / "stores")
+        return recipe.Inputs(root / "pgen", root / "keep", root / "pcs", chroms=(21, 22), non_autosomes=(), ld_stores_root=root / "stores")
 
     def checksums(self, inputs: recipe.Inputs) -> dict[str, Any]:
         """The published LD Store's provenance, in OGL-00003's shape (`ld-info-amr-ld-store-checksums.json`):
@@ -349,7 +352,7 @@ class TestTheRecipeBuilds(TempCase):
     def test_a_genotype_store_needs_an_ld_store_to_check_against(self) -> None:
         inputs = self.inputs()
         plan = recipe.plan_build("genotype_store", "T", self.tmp / "out",
-                                 recipe.Inputs(inputs.pgen_root, inputs.keep_root, inputs.pcs_root, chroms=(21, 22)))
+                                 recipe.Inputs(inputs.pgen_root, inputs.keep_root, inputs.pcs_root, chroms=(21, 22), non_autosomes=()))
         commands = Commands()
         with self.assertRaises(recipe.RecipeRefusal) as caught:
             self.build(plan, commands)
@@ -987,7 +990,7 @@ class TestTheRealLdStoresChecksums(unittest.TestCase):
                          "c70fe9f3f19bd71453ba31c0c42dd85cd992df1749650f96cb66da27056ed9f9")
 
     def test_plan_cs_staged_copies_each_have_a_checksum(self) -> None:
-        plan = recipe.plan_build("genotype_store", "AMR", Path("/scratch/amr"), HOST)
+        plan = recipe.plan_build("genotype_store", "AMR", Path("/scratch/amr"), AUTOSOME_HOST)
         provenance = self.provenance()
         seen: list[list[str]] = []
 

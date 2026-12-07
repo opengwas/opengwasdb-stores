@@ -13,7 +13,7 @@ OGL ids are for the Genotype Stores of R2 (`docs/ld-stores-x-y-mt-runbook.md`), 
 **Autosomes remain the default** for LD acquisition, materialisation and AMR builds. Name X, Y or MT explicitly where
 supported. Acquisition takes X and Y from the per-chromosome VCFs and writes the sexed cohort table when either is named.
 AMR builds now require an explicit `--out` outside OGL-00017. The published panels continue to use their original regions
-files. Step 3 adds the 89 new rows per ancestry to a separate copy of the regions table.
+files. Step 3 adds the 104 X, Y and MT rows per ancestry to a separate copy of the regions table.
 
 ## Step 0 · Prepare the dense chrM VCF and take the reference snapshot
 
@@ -158,7 +158,7 @@ minutes). Budget about 47 minutes for both snapshots. The exit trap also runs af
      cp -- "$REF/ld_regions_hg38.tsv" "$stage/ld_regions_hg38.tsv"
      ld_panel make_non_autosomal_regions --map "$MAP" --out "$stage/ld_regions_non_autosomal_hg38.tsv" \
          --merge "$stage/ld_regions_hg38.tsv" --ancestries AFR EAS EUR SAS
-     sha256sum --check <<< "1ad80ecf5b190da121a77c77f0efe4391453b690233344b9f938c14773a702db  $stage/ld_regions_non_autosomal_hg38.tsv"
+     sha256sum --check <<< "79009f45c1800f45351bd2576a09a9801619de61221c9d5ed65b21a2c6ac8716  $stage/ld_regions_non_autosomal_hg38.tsv"
      mkdir -p "$REF/panel-unrelated"
      for file in ld_regions_non_autosomal_hg38.tsv ld_regions_hg38.tsv; do
        target=$REF/panel-unrelated/$file
