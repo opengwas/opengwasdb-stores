@@ -217,14 +217,6 @@ RHO_BUNDLES = frozenset({"OGS-00003"})
 CLUMP_BUNDLES: frozenset[str] = frozenset()
 
 
-def without_cpra_references(argv: list[str]) -> list[str]:
-    """`argv` without its trailing `--byte-genome PATH` / `--dbsnp PATH` pairs (a 0.4.0 validate, #572)."""
-    argv = list(argv)
-    while len(argv) >= 2 and argv[-2] in ("--byte-genome", "--dbsnp"):
-        del argv[-2:]
-    return argv
-
-
 def without_ld_stores(argv: list[str]) -> list[str]:
     """`argv` without its trailing `--ld-store ANCESTRY=PATH` pairs (a validate step that follows `post.clumps`)."""
     argv = list(argv)
@@ -2795,10 +2787,9 @@ class TestValidateWorkerCount(unittest.TestCase):
                     if declared is None:
                         self.assertNotIn("--n-workers", step.argv)
                     else:
-                        # A 0.4.0 validate also names the CPRA references after the count (#602).
-                        self.assertEqual(
-                            without_cpra_references(without_ld_stores(step.argv))[-2:], ["--n-workers", str(declared)]
-                        )
+                        # Read by flag: a 0.4.0 validate names the CPRA references after the count (#602).
+                        self.assertEqual(step.argv.count("--n-workers"), 1)
+                        self.assertEqual(step.argv[step.argv.index("--n-workers") + 1], str(declared))
 
     def test_the_completion_validate_takes_the_complete_blocks_count_else_the_builds(self) -> None:
         # OGS-00011's 0.3.0 recipe, which declared its completion (`load_030`, #602).
