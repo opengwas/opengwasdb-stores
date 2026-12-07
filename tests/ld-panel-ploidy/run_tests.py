@@ -953,7 +953,13 @@ def test_sorting() -> None:
 GENERATOR = ROOT / "resources/reference-resources/hgdp1kgp-hg38-ld/ld_regions_non_autosomal_hg38.tsv"
 #: sha256 of the committed generator output (checked against the file, and, when the genetic map
 #: is on disk, against a fresh run of the generator).
-GENERATOR_SHA256 = "1ad80ecf5b190da121a77c77f0efe4391453b690233344b9f938c14773a702db"
+GENERATOR_SHA256 = "79009f45c1800f45351bd2576a09a9801619de61221c9d5ed65b21a2c6ac8716"
+#: PAR1 as 16 blocks of about equal panel-row counts (opengwas/opengwasdb#428, the PAR1 split experiment,
+#: owner ruling 6 Dec 2026): literals, copied from the experiment's report, not from the generator.
+PAR1_BLOCKS = [("X", 10_001, 383_706), ("X", 383_707, 507_527), ("X", 507_528, 636_280), ("X", 636_281, 763_493),
+               ("X", 763_494, 911_972), ("X", 911_973, 1_045_739), ("X", 1_045_740, 1_173_719), ("X", 1_173_720, 1_318_154),
+               ("X", 1_318_155, 1_443_631), ("X", 1_443_632, 1_602_448), ("X", 1_602_449, 1_737_176), ("X", 1_737_177, 1_889_007),
+               ("X", 1_889_008, 2_225_262), ("X", 2_225_263, 2_423_410), ("X", 2_423_411, 2_599_768), ("X", 2_599_769, 2_781_479)]
 MAP = Path("/data/opengwasdb/reference/genetic-map/eagle-hapmap2-hg38/original/genetic_map_hg38_withX.txt.gz")
 
 
@@ -966,12 +972,15 @@ def test_generator() -> None:
     cm = np.concatenate([[0.0], np.cumsum(rate[:-1] * np.diff(positions) / 1e6)])
     blocks = gen.non_autosomal_blocks(positions, cm)
     x = [b for b in blocks if b[0] == "X"]
-    check(blocks[0] == ("X", 10_001, 2_781_479) and blocks[-1][0] == "MT"
-          and ("X", 155_701_383, 156_030_895) in blocks and ("Y", 2_781_480, 56_887_902) in blocks
-          and ("MT", 1, 16_569) in blocks, "PAR1, PAR2, Y and MT are one block each")
+    check(blocks[:16] == PAR1_BLOCKS, f"PAR1 is the 16 frozen blocks of #428, in order: {blocks[:16]}")
+    check(all(a[2] + 1 == b[1] for a, b in zip(PAR1_BLOCKS, PAR1_BLOCKS[1:])),
+          "PAR1's blocks tile it with no gap and no shared position")
+    check(blocks[-1][0] == "MT" and ("X", 155_701_383, 156_030_895) in blocks and ("Y", 2_781_480, 56_887_902) in blocks
+          and ("MT", 1, 16_569) in blocks, "PAR2, Y and MT are one block each")
     check(sum(1 for b in blocks if b[0] == "Y") == 1 and sum(1 for b in blocks if b[0] == "MT") == 1
-          and sum(1 for b in x if b[1] == 10_001) == 1 and sum(1 for b in x if b[2] == 156_030_895) == 1,
-          "no chromosome or PAR is split")
+          and sum(1 for b in x if b[1] == 10_001) == 1 and sum(1 for b in x if b[2] == 156_030_895) == 1
+          and sum(1 for b in x if b[1] >= 155_701_383) == 1,
+          "no chromosome or PAR2 is split, and PAR1 starts once")
     for chrom, start, end in x:
         span_zone(chrom, start, end)        # raises when a block crosses a PAR boundary
     non_par = [b for b in x if b[1] > 2_781_479 and b[2] < 155_701_383]
