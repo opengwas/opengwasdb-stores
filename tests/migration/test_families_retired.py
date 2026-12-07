@@ -91,13 +91,17 @@ HISTORICAL_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
 # it was completed from, so the edge would complete the wrong membership.
 # OGS-00022 and OGS-00023 were withdrawn on 27 Nov 2026 (owner): their Store
 # files were lost on 12-14 Sep 2026, before they were registered (#510).
+# OGS-00024/25/26 were rebuilt from source at format 0.4.0 by #566's stage 1 and
+# are served Observed-Only from the Artifact Root #602 switched to: their Build
+# Recipes declare `observed_only` until Reference Completion (#601) adds the
+# `complete` block back. They were `reference_completed` at 0.3.0.
 # (store_id, label, derived_from, status, layout, completion_state, n_analyses)
 MIGRATED_BUNDLES: tuple[tuple[str, str, str | None, str, str, str, int], ...] = (
     ("OGS-00022", "eur-hybrid-pilot-10-completed", "OGS-00004", "withdrawn", "hybrid", "reference_completed", 10),
     ("OGS-00023", "eur-hybrid-quant-pilot-10-completed", "OGS-00005", "withdrawn", "hybrid", "reference_completed", 10),
-    ("OGS-00024", "2023-chen-full-african", None, "validated", "ragged", "reference_completed", 1034),
-    ("OGS-00025", "2023-chen-full-east-asian", None, "validated", "ragged", "reference_completed", 1038),
-    ("OGS-00026", "2023-chen-full-south-asian", None, "validated", "ragged", "reference_completed", 971),
+    ("OGS-00024", "2023-chen-full-african", None, "validated", "ragged", "observed_only", 1034),
+    ("OGS-00025", "2023-chen-full-east-asian", None, "validated", "ragged", "observed_only", 1038),
+    ("OGS-00026", "2023-chen-full-south-asian", None, "validated", "ragged", "observed_only", 971),
 )
 
 
