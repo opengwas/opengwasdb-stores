@@ -67,7 +67,7 @@ is immutable once accepted, so committing an absolute path into it would bind
 that bundle to one machine. `paths.artifact_root()` resolves it, highest
 precedence first, from a workflow `--config artifact_root=`, the
 `OPENGWASDB_ARTIFACT_ROOT` environment variable, the tracked `ogstores.yaml`,
-then the built-in default (`/data/opengwasdb/stores`). A Build Recipe must not
+then the built-in default (`/data/opengwasdb/stores-0.4.0` since #602). A Build Recipe must not
 declare an `artifacts` block (issue #126).
 
 ## A minimal valid Release Bundle

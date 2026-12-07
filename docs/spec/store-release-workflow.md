@@ -57,7 +57,7 @@ Artifacts live outside git, at a path that is a pure function of the store ID:
 <artifact-root>/by-label/   generated symlinks
 ```
 
-`/data/opengwasdb/stores` is the built-in default root; the workflow resolves the real root from configuration (see "Artifact root comes from configuration").
+`/data/opengwasdb/stores-0.4.0` is the built-in default root, as the tracked `ogstores.yaml` names it since #602 (`/data/opengwasdb/stores`, the previous root, is the rollback); the workflow resolves the real root from configuration (see "Artifact root comes from configuration").
 
 ## `release.yaml`
 
@@ -481,8 +481,8 @@ Given the `build.yaml` above it returns four `Step`s, each holding an argv plus 
 
 ```python
 [Step(name="build",    argv=["opengwasdb", "build-dense-vcf",
-                             "/data/opengwasdb/stores/OGS-00042/work/analyses.tsv",
-                             "/data/opengwasdb/stores/OGS-00042/store.opengwasdb",
+                             "/data/opengwasdb/stores-0.4.0/OGS-00042/work/analyses.tsv",
+                             "/data/opengwasdb/stores-0.4.0/OGS-00042/store.opengwasdb",
                              "--store-id", "OGS-00042", "--release-id", "OGS-00042",
                              "--source-reader-capability", "opengwasdb.finngen-r13",
                              "--source-assembly", "hg38",
@@ -805,7 +805,7 @@ Tests inject crashes at each named boundary through `run.fault_boundary` and the
 **Moving a published release to another Artifact Root** (#331). A step record names the root its step ran under: its `argv`, `planned_argv`, `inputs`, `outputs`, `record_path` and, for `register`, `published_store`. A Store Release's directory under the Artifact Root, renamed into another root, keeps its file times, so the workflow at the new root finds nothing to do, but the next `register` of its build phase compares those argv with the plan under the new root and refuses them as drift naming the old root. `tools/relocate_store.py` moves a release and its records together:
 
 ```sh
-pixi run -e dev python3 tools/relocate_store.py OGS-00015 --from <old-root> --to /data/opengwasdb/stores --dry-run
+pixi run -e dev python3 tools/relocate_store.py OGS-00015 --from <old-root> --to /data/opengwasdb/stores-0.4.0 --dry-run
 ```
 
 - It renames `<old-root>/<id>` to `<new-root>/<id>`, so both roots must be on one filesystem. It never copies.

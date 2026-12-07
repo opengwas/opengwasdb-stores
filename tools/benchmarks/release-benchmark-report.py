@@ -359,7 +359,7 @@ def resolve_artifact_root(
             raw = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
             if raw.get("artifact_root"):
                 return Path(str(raw["artifact_root"]))
-        return Path("/data/opengwasdb/stores")
+        return Path("/data/opengwasdb/stores-0.4.0")
 
 
 # --------------------------------------------------------------------------- #

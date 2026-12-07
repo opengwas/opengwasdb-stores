@@ -1,6 +1,6 @@
 """Write #502's Store facts and #512's format version into the Validation Records registered before them.
 
-    pixi run -e dev backfill-observed [--dry-run] [--registry-root stores] [--artifact-root /data/opengwasdb/stores]
+    pixi run -e dev backfill-observed [--dry-run] [--registry-root stores] [--artifact-root /data/opengwasdb/stores-0.4.0]
 
 `register` records `observed.format_version` (#512, from `opengwasdb info
 --format json` when no step reported it) and `observed.store_bytes`, `has_hm3`, `has_rho` and
