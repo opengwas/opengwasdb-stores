@@ -4,8 +4,9 @@
 Executable proof that the migration is complete and inert:
 
 1. every registered Dense-component Release Bundle (Dense or Hybrid ``layout``)
-   declares the default ``hm3`` Indexed Variant Subset, and every Ragged-only
-   bundle declares none;
+   declares the default ``hm3`` Indexed Variant Subset or opts out with an
+   explicit ``indexed_subsets: []`` (the 0.4.0 Observed-Only priority Stores
+   until Reference Completion, #602), and every Ragged-only bundle declares none;
 2. the migrated bundles declare the exact maintained HapMap3 GRCh38
    resource (``resource_id``, ``variant_list`` path, assembly and checksum);
 3. no unrelated Build Recipe option or ``post`` value changed, and the
@@ -55,16 +56,6 @@ EXPECTED_IN_SCOPE = (
     "OGS-00004",
     "OGS-00005",
     "OGS-00008",
-    "OGS-00009",
-    "OGS-00011",
-    "OGS-00012",
-    "OGS-00013",
-    "OGS-00014",
-    "OGS-00015",
-    "OGS-00016",
-    "OGS-00017",
-    "OGS-00032",
-    "OGS-00033",
 )
 EXPECTED_RAGGED = (
     "OGS-00001",
@@ -82,6 +73,32 @@ EXPECTED_RAGGED = (
 # recipe, and no evidence records an Indexed Variant Subset ever being built
 # against them, so `indexed_subsets: []` is the answer rather than a guess.
 EXPECTED_OPTED_OUT = ("OGS-00022", "OGS-00023")
+
+# The Dense-component priority Stores that #566's stage 1 rebuilt at format 0.4.0,
+# Observed-Only, and that the Artifact Root switch of #602 serves. Stage 1 builds
+# no HM3 subset: it follows Reference Completion (#601), which declares `hm3`
+# again. Until then each recipe says so with the explicit `indexed_subsets: []`
+# that OGS-00011's 0.4.0 emit carries (#557), never by omission, so the audit's
+# "absent is a miss" rule still holds. They declared hm3 at 0.3.0 and were in
+# EXPECTED_IN_SCOPE until #602.
+EXPECTED_DEFERRED_TO_COMPLETION = (
+    "OGS-00009",
+    "OGS-00011",
+    "OGS-00012",
+    "OGS-00013",
+    "OGS-00014",
+    "OGS-00015",
+    "OGS-00016",
+    "OGS-00017",
+    "OGS-00032",
+    "OGS-00033",
+)
+# The CPRA references every stage-1 writer declares (#566, opengwas/opengwasdb#546).
+STAGE1_CPRA_OPTIONS: dict[str, str] = {
+    "byte-genome": "/data/opengwasdb/reference/grch38/GRCh38.primary.bytes",
+    "dbsnp": "/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b",
+}
+STAGE1_POST: dict[str, Any] = {"top_hits": False, "overview": True}
 
 HAPMAP3_RESOURCE_ID = "hapmap3-hg38"
 HAPMAP3_VARIANT_LIST = "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt"
@@ -105,7 +122,9 @@ HAPMAP3_DECLARATION: dict[str, Any] = {
 # is built on the same gnomAD v4.1 common axis (epic #232): against it, 16,369
 # HM3 ALIDs reach only OGS-00004's shared axis. The EAS and AFR Hybrids OGS-00032
 # and OGS-00033 take it too (#524, 2026-11-25): their forced releases refused at
-# indexed-subset-hm3 for 111,003 and 18,778 such ALIDs.
+# indexed-subset-hm3 for 111,003 and 18,778 such ALIDs. OGS-00011, -32 and -33
+# declare no subset while they are 0.4.0 Observed-Only (#602); their entries are
+# kept for the declaration #601 restores.
 HAPMAP3_OVERFLOW_ONLY_OPTIONS: dict[str, Any] = {"overflow-only": "skip"}
 DECLARATION_OPTIONS: dict[str, dict[str, Any]] = {
     "OGS-00004": HAPMAP3_OVERFLOW_ONLY_OPTIONS,
@@ -117,6 +136,8 @@ DECLARATION_OPTIONS: dict[str, dict[str, Any]] = {
 
 # What #530 added to the priority Stores' `post` (epic #520, accepted on #522): Rho for the
 # Dense and Hybrid Stores, and Clumps with its LD Store mapping for all of them.
+# Stage 1's 0.4.0 Observed-Only recipes carry none of it (STAGE1_POST); #601
+# restores it, so the map is kept but not applied to them.
 _LD = "/data/opengwasdb/ld-stores/hgdp1kgp-v2-{0}/hgdp1kgp-v2-{0}-k10.store"
 POST_530: dict[str, dict[str, Any]] = {
     store_id: {**({"rho": True} if rho else {}), "clumps": True, "ld_stores": {a: _LD.format(a) for a in ancestries}}
@@ -180,152 +201,79 @@ EXPECTED_UNRELATED: dict[str, dict[str, Any]] = {
         },
         "post": {"top_hits": True, "overview": True},
     },
+    # From OGS-00009 on, the entries are #566's stage-1 0.4.0 Observed-Only recipes
+    # (3 Dec 2026), which #602 made the served Releases: the build phase only, the
+    # 0.3.0 builder options plus STAGE1_CPRA_OPTIONS, STAGE1_POST, no `complete`
+    # block. Until #602 they froze the 0.3.0 Reference-Completed recipes. Where
+    # stage 1 changed a builder option beyond the CPRA pair it says so.
     "OGS-00009": {
         "phase": "build",
         "command": "build-dense-vcf",
         "options": {
             "source-reader-capability": "opengwasdb.gwas-vcf",
             "source-assembly": "hg19",
-            "n-workers": 32,
+            # 32 at 0.3.0 (#312); stage 1 builds at 16.
+            "n-workers": 16,
+            **STAGE1_CPRA_OPTIONS,
         },
-        "post": {"top_hits": True, "overview": True},
-        # #312 re-emitted OGS-00009 as one single-id release (ADR 0037): the
-        # same build phase, then completion under the same id, at 32 workers.
-        "complete": {
-            "command": "complete-dense",
-            "options": {"ld-panel": "/data/opengwasdb/reference/ld", "ancestry": "EUR", "n-workers": 32},
-        },
+        "post": STAGE1_POST,
     },
     "OGS-00011": {
         "phase": "build",
         "command": "build-hybrid",
         "options": {
-            # #478 re-emits OGS-00011 against the reference-first generation.
-            "variant-reference": "/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz",
+            # The format-2 CPRA Variant Reference of #577, replacing #478's
+            # gnomad-v4-common-hg38-v2 list. #225's `on-rsid-conflict: drop` is
+            # dropped: the CPRA builder does not consult it (#566).
+            "variant-reference": "/data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz",
             # Execution-only (#478): 24 workers exhausted the host's memory.
             "n-workers": 10,
             "checkpoint": True,
-            # #225 adds the rsid-conflict policy as a Release Erratum: the sources
-            # name some variants two ways, and the build refused them rather than
-            # choose a name (opengwasdb#306).
-            "on-rsid-conflict": "drop",
             "source-reader-capability": "opengwasdb.gwas-ssf",
             "source-assembly": "hg38",
+            **STAGE1_CPRA_OPTIONS,
         },
-        "post": {"top_hits": False, "overview": True},
-        # #334 amends OGS-00011's accepted bundle to declare completion
-        # (ADR 0037): the same build phase, then completion against the UKB EUR
-        # panel at the build's 24 workers.
-        "complete": {
-            "command": "complete-hybrid",
-            "options": {"ld-panel": "/data/opengwasdb/reference/ld", "ancestry": "EUR", "n-workers": 24},
-        },
+        "post": STAGE1_POST,
     },
-    "OGS-00012": {
-        "phase": "build",
-        "command": "build-dense-vcf",
-        "options": {
-            "source-reader-capability": "opengwasdb.gwas-ssf",
-            "source-assembly": "GRCh38",
-            "n-workers": 16,
-        },
-        "post": {"top_hits": True, "overview": True},
-        # #227 amends OGS-00012's accepted bundle to declare completion
-        # (ADR 0037): the same build phase, then completion against the UKB EUR
-        # panel at 32 workers.
-        "complete": {
-            "command": "complete-dense",
-            "options": {"ld-panel": "/data/opengwasdb/reference/ld", "ancestry": "EUR", "n-workers": 32},
-        },
-    },
-    "OGS-00013": {
-        "phase": "build",
-        "command": "build-dense-vcf",
-        "options": {
-            "source-reader-capability": "opengwasdb.gwas-ssf",
-            "source-assembly": "GRCh38",
-            "n-workers": 16,
-        },
-        "post": {"top_hits": True, "overview": True},
-        # #228 amends OGS-00013's accepted bundle to declare completion
-        # (ADR 0037): the same build phase, then completion against the
-        # HGDP+1kGP AFR panel at 32 workers.
-        "complete": {
-            "command": "complete-dense",
+    **{
+        store_id: {
+            "phase": "build",
+            "command": "build-dense-vcf",
             "options": {
-                "ld-panel": "/data/opengwasdb/reference/hgdp1kgp-hg38/panel",
-                "ancestry": "AFR",
-                "n-workers": 32,
-            },
-        },
-    },
-    "OGS-00014": {
-        "phase": "build",
-        "command": "build-dense-vcf",
-        "options": {
-            "source-reader-capability": "opengwasdb.gwas-ssf",
-            "source-assembly": "GRCh38",
-            "n-workers": 16,
-        },
-        "post": {"top_hits": True, "overview": True},
-        # #229 amends OGS-00014's accepted bundle to declare completion
-        # (ADR 0037): the same build phase, then completion against the
-        # HGDP+1kGP AMR panel at 32 workers.
-        "complete": {
-            "command": "complete-dense",
-            "options": {
-                "ld-panel": "/data/opengwasdb/reference/hgdp1kgp-hg38-amr/panel",
-                "ancestry": "AMR",
-                "n-workers": 32,
-            },
-        },
-    },
-    "OGS-00015": {
-        "phase": "build",
-        "command": "build-dense-vcf",
-        "options": {
-            "source-reader-capability": "opengwasdb.gwas-ssf",
-            "source-assembly": "GRCh38",
-        },
-        "post": {"top_hits": True, "overview": True},
-        # #230 amends OGS-00015's accepted bundle to declare completion
-        # (ADR 0037): the same build phase, then completion against the
-        # HGDP+1kGP EAS panel at 16 workers.
-        "complete": {
-            "command": "complete-dense",
-            "options": {
-                "ld-panel": "/data/opengwasdb/reference/hgdp1kgp-hg38/panel",
-                "ancestry": "EAS",
+                "source-reader-capability": reader,
+                "source-assembly": assembly,
+                # OGS-00015 declared none at 0.3.0 and OGS-00017 32; stage 1 builds
+                # every Dense priority Store at 16.
                 "n-workers": 16,
+                **STAGE1_CPRA_OPTIONS,
             },
-        },
+            "post": STAGE1_POST,
+        }
+        for store_id, reader, assembly in (
+            ("OGS-00012", "opengwasdb.gwas-ssf", "GRCh38"),
+            ("OGS-00013", "opengwasdb.gwas-ssf", "GRCh38"),
+            ("OGS-00014", "opengwasdb.gwas-ssf", "GRCh38"),
+            ("OGS-00015", "opengwasdb.gwas-ssf", "GRCh38"),
+            ("OGS-00016", "opengwasdb.gwas-ssf", "GRCh38"),
+            ("OGS-00017", "opengwasdb.finngen-r13", "hg38"),
+        )
     },
-    "OGS-00016": {
-        "phase": "build",
-        "command": "build-dense-vcf",
-        "options": {
-            "source-reader-capability": "opengwasdb.gwas-ssf",
-            "source-assembly": "GRCh38",
-            "n-workers": 16,
-        },
-        "post": {"top_hits": True, "overview": True},
-    },
-    "OGS-00017": {
-        "phase": "build",
-        "command": "build-dense-vcf",
-        "options": {
-            "source-reader-capability": "opengwasdb.finngen-r13",
-            "source-assembly": "hg38",
-            "n-workers": 32,
-        },
-        "post": {"top_hits": True, "overview": True},
-        # #223 amends OGS-00017's accepted bundle to declare completion
-        # (ADR 0037): the same build phase, then completion against the UKB EUR
-        # panel at 32 workers.
-        "complete": {
-            "command": "complete-dense",
-            "options": {"ld-panel": "/data/opengwasdb/reference/ld", "ancestry": "EUR", "n-workers": 32},
-        },
+    **{
+        store_id: {
+            "phase": "build",
+            "command": "build-hybrid",
+            "options": {
+                # The format-2 CPRA Variant Reference of #577 for the ancestry.
+                "variant-reference": f"/data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/{ancestry}-variants.cpra.txt.gz",
+                "n-workers": 24,
+                "checkpoint": True,
+                "source-reader-capability": "opengwasdb.gwas-ssf",
+                "source-assembly": "hg38",
+                **STAGE1_CPRA_OPTIONS,
+            },
+            "post": STAGE1_POST,
+        }
+        for store_id, ancestry in (("OGS-00032", "EAS"), ("OGS-00033", "AFR"))
     },
 }
 
@@ -354,7 +302,7 @@ class TestRegistryMigration(unittest.TestCase):
         record_check()
         self.assertEqual(
             [b.store_id for b in report.in_scope],
-            sorted([*EXPECTED_IN_SCOPE, *EXPECTED_OPTED_OUT]),
+            sorted([*EXPECTED_IN_SCOPE, *EXPECTED_OPTED_OUT, *EXPECTED_DEFERRED_TO_COMPLETION]),
         )
         record_check()
         self.assertEqual([b.store_id for b in report.ragged], list(EXPECTED_RAGGED))
@@ -377,6 +325,29 @@ class TestRegistryMigration(unittest.TestCase):
             self.assertEqual(build.get("indexed_subsets"), [], store_id)
             record_check()
             self.assertIn(build.get("layout"), {"dense", "hybrid"}, store_id)
+
+    def test_observed_only_040_bundles_defer_hm3_explicitly(self) -> None:
+        """Stage 1's 0.4.0 Observed-Only Dense-component bundles opt out in so many words (#602).
+
+        They are the audit's `opt-out`, by a present empty list, and each is the
+        Observed-Only 0.4.0 build: no `complete` block yet, and the CPRA pins.
+        """
+        report = audit.audit_registry(REPO_ROOT / "stores", REPO_ROOT)
+        for store_id in EXPECTED_DEFERRED_TO_COMPLETION:
+            build = load_build(store_id)
+            record_check()
+            self.assertEqual(build.get("indexed_subsets"), [], store_id)
+            record_check()
+            self.assertIn(build.get("layout"), {"dense", "hybrid"}, store_id)
+            record_check()
+            self.assertEqual(build.get("completion_state"), "observed_only", store_id)
+            record_check()
+            self.assertNotIn("complete", build, store_id)
+            record_check()
+            self.assertLessEqual(STAGE1_CPRA_OPTIONS.items(), build["build"]["options"].items(), store_id)
+            row = next(b for b in report.bundles if b.store_id == store_id)
+            record_check()
+            self.assertEqual(row.outcome, "opt-out", store_id)
 
     def test_ragged_only_bundles_declare_none(self) -> None:
         for store_id in EXPECTED_RAGGED:
@@ -409,12 +380,14 @@ class TestRegistryMigration(unittest.TestCase):
         one (#478), and OGS-00009 (#312),
         OGS-00011 (#334, plus #225's rsid-conflict policy, re-emitted by #478), OGS-00012 (#227),
         OGS-00013 (#228), OGS-00014 (#229), OGS-00015 (#230) and OGS-00017
-        (#223) their completion phase.
+        (#223) their completion phase, at 0.3.0. Since #602 the priority Stores
+        are frozen as stage 1's 0.4.0 Observed-Only recipes instead.
         """
         for store_id, expected in EXPECTED_UNRELATED.items():
             build = load_build(store_id)
             phase = expected["phase"]
             completion = {"complete"} if "complete" in expected else set()
+            post_530 = {} if store_id in EXPECTED_DEFERRED_TO_COMPLETION else POST_530.get(store_id, {})
             record_check()
             self.assertEqual(
                 set(build),
@@ -429,7 +402,7 @@ class TestRegistryMigration(unittest.TestCase):
             record_check()
             self.assertEqual(build[phase]["options"], expected["options"], store_id)
             record_check()
-            self.assertEqual(build["post"], {**expected["post"], **POST_530.get(store_id, {})}, store_id)
+            self.assertEqual(build["post"], {**expected["post"], **post_530}, store_id)
 
     def test_plan_builds_hm3_before_overview_and_validation(self) -> None:
         for store_id in EXPECTED_IN_SCOPE:
@@ -457,7 +430,7 @@ class TestRegistryMigration(unittest.TestCase):
                 [
                     "opengwasdb",
                     "build-indexed-subset",
-                    f"/data/opengwasdb/stores/{store_id}/store.opengwasdb",
+                    f"/data/opengwasdb/stores-0.4.0/{store_id}/store.opengwasdb",
                     "hm3",
                     "--variant-list",
                     HAPMAP3_VARIANT_LIST,
@@ -484,7 +457,8 @@ class TestRegistryMigration(unittest.TestCase):
             record_check()
             self.assertIn(store_id, rendered)
         record_check()
-        self.assertIn("14/16 Dense-component bundles declare hm3; 2 explicitly opted out", rendered)
+        # 14/16 and 2 until #602: ten priority Stores now defer hm3 to #601.
+        self.assertIn("4/16 Dense-component bundles declare hm3; 12 explicitly opted out", rendered)
         record_check()
         self.assertIn("8/8 Ragged-only bundles declare none", rendered)
         record_check()
