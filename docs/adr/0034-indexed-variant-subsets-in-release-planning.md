@@ -119,6 +119,42 @@ Store. A format-0.1.0 parent is refused and must be converted or rebuilt before
 Reference Completion, following the documented procedure in
 [docs/runtime.md](../runtime.md) rather than an ad-hoc script contract.
 
+## Amendment (stores#572): 0.4.0 completion requires an Observed-Only parent
+
+When the pinned writer writes format 0.4.0, this rule supersedes the parent
+gate in the stores#218 amendment. Every scheduled Completion Step must
+consume a 0.4.0 Observed-Only Store, including a release that completes its
+own Store under [ADR 0037](0037-reference-completion-replaces-its-store.md).
+The Runtime Guard checks the reused Store's `format_version` and
+`completion_state` using the pinned runtime's `info --format json` before
+snapshots and Store-writing jobs. The serving 0.3.0 writer keeps its
+existing format-only guard for a separate parent.
+
+A scheduled Build Step can supply the Observed-Only parent. When a child
+alone is targeted and its distinct parent has a same-ID completion recipe,
+the DAG depends on the parent's build register. Targeting both releases can
+also schedule the distinct parent's Completion Step. The child and parent
+then both depend on the parent's build register, with no edge that orders
+the child's Completion Step before the parent's completed Store replaces
+the Observed-Only Store. The guard refuses that schedule and any chain in
+which the distinct parent is produced by completion alone. Run the child
+while the distinct parent is still Observed-Only, or use an Observed-Only
+source release. The same refusal applies when the parent resumes at
+`completion-register` and only its replacement publication remains.
+Release and direct Snakemake preflight identify that publication through
+the scheduled register record. An ordinary build register and a release's
+own later replacement publication remain valid.
+
+When completion resumes after a parent build with ordinary registration
+still scheduled, the guard checks the Store that registration will publish.
+It inspects the staged `store.opengwasdb.partial` directory if present and
+otherwise inspects the canonical Store. A partial directory without scheduled
+ordinary registration cannot supply the completion parent.
+
+Named jobs determine the scheduled phases. The Runtime Guard also accepts
+coarse inputs without step names. A coarse parent schedule counts as a
+possible replacement when its plan includes completion.
+
 ## Considered options
 
 - **Resolve the resource inside `plan()`.** Rejected: `plan()` is a pure
