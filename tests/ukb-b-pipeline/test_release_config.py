@@ -64,8 +64,9 @@ PROBE_IDS = [
 # Reference-Completed release that #601 completes it into, so the accepted recipe
 # is the config's rendering with exactly these changes, which the tests below
 # apply and check rather than skip: the build phase only, no `complete` block,
-# no HM3 Indexed Variant Subset, no Rho, Top Hits or Clumps, the GRCh38 Byte
-# Genome and dbSNP 157 table the 0.4.0 writer needs, and 16 build workers.
+# no HM3 Indexed Variant Subset (the explicit `indexed_subsets: []` opt-out the
+# registry audit requires), no Rho, Top Hits or Clumps, the GRCh38 Byte Genome
+# and dbSNP 157 table the 0.4.0 writer needs, and 16 build workers.
 STAGE1_COMPLETION_STATE = "observed_only"
 STAGE1_BUILD_OPTIONS = {
     "n-workers": 16,
@@ -79,6 +80,7 @@ def stage1_observed_only(recipe: dict) -> dict:
     """`recipe` amended as #566's stage 1 amended the accepted OGS-00009 recipe."""
     amended = {key: value for key, value in recipe.items() if key not in ("complete", "indexed_subsets")}
     amended["completion_state"] = STAGE1_COMPLETION_STATE
+    amended["indexed_subsets"] = []
     amended["build"] = {**recipe["build"], "options": {**recipe["build"]["options"], **STAGE1_BUILD_OPTIONS}}
     amended["post"] = dict(STAGE1_POST)
     return amended
@@ -167,7 +169,7 @@ class FullReleaseConfigTest(unittest.TestCase):
         self.assertTrue(self.config.build.post["top_hits"], "the completed release keeps its Top Hits")
         self.assertEqual(self.config.build.layout, accepted["layout"])
         self.assertEqual(accepted["completion_state"], STAGE1_COMPLETION_STATE)
-        self.assertNotIn("indexed_subsets", accepted, "stage 1 builds no HM3 subset")
+        self.assertEqual(accepted["indexed_subsets"], [], "stage 1 builds no HM3 subset, and says so")
         self.assertEqual(
             [entry["name"] for entry in self.config.indexed_subsets or []], ["hm3"],
             "the completed release keeps its hm3 subset",
