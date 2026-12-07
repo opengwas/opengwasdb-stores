@@ -4,14 +4,14 @@
     "argv": [
       "opengwasdb",
       "build-dense-vcf",
-      "/data/opengwasdb/stores/OGS-00013/work/analyses.tsv",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/work/analyses.tsv",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "--store-id",
       "OGS-00013",
       "--release-id",
       "OGS-00013",
       "--admission-record",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb.admission",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb.admission",
       "--source-reader-capability",
       "opengwasdb.gwas-ssf",
       "--source-assembly",
@@ -20,10 +20,10 @@
       "16"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/work/analyses.tsv"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/work/analyses.tsv"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ]
   },
   {
@@ -31,13 +31,13 @@
     "argv": [
       "opengwasdb",
       "build-dense-rho",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ]
   },
   {
@@ -45,15 +45,15 @@
     "argv": [
       "opengwasdb",
       "clump",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "--ld-store",
       "AFR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ]
   },
   {
@@ -61,7 +61,7 @@
     "argv": [
       "opengwasdb",
       "build-indexed-subset",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "hm3",
       "--variant-list",
       "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt",
@@ -69,11 +69,11 @@
       "GRCh38"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ]
   },
   {
@@ -81,13 +81,13 @@
     "argv": [
       "opengwasdb",
       "regenerate-overview",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ]
   },
   {
@@ -95,7 +95,7 @@
     "argv": [
       "opengwasdb",
       "validate",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "--format",
       "json",
       "--n-workers",
@@ -104,7 +104,7 @@
       "AFR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": []
   },
@@ -113,8 +113,8 @@
     "argv": [
       "opengwasdb",
       "complete-dense",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "--release-id",
       "OGS-00013-completed",
       "--ld-panel",
@@ -125,10 +125,10 @@
       "32"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "phase": "completion",
     "published_store_arg": 2
@@ -138,13 +138,13 @@
     "argv": [
       "opengwasdb",
       "build-dense-rho",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "phase": "completion"
   },
@@ -153,15 +153,15 @@
     "argv": [
       "opengwasdb",
       "clump",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "--ld-store",
       "AFR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "phase": "completion"
   },
@@ -170,7 +170,7 @@
     "argv": [
       "opengwasdb",
       "build-indexed-subset",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "hm3",
       "--variant-list",
       "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt",
@@ -178,11 +178,11 @@
       "GRCh38"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "phase": "completion"
   },
@@ -191,13 +191,13 @@
     "argv": [
       "opengwasdb",
       "regenerate-overview",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "phase": "completion"
   },
@@ -206,7 +206,7 @@
     "argv": [
       "opengwasdb",
       "validate",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "--format",
       "json",
       "--n-workers",
@@ -215,7 +215,7 @@
       "AFR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [],
     "phase": "completion"
@@ -225,17 +225,17 @@
     "argv": [
       "opengwasdb",
       "check-observed-view",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb",
       "--seed",
       "20261021",
       "--n-random",
       "1000",
       "--output",
-      "/data/opengwasdb/stores/OGS-00013/work/observed-view-check.json"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/work/observed-view-check.json"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00013/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00013/store.opengwasdb"
     ],
     "outputs": [],
     "phase": "completion",

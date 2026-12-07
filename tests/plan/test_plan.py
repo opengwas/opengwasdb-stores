@@ -367,7 +367,7 @@ class TestPlanDense(unittest.TestCase):
         steps = plan(bundle_with_rho)
         record_check()
         self.assertEqual([s.name for s in steps], ["build", "rho", "overview", "validate"])
-        store_p = Path("/data/opengwasdb/stores/OGS-00003/store.opengwasdb")
+        store_p = Path("/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb")
         record_check()
         self.assertEqual(
             steps[1],
@@ -403,7 +403,7 @@ class TestPlanDense(unittest.TestCase):
         steps = plan(bundle)
         record_check()
         self.assertEqual([s.name for s in steps], ["build", "rho", "clump", "overview", "validate"])
-        store_p = Path("/data/opengwasdb/stores/OGS-00003/store.opengwasdb")
+        store_p = Path("/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb")
         pairs = ["--ld-store", "AFR=/ld/AFR", "--ld-store", "EUR=/ld/EUR"]
         record_check()
         self.assertEqual(
@@ -462,7 +462,7 @@ class TestPlanDense(unittest.TestCase):
     def test_validate_step_asks_for_the_machine_readable_verdict(self) -> None:
         """The validate step requests `--format json`, the verdict `register` reads (#195, opengwasdb#175)."""
         steps = plan(self.bundle_00003)
-        store_p = Path("/data/opengwasdb/stores/OGS-00003/store.opengwasdb")
+        store_p = Path("/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb")
         record_check()
         self.assertEqual(
             steps[-1],
@@ -958,7 +958,7 @@ class TestPlanRagged(unittest.TestCase):
         self.assertEqual(build_step.argv[0], "opengwasdb")
         self.assertEqual(build_step.argv[1], "build-ragged-besd")
         self.assertEqual(build_step.argv[2], "/data/opengwasdb/raw/eqtlgen/pilot-10")
-        self.assertEqual(build_step.argv[3], "/data/opengwasdb/stores/OGS-00001/store.opengwasdb")
+        self.assertEqual(build_step.argv[3], "/data/opengwasdb/stores-0.4.0/OGS-00001/store.opengwasdb")
         self.assertIn("--store-id", build_step.argv)
         idx_store = build_step.argv.index("--store-id")
         self.assertEqual(build_step.argv[idx_store + 1], "OGS-00001")
@@ -1030,12 +1030,12 @@ class TestPlanRagged(unittest.TestCase):
         record_check()
         self.assertEqual(build_besd.argv[1], "build-ragged-besd")
         self.assertEqual(build_besd.argv[2], "/data/opengwasdb/raw/eqtlgen/pilot-10")
-        self.assertEqual(build_besd.argv[3], "/data/opengwasdb/stores/OGS-00001/store.opengwasdb")
+        self.assertEqual(build_besd.argv[3], "/data/opengwasdb/stores-0.4.0/OGS-00001/store.opengwasdb")
 
         self.assertEqual(build_ssf.argv[1], "build-ragged-ssf")
         self.assertEqual(build_ssf.argv[2], str(paths.build_manifest_path("OGS-00006")))
-        self.assertEqual(build_ssf.argv[3], "/data/opengwasdb/stores/OGS-00006/source")
-        self.assertEqual(build_ssf.argv[4], "/data/opengwasdb/stores/OGS-00006/store.opengwasdb")
+        self.assertEqual(build_ssf.argv[3], "/data/opengwasdb/stores-0.4.0/OGS-00006/source")
+        self.assertEqual(build_ssf.argv[4], "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb")
 
         # 3. BESD passes --analyses option for analytical metadata overlay; SSF takes manifest as positional 1
         self.assertIn("--analyses", build_besd.argv)
@@ -1561,8 +1561,8 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             [
                 "opengwasdb",
                 "complete-dense",
-                "/data/opengwasdb/stores/OGS-00003/store.opengwasdb",
-                "/data/opengwasdb/stores/OGS-00030/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00030/store.opengwasdb",
                 "--release-id",
                 "OGS-00030",
                 "--ld-panel",
@@ -1578,10 +1578,10 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            complete_step.inputs, [Path("/data/opengwasdb/stores/OGS-00003/store.opengwasdb")]
+            complete_step.inputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb")]
         )
         self.assertEqual(
-            complete_step.outputs, [Path("/data/opengwasdb/stores/OGS-00030/store.opengwasdb")]
+            complete_step.outputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00030/store.opengwasdb")]
         )
 
         # Validate every planned step argv against real CLI
@@ -1627,8 +1627,8 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             [
                 "opengwasdb",
                 "complete-hybrid",
-                "/data/opengwasdb/stores/OGS-00004/store.opengwasdb",
-                "/data/opengwasdb/stores/OGS-00040/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00004/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00040/store.opengwasdb",
                 "--release-id",
                 "OGS-00040",
                 "--ld-panel",
@@ -1644,10 +1644,10 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            complete_step.inputs, [Path("/data/opengwasdb/stores/OGS-00004/store.opengwasdb")]
+            complete_step.inputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00004/store.opengwasdb")]
         )
         self.assertEqual(
-            complete_step.outputs, [Path("/data/opengwasdb/stores/OGS-00040/store.opengwasdb")]
+            complete_step.outputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00040/store.opengwasdb")]
         )
 
         for step in steps:
@@ -1691,8 +1691,8 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             [
                 "opengwasdb",
                 "complete-ragged",
-                "/data/opengwasdb/stores/OGS-00006/store.opengwasdb",
-                "/data/opengwasdb/stores/OGS-00050/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00050/store.opengwasdb",
                 "--release-id",
                 "OGS-00050",
                 "--ld-panel",
@@ -1706,10 +1706,10 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            complete_step.inputs, [Path("/data/opengwasdb/stores/OGS-00006/store.opengwasdb")]
+            complete_step.inputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb")]
         )
         self.assertEqual(
-            complete_step.outputs, [Path("/data/opengwasdb/stores/OGS-00050/store.opengwasdb")]
+            complete_step.outputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00050/store.opengwasdb")]
         )
 
         for step in steps:
@@ -1949,7 +1949,7 @@ class TestPlanSingleIdReferenceCompleted(unittest.TestCase):
     """
 
     GOLDEN = REPO_ROOT / "tests" / "plan" / "golden" / "OGS-00003-single-id-completed.json"
-    STORE = "/data/opengwasdb/stores/OGS-00003/store.opengwasdb"
+    STORE = "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
     COMPLETE_BLOCK = {
         "command": "complete-dense",
         "options": {
@@ -2011,7 +2011,7 @@ class TestPlanSingleIdReferenceCompleted(unittest.TestCase):
         self.assertEqual(check.argv[check.argv.index("--seed") + 1], "20261021")
         self.assertEqual(
             check.argv[check.argv.index("--output") + 1],
-            "/data/opengwasdb/stores/OGS-00003/work/observed-view-check.json",
+            "/data/opengwasdb/stores-0.4.0/OGS-00003/work/observed-view-check.json",
         )
         self.assertFalse(build_names & set(completion_names), "every record name belongs to one phase")
 
@@ -2059,7 +2059,7 @@ class TestPlanSingleIdHybridReferenceCompleted(unittest.TestCase):
     """
 
     GOLDEN = REPO_ROOT / "tests" / "plan" / "golden" / "OGS-00011-single-id-completed.json"
-    STORE = "/data/opengwasdb/stores/OGS-00011/store.opengwasdb"
+    STORE = "/data/opengwasdb/stores-0.4.0/OGS-00011/store.opengwasdb"
 
     def observed_only(self) -> Bundle:
         """OGS-00011 as published before it declared completion: same recipe, no `complete` block."""
@@ -2664,7 +2664,7 @@ class TestValidateWorkerCount(unittest.TestCase):
         return next(step.argv for step in steps if step.name == name)
 
     def test_validate_takes_the_declared_build_worker_count(self) -> None:
-        store_p = "/data/opengwasdb/stores/OGS-00003/store.opengwasdb"
+        store_p = "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
         argv = self._validate_argv(plan(load("OGS-00003")))
         record_check()
         self.assertEqual(argv, ["opengwasdb", "validate", store_p, "--format", "json", "--n-workers", "10"])
@@ -3327,7 +3327,7 @@ class TestVariantReferencePreStage(unittest.TestCase):
 
     def test_dense_variant_reference_matches_golden(self) -> None:
         """A declaring dense recipe matches golden/dense_with_variant_reference.json."""
-        ref = "/data/opengwasdb/stores/OGS-00094/work/variant-ref.tsv.gz"
+        ref = "/data/opengwasdb/stores-0.4.0/OGS-00094/work/variant-ref.tsv.gz"
         b = self._golden_bundle(
             "OGS-00094",
             "dense",
@@ -3351,7 +3351,7 @@ class TestVariantReferencePreStage(unittest.TestCase):
 
     def test_hybrid_variant_reference_matches_golden(self) -> None:
         """A declaring hybrid recipe matches golden/hybrid_with_variant_reference.json."""
-        ref = "/data/opengwasdb/stores/OGS-00095/work/panel-alids.txt"
+        ref = "/data/opengwasdb/stores-0.4.0/OGS-00095/work/panel-alids.txt"
         b = self._golden_bundle(
             "OGS-00095",
             "hybrid",

@@ -4,9 +4,9 @@
     "argv": [
       "opengwasdb",
       "build-ragged-ssf",
-      "/data/opengwasdb/stores/OGS-00006/work/analyses.tsv",
-      "/data/opengwasdb/stores/OGS-00006/source",
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/work/analyses.tsv",
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/source",
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb",
       "--store-id",
       "OGS-00006",
       "--release-id",
@@ -14,16 +14,16 @@
       "--association-coverage",
       "signals_only",
       "--admission-record",
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb.admission",
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb.admission",
       "--regions",
-      "/data/opengwasdb/stores/OGS-00006/work/sparse_regions.tsv"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/work/sparse_regions.tsv"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00006/work/analyses.tsv",
-      "/data/opengwasdb/stores/OGS-00006/work/sparse_regions.tsv"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/work/analyses.tsv",
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/work/sparse_regions.tsv"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb"
     ]
   },
   {
@@ -31,13 +31,13 @@
     "argv": [
       "opengwasdb",
       "build-ragged-top-hits",
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb"
     ]
   },
   {
@@ -45,15 +45,15 @@
     "argv": [
       "opengwasdb",
       "clump",
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb",
       "--ld-store",
       "EUR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR/hgdp1kgp-v2-EUR-k10.store"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb"
     ]
   },
   {
@@ -61,14 +61,14 @@
     "argv": [
       "opengwasdb",
       "validate",
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb",
       "--format",
       "json",
       "--ld-store",
       "EUR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR/hgdp1kgp-v2-EUR-k10.store"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00006/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb"
     ],
     "outputs": []
   }
