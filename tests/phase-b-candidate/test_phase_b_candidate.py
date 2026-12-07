@@ -3647,8 +3647,9 @@ class ReferenceCompletionTests(unittest.TestCase):
         self.assertEqual(option(complete.argv, "--ancestry"), "EUR")
         self.assertEqual(option(complete.argv, "--n-workers"), "2")
 
-    #: Where the golden's bundle plans its artifacts, and the bundle's own id.
-    GOLDEN_ARTIFACT_ROOT = "/data/opengwasdb/stores"
+    #: Where the golden's bundle plans its artifacts (the configured Artifact Root,
+    #: /data/opengwasdb/stores-0.4.0 since #602), and the bundle's own id.
+    GOLDEN_ARTIFACT_ROOT = "/data/opengwasdb/stores-0.4.0"
     GOLDEN_STORE_ID = "OGS-00003"
     #: The golden's LD panel, which this fixture replaces with its own.
     GOLDEN_LD_PANEL = "/data/opengwasdb/reference/ld/hgdp1kgp-hg38"
