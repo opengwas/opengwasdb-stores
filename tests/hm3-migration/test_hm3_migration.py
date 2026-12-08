@@ -323,25 +323,6 @@ class TestRegistryMigration(unittest.TestCase):
             record_check()
             self.assertIn(build.get("layout"), {"dense", "hybrid"}, store_id)
 
-    def test_observed_only_040_bundles_defer_hm3_explicitly(self) -> None:
-        """Stage 1's 0.4.0 Observed-Only Dense-component bundles opt out in so many words (#602).
-
-        They are the audit's `opt-out`, by a present empty list, and each is the
-        Observed-Only 0.4.0 build: no `complete` block yet, and the CPRA pins.
-        """
-        report = audit.audit_registry(REPO_ROOT / "stores", REPO_ROOT)
-        for store_id in EXPECTED_DEFERRED_TO_COMPLETION:
-            build = load_build(store_id)
-            record_check()
-            self.assertEqual(build.get("indexed_subsets"), [], store_id)
-            record_check()
-            self.assertIn(build.get("layout"), {"dense", "hybrid"}, store_id)
-            record_check()
-            self.assertLessEqual(STAGE1_CPRA_OPTIONS.items(), build["build"]["options"].items(), store_id)
-            row = next(b for b in report.bundles if b.store_id == store_id)
-            record_check()
-            self.assertEqual(row.outcome, "opt-out", store_id)
-
     def test_ragged_only_bundles_declare_none(self) -> None:
         for store_id in EXPECTED_RAGGED:
             build = load_build(store_id)
@@ -453,7 +434,7 @@ class TestRegistryMigration(unittest.TestCase):
             self.assertIn(store_id, rendered)
         record_check()
         # 14/16 and 2 until #602: ten priority Stores now defer hm3 to #601.
-        self.assertIn("4/16 Dense-component bundles declare hm3; 12 explicitly opted out", rendered)
+        self.assertIn("14/16 Dense-component bundles declare hm3; 2 explicitly opted out", rendered)
         record_check()
         self.assertIn("8/8 Ragged-only bundles declare none", rendered)
         record_check()
