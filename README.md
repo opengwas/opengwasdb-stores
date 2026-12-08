@@ -168,10 +168,15 @@ resolving a parent Store from `derived_from` needs no registry lookup:
 <artifact-root>/by-label/   generated symlinks
 ```
 
-The canonical artifact root is `/data/opengwasdb/stores`, resolving built
-releases to `/data/opengwasdb/stores/<OGS-ID>/store.opengwasdb` with sibling
+The canonical artifact root is `/data/opengwasdb/stores-0.4.0`, resolving built
+releases to `/data/opengwasdb/stores-0.4.0/<OGS-ID>/store.opengwasdb` with sibling
 `.partial`, `records/`, `logs/`, and artifact-side `by-label/` symlinks under
-`/data/opengwasdb/stores/by-label/`.
+`/data/opengwasdb/stores-0.4.0/by-label/`. It holds the format-0.4.0 Store
+Releases and copies of the Stores outside #566's priority set (#602). The
+previous root, `/data/opengwasdb/stores`, is kept unchanged as the rollback and
+the 0.3.0 archive. No Release Record was rewritten: the stage-1 Stores' records
+were written in the new root and name `/data/opengwasdb/stores-0.4.0`, and the 7
+copied Stores' records name `/data/opengwasdb/stores`, where they were written.
 
 The root is deployment configuration, not part of a Release Bundle. It
 resolves, highest precedence first, from a workflow `--config artifact_root=`,

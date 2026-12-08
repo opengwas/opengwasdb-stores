@@ -488,7 +488,8 @@ observed one may have none.
 ## Indexed Variant Subsets — fast repeated extraction {#indexed-variant-subsets}
 
 An **Indexed Variant Subset** is an optional, named, rebuildable query index
-over a caller-supplied list of canonical ALIDs, stored beside the other derived
+over a caller-supplied list of canonical variant keys (ALIDs through format 0.3,
+normalised CPRAs from format 0.4; see below), stored beside the other derived
 artifacts under `data.zarr/indexed_subsets/<name>/`. It is **full-statistic and
 all-Analysis**:
 
@@ -513,16 +514,24 @@ all-Analysis**:
 
 ### Build one
 
-The Store Release used below is the authoritative OGS-00009 Dense release.
-**It currently carries no Indexed Variant Subset.** The #267 benchmark measured
-on a reflinked copy under
-`/data/opengwasdb/work/270-indexed/store-copy.opengwasdb` so the authoritative
-release stayed untouched. Building an index writes derived data into the
-release in place (it is non-authoritative and deletable); copy the release first
-if you want the benchmark's isolation.
+::: {.callout-important}
+**The commands and outputs in this section are history.** They are the
+opengwasdb#267 benchmark's measurement (2026-10-10), made on a reflinked copy of
+OGS-00009's earlier release at
+`/data/opengwasdb/work/270-indexed/store-copy.opengwasdb`, whose manifest
+records **format 0.1.0**. Its variant list was canonical ALIDs, which was that
+format's variant identity. That copy exists already and still holds #267's
+index, so do not copy a release onto it or rebuild there. What changes for a
+format-0.4.0 Store is under [On a format-0.4.0 Store](#indexed-subsets-040).
+:::
+
+Building an index writes derived data into the release in place (it is
+non-authoritative and deletable), so never build one in a published release:
+build on a reflinked copy, as #267 did. This is what #267 ran:
 
 ```bash
-STORE=/data/opengwasdb/stores/OGS-00009/store.opengwasdb
+# opengwasdb#267, 2026-10-10: OGS-00009's format-0.1.0 release, reflinked
+STORE=/data/opengwasdb/work/270-indexed/store-copy.opengwasdb
 ALIDS=/data/opengwasdb/work/270-indexed/hm3.grch38.alid.txt
 
 ogdb build-indexed-subset "$STORE" hm3 \
@@ -530,10 +539,11 @@ ogdb build-indexed-subset "$STORE" hm3 \
   --reference-assembly GRCh38
 ```
 
-The variant list is one canonical ALID per nonblank line
-(`chr:pos:effect_allele:other_allele`). `--reference-assembly` is **mandatory**:
-cross-store variant identity is Reference Assembly plus ALID, so a list built on
-a different assembly is refused before anything is written. `--overwrite`
+For that format-0.1.0 release the variant list was one canonical ALID per
+nonblank line (`chr:pos:effect_allele:other_allele`). `--reference-assembly` is
+**mandatory**: cross-store variant identity is Reference Assembly plus the
+variant key, so a list built on a different assembly is refused before anything
+is written. `--overwrite`
 atomically replaces an existing subset of the same name, and `--band-cells`
 bounds the largest writer source block to `max(requested cells, one physical
 output unit)` — not whole-process RSS. The writer encodes each physical output
@@ -542,8 +552,8 @@ Generation stages the complete group, validates it against the primary planes,
 and publishes it by rename under a release-local lock; a failed replacement
 preserves the existing published group byte-for-byte.
 
-The build reports the requested, resolved, and absent counts. For the OGS-00009
-HapMap3 index measured below those are:
+The build reports the requested, resolved, and absent counts. For #267's
+OGS-00009 HapMap3 index (format 0.1.0) those were:
 
 ```
 built indexed subset 'hm3' at /data/opengwasdb/work/270-indexed/store-copy.opengwasdb/data.zarr/indexed_subsets/hm3
@@ -557,7 +567,7 @@ list at all, and the writer only counts requested *ALIDs* it could not match.
 The rsid-level absence is a separate measurement (see the HapMap3 provenance
 callout below).
 
-Failure is deliberate and loud:
+Failure is deliberate and loud. The messages below are #267's, on its ALID list:
 
 - a malformed, repeated, or non-canonical ALID fails the build, naming the line:
   ```
@@ -580,10 +590,47 @@ Failure is deliberate and loud:
   error: output path already exists: /data/.../data.zarr/indexed_subsets/hm3
   ```
 
+### On a format-0.4.0 Store {#indexed-subsets-040}
+
+The repository's Artifact Root is `/data/opengwasdb/stores-0.4.0` since #602,
+and OGS-00009's release there is the published **format-0.4.0** Observed-Only
+build. Two things differ from #267's run:
+
+- **The variant list is normalised CPRAs, not ALIDs.** The pinned engine
+  (opengwasdb 0.34.2, `layouts/dense/indexed_subsets.py`) reads canonical ALIDs
+  through format 0.3 and normalised REF:ALT CPRAs from format 0.4: one
+  `chrom:pos:REF:ALT` per nonblank line, on the release's Reference Assembly.
+  The chromosome is one of the 25 primary contigs (`chr1` is read as `1`), the
+  position is a decimal number of at least 1 with no sign or leading zero, REF
+  and ALT are A/C/G/T alleles that differ, written in that order against the
+  reference and already trimmed to their normal form. A line whose REF and ALT
+  are swapped is refused, naming the line and the Store's CPRA, rather than
+  counted as absent; an ALID list is not a CPRA list, because an ALID sorts its
+  alleles.
+- **There is no hm3 subset or 0.4.0 hm3 list yet.** The 0.4.0 release carries no
+  Indexed Variant Subset: Reference Completion (#601) declares the hm3 subset
+  again, and #267's `hm3.grch38.alid.txt` is an ALID list, so it is not one.
+
+To build a subset of your own on a 0.4.0 release, supply your own normalised
+CPRA list and build on a reflinked copy in a new directory, which `mktemp -d`
+creates and which must not exist already:
+
+```bash
+WORK=$(mktemp -d /data/opengwasdb/work/indexed-subset.XXXXXX)  # new and empty
+STORE="$WORK/store.opengwasdb"
+cp -a --reflink=always /data/opengwasdb/stores-0.4.0/OGS-00009/store.opengwasdb "$STORE"
+CPRAS=...  # your normalised CPRA list, chrom:pos:REF:ALT, GRCh38
+
+ogdb build-indexed-subset "$STORE" mysubset \
+  --variant-list "$CPRAS" \
+  --reference-assembly GRCh38
+```
+
 ### Query through one
 
-With the index published, the same Analysis reads through it — the #267
-benchmark harness built this one on a reflinked OGS-00009 copy:
+With the index published, the same Analysis reads through it. This is #267's
+output, from the index its harness built on the reflinked format-0.1.0
+OGS-00009 copy:
 
 ```bash
 ogdb query-analysis "$STORE" ukb-b-17805 --indexed-subset hm3 \
@@ -627,8 +674,14 @@ A **Hybrid** Store Release has no index of its own, but its self-contained Dense
 Component does, so the same two commands accept the Hybrid release root
 (opengwas/opengwasdb#271). Name the root, not `<root>/dense`:
 
+OGS-00004's release in the 0.4.0 root is a copy of its format-0.2.2 Hybrid
+release, so its variant list is canonical ALIDs. Build on a reflinked copy in a
+new directory, never the published release:
+
 ```bash
-HYBRID=/data/opengwasdb/stores/OGS-00004/store.opengwasdb
+WORK=$(mktemp -d /data/opengwasdb/work/indexed-subset.XXXXXX)  # new and empty
+HYBRID="$WORK/store.opengwasdb"
+cp -a --reflink=always /data/opengwasdb/stores-0.4.0/OGS-00004/store.opengwasdb "$HYBRID"
 
 ogdb build-indexed-subset "$HYBRID" hm3 \
   --variant-list hm3.grch38.alid.txt \
@@ -680,8 +733,8 @@ there is absent-and-counted rather than refused.
 
 ### Measured evidence (OGS-00009)
 
-The numbers below are read from the final generated `opengwasdb#267` benchmark
-artifact (`docs/benchmark-output/opengwasdb_267_indexed_subset_benchmark.json`,
+The numbers below, measured on the format-0.1.0 OGS-00009 copy above, are read
+from the final generated `opengwasdb#267` benchmark artifact (`docs/benchmark-output/opengwasdb_267_indexed_subset_benchmark.json`,
 schema 6, measured 2026-10-10 at opengwasdb commit `a36ea78`, fingerprint
 `3e15ebba785a8538…`, analysis `ukb-b-17805`), not typed in by hand. The build ran
 **fresh** and the ordinary read was **bracketed**: measured before the subset
@@ -752,7 +805,7 @@ release, format 0.3.0) an rsid is answered, because the release has an rsid
 index, and the same variant asked in the wrong allele order is not:
 
 ```bash
-STORE=/data/opengwasdb/stores/OGS-00001/store.opengwasdb
+STORE=/data/opengwasdb/stores-0.4.0/OGS-00001/store.opengwasdb
 ogdb query-phewas "$STORE" rs16902359         # -> the association
 ogdb query-phewas "$STORE" 8:127730605:C:T    # -> the same association
 ogdb query-phewas "$STORE" 8:127730605:T:C    # -> header only

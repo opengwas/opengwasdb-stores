@@ -47,7 +47,9 @@ from typing import Iterable, Mapping
 import yaml
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
-DEFAULT_ARTIFACT_ROOT: Path = Path("/data/opengwasdb/stores")
+#: The production Artifact Root, as the tracked `ogstores.yaml` names it: the
+#: format-0.4.0 root since #602. `/data/opengwasdb/stores` is the rollback.
+DEFAULT_ARTIFACT_ROOT: Path = Path("/data/opengwasdb/stores-0.4.0")
 ARTIFACT_ROOT_ENV_VAR: str = "OPENGWASDB_ARTIFACT_ROOT"
 SERVING_ARTIFACT_ROOT_ENV = "OPENGWASDB_SERVING_ARTIFACT_ROOT"
 SERVING_REGISTRY_ROOT_ENV = "OPENGWASDB_SERVING_REGISTRY_ROOT"

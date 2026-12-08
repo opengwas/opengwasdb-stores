@@ -82,3 +82,20 @@ before requesting cutover approval.
    before returning traffic. Verify readiness, that version and a query through
    a restored worker. Record the result in #566. Keep both roots available
    until the owner decides the rollback window is closed.
+
+## The #566 cutover: a root switch (#602)
+
+The owner ruled on 7 Dec 2026 that nobody used the 0.3.0 Store Releases or the
+Data API on this host, so the cutover was a switch of the repository's Artifact
+Root rather than an API and worker deployment change.
+[Stores #602](https://github.com/opengwas/opengwasdb-stores/issues/602)
+
+| Record | Rollback | The repository's Artifact Root from #602 |
+|---|---|---|
+| Artifact Root | `/data/opengwasdb/stores`, unchanged: the 0.3.0 archive | `/data/opengwasdb/stores-0.4.0`, named by the tracked `ogstores.yaml`; its catalogue is built after OGS-00011 (#589) |
+| Store Releases | the 0.3.0 priority Stores and the 7 outside the priority set | 20 published Stores now, 21 with OGS-00011: the format-0.4.0 Observed-Only priority Stores, and reflink copies of the 7 others (OGS-00002 is superseded and holds no Store) and `by-label/` |
+
+The staged Stores' records already name the new root, so no Release Record was
+rewritten and no Store moved. Rolling back means pointing `artifact_root` (and
+`OGDB_STORE_ROOT`, `OGDB_CATALOG_ROOT`) at the old root again, with its own
+`catalog/current`. Keep the old root until the owner retires it.

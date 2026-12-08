@@ -204,6 +204,31 @@ notes: |
   p_5e_08 tier's Clumps hold 7,518 rows (5,479 with a Clump Lead, 2,039 without: the 1,197 imputed and 842
   absent markers), and z, se and eaf of three Analyses equal the archived Store's.
 
+  Staged 0.4.0 Observed-Only recipe (#566, #582, 2026-12-03). This paragraph and the Build Recipe
+  beside it belong to the staged registry checkout used for the 0.4.0 rebuild beside the serving
+  0.3.0 Release (docs/staged-release-cutover.md); the serving bundle, its Store and the
+  catalogue's `current` are not changed by it. It is stage 1 of the owner's order of
+  1 Dec 2026: the build phase only, completion_state observed_only, with no complete block, no
+  HM3 Indexed Variant Subset, no Rho, no Top-Hit step and no Clumps. Reference Completion, the
+  HM3 subset, Rho, Top Hits and Clumps follow on the staged Release once the CPRA completion panels
+  and LD Stores are registered (opengwas/opengwasdb#526, #576).
+  The build pins the GRCh38 Byte Genome
+  /data/opengwasdb/reference/grch38/GRCh38.primary.bytes and the derived dbSNP 157 table
+  /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b. That table supersedes the
+  `cpra-rsids-v4` the ticket names: it holds the same v4
+  data (the lowest rs number names a disputed CPRA, the owner's D3 ruling on opengwas/opengwasdb#367)
+  with opengwas/opengwasdb#536's receipt, decided on #566's run on 2 Dec 2026.
+  Membership is unchanged: analyses.tsv and the sidecars are byte-identical to the serving 0.3.0
+  bundle's, and admit the Analyses the serving Store holds.
+
+  Explicit HM3 opt-out (#602, 2026-12-07). `indexed_subsets: []` was added to this Build Recipe
+  after the stage-1 build and validation above, so that the registry audit (stores #211) reads the
+  HM3 subset stage 1 left out as an explicit opt-out rather than a miss, as OGS-00011's 0.4.0 emit
+  declares it. Every planned Step is byte-identical with and without it (argv, inputs and outputs),
+  so the Store and its Validation Record are unchanged. Reference Completion (#601) declares the hm3
+  subset again. The exception rests on the owner's ruling of 7 Dec 2026 on #566 that the Artifact
+  Root is switched to the 0.4.0 Store Releases now, and on the release coordinator's ruling on #602
+  to record the opt-out in the recipe rather than change the audit.
 accepted_at: '2026-10-14T01:27:47Z'
 source_snapshot:
   metadata_root: /data/opengwasdb/work/epic232/220/metadata-refresh-parent-baf141c-20261013T123913Z

@@ -167,15 +167,20 @@ Before the entry point snapshots anything or a build writes a Store,
    silently become the factory runtime;
 3. the runtime does not provide every subcommand the *scheduled* jobs will run
    (probed with `--help`); or
-4. a **scheduled** `complete` job would consume an existing parent Store whose
-   declared `format_version` the pinned builders do not write: anything but
-   `0.2.2`, `0.2.3` or `0.3.0` (`ogstores.runtime.WRITABLE_FORMAT_VERSIONS`). The refusal
-   says to rebuild the parent with the pinned engine, or rewrite it to `0.3.0`.
+4. a **scheduled** `complete` job lacks a compatible parent Store. The
+   serving 0.3.0 writer accepts
+   `0.2.2`, `0.2.3` or `0.3.0` for a separate parent
+   (`ogstores.runtime.WRITABLE_FORMAT_VERSIONS`). The refusal directs operators
+   to rebuild the parent with the pinned engine or publish a 0.3.0 rewrite.
 
-When `REQUIRED_FORMAT_VERSION` is `0.4.0`, the guard also requires
-`--byte-genome` and `--dbsnp` in each scheduled writer's phase and a
-validation step in that phase (#572). A validation-only run on an existing
-Store uses the references its recipe declares. The `--dbsnp` table is the
+When `REQUIRED_FORMAT_VERSION` is `0.4.0`, scheduled completion requires a
+0.4.0 Observed-Only parent, whether the release completes its own Store or
+derives from another Store ID (#572). For a reused parent, the runtime
+must report `completion_state: observed_only`. Rebuild older parents from
+source with the pinned 0.4.0 writer. The guard also requires `--byte-genome` and `--dbsnp`
+in each scheduled writer's phase and a validation Step in that phase. A
+validation-only run on an existing Store uses the references its recipe
+declares. The `--dbsnp` table is the
 version-2 derived table (`format_version: 2`, #541), which the engine alone
 reads: it names a disputed CPRA by its lowest rsid, and a version-1 table is
 refused. The engine checks that table and the Byte Genome once, at derivation,
@@ -191,14 +196,23 @@ proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
 * the parent format is gated only when the child's own `complete` job will run;
   an enhancement-only rerun of an existing completed Store (build its HM3
   subset, validate, overview) never consults its unused completion recipe;
-* a same-run `build` or `complete` job for the parent produces a fresh
-  0.2.3 Store, so the stale on-disk artifact is not consumed and is not gated;
-* a parent that is neither on disk nor scheduled to be produced is refused
-  loudly before Snakemake starts.
+* the serving guard accepts a same-run `build` or `complete` for a separate
+  parent. With a 0.4.0 writer, a scheduled `build` supplies a fresh
+  Observed-Only parent in either lineage. Run the child while a distinct
+  parent is still Observed-Only, or use an Observed-Only source release.
+  The guard refuses a run that also schedules the distinct parent's
+  `complete` job or a retry of its replacement publication
+  (`completion-register`). [ADR 0034](adr/0034-indexed-variant-subsets-in-release-planning.md)
+* for a pending 0.4.0 build registration, the guard checks
+  `store.opengwasdb.partial` if it exists as a directory. Otherwise it checks
+  the canonical Store, which is also the source when ordinary registration
+  is absent from the schedule;
+* a missing parent with no scheduled producer is refused before snapshots
+  and Store-writing jobs.
 
-The parent's declared format is read through `opengwasdb info --format json` --
-the core's supported reporting interface -- not by opening the Store in this
-repository. The run prints the resolved identity it will use, and every Step's
+The guard reads the parent's declared format and completion state through the
+engine's reporting interface, `opengwasdb info --format json`. The run
+prints the resolved identity it will use, and every Step's
 durable record already carries the exact `opengwasdb` revision and executable
 that ran.
 

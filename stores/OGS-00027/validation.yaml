@@ -1,40 +1,36 @@
 status: passed
-validated_at: '2026-11-26T15:10:26.722222Z'
+validated_at: '2026-12-03T10:15:38.556833Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@e97f07b51094e4635db571f72407fcdb7f8d56e7
+  version: opengwasdb@2ae3490e0d3662e0adf169f4effd0b3fae1abf50
 build_environment:
-  opengwasdb_version: 0.20.0
-  opengwasdb_commit: c8ebe4ca2e7697f3b723fd89ebb645bb1d221fd4
+  opengwasdb_version: 0.33.0
+  opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: c8ebe4ca2e7697f3b723fd89ebb645bb1d221fd4
-    opengwasdb_version: 0.20.0
+  - opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+    opengwasdb_version: 0.33.0
     steps:
     - build
-  - opengwasdb_commit: e97f07b51094e4635db571f72407fcdb7f8d56e7
-    opengwasdb_version: 0.23.0
-    steps:
-    - clump
     - validate
 observed:
-  format_version: 0.3.0
+  format_version: 0.4.0
   n_analyses: 19250
-  n_variants: 8925496
-  n_associations: 127045069
+  n_variants: 8924994
+  n_associations: 127040133
   association_coverage: cis
   reference_assembly: null
-  store_bytes: 2699279507
+  store_bytes: 2548258647
   has_hm3: false
   has_rho: null
   n_top_hits: null
-  build_elapsed_s: 1461.402
+  has_clumps: null
+  n_loci_5e8: null
+  n_unclumped_5e8: null
+  build_elapsed_s: 2147.028
   validate_status: passed
   completion_state: observed_only
-  has_clumps: true
-  n_loci_5e8: 111673
-  n_unclumped_5e8: 1173039
 checks:
   store: passed
 warnings: []
@@ -200,15 +196,3 @@ acceptance:
     quality_checks: sidecars/quality_checks.tsv
     analysis_targets: sidecars/analysis_targets.tsv
   warnings: []
-replaced:
-  archive: /data/opengwasdb/stores/OGS-00027/replaced/20261126T150701Z
-  replaced_at: '2026-11-26T15:10:26.722222Z'
-post_additions:
-- added_at: '2026-11-26T15:10:26.722222Z'
-  steps:
-  - clump
-  records:
-  - /data/opengwasdb/stores/OGS-00027/records/clump.json
-  - /data/opengwasdb/stores/OGS-00027/records/validate.json
-  release_id: OGS-00027
-  replaced_archive: /data/opengwasdb/stores/OGS-00027/replaced/20261126T150701Z

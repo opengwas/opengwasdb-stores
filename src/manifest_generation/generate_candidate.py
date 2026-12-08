@@ -96,7 +96,6 @@ from manifest_generation.candidate_workflow import (
     apply_release_policy,
     build_candidate_tables,
     build_resolution_receipt,
-    declared_setting_checksums,
     derive_resolver_manifest,
     load_candidate_configuration,
     map_candidate_trait_ontologies,
@@ -109,8 +108,9 @@ from manifest_generation.candidate_workflow import (
     render_resolver_manifest,
     render_validation_yaml,
     resolver_argv,
-    resolver_settings,
-    resolver_settings_digest,
+    resolver_executable,
+    release_settings_digest,
+    resolver_tool_identity,
     run_resolver,
     sha256_file,
     sha256_text,
@@ -369,10 +369,7 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
         raise CandidateError(f"{pipeline.store_id}: release.yaml records no resolver receipt to compare settings with")
     bundle_receipt = read_resolution_receipt(Path(receipt_path))
     recorded_digest = (bundle_receipt.get("resolver") or {}).get("settings_digest")
-    current_digest = resolver_settings_digest(
-        resolver_settings(pipeline.config),
-        declared_checksums=declared_setting_checksums(pipeline.config),
-    )
+    current_digest = release_settings_digest(pipeline.config)
     if recorded_digest != current_digest:
         raise CandidateError(
             f"{pipeline.store_id}: the release config's resolver settings ({current_digest}) are not the ones "
@@ -419,15 +416,20 @@ def stage_prepare(pipeline: Pipeline) -> tuple[list, dict]:
     return manifest, metadata
 
 
-def require_locked_engine(resolver_bin: str) -> None:
+def require_locked_engine(resolver_bin: str, config: CandidateConfiguration | None = None) -> None:
     """The pinned resolver must be the engine pixi.lock resolves (#253).
 
     The same check, in the same words, as the release guard: Manifest
     Generation and Store Release Build cannot run under different engines
     without one of them saying so. A `--resolver` override is for verification
     into a temporary registry, which `refuse_overridden_resolver` keeps out of
-    `stores/`, so it is not checked here.
+    `stores/`, so it is not checked here. A resolver the release config
+    declares (#557) must be the commit it declares, not the lock's.
     """
+    if config is not None and config.base.resolver is not None:
+        if resolver_bin == config.base.resolver.executable:
+            resolver_tool_identity(config)  # refuses an install recording another commit
+            return
     if resolver_bin != DEFAULT_RESOLVER_BIN:
         return
     try:
@@ -440,7 +442,13 @@ def require_locked_engine(resolver_bin: str) -> None:
 
 
 def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
-    require_locked_engine(pipeline.args.resolver)
+    # A --resolver override (verification only) wins; else the release's own (#557).
+    resolver_bin = (
+        pipeline.args.resolver
+        if pipeline.args.resolver != DEFAULT_RESOLVER_BIN
+        else resolver_executable(pipeline.config)
+    )
+    require_locked_engine(resolver_bin, pipeline.config)
     area = pipeline.resolution_area
     # The resolver opens the declared liftover chain, so its bytes are checked
     # before anything else here (#292): composing the settings below reads no
@@ -448,13 +456,10 @@ def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
     verify_liftover_chain(pipeline.config)
     # Each set of resolver settings has its own checkpoint, so a Selection
     # resolved under other settings never evicts this one's records (#284).
-    settings_digest = resolver_settings_digest(
-        resolver_settings(pipeline.config),
-        declared_checksums=declared_setting_checksums(pipeline.config),
-    )
+    settings_digest = release_settings_digest(pipeline.config)
     checkpoint = area.checkpoint_dir(settings_digest)
     argv = resolver_argv(
-        resolver_bin=pipeline.args.resolver,
+        resolver_bin=resolver_bin,
         manifest_path=pipeline.resolver_manifest_path,
         records_dir=checkpoint,
         config=pipeline.config,
@@ -499,6 +504,7 @@ def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
             settings_digest=settings_digest,
             index=index,
             override=resolver_override(pipeline.args.resolver),
+            invocation=pipeline.commands[0],
         )
         write_resolution_receipt(pipeline.receipt_path, receipt)
     print(
@@ -653,6 +659,12 @@ def stage_render(
         recorded_argv = resolver_block.get("argv") if isinstance(resolver_block, dict) else None
         if isinstance(recorded_argv, list) and recorded_argv:
             commands = list(dict.fromkeys([*commands, " ".join(str(t) for t in recorded_argv)]))
+        # A receipt written by another invocation (a separate resolve stage):
+        # that command, then this one, in order (#557). The stage ran the
+        # resolver, so its argv stays evidence in the receipt, not a command.
+        invocation = resolver_block.get("invocation") if isinstance(resolver_block, dict) else None
+        if isinstance(invocation, str) and invocation and invocation != pipeline.commands[0]:
+            commands = [invocation, pipeline.commands[0]]
     receipt_sha256 = (
         sha256_file(pipeline.receipt_path) if pipeline.receipt_path.is_file() else None
     )

@@ -91,6 +91,26 @@ def record_check() -> None:
     n_checks += 1
 
 
+#: The Reference-Completed Build Recipes of #566's priority Stores, byte for byte
+#: as `main` held them before #602 (7a613fd3). #566's stage 1 replaced each with
+#: its 0.4.0 Observed-Only build (no `complete` block, HM3 subset, Rho, Top Hits
+#: or Clumps), and #602 made those builds the served Releases. The plan rules
+#: these recipes exercised -- single-id completion, the sibling panels, Top Hits,
+#: Rho, Clumps and the completion's worker count -- still hold, and #601 declares
+#: them again, so the tests of those rules plan the frozen recipes (`load_030`),
+#: with their goldens unchanged, and `TestPlanStage1ObservedOnly` plans the
+#: committed 0.4.0 ones.
+RECIPES_030: Path = REPO_ROOT / "tests" / "plan" / "fixtures" / "reference-completed-0.3.0"
+STAGE1_PRIORITY: tuple[str, ...] = tuple(sorted(path.name.split(".")[0] for path in RECIPES_030.glob("OGS-*.build.yaml")))
+
+
+def load_030(store_id: str) -> Bundle:
+    """The committed bundle with its frozen 0.3.0 Reference-Completed Build Recipe (`RECIPES_030`)."""
+    committed = load(store_id)
+    build = yaml.safe_load((RECIPES_030 / f"{store_id}.build.yaml").read_text(encoding="utf-8"))
+    return replace(committed, build=build)
+
+
 def without_indexed_subsets(build: dict) -> dict:
     """Strip #211's declared subsets to isolate pre-migration post-step behaviour."""
     return {key: value for key, value in build.items() if key != "indexed_subsets"}
@@ -184,15 +204,50 @@ def validate_step_argv_against_cli(test_case: unittest.TestCase, step: Step) -> 
         )
 
 
+def argv_with_absent_host_inputs_stubbed(step: Step, stub_dir: Path) -> tuple[Step, list[str]]:
+    """`step` with each absent input the pinned CLI requires to exist replaced by an empty stub.
+
+    `validate_step_argv_against_cli` checks option names, arity and types
+    against the pinned CLI. Click also checks that a `Path(exists=True)` option
+    names an existing file, and CI has none of `/data/opengwasdb` (OGS-00027's
+    `--sample-size-table`, for example). Only those options' values are
+    swapped, and only when absent on this host; every other argument is parsed
+    as planned. Whether the host data exists is the dry run's and the build's
+    check, not this one's. Returns the step and the original paths stubbed.
+    """
+    # Typer 0.27 vendors click (`typer.models.TyperPath`), so the path type is
+    # recognised by its `exists` flag rather than by a click class.
+    command = typer.main.get_command(opengwasdb_cli.app).commands[step.argv[1]]
+    must_exist = {
+        opt
+        for param in command.params
+        if getattr(param.type, "exists", False) is True
+        for opt in getattr(param, "opts", ())
+    }
+    argv = list(step.argv)
+    stubbed: list[str] = []
+    for i in range(2, len(argv) - 1):
+        if argv[i] in must_exist and not Path(argv[i + 1]).exists():
+            stub = stub_dir / f"{len(stubbed)}-{Path(argv[i + 1]).name}"
+            stub.touch()
+            stubbed.append(argv[i + 1])
+            argv[i + 1] = str(stub)
+    return replace(step, argv=argv), stubbed
+
+
 # The completion phase OGS-00001 plans since #514: it completes its own Store
 # (ADR 0037) rather than leaving OGS-00002 to complete it.
 COMPLETION_STEPS_00001 = ("complete", "completion-validate", "completion-observed-view-check")
 # Early-registered bundles that declare `post.rho: true`: OGS-00003's Dense Store
-# since #514, and OGS-00009's since #530 (the other priority Stores are not early-registered).
-RHO_BUNDLES = frozenset({"OGS-00003", "OGS-00009"})
-# Of the early-registered bundles, those that declare `post.clumps: true` with
-# `post.ld_stores` since #530 (the priority Stores of epic #520).
-CLUMP_BUNDLES = frozenset({"OGS-00006", "OGS-00009"})
+# since #514. OGS-00009 declared it from #530 until #602: its committed recipe is
+# now #566's 0.4.0 Observed-Only build, and #601 declares Rho again.
+RHO_BUNDLES = frozenset({"OGS-00003"})
+# No committed early-registered recipe declares `post.clumps` since #602. OGS-00006
+# and OGS-00009 did from #530 until #602 (epic #520); their 0.4.0 Observed-Only
+# recipes declare no Clumps until #601, so the Clumps rule is held on their frozen
+# 0.3.0 recipes (`load_030`): Rho with them for OGS-00009.
+FROZEN_030_CLUMP_BUNDLES = frozenset({"OGS-00006", "OGS-00009"})
+FROZEN_030_RHO_BUNDLES = frozenset({"OGS-00009"})
 
 
 def without_ld_stores(argv: list[str]) -> list[str]:
@@ -367,7 +422,7 @@ class TestPlanDense(unittest.TestCase):
         steps = plan(bundle_with_rho)
         record_check()
         self.assertEqual([s.name for s in steps], ["build", "rho", "overview", "validate"])
-        store_p = Path("/data/opengwasdb/stores/OGS-00003/store.opengwasdb")
+        store_p = Path("/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb")
         record_check()
         self.assertEqual(
             steps[1],
@@ -403,7 +458,7 @@ class TestPlanDense(unittest.TestCase):
         steps = plan(bundle)
         record_check()
         self.assertEqual([s.name for s in steps], ["build", "rho", "clump", "overview", "validate"])
-        store_p = Path("/data/opengwasdb/stores/OGS-00003/store.opengwasdb")
+        store_p = Path("/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb")
         pairs = ["--ld-store", "AFR=/ld/AFR", "--ld-store", "EUR=/ld/EUR"]
         record_check()
         self.assertEqual(
@@ -462,7 +517,7 @@ class TestPlanDense(unittest.TestCase):
     def test_validate_step_asks_for_the_machine_readable_verdict(self) -> None:
         """The validate step requests `--format json`, the verdict `register` reads (#195, opengwasdb#175)."""
         steps = plan(self.bundle_00003)
-        store_p = Path("/data/opengwasdb/stores/OGS-00003/store.opengwasdb")
+        store_p = Path("/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb")
         record_check()
         self.assertEqual(
             steps[-1],
@@ -737,12 +792,14 @@ class TestPlanHybrid(unittest.TestCase):
 
 
 def observed_only(store_id: str) -> Bundle:
-    """A committed bundle as it was before it declared completion: same recipe, no `complete` block.
+    """A bundle as it was before it declared completion: same recipe, no `complete` block.
 
-    OGS-00006 declares its completion (#224), but its Store was built and
+    OGS-00006 declared its completion (#224), but its Store was built and
     published by this plan, and the Ragged SSF tests below are about that build.
+    It is the frozen 0.3.0 recipe (`load_030`): the committed one is #566's
+    0.4.0 Observed-Only build, which plans no Top Hits or Clumps.
     """
-    amended = load(store_id)
+    amended = load_030(store_id) if store_id in STAGE1_PRIORITY else load(store_id)
     build = {key: value for key, value in amended.build.items() if key != "complete"}
     build["completion_state"] = "observed_only"
     return Bundle(
@@ -958,7 +1015,7 @@ class TestPlanRagged(unittest.TestCase):
         self.assertEqual(build_step.argv[0], "opengwasdb")
         self.assertEqual(build_step.argv[1], "build-ragged-besd")
         self.assertEqual(build_step.argv[2], "/data/opengwasdb/raw/eqtlgen/pilot-10")
-        self.assertEqual(build_step.argv[3], "/data/opengwasdb/stores/OGS-00001/store.opengwasdb")
+        self.assertEqual(build_step.argv[3], "/data/opengwasdb/stores-0.4.0/OGS-00001/store.opengwasdb")
         self.assertIn("--store-id", build_step.argv)
         idx_store = build_step.argv.index("--store-id")
         self.assertEqual(build_step.argv[idx_store + 1], "OGS-00001")
@@ -1030,12 +1087,12 @@ class TestPlanRagged(unittest.TestCase):
         record_check()
         self.assertEqual(build_besd.argv[1], "build-ragged-besd")
         self.assertEqual(build_besd.argv[2], "/data/opengwasdb/raw/eqtlgen/pilot-10")
-        self.assertEqual(build_besd.argv[3], "/data/opengwasdb/stores/OGS-00001/store.opengwasdb")
+        self.assertEqual(build_besd.argv[3], "/data/opengwasdb/stores-0.4.0/OGS-00001/store.opengwasdb")
 
         self.assertEqual(build_ssf.argv[1], "build-ragged-ssf")
         self.assertEqual(build_ssf.argv[2], str(paths.build_manifest_path("OGS-00006")))
-        self.assertEqual(build_ssf.argv[3], "/data/opengwasdb/stores/OGS-00006/source")
-        self.assertEqual(build_ssf.argv[4], "/data/opengwasdb/stores/OGS-00006/store.opengwasdb")
+        self.assertEqual(build_ssf.argv[3], "/data/opengwasdb/stores-0.4.0/OGS-00006/source")
+        self.assertEqual(build_ssf.argv[4], "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb")
 
         # 3. BESD passes --analyses option for analytical metadata overlay; SSF takes manifest as positional 1
         self.assertIn("--analyses", build_besd.argv)
@@ -1561,8 +1618,8 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             [
                 "opengwasdb",
                 "complete-dense",
-                "/data/opengwasdb/stores/OGS-00003/store.opengwasdb",
-                "/data/opengwasdb/stores/OGS-00030/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00030/store.opengwasdb",
                 "--release-id",
                 "OGS-00030",
                 "--ld-panel",
@@ -1578,10 +1635,10 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            complete_step.inputs, [Path("/data/opengwasdb/stores/OGS-00003/store.opengwasdb")]
+            complete_step.inputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb")]
         )
         self.assertEqual(
-            complete_step.outputs, [Path("/data/opengwasdb/stores/OGS-00030/store.opengwasdb")]
+            complete_step.outputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00030/store.opengwasdb")]
         )
 
         # Validate every planned step argv against real CLI
@@ -1627,8 +1684,8 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             [
                 "opengwasdb",
                 "complete-hybrid",
-                "/data/opengwasdb/stores/OGS-00004/store.opengwasdb",
-                "/data/opengwasdb/stores/OGS-00040/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00004/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00040/store.opengwasdb",
                 "--release-id",
                 "OGS-00040",
                 "--ld-panel",
@@ -1644,10 +1701,10 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            complete_step.inputs, [Path("/data/opengwasdb/stores/OGS-00004/store.opengwasdb")]
+            complete_step.inputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00004/store.opengwasdb")]
         )
         self.assertEqual(
-            complete_step.outputs, [Path("/data/opengwasdb/stores/OGS-00040/store.opengwasdb")]
+            complete_step.outputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00040/store.opengwasdb")]
         )
 
         for step in steps:
@@ -1691,8 +1748,8 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             [
                 "opengwasdb",
                 "complete-ragged",
-                "/data/opengwasdb/stores/OGS-00006/store.opengwasdb",
-                "/data/opengwasdb/stores/OGS-00050/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb",
+                "/data/opengwasdb/stores-0.4.0/OGS-00050/store.opengwasdb",
                 "--release-id",
                 "OGS-00050",
                 "--ld-panel",
@@ -1706,10 +1763,10 @@ class TestPlanReferenceCompleted(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            complete_step.inputs, [Path("/data/opengwasdb/stores/OGS-00006/store.opengwasdb")]
+            complete_step.inputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00006/store.opengwasdb")]
         )
         self.assertEqual(
-            complete_step.outputs, [Path("/data/opengwasdb/stores/OGS-00050/store.opengwasdb")]
+            complete_step.outputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00050/store.opengwasdb")]
         )
 
         for step in steps:
@@ -1949,7 +2006,7 @@ class TestPlanSingleIdReferenceCompleted(unittest.TestCase):
     """
 
     GOLDEN = REPO_ROOT / "tests" / "plan" / "golden" / "OGS-00003-single-id-completed.json"
-    STORE = "/data/opengwasdb/stores/OGS-00003/store.opengwasdb"
+    STORE = "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
     COMPLETE_BLOCK = {
         "command": "complete-dense",
         "options": {
@@ -2011,7 +2068,7 @@ class TestPlanSingleIdReferenceCompleted(unittest.TestCase):
         self.assertEqual(check.argv[check.argv.index("--seed") + 1], "20261021")
         self.assertEqual(
             check.argv[check.argv.index("--output") + 1],
-            "/data/opengwasdb/stores/OGS-00003/work/observed-view-check.json",
+            "/data/opengwasdb/stores-0.4.0/OGS-00003/work/observed-view-check.json",
         )
         self.assertFalse(build_names & set(completion_names), "every record name belongs to one phase")
 
@@ -2050,8 +2107,9 @@ class TestPlanSingleIdReferenceCompleted(unittest.TestCase):
 class TestPlanSingleIdHybridReferenceCompleted(unittest.TestCase):
     """A Hybrid release without `derived_from` completes its own Store, as a Dense one does (ADR 0037, #333).
 
-    The fixture is OGS-00011's committed bundle, which declares the completion
-    itself from #334. The golden was written by the planner before Hybrid was
+    The fixture is OGS-00011's 0.3.0 bundle, which declared the completion
+    itself from #334; since #602 it is the frozen recipe (`load_030`), because
+    the committed one is #566's 0.4.0 Observed-Only build. The golden was written by the planner before Hybrid was
     admitted: its observed-only plan of OGS-00011, then its own completion
     phase for the amended bundle, which carries no layout rule of its own. The
     options that phase planned stood in for OGS-00011's own (#333); #334's
@@ -2059,11 +2117,11 @@ class TestPlanSingleIdHybridReferenceCompleted(unittest.TestCase):
     """
 
     GOLDEN = REPO_ROOT / "tests" / "plan" / "golden" / "OGS-00011-single-id-completed.json"
-    STORE = "/data/opengwasdb/stores/OGS-00011/store.opengwasdb"
+    STORE = "/data/opengwasdb/stores-0.4.0/OGS-00011/store.opengwasdb"
 
     def observed_only(self) -> Bundle:
         """OGS-00011 as published before it declared completion: same recipe, no `complete` block."""
-        amended = load("OGS-00011")
+        amended = load_030("OGS-00011")
         build = {key: value for key, value in amended.build.items() if key != "complete"}
         build["completion_state"] = "observed_only"
         return Bundle(
@@ -2076,7 +2134,7 @@ class TestPlanSingleIdHybridReferenceCompleted(unittest.TestCase):
 
     def test_both_phases_match_the_golden(self) -> None:
         """Build phase as today, then complete-hybrid, the HM3 subset, overview, validate and the check."""
-        steps = plan(load("OGS-00011"))
+        steps = plan(load_030("OGS-00011"))
         assert_steps_match_golden(self, steps, self.GOLDEN)
         record_check()
         self.assertEqual(
@@ -2096,7 +2154,7 @@ class TestPlanSingleIdHybridReferenceCompleted(unittest.TestCase):
         comparison alone cannot catch a planner that drifts; the golden's build
         steps are what anchor what OGS-00011 planned before #334.
         """
-        steps = plan(load("OGS-00011"))
+        steps = plan(load_030("OGS-00011"))
         record_check()
         self.assertEqual([s for s in steps if s.phase == "build"], plan(self.observed_only()))
 
@@ -2400,6 +2458,11 @@ class TestPlanPriorityCompletions(unittest.TestCase):
     (OGS-00032, EAS) and one Dense Store (OGS-00013) with rho and clumps. Each plans its
     completion phase as `complete`, then `completion-rho` (Dense and Hybrid only), then
     `completion-clump`, in the order #526 and #529 set; the goldens are the planner's own.
+
+    Since #602 the committed recipes are #566's 0.4.0 Observed-Only builds, so these
+    rules are held on the frozen 0.3.0 recipes (`load_030`), which #601 declares
+    again, and `test_the_committed_recipes_are_observed_only_until_completion`
+    holds the committed ones.
     """
 
     CASES = {
@@ -2417,7 +2480,7 @@ class TestPlanPriorityCompletions(unittest.TestCase):
     def test_each_plan_matches_its_golden_and_orders_the_completion_phase(self) -> None:
         for store_id, completion in self.CASES.items():
             with self.subTest(store_id):
-                steps = plan(load(store_id))
+                steps = plan(load_030(store_id))
                 assert_steps_match_golden(
                     self, steps, REPO_ROOT / "tests" / "plan" / "golden" / f"{store_id}-single-id-completed.json"
                 )
@@ -2431,12 +2494,23 @@ class TestPlanPriorityCompletions(unittest.TestCase):
         expected = {"OGS-00024": ("AFR", 32), "OGS-00025": ("EAS", 32), "OGS-00026": ("SAS", 32), "OGS-00032": ("EAS", 24), "OGS-00033": ("AFR", 24)}
         for store_id, (ancestry, workers) in expected.items():
             with self.subTest(store_id):
-                bundle = load(store_id)
+                bundle = load_030(store_id)
                 record_check()
                 self.assertEqual(bundle.build["completion_state"], "reference_completed")
                 self.assertEqual(
                     bundle.build["complete"]["options"], {"ld-panel": panel, "ancestry": ancestry, "n-workers": workers}
                 )
+
+    def test_the_committed_recipes_are_observed_only_until_completion(self) -> None:
+        """The committed priority recipes are stage 1's 0.4.0 builds: no completion yet (#566, #602)."""
+        for store_id in (*self.CASES, "OGS-00025", "OGS-00026", "OGS-00033"):
+            with self.subTest(store_id):
+                committed = load(store_id)
+                record_check()
+                self.assertEqual(committed.build["completion_state"], "observed_only")
+                self.assertNotIn("complete", committed.build)
+                record_check()
+                self.assertEqual({s.phase for s in plan(committed)}, {"build"})
 
     def test_ogs_00016_stays_observed_only(self) -> None:
         """The owner ruled on 2026-11-25 that the converted META Store is completed after a rebuild from source."""
@@ -2445,11 +2519,63 @@ class TestPlanPriorityCompletions(unittest.TestCase):
         self.assertNotIn("complete", load("OGS-00016").build)
 
 
+class TestPlanStage1ObservedOnly(unittest.TestCase):
+    """The committed priority recipes are #566's stage-1 0.4.0 Observed-Only builds (#602).
+
+    Each plans the build phase only: the CPRA writer with the GRCh38 Byte Genome
+    and the dbSNP 157 table (opengwas/opengwasdb#546), an overview for a Dense or
+    Hybrid Store, and a validate that names the same references. No completion,
+    HM3 subset, Rho, Top Hits or Clumps is planned until #601.
+    """
+
+    BYTE_GENOME = "/data/opengwasdb/reference/grch38/GRCh38.primary.bytes"
+    DBSNP = "/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b"
+
+    def test_the_fixture_names_the_fifteen_priority_stores(self) -> None:
+        record_check()
+        self.assertEqual(
+            STAGE1_PRIORITY,
+            tuple(f"OGS-{n:05d}" for n in (6, 9, 11, 12, 13, 14, 15, 16, 17, 24, 25, 26, 27, 32, 33)),
+        )
+
+    def test_each_committed_recipe_plans_the_cpra_build_phase_only(self) -> None:
+        for store_id in STAGE1_PRIORITY:
+            with self.subTest(store_id):
+                committed = load(store_id)
+                record_check()
+                self.assertEqual(committed.build["completion_state"], "observed_only")
+                self.assertNotIn("complete", committed.build)
+                steps = plan(committed)
+                record_check()
+                self.assertEqual({s.phase for s in steps}, {"build"})
+                expected = ["build", "validate"] if committed.build["layout"] == "ragged" else ["build", "overview", "validate"]
+                self.assertEqual([s.name for s in steps], expected)
+                for step in (steps[0], steps[-1]):
+                    record_check()
+                    self.assertEqual(step.argv[step.argv.index("--byte-genome") + 1], self.BYTE_GENOME, step.name)
+                    self.assertEqual(step.argv[step.argv.index("--dbsnp") + 1], self.DBSNP, step.name)
+                with tempfile.TemporaryDirectory() as stub_dir:
+                    for step in steps:
+                        parsed, _stubbed = argv_with_absent_host_inputs_stubbed(step, Path(stub_dir))
+                        validate_step_argv_against_cli(self, parsed)
+
+    def test_each_frozen_recipe_was_reference_completed_or_observed_only_by_ruling(self) -> None:
+        """The frozen recipes are the 0.3.0 ones: OGS-00016 (META) and OGS-00027 were never completed."""
+        for store_id in STAGE1_PRIORITY:
+            with self.subTest(store_id):
+                frozen = load_030(store_id)
+                record_check()
+                self.assertNotIn("byte-genome", frozen.build["build"].get("options") or {})
+                expected = "observed_only" if store_id in ("OGS-00016", "OGS-00027") else "reference_completed"
+                self.assertEqual(frozen.build["completion_state"], expected)
+
+
 class TestPlanSingleIdRaggedReferenceCompleted(unittest.TestCase):
     """A Ragged release without `derived_from` completes its own Store, as a Dense one does (ADR 0037, #336).
 
-    The fixture is OGS-00006's committed bundle, which declares its
-    `complete-ragged` block (#224). The golden's build phase was written by
+    The fixture is OGS-00006's 0.3.0 bundle, which declared its
+    `complete-ragged` block (#224); since #602 it is the frozen recipe
+    (`load_030`), because the committed one is #566's 0.4.0 Observed-Only build. The golden's build phase was written by
     the planner before Ragged was admitted, as OGS-00006's observed-only plan,
     and its completion phase follows the bundle's own block: the UKB EUR panel
     root at 32 workers. `complete-ragged` builds the Top-Hit Index inline and a
@@ -2465,8 +2591,8 @@ class TestPlanSingleIdRaggedReferenceCompleted(unittest.TestCase):
     }
 
     def completed(self, complete: dict | None = None) -> Bundle:
-        """OGS-00006 as committed, or with another `complete` block in place of its own."""
-        bundle = load("OGS-00006")
+        """OGS-00006's 0.3.0 recipe, or with another `complete` block in place of its own."""
+        bundle = load_030("OGS-00006")
         if complete is None:
             return bundle
         return Bundle(
@@ -2480,7 +2606,7 @@ class TestPlanSingleIdRaggedReferenceCompleted(unittest.TestCase):
 
     def test_the_committed_block_is_the_one_this_test_names(self) -> None:
         """The goldens follow the bundle, so a changed block is seen here first."""
-        self.assertEqual(load("OGS-00006").build["complete"], self.COMPLETE_BLOCK)
+        self.assertEqual(load_030("OGS-00006").build["complete"], self.COMPLETE_BLOCK)
 
     def test_both_phases_match_the_golden(self) -> None:
         """Build phase as today, then complete-ragged, validate and the check, which names the panel."""
@@ -2550,7 +2676,7 @@ class TestPlanSingleIdRaggedReferenceCompleted(unittest.TestCase):
 
     def test_a_build_block_declaring_regions_is_refused(self) -> None:
         """The registry composes the flag from the bundle, so a recipe may not contradict it."""
-        bundle = load("OGS-00006")
+        bundle = load_030("OGS-00006")
         with self.assertRaises(ValueError) as ctx:
             plan(
                 replace(
@@ -2664,7 +2790,7 @@ class TestValidateWorkerCount(unittest.TestCase):
         return next(step.argv for step in steps if step.name == name)
 
     def test_validate_takes_the_declared_build_worker_count(self) -> None:
-        store_p = "/data/opengwasdb/stores/OGS-00003/store.opengwasdb"
+        store_p = "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
         argv = self._validate_argv(plan(load("OGS-00003")))
         record_check()
         self.assertEqual(argv, ["opengwasdb", "validate", store_p, "--format", "json", "--n-workers", "10"])
@@ -2696,10 +2822,13 @@ class TestValidateWorkerCount(unittest.TestCase):
                     if declared is None:
                         self.assertNotIn("--n-workers", step.argv)
                     else:
-                        self.assertEqual(without_ld_stores(step.argv)[-2:], ["--n-workers", str(declared)])
+                        # Read by flag: a 0.4.0 validate names the CPRA references after the count (#602).
+                        self.assertEqual(step.argv.count("--n-workers"), 1)
+                        self.assertEqual(step.argv[step.argv.index("--n-workers") + 1], str(declared))
 
     def test_the_completion_validate_takes_the_complete_blocks_count_else_the_builds(self) -> None:
-        bundle = load("OGS-00011")
+        # OGS-00011's 0.3.0 recipe, which declared its completion (`load_030`, #602).
+        bundle = load_030("OGS-00011")
         record_check()
         self.assertEqual(bundle.build["complete"]["options"]["n-workers"], 24)
         argv = self._validate_argv(plan(bundle), "completion-validate")
@@ -2782,8 +2911,9 @@ class TestDenseBuildMeetsTopHits(unittest.TestCase):
         self.assertNotIn("completion-top-hits", names)
 
     def test_ragged_plans_are_unchanged_and_the_ragged_command_takes_no_worker_count(self) -> None:
+        # OGS-00006's 0.3.0 recipe declared top_hits; its 0.4.0 one does not (`load_030`, #602).
         for store_id in ("OGS-00006", "OGS-00007"):
-            steps = plan(load(store_id))
+            steps = plan(load_030(store_id) if store_id in STAGE1_PRIORITY else load(store_id))
             with self.subTest(store_id):
                 record_check()
                 self.assertIn("top-hits", [step.name for step in steps])
@@ -3210,20 +3340,46 @@ class TestPostDefaults(unittest.TestCase):
         for sid in EARLY_REGISTERED:
             post = load(sid).build.get("post") or {}
             record_check()
-            # OGS-00003 (#514) and OGS-00009 (#530) declare rho, and OGS-00006
-            # and OGS-00009 declare clumps with their LD Stores (#530); every
-            # other recipe leaves them to the defaults.
-            expected_keys = (
-                {"top_hits", "overview"}
-                | ({"rho"} if sid in RHO_BUNDLES else set())
-                | ({"clumps", "ld_stores"} if sid in CLUMP_BUNDLES else set())
-            )
+            # OGS-00003 (#514) declares rho; every other recipe leaves rho to the
+            # default (RHO_BUNDLES), and none declares clumps since #602.
+            expected_keys = {"top_hits", "overview"} | ({"rho"} if sid in RHO_BUNDLES else set())
             self.assertEqual(set(post), expected_keys, f"{sid} post keys")
             record_check()
             if sid not in RHO_BUNDLES:
                 self.assertNotIn("rho", post)
             record_check()
             self.assertNotIn("validate", post)
+
+    def test_frozen_030_recipes_declare_and_plan_their_clumps(self) -> None:
+        """OGS-00006's and OGS-00009's 0.3.0 recipes declared Clumps (and Rho for OGS-00009); the planner follows them.
+
+        Their committed 0.4.0 recipes declare neither until #601 (#602), so the rule
+        the committed recipes held until then is held here on the frozen ones.
+        """
+        for sid in sorted(FROZEN_030_CLUMP_BUNDLES):
+            with self.subTest(sid):
+                bundle = load_030(sid)
+                post = bundle.build["post"]
+                record_check()
+                self.assertEqual(
+                    set(post),
+                    {"top_hits", "overview", "clumps", "ld_stores"} | ({"rho"} if sid in FROZEN_030_RHO_BUNDLES else set()),
+                )
+                build_phase = [s for s in plan(bundle) if s.phase == "build"]
+                names = [s.name for s in build_phase]
+                record_check()
+                self.assertIn("clump", names)
+                record_check()
+                self.assertEqual("rho" in names, sid in FROZEN_030_RHO_BUNDLES)
+                if "rho" in names:
+                    record_check()
+                    self.assertLess(names.index("rho"), names.index("clump"))
+                pairs = [arg for ancestry, path in post["ld_stores"].items() for arg in ("--ld-store", f"{ancestry}={path}")]
+                clump = build_phase[names.index("clump")]
+                record_check()
+                self.assertEqual(clump.argv, ["opengwasdb", "clump", str(paths.store_path(sid, root=paths.DEFAULT_ARTIFACT_ROOT)), *pairs])
+                record_check()
+                self.assertEqual(build_phase[names.index("validate")].argv[-len(pairs):], pairs)
 
     def test_committed_recipes_still_plan_validate_and_no_rho(self) -> None:
         """Removing the defaulted keys from the recipes did not change planned steps."""
@@ -3327,7 +3483,7 @@ class TestVariantReferencePreStage(unittest.TestCase):
 
     def test_dense_variant_reference_matches_golden(self) -> None:
         """A declaring dense recipe matches golden/dense_with_variant_reference.json."""
-        ref = "/data/opengwasdb/stores/OGS-00094/work/variant-ref.tsv.gz"
+        ref = "/data/opengwasdb/stores-0.4.0/OGS-00094/work/variant-ref.tsv.gz"
         b = self._golden_bundle(
             "OGS-00094",
             "dense",
@@ -3351,7 +3507,7 @@ class TestVariantReferencePreStage(unittest.TestCase):
 
     def test_hybrid_variant_reference_matches_golden(self) -> None:
         """A declaring hybrid recipe matches golden/hybrid_with_variant_reference.json."""
-        ref = "/data/opengwasdb/stores/OGS-00095/work/panel-alids.txt"
+        ref = "/data/opengwasdb/stores-0.4.0/OGS-00095/work/panel-alids.txt"
         b = self._golden_bundle(
             "OGS-00095",
             "hybrid",

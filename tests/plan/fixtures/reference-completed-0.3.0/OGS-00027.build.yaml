@@ -1,0 +1,16 @@
+store_id: OGS-00027
+layout: ragged
+completion_state: observed_only
+build:
+  command: build-ragged-besd
+  options:
+    source-build: hg19
+    sample-size-table: /data/opengwasdb/raw/eqtlgen/full-19250.sample-size.tsv.gz
+    store-esi-eaf: true
+    eaf-reference: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+post:
+  top_hits: false
+  overview: false
+  clumps: true
+  ld_stores:
+    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR/hgdp1kgp-v2-EUR-k10.store

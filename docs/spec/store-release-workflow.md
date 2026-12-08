@@ -57,7 +57,7 @@ Artifacts live outside git, at a path that is a pure function of the store ID:
 <artifact-root>/by-label/   generated symlinks
 ```
 
-`/data/opengwasdb/stores` is the built-in default root; the workflow resolves the real root from configuration (see "Artifact root comes from configuration").
+`/data/opengwasdb/stores-0.4.0` is the built-in default root, as the tracked `ogstores.yaml` names it since #602 (`/data/opengwasdb/stores`, the previous root, is the rollback); the workflow resolves the real root from configuration (see "Artifact root comes from configuration").
 
 ## `release.yaml`
 
@@ -481,8 +481,8 @@ Given the `build.yaml` above it returns four `Step`s, each holding an argv plus 
 
 ```python
 [Step(name="build",    argv=["opengwasdb", "build-dense-vcf",
-                             "/data/opengwasdb/stores/OGS-00042/work/analyses.tsv",
-                             "/data/opengwasdb/stores/OGS-00042/store.opengwasdb",
+                             "/data/opengwasdb/stores-0.4.0/OGS-00042/work/analyses.tsv",
+                             "/data/opengwasdb/stores-0.4.0/OGS-00042/store.opengwasdb",
                              "--store-id", "OGS-00042", "--release-id", "OGS-00042",
                              "--source-reader-capability", "opengwasdb.finngen-r13",
                              "--source-assembly", "hg38",
@@ -805,7 +805,7 @@ Tests inject crashes at each named boundary through `run.fault_boundary` and the
 **Moving a published release to another Artifact Root** (#331). A step record names the root its step ran under: its `argv`, `planned_argv`, `inputs`, `outputs`, `record_path` and, for `register`, `published_store`. A Store Release's directory under the Artifact Root, renamed into another root, keeps its file times, so the workflow at the new root finds nothing to do, but the next `register` of its build phase compares those argv with the plan under the new root and refuses them as drift naming the old root. `tools/relocate_store.py` moves a release and its records together:
 
 ```sh
-pixi run -e dev python3 tools/relocate_store.py OGS-00015 --from <old-root> --to /data/opengwasdb/stores --dry-run
+pixi run -e dev python3 tools/relocate_store.py OGS-00015 --from <old-root> --to /data/opengwasdb/stores-0.4.0 --dry-run
 ```
 
 - It renames `<old-root>/<id>` to `<new-root>/<id>`, so both roots must be on one filesystem. It never copies.
@@ -1295,8 +1295,8 @@ bounded Dense-validation memory work. `pixi.lock` resolves it with Python 3.12,
 
 Two consequences are contract, not incidental:
 
-- **Reference Completion needs a format-0.2.2 or later observed parent.** The pinned
-  engine completes a `0.2.2`, `0.2.3` or `0.3.0` Store (a `0.3.0` one may be a
+- **Reference Completion needs a compatible Observed-Only parent.** The serving
+  0.3.0 writer completes a `0.2.2`, `0.2.3` or `0.3.0` Store (a `0.3.0` one may be a
   rebuild or a published rewrite, ADR 0043, #527), the format every builder and completion
   writes since indel ALIDs spell the reference allele first (opengwas/opengwasdb
   #381, ADR 0079; ADR 0038 §4). A `0.2.1`, `0.2.0` or `0.1.0` parent is readable
@@ -1308,11 +1308,18 @@ Two consequences are contract, not incidental:
   refused for own-id completion (below) and awaits a rebuild from source. The accepted
   list in the refusal message is `0.2.2`, `0.2.3` or `0.3.0` (#527). The Stores this affects are listed there (OGS-00006, -07,
   -24, -25 and -26, built at `0.2.1` by engine 0.9.0, and every `0.2.0` and `0.1.0` Store, which that page lists by id);
-  their data and records are unchanged. A same-run `build`/`complete` of the
-  parent is a fresh `0.2.2` Store and is not gated; a missing parent that is not
-  scheduled to be produced is refused. Every completed-release build ticket must
-  supply a rebuilt parent. Bumping the runtime does not rebuild or requalify a
-  published Store.
+  their data and records are unchanged. The serving guard accepts a same-run
+  `build` or `complete` for a separate parent. With a 0.4.0 writer, a reused
+  parent must report format 0.4.0 and `completion_state: observed_only` in
+  either lineage. A preceding `build` supplies a fresh Observed-Only
+  parent. On retry at ordinary registration, the guard checks the staged
+  `store.opengwasdb.partial` directory when it is the Store the register job
+  will publish. The guard refuses a missing parent with no eligible producer,
+  and a schedule that also completes a distinct parent or publishes its
+  completed Store, before snapshots and Store-writing jobs (#572). Every
+  completed-release build ticket must supply a rebuilt parent.
+  Bumping the runtime does not rebuild or requalify a
+  published Store. [ADR 0034](../adr/0034-indexed-variant-subsets-in-release-planning.md)
 - **Inner chunks name the format's shape, and must tile the decided shard.**
   `--chunk-variants` / `--chunk-analyses` name the inner chunk; their defaults
   are `[1000, 64]`, and the shard `[100000, 1024]` is fixed and not exposed. On
@@ -1749,12 +1756,18 @@ emitter stages it under `stores/.staging/<id>/` (hidden, so
 then swaps it into `stores/<id>/` in one step (`renameat2(RENAME_EXCHANGE)`,
 falling back to a move with restore). It replaces only an earlier candidate: a
 bundle with any later Release Status is refused, and needs a new Store Release
-id. (OGS-00011's re-emit for #478 was the one owner-approved exception: its
-bundle was set back to `candidate` by hand first; see ADR 0004.) A killed resolver, a failed check or a refused emit leaves the previous
+id. (OGS-00011's re-emit for #478 was the one owner-approved exception, and
+the regeneration of its staged 0.4.0 bundle that the owner's #557 plan orders
+followed the same route: each time its bundle was set back to `candidate` by
+hand first; see ADR 0004.) A killed resolver, a failed check or a refused emit leaves the previous
 candidate untouched.
 
 The command log in `release.yaml` records the operator invocation and the exact
-`opengwasdb resolve-analyses` argv that ran; the candidate remains `status:
-candidate` until a human accepts it (see the family README's human-review
-section).
+`opengwasdb resolve-analyses` argv that ran. When a separate `--stage resolve`
+run wrote the receipt, the log is that invocation, then the emitting one: the
+stage ran the resolver, so its argv is evidence in the receipt
+(`resolver.argv`; `release.yaml` records the receipt's sha256), not a command
+(#557).
+The candidate remains `status: candidate` until a human accepts it (see the
+family README's human-review section).
 
