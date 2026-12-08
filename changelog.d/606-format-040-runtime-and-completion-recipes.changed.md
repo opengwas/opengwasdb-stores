@@ -10,3 +10,8 @@ Clumps against the CPRA references (OGL-00001 to -06), with EUR's Y and MT from 
 HGDP+1kGP EUR Genotype Store. A recipe's new `post.unassigned_ancestry` passes
 `--unassigned-ancestry` to `opengwasdb clump`, so Analyses with no assigned ancestry are
 clumped as EUR.
+
+A release that completes its own Store plans its Rho Matrix, Clumps and Indexed Variant
+Subsets in the completion phase only (ADR 0037, clarified). A published Observed-Only Store
+whose recipe gains them and a `complete` block now goes straight to completion, where the
+release used to refuse to re-run its build phase over the published Store.

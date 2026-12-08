@@ -16,7 +16,7 @@ complete:
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
-  top_hits: true
+  top_hits: false
   overview: false
   clumps: true
   ld_stores:

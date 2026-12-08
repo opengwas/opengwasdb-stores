@@ -46,6 +46,13 @@ sets the old one aside, swaps them, and archives the old records.
      amendment an accepted bundle allows. The amended build phase must still
      plan exactly the argv recorded for the published Store, with unchanged
      membership, so completing it schedules no rebuild.
+   - *Clarified 8 Dec 2026 (#606):* the Rho Matrix, the Clumps (with their LD
+     Store mappings) and the Indexed Variant Subsets such a bundle declares
+     are planned in its completion phase only. Planned in the build phase as
+     well, a bundle that gains them after its Observed-Only Store was
+     published would stale that phase, which the release refuses to re-run
+     over a published Store, and they would only be replaced by the
+     completion phase's.
 
 2. **An automated observed-view check gates the swap.** It runs after
    validation and before publication. Any failure refuses the publication and
