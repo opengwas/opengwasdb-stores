@@ -15,6 +15,12 @@
     now `cpra_sha256`/`cpra_bytes`, which `ogstores.resources`, the
     indexed-subset audit and the generator read. `verify_hm3_resource.py`
     checks normal CPRAs with ogquery's `parse_cpra`.
+  - **Registry audit.** `audit-indexed-subsets` compares an `hm3` entry with
+    the CPRA resource only for a recipe that builds format 0.4.0 (its build
+    options declare `byte-genome` and `dbsnp`). The 0.2.2/0.3.0 pilots
+    OGS-00003, -00004, -00005 and -00008 keep the ALID list their Stores were
+    built against, and the audit reports them as `declared-pre-0.4.0` rather
+    than as a mismatch.
   - **Checked on a Store.** On a reflinked copy of OGS-00015 (0.4.0 Dense),
     `opengwasdb build-indexed-subset` v0.36.0 resolved 1,130,626 of the
     1,216,321 requested CPRAs and counted 85,695 absent.
