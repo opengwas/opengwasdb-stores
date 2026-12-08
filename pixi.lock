@@ -238,7 +238,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zarr-3.4.1-pyhc364b38_0.conda
       - pypi: ./
       - pypi: git+https://github.com/opengwas/ogquery.git?rev=42d3e7ca1a924893bb08c5292b9ed7039cc34ad0#42d3e7ca1a924893bb08c5292b9ed7039cc34ad0
-      - pypi: git+https://github.com/opengwas/opengwasdb?branch=orch%2F556-r2-pred#010b8265795e8b6f37c77892d56a466e2e41c670
+      - pypi: git+https://github.com/opengwas/opengwasdb?branch=orch%2F556-r2-pred#5ba758bbc63becb8b95e1d9290ec69f3bc5e6fae
       - pypi: https://files.pythonhosted.org/packages/43/50/6bd8600b4843f0a9d939e0cc0f4160f4c727bd6c69e4f7e294a1caa93db8/multidict-7.2.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/55/0f/e7f1ff3a1cabc6c4486a7ee1b0506aedf2f5f8329760ac1f4e8032feef2b/pysam-0.24.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/6a/bd/d91c5e39f490a49df14320f4e8c80161cfcce09f1e2cde1edd16a551abb3/frozenlist-1.8.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
@@ -592,7 +592,7 @@ environments:
       - pypi: ./
       - pypi: git+https://github.com/opengwas/og-dev-hub?rev=8464af7246e4ba027ee7dca540068f5d267cedeb#8464af7246e4ba027ee7dca540068f5d267cedeb
       - pypi: git+https://github.com/opengwas/ogquery.git?rev=42d3e7ca1a924893bb08c5292b9ed7039cc34ad0#42d3e7ca1a924893bb08c5292b9ed7039cc34ad0
-      - pypi: git+https://github.com/opengwas/opengwasdb?branch=orch%2F556-r2-pred#010b8265795e8b6f37c77892d56a466e2e41c670
+      - pypi: git+https://github.com/opengwas/opengwasdb?branch=orch%2F556-r2-pred#5ba758bbc63becb8b95e1d9290ec69f3bc5e6fae
       - pypi: https://files.pythonhosted.org/packages/43/50/6bd8600b4843f0a9d939e0cc0f4160f4c727bd6c69e4f7e294a1caa93db8/multidict-7.2.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/55/0f/e7f1ff3a1cabc6c4486a7ee1b0506aedf2f5f8329760ac1f4e8032feef2b/pysam-0.24.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/6a/bd/d91c5e39f490a49df14320f4e8c80161cfcce09f1e2cde1edd16a551abb3/frozenlist-1.8.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
@@ -1036,7 +1036,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zarr-3.4.1-pyhc364b38_0.conda
       - pypi: ./
       - pypi: git+https://github.com/opengwas/ogquery.git?rev=42d3e7ca1a924893bb08c5292b9ed7039cc34ad0#42d3e7ca1a924893bb08c5292b9ed7039cc34ad0
-      - pypi: git+https://github.com/opengwas/opengwasdb?branch=orch%2F556-r2-pred#010b8265795e8b6f37c77892d56a466e2e41c670
+      - pypi: git+https://github.com/opengwas/opengwasdb?branch=orch%2F556-r2-pred#5ba758bbc63becb8b95e1d9290ec69f3bc5e6fae
       - pypi: https://files.pythonhosted.org/packages/43/50/6bd8600b4843f0a9d939e0cc0f4160f4c727bd6c69e4f7e294a1caa93db8/multidict-7.2.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/55/0f/e7f1ff3a1cabc6c4486a7ee1b0506aedf2f5f8329760ac1f4e8032feef2b/pysam-0.24.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/6a/bd/d91c5e39f490a49df14320f4e8c80161cfcce09f1e2cde1edd16a551abb3/frozenlist-1.8.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
@@ -6682,9 +6682,9 @@ packages:
   - pytest>=8 ; extra == 'test'
   - scipy>=1.11 ; extra == 'test'
   requires_python: '>=3.12'
-- pypi: git+https://github.com/opengwas/opengwasdb?branch=orch%2F556-r2-pred#010b8265795e8b6f37c77892d56a466e2e41c670
+- pypi: git+https://github.com/opengwas/opengwasdb?branch=orch%2F556-r2-pred#5ba758bbc63becb8b95e1d9290ec69f3bc5e6fae
   name: opengwasdb
-  version: 0.34.3.dev133+g010b82657
+  version: 0.35.1.dev153+g5ba758bbc
   requires_dist:
   - aiohttp>=3.10
   - fsspec>=2024.12
