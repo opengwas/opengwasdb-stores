@@ -630,9 +630,9 @@ is written by the ordinary step executor; no new record schema is introduced.
 |---|---:|---|
 | `name` | Yes | The subset identity. The consumer's grammar `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`, and the registry additionally refuses `..` because the name becomes part of the record filename. Unique within the release. |
 | `resource_id` | Yes | `resource_id` of a maintained `kind: variant_list` Reference Resource (`resources/reference-resources/<id>/resource.yaml`). |
-| `variant_list` | Yes | The concrete canonical-ALID list path the build passes as `--variant-list`. It must match the resource declaration's `location`. Recorded so the immutable bundle is self-contained; `plan()` never opens it. |
+| `variant_list` | Yes | The concrete variant list path the build passes as `--variant-list`: canonical ALIDs through format 0.3, normalised CPRAs from 0.4. It must match the resource declaration's `location`. Recorded so the immutable bundle is self-contained; `plan()` never opens it. |
 | `reference_assembly` | Yes | The list's assembly, passed as `--reference-assembly`. It must match the resource declaration's `genome_build`. |
-| `checksum` | No | The maintained list's sha256 as 64 hex characters. When present it must equal the resource declaration's `checksums.alid_sha256`. |
+| `checksum` | No | The maintained list's sha256 as 64 hex characters. When present it must equal the resource declaration's `checksums.cpra_sha256`. |
 | `options` | No | `build-indexed-subset` flags passed through verbatim (`plan.render_options`), so the same declared policy reaches both phases' subset steps. `overwrite` is refused, and so is any key that normalises (`strip().lstrip('-')`) to `variant-list` or `reference-assembly`: those are the declaration's own verified inputs, and re-specifying one in `options` would let the executed CLI use a value the runtime did not hash or check. A value must render as CLI tokens -- a string, number or bool, or a non-empty list of them; a mapping would arrive as its own repr and `null` or an empty list as nothing at all, so both are refused. |
 
 The key is optional; omit it to declare no subsets. An explicit `indexed_subsets:
@@ -643,9 +643,9 @@ silently drop a declaration.
 indexed_subsets:
   - name: hm3
     resource_id: hapmap3-hg38
-    variant_list: /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt
+    variant_list: /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt
     reference_assembly: GRCh38
-    checksum: 4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398
+    checksum: 16fea6269868f865ef6e610cde9cabdabdc2d8fc03aa354dde4df58b5c2eebba
     options:
       overflow-only: skip
 ```
@@ -1602,7 +1602,7 @@ validation should declare at least:
 | Field | Required | Description |
 |---|---:|---|
 | `resource_id` | Yes | Stable ID for this Reference Resource, referenced from `effect_scale_validation.reference_resources` or `ancestry_assignment.reference_resource_id`. |
-| `kind` | Yes | `reference_af` for single-ancestry allele-frequency lookup resources used by effect-scale validation; `ancestry_mixture` for multi-ancestry mixture-frequency resources used by AF-based ancestry assignment (issue #23); `qc_panel` for the fixed QC variant panel unconditionally retained regardless of significance (issue #28/#29); `trait_ontology_mapping` for a curated trait-label-to-ontology-term lookup; `hybrid_dense_panel` for a Hybrid release's Dense Component reference panel; `variant_list` for a canonical ALID list consumed as an Indexed Variant Subset build input (`hapmap3-hg38`, epic #214); other kinds (for example LD panels) may reuse the same declaration shape. |
+| `kind` | Yes | `reference_af` for single-ancestry allele-frequency lookup resources used by effect-scale validation; `ancestry_mixture` for multi-ancestry mixture-frequency resources used by AF-based ancestry assignment (issue #23); `qc_panel` for the fixed QC variant panel unconditionally retained regardless of significance (issue #28/#29); `trait_ontology_mapping` for a curated trait-label-to-ontology-term lookup; `hybrid_dense_panel` for a Hybrid release's Dense Component reference panel; `variant_list` for a variant list (normalised CPRAs for 0.4.0 Stores) consumed as an Indexed Variant Subset build input (`hapmap3-hg38`, epic #214); other kinds (for example LD panels) may reuse the same declaration shape. |
 | `ancestry` | Yes for `reference_af` | Ancestry/population label the resource represents, matching the controlled `assigned_ancestry` vocabulary. For `ancestry_mixture` resources, which cover multiple super-populations at once, use `ancestry: multi` and list the covered super-populations in `super_populations` instead. Not applicable for `trait_ontology_mapping`. |
 | `super_populations` | Yes for `ancestry_mixture` | List of super-population labels the mixture reference can assign to (for example `AFR, AMR, EAS, EUR, MID, NAF, SAS`). |
 | `genome_build` | Yes, except `trait_ontology_mapping` | Genome build of the resource's coordinates. Not applicable for `trait_ontology_mapping`, which has no genomic coordinates. |
@@ -1611,9 +1611,9 @@ validation should declare at least:
 | `location` | Yes | External path or URI for the resource, outside this repository — except `kind: qc_panel` and `kind: trait_ontology_mapping`, both small enough to track directly in this repository, so `location` is a repo-relative path instead. |
 | `location_kind` | No | How to interpret `location`, for example `external_directory`, `external_file`, or `tracked_file` for a small resource tracked directly in this repository. |
 | `row_count` | Yes for `variant_list` | Number of variant rows the resource contains. Verification fails on a mismatch, so a truncated or appended list cannot pass as the declared one. |
-| `checksums` | Yes for `variant_list` | The exact bytes the resource was accepted at: `alid_sha256` and `alid_bytes` for the maintained list, plus `source_md5`/`source_sha256` for the upstream source snapshot. The consumer hashes the same bytes (`opengwasdb build-indexed-subset` records the list's SHA-256 in the subset metadata), so this is the identity a reviewer compares against. |
-| `source` | Yes for `variant_list` | Upstream provenance of the list: source name, file, download URL, snapshot path, size, columns and source row count. |
-| `derivation` | Yes for `variant_list` | How the maintained list was derived from the source and the counts that reconcile it, including `rsids_requested`, `resolved`, `absent_from_store_axis`, `allele_incompatible` and `duplicate_alids`. The arithmetic must balance and `resolved` must equal `row_count`; verification refuses otherwise. |
+| `checksums` | Yes for `variant_list` | The exact bytes the resource was accepted at: `cpra_sha256` and `cpra_bytes` for the maintained list, plus `source_md5`/`source_sha256` for the upstream source snapshot. The consumer hashes the same bytes (`opengwasdb build-indexed-subset` records the list's SHA-256 in the subset metadata), so this is the identity a reviewer compares against. |
+| `source` | Yes for `variant_list` | Upstream provenance of the list: source name, file, download URL, snapshot path, size and columns. |
+| `derivation` | Yes for `variant_list` | How the maintained list was derived from the source (script, method, and the dbSNP table's and Byte Genome's identities) and the `counts` that reconcile it: `source_rsids`, `named`, and one count per drop reason (`absent_from_dbsnp`, `off_primary_contigs`, `several_cpras`, `allele_disagreement`); `subcounts` explain without balancing. Named plus the drops must equal `source_rsids` and `named` must equal `row_count`; verification refuses otherwise. |
 | `ld_ids` | Yes for `ld_panel` | Map from each declared ancestry to the panel's `OGL-` id in `ld-resources.tsv` (ADR 0042), one entry per ancestry in `ancestry` and no other. A multi-ancestry panel is one row per ancestry. |
 | `ld` | For `ld_panel` | `representation`, `block_file`, `components_cumvar_target`, and the panel's measured `n_variants`, `n_blocks` and `bytes`: per ancestry for a multi-ancestry panel, one value for a single-ancestry one. A count not declared is left out, and the index shows an empty cell. Measured on the host by `tools/ld-panel/measure_panel.py`. |
 | `used_for`, `licence`, `index_notes` | Yes, except `index_notes`, for `ld_panel` | What the panel is used for (the calibration control's role is here, not in `status`), its data licence (`to confirm` while undecided), and a short note for the index. |
@@ -1623,9 +1623,9 @@ Reference-AF and ancestry-mixture resources are recorded here for provenance;
 the resource data itself lives under the configured artifact root or another
 external location, never inside this repository (ADR 0015). A `kind: variant_list`
 resource is the same shape for an Indexed Variant Subset build input: the
-`hapmap3-hg38` declaration records the canonical-ALID list's `row_count` and
-byte checksums, its LDSC source checksum and snapshot, and the rsID
-reconciliation, and `tools/reference-resources/hapmap3-hg38/verify_hm3_resource.py`
+`hapmap3-hg38` declaration records the CPRA list's `row_count` and
+byte checksums, its LDSC source checksum and snapshot, and the rsid
+reconciliation through dbSNP 157 (stores #607), and `tools/reference-resources/hapmap3-hg38/verify_hm3_resource.py`
 is the executable check of all of them.
 
 ### Indexed Variant Subset defaults

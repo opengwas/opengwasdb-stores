@@ -193,7 +193,7 @@ def _resource_errors(
             f"{resource_id!r} location {document.get('location')!r}"
         )
     checksums = document.get("checksums")
-    expected = checksums.get("alid_sha256") if isinstance(checksums, dict) else None
+    expected = checksums.get("cpra_sha256") if isinstance(checksums, dict) else None
     if checksum is not None and (
         not isinstance(checksum, str)
         or not isinstance(expected, str)
@@ -201,7 +201,7 @@ def _resource_errors(
     ):
         errors.append(
             f"{store_id}: declaration checksum {checksum!r} differs from "
-            f"{resource_id!r} checksums.alid_sha256 {expected!r}"
+            f"{resource_id!r} checksums.cpra_sha256 {expected!r}"
         )
     return errors
 

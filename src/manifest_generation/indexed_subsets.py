@@ -90,20 +90,25 @@ def load_variant_list_resource(
 
 
 def default_hm3_declaration(repo_root: Path | str | None = None) -> dict[str, str]:
-    """The default `hm3` declaration, sourced from the maintained resource."""
+    """The default `hm3` declaration, sourced from the maintained resource.
+
+    The resource is the CPRA list (stores #607): a 0.4.0 Store reads its variant
+    list as normalised ``chrom:pos:REF:ALT`` keys, so the declaration names the
+    list by its ``checksums.cpra_sha256``.
+    """
     document = load_variant_list_resource(DEFAULT_INDEXED_SUBSET_RESOURCE_ID, repo_root)
     location = document.get("location")
     assembly = document.get("genome_build")
     checksums = document.get("checksums")
     checksum = (
-        checksums.get("alid_sha256") if isinstance(checksums, Mapping) else None
+        checksums.get("cpra_sha256") if isinstance(checksums, Mapping) else None
     )
     missing = [
         name
         for name, value in (
             ("location", location),
             ("genome_build", assembly),
-            ("checksums.alid_sha256", checksum),
+            ("checksums.cpra_sha256", checksum),
         )
         if not isinstance(value, str) or not value.strip()
     ]

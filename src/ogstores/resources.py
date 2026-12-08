@@ -189,10 +189,10 @@ def verify_variant_list_resource(
             f"{_resource_declaration_path(declaration.resource_id, repo_root)}: "
             "declaration has no 'checksums' mapping"
         )
-    expected_sha256 = checksums.get("alid_sha256")
+    expected_sha256 = checksums.get("cpra_sha256")
     if not isinstance(expected_sha256, str) or not expected_sha256:
         raise ReferenceResourceError(
-            f"resource_id {declaration.resource_id!r} declares no checksums.alid_sha256"
+            f"resource_id {declaration.resource_id!r} declares no checksums.cpra_sha256"
         )
     if (
         declaration.checksum is not None
@@ -201,7 +201,7 @@ def verify_variant_list_resource(
         raise ReferenceResourceError(
             f"Indexed Variant Subset {declaration.name!r} declares checksum "
             f"{declaration.checksum!r}, but resource_id {declaration.resource_id!r} "
-            f"records checksums.alid_sha256 {expected_sha256!r}"
+            f"records checksums.cpra_sha256 {expected_sha256!r}"
         )
 
     actual_sha256 = sha256_file(declaration.variant_list)
@@ -212,7 +212,7 @@ def verify_variant_list_resource(
             f"actual {actual_sha256}"
         )
 
-    expected_bytes = checksums.get("alid_bytes")
+    expected_bytes = checksums.get("cpra_bytes")
     if isinstance(expected_bytes, int) and declaration.variant_list.stat().st_size != expected_bytes:
         raise ReferenceResourceError(
             f"Indexed Variant Subset {declaration.name!r}: {declaration.variant_list} "

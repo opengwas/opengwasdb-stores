@@ -16,8 +16,11 @@ It is the only half: the R mirror retired with the last R generator (#282).
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from pathlib import Path
+
+import yaml
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 
@@ -27,18 +30,33 @@ from manifest_generation.indexed_subsets import (  # noqa: E402
     resolve_indexed_subsets,
 )
 
+#: The CPRA list a 0.4.0 Store's `build-indexed-subset` reads (stores #607), not the
+#: 0.3.0 ALID list beside it.
 EXPECTED_HM3 = {
     "name": "hm3",
     "resource_id": "hapmap3-hg38",
-    "variant_list": "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt",
+    "variant_list": "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt",
     "reference_assembly": "GRCh38",
-    "checksum": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398",
+    "checksum": "16fea6269868f865ef6e610cde9cabdabdc2d8fc03aa354dde4df58b5c2eebba",
 }
 
 
 class GeneratorDefaultTests(unittest.TestCase):
     def test_default_hm3_comes_from_the_maintained_resource(self) -> None:
         self.assertEqual(default_hm3_declaration(REPO_ROOT), EXPECTED_HM3)
+
+    def test_default_hm3_reads_the_cpra_checksum_not_the_alid_one(self) -> None:
+        # A declaration still keyed by the 0.3.0 ALID checksum names no CPRA list.
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "resources" / "reference-resources" / "hapmap3-hg38"
+            directory.mkdir(parents=True)
+            document = yaml.safe_load(
+                (REPO_ROOT / "resources/reference-resources/hapmap3-hg38/resource.yaml").read_text()
+            )
+            document["checksums"] = {"alid_sha256": document["checksums"]["cpra_sha256"]}
+            (directory / "resource.yaml").write_text(yaml.safe_dump(document))
+            with self.assertRaisesRegex(IndexedSubsetConfigError, "checksums.cpra_sha256"):
+                default_hm3_declaration(tmp)
 
     def test_dense_and_hybrid_default_to_hm3(self) -> None:
         for layout in ("dense", "hybrid"):

@@ -64,6 +64,7 @@ import manifest_generation.freeze as freeze_module  # noqa: E402
 import manifest_generation.qc_panel_concordance as qc_panel_concordance  # noqa: E402
 from ogstores import bundle as bundle_module  # noqa: E402
 from ogstores.plan import plan  # noqa: E402
+from manifest_generation.indexed_subsets import default_hm3_declaration  # noqa: E402
 from manifest_generation.candidate_workflow import (  # noqa: E402
     RECEIPT_FILENAME,
     RESOLVER_MANIFEST_COLUMNS,
@@ -948,11 +949,11 @@ class CandidateWorkflowTests(unittest.TestCase):
                 "name": "hm3",
                 "resource_id": "hapmap3-hg38",
                 "variant_list": (
-                    "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt"
+                    "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt"
                 ),
                 "reference_assembly": "GRCh38",
                 "checksum": (
-                    "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398"
+                    "16fea6269868f865ef6e610cde9cabdabdc2d8fc03aa354dde4df58b5c2eebba"
                 ),
             }],
         )
@@ -3653,6 +3654,7 @@ class ReferenceCompletionTests(unittest.TestCase):
     GOLDEN_STORE_ID = "OGS-00003"
     #: The golden's LD panel, which this fixture replaces with its own.
     GOLDEN_LD_PANEL = "/data/opengwasdb/reference/ld/hgdp1kgp-hg38"
+    GOLDEN_HM3_LIST = "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt"
     #: Options this fixture's recipe intentionally omits from a golden step.
     #: The build declares no worker count, so its `validate` is planned with none (stores#358).
     OMITTED_OPTIONS: Mapping[str, tuple[str, ...]] = {"build": ("--n-workers",), "validate": ("--n-workers",)}
@@ -3689,6 +3691,9 @@ class ReferenceCompletionTests(unittest.TestCase):
             self.GOLDEN_STORE_ID: STORE_ID,
             f"{self.GOLDEN_ARTIFACT_ROOT}/": f"{artifact_root}/",
             self.GOLDEN_LD_PANEL: str(fixture.root / "reference" / "ld"),
+            # The golden's recipe predates the CPRA HapMap3 list (stores #607): a
+            # generated bundle names the maintained resource's list.
+            self.GOLDEN_HM3_LIST: default_hm3_declaration(REPO_ROOT)["variant_list"],
         }
         expected: list[str] = []
         for token in tokens:
