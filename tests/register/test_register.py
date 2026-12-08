@@ -2526,6 +2526,26 @@ class TestArgvDriftAndResumptionDivergence(unittest.TestCase):
         val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
         self.assertTrue(val_data["observed"].get("resumed"))
 
+    def test_complete_ragged_resume_accepted_and_recorded_as_resumed_true(self) -> None:
+        """complete-ragged-resume is accepted for a planned complete-ragged and marked resumed: true (#599)."""
+        b, stores_root, artifact_root = create_test_bundle_and_records(
+            self.td,
+            "OGS-00050",
+            completion_state="reference_completed",
+            layout="ragged",
+            command="complete-ragged",
+            post={"top_hits": False, "rho": False, "overview": False, "validate": True},
+            derived_from="OGS-00042",
+        )
+        comp_rec_p = paths.record_path("OGS-00050", "complete", root=artifact_root)
+        rec = json.loads(comp_rec_p.read_text(encoding="utf-8"))
+        ckpt_path = str(paths.partial_store_path("OGS-00050", root=artifact_root).parent / ".store.opengwasdb.partial.checkpoint")
+        rec["argv"] = ["opengwasdb", "complete-ragged-resume", ckpt_path]
+        run.write_record_atomically(rec, comp_rec_p)
+
+        val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
+        self.assertTrue(val_data["observed"].get("resumed"))
+
     def test_a_dense_resume_for_a_planned_hybrid_is_drift(self) -> None:
         """The substitution is per command: complete-dense-resume does not stand in for complete-hybrid (#599)."""
         b, stores_root, artifact_root = create_test_bundle_and_records(

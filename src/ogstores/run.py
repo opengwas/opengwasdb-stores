@@ -20,9 +20,9 @@ Staged release transaction lifecycle (ADR 0022, ADR 0023):
   completion-phase step of a release that completes its own Store (ADR 0037) names
   the published Store and the staged one with the same token; the argument its Step
   marks as the published Store (`published_store_arg`) is left as it is.
-* Completion resume (#305, #599): before a fresh `complete-dense` or `complete-hybrid` starts, its
+* Completion resume (#305, #599): before a fresh `complete-dense`, `complete-hybrid` or `complete-ragged` starts, its
   planned argv is recorded (`paths.completion_start_path`). An interrupted one leaves its checkpoint
-  beside the staged Store; the next `complete` runs `complete-dense-resume` or `complete-hybrid-resume` from it
+  beside the staged Store; the next `complete` runs `complete-dense-resume`, `complete-hybrid-resume` or `complete-ragged-resume` from it
   (`resume_argv_for_completion`) when that record holds the argv planned now, and
   refuses, naming the difference, when it does not or there is none.
 * Rejection of invalid paths: Non-canonical equivalent tokens, embedded substrings,
@@ -532,11 +532,12 @@ COMPLETE_DENSE: str = "complete-dense"
 # The completion commands that keep a checkpoint and the command that resumes
 # each. A 0.4.0 `complete-hybrid` keeps the same checkpoint as `complete-dense`
 # and refuses to start while it exists (opengwasdb#569); a 0.3.x one keeps none,
-# so no checkpoint exists and it runs as planned. `complete-ragged` is not here:
-# it is not substituted by this workflow (docs/spec/store-release-workflow.md).
+# so no checkpoint exists and it runs as planned. `complete-ragged` keeps one at
+# the same path and takes the same `--n-workers` on resume (#599).
 RESUMES: dict[str, str] = {
     COMPLETE_DENSE: "complete-dense-resume",
     "complete-hybrid": "complete-hybrid-resume",
+    "complete-ragged": "complete-ragged-resume",
 }
 # Each resume command takes the checkpoint and, besides it, only how many
 # workers to run (opengwasdb CLI). A planned `--n-workers` is passed on, so a
@@ -625,14 +626,14 @@ def resume_argv_for_completion(
     artifact_root: Path | str,
     env: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Resume an interrupted `complete-dense` or `complete-hybrid` from its checkpoint, or return its argv unchanged (#305, #599).
+    """Resume an interrupted `complete-dense`, `complete-hybrid` or `complete-ragged` from its checkpoint, or return its argv unchanged (#305, #599).
 
     `complete-dense` keeps a checkpoint beside the staged Store it writes
     (`paths.completion_checkpoint_path`) and refuses to start while one
     exists; so does a 0.4.0 `complete-hybrid`, at the same path. Completion
     takes hours at UKB-B scale, so an interrupted one is resumed, not
     restarted, with `complete-dense-resume <checkpoint>` or
-    `complete-hybrid-resume <checkpoint>` (`RESUMES`), which takes every
+    `complete-hybrid-resume <checkpoint>` or `complete-ragged-resume <checkpoint>` (`RESUMES`), which takes every
     parameter from the checkpoint. `execute_step` records the
     step's planned argv before it starts a fresh completion
     (`paths.completion_start_path`), so a checkpoint is resumed only when that
@@ -1467,7 +1468,7 @@ def _finish_build_phase_publication(step: Step, store_id: str, root: Path) -> No
 def _record_completion_start(
     step: Step, executed_argv: list[str], store_id: str, root: Path, engine_commit: str
 ) -> None:
-    """Record the plan a fresh `complete-dense` or `complete-hybrid` starts from, before it can write a checkpoint (#305, #599).
+    """Record the plan a fresh completion starts from, before it can write a checkpoint (#305, #599).
 
     An interrupted completion is then resumed only from that plan
     (`resume_argv_for_completion`), and by the engine that started it. A

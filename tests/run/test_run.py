@@ -1909,6 +1909,21 @@ class TestResumingAnInterruptedHybridCompletion(TestResumingAnInterruptedComplet
         self.assertEqual(self.called()[0], "complete-hybrid")
 
 
+class TestResumingAnInterruptedRaggedCompletion(TestResumingAnInterruptedCompletion):
+    """`complete-ragged` keeps the same checkpoint, so it resumes under every rule `complete-dense` has (#599)."""
+
+    COMMAND = "complete-ragged"
+    RESUME = "complete-ragged-resume"
+
+    def test_another_commands_resume_is_never_substituted_for_a_ragged_plan(self) -> None:
+        step = self.complete("--n-workers", "2")
+        self.interrupted(started_by=step)
+
+        execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
+
+        self.assertEqual(self.called()[0], "complete-ragged-resume")
+
+
 class TestProvenanceAndSequentialPlan(unittest.TestCase):
     """Test provenance derivation bound to executable environment, tripwires, resumption, and sequential execution."""
 
@@ -2864,6 +2879,7 @@ def main() -> None:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestCompletingAPublishedObservedOnlyStore))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestResumingAnInterruptedCompletion))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestResumingAnInterruptedHybridCompletion))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestResumingAnInterruptedRaggedCompletion))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestProvenanceAndSequentialPlan))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestObservedViewCheckFailureMessage))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestFirstJsonObject))
