@@ -204,6 +204,37 @@ def validate_step_argv_against_cli(test_case: unittest.TestCase, step: Step) -> 
         )
 
 
+def argv_with_absent_host_inputs_stubbed(step: Step, stub_dir: Path) -> tuple[Step, list[str]]:
+    """`step` with each absent input the pinned CLI requires to exist replaced by an empty stub.
+
+    `validate_step_argv_against_cli` checks option names, arity and types
+    against the pinned CLI. Click also checks that a `Path(exists=True)` option
+    names an existing file, and CI has none of `/data/opengwasdb` (OGS-00027's
+    `--sample-size-table`, for example). Only those options' values are
+    swapped, and only when absent on this host; every other argument is parsed
+    as planned. Whether the host data exists is the dry run's and the build's
+    check, not this one's. Returns the step and the original paths stubbed.
+    """
+    # Typer 0.27 vendors click (`typer.models.TyperPath`), so the path type is
+    # recognised by its `exists` flag rather than by a click class.
+    command = typer.main.get_command(opengwasdb_cli.app).commands[step.argv[1]]
+    must_exist = {
+        opt
+        for param in command.params
+        if getattr(param.type, "exists", False) is True
+        for opt in getattr(param, "opts", ())
+    }
+    argv = list(step.argv)
+    stubbed: list[str] = []
+    for i in range(2, len(argv) - 1):
+        if argv[i] in must_exist and not Path(argv[i + 1]).exists():
+            stub = stub_dir / f"{len(stubbed)}-{Path(argv[i + 1]).name}"
+            stub.touch()
+            stubbed.append(argv[i + 1])
+            argv[i + 1] = str(stub)
+    return replace(step, argv=argv), stubbed
+
+
 # The completion phase OGS-00001 plans since #514: it completes its own Store
 # (ADR 0037) rather than leaving OGS-00002 to complete it.
 COMPLETION_STEPS_00001 = ("complete", "completion-validate", "completion-observed-view-check")
@@ -2523,8 +2554,10 @@ class TestPlanStage1ObservedOnly(unittest.TestCase):
                     record_check()
                     self.assertEqual(step.argv[step.argv.index("--byte-genome") + 1], self.BYTE_GENOME, step.name)
                     self.assertEqual(step.argv[step.argv.index("--dbsnp") + 1], self.DBSNP, step.name)
-                for step in steps:
-                    validate_step_argv_against_cli(self, step)
+                with tempfile.TemporaryDirectory() as stub_dir:
+                    for step in steps:
+                        parsed, _stubbed = argv_with_absent_host_inputs_stubbed(step, Path(stub_dir))
+                        validate_step_argv_against_cli(self, parsed)
 
     def test_each_frozen_recipe_was_reference_completed_or_observed_only_by_ruling(self) -> None:
         """The frozen recipes are the 0.3.0 ones: OGS-00016 (META) and OGS-00027 were never completed."""
