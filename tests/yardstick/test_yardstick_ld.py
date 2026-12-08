@@ -75,17 +75,12 @@ def pinned(variants: list[str], root: Path, **kwargs: object) -> dict:
 class LdWorkloadTest(unittest.TestCase):
     """Seam 1: an `ld` section parses, and a bad one is refused with a named reason."""
 
-    def test_the_committed_workload_measures_ogl_00006_and_ogl_00007(self) -> None:
+    def test_the_committed_workload_has_no_ld_section(self) -> None:
+        """yardstick-7 drops #504's section: its Stores, the former OGL-00006 and OGL-00007, left the registry with
+        #576, and its ALID-keyed inputs cannot measure a CPRA reference (docs/spec/yardstick.md)."""
         loaded = workload_spec.load()
-        self.assertEqual(
-            [(s["ld_id"], s["kind"]) for s in loaded["ld"]["stores"]],
-            [("OGL-00006", "ld_store"), ("OGL-00007", "genotype_store")],
-        )
-        self.assertEqual(len(loaded["ld"]["matrix"]["variants"]), 500)
-        self.assertEqual(loaded["ld"]["clump"]["analyses"], 37)
-        self.assertRegex(loaded["ld"]["clump"]["sha256"], "^[0-9a-f]{64}$")
-        # yardstick-5 was committed measuring OGL-00001 (6d3c354b), so this workload is a new one.
-        self.assertEqual(loaded["workload_id"], "yardstick-6")
+        self.assertNotIn("ld", loaded)
+        self.assertEqual(loaded["workload_id"], "yardstick-7")
 
     def test_a_fixture_section_parses(self) -> None:
         workload_spec.check(workload(ld_section(FAKE)))

@@ -59,7 +59,7 @@ TEN = {
     "chain": Path("/data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz"),
     "fasta": Path("/data/opengwasdb/work/ogld/scratch/10/downloads/hg38.fa.gz"),
 }
-#: OGL-00012's `opengwasdb ld info` `source.sha256` of its four inputs (read 25 November 2026);
+#: The former OGL-00012's `opengwasdb ld info` `source.sha256` of its four inputs (read 25 November 2026);
 #: they are also #10's plan identity (`results/10/plan-final.json`, `identity.inputs`).
 OGL_00012_INPUTS = {
     "metadata": "80090e3ffe90add91d5f917d3cbd25b80ff125e6f76c973b8cce004b4e718d2d",
@@ -84,7 +84,7 @@ def ten_plan(**changes: Any) -> importing.ImportPlan:
 
 
 def panukb_info() -> dict[str, Any]:
-    """OGL-00012's `ld info` (the trimmed fixture), with its inputs' `source.sha256` and two parts'."""
+    """The former OGL-00012's `ld info` (the trimmed fixture), with its inputs' `source.sha256` and two parts'."""
     info = json.loads((FIXTURES / "ld-info-panukb-eur.json").read_text(encoding="utf-8"))
     info["source"]["sha256"] = {**OGL_00012_INPUTS, "part-0-0": "a" * 64, "part-0-1": "b" * 64}
     return info
@@ -325,7 +325,7 @@ class TestTheFullImport(TempCase):
             entry["sha256"] = OGL_00012_INPUTS[name]
         self.assertEqual(document["rebuild"], section, "the writer pins each input's digest from source.sha256")
         self.assertEqual(document["provenance"]["source_panel"], "Pan-UKB-EUR")
-        self.assertEqual(sorted({e.field for e in errors}), ["label", "licence", "status", "used_for"],
+        self.assertEqual(sorted({e.field for e in errors}), ["access_posture", "label", "licence", "status", "used_for"],
                          "a person writes these")
 
     def test_a_store_whose_source_does_not_pin_an_input_is_refused(self) -> None:
@@ -620,7 +620,10 @@ class TestComparingPlans(unittest.TestCase):
 
 
 class TestRebuildingAnImport(TempCase):
-    """OGL-00012's recorded import: its rebuild and its plan-only re-plan."""
+    """The former OGL-00012's recorded import (sorted-form Pan-UKB EUR): its rebuild and its plan-only re-plan.
+
+    Its record left the registry with #576; `fixtures/record-ogl-00012-panukb-0.2.0.yaml` is it as committed until
+    then, but for its `access_posture`. An import's rebuild is still the registry's to run (#542)."""
 
     def records(self, document: dict[str, Any]) -> None:
         path = record.record_path(self.ld_root, document["ld_id"])
@@ -628,7 +631,7 @@ class TestRebuildingAnImport(TempCase):
         path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
     def committed(self) -> dict[str, Any]:
-        path = REPO_ROOT / record.LD_ROOT / "OGL-00012" / record.RECORD_FILENAME
+        path = Path(__file__).resolve().parent / "fixtures" / "record-ogl-00012-panukb-0.2.0.yaml"
         return yaml.safe_load(path.read_text(encoding="utf-8"))
 
     def test_ogl_00012_records_its_inputs_as_its_store_read_them(self) -> None:
@@ -676,7 +679,7 @@ class TestRebuildingAnImport(TempCase):
         raise AssertionError("an import copies nothing: its work directory is an output")
 
     def records_with_local_inputs(self) -> dict[str, Any]:
-        """OGL-00012's committed record, its `rebuild` inputs moved to small temporary files (the real ones
+        """The former OGL-00012's record, its `rebuild` inputs moved to small temporary files (the real ones
         are on the build host only), recorded in the temporary registry; returns the moved record."""
         document = self.committed()
         moved: dict[str, str] = {}

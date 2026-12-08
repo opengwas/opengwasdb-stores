@@ -63,7 +63,7 @@ from run_amr_pilot import (AMR, HERE, PILOT, Steps, calibration_summary, directo
 T = TypeVar("T")
 #: X, Y and MT's blocks (`make_non_autosomal_regions.py` writes them), beside the autosomal regions file.
 NON_AUTOSOMAL = PILOT.parent / "ld_regions_non_autosomal_hg38.tsv"
-#: OGL-00017's directory: the published AMR panel, which a build must not write into.
+#: The published sorted-form AMR panel's directory (hgdp1kgp-hg38-amr-ld, formerly OGL-00017), which a build must not write into.
 PUBLISHED = Path("/data/opengwasdb/reference/hgdp1kgp-hg38-amr")
 #: The AMR build's default chromosomes are the autosomes, as before: X, Y and MT are opt-in (`--chromosomes ... X Y MT`).
 #: Y and MT are the engine's conversion (`opengwasdb ld convert`) of the frozen AMR keep, as for the other panels.
@@ -346,7 +346,7 @@ def main() -> int:
                     help="Cache root holding source/ (the AMR members are derived, not read from it)")
     ap.add_argument("--out", type=Path, required=True,
                     help="Panel root; reused across invocations so the build resumes. There is no default: the published "
-                         f"panel's directory ({PUBLISHED}) is refused, so a run never rewrites OGL-00017's members or blocks")
+                         f"panel's directory ({PUBLISHED}) is refused, so a run never rewrites the published AMR panel's (formerly OGL-00017) members or blocks")
     ap.add_argument("--regions", type=Path, default=AMR / "ld_regions_hg38.amr.tsv",
                     help="The autosomal blocks")
     ap.add_argument("--non-autosomal", type=Path, default=NON_AUTOSOMAL,
@@ -366,7 +366,7 @@ def main() -> int:
     ap.add_argument("--min-orientation-matches", type=int, default=1000)
     args = ap.parse_args()
     if args.out.resolve().is_relative_to(PUBLISHED.resolve()):
-        raise SystemExit(f"--out {args.out} is at or inside the published OGL-00017 panel ({PUBLISHED}). Give a new directory")
+        raise SystemExit(f"--out {args.out} is at or inside the published AMR panel, formerly OGL-00017 ({PUBLISHED}). Give a new directory")
     affinity = len(os.sched_getaffinity(0))
     if affinity > args.cpus:
         raise SystemExit(f"run under taskset with at most {args.cpus} CPUs (affinity is {affinity})")

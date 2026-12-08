@@ -133,6 +133,8 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `INTEGER`, `t_far` and `t_partner` are `REAL`, the rest `TEXT`, and a value a
   record does not hold is `NULL`, never `0` or `''`. `default` is `1` for the
   record that declares itself its ancestry's default, `NULL` otherwise.
+  `access_posture` is every row's `public`, `controlled` or `embargoed`, never
+  `NULL` (#552). A panel declaration that says `unlisted` gives no row (#576).
   `default` is an SQL keyword, so a consumer writes it quoted:
   `WHERE ancestry = ? AND "default" = 1`; a bare `default = 1` is a syntax
   error. At most one `served` record per ancestry is the default across all

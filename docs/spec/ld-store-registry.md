@@ -21,8 +21,15 @@ STORES.md                         generated: its "LD resources" section
 
 - **An id** is `OGL-` and five digits, assigned once, in order, and never
   reused (ADR 0022's rule for `OGS-`). It is the record's directory name.
-  OGL-00001 to OGL-00018 are taken by #496's draft, which later tickets keep.
-  OGL-00013 to OGL-00018 are the LD panels' (below).
+  The one exception is ADR 0042's amendment of 8 December 2026 (#552, #576):
+  nothing had been released, so the sorted-form references left and the CPRA
+  references were renumbered from OGL-00001. OGL-00001 to OGL-00005 are the
+  five one-Store CPRA Genotype Stores (EUR, AFR, AMR, EAS, SAS), OGL-00006 the
+  Pan-UKB EUR CPRA LD Store, OGL-00007 to OGL-00011 the CPRA-native completion
+  panels (EUR composite, AFR, EAS, SAS, AMR), and OGL-00012 the HGDP+1kGP EUR
+  calibration panel (below). The next id is OGL-00013. Where this spec names
+  **a former id** (the former OGL-00012, say), it means the sorted-form record
+  that held it before that date, as `git log` shows it, not today's.
 - **`stores/ld/` holds only `OGL-NNNNN/` directories**, each holding its
   `record.yaml`. Anything else there, a file, a symbolic link or a directory
   not named by an id, is an error that names it.
@@ -46,6 +53,7 @@ the writer owns.
 | `status` | person | yes | one of the statuses below |
 | `default` | person | no | `true` on the one `served` record that is its ancestry's default; absent otherwise. Only `true` is valid, `served` is the only status that may carry it, and at most one `served` record per `provenance.ancestry` may (#537; it feeds ogdb-api#195) |
 | `licence` | person | yes | the data's licence, never empty. `to confirm` is valid, and is shown as written, while a licence is undecided. An imported matrix's must be its description's (below) |
+| `access_posture` | person | yes | who may read the Store: `public`, `controlled` or `embargoed`, the vocabulary of a Store Release's `release.yaml` (`manifest_generation.release_config.ACCESS_POSTURES`). Never defaulted (#552) |
 | `used_for` | person | yes | what the Store is used for |
 | `issue` | person | no | the issue that built it, such as `ogld#7` |
 | `notes` | person | no | anything else a reader needs |
@@ -55,6 +63,7 @@ the writer owns.
 | `location` | writer | yes | the Store's absolute path, as the writer was given it |
 | `provenance` | writer | yes | the Store's own provenance; below |
 | `provenance_sha256` | writer | yes | the sha256, in lower-case hex, of the provenance as `opengwasdb ld info` prints it, in canonical form: `json.dumps(info, sort_keys=True, separators=(",", ":"))`, encoded as UTF-8 |
+| `engine_provenance_sha256` | writer | a 0.3.0 Store | the Store's own digest, as the engine computes it (opengwasdb ADR 0106 §4, `opengwasdb.ld.format.provenance.provenance_sha256`): the same canonical JSON with `ensure_ascii=False`, so a non-ASCII character is hashed as itself rather than escaped. It is the digest a panel's `cpra_panel.sources`, a Clumps `ld_stores` entry and a recipe's pin name the Store by. It differs from `provenance_sha256` wherever the provenance holds a non-ASCII character as text (a Genotype Store's description holds `§`), and equals it otherwise. Required of a record whose `provenance.format_version` is 0.3.0; older records predate it (#576) |
 | `measured.store_bytes` | writer | yes | the bytes of every regular file under `location`, from an `lstat` of each (`ogstores.store_size.store_size_on_disk`). No link is followed, to a file or a directory, so an overlay's bytes are its own files alone; an unreadable directory is an error, never skipped. A Genotype Store's is its sidecar alone |
 | `measured.links` | writer | no | every symbolic link under `location`, by its path in the Store (such as `near` or `variants/x`), and its target with every link resolved (an absolute path). The walk follows no link (`ogstores.store_size.walk_no_follow`, the walk `store_bytes` takes); a dangling link is refused, and an unreadable directory is an error, never skipped. Written when the Store has any; such a Store is an overlay |
 | `measured.genotype_bytes` | writer | a Genotype Store | the bytes of the pgen, psam and pvar files its provenance pins, from a stat of each; below. An LD Store has none |
@@ -110,18 +119,20 @@ after an optional `pixi run -e <environment>`, with exactly one build or
 import, of the record's `location`. `ogld <subcommand>`, the engine's former name, is read as
 `opengwasdb ld <subcommand>` and runs at the engine the lock pins. A command
 holds no shell syntax (`&&`, `;`, `|`, a redirection): each runs as one argv.
-OGL-00006's `rebuild` runs `ogld derive-partners`, so it is a record of what
+The former OGL-00006's `rebuild` (the sorted-form Partner Rows reference) runs `ogld derive-partners`, so it is a record of what
 built the Store, and not runnable.
-OGL-00001 to OGL-00005's runs `scripts/build_hgdp1kgp.py`, and is not runnable
+The former OGL-00001 to OGL-00005's (the sorted-form HGDP+1kGP LD Stores) runs `scripts/build_hgdp1kgp.py`, and is not runnable
 either; but the obstacle to rebuilding them is the engine. They were built at
 ogld 0.0.1.dev292 without Partner Rows (their provenance has no `t_partner`),
 and the engine the lock pins requires `--t-partner`, so no build today makes
-an LD Store equal to them; their records' `notes` say so. OGL-00007 to
-OGL-00011's `rebuild` is runnable. A Genotype Store's rebuild copies its staged
+an LD Store equal to them; their records' `notes` said so. The former OGL-00007 to
+OGL-00011's `rebuild` (the 0.1.0 Genotype Stores) was runnable, and OGL-00001 to
+OGL-00005's, the CPRA Genotype Stores', is. OGL-00006's runs
+`opengwasdb ld convert-legacy`, so it is a record of what made the Store, and not runnable. A Genotype Store's rebuild copies its staged
 inputs from the original's directory, so it needs that directory to exist;
 their `notes` say so too.
 
-OGL-00012's `rebuild` is runnable too (#542): #10's own `ogld import` and
+The former OGL-00012's `rebuild` (the sorted-form Pan-UKB EUR import) was runnable too (#542): #10's own `ogld import` and
 `ogld validate`, which run as `opengwasdb ld import` and `validate` by the
 rule above, with its four inputs and their digests. Its `repository`,
 `opengwas/ogld`, and `version` are what made it: the import ran at 0.8.0
@@ -184,6 +195,14 @@ be text; a record of the wrong shape is refused, naming the field. Its fields:
 | `far_target_bp`, `displaced_cap` | no | the import's radius target and displaced-segment cap |
 | `displaced_by_chromosome` | no | the variants each chromosome's displaced segments lost |
 | `joined_onto` | no | the donor's `chromosomes` and `provenance_sha256`, as recorded by the engine |
+| `converted_from` | no | a converted Store's donor (`opengwasdb ld convert-legacy`, opengwasdb#532): its `path` (absolute), `format_version`, `far_bp` and `provenance_sha256`, and optionally its per-chromosome `bindings_sha256`, as recorded by the engine |
+| `donor_rows_only` | no | a conversion that kept only the donor's rows: the `cpra_sha256` of the rows it excluded, how many (`rows_excluded`), and the `ruling` that decided it |
+| `frequency` | no | the source's frequency basis (Pan-UKB, 0.3.0): its `basis`, `n`, `url` and `commit` |
+
+A conversion's per-chromosome ledger, `conversion` (each chromosome's parts,
+rows, crossings and losses), is not copied: it stays in the Store, as
+`source.sha256` does, and the provenance digests cover it
+(`ld_registry.provenance.STORE_ONLY_DESCRIPTION`).
 
 The engine can add a suffix for the imported chromosomes when a joined import
 uses a different chain or planning limits, for example `liftover_chain:X`.
@@ -302,11 +321,11 @@ pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out <dir> 
   writes LD Store format 0.3.0 and Genotype Store format 0.2.0. A main Store holding X also
   stages its drop record `chrX.x-male-het.json` beside `chrX.pgen`, which the engine refuses an
   X fileset without (opengwasdb#526). See [the R2 runbook](../ld-stores-x-y-mt-runbook.md).
-- **Its flags are the Genotype Stores'** (OGL-00007 to OGL-00011), from their
+- **Its flags are the Genotype Stores'** (the former OGL-00007 to OGL-00011), from their
   provenance and `build92.sh`: `--k 10 --k-min 5 --r-scale 511 --t-partner
   0.01 --mac-min 20 --info-min none`, the panel id `hgdp1kgp-v2-<PANEL>`, and
-  the source and PC source texts their provenance records. The LD Stores
-  OGL-00001 to OGL-00005 share every flag but `--t-partner`: they were built
+  the source and PC source texts their provenance records. The former LD Stores
+  OGL-00001 to OGL-00005 shared every flag but `--t-partner`: they were built
   without Partner Rows, which the engine now requires, so an LD Store this
   recipe builds carries Partner Rows at `t_partner` 0.01, unlike them.
   Threads are 16 for an LD Store and 8 for a Genotype Store, as their
@@ -445,8 +464,8 @@ printed, reference then plan, and every one fails, exiting 1, except
 design and is reported as the run's own. A long list, such as a chromosome's
 parts, is shown by its length.
 
-**OGL-00012's acceptance** (#542) is a plan-only re-plan from its record,
-`pixi run ld-stores rebuild OGL-00012 --out <dir> --plan-only`, compared with
+**The former OGL-00012's acceptance** (#542) was a plan-only re-plan from its record,
+`pixi run ld-stores rebuild OGL-00012 --out <dir> --plan-only` (then), compared with
 #10's plan (`/data/opengwasdb/work/orchestrate/ogld-88/results/10/plan-final.json`,
 chr15 re-planned at 0.8.1), with no download: the same comparison ogld#102
 made. A real re-plan reads about 1.4 GB of inputs and writes about 35 GB of
@@ -463,7 +482,7 @@ argument under the Store's directory (the parent of its `location`) moves to
 `<dir>`. The inputs the commands read from inside that directory, a Genotype
 Store's staged copies, are copied first, modification times kept, so the new
 sidecar pins them as the original does; a `--pgen` brings its psam and pvar.
-A record whose commands validate nothing, such as OGL-00007 to OGL-00011's, is
+A record whose commands validate nothing, such as the CPRA Genotype Stores', is
 validated once after its build, at the build's threads; one whose commands
 validate is not validated again. The commands run in the recipe's environment.
 An import's `--work` is an output: it moves with the Store and is never copied.
@@ -480,7 +499,7 @@ copies inputs or starts the engine. `--join-onto`, `--parts` and
 `--pc-check-from` keep their original read-only directories. Y and MT replay
 copies each conversion record beside its staged pgen.
 
-With `--plan-only`, a record whose build is an import (OGL-00012's) runs that
+With `--plan-only`, a record whose build is an import (the former OGL-00012's) runs that
 import alone, rewritten the same way, with `--plan-only`: it writes the plan
 and the lifted tables under `<dir>`, and no Store, and nothing is validated or
 compared. The engine is probed for the option first, as for `import`.
@@ -520,7 +539,7 @@ After the rebuild, whose own commands validated it, it compares
   diagnostic statistics, a closed list (`TOLERATED_SCAN_STATISTICS`): each
   `adjustment.pc_check.scan[*]`'s `ratio`, `rest_null_q99`, `rest_share`,
   `window_null_q99` and `window_share`. They are diagnostics, and their last
-  digits depend on the numerical library: OGL-00009, built by ogld 0.5.0, and
+  digits depend on the numerical library: the former OGL-00009, built by ogld 0.5.0, and
   its rebuilds by opengwasdb 0.20.0 differ in 77 of them at about 1e-15
   relative (owner, 25 November 2026, after #541's acceptance run). A
   difference within the tolerance is reported as `(within tolerance)`, never
@@ -542,7 +561,7 @@ After the rebuild, whose own commands validated it, it compares
   internals (every validation rule by name, the autosomes held, the direct
   decoder against zarr) stay in opengwasdb's `ld-acceptance-stores`, which
   takes any LD Store path. An imported matrix (`source.kind` `ld_matrix`,
-  such as OGL-00012) is not an HGDP+1kGP Store, and its acceptance is the
+  such as OGL-00006) is not an HGDP+1kGP Store, and its acceptance is the
   comparison alone (#542).
 
 Every difference, the build's own included, is printed. `pixi run ld-stores
@@ -588,7 +607,7 @@ not hold. The TSV and STORES.md render them; the Analysis Catalog's table
 One row per record and one per LD panel (below), in id order, under this header:
 
 ```tsv
-ld_id	label	kind	provenance	status	used_for	ancestry	source_panel	n	k	reference_assembly	format_version	representation	n_variants	n_blocks	store_bytes	genotype_bytes	r_scale	near_bp	far_bp	t_far	t_partner	created_at	build_wall_s	built_with	source	licence	location	record	issue	notes	default
+ld_id	label	kind	provenance	status	used_for	ancestry	source_panel	n	k	reference_assembly	format_version	representation	n_variants	n_blocks	store_bytes	genotype_bytes	r_scale	near_bp	far_bp	t_far	t_partner	created_at	build_wall_s	built_with	source	licence	location	record	issue	notes	default	access_posture
 ```
 
 **A value the record does not hold is an empty cell, never `0` and never `-`.**
@@ -606,7 +625,8 @@ Each column is the record field of the same name, except:
 | `built_with` | `ogld <provenance.software.ogld> (<rebuild.script>)` |
 | `source` | `provenance.source_description`. For `source_kind` `ld_matrix`, rendered from its fields, never as JSON: `<url> (<transformation>), lifted over by <file name of liftover_chain>; <qc>` |
 | `record` | `stores/ld/<ld_id>/record.yaml` |
-| `default` | `1` for a record that declares `default: true`, empty otherwise. The one column after the draft's 31 (#537) |
+| `default` | `1` for a record that declares `default: true`, empty otherwise. The first column after the draft's 31 (#537) |
+| `access_posture` | `access_posture`: `public`, `controlled` or `embargoed`, the Store Releases' vocabulary (`release.yaml`). Required: a record or listed panel without one is refused, never read as `public` (#552) |
 
 A number is written as Python writes it: `t_far` keeps every digit the Store
 recorded.
@@ -627,6 +647,7 @@ One declaration gives one row **per ancestry** in its `ancestry`, with:
 |---|---|
 | `ld_ids.<ancestry>` | `ld_id`. Required for every declared ancestry, and for no other: a missing entry is refused, naming the file and the ancestry. An id is assigned once, so a repeated one is refused too |
 | `ancestry`, `resource_id`, `used_for`, `licence` | required: a declaration without one is refused, naming the file and the field. `ancestry` has at least one entry |
+| `access_posture` | `access_posture`, required, one of a record's values |
 | `resource_id`, with ` (<ancestry>)` when the declaration has several | `label` |
 | `kind` | `ld_panel`; `provenance` is `genotypes` |
 | `status` | `status`, as declared. A panel's role is not its status: the calibration control is `available`, and its `used_for` says it is not used for completion |
@@ -640,6 +661,14 @@ One declaration gives one row **per ancestry** in its `ancestry`, with:
 | `location`, `ancestry_dir`, `physical_directory` | `location`: `<location>/<ancestry>` for a multi-ancestry panel; `<location>/<ancestry_dir> (-> <physical_directory>)` for an alias; else `location` |
 | the file's path | `record` |
 
+**A panel the registry no longer lists** keeps its declaration, because Build Recipes
+name it, but replaces `ld_ids` with `unlisted`: one sentence saying why. It gives no
+row. A declaration with both is refused, and so is one with neither, through the
+`ld_ids` check above, so a forgotten id is never a missing row. The sorted-form
+(ALID-keyed) completion panels left this way on 8 December 2026 (#576):
+`ukb-hg38-eur-ld`, `hgdp1kgp-hg38-ld` and `hgdp1kgp-hg38-amr-ld`, which held
+OGL-00013 to OGL-00017.
+
 Every other column is empty. **A count the declaration does not hold is `None`,
 an empty cell, never `0`:** the UKB EUR panel's variants and bytes stay empty,
 because no session reads its directory.
@@ -648,6 +677,25 @@ The counts are measured on the host from each panel directory, by
 `tools/ld-panel/measure_panel.py`: `n_blocks` is the `.ldeig.npz` files,
 `n_variants` the rows of every block's `.tsv`, `bytes` the size of every file
 under the directory (`ogstores.store_size.store_size_on_disk`, a stat of each, so no directory entries).
+
+**A CPRA-native panel** (`opengwasdb ld panel`, format `cpra_native`;
+opengwasdb#428, #539) declares one ancestry and a `cpra_panel` mapping (#576):
+
+| field | value |
+|---|---|
+| `digest` | the panel's identity: `opengwasdb ld-panel-digest <location> --ancestry <ancestry> --byte-genome <genome>`, a sha256 in lower-case hex. It hashes each file's path under the ancestry's directory, its size and its sha256, so a move does not change it |
+| `sequence_digest` | its Byte Genome's digest, the one its manifest records |
+| `sources` | its source Stores, in the manifest's order, each with exactly `ld_id` (its record), `kind`, `id` (the Store's panel id) and `digest`, the Store's `engine_provenance_sha256`, which is the digest the manifest names it by |
+
+The index refuses, naming the file and the source, a declaration whose source
+is no valid record, or a record of another kind, panel id, ancestry or engine
+digest, or of a Byte Genome other than the panel's `sequence_digest`
+(`ld_registry.panels.lineage_errors`). A source named by the registry's
+`provenance_sha256` is therefore refused wherever the two digests differ. The
+manifest (`cpra_panel.json`) names its sources' and regions files' locations as
+they were when it was generated; it is inside the digest and is never edited,
+so the declaration's `cpra_panel.sources` and `ld.block_files` (each regions
+file's repository path and sha256) are what name them now.
 
 **An LD panel's id must not be a record's.** The index refuses a collision,
 naming the id and the panel, before it writes anything

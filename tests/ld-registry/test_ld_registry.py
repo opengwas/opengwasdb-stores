@@ -56,7 +56,7 @@ TWIN_LOCATION = "/data/opengwasdb/work/ogld/scratch/64/81-eur"
 # `jq -c -S -a . fixtures/ld-info-eur.json | tr -d '\n' | sha256sum`.
 FIXTURE_SHA256 = "facaa4629a943cec0b1b0d35b6161755c470cc367e9db73d7ba2d046c2e855c4"
 
-PERSON_FIELDS = ("label", "status", "licence", "used_for", "issue", "notes", "rebuild")
+PERSON_FIELDS = ("label", "status", "licence", "access_posture", "used_for", "issue", "notes", "rebuild")
 
 
 def recorded_ld_info() -> dict[str, Any]:
@@ -191,6 +191,16 @@ class TestRecordValidation(RegistryCase):
                 document = literal_record()
                 document["licence"] = empty
                 self.assert_refused(self.check(document), "licence")
+
+    def test_a_missing_or_unknown_access_posture_is_refused_never_defaulted(self) -> None:
+        for posture in (None, "", "open", "Public"):
+            with self.subTest(access_posture=posture):
+                document = literal_record()
+                if posture is None:
+                    del document["access_posture"]
+                else:
+                    document["access_posture"] = posture
+                self.assert_refused(self.check(document), "access_posture")
 
     def test_a_count_that_is_not_a_whole_number_is_refused(self) -> None:
         document = literal_record()
@@ -419,7 +429,7 @@ class TestTheWritersRebuildOption(RegistryCase):
         written = self.read()
         self.assertEqual(written["rebuild"], BUILT_REBUILD)
         missing = {error.field for error in record.load_record(self.path)[1]}
-        self.assertEqual(missing, {"label", "status", "licence", "used_for"}, "only what a person writes is left")
+        self.assertEqual(missing, {"label", "status", "licence", "access_posture", "used_for"}, "only what a person writes is left")
 
     def test_each_missing_field_is_refused_and_nothing_is_written(self) -> None:
         for field in ("repository", "version", "script", "commands"):
@@ -490,7 +500,7 @@ class TestRows(unittest.TestCase):
         return block.strip().split("\t")
 
     def test_the_columns_are_the_specs_in_its_order(self) -> None:
-        self.assertEqual(len(self.spec_columns()), 32, "the draft's 31 columns, and #537's `default`")
+        self.assertEqual(len(self.spec_columns()), 33, "the draft's 31 columns, #537's `default` and #552's `access_posture`")
         self.assertEqual(list(rows.COLUMNS), self.spec_columns())
         self.assertEqual(list(rows.ld_values(literal_record())), self.spec_columns())
         self.assertEqual(list(tsv_row(literal_record())), self.spec_columns())
@@ -752,7 +762,7 @@ class TestTheDefault(RegistryCase):
         document["default"] = True
         self.assertEqual(rows.ld_values(document)["default"], 1)
         self.assertIsInstance(rows.ld_values(document)["default"], int)
-        self.assertEqual(list(rows.ld_values(document))[-1], "default")
+        self.assertEqual(list(rows.ld_values(document))[-2:], ["default", "access_posture"])
         (row,) = csv.DictReader(io.StringIO(rows.render_tsv([document])), delimiter="\t")
         self.assertEqual(row["default"], "1")
 
@@ -835,7 +845,7 @@ class TestTheIndex(RegistryCase):
         (row,) = (r for r in csv.DictReader(committed.splitlines(), delimiter="\t") if r["ld_id"] == "OGL-00001")
         self.assertEqual(
             (row["label"], row["status"], row["n"], row["k"], row["licence"]),
-            ("hgdp1kgp-v2-EUR-k10", "served", "665", "10", "to confirm"),
+            ("hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0)", "served", "665", "10", "to confirm"),
         )
 
     def test_a_hand_edit_leaves_a_dirty_tree_after_regeneration(self) -> None:
@@ -907,6 +917,7 @@ PANUKB_PERSON = {
     "label": "panukb-EUR-k15",
     "status": "built",
     "licence": "CC BY 4.0",
+    "access_posture": "public",
     "used_for": "Data API LD (large-panel EUR)",
     "issue": "ogld#10",
     "rebuild": {
@@ -1282,46 +1293,55 @@ class TestAFieldNewToTheContract(RegistryCase):
 
 
 class TestTheCommittedRecords(unittest.TestCase):
-    """Seam 4: the six records #538 adds, against #496's draft rows."""
+    """Seam 4: the six CPRA records #576 registers, which took ids from OGL-00001 when the sorted-form ones left."""
 
-    DRAFT = {
-        "OGL-00002": ("hgdp1kgp-v2-AFR-k10", "retired", "AFR", "608", "10", "14374341", "to confirm", "ogld#7"),
-        "OGL-00003": ("hgdp1kgp-v2-AMR-k10", "retired", "AMR", "341", "10", "7561067", "to confirm", "ogld#7"),
-        "OGL-00004": ("hgdp1kgp-v2-EAS-k10", "retired", "EAS", "724", "10", "7837854", "to confirm", "ogld#7"),
-        "OGL-00005": ("hgdp1kgp-v2-SAS-k10", "retired", "SAS", "672", "10", "8879035", "to confirm", "ogld#7"),
-        "OGL-00006": ("hgdp1kgp-v2-EUR-k10 (Partner Rows)", "reference", "EUR", "665", "10", "8586889", "to confirm",
-                      "ogld#69, ogld#81"),
-        "OGL-00012": ("panukb-EUR-k15", "built", "EUR", "420542", "15", "23128732", "CC BY 4.0", "ogld#10"),
+    #: label, kind, status, ancestry, n, k, n_variants, licence, issue, default, access_posture
+    REGISTERED = {
+        "OGL-00001": ("hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0)", "genotype_store", "served", "EUR", "665", "10",
+                      "8897322", "to confirm", "stores#575", "", "public"),
+        "OGL-00002": ("hgdp1kgp-v2-AFR-k10 (one Store, 0.3.0)", "genotype_store", "served", "AFR", "608", "10",
+                      "15003992", "to confirm", "stores#575", "", "public"),
+        "OGL-00003": ("hgdp1kgp-v2-AMR-k10 (one Store, 0.3.0)", "genotype_store", "served", "AMR", "341", "10",
+                      "7826850", "to confirm", "stores#575", "", "public"),
+        "OGL-00004": ("hgdp1kgp-v2-EAS-k10 (one Store, 0.3.0)", "genotype_store", "served", "EAS", "724", "10",
+                      "8119585", "to confirm", "stores#575", "", "public"),
+        "OGL-00005": ("hgdp1kgp-v2-SAS-k10 (one Store, 0.3.0)", "genotype_store", "served", "SAS", "672", "10",
+                      "9200944", "to confirm", "stores#575", "", "public"),
+        "OGL-00006": ("panukb-EUR-X-k15-cpra", "ld_store", "served", "EUR", "420542", "15", "23910306", "CC BY 4.0",
+                      "opengwasdb#532", "1", "public"),
     }
 
-    def test_each_record_is_in_the_committed_tsv_with_the_draft_values(self) -> None:
-        committed = (REPO_ROOT / "ld-resources.tsv").read_text(encoding="utf-8")
-        found = {row["ld_id"]: row for row in csv.DictReader(committed.splitlines(), delimiter="\t")}
-        for ld_id, values in self.DRAFT.items():
+    def committed(self) -> dict[str, dict[str, str]]:
+        text = (REPO_ROOT / "ld-resources.tsv").read_text(encoding="utf-8")
+        return {row["ld_id"]: row for row in csv.DictReader(text.splitlines(), delimiter="\t")}
+
+    def test_each_record_is_in_the_committed_tsv_with_its_values(self) -> None:
+        found = self.committed()
+        for ld_id, values in self.REGISTERED.items():
             with self.subTest(ld_id=ld_id):
                 row = found[ld_id]
                 self.assertEqual(
-                    (row["label"], row["status"], row["ancestry"], row["n"], row["k"], row["n_variants"], row["licence"],
-                     row["issue"]),
+                    tuple(row[c] for c in ("label", "kind", "status", "ancestry", "n", "k", "n_variants", "licence",
+                                           "issue", "default", "access_posture")),
                     values,
                 )
 
-    def test_the_retired_stores_name_the_confirmation_that_retired_them(self) -> None:
-        """OGL-00002..00005 were retired on the owner's confirmation in ogld#92 (27 Nov 2026), and their files deleted."""
-        for ld_id in ("OGL-00002", "OGL-00003", "OGL-00004", "OGL-00005"):
-            with self.subTest(ld_id=ld_id):
-                notes = record.load_record(REPO_ROOT / "stores" / "ld" / ld_id / "record.yaml")[0]["notes"]
-                self.assertIn("ogld#92", notes)
-                self.assertIn("owner", notes)
+    def test_the_registry_lists_twelve_rows_and_only_cpra_references_are_served(self) -> None:
+        """#552's done-when: twelve rows with `access_posture`; #556's: every Store served, Pan-UKB EUR's default."""
+        found = self.committed()
+        self.assertEqual(sorted(found), [f"OGL-{n:05d}" for n in range(1, 13)])
+        self.assertEqual(sorted(i for i, r in found.items() if r["status"] == "served"), sorted(self.REGISTERED))
+        self.assertEqual([i for i, r in found.items() if r["default"]], ["OGL-00006"])
+        self.assertEqual({r["access_posture"] for r in found.values()}, {"public"})
 
-    def test_the_overlay_names_its_links_and_its_unrecorded_target(self) -> None:
-        document = record.load_record(REPO_ROOT / "stores" / "ld" / "OGL-00006" / "record.yaml")[0]
-        self.assertEqual(document["measured"]["links"], {
-            "far": f"{LOCATION}/far",
-            "near": f"{LOCATION}/near",
-            "partners": f"{SCRATCH_69}/partners",
-        })
-        self.assertEqual([target["path"] for target in document["unrecorded_targets"]], [SCRATCH_69])
+    def test_no_record_is_sorted_form(self) -> None:
+        """Every record is keyed by CPRA on the one Byte Genome: a sorted-form Store cannot join a 0.4.0 Release."""
+        for path in sorted((REPO_ROOT / "stores" / "ld").glob("*/record.yaml")):
+            with self.subTest(record=path.parent.name):
+                document = record.load_record(path)[0]
+                self.assertEqual(document["provenance"]["format_version"], "0.3.0")
+                self.assertEqual(document["provenance"]["cpra_normal_form"]["sequence"]["digest"],
+                                 "263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258")
 
 
 if __name__ == "__main__":

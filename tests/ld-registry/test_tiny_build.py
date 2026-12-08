@@ -66,7 +66,7 @@ def answering_the_ld_store(inputs: recipe.Inputs):
 
     files = [inputs.pgen_root / PANEL / f"chr{c}.{e}" for c in CHROMS for e in ("pgen", "psam", "pvar")]
     files += [inputs.keep_root / f"{PANEL}.keep"]
-    # OGL-00003's shape: the PC File's digest is `adjustment.pc_file.sha256`, not in `source.sha256`.
+    # The former OGL-00003's shape: the PC File's digest is `adjustment.pc_file.sha256`, not in `source.sha256`.
     payload = {
         "source": {"kind": "genotypes", "sha256": {path.name: digest(path) for path in files}},
         "adjustment": {"pc_file": {"sha256": digest(inputs.pcs_root / f"{PANEL}.eigenvec"), "source": "tests"}},
@@ -98,7 +98,7 @@ class TestATinyRealBuild(unittest.TestCase):
             self.assertEqual(document["provenance"]["n"], N_SAMPLES)
             self.assertEqual(document["rebuild"]["script"], "opengwasdb ld build --genotypes")
             missing = {error.field for error in record.load_record(written.path)[1]}
-            self.assertEqual(missing, {"label", "status", "licence", "used_for"})
+            self.assertEqual(missing, {"label", "status", "licence", "access_posture", "used_for"})
 
             before = written.path.read_bytes()
             again = rebuild.rebuild_store(ld_root, "OGL-00099", tmp / "rebuilt")

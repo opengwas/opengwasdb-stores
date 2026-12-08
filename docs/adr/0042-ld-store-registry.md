@@ -109,3 +109,36 @@ imports `ld_registry`.
   owner has approved it. The writer pins a `rebuild`'s inputs from the Store's
   own `source.sha256`, and an imported matrix's rebuild is accepted on the
   field-by-field comparison alone, without the HGDP+1kGP provenance checks.
+
+## Amendment, 8 December 2026: the CPRA references renumbered from OGL-00001
+
+**Decision.** #552, written from the owner's decision of 26 November 2026
+(og-dev-hub ADR 0006), renumbered the registry from OGL-00001, because nothing in
+it had been released. On 7 December 2026 the owner folded #552 into #576, so the
+registry changes once, together with the CPRA references. The owner, Gibran
+Hemani (`explodecomputer`), then chose to renumber now and like for like, and
+ruled that no one uses the Data API's LD routes or the 0.3.0 Store Releases, so
+serving needs no transition (7 and 8 December 2026, recorded on #576 in
+issuecomment-7514539893). So the sorted-form (ALID-keyed) records leave the registry, and the
+CPRA references take the ids they held, like for like:
+
+| id | now | formerly |
+|---|---|---|
+| OGL-00001 to OGL-00005 | the CPRA Genotype Stores, EUR, AFR, AMR, EAS, SAS (one Store each, format 0.3.0) | the HGDP+1kGP LD Stores (EUR served, the rest retired) |
+| OGL-00006 | the Pan-UKB EUR + non-PAR X CPRA LD Store, EUR's `default` | the EUR Partner Rows reference |
+| OGL-00007 to OGL-00011 | the CPRA-native completion panels: EUR composite, AFR, EAS, SAS, AMR | the 0.1.0 Genotype Stores, EUR, AFR, AMR, EAS, SAS |
+| OGL-00012 | the HGDP+1kGP EUR calibration panel (formerly OGL-00018) | the sorted-form Pan-UKB EUR LD Store |
+
+Every row is `served` (records) or `available` (panels), and `public`. The
+sorted-form completion panels, formerly OGL-00013 to OGL-00017, keep their
+declarations, because the 0.3.0 Build Recipes name them, but replace `ld_ids`
+with `unlisted` and give no row. Their files, and the sorted-form Stores', are
+kept in reserve until the 0.4.0 cutover (#600).
+
+**Consequences.** This is the one exception to "assigned once, and never
+reused". After this point an id is again never reused: the next is OGL-00013. A
+former id in this ADR's earlier sections, in the spec and in the committed
+yardstick results means the record that held it before this date, which `git log`
+shows. Every LD resource row also gains `access_posture` (#552), the Store
+Releases' vocabulary. It is required of a record and a listed panel, and never
+defaulted.

@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from manifest_generation.release_config import ACCESS_POSTURES
 from ogstores.resources import (
     DECLARATION_FILENAME,
     REFERENCE_RESOURCES_DIR,
@@ -24,11 +25,21 @@ from ogstores.resources import (
 )
 
 from ld_registry.ids import is_valid_ld_id
+from ld_registry.record import KINDS, lookup, sha256_error
 from ld_registry.rows import Value, keyed, panel_representation
 
 PANEL_KIND = "ld_panel"
 #: The `provenance` column of a panel row: it is built from genotypes.
 PANEL_PROVENANCE = "genotypes"
+
+
+#: A CPRA-native panel's identity section (#576): its digest, its Byte Genome's, and its source Stores.
+CPRA_PANEL = "cpra_panel"
+#: Each `cpra_panel.sources` entry: the source Store's record, kind, panel id and engine digest (ADR 0106 §4).
+SOURCE_FIELDS = ("ld_id", "kind", "id", "digest")
+#: Why a panel declaration has no rows (#576): a panel the registry no longer lists says so, and why, in place
+#: of its `ld_ids`. A declaration with neither is refused, so a forgotten id is never a missing row.
+UNLISTED = "unlisted"
 
 
 class PanelError(ValueError):
@@ -66,10 +77,64 @@ def _check_keys(where: Path, field: str, mapping: Mapping[str, Any], ancestries:
         raise PanelError(f"{where}: {field} {' and '.join(problems)}")
 
 
+def _cpra_panel(where: Path, document: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The declaration's `cpra_panel` section, checked for shape; None when it declares none (an older panel).
+
+    A CPRA-native panel (`opengwasdb ld panel`, #428, #539) is one ancestry's: its digest is
+    `opengwasdb ld-panel-digest`'s of that ancestry's directory. Its sources are named by their records."""
+    section = document.get(CPRA_PANEL)
+    if section is None:
+        return None
+    if not isinstance(section, Mapping):
+        raise PanelError(f"{where}: {CPRA_PANEL} must be a mapping, got {type(section).__name__}")
+    if len(_ancestries(where, document)) != 1:
+        raise PanelError(f"{where}: a {CPRA_PANEL} declares one ancestry: its digest is one ancestry's panel")
+    for field in ("digest", "sequence_digest"):
+        problem = sha256_error(section.get(field))
+        if problem:
+            raise PanelError(f"{where}: {CPRA_PANEL}.{field}: {problem}")
+    sources = section.get("sources")
+    if not isinstance(sources, list) or not sources:
+        raise PanelError(f"{where}: {CPRA_PANEL}.sources must list the panel's source Stores, each its "
+                         f"{', '.join(SOURCE_FIELDS)}")
+    for number, entry in enumerate(sources):
+        name = f"{CPRA_PANEL}.sources[{number}]"
+        if not isinstance(entry, Mapping) or set(entry) != set(SOURCE_FIELDS):
+            raise PanelError(f"{where}: {name} holds exactly {', '.join(SOURCE_FIELDS)}")
+        if not is_valid_ld_id(entry["ld_id"]):
+            raise PanelError(f"{where}: {name}.ld_id: {entry['ld_id']!r} does not match 'OGL-\\d{{5}}' (ADR 0042)")
+        if entry["kind"] not in KINDS:
+            raise PanelError(f"{where}: {name}.kind: {entry['kind']!r} is not one of {', '.join(KINDS)}")
+        if not isinstance(entry["id"], str) or not entry["id"].strip():
+            raise PanelError(f"{where}: {name}.id must be the source Store's panel id")
+        problem = sha256_error(entry["digest"])
+        if problem:
+            raise PanelError(f"{where}: {name}.digest: {problem}")
+    return section
+
+
+def _listed(where: Path, document: Mapping[str, Any]) -> bool:
+    """Whether the registry lists the declaration: it gives `ld_ids`, or `unlisted` and why, never both or neither."""
+    reason = document.get(UNLISTED)
+    if reason is None:
+        return True
+    if not isinstance(reason, str) or not reason.strip():
+        raise PanelError(f"{where}: {UNLISTED} must say why the registry does not list the panel")
+    if "ld_ids" in document:
+        raise PanelError(f"{where}: declares both ld_ids and {UNLISTED}: a listed panel has ids, an unlisted one none")
+    return False
+
+
 def _rows(where: Path, document: Mapping[str, Any]) -> list[dict[str, Value]]:
+    if not _listed(where, document):
+        return []
     for field in ("resource_id", "used_for", "licence"):
         if not document.get(field):
             raise PanelError(f"{where}: {field} is required for an ld_panel")
+    if document.get("access_posture") not in ACCESS_POSTURES:
+        raise PanelError(f"{where}: access_posture {document.get('access_posture')!r} is not one of "
+                         f"{', '.join(ACCESS_POSTURES)}")
+    _cpra_panel(where, document)
     ancestries = _ancestries(where, document)
     several = len(ancestries) > 1
     ld = document.get("ld") or {}
@@ -123,6 +188,7 @@ def _rows(where: Path, document: Mapping[str, Any]) -> list[dict[str, Value]]:
                 "location": _location(document, ancestry, several),
                 "record": (REFERENCE_RESOURCES_DIR / resource_id / DECLARATION_FILENAME).as_posix(),
                 "notes": document.get("index_notes"),
+                "access_posture": document["access_posture"],
             }
         )
         for ancestry in ancestries
@@ -182,3 +248,42 @@ def panel_rows(resources_root: Path | str) -> list[dict[str, Value]]:
             where_by_id[ld_id] = where
             found.append(row)
     return sorted(found, key=lambda row: str(row["ld_id"]))
+
+
+def lineage_errors(resources_root: Path | str, records: list[Mapping[str, Any]]) -> list[str]:
+    """Every way a CPRA-native panel's declared sources disagree with the records (#576), each naming the file.
+
+    Each source must be a record of the kind, panel id, ancestry and engine digest (`engine_provenance_sha256`,
+    ADR 0106 §4: the digest the panel's own manifest names it by) the declaration gives, on the panel's Byte
+    Genome. A source named by the registry's `provenance_sha256` is another digest, and is refused."""
+    directory = Path(resources_root)
+    _require_resources_root(directory)
+    by_id = {str(r.get("ld_id")): r for r in records}
+    problems: list[str] = []
+    for where, document in _declarations(directory):
+        section = _cpra_panel(where, document)
+        if section is None:
+            continue
+        (ancestry,) = _ancestries(where, document)
+        for number, source in enumerate(section["sources"]):
+            name = f"{where}: {CPRA_PANEL}.sources[{number}] ({source['ld_id']})"
+            found = by_id.get(source["ld_id"])
+            if found is None:
+                problems.append(f"{name} names no valid record under stores/ld")
+                continue
+            recorded = {
+                "kind": found.get("kind"),
+                "id": lookup(found, "provenance.source_panel")[1],
+                "digest": found.get("engine_provenance_sha256"),
+            }
+            problems += [f"{name}.{field}: {source[field]!r}, but the record holds {value!r}"
+                         for field, value in recorded.items() if source[field] != value]
+            held = lookup(found, "provenance.ancestry")[1]
+            if held != ancestry:
+                problems.append(f"{name}: the record's ancestry is {held!r}, the panel's {ancestry!r}")
+            genome = lookup(found, "provenance.cpra_normal_form.sequence.digest")[1]
+            if genome != section["sequence_digest"]:
+                problems.append(f"{name}: the record's Byte Genome is {genome!r}, but the panel's "
+                                f"{CPRA_PANEL}.sequence_digest is {section['sequence_digest']!r}: a panel and its "
+                                "sources share one genome")
+    return problems

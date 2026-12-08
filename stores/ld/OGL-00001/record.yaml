@@ -3,54 +3,175 @@
 # `python3 -m ld_registry write`; a person writes every other field, and the
 # writer keeps it as written.
 ld_id: OGL-00001
-kind: ld_store
-label: hgdp1kgp-v2-EUR-k10
+kind: genotype_store
+label: hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0)
 status: served
 licence: to confirm
-used_for: 'Data API LD: matrix, region, proxies, clump'
-issue: ogld#7
-notes: served by ogdb-api (OGDB_LD_STORES); stays as the reference answers are checked against; it cannot be rebuilt equal, because it was built without Partner Rows and the engine the lock pins requires --t-partner, so a build now adds them (#541)
+access_posture: public
+used_for: 'Data API LD for EUR (HGDP+1kGP, n = 665), and for EUR''s Y and MT, which Pan-UKB lacks; the EUR Clumps reference for Y and MT; a source of the EUR composite completion panel OGL-00007 (its PAR1, PAR2, Y and MT blocks)'
+issue: stores#575
+notes: 'The one-Store EUR Genotype Store (format 0.3.0; chromosomes 1-22, X, Y and MT in one Store, ADR 0113), built by the one-Store recipe of opengwasdb#538 at opengwasdb v0.34.0 (scratch draft OGL-09994). Built in /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/538-eur-one-store/out and moved here, with its inputs/ and pgen/, on the same filesystem on 7 December 2026 (stores#576), and that path is now a symbolic link to this directory; rebuild.commands name this directory, where the build wrote /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/538-eur-one-store/out, and a rebuild copies the staged pgen, keep and eigenvec files from it, so it needs this directory to exist. Re-verified here and through the link: engine_provenance_sha256 (the digest its completion panel names it by) and the Byte Genome digest 263979d2…e258. The 0.1.0 Genotype Store of the same panel (sorted form, once OGL-00007) left the registry on 8 December 2026 (stores#576), when the CPRA set took ids from OGL-00001; its files are kept in reserve until the 0.4.0 cutover (stores#600).'
+chromosomes:
+- '1'
+- '2'
+- '3'
+- '4'
+- '5'
+- '6'
+- '7'
+- '8'
+- '9'
+- '10'
+- '11'
+- '12'
+- '13'
+- '14'
+- '15'
+- '16'
+- '17'
+- '18'
+- '19'
+- '20'
+- '21'
+- '22'
+- X
+- Y
+- MT
 rebuild:
-  repository: opengwas/ogld
-  version: 0.0.1.dev292+g25af8039f
-  script: scripts/build_hgdp1kgp.py
+  repository: opengwas/opengwasdb-stores
+  version: v0.60.0
+  script: opengwasdb ld build --genotypes
   commands:
-  - pixi run -e dev python scripts/build_hgdp1kgp.py convert --panel EUR
-  - pixi run -e dev python scripts/build_hgdp1kgp.py build --panel EUR
-location: /data/opengwasdb/work/ogld/stores/hgdp1kgp-v2-EUR-k10.store
+  - pixi run -e dev opengwasdb ld build /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store --genotypes --byte-genome /data/opengwasdb/reference/grch38/GRCh38.primary.bytes --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr1.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr2.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr3.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr4.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr5.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr6.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr7.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr8.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr9.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr10.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr11.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr12.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr13.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr14.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr15.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr16.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr17.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr18.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr19.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr20.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr21.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chr22.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chrX.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chrY.pgen --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/pgen/chrMT.pgen --keep /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/inputs/EUR.keep --pcs /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/inputs/EUR.eigenvec --pc-source 'ogld scripts/make_pcs.py on HGDP+1kGP v2 EUR (ADR 0002)' --panel-id hgdp1kgp-v2-EUR --ancestry EUR --genotype-source 'HGDP+1kGP phased v2 (Koenig et al. 2024) and gnomAD v3.1.2, EUR, chromosomes 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 X Y MT, converted by build-inputs §3 and ADR 0109' --k 10 --k-min 5 --r-scale 511 --t-partner 0.01 --mac-min 20 --info-min none --threads 8
+  - pixi run -e dev opengwasdb ld validate --threads 8 /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+location: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
 provenance:
   source_kind: genotypes
-  source_description: HGDP+1kGP phased v2 (Koenig et al. 2024), EUR, converted by build-inputs §3
+  source_description: HGDP+1kGP phased v2 (Koenig et al. 2024) and gnomAD v3.1.2, EUR, chromosomes 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 X Y MT, converted by build-inputs §3 and ADR 0109
   source_panel: hgdp1kgp-v2-EUR
   ancestry: EUR
   n: 665
   k: 10
   reference_assembly: GRCh38
-  format_version: 0.1.0
+  format_version: 0.3.0
   r_scale: 511
   near_bp: 3000000
   far_bp: 10000000
   t_far: 0.03186544342507645
-  n_variants: 8586889
+  t_partner: 0.01
+  n_variants: 8897322
+  ploidy:
+    chromosomes:
+    - X
+    - Y
+    - MT
+    conversions:
+      chrMT.pgen:
+        below_mac: 4755
+        below_mac_across_all_samples: 0
+        chromosome: MT
+        incomplete: 897
+        keep_sha256: 7ddb3a9dbedf5b1fec838b5a4394e17d09fce9f0d973861836d11a405b495437
+        mac_min: 10
+        male_cut: 0
+        male_missing_max: null
+        not_passing: 0
+        records: 5746
+        rule: 'owner rulings on #519, 28 November 2026: the keep file''s samples less those with no chrM call (samples_without_any_call); complete variants only (--geno 0) with MAC >= 10. No value is filled in.'
+        samples: 514
+        samples_sha256: 04a5cbb24bf2d74fb4ea78fa1d3740140a81f7aafeca939e47aba8965131ba29
+        site_cut: 0
+        site_missing_max: null
+        uncovered: 151
+        universe: 5746
+        variants: 94
+      chrX.pgen:
+        chromosome: X
+        dropped: 36
+        rule: a non-PAR X variant with a heterozygous male among the kept samples is dropped (ADR 0109, owner ruling 1 Dec 2026)
+        samples_sha256: ae0491d925840e9d85e23602a715d96a2ae28ce4995f9c3518c17e0ad89b9792
+        sites_sha256: fadb95d507bbf2188a5cc76c19498847331ba5672f33bf8cf698d7e6777c4da1
+      chrY.pgen:
+        below_mac: 430
+        below_mac_across_all_samples: 168801
+        chromosome: Y
+        incomplete: 2165
+        keep_sha256: cecac63a9fb2c3f39c619e447cc3c01b6468df62a8f43ae81b5342521028d815
+        mac_min: 10
+        male_cut: 69
+        male_missing_max: 2%
+        not_passing: 639141
+        records: 813650
+        rule: 'owner rulings on #519, 28 November 2026: the keep file''s males; universe = PASS records with MAC >= 10 (minor haploid count) across all of them; (1) drop sites missing in > 5% of those males; (2) drop males missing > 2% of the remaining sites; (3) complete variants only (--geno 0) with MAC >= 10 over the males kept. No value is filled in.'
+        samples: 264
+        samples_sha256: b5d051a61ab9fbc6088d478769c8a293ee513b4fa9826cb900e2490d4240b32d
+        site_cut: 2208
+        site_missing_max: 5%
+        uncovered: null
+        universe: 5708
+        variants: 905
+    females: 332
+    mac_min_haploid: 10
+    male_x_coding: 0/2
+    males: 333
+    sex_source: psam SEX (1 male, 2 female)
+    x_pars_grch38:
+    - - 10001
+      - 2781479
+    - - 155701383
+      - 156030895
+  cpra_normal_form:
+    alleles: ref_alt
+    indels: left_aligned
+    sequence:
+      assembly: GRCh38
+      digest: 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258
+    signed_for: alt
   counts:
-    near_pairs: 83623618163
-    far_candidates: 176740490597
-    far_pairs: 132924736
-    index_entries: 5287398542
-    alids_left_out: 40080
+    cpras_left_out: 40771
   variants_dropped:
     filter: 0
-    mac: 67747610
     info: 0
+    mac: 71018377
+    off_sequence: 0
+    ref_mismatch: 0
     zero_variance: 0
-    duplicate_reversed_indel: 79022
   software:
-    ogld: 0.0.1.dev292+g25af8039f
     numpy: 2.4.6
-    zarr: 3.4.2
-    pgenlib: 0.95.1
-  created_at: '2026-11-13T04:27:31Z'
-  wall_seconds: 2028.7554622279713
-provenance_sha256: 24b29fece83d09c8c5a3e29b59b3ca95e0e79686ec9fb4373073e5ead911d0f6
+    ogld: 0.34.0
+    pgenlib: 0.95.2
+    zarr: 3.4.1
+    zstd: 1.5.6
+  created_at: '2026-12-03T13:39:41Z'
+  wall_seconds: 1386.258854818996
+  chromosome_n:
+    '1': 665
+    '2': 665
+    '3': 665
+    '4': 665
+    '5': 665
+    '6': 665
+    '7': 665
+    '8': 665
+    '9': 665
+    '10': 665
+    '11': 665
+    '12': 665
+    '13': 665
+    '14': 665
+    '15': 665
+    '16': 665
+    '17': 665
+    '18': 665
+    '19': 665
+    '20': 665
+    '21': 665
+    '22': 665
+    X: 665
+    Y: 264
+    MT: 514
+provenance_sha256: d63b2d142b028ff78714c0bd0e6b0501edcf1c4ff1f5a62001697f0f84d8bbb5
+engine_provenance_sha256: 21021c04d52b38d1876e3e8fc246667841686f58a81ff82dd2b70e3ed03e5715
 measured:
-  store_bytes: 79278843340
+  store_bytes: 1532406467
+  genotype_bytes: 4303608069
