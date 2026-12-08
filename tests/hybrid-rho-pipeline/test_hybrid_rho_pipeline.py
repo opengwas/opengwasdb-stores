@@ -152,10 +152,12 @@ class HybridCompletionRhoTest(unittest.TestCase):
             cwd=REPO_ROOT, capture_output=True, text=True, check=False,
         )
 
-    def test_the_own_id_plan_names_build_dense_rho_in_both_phases(self) -> None:
+    def test_the_own_id_plan_names_build_dense_rho_on_the_completed_store_only(self) -> None:
+        """Rho runs once, in the completion phase (ADR 0037, clarified by #606)."""
         steps = plan(self.bundle, artifact_root=self.artifacts)
         store = str(paths.store_path(self.store_id, root=self.artifacts))
-        for name in ("rho", "completion-rho"):
+        self.assertNotIn("rho", [s.name for s in steps])
+        for name in ("completion-rho",):
             (step,) = [s for s in steps if s.name == name]
             self.assertEqual(step.argv[:3], ["opengwasdb", "build-dense-rho", step.argv[2]], name)
             self.assertEqual(len(step.argv), 3, name)
