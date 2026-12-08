@@ -24,3 +24,8 @@
   - **Checked on a Store.** On a reflinked copy of OGS-00015 (0.4.0 Dense),
     `opengwasdb build-indexed-subset` v0.36.0 resolved 1,130,626 of the
     1,216,321 requested CPRAs and counted 85,695 absent.
+
+The ten Dense and Hybrid priority Build Recipes declare the CPRA `hm3` subset, so #601's batch
+builds it on each completed Store (on OGS-00016, the Observed-Only META Store, in place). An
+Indexed Variant Subset a published Store's recipe gains is now an in-place post addition, like
+Rho and Clumps, where the release used to refuse it as a rebuild.
