@@ -396,32 +396,36 @@ class TestBundleContract(unittest.TestCase):
         "OGS-00016": AT_STAGE1_040,
     }
 
-    def test_ogs_00011_record_is_the_staged_re_emit_s_until_its_build_validates(self) -> None:
-        """#557 re-emitted OGS-00011's staged 0.4.0 bundle, so its record is Manifest Generation's.
+    def test_ogs_00011_record_is_its_staged_040_build_at_the_lock(self) -> None:
+        """OGS-00011's record is its staged 0.4.0 Observed-Only build (#589), not the emit's.
 
-        #532's in-place recount, Rho and Clumps record (engine 0.26.0, 3,245
-        Analyses) stays with the serving 0.3.0 bundle. The staged bundle's
-        record is the emit's: no Store is observed until the staged build
-        validates it, and the Resolution Records come from the declared
-        resolver, opengwasdb 0.14.1 at 1230629a.
+        #557 re-emitted the bundle with its 72 joiners, and until that build
+        validated, the record was Manifest Generation's (no Store observed,
+        Resolution Records from opengwasdb 0.14.1 at 1230629a). The build at
+        engine v0.34.2 validated on 8 Dec 2026 with `passed_with_warnings` and
+        3,317 Analyses, and its `register` wrote this record (#602). #532's
+        in-place recount, Rho and Clumps record (engine 0.26.0, 3,245 Analyses)
+        stays with the 0.3.0 release in the rollback root.
         """
         loaded = bundle.load("OGS-00011", registry_root=REPO_ROOT / "stores")
         validation = loaded.validation
         record_check()
         self.assertEqual(
             (validation["validator"]["name"], validation["validator"]["version"]),
-            ("manifest_generation.generate_candidate", None),
+            ("opengwasdb validate", f"opengwasdb@{self.AT_LOCK}"),
         )
         record_check()
         self.assertEqual(
-            validation["build_environment"],
-            {"opengwasdb_version": "0.14.1", "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"},
+            (validation["build_environment"]["opengwasdb_version"], validation["build_environment"]["opengwasdb_commit"]),
+            ("0.34.2", self.AT_LOCK),
         )
+        record_check()
+        self.assertEqual((validation["status"], validation["errors"]), ("passed_with_warnings", []))
         observed = validation["observed"]
         record_check()
-        self.assertEqual((observed["n_analyses"], observed["format_version"]), (None, None))
+        self.assertEqual((observed["n_analyses"], observed["format_version"]), (3317, "0.4.0"))
         record_check()
-        self.assertEqual(validation["reference_overlap"]["included_measured"], 3317)
+        self.assertEqual(loaded.release["status"], "validated")
 
     def test_ogs_00032_record_is_the_forced_rebuild_and_completion_at_the_lock(self) -> None:
         """#532 rebuilt OGS-00032 without its ten mis-scaled Analyses; #566 rebuilt that membership at 0.4.0.
