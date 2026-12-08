@@ -603,13 +603,13 @@ ENSG00000136997	26355	1308	0.010293199680745602	7898
 1.0%. `completion_n_below_floor_total` counts the 7,898 targets skipped because
 their panel frequency was below it, each once. Observed-Only and 0.3.x Stores
 do not have these two columns, and an Analysis that was not completed has the floor
-blank. A 0.4.0 Observed-Only Store built by opengwasdb with #568 records the
+blank. A 0.4.0 Observed-Only Store built by opengwasdb#568 or later records the
 floor when it is built instead, as `observed_maf_floor` (blank for an Analysis
 with no usable frequency), so a completion reads it rather than scanning every
 frequency first. The completed release drops that column and keeps
 `completion_observed_maf_floor`, the floor it applied; `opengwasdb validate`
 checks both against the stored frequencies (rule `analyses.observed_maf_floor`).
-The OGS-00027 source here was built before #568, so it has no
+The OGS-00027 source here was built before opengwasdb#568, so it has no
 `observed_maf_floor`. The Observed-Only source has the 7,584 observed rows, and the completed release
 adds the 1,308 imputed ones:
 
