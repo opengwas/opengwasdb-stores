@@ -153,12 +153,12 @@ def _refuse_markers(store_id: str, artifact_root: Path) -> None:
     These are existence checks, not lock checks: a marker under a *live* run's
     lock is that run's business, and a marker with no lock is a crash leftover
     that the release entry point, not the re-encode, settles. Either way the
-    re-encode must not write beside it.
+    re-encode must not write beside it. A completion's start record alone is
+    not one: only its checkpoint is in progress (`staged_publication.refuse_leftovers`, #599).
     """
     markers = [
         paths.publication_marker(store_id, root=artifact_root),
         paths.partial_store_path(store_id, root=artifact_root),
-        paths.completion_start_path(store_id, root=artifact_root),
         paths.completion_checkpoint_path(store_id, root=artifact_root),
     ]
     present = [str(marker) for marker in markers if os.path.lexists(marker)]

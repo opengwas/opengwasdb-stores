@@ -824,7 +824,6 @@ class FlipTestCase(unittest.TestCase):
         markers = [
             self.artifacts / STORE_ID / "publication.json",
             self.artifacts / STORE_ID / "store.opengwasdb.partial",
-            self.artifacts / STORE_ID / "work" / "complete.started.json",
             self.artifacts / STORE_ID / ".store.opengwasdb.partial.checkpoint",
         ]
         for marker in markers:
@@ -837,6 +836,14 @@ class FlipTestCase(unittest.TestCase):
                     marker.write_text("{}", encoding="utf-8")
                     self.addCleanup(marker.unlink)
                 self.assert_refused_unchanged(self.base_argv(), marker.name)
+
+    def test_a_lone_completion_start_record_is_not_a_326_marker(self) -> None:
+        """Only a checkpoint is a completion in progress; a start record alone is a leftover (#599)."""
+        marker = self.artifacts / STORE_ID / "work" / "complete.started.json"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("{}", encoding="utf-8")
+        self.addCleanup(marker.unlink)
+        eaf_reference_flip._precedent._refuse_markers(STORE_ID, self.artifacts)
 
     def test_a_path_engine_other_than_the_imported_one_is_refused(self) -> None:
         def fake_revision(executable=None, env=None):

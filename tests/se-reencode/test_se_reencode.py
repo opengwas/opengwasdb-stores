@@ -333,9 +333,16 @@ class SeReencodeTestCase(unittest.TestCase):
         self.assertIn("store.opengwasdb.partial", err)
         core_apply.assert_not_called()
 
+    def test_a_lone_completion_start_record_does_not_block_a_re_encode(self) -> None:
+        """A completion killed before it claimed a checkpoint leaves only this: nothing is in progress (#599)."""
+        marker = self.artifacts / STORE_ID / "work" / "complete.started.json"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("{}", encoding="utf-8")
+
+        se_reencode._refuse_markers(STORE_ID, self.artifacts)
+
     def test_completion_markers_are_refused_before_any_write(self) -> None:
         markers = [
-            self.artifacts / STORE_ID / "work" / "complete.started.json",
             self.artifacts / STORE_ID / ".store.opengwasdb.partial.checkpoint",
         ]
         for marker in markers:
