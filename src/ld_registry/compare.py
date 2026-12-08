@@ -42,7 +42,7 @@ BUILD_OWN = frozenset({"build.created_at", "build.wall_seconds", "build.peak_mem
 SOFTWARE_VERSION = re.compile(r"software\.[^.\[\]]+")
 #: The PC Check's diagnostic statistics, held to `RELATIVE_TOLERANCE`, not exactly: the closed
 #: list (owner, 25 November 2026, after the acceptance run of #541). Their last digits depend on
-#: the numerical library (OGL-00009 at ogld 0.5.0 and its rebuild at opengwasdb 0.20.0 differ at
+#: the numerical library (the former OGL-00009 at ogld 0.5.0 and its rebuild at opengwasdb 0.20.0 differ at
 #: about 1e-15 relative in 77 of them). The PCs kept, the scan's `pc` and `window`,
 #: `pc_check.dropped`, and every value the Store holds are compared exactly.
 TOLERATED_SCAN_STATISTICS = frozenset({"ratio", "rest_null_q99", "rest_share", "window_null_q99", "window_share"})

@@ -4,7 +4,7 @@
 Three seams, each with a stub runner, so no test here runs the engine:
 
 1. the recipe's command lines: for each kind, the argv it would run equals a
-   literal list. The Genotype Store's is OGL-00009's recorded `ogld build`
+   literal list. The Genotype Store's is the former OGL-00009's recorded `ogld build`
    (build92.sh's flags), modernised to `opengwasdb ld`. No LD Store record
    carries a flag list (theirs ran `scripts/build_hgdp1kgp.py build`), so the
    LD Store's literal is build92.sh's flags without `--genotypes`, at the 16
@@ -45,7 +45,8 @@ GENOTYPE_INFO = FIXTURES / "ld-info-amr-genotype-store.json"
 AMR_DIR = "/data/opengwasdb/ld-stores/hgdp1kgp-v2-AMR"
 AMR_GENOTYPE_STORE = f"{AMR_DIR}/hgdp1kgp-v2-AMR-k10.store"
 
-#: OGL-00009's `rebuild.commands[0]`, as committed (#539), from build92.sh.
+#: The former OGL-00009's `rebuild.commands[0]` (the AMR 0.1.0 Genotype Store), as #539 committed it, from
+#: build92.sh. Its record left the registry with #576 and is kept as a fixture.
 OGL_00009_COMMAND = (
     "pixi run -e dev ogld build /data/opengwasdb/ld-stores/hgdp1kgp-v2-AMR/hgdp1kgp-v2-AMR-k10.store --genotypes"
     + "".join(f" --pgen /data/opengwasdb/ld-stores/hgdp1kgp-v2-AMR/pgen/chr{c}.pgen" for c in range(1, 23))
@@ -56,7 +57,7 @@ OGL_00009_COMMAND = (
     " --k 10 --k-min 5 --r-scale 511 --t-partner 0.01 --mac-min 20 --info-min none --threads 8"
 )
 
-#: The AMR LD Store (OGL-00003), at its location, read straight from the converted inputs.
+#: The former AMR LD Store (OGL-00003), at its location, read straight from the converted inputs.
 AMR_LD_COMMAND = (
     "opengwasdb ld build /data/opengwasdb/work/ogld/stores/hgdp1kgp-v2-AMR-k10.store"
     + "".join(f" --pgen /data/opengwasdb/work/ogld/phased_v2_pgen/AMR/chr{c}.pgen" for c in range(1, 23))
@@ -72,28 +73,31 @@ HOST = recipe.Inputs(
     pcs_root=Path("/data/opengwasdb/work/ogld/pcs"),
     ld_stores_root=Path("/data/opengwasdb/work/ogld/stores"),
 )
-#: The same inputs for an autosomes-only Genotype Store, which OGL-00008 to 00011 are (a panel's one Store, ADR 0113,
+#: The same inputs for an autosomes-only Genotype Store, which the former OGL-00008 to 00011 were (a panel's one Store, ADR 0113,
 #: also holds X, Y and MT: tests/ld-registry/test_ld_stores_xymt.py).
 AUTOSOME_HOST = dataclasses.replace(HOST, non_autosomes=())
 #: The environment build92.sh exported, which the recipe sets for every engine command.
 ENVIRONMENT = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "PYTHONNOUSERSITE": "1"}
 
 
-def recorded_command(ld_id: str, number: int = 0) -> str:
-    """A committed record's `rebuild.commands[number]`, as #539 recorded it."""
-    path = REPO_ROOT / record.LD_ROOT / ld_id / record.RECORD_FILENAME
-    return yaml.safe_load(path.read_text(encoding="utf-8"))["rebuild"]["commands"][number]
+#: The former OGL-00009's record, as committed until #576 (byte for byte, but for its `access_posture`).
+OGL_00009_RECORD = FIXTURES / "record-ogl-00009-genotype-0.1.0.yaml"
+
+
+def recorded_command(number: int = 0) -> str:
+    """The former OGL-00009's `rebuild.commands[number]`, as #539 recorded it."""
+    return yaml.safe_load(OGL_00009_RECORD.read_text(encoding="utf-8"))["rebuild"]["commands"][number]
 
 
 def genotype_info() -> dict[str, Any]:
-    """OGL-00009's `ld info`; the fixture is trimmed of its PC Check, whose `dropped` is `[]` in the Store."""
+    """The former OGL-00009's `ld info`; the fixture is trimmed of its PC Check, whose `dropped` is `[]` in the Store."""
     info = json.loads(GENOTYPE_INFO.read_text(encoding="utf-8"))
     info["adjustment"]["pc_check"] = {"dropped": []}
     return info
 
 
 def ogl_00009(rebuild_section: dict[str, Any] | None = None) -> dict[str, Any]:
-    """OGL-00009 as committed, trimmed to what a rebuild reads."""
+    """The former OGL-00009 as committed, trimmed to what a rebuild reads."""
     return {
         "ld_id": "OGL-00009",
         "kind": "genotype_store",
@@ -147,11 +151,11 @@ class TestTheRecipesCommandLines(unittest.TestCase):
         self.assertEqual(plan.build[plan.build.index("--byte-genome") + 1], str(host.byte_genome))
 
     def test_the_literal_is_ogl_00009s_record(self) -> None:
-        self.assertEqual(OGL_00009_COMMAND, recorded_command("OGL-00009"))
+        self.assertEqual(OGL_00009_COMMAND, recorded_command())
 
     def test_a_genotype_store_is_ogl_00009s_command_modernised(self) -> None:
         plan = recipe.plan_build("genotype_store", "AMR", Path(AMR_DIR), AUTOSOME_HOST)
-        recorded = shlex.split(recorded_command("OGL-00009"))
+        recorded = shlex.split(recorded_command())
         self.assertEqual(recorded[:4], ["pixi", "run", "-e", "dev"])
         self.assertEqual(recorded[4], "ogld")
         self.assertEqual(list(plan.build), ["opengwasdb", "ld", *recorded[5:]])
@@ -197,7 +201,7 @@ class TestTheRecipesCommandLines(unittest.TestCase):
         self.assertEqual(section["script"], "opengwasdb ld build --genotypes")
         self.assertEqual(
             section["commands"],
-            [recorded_command("OGL-00009").replace("ogld build", "opengwasdb ld build"),
+            [recorded_command().replace("ogld build", "opengwasdb ld build"),
              f"pixi run -e dev opengwasdb ld validate --threads 8 {AMR_GENOTYPE_STORE}"],
         )
         self.assertNotIn("inputs", section, "a build names no inputs")
@@ -231,7 +235,7 @@ class TestTheRecipeBuilds(TempCase):
         return recipe.Inputs(root / "pgen", root / "keep", root / "pcs", chroms=(21, 22), non_autosomes=(), ld_stores_root=root / "stores")
 
     def checksums(self, inputs: recipe.Inputs) -> dict[str, Any]:
-        """The published LD Store's provenance, in OGL-00003's shape (`ld-info-amr-ld-store-checksums.json`):
+        """The published LD Store's provenance, in the former OGL-00003's shape (`ld-info-amr-ld-store-checksums.json`):
         `source.sha256` holds the pgen family and the keep file, and the PC File's is `adjustment.pc_file.sha256`."""
         def digest(path: Path) -> str:
             return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -676,7 +680,7 @@ class TestTheAcceptanceComparison(unittest.TestCase):
     """Seam 3: `ld info` of the original and of the rebuilt Store, field by field."""
 
     def rebuilt(self) -> dict[str, Any]:
-        """OGL-00009's provenance as a rebuild at the locked engine would differ: the build's own fields."""
+        """The former OGL-00009's provenance as a rebuild at the locked engine would differ: the build's own fields."""
         info = copy.deepcopy(genotype_info())
         info["build"]["created_at"] = "2026-11-26T09:14:03Z"
         info["build"]["wall_seconds"] = 540.25
@@ -744,7 +748,7 @@ class TestTheAcceptanceComparison(unittest.TestCase):
         self.assertEqual(failed, ["build.started_at", "software.ogld"], "a nested software value is no version")
 
     def scanned(self) -> tuple[dict[str, Any], dict[str, Any]]:
-        """OGL-00009's provenance with its PC Check's first scan (the fixture is trimmed of it), twice."""
+        """The former OGL-00009's provenance with its PC Check's first scan (the fixture is trimmed of it), twice."""
         scan = {
             "local": False, "pc": "PC1", "ratio": 0.6910857870381278, "rest_null_q99": 0.018983386228505088,
             "rest_share": 0.45717029205198967, "window": "16:6021628-10021627",
@@ -856,7 +860,7 @@ class TestTheAcceptanceComparison(unittest.TestCase):
         self.assertIn("0" * 64, problems[0])
 
 
-#: The AMR LD Store's (OGL-00003) `pc_diagnostic`, from its `opengwasdb ld info`; the EUR fixture is trimmed of it.
+#: The former AMR LD Store's (OGL-00003) `pc_diagnostic`, from its `opengwasdb ld info`; the EUR fixture is trimmed of it.
 PC_DIAGNOSTIC = {
     "pairs": {"source": "opengwas/opengwasdb#405's seeded cross-chromosome pairs", "seed": 405, "n_pairs": 200000},
     "rate_r2_ge_0_01_unadjusted": 0.120365,
@@ -953,11 +957,11 @@ class TestWhatTheProvenanceMustRecord(unittest.TestCase):
 
 
 class TestTheCommittedRecords(unittest.TestCase):
-    """Which recorded Stores a rebuild can run: the Genotype Stores' `ogld build`, and OGL-00012's import (#542)."""
+    """Which recorded Stores a rebuild can run: the CPRA Genotype Stores' `opengwasdb ld build` (#576)."""
 
-    def test_only_ogl_00007_to_00012_and_00019_to_00023_are_runnable(self) -> None:
-        # OGL-00019 to OGL-00023 are #576's one-Store Genotype Stores (format 0.3.0): 25 chromosomes' filesets,
-        # Y's and MT's conversion records, the keep and the PC files. OGL-00024 is a conversion, not runnable.
+    def test_only_the_cpra_genotype_stores_ogl_00001_to_00005_are_runnable(self) -> None:
+        # One Store each (format 0.3.0): 25 chromosomes' filesets, Y's and MT's conversion records, the keep and
+        # the PC files. OGL-00006 is a conversion (`opengwasdb ld convert-legacy`), not runnable.
         ld_root = REPO_ROOT / record.LD_ROOT
         runnable = []
         for path in sorted(ld_root.glob("OGL-*/record.yaml")):
@@ -968,18 +972,13 @@ class TestTheCommittedRecords(unittest.TestCase):
                 self.assertIn("no runnable rebuild", str(refusal))
                 continue
             runnable.append(document["ld_id"])
-            if document["kind"] == "genotype_store" and document["provenance"]["format_version"] == "0.3.0":
-                self.assertEqual(len(plan.copies), 25 * 3 + 2 + 2, "25 filesets, 2 conversion records, keep and PCs")
-            elif document["kind"] == "genotype_store":
-                self.assertEqual(len(plan.copies), 22 * 3 + 2, "each chromosome's fileset, the keep and PC files")
-            else:
-                self.assertEqual(plan.copies, (), "an import reads its inputs where they are")
-        self.assertEqual(runnable, ["OGL-00007", "OGL-00008", "OGL-00009", "OGL-00010", "OGL-00011", "OGL-00012",
-                                    "OGL-00019", "OGL-00020", "OGL-00021", "OGL-00022", "OGL-00023"])
+            self.assertEqual((document["kind"], document["provenance"]["format_version"]), ("genotype_store", "0.3.0"))
+            self.assertEqual(len(plan.copies), 25 * 3 + 2 + 2, "25 filesets, 2 conversion records, keep and PCs")
+        self.assertEqual(runnable, ["OGL-00001", "OGL-00002", "OGL-00003", "OGL-00004", "OGL-00005"])
 
 
 class TestTheRealLdStoresChecksums(unittest.TestCase):
-    """OGL-00003's `opengwasdb ld info`, trimmed to `source`, `panel` and `adjustment.pc_file`
+    """The former OGL-00003's `opengwasdb ld info`, trimmed to `source`, `panel` and `adjustment.pc_file`
     (`fixtures/ld-info-amr-ld-store-checksums.json`, read from the Store on 25 November 2026)."""
 
     def provenance(self) -> dict[str, Any]:
@@ -1022,15 +1021,15 @@ class TestTheTool(unittest.TestCase):
 
     def test_a_record_without_a_runnable_rebuild_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            done = self.run_tool("rebuild", "OGL-00001", "--out", f"{tmp}/eur")
+            done = self.run_tool("rebuild", "OGL-00006", "--out", f"{tmp}/eur")
             self.assertEqual(done.returncode, 1, done.stderr)
-            self.assertIn("OGL-00001", done.stderr)
-            self.assertIn("scripts/build_hgdp1kgp.py", done.stderr)
+            self.assertIn("OGL-00006", done.stderr)
+            self.assertIn("convert-legacy", done.stderr)
             self.assertFalse(Path(tmp, "eur").exists())
 
     def test_compare_holds_n_to_the_keep_file(self) -> None:
         """Plan C compares with `--keep`, so `panel.n` is held to the keep file. The engine is a stand-in
-        on PATH that prints OGL-00009's `ld info` for either Store."""
+        on PATH that prints the former OGL-00009's `ld info` for either Store."""
         with tempfile.TemporaryDirectory() as name:
             tmp = Path(name)
             (tmp / "info.json").write_text(json.dumps(genotype_info()), encoding="utf-8")

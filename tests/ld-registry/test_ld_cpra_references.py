@@ -13,7 +13,7 @@ Four seams, and only these:
 3. a CPRA-native panel's declaration names its digest, its Byte Genome digest
    and its source Stores by OGL id and engine digest; the index refuses one
    whose source is not a record of that digest, or of another genome;
-4. the real records and declarations: OGL-00019 to OGL-00029.
+4. the real records and declarations: OGL-00001 to OGL-00010.
 
 No test opens a Store or a panel directory: writes take a stub `ld info`, and
 the real records' digests are literals read from the Stores on 7 December 2026
@@ -43,7 +43,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 REFERENCE_RESOURCES = Path("resources", "reference-resources")
 GENOME = "263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258"
-PERSON = {"label": "a label", "status": "built", "licence": "to confirm", "used_for": "a use",
+PERSON = {"label": "a label", "status": "built", "licence": "to confirm", "access_posture": "public",
+          "used_for": "a use",
           "rebuild": {"repository": "opengwas/opengwasdb", "version": "v0", "script": "s", "commands": ["c"]}}
 
 
@@ -59,7 +60,7 @@ def one_store_info() -> dict[str, Any]:
 
 
 def converted_info() -> dict[str, Any]:
-    """OGL-00012's trimmed `ld info`, made a 0.3.0 CPRA conversion in the shape #532's Store records."""
+    """The sorted-form Pan-UKB EUR Store's trimmed `ld info`, made a 0.3.0 CPRA conversion in the shape #532's Store records."""
     info = json.loads((FIXTURES / "ld-info-panukb-eur.json").read_text(encoding="utf-8"))
     info["format_version"] = "0.3.0"
     info["cpra_normal_form"] = {"alleles": "ref_alt", "signed_for": "alt", "indels": "left_aligned",
@@ -211,6 +212,8 @@ def cpra_panel_declaration(sources: list[dict[str, Any]], sequence: str = GENOME
         "status": "available",
         "used_for": "reference completion",
         "licence": "to confirm",
+
+        "access_posture": "public",
     }
 
 
@@ -293,36 +296,36 @@ class TestACpraPanelsLineage(TempCase):
 
 # What each artifact recorded when read on 7 December 2026, after its move.
 STORES = {
-    "OGL-00019": ("genotype_store", "hgdp1kgp-v2-EUR", "EUR",
+    "OGL-00001": ("genotype_store", "hgdp1kgp-v2-EUR", "EUR",
                   "21021c04d52b38d1876e3e8fc246667841686f58a81ff82dd2b70e3ed03e5715",
                   "/data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store"),
-    "OGL-00020": ("genotype_store", "hgdp1kgp-v2-AFR", "AFR",
+    "OGL-00002": ("genotype_store", "hgdp1kgp-v2-AFR", "AFR",
                   "c09582c312b78a3b4f34f0729310a89ecbbc6ee817ec49dd20a1a8218aadb8a8",
                   "/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR-k10-genotype-0.3.0-c09582c3/hgdp1kgp-v2-AFR-k10.store"),
-    "OGL-00021": ("genotype_store", "hgdp1kgp-v2-AMR", "AMR",
+    "OGL-00003": ("genotype_store", "hgdp1kgp-v2-AMR", "AMR",
                   "423676f0ada572d4a69fc7fbd8f22eb78c12ff3cff5b21a2719bd6f2640636a2",
                   "/data/opengwasdb/ld-stores/hgdp1kgp-v2-AMR-k10-genotype-0.3.0-423676f0/hgdp1kgp-v2-AMR-k10.store"),
-    "OGL-00022": ("genotype_store", "hgdp1kgp-v2-EAS", "EAS",
+    "OGL-00004": ("genotype_store", "hgdp1kgp-v2-EAS", "EAS",
                   "fd1d793fa36150201cdccb9cff6ab216b47c6676f7d8441938e03d0a04fff6d1",
                   "/data/opengwasdb/ld-stores/hgdp1kgp-v2-EAS-k10-genotype-0.3.0-fd1d793f/hgdp1kgp-v2-EAS-k10.store"),
-    "OGL-00023": ("genotype_store", "hgdp1kgp-v2-SAS", "SAS",
+    "OGL-00005": ("genotype_store", "hgdp1kgp-v2-SAS", "SAS",
                   "ab55bf54053ee88c25d2a6e9910ec2745b6853ee458e849a36950abb18f2aec9",
                   "/data/opengwasdb/ld-stores/hgdp1kgp-v2-SAS-k10-genotype-0.3.0-ab55bf54/hgdp1kgp-v2-SAS-k10.store"),
-    "OGL-00024": ("ld_store", "Pan-UKB-EUR", "EUR",
+    "OGL-00006": ("ld_store", "Pan-UKB-EUR", "EUR",
                   "9a85199ab110d88a29ccc7351048046f485e331e85cd360aa0900d86fad69cbd",
                   "/data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store"),
 }
 PANELS = {
-    "OGL-00025": ("panukb-hgdp1kgp-cpra-eur-ld-f22266a1", "EUR",
-                  "f22266a1f0fdea17244c8c7daf3dda17dc668626e8d928f09ad90d91b419a300", ["OGL-00024", "OGL-00019"]),
-    "OGL-00026": ("hgdp1kgp-v2-cpra-afr-ld-00c20e1c", "AFR",
-                  "00c20e1c54afc59c8a715e91c59a4f97b425bb3dc14c333a5b428cf607956ac2", ["OGL-00020"]),
-    "OGL-00027": ("hgdp1kgp-v2-cpra-amr-ld-d31c36b5", "AMR",
-                  "d31c36b5904f6e6fc65f172092e9577d9e807794623fd125e26dda76fd0581ed", ["OGL-00021"]),
-    "OGL-00028": ("hgdp1kgp-v2-cpra-eas-ld-9b18a84e", "EAS",
-                  "9b18a84eb72ef79299c4cf21c613c1dbf3b6286a0f95d855299bfca27cee824f", ["OGL-00022"]),
-    "OGL-00029": ("hgdp1kgp-v2-cpra-sas-ld-4a26006f", "SAS",
-                  "4a26006feb1f3ef92e1ddc2e03f5150feb84f44fe4d566f5e68f34bef09de579", ["OGL-00023"]),
+    "OGL-00007": ("panukb-hgdp1kgp-cpra-eur-ld-f22266a1", "EUR",
+                  "f22266a1f0fdea17244c8c7daf3dda17dc668626e8d928f09ad90d91b419a300", ["OGL-00006", "OGL-00001"]),
+    "OGL-00008": ("hgdp1kgp-v2-cpra-afr-ld-00c20e1c", "AFR",
+                  "00c20e1c54afc59c8a715e91c59a4f97b425bb3dc14c333a5b428cf607956ac2", ["OGL-00002"]),
+    "OGL-00011": ("hgdp1kgp-v2-cpra-amr-ld-d31c36b5", "AMR",
+                  "d31c36b5904f6e6fc65f172092e9577d9e807794623fd125e26dda76fd0581ed", ["OGL-00003"]),
+    "OGL-00009": ("hgdp1kgp-v2-cpra-eas-ld-9b18a84e", "EAS",
+                  "9b18a84eb72ef79299c4cf21c613c1dbf3b6286a0f95d855299bfca27cee824f", ["OGL-00004"]),
+    "OGL-00010": ("hgdp1kgp-v2-cpra-sas-ld-4a26006f", "SAS",
+                  "4a26006feb1f3ef92e1ddc2e03f5150feb84f44fe4d566f5e68f34bef09de579", ["OGL-00005"]),
 }
 
 
@@ -360,11 +363,11 @@ class TestTheRealReferences(unittest.TestCase):
                 self.assertNotIn("/scratch/532-convert/panukb-EUR-X-k15-cpra.store", text)
 
     def test_the_cpra_ld_store_records_its_donor(self) -> None:
-        donor = self.records["OGL-00024"]["provenance"]["source_description"]["converted_from"]
+        donor = self.records["OGL-00006"]["provenance"]["source_description"]["converted_from"]
         self.assertEqual((donor["path"], donor["format_version"], donor["provenance_sha256"]),
                          ("/data/opengwasdb/ld-stores/panukb-EUR-X-k15/panukb-EUR-X-k15.store", "0.2.0",
                           "4993e6b57b4644ff8b1815f31b675293e7d9501371ead522b47b99ad7050b94a"))
-        self.assertEqual(self.records["OGL-00024"]["licence"], "CC BY 4.0")
+        self.assertEqual(self.records["OGL-00006"]["licence"], "CC BY 4.0")
 
     def test_each_panel_names_its_digest_genome_and_sources_by_id_and_engine_digest(self) -> None:
         for ld_id, (resource_id, ancestry, digest, sources) in PANELS.items():

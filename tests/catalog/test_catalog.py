@@ -1757,15 +1757,22 @@ class LdResourcesTest(TempDirCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        """One build of OGL-00001 and two panels, for the tests that only read the table."""
+        """One build of OGL-00001, a listed panel and an unlisted one, for the tests that only read the table.
+
+        The listed panel is the calibration control with its `ld.bytes` taken out, so one count is unknown. A
+        CPRA-native panel would need its source records too (`ld_registry.panels.lineage_errors`)."""
         cls.tmp_shared = Path(tempfile.mkdtemp(prefix="analysis_catalog_ld_"))
         registry = cls.tmp_shared / "stores"
         document = yaml.safe_load(cls.RECORD.read_text(encoding="utf-8"))
         (registry / "ld" / "OGL-00001").mkdir(parents=True)
         (registry / "ld" / "OGL-00001" / "record.yaml").write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
         source = paths.REPO_ROOT / "resources" / "reference-resources"
-        for resource_id in ("ukb-hg38-eur-ld", "hgdp1kgp-hg38-ld"):
+        for resource_id in ("hgdp1kgp-hg38-eur-calibration", "ukb-hg38-eur-ld"):
             shutil.copytree(source / resource_id, cls.tmp_shared / "resources" / "reference-resources" / resource_id)
+        calibration = cls.tmp_shared / "resources" / "reference-resources" / "hgdp1kgp-hg38-eur-calibration" / "resource.yaml"
+        declared = yaml.safe_load(calibration.read_text(encoding="utf-8"))
+        del declared["ld"]["bytes"]
+        calibration.write_text(yaml.safe_dump(declared, sort_keys=False), encoding="utf-8")
         cls.shared_root = cls.tmp_shared / "artifact-root"
         cls.shared_root.mkdir()
         build_catalog(registry, cls.shared_root)
@@ -1807,7 +1814,7 @@ class LdResourcesTest(TempDirCase):
 
         names = [r[1] for r in self.shared("PRAGMA table_info(ld_resources)")]
         self.assertEqual(names, list(ld_rows.COLUMNS))
-        self.assertEqual(names[-1], "default")
+        self.assertEqual(names[-2:], ["default", "access_posture"])
 
     def test_values_are_typed_and_a_missing_value_is_null(self) -> None:
         row = self.shared_row()
@@ -1817,6 +1824,7 @@ class LdResourcesTest(TempDirCase):
         )
         self.assertEqual(row["store_bytes"], 79279262640)
         self.assertEqual(row["build_wall_s"], 2029)
+        self.assertEqual(row["access_posture"], "public")
         for missing in ("t_partner", "n_blocks", "genotype_bytes", "default"):
             self.assertIsNone(row[missing], missing)
         types = {
@@ -1834,7 +1842,7 @@ class LdResourcesTest(TempDirCase):
         target = self.tmp / "resources" / "reference-resources"
         for resource_id in resource_ids:
             shutil.copytree(source / resource_id, target / resource_id)
-        return target / "ukb-hg38-eur-ld" / "resource.yaml"
+        return target / resource_ids[0] / "resource.yaml"
 
     def test_a_panel_is_a_row_with_typed_counts_and_null_for_unknown_ones(self) -> None:
         connection = sqlite3.connect(self.shared_root / "catalog" / "current" / "catalog.sqlite")
@@ -1843,16 +1851,15 @@ class LdResourcesTest(TempDirCase):
             rows = {r["ld_id"]: dict(r) for r in connection.execute("SELECT * FROM ld_resources WHERE kind = 'ld_panel'")}
         finally:
             connection.close()
-        self.assertEqual(sorted(rows), ["OGL-00013", "OGL-00014", "OGL-00015", "OGL-00016"])
-        afr = rows["OGL-00014"]
-        self.assertEqual((afr["ancestry"], afr["n_variants"], afr["n_blocks"], afr["store_bytes"]), ("AFR", 14136388, 1580, 61615133621))
-        ukb = rows["OGL-00013"]
-        self.assertEqual(ukb["n_blocks"], 1357)
-        for unknown in ("n_variants", "store_bytes"):
-            self.assertIsNone(ukb[unknown], unknown)
+        # The unlisted sorted-form panel (ukb-hg38-eur-ld, #576) gives no row.
+        self.assertEqual(sorted(rows), ["OGL-00012"])
+        eur = rows["OGL-00012"]
+        self.assertEqual((eur["ancestry"], eur["n"], eur["n_variants"], eur["n_blocks"], eur["access_posture"]),
+                         ("EUR", 771, 9783946, 1357, "public"))
+        self.assertIsNone(eur["store_bytes"], "a count the declaration does not hold")
         self.assertEqual(
-            self.shared("SELECT typeof(n_variants), typeof(n_blocks), typeof(store_bytes) FROM ld_resources WHERE ld_id = 'OGL-00014'"),
-            [("integer", "integer", "integer")],
+            self.shared("SELECT typeof(n_variants), typeof(n_blocks), typeof(store_bytes) FROM ld_resources WHERE ld_id = 'OGL-00012'"),
+            [("integer", "integer", "null")],
         )
 
     def test_the_table_has_the_rows_the_index_writes(self) -> None:
@@ -1864,16 +1871,16 @@ class LdResourcesTest(TempDirCase):
         with open(self.tmp_shared / "ld-resources.tsv", encoding="utf-8", newline="") as handle:
             tsv_ids = [r["ld_id"] for r in csv.DictReader(handle, delimiter="\t")]
         self.assertEqual([r[0] for r in self.shared("SELECT ld_id FROM ld_resources ORDER BY ld_id")], tsv_ids)
-        self.assertEqual(len(tsv_ids), 5)
+        self.assertEqual(len(tsv_ids), 2)
 
     def test_a_panel_declaration_change_gives_a_new_version(self) -> None:
-        declaration = self.put_panels("ukb-hg38-eur-ld")
+        declaration = self.put_panels("hgdp1kgp-hg38-eur-calibration")
         first = catalog_publish.compute_version(self.registry, [])
         declaration.write_text(declaration.read_text(encoding="utf-8") + "\n# a change\n", encoding="utf-8")
         self.assertNotEqual(catalog_publish.compute_version(self.registry, []), first)
 
     def test_a_declaration_that_is_not_a_panel_is_not_hashed(self) -> None:
-        self.put_panels("ukb-hg38-eur-ld")
+        self.put_panels("hgdp1kgp-hg38-eur-calibration")
         other = self.tmp / "resources" / "reference-resources" / "other" / "resource.yaml"
         other.parent.mkdir()
         other.write_text("kind: something_else\n", encoding="utf-8")
@@ -1882,7 +1889,7 @@ class LdResourcesTest(TempDirCase):
         self.assertEqual(catalog_publish.compute_version(self.registry, []), first)
 
     def test_a_panel_declaration_error_refuses_the_build(self) -> None:
-        declaration = self.put_panels("ukb-hg38-eur-ld")
+        declaration = self.put_panels("hgdp1kgp-hg38-eur-calibration")
         declaration.write_text(declaration.read_text(encoding="utf-8").replace("ld_ids", "ld_idz"), encoding="utf-8")
         with self.assertRaises(CatalogError):
             self.build()

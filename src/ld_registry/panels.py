@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from manifest_generation.release_config import ACCESS_POSTURES
 from ogstores.resources import (
     DECLARATION_FILENAME,
     REFERENCE_RESOURCES_DIR,
@@ -36,6 +37,9 @@ PANEL_PROVENANCE = "genotypes"
 CPRA_PANEL = "cpra_panel"
 #: Each `cpra_panel.sources` entry: the source Store's record, kind, panel id and engine digest (ADR 0106 §4).
 SOURCE_FIELDS = ("ld_id", "kind", "id", "digest")
+#: Why a panel declaration has no rows (#576): a panel the registry no longer lists says so, and why, in place
+#: of its `ld_ids`. A declaration with neither is refused, so a forgotten id is never a missing row.
+UNLISTED = "unlisted"
 
 
 class PanelError(ValueError):
@@ -109,10 +113,27 @@ def _cpra_panel(where: Path, document: Mapping[str, Any]) -> Mapping[str, Any] |
     return section
 
 
+def _listed(where: Path, document: Mapping[str, Any]) -> bool:
+    """Whether the registry lists the declaration: it gives `ld_ids`, or `unlisted` and why, never both or neither."""
+    reason = document.get(UNLISTED)
+    if reason is None:
+        return True
+    if not isinstance(reason, str) or not reason.strip():
+        raise PanelError(f"{where}: {UNLISTED} must say why the registry does not list the panel")
+    if "ld_ids" in document:
+        raise PanelError(f"{where}: declares both ld_ids and {UNLISTED}: a listed panel has ids, an unlisted one none")
+    return False
+
+
 def _rows(where: Path, document: Mapping[str, Any]) -> list[dict[str, Value]]:
+    if not _listed(where, document):
+        return []
     for field in ("resource_id", "used_for", "licence"):
         if not document.get(field):
             raise PanelError(f"{where}: {field} is required for an ld_panel")
+    if document.get("access_posture") not in ACCESS_POSTURES:
+        raise PanelError(f"{where}: access_posture {document.get('access_posture')!r} is not one of "
+                         f"{', '.join(ACCESS_POSTURES)}")
     _cpra_panel(where, document)
     ancestries = _ancestries(where, document)
     several = len(ancestries) > 1
@@ -167,6 +188,7 @@ def _rows(where: Path, document: Mapping[str, Any]) -> list[dict[str, Value]]:
                 "location": _location(document, ancestry, several),
                 "record": (REFERENCE_RESOURCES_DIR / resource_id / DECLARATION_FILENAME).as_posix(),
                 "notes": document.get("index_notes"),
+                "access_posture": document["access_posture"],
             }
         )
         for ancestry in ancestries

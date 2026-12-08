@@ -20,11 +20,17 @@ import yaml
 
 from yardstick.fixture import write_byte_genome_for, write_pgen_chromosomes
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 CHROMS = (21, 22)
 N_SAMPLES = 60
 N_VARIANTS = 300
 LD_ID, GENOTYPE_ID = "OGL-00006", "OGL-00007"
+#: The template of each kind: the former OGL-00006 (the sorted-form EUR LD Store with Partner Rows) and OGL-00007
+#: (the EUR 0.1.0 Genotype Store), as committed until they left the registry with stores#576, but for their
+#: `access_posture`. The ids above are the fixture's; today's OGL-00006 and OGL-00007 are other references.
+TEMPLATES = {
+    "ld_store": Path(__file__).resolve().parent / "fixtures" / "record-former-ogl-00006.yaml",
+    "genotype_store": Path(__file__).resolve().parent / "fixtures" / "record-former-ogl-00007.yaml",
+}
 
 
 def build_stores(root: Path) -> dict[str, Path]:
@@ -50,14 +56,14 @@ def build_stores(root: Path) -> dict[str, Path]:
 
 
 def record(ld_id: str, kind: str, location: Path, **provenance: Any) -> dict[str, Any]:
-    """A valid record of `kind` at `location`: the committed record of the same kind, relocated.
+    """A valid record of `kind` at `location`: the template of that kind, relocated.
 
     `provenance` overrides its provenance's fields; a value of None removes the field.
     """
-    document = copy.deepcopy(yaml.safe_load((REPO_ROOT / "stores" / "ld" / {"ld_store": LD_ID, "genotype_store": GENOTYPE_ID}[kind] / "record.yaml").read_text()))
+    document = copy.deepcopy(yaml.safe_load(TEMPLATES[kind].read_text(encoding="utf-8")))
     document["ld_id"] = ld_id
     document["location"] = str(location)
-    # OGL-00006 is an overlay whose links point into OGL-00001; a fixture Store has no links.
+    # The former OGL-00006 is an overlay whose links pointed into the former OGL-00001; a fixture Store has none.
     document["measured"].pop("links", None)
     document.pop("unrecorded_targets", None)
     for key, value in provenance.items():

@@ -1,9 +1,9 @@
 - **The 0.4.0 rebuild's CPRA LD references and completion panels are registered, each with its kind, Byte Genome
   digest, own digest and source Stores (stores#576, opengwasdb#526).**
-  - OGL-00019 to OGL-00023 are the five one-Store HGDP+1kGP Genotype Stores (format 0.3.0, ADR 0113), and OGL-00024
+  - OGL-00001 to OGL-00005 are the five one-Store HGDP+1kGP Genotype Stores (format 0.3.0, ADR 0113), and OGL-00006
     is the Pan-UKB EUR CPRA LD Store converted from its 0.2.0 donor (opengwasdb#532). They are under
     `/data/opengwasdb/ld-stores/<label>-<kind>-0.3.0-<digest8>/`, beside the 0.1.0 Stores, which are unchanged.
-  - OGL-00025 is the EUR composite panel (opengwasdb#539), and OGL-00026 to OGL-00029 are the AFR, AMR, EAS and SAS
+  - OGL-00007 is the EUR composite panel (opengwasdb#539), and OGL-00008 to OGL-00011 are the AFR, EAS, SAS and AMR
     panels (opengwasdb#428). Each is `resources/reference-resources/<resource_id>/resource.yaml`, under
     `/data/opengwasdb/reference/<resource_id>/panel/<ANC>`. The EUR panel's UK Biobank regions file is committed beside
     its declaration.

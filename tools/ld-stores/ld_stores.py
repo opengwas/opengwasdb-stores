@@ -4,7 +4,7 @@
     pixi run ld-stores build --kind ld_store|genotype_store --panel AMR --out DIR --ld-id OGL-NNNNN
     pixi run ld-stores import --ancestry EUR --metadata M --variants V --chain C (--fasta F | --byte-genome B) \
         --work WORK --out STORE (--ld-id OGL-NNNNN | --plan-only)
-    pixi run ld-stores rebuild OGL-00009 --out DIR [--plan-only]
+    pixi run ld-stores rebuild OGL-00001 --out DIR [--plan-only]
     pixi run ld-stores compare ORIGINAL REBUILT [--keep KEEP]
     pixi run ld-stores compare-plan PLAN REFERENCE
 

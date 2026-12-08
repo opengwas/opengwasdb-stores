@@ -21,6 +21,8 @@ from typing import Any, NamedTuple
 
 import yaml
 
+from manifest_generation.release_config import ACCESS_POSTURES
+
 from ld_registry.ids import is_valid_ld_id
 
 RECORD_FILENAME = "record.yaml"
@@ -199,6 +201,8 @@ FIELDS: tuple[Field, ...] = (
     Field("label", PERSON, True, _text),
     Field("status", PERSON, True, _one_of(STATUSES)),
     Field("licence", PERSON, True, _text),
+    # Who may read it, in the Store Releases' vocabulary (`release.yaml`'s `access_posture`; #552).
+    Field("access_posture", PERSON, True, _one_of(ACCESS_POSTURES)),
     # The Store a consumer takes for its ancestry (#537, ogdb-api#195).
     Field("default", PERSON, False, _true),
     Field("used_for", PERSON, True, _text),

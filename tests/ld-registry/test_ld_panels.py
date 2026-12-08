@@ -60,6 +60,8 @@ def multi_declaration() -> dict[str, Any]:
         "status": "available",
         "used_for": USED_FOR,
         "licence": "to confirm",
+
+        "access_posture": "public",
     }
 
 
@@ -80,6 +82,8 @@ def single_declaration() -> dict[str, Any]:
         "status": "available",
         "used_for": USED_FOR,
         "licence": "restricted: somebody",
+
+        "access_posture": "public",
     }
 
 
@@ -163,6 +167,41 @@ class TestReadingAPanel(PanelCase):
             panels.panel_rows(self.resources)
         for needle in (str(path), "AFR", "EAS"):
             self.assertIn(needle, str(caught.exception))
+
+    def test_an_unlisted_declaration_gives_no_row(self) -> None:
+        document = multi_declaration()
+        del document["ld_ids"]
+        document["unlisted"] = "Sorted form; left the registry (#576)."
+        write_resource(self.repo, document)
+        write_resource(self.repo, single_declaration())
+        self.assertEqual([row["ld_id"] for row in panels.panel_rows(self.resources)], ["OGL-00042"])
+
+    def test_an_unlisted_declaration_with_ids_or_without_a_reason_is_refused(self) -> None:
+        for reason, keep_ids in (("Sorted form.", True), ("", False), ("  ", False), (True, False)):
+            with self.subTest(reason=reason, keep_ids=keep_ids):
+                document = multi_declaration()
+                if not keep_ids:
+                    del document["ld_ids"]
+                document["unlisted"] = reason
+                path = write_resource(self.repo, document)
+                with self.assertRaises(panels.PanelError) as caught:
+                    panels.panel_rows(self.resources)
+                self.assertIn(str(path), str(caught.exception))
+                self.assertIn("unlisted", str(caught.exception))
+
+    def test_a_missing_or_unknown_access_posture_is_refused_never_defaulted(self) -> None:
+        for posture in (None, "", "open", "Public"):
+            with self.subTest(posture=posture):
+                document = single_declaration()
+                if posture is None:
+                    del document["access_posture"]
+                else:
+                    document["access_posture"] = posture
+                path = write_resource(self.repo, document)
+                with self.assertRaises(panels.PanelError) as caught:
+                    panels.panel_rows(self.resources)
+                self.assertIn(str(path), str(caught.exception))
+                self.assertIn("access_posture", str(caught.exception))
 
     def test_an_id_that_is_not_an_ld_id_or_is_used_twice_is_refused(self) -> None:
         document = multi_declaration()
@@ -263,8 +302,8 @@ class TestTypedCounts(PanelCase):
         self.assertIn("EUR", str(caught.exception))
 
     def test_the_committed_declarations_pass(self) -> None:
-        # The draft's six, and #576's five CPRA-native panels.
-        self.assertEqual(len(panels.panel_rows(REPO_ROOT / "resources" / "reference-resources")), 11)
+        # #576's five CPRA-native panels and the calibration control; the sorted-form panels are unlisted.
+        self.assertEqual(len(panels.panel_rows(REPO_ROOT / "resources" / "reference-resources")), 6)
 
 
 class TestDeclarationFiles(PanelCase):
@@ -342,50 +381,59 @@ class TestIdCollision(PanelCase):
         self.assertEqual(ids, ["OGL-00001", "OGL-00040", "OGL-00041"])
 
 
-# The draft's rows OGL-00013 to OGL-00018 (#496's comment): (label, ancestry, status, n, n_variants, n_blocks).
-# Its `bytes` came from `du -sb` and are not compared here; see the report.
-DRAFT = {
-    "OGL-00013": ("ukb-hg38-eur-ld", "EUR", "available", 49766, None, 1357),
-    "OGL-00014": ("hgdp1kgp-hg38-ld (AFR)", "AFR", "available", 804, 14136388, 1580),
-    "OGL-00015": ("hgdp1kgp-hg38-ld (EAS)", "EAS", "available", 817, 8728585, 1120),
-    "OGL-00016": ("hgdp1kgp-hg38-ld (SAS)", "SAS", "available", 783, 9618254, 1267),
-    "OGL-00017": ("hgdp1kgp-hg38-amr-ld", "AMR", "available", 345, 12669255, 1357),
-    "OGL-00018": ("hgdp1kgp-hg38-eur-calibration", "EUR", "available", 771, 9783946, 1357),
+#: The listed panels since #576: (label, ancestry, status, n, n_variants, n_blocks). The CPRA-native panels'
+#: counts are their declarations', measured by `tools/ld-panel/measure_panel.py`; the EUR composite has two
+#: source panels, so no one `n`.
+CPRA_USED_FOR = "reference completion in the 0.4.0 rebuild (opengwasdb complete-dense, complete-hybrid, complete-ragged)"
+LISTED = {
+    "OGL-00007": ("panukb-hgdp1kgp-cpra-eur-ld-f22266a1", "EUR", "available", None, 20842455, 1459),
+    "OGL-00008": ("hgdp1kgp-v2-cpra-afr-ld-00c20e1c", "AFR", "available", 608, 10283793, 1682),
+    "OGL-00009": ("hgdp1kgp-v2-cpra-eas-ld-9b18a84e", "EAS", "available", 724, 6577663, 1222),
+    "OGL-00010": ("hgdp1kgp-v2-cpra-sas-ld-4a26006f", "SAS", "available", 672, 7229197, 1369),
+    "OGL-00011": ("hgdp1kgp-v2-cpra-amr-ld-d31c36b5", "AMR", "available", 341, 5987412, 1459),
+    "OGL-00012": ("hgdp1kgp-hg38-eur-calibration", "EUR", "available", 771, 9783946, 1357),
 }
+#: The sorted-form completion panels, formerly OGL-00013 to OGL-00017: declared, because the 0.3.0 Build
+#: Recipes name them, and unlisted (#576).
+UNLISTED = ("ukb-hg38-eur-ld", "hgdp1kgp-hg38-ld", "hgdp1kgp-hg38-amr-ld")
 
 
 class TestTheRealDeclarations(unittest.TestCase):
-    """Seam 4: the committed `resource.yaml` files against the draft."""
+    """Seam 4: the committed `resource.yaml` files."""
 
     def setUp(self) -> None:
         self.found = {row["ld_id"]: row for row in panels.panel_rows(REPO_ROOT / REFERENCE_RESOURCES)}
 
-    def test_the_six_ids_are_the_drafts(self) -> None:
-        # OGL-00025 to OGL-00029 are #576's CPRA-native panels (tests/ld-registry/test_ld_cpra_references.py).
-        cpra = [f"OGL-000{n}" for n in range(25, 30)]
-        self.assertEqual(sorted(self.found), sorted([*DRAFT, *cpra]))
+    def test_the_listed_ids_are_the_cpra_panels_and_the_calibration_control(self) -> None:
+        self.assertEqual(sorted(self.found), sorted(LISTED))
 
-    def test_each_row_has_the_drafts_label_ancestry_status_n_variants_and_blocks(self) -> None:
-        for ld_id, (label, ancestry, status, n, n_variants, n_blocks) in DRAFT.items():
+    def test_each_row_has_its_label_ancestry_status_n_variants_and_blocks(self) -> None:
+        for ld_id, (label, ancestry, status, n, n_variants, n_blocks) in LISTED.items():
             with self.subTest(ld_id=ld_id):
                 row = self.found[ld_id]
                 self.assertEqual(
                     (row["label"], row["ancestry"], row["status"], row["n"], row["n_variants"], row["n_blocks"]),
                     (label, ancestry, status, n, n_variants, n_blocks),
                 )
+                self.assertEqual(row["access_posture"], "public")
 
-    def test_the_ukb_panels_size_is_not_declared(self) -> None:
-        self.assertIsNone(self.found["OGL-00013"]["n_variants"])
-        self.assertIsNone(self.found["OGL-00013"]["store_bytes"])
-        self.assertEqual(self.found["OGL-00013"]["licence"], "restricted: UK Biobank")
+    def test_the_sorted_form_panels_are_declared_but_unlisted(self) -> None:
+        for resource_id in UNLISTED:
+            with self.subTest(resource_id=resource_id):
+                declared = yaml.safe_load((REPO_ROOT / REFERENCE_RESOURCES / resource_id / "resource.yaml").read_text(
+                    encoding="utf-8"))
+                self.assertEqual(declared["kind"], "ld_panel")
+                self.assertNotIn("ld_ids", declared)
+                self.assertIn("#576", declared["unlisted"])
+                self.assertNotIn(resource_id, {row["label"].split(" (")[0] for row in self.found.values()})
 
     def test_the_calibration_panels_role_is_its_used_for_not_its_status(self) -> None:
-        row = self.found["OGL-00018"]
+        row = self.found["OGL-00012"]
         self.assertEqual(row["status"], "available")
         self.assertEqual(row["used_for"], "calibration control; not used for completion")
-        for ld_id in DRAFT:
-            if ld_id != "OGL-00018":
-                self.assertEqual(self.found[ld_id]["used_for"], USED_FOR)
+        for ld_id in LISTED:
+            if ld_id != "OGL-00012":
+                self.assertEqual(self.found[ld_id]["used_for"], CPRA_USED_FOR)
 
     def test_the_committed_declarations_never_name_the_ukb_directory_as_a_measured_size(self) -> None:
         text = (REPO_ROOT / REFERENCE_RESOURCES / "ukb-hg38-eur-ld" / "resource.yaml").read_text(encoding="utf-8")

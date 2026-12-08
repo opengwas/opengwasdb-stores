@@ -55,7 +55,7 @@ CHROMS: tuple[int, ...] = tuple(map(int, record.AUTOSOMES))
 #: (k 10 of target 10, k_min 5, mac_min 20, info_min null, r_scale 511) and
 #: build92.sh's command line. `--t-partner` is the owner's 0.01 for these panels
 #: (opengwasdb ADR 0097); the engine has no default for it or for `--r-scale`.
-#: The Genotype Stores were built with it; the LD Stores OGL-00001 to 00005
+#: The Genotype Stores were built with it; the former LD Stores OGL-00001 to 00005
 #: were not (no Partner Rows), so an LD Store this recipe builds differs from them.
 K = 10
 K_MIN = 5

@@ -5,6 +5,7 @@ kind: ld_store
 label: hgdp1kgp-v2-EUR-k10
 status: served
 licence: to confirm
+access_posture: public
 used_for: 'Data API LD: matrix, region, proxies, clump'
 issue: ogld#7
 notes: served by ogdb-api (OGDB_LD_STORES); stays as the reference answers are checked against

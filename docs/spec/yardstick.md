@@ -30,6 +30,8 @@ result means, so a change bumps `workload_id`, and this section says why.
 | OGS-00011 | Hybrid | gwas, Reference-Completed, with `hm3` | measured |
 | OGS-00027 | Ragged | cis | measured |
 
+`yardstick-7` drops the LD section (opengwas/opengwasdb-stores#576). Its two Stores, the former OGL-00006 and OGL-00007 (sorted form), left the LD Store Registry on 8 December 2026, when the CPRA references were renumbered from OGL-00001 (ADR 0042's amendment), and today's OGL-00006 and OGL-00007 are other references: the Pan-UKB EUR CPRA LD Store and the EUR composite completion panel. Its fixed variant lists and its clump input are ALID-keyed, so they cannot be re-pointed at a CPRA reference; an LD section measuring the CPRA references is a later workload. The GWAS section is `yardstick-6`'s and `yardstick-4`'s unchanged, so its timings compare with theirs as they stand. A committed `yardstick-6` result keeps its `ld` rows: their ids are the former ids.
+
 `yardstick-6` adds the LD section of opengwas/opengwasdb-stores#504 (below, "The LD section"): one LD Store and one Genotype Store, measured in the same run and written to the same result file, under its own `ld` key. The GWAS section is `yardstick-4`'s unchanged, Stores, inputs and measures alike, so its timings compare with `yardstick-4` results as they stand. `yardstick-5` was the same section measuring OGL-00001, which has no Partner Rows; it was committed (opengwas/opengwasdb-stores@6d3c354b) but never run for a committed result, and the id is not reused.
 
 `yardstick-4` is the workload of opengwas/opengwasdb-stores#503: one Store per GWAS Store Layout, every query type the engine's facade exposes, and a fixed set of scattered inputs, so that a trend across engine versions compares like with like. It changes what is measured, so every earlier result describes a different workload:
@@ -89,7 +91,10 @@ walk the Store (`bytes_on_disk`) is `unavailable` too, never a partial total.
 
 ## The LD section
 
-The workload's `ld` key, and the result's (#504). It measures the two kinds the
+The workload's `ld` key, and the result's (#504). **No committed workload has
+one since `yardstick-7`.** The runner, the validator and this section still
+describe one, as `yardstick-6` measured it, and every id below is a former id
+(the sorted-form records of before 8 December 2026). It measures the two kinds the
 LD Store Registry records (docs/spec/ld-store-registry.md), both HGDP+1kGP EUR
 k = 10 with Partner Rows, so the kind is the only difference:
 
