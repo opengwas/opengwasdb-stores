@@ -51,7 +51,7 @@ both formats and hosted releases stay `0.2.x`.
 ### Engines within a phase
 
 Only a step that continues another engine's output is held to that engine. An
-interrupted `complete-dense` or `complete-hybrid` resumes only under the engine that started it, as
+interrupted `complete-dense`, `complete-hybrid` or `complete-ragged` resumes only under the engine that started it, as
 `complete.started.json` names it. A start record written before #410 names
 none: its checkpoint resumes only when every step record of its phase names one
 engine and that engine is installed, and is otherwise refused, naming both.
