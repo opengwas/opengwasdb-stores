@@ -1,6 +1,6 @@
 store_id: OGS-00017
 layout: dense
-completion_state: observed_only
+completion_state: reference_completed
 build:
   command: build-dense-vcf
   options:
@@ -9,7 +9,25 @@ build:
     n-workers: 16
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+complete:
+  command: complete-dense
+  options:
+    ld-panel: /data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel
+    ld-panel-id: OGL-00007
+    ancestry: EUR
+    n-workers: 32
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
-  top_hits: false
+  top_hits: true
   overview: true
+  rho: true
+  clumps: true
+  ld_stores:
+    EUR: /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+  ld_stores_y:
+    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+  ld_stores_mt:
+    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+  unassigned_ancestry: EUR
 indexed_subsets: []

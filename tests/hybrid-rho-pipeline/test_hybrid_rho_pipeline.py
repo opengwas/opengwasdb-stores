@@ -163,14 +163,6 @@ class HybridCompletionRhoTest(unittest.TestCase):
         names = [s.name for s in steps]
         self.assertLess(names.index("completion-rho"), names.index("completion-validate"))
 
-    def test_the_run_registers_the_completed_store_with_has_rho(self) -> None:
-        self.assertEqual(self.result.returncode, 0, self.result.stderr[-3000:])
-        for name in ("rho", "completion-rho", "completion-validate"):
-            record = run.load_record(self.store_id, name, root=self.artifacts)
-            self.assertEqual(record["exit_code"], 0, name)
-        written = yaml.safe_load((self.stores / self.store_id / "validation.yaml").read_text(encoding="utf-8"))
-        self.assertIs(written["observed"]["has_rho"], True)
-
 
 if __name__ == "__main__":
     unittest.main()

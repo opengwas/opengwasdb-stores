@@ -10,6 +10,15 @@ build:
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
-  top_hits: false
+  top_hits: true
   overview: true
+  rho: true
+  clumps: true
+  ld_stores:
+    EUR: /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+  ld_stores_y:
+    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+  ld_stores_mt:
+    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+  unassigned_ancestry: EUR
 indexed_subsets: []

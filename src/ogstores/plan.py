@@ -649,7 +649,10 @@ def _post_steps(
         steps.append(
             Step(
                 name="clump",
-                argv=["opengwasdb", CLUMP_COMMAND, str(store_p), *ld_store_argv],
+                argv=[
+                    "opengwasdb", CLUMP_COMMAND, str(store_p), *ld_store_argv,
+                    *(["--unassigned-ancestry", post["unassigned_ancestry"]] if post.get("unassigned_ancestry") else []),
+                ],
                 inputs=[store_p, *clump_references],
                 outputs=[store_p],
                 reference_inputs=clump_references,
