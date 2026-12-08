@@ -8,7 +8,7 @@ Responsibilities:
    on drift, naming the exact difference.
    - Staging normalization applies: executed argv contains `store.opengwasdb.partial` where
      planned argv contains `store.opengwasdb`.
-   - Legitimate divergence: `complete-dense-resume` substituted for a planned `complete-dense`
+   - Legitimate divergence: `complete-dense-resume` (`complete-hybrid-resume`) substituted for a planned `complete-dense` (`complete-hybrid`)
      is accepted and recorded as `resumed: true` in `validation.yaml`.
 3. Harvests observed measurements from step records:
    `format_version`, `n_variants`, `n_analyses`, `n_associations`,
@@ -235,13 +235,12 @@ def check_argv_drift(
     planned_argv = list(planned_step.argv)
     executed_argv = list(executed_record.get("argv") or [])
 
-    # Legitimate divergence check: complete-dense-resume for planned complete-dense
+    # Legitimate divergence check: a command's own resume for the planned command (#599)
     if (
         planned_step.name == "complete"
         and len(planned_argv) > 1
-        and planned_argv[1] == "complete-dense"
         and len(executed_argv) > 1
-        and executed_argv[1] == "complete-dense-resume"
+        and run.RESUMES.get(planned_argv[1]) == executed_argv[1]
     ):
         return True, True
 

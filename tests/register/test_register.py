@@ -2508,6 +2508,41 @@ class TestArgvDriftAndResumptionDivergence(unittest.TestCase):
         val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
         self.assertTrue(val_data["observed"].get("resumed"), "Expected observed.resumed to be True")
 
+    def test_complete_hybrid_resume_accepted_and_recorded_as_resumed_true(self) -> None:
+        """complete-hybrid-resume is accepted for a planned complete-hybrid and marked resumed: true (#599)."""
+        b, stores_root, artifact_root = create_test_bundle_and_records(
+            self.td,
+            "OGS-00048",
+            completion_state="reference_completed",
+            command="complete-hybrid",
+            derived_from="OGS-00042",
+        )
+        comp_rec_p = paths.record_path("OGS-00048", "complete", root=artifact_root)
+        rec = json.loads(comp_rec_p.read_text(encoding="utf-8"))
+        ckpt_path = str(paths.partial_store_path("OGS-00048", root=artifact_root).parent / ".store.opengwasdb.partial.checkpoint")
+        rec["argv"] = ["opengwasdb", "complete-hybrid-resume", ckpt_path]
+        run.write_record_atomically(rec, comp_rec_p)
+
+        val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
+        self.assertTrue(val_data["observed"].get("resumed"))
+
+    def test_a_dense_resume_for_a_planned_hybrid_is_drift(self) -> None:
+        """The substitution is per command: complete-dense-resume does not stand in for complete-hybrid (#599)."""
+        b, stores_root, artifact_root = create_test_bundle_and_records(
+            self.td,
+            "OGS-00049",
+            completion_state="reference_completed",
+            command="complete-hybrid",
+            derived_from="OGS-00042",
+        )
+        comp_rec_p = paths.record_path("OGS-00049", "complete", root=artifact_root)
+        rec = json.loads(comp_rec_p.read_text(encoding="utf-8"))
+        rec["argv"] = ["opengwasdb", "complete-dense-resume", "/x"]
+        run.write_record_atomically(rec, comp_rec_p)
+
+        with self.assertRaises(ArgvDriftError):
+            register_release(b, registry_root=stores_root, artifact_root=artifact_root)
+
     def test_complete_dense_without_resume_has_no_resumed_flag(self) -> None:
         """complete-dense run without resume registers normally without resumed: true."""
         b, stores_root, artifact_root = create_test_bundle_and_records(

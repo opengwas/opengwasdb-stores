@@ -1657,6 +1657,8 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
     """
 
     STORE_ID = "OGS-00110"
+    COMMAND = "complete-dense"
+    RESUME = "complete-dense-resume"
 
     def setUp(self) -> None:
         self.test_dir = tempfile.TemporaryDirectory()
@@ -1689,7 +1691,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
     def complete(self, *options: str) -> Step:
         return Step(
             name="complete",
-            argv=[str(self.fake), "complete-dense", str(self.store), str(self.store), "--release-id", "X", *options],
+            argv=[str(self.fake), self.COMMAND, str(self.store), str(self.store), "--release-id", "X", *options],
             inputs=[self.store],
             outputs=[self.store],
             phase=plan.COMPLETION_PHASE,
@@ -1714,7 +1716,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
         execute_step(self.complete("--min-cor", "0.5"), self.STORE_ID, artifact_root=self.root, resume=True)
 
         called = json.loads(self.evidence.read_text())
-        self.assertEqual(called["argv"][0], "complete-dense")
+        self.assertEqual(called["argv"][0], self.COMMAND)
         self.assertEqual(len(called["work"]), 1, "the plan is recorded before the command starts")
         record_check()
 
@@ -1724,7 +1726,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint), "--n-workers", "4"])
+        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint), "--n-workers", "4"])
         record_check()
 
     def test_a_checkpoint_started_from_another_plan_is_refused_naming_the_difference(self) -> None:
@@ -1762,7 +1764,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint)])
+        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint)])
         record_check()
 
     def test_a_checkpoint_another_engine_started_is_refused_naming_both(self) -> None:
@@ -1800,7 +1802,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint)])
+        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint)])
         record_check()
 
     def test_a_checkpoint_started_before_410_is_refused_under_another_engine(self) -> None:
@@ -1850,7 +1852,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
         self.as_engine("a" * 40)
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint)])
+        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint)])
         record_check()
 
     def test_a_checkpoint_whose_start_names_no_engine_is_refused(self) -> None:
@@ -1878,8 +1880,33 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint)])
+        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint)])
         record_check()
+
+
+class TestResumingAnInterruptedHybridCompletion(TestResumingAnInterruptedCompletion):
+    """A 0.4.0 `complete-hybrid` keeps the same checkpoint, so it resumes under every rule `complete-dense` has (#599).
+
+    The engine refuses a plain rerun while the checkpoint exists, so the workflow
+    substitutes `complete-hybrid-resume <checkpoint>`, one code path for both.
+    """
+
+    COMMAND = "complete-hybrid"
+    RESUME = "complete-hybrid-resume"
+
+    def test_a_dense_resume_is_never_substituted_for_a_hybrid_plan(self) -> None:
+        step = self.complete("--n-workers", "2")
+        self.interrupted(started_by=step)
+
+        execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
+
+        self.assertNotEqual(self.called()[0], "complete-dense-resume")
+
+    def test_a_hybrid_with_no_checkpoint_runs_as_planned(self) -> None:
+        """A 0.3.x `complete-hybrid` leaves no checkpoint, so nothing is substituted."""
+        execute_step(self.complete("--n-workers", "2"), self.STORE_ID, artifact_root=self.root, resume=True)
+
+        self.assertEqual(self.called()[0], "complete-hybrid")
 
 
 class TestProvenanceAndSequentialPlan(unittest.TestCase):
@@ -2836,6 +2863,7 @@ def main() -> None:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestForcedRunGuard))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestCompletingAPublishedObservedOnlyStore))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestResumingAnInterruptedCompletion))
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestResumingAnInterruptedHybridCompletion))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestProvenanceAndSequentialPlan))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestObservedViewCheckFailureMessage))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestFirstJsonObject))

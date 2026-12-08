@@ -3765,6 +3765,9 @@ class TestWorkflowCompletingAPublishedHybridStore(PublishedReleaseCopies):
         build_phase_before = {
             p: (p.stat().st_mtime_ns, p.read_bytes())
             for directory in ("records", "work") for p in sorted((store_dir / directory).iterdir())
+            # The completion's own start record: a Hybrid writes one before it starts (#599)
+            # and a finished completion removes it. It is not the build phase's.
+            if p != paths.completion_start_path(store_id, root=artifacts)
         }
         dry = run_release([store_id, "--dry-run"], registry_root=stores, artifact_root=artifacts)
         res = run_release([store_id], registry_root=stores, artifact_root=artifacts)

@@ -20,9 +20,9 @@ Staged release transaction lifecycle (ADR 0022, ADR 0023):
   completion-phase step of a release that completes its own Store (ADR 0037) names
   the published Store and the staged one with the same token; the argument its Step
   marks as the published Store (`published_store_arg`) is left as it is.
-* Completion resume (#305): before a fresh `complete-dense` starts, its planned argv
-  is recorded (`paths.completion_start_path`). An interrupted one leaves its checkpoint
-  beside the staged Store; the next `complete` runs `complete-dense-resume` from it
+* Completion resume (#305, #599): before a fresh `complete-dense` or `complete-hybrid` starts, its
+  planned argv is recorded (`paths.completion_start_path`). An interrupted one leaves its checkpoint
+  beside the staged Store; the next `complete` runs `complete-dense-resume` or `complete-hybrid-resume` from it
   (`resume_argv_for_completion`) when that record holds the argv planned now, and
   refuses, naming the difference, when it does not or there is none.
 * Rejection of invalid paths: Non-canonical equivalent tokens, embedded substrings,
@@ -529,7 +529,16 @@ def argv_change(before: list[str], now: list[str]) -> str:
 
 
 COMPLETE_DENSE: str = "complete-dense"
-# `complete-dense-resume` takes the checkpoint and, besides it, only how many
+# The completion commands that keep a checkpoint and the command that resumes
+# each. A 0.4.0 `complete-hybrid` keeps the same checkpoint as `complete-dense`
+# and refuses to start while it exists (opengwasdb#569); a 0.3.x one keeps none,
+# so no checkpoint exists and it runs as planned. `complete-ragged` is not here:
+# it is not substituted by this workflow (docs/spec/store-release-workflow.md).
+RESUMES: dict[str, str] = {
+    COMPLETE_DENSE: "complete-dense-resume",
+    "complete-hybrid": "complete-hybrid-resume",
+}
+# Each resume command takes the checkpoint and, besides it, only how many
 # workers to run (opengwasdb CLI). A planned `--n-workers` is passed on, so a
 # resumed completion runs as the plan asked; it sets how the work runs, not
 # what it computes.
@@ -616,14 +625,16 @@ def resume_argv_for_completion(
     artifact_root: Path | str,
     env: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Resume an interrupted `complete-dense` from its checkpoint, or return its argv unchanged (#305).
+    """Resume an interrupted `complete-dense` or `complete-hybrid` from its checkpoint, or return its argv unchanged (#305, #599).
 
     `complete-dense` keeps a checkpoint beside the staged Store it writes
     (`paths.completion_checkpoint_path`) and refuses to start while one
-    exists. Completion takes hours at UKB-B scale, so an interrupted one is
-    resumed, not restarted, with `complete-dense-resume <checkpoint>`, which
-    takes every parameter from the checkpoint. `execute_step` records the
-    step's planned argv before it starts a fresh `complete-dense`
+    exists; so does a 0.4.0 `complete-hybrid`, at the same path. Completion
+    takes hours at UKB-B scale, so an interrupted one is resumed, not
+    restarted, with `complete-dense-resume <checkpoint>` or
+    `complete-hybrid-resume <checkpoint>` (`RESUMES`), which takes every
+    parameter from the checkpoint. `execute_step` records the
+    step's planned argv before it starts a fresh completion
     (`paths.completion_start_path`), so a checkpoint is resumed only when that
     record holds the argv planned now. A different plan, or a checkpoint this
     workflow has no record of starting, is refused, naming it, and nothing
@@ -638,7 +649,8 @@ def resume_argv_for_completion(
     the one installed (`_require_phase_engine`).
     """
     checkpoint = paths.completion_checkpoint_path(store_id, root=artifact_root)
-    if step.name != "complete" or executed_argv[1:2] != [COMPLETE_DENSE] or not _lstat_exists(checkpoint):
+    resume_command = RESUMES.get(executed_argv[1]) if len(executed_argv) > 1 else None
+    if step.name != "complete" or resume_command is None or not _lstat_exists(checkpoint):
         return executed_argv
     started = _started_completion_argv(store_id, artifact_root)
     if started is None:
@@ -667,7 +679,7 @@ def resume_argv_for_completion(
             "Nothing was resumed. Install the engine that started it, or `--config force=1` discards "
             "the checkpoint and rebuilds the release."
         )
-    resume = [executed_argv[0], "complete-dense-resume", str(checkpoint)]
+    resume = [executed_argv[0], resume_command, str(checkpoint)]
     for i, token in enumerate(executed_argv):
         name = token.split("=", 1)[0]
         if name in _RESUME_PASSES_ON:
@@ -1455,13 +1467,13 @@ def _finish_build_phase_publication(step: Step, store_id: str, root: Path) -> No
 def _record_completion_start(
     step: Step, executed_argv: list[str], store_id: str, root: Path, engine_commit: str
 ) -> None:
-    """Record the plan a fresh `complete-dense` starts from, before it can write a checkpoint (#305).
+    """Record the plan a fresh `complete-dense` or `complete-hybrid` starts from, before it can write a checkpoint (#305, #599).
 
     An interrupted completion is then resumed only from that plan
     (`resume_argv_for_completion`), and by the engine that started it. A
     resumed completion, and any other step, records nothing.
     """
-    if step.name == "complete" and executed_argv[1:2] == [COMPLETE_DENSE]:
+    if step.name == "complete" and executed_argv[1:2] and executed_argv[1] in RESUMES:
         write_record_atomically(
             {
                 "planned_argv": list(step.argv),
@@ -1957,7 +1969,7 @@ def execute_step(
             publication_error = exc
 
     # A finished completion, fresh or resumed, has no checkpoint left to resume.
-    if success and step.name == "complete" and executed_argv[1:2] in ([COMPLETE_DENSE], ["complete-dense-resume"]):
+    if success and step.name == "complete" and executed_argv[1:2] and executed_argv[1] in (*RESUMES, *RESUMES.values()):
         _remove_path_if_exists(paths.completion_start_path(store_id, root=resolved_root))
 
     # 9. Construct StepResult and atomically write record
