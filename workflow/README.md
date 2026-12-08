@@ -145,7 +145,7 @@ and the build phase's records untouched. The next `pixi run release <ID>`,
 with no `--config force=1`, resumes it from the missing completion-phase step
 (#305). An interrupted `complete` is resumed from its checkpoint,
 `<ID>/.store.opengwasdb.partial.checkpoint`, with
-`opengwasdb complete-dense-resume`, so hours of imputation are not repeated.
+`opengwasdb complete-dense-resume` (`complete-hybrid-resume` for a 0.4.0 Hybrid, `complete-ragged-resume` for a Ragged one), so hours of imputation are not repeated.
 The workflow records the planned argv a completion starts from, and the
 engine commit that starts it, in `<ID>/work/complete.started.json`, and
 resumes only when that is the argv planned now, under that engine (#253). If
