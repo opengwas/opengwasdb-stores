@@ -1,11 +1,23 @@
 store_id: OGS-00024
 layout: ragged
-completion_state: observed_only
+completion_state: reference_completed
 build:
   command: build-ragged-ssf
   options:
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+complete:
+  command: complete-ragged
+  options:
+    ld-panel: /data/opengwasdb/reference/hgdp1kgp-v2-cpra-afr-ld-00c20e1c/panel
+    ld-panel-id: OGL-00008
+    ancestry: AFR
+    n-workers: 32
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
   top_hits: false
   overview: false
+  clumps: true
+  ld_stores:
+    AFR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR-k10-genotype-0.3.0-c09582c3/hgdp1kgp-v2-AFR-k10.store

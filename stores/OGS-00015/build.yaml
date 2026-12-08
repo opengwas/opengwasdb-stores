@@ -1,6 +1,6 @@
 store_id: OGS-00015
 layout: dense
-completion_state: observed_only
+completion_state: reference_completed
 build:
   command: build-dense-vcf
   options:
@@ -9,7 +9,20 @@ build:
     n-workers: 16
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+complete:
+  command: complete-dense
+  options:
+    ld-panel: /data/opengwasdb/reference/hgdp1kgp-v2-cpra-eas-ld-9b18a84e/panel
+    ld-panel-id: OGL-00009
+    ancestry: EAS
+    n-workers: 32
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
   top_hits: false
   overview: true
+  rho: true
+  clumps: true
+  ld_stores:
+    EAS: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EAS-k10-genotype-0.3.0-fd1d793f/hgdp1kgp-v2-EAS-k10.store
 indexed_subsets: []
