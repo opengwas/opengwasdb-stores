@@ -680,11 +680,21 @@ def resume_argv_for_completion(
             "Nothing was resumed. Install the engine that started it, or `--config force=1` discards "
             "the checkpoint and rebuilds the release."
         )
-    resume = [executed_argv[0], resume_command, str(checkpoint)]
-    for i, token in enumerate(executed_argv):
+    return resume_argv(executed_argv, checkpoint)
+
+
+def resume_argv(planned_argv: list[str], checkpoint: Path | str) -> list[str]:
+    """The argv that resumes `checkpoint` for the completion `planned_argv` names: the one owner of its shape (#599).
+
+    `<engine> <resume command> <checkpoint>`, then any planned `--n-workers`
+    (`_RESUME_PASSES_ON`). `resume_argv_for_completion` runs it and `register`
+    compares the executed argv with it. The checkpoint's contents are never read.
+    """
+    resume = [planned_argv[0], RESUMES[planned_argv[1]], str(checkpoint)]
+    for i, token in enumerate(planned_argv):
         name = token.split("=", 1)[0]
         if name in _RESUME_PASSES_ON:
-            resume.extend([token] if "=" in token else executed_argv[i:i + 2])
+            resume.extend([token] if "=" in token else planned_argv[i:i + 2])
     return resume
 
 

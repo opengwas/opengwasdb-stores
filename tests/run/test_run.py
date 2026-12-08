@@ -58,6 +58,7 @@ Run from repository root:
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -76,7 +77,7 @@ from opengwasdb.variants.reference import REFERENCE_FIRST_MARKER
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-from ogstores import _pdeath_supervisor, bundle, paths, plan, release, run
+from ogstores import _pdeath_supervisor, bundle, paths, plan, release, run, staged_publication
 from ogstores.bundle import Bundle
 from ogstores.plan import Step
 from ogstores.run import (
@@ -1718,6 +1719,25 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
         called = json.loads(self.evidence.read_text())
         self.assertEqual(called["argv"][0], self.COMMAND)
         self.assertEqual(len(called["work"]), 1, "the plan is recorded before the command starts")
+        record_check()
+
+    def test_a_failure_before_a_checkpoint_leaves_nothing_to_resume_and_a_rerun_starts_afresh(self) -> None:
+        """A 0.3.x Hybrid keeps no checkpoint: its failed run's start record resumes nothing, and publication is not held (#599)."""
+        failing = self.root / "failing"
+        failing.write_text(f"#!{sys.executable}\nraise SystemExit(3)\n", encoding="utf-8")
+        failing.chmod(0o755)
+        step = self.complete("--min-cor", "0.5")
+        bad = dataclasses.replace(step, argv=[str(failing), *step.argv[1:]])
+        with self.assertRaises(StepExecutionError):
+            execute_step(bad, self.STORE_ID, artifact_root=self.root, resume=True)
+        self.assertFalse(self.checkpoint.exists())
+        self.assertTrue(paths.completion_start_path(self.STORE_ID, root=self.root).is_file())
+        staged_publication.refuse_leftovers(self.STORE_ID, self.root, ValueError)
+
+        execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
+
+        self.assertEqual(self.called()[0], self.COMMAND)
+        self.assertFalse(paths.completion_start_path(self.STORE_ID, root=self.root).exists())
         record_check()
 
     def test_a_checkpoint_started_from_the_same_plan_is_resumed(self) -> None:

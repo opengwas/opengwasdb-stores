@@ -8,8 +8,8 @@ Responsibilities:
    on drift, naming the exact difference.
    - Staging normalization applies: executed argv contains `store.opengwasdb.partial` where
      planned argv contains `store.opengwasdb`.
-   - Legitimate divergence: `complete-dense-resume` (`complete-hybrid-resume`) substituted for a planned `complete-dense` (`complete-hybrid`)
-     is accepted and recorded as `resumed: true` in `validation.yaml`.
+   - Legitimate divergence: `complete-dense-resume`, `complete-hybrid-resume` or `complete-ragged-resume` substituted for its
+     planned command, with the whole argv `run.resume_argv` builds, is accepted and recorded as `resumed: true` in `validation.yaml`.
 3. Harvests observed measurements from step records:
    `format_version`, `n_variants`, `n_analyses`, `n_associations`,
    `association_coverage`, `reference_assembly`, `store_bytes` (a stat of the
@@ -235,14 +235,20 @@ def check_argv_drift(
     planned_argv = list(planned_step.argv)
     executed_argv = list(executed_record.get("argv") or [])
 
-    # Legitimate divergence check: a command's own resume for the planned command (#599)
+    # Legitimate divergence check: the resume the workflow builds for the planned command
+    # and this Store's checkpoint path (`run.resume_argv`, #599). Its whole argv is compared,
+    # so a resume of no checkpoint, or of another release's, is drift.
     if (
         planned_step.name == "complete"
         and len(planned_argv) > 1
+        and planned_argv[1] in run.RESUMES
         and len(executed_argv) > 1
-        and run.RESUMES.get(planned_argv[1]) == executed_argv[1]
+        and executed_argv[1] == run.RESUMES[planned_argv[1]]
     ):
-        return True, True
+        checkpoint = paths.completion_checkpoint_path(store_id, root=artifact_root)
+        expected = run.resume_argv([executed_argv[0], *planned_argv[1:]], checkpoint)
+        if executed_argv == expected:
+            return True, True
 
     # A completion-phase step names the published Store it reads with the same
     # canonical token as its staged destination (ADR 0037). Only the

@@ -3778,6 +3778,10 @@ class TestWorkflowCompletingAPublishedHybridStore(PublishedReleaseCopies):
         self.assertEqual(res.returncode, 0, f"the completion failed:\n{res.stdout}\n{res.stderr}")
         for p, (mtime, content) in build_phase_before.items():
             self.assertEqual((p.stat().st_mtime_ns, p.read_bytes()), (mtime, content), f"{p} was rewritten")
+        self.assertFalse(
+            paths.completion_start_path(store_id, root=artifacts).exists(),
+            "a finished completion removes its start record (#599)",
+        )
         rec_dir = paths.records_dir(store_id, root=artifacts)
         for step in self.COMPLETION_RECORDS:
             self.assertTrue(json.loads((rec_dir / f"{step}.json").read_text(encoding="utf-8"))["success"], step)

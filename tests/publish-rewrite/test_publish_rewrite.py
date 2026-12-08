@@ -731,13 +731,28 @@ class TestRefusals(PublishRewriteCase):
         self.assertRefusedUnchanged(str(checkpoint), "unfinished completion")
         self.assertTrue((checkpoint / "state.json").is_file())
 
-    def test_an_unfinished_completion_start_record_is_not_discarded(self) -> None:
+    def test_a_start_record_with_its_checkpoint_is_an_unfinished_completion(self) -> None:
+        fx = self.fx
+        fx.stage(INDEL_WARNING)
+        checkpoint = paths.completion_checkpoint_path(STORE_ID, root=fx.root)
+        checkpoint.mkdir()
+        started = paths.completion_start_path(STORE_ID, root=fx.root)
+        started.parent.mkdir(parents=True, exist_ok=True)
+        started.write_text("{}")
+        self.assertRefusedUnchanged(str(checkpoint), "unfinished completion")
+        self.assertTrue(started.is_file())
+
+    def test_a_start_record_with_no_checkpoint_is_nothing_to_resume(self) -> None:
+        """A completion that failed or was killed before claiming a checkpoint, or a 0.3.x Hybrid, leaves only this (#599)."""
         fx = self.fx
         fx.stage(INDEL_WARNING)
         started = paths.completion_start_path(STORE_ID, root=fx.root)
         started.parent.mkdir(parents=True, exist_ok=True)
         started.write_text("{}")
-        self.assertRefusedUnchanged(str(started), "unfinished completion")
+
+        staged_publication.refuse_leftovers(
+            STORE_ID, fx.root, RewritePublicationRefused, staged=fx.staged,
+        )
 
     def test_a_refusal_before_validation_keeps_no_verdict(self) -> None:
         """Only a validation this call ran is kept: the published release's own record is not one."""

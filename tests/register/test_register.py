@@ -2546,6 +2546,34 @@ class TestArgvDriftAndResumptionDivergence(unittest.TestCase):
         val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
         self.assertTrue(val_data["observed"].get("resumed"))
 
+    def test_a_resume_of_no_checkpoint_or_another_releases_is_drift(self) -> None:
+        """The whole resume argv is compared with the one the workflow builds, for each command (#599)."""
+        for command, resume, layout in (
+            ("complete-dense", "complete-dense-resume", "dense"),
+            ("complete-hybrid", "complete-hybrid-resume", "dense"),
+            ("complete-ragged", "complete-ragged-resume", "ragged"),
+        ):
+            for label, make in (
+                ("no checkpoint", lambda ck: ["opengwasdb", resume]),
+                ("another release's", lambda ck: ["opengwasdb", resume, str(ck).replace("OGS-00060", "OGS-00061")]),
+                ("an extra token", lambda ck: ["opengwasdb", resume, str(ck), "--min-cor", "0.5"]),
+            ):
+                with self.subTest(command=command, case=label):
+                    store_id = "OGS-00060"
+                    td = Path(tempfile.mkdtemp(dir=self.td))
+                    b, stores_root, artifact_root = create_test_bundle_and_records(
+                        td, store_id, completion_state="reference_completed", layout=layout, command=command,
+                        post={"top_hits": False, "rho": False, "overview": layout == "dense", "validate": True},
+                        derived_from="OGS-00042",
+                    )
+                    comp_rec_p = paths.record_path(store_id, "complete", root=artifact_root)
+                    rec = json.loads(comp_rec_p.read_text(encoding="utf-8"))
+                    rec["argv"] = make(paths.completion_checkpoint_path(store_id, root=artifact_root))
+                    run.write_record_atomically(rec, comp_rec_p)
+
+                    with self.assertRaises(ArgvDriftError):
+                        register_release(b, registry_root=stores_root, artifact_root=artifact_root)
+
     def test_a_dense_resume_for_a_planned_hybrid_is_drift(self) -> None:
         """The substitution is per command: complete-dense-resume does not stand in for complete-hybrid (#599)."""
         b, stores_root, artifact_root = create_test_bundle_and_records(

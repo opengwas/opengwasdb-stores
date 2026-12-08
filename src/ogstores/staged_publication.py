@@ -178,6 +178,13 @@ def refuse_leftovers(
     `.partial` release a killed publication of a staged release leaves beside
     it (moving it back to `staged`), so neither hides the other. `refuse` makes
     the route's own exception from the message. Nothing is written.
+
+    A completion's start record alone is not one: a completion that failed, or
+    was killed, before it claimed a checkpoint (a 0.3.x Hybrid keeps none)
+    leaves only the record, and there is nothing to resume. It is read only
+    beside a checkpoint (`run.resume_argv_for_completion`) and overwritten by
+    the next start, so it is a consumer's to ignore, not a run's to clean up:
+    a killed process cleans up nothing (#599).
     """
     partial = paths.partial_store_path(store_id, root=root)
     snapshots = run.pending_force_snapshots(store_id, root)
@@ -197,7 +204,6 @@ def refuse_leftovers(
         (partial, "a staged copy no run is publishing"),
         (paths.backup_store_path(store_id, root=root), "a replaced Store no publication finished"),
         (paths.completion_checkpoint_path(store_id, root=root), "an unfinished completion's checkpoint"),
-        (paths.completion_start_path(store_id, root=root), "an unfinished completion's start record"),
     ):
         if os.path.lexists(leftover):
             raise refuse(
