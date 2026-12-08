@@ -101,6 +101,8 @@ STAGE1_CPRA_OPTIONS: dict[str, str] = {
 STAGE1_POST: dict[str, Any] = {"top_hits": False, "overview": True}
 
 HAPMAP3_RESOURCE_ID = "hapmap3-hg38"
+# The pre-0.4.0 pilots' entry names the 0.3.0 ALID list their Stores were built
+# against; the maintained resource is the CPRA list a 0.4.0 recipe names (#607).
 HAPMAP3_VARIANT_LIST = "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt"
 HAPMAP3_ASSEMBLY = "GRCh38"
 HAPMAP3_CHECKSUM = (
@@ -125,6 +127,14 @@ HAPMAP3_DECLARATION: dict[str, Any] = {
 # indexed-subset-hm3 for 111,003 and 18,778 such ALIDs. OGS-00011, -32 and -33
 # declare no subset while they are 0.4.0 Observed-Only (#602); their entries are
 # kept for the declaration #601 restores.
+CPRA_HAPMAP3_DECLARATION: dict[str, Any] = {
+    "name": "hm3",
+    "resource_id": HAPMAP3_RESOURCE_ID,
+    "variant_list": "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt",
+    "reference_assembly": HAPMAP3_ASSEMBLY,
+    "checksum": "16fea6269868f865ef6e610cde9cabdabdc2d8fc03aa354dde4df58b5c2eebba",
+}
+
 HAPMAP3_OVERFLOW_ONLY_OPTIONS: dict[str, Any] = {"overflow-only": "skip"}
 DECLARATION_OPTIONS: dict[str, dict[str, Any]] = {
     "OGS-00004": HAPMAP3_OVERFLOW_ONLY_OPTIONS,
@@ -298,7 +308,8 @@ class TestRegistryMigration(unittest.TestCase):
             report = audit.audit_registry(REPO_ROOT / "stores", REPO_ROOT)
             row = next(b for b in report.bundles if b.store_id == store_id)
             record_check()
-            self.assertEqual(row.outcome, "declared", store_id)
+            expected = "declared" if audit.builds_cpra(load_build(store_id)) else "declared-pre-0.4.0"
+            self.assertEqual(row.outcome, expected, store_id)
             record_check()
             self.assertTrue(row.dense_component, store_id)
             record_check()
@@ -311,25 +322,6 @@ class TestRegistryMigration(unittest.TestCase):
             self.assertEqual(build.get("indexed_subsets"), [], store_id)
             record_check()
             self.assertIn(build.get("layout"), {"dense", "hybrid"}, store_id)
-
-    def test_observed_only_040_bundles_defer_hm3_explicitly(self) -> None:
-        """Stage 1's 0.4.0 Observed-Only Dense-component bundles opt out in so many words (#602).
-
-        They are the audit's `opt-out`, by a present empty list, and each is the
-        Observed-Only 0.4.0 build: no `complete` block yet, and the CPRA pins.
-        """
-        report = audit.audit_registry(REPO_ROOT / "stores", REPO_ROOT)
-        for store_id in EXPECTED_DEFERRED_TO_COMPLETION:
-            build = load_build(store_id)
-            record_check()
-            self.assertEqual(build.get("indexed_subsets"), [], store_id)
-            record_check()
-            self.assertIn(build.get("layout"), {"dense", "hybrid"}, store_id)
-            record_check()
-            self.assertLessEqual(STAGE1_CPRA_OPTIONS.items(), build["build"]["options"].items(), store_id)
-            row = next(b for b in report.bundles if b.store_id == store_id)
-            record_check()
-            self.assertEqual(row.outcome, "opt-out", store_id)
 
     def test_ragged_only_bundles_declare_none(self) -> None:
         for store_id in EXPECTED_RAGGED:
@@ -442,7 +434,7 @@ class TestRegistryMigration(unittest.TestCase):
             self.assertIn(store_id, rendered)
         record_check()
         # 14/16 and 2 until #602: ten priority Stores now defer hm3 to #601.
-        self.assertIn("4/16 Dense-component bundles declare hm3; 12 explicitly opted out", rendered)
+        self.assertIn("14/16 Dense-component bundles declare hm3; 2 explicitly opted out", rendered)
         record_check()
         self.assertIn("8/8 Ragged-only bundles declare none", rendered)
         record_check()
@@ -478,12 +470,16 @@ class TestAuditFailures(unittest.TestCase):
             yaml.safe_dump(build, sort_keys=False), encoding="utf-8"
         )
 
-    def dense(self, store_id: str, **overrides: Any) -> dict[str, Any]:
+    def dense(self, store_id: str, *, cpra: bool = True, **overrides: Any) -> dict[str, Any]:
+        """A Dense recipe: a format 0.4.0 build (the CPRA references) unless ``cpra`` is off."""
         build: dict[str, Any] = {
             "store_id": store_id,
             "layout": "dense",
             "completion_state": "observed_only",
-            "build": {"command": "build-dense-vcf"},
+            "build": {
+                "command": "build-dense-vcf",
+                **({"options": dict(STAGE1_CPRA_OPTIONS)} if cpra else {}),
+            },
             "post": {"top_hits": True, "overview": True},
         }
         build.update(overrides)
@@ -515,7 +511,7 @@ class TestAuditFailures(unittest.TestCase):
             "OGS-00092",
             self.dense(
                 "OGS-00092",
-                indexed_subsets=[dict(HAPMAP3_DECLARATION, name="eur")],
+                indexed_subsets=[dict(CPRA_HAPMAP3_DECLARATION, name="eur")],
             ),
         )
         report = self.audit()
@@ -550,7 +546,7 @@ class TestAuditFailures(unittest.TestCase):
             self.dense(
                 "OGS-00094",
                 indexed_subsets=[
-                    dict(HAPMAP3_DECLARATION, variant_list="/tmp/not-hm3.alid.txt")
+                    dict(CPRA_HAPMAP3_DECLARATION, variant_list="/tmp/not-hm3.cpra.txt")
                 ],
             ),
         )
@@ -567,7 +563,7 @@ class TestAuditFailures(unittest.TestCase):
             "OGS-00095",
             self.dense(
                 "OGS-00095",
-                indexed_subsets=[dict(HAPMAP3_DECLARATION, checksum="a" * 64)],
+                indexed_subsets=[dict(CPRA_HAPMAP3_DECLARATION, checksum="a" * 64)],
             ),
         )
         report = self.audit()
@@ -575,6 +571,38 @@ class TestAuditFailures(unittest.TestCase):
         self.assertFalse(report.ok)
         record_check()
         self.assertEqual(report.failures[0].outcome, "malformed")
+
+    def test_a_040_recipe_is_held_to_the_cpra_resource(self) -> None:
+        # A recipe that builds format 0.4.0 names the maintained CPRA list; the
+        # 0.3.0 ALID list there is a mismatch, not a pre-0.4.0 report (#607).
+        self.write_bundle("OGS-00080", self.dense("OGS-00080", indexed_subsets=[CPRA_HAPMAP3_DECLARATION]))
+        self.write_bundle("OGS-00081", self.dense("OGS-00081", indexed_subsets=[HAPMAP3_DECLARATION]))
+        rows = {row.store_id: row for row in self.audit().bundles}
+        record_check()
+        self.assertEqual(rows["OGS-00080"].outcome, "declared")
+        record_check()
+        self.assertEqual(rows["OGS-00081"].outcome, "malformed")
+        record_check()
+        self.assertIn("differs from", rows["OGS-00081"].detail)
+
+    def test_a_pre_040_recipe_naming_the_alid_list_is_reported_as_such(self) -> None:
+        # The 0.2.2/0.3.0 pilots keep the ALID list their Stores were built
+        # against: reported as a pre-0.4.0 declaration, never a mismatch (#607).
+        self.write_bundle(
+            "OGS-00082", self.dense("OGS-00082", cpra=False, indexed_subsets=[HAPMAP3_DECLARATION])
+        )
+        report = self.audit()
+        record_check()
+        self.assertTrue(report.ok, [b.detail for b in report.failures])
+        record_check()
+        self.assertEqual(report.bundles[0].outcome, "declared-pre-0.4.0")
+        record_check()
+        self.assertIn(HAPMAP3_VARIANT_LIST, report.bundles[0].detail)
+        rendered = audit.render_report(report, self.tmp)
+        record_check()
+        self.assertIn("1/1 Dense-component bundles declare hm3", rendered)
+        record_check()
+        self.assertIn("1 of those are pre-0.4.0 recipes", rendered)
 
     def test_unknown_layout_is_caught(self) -> None:
         self.write_bundle(

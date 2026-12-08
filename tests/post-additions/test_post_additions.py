@@ -307,6 +307,17 @@ class TestAdding(PostAdditionsCase):
 
         self.assertEqual([s.name for s in self.fx.assess().steps], ["overview", "validate"])
 
+    def test_a_declared_indexed_subset_the_store_lacks_is_added(self) -> None:
+        """An Indexed Variant Subset is re-runnable in place, like Rho and Clumps (#607; OGS-00016's HM3)."""
+        self.fx.edit_recipe(lambda doc: (
+            doc["post"].update({"rho": False, "clumps": False}),
+            doc.update({"indexed_subsets": [{
+                "name": "hm3", "resource_id": "hapmap3-hg38", "variant_list": "/fixture/hm3.cpra.txt",
+                "reference_assembly": "GRCh38", "checksum": "a" * 64,
+            }]}),
+        ))
+        self.assertEqual([s.name for s in self.fx.assess().steps], ["indexed-subset-hm3", "overview", "validate"])
+
     def test_a_release_still_to_complete_its_store_is_left_to_completion(self) -> None:
         """Completion comes first: a recipe that also gains `complete` is the own-id completion's (ADR 0037)."""
         self.fx.edit_recipe(lambda doc: doc.update(

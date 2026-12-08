@@ -5,7 +5,7 @@ planning:
 
 - `ogstores.resources` resolves a declaration's `resource_id` under
   `resources/reference-resources/<id>/resource.yaml`, requires the declared
-  `genome_build`/`location`/`checksums` to agree, and hashes the maintained ALID
+  `genome_build`/`location`/`checksums` to agree, and hashes the maintained CPRA
   list (sha256, byte size, row count). Every mismatch is a refusal. Unless a
   caller names a repository, the resources are those of the repository that
   holds the registry, `resources/` beside `stores/`, not of the checkout whose

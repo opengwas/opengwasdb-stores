@@ -226,7 +226,7 @@ imports:
     name: opengwasdb.readers.gwas_ssf.GwasSsfReader
   - file: tools/reference-resources/gnomad-v4-common-hg38/verify_axis_coverage.py
     name: opengwasdb.variants.reference.read_variant_reference
-  - file: tools/reference-resources/hapmap3-hg38/verify_hm3_resource.py
-    name: opengwasdb.variants.axis.parse_canonical_alid
+  - file: tools/reference-resources/hapmap3-hg38/build_hm3_cpra.py
+    name: opengwasdb.variants.dbsnp.DbsnpRsids
   - file: tools/reference-resources/qc-panel-hg38/build_qc_panel.py
     name: opengwasdb.ancestry.reference.load_reference

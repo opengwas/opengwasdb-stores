@@ -102,7 +102,7 @@ class MovedToolPathsTest(unittest.TestCase):
         verifier = load_tool("tools/reference-resources/hapmap3-hg38/verify_hm3_resource.py")
 
         self.assertInCheckout(verifier.DEFAULT_RESOURCE)
-        self.assertEqual(verifier.read_expected(verifier.DEFAULT_RESOURCE)["row_count"], 1206903)
+        self.assertEqual(verifier.read_expected(verifier.DEFAULT_RESOURCE)["row_count"], 1216321)
 
     def test_curation_and_the_test_runner_find_this_checkout(self) -> None:
         for name in ("coverage", "curation_round", "promotion", "round"):

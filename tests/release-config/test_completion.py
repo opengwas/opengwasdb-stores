@@ -89,7 +89,7 @@ def write_hm3_resource(root: Path) -> Path:
                 "kind": "variant_list",
                 "location": "/fixture/reference/hapmap3-hg38/hm3.grch38.alid.txt",
                 "genome_build": "GRCh38",
-                "checksums": {"alid_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398"},
+                "checksums": {"cpra_sha256": "4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398"},
             },
             sort_keys=False,
         ),

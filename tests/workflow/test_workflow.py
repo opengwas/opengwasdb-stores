@@ -622,7 +622,7 @@ def declare_variant_list_resource(stores_dir: Path, resource_id: str, variant_li
         "genome_build": "GRCh38",
         "location": str(variant_list),
         "row_count": sum(1 for line in content.decode("utf-8").splitlines() if line.strip()),
-        "checksums": {"alid_sha256": hashlib.sha256(content).hexdigest(), "alid_bytes": len(content)},
+        "checksums": {"cpra_sha256": hashlib.sha256(content).hexdigest(), "cpra_bytes": len(content)},
     }
     declaration_p = stores_dir.parent / "resources" / "reference-resources" / resource_id / "resource.yaml"
     declaration_p.parent.mkdir(parents=True)

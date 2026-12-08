@@ -25,4 +25,9 @@ post:
   clumps: true
   ld_stores:
     EAS: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EAS-k10-genotype-0.3.0-fd1d793f/hgdp1kgp-v2-EAS-k10.store
-indexed_subsets: []
+indexed_subsets:
+- name: hm3
+  resource_id: hapmap3-hg38
+  variant_list: /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt
+  reference_assembly: GRCh38
+  checksum: 16fea6269868f865ef6e610cde9cabdabdc2d8fc03aa354dde4df58b5c2eebba

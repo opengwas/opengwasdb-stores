@@ -14,7 +14,7 @@ The entry point (`ogstores.release`) asks `assess` about each release it is
 named, unforced, before Snakemake. A release is this mode's when its last
 phase has published (`records/register.json`, or `completion-register.json`
 for one that completes its own Store) and that phase lacks current evidence
-for a `top-hits`, `rho`, `clump` or `overview` step: no successful record, or,
+for a `top-hits`, `rho`, `clump`, Indexed Variant Subset or `overview` step: no successful record, or,
 for an addable step, a record planned otherwise than the recipe now plans it
 (a changed LD Store mapping). Its plan is those steps in plan order, the
 declared `overview` whenever anything is added (the engine's overview reports
@@ -110,8 +110,14 @@ def base_name(step_name: str) -> str:
     return step_name[len(COMPLETION_STEP_PREFIX):] if step_name.startswith(COMPLETION_STEP_PREFIX) else step_name
 
 
+#: An Indexed Variant Subset step's name prefix (`indexed-subset-<name>`). A subset is a
+#: re-runnable in-place addition too: `build-indexed-subset` writes it atomically (#607).
+INDEXED_SUBSET_STEP_PREFIX: str = "indexed-subset-"
+
+
 def is_addable(step_name: str) -> bool:
-    return base_name(step_name) in ADDABLE_STEPS
+    base = base_name(step_name)
+    return base in ADDABLE_STEPS or base.startswith(INDEXED_SUBSET_STEP_PREFIX)
 
 
 def _is_overview(step_name: str) -> bool:
