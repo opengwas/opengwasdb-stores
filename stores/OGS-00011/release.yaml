@@ -2,7 +2,7 @@ store_id: OGS-00011
 label: eur-hybrid-full
 association_coverage: gwas
 access_posture: public
-status: accepted
+status: validated
 derived_from: null
 created_at: '2026-12-05T01:45:40Z'
 accepted_at: '2026-12-05T00:32:24Z'

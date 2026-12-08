@@ -15,7 +15,7 @@ Generated master list of Store Releases in this registry.
 | `OGS-00007` | 2018-sun-pilot-10 | true | ragged | observed_only | built | 0.3.0 | 10 | 0 | 159,816 | 189,448 | - | passed |
 | `OGS-00008` | ukb-b-pilot-10 | true | dense | observed_only | candidate | - | 10 | 0 | - | - | - | - |
 | `OGS-00009` | ukb-b-full | false | dense | observed_only | validated | 0.4.0 | 2,514 | 0 | 9,846,080 | - | - | passed |
-| `OGS-00011` | eur-hybrid-full | false | hybrid | observed_only | accepted | - | 3,317 | 1,645 | - | - | - | passed_with_warnings |
+| `OGS-00011` | eur-hybrid-full | false | hybrid | observed_only | validated | 0.4.0 | 3,317 | 1,645 | 47,154,717 | - | - | passed_with_warnings |
 | `OGS-00012` | mvp-phs002453-eur | false | dense | observed_only | validated | 0.4.0 | 1,669 | 0 | 19,102,517 | - | - | passed |
 | `OGS-00013` | mvp-phs002453-afr | false | dense | observed_only | validated | 0.4.0 | 1,368 | 0 | 35,408,666 | - | - | passed |
 | `OGS-00014` | mvp-phs002453-amr | false | dense | observed_only | validated | 0.4.0 | 1,053 | 0 | 26,480,114 | - | - | passed |
