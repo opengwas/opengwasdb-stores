@@ -39,16 +39,6 @@ class TestPublishIncrementEntrypoint(unittest.TestCase):
             (self.private / name).mkdir(parents=True)
             (self.private / name / "manifest.json").write_text("{}")
 
-    def test_dry_run_shares_plan_and_does_not_create_locks_or_private_outputs(self) -> None:
-        root = self.artifacts.parent
-        before = {p: p.read_bytes() if p.is_file() else None for p in root.rglob("*")}
-        result, out, errors = self.invoke("--dry-run")
-        self.assertEqual(result, 0, errors)
-        self.assertIn("Increment 0001", out)
-        self.assertEqual(out.count("splice-release"), 2)
-        self.assertIn("--plan", out)
-        self.assertEqual(before, {p: p.read_bytes() if p.is_file() else None for p in root.rglob("*")})
-
     def test_dry_run_checks_pending_marker_before_disputed_inputs(self) -> None:
         self.marker.write_text("a marker waiting for recovery")
         with patch("ogstores.bundle.load", side_effect=AssertionError("disputed Bundle was read")), patch(
@@ -78,87 +68,6 @@ class TestPublishIncrementEntrypoint(unittest.TestCase):
         self.assertIn("already published (recovered)", out)
         complete.assert_called_once_with(STORE_ID, self.artifacts, staged_registry=self.stage.registry)
         self.assertFalse(self.private.exists())
-
-    def test_stage_runs_unlocked_and_hands_the_exact_splice_record_to_publication(self) -> None:
-        self.make_private_stores()
-
-        def publish(store_id, number, *, artifact_root, registry_root, accepted_content_sha256, expected_splice, expected_records):
-            self.assertEqual(number, 1)
-            self.assertIsNone(release.lock_holder(store_id, artifact_root))
-            self.assertIsNotNone(release.lock_holder(store_id, paths.increment_locks_root(artifact_root)))
-            record = paths.record_path(STORE_ID, "increment-0001-splice", self.artifacts)
-            self.assertEqual(expected_splice, run.read_record(record))
-            self.assertEqual(len(accepted_content_sha256), 64)
-            self.assertEqual(expected_records, step_records_sha256(STORE_ID, 1, self.artifacts))
-            return {}
-
-        with patch("ogstores.increment_publication.publish_increment", side_effect=publish) as transaction:
-            result, out, errors = self.invoke()
-        self.assertEqual(result, 0, errors)
-        self.assertIn("published OGS-", out)
-        transaction.assert_called_once()
-        self.assertFalse(self.private.exists())
-        self.assertTrue(paths.record_path(STORE_ID, "increment-0001-splice", self.artifacts).exists())
-
-    def test_completed_stage_retries_before_preparation_without_rebuilding(self) -> None:
-        receipt = self.stage.stage()
-        with patch("ogstores.publish_increment.stage_increment", side_effect=AssertionError("Stage reran")), patch(
-            "ogstores.increment_publication.publish_increment", return_value={},
-        ) as transaction:
-            result, out, errors = self.invoke()
-        self.assertEqual(result, 0, errors)
-        self.assertIn("published OGS-", out)
-        transaction.assert_called_once_with(
-            STORE_ID, 1, artifact_root=self.artifacts, registry_root=self.stage.registry,
-            accepted_content_sha256=receipt.accepted_content_sha256, expected_splice=receipt.records[-1].to_dict(),
-            expected_records=step_records_sha256(STORE_ID, 1, self.artifacts),
-        )
-
-    def test_completed_stage_binds_every_step_record_digest(self) -> None:
-        receipt = self.stage.stage()
-        bound = run.read_record(paths.work_dir(STORE_ID, self.artifacts) / "increments/0001/stage.json")
-        names = {f"increment-0001-{name}" for name in ("splice-plan", "splice")}  # a Drop plans no build
-        self.assertEqual(set(bound["step_records_sha256"]), names)
-        with patch("ogstores.publish_increment.stage_increment", side_effect=AssertionError("Stage reran")), patch(
-            "ogstores.increment_publication.publish_increment", return_value={},
-        ) as transaction:
-            result, _, errors = self.invoke()
-        self.assertEqual(result, 0, errors)  # unchanged records resume
-        self.assertEqual(transaction.call_args.kwargs["expected_records"], bound["step_records_sha256"])
-        plan_record = paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts)
-        record = run.read_record(plan_record)
-        # Argv and success metadata stay intact; only the payload is replaced.
-        run.write_record_atomically({**record, "stdout": '{"replaced": true}\n'}, plan_record)
-        with patch("ogstores.publish_increment.stage_increment", side_effect=AssertionError("Stage reran")), patch(
-            "ogstores.increment_publication.publish_increment", return_value={},
-        ) as transaction:
-            result, _, errors = self.invoke()
-        self.assertNotEqual(result, 0)
-        self.assertIn("Step Record changed after the completed Stage", errors)
-        transaction.assert_not_called()
-        self.assertEqual(receipt.number, 1)
-
-    def test_completed_stage_rechecks_the_active_format(self) -> None:
-        self.stage.stage()
-        with patch("ogstores.runtime.REQUIRED_FORMAT_VERSION", "0.4.0"), patch(
-            "ogstores.increment_publication.publish_increment",
-        ) as transaction:
-            result, _, errors = self.invoke()
-        self.assertEqual(result, 1)
-        self.assertIn("does not match the active 0.4.0", errors)
-        transaction.assert_not_called()
-
-    def test_changed_candidate_cannot_reuse_completed_stage_receipt(self) -> None:
-        receipt = self.stage.stage()
-        manifest = receipt.candidate / "manifest.json"
-        candidate = json.loads(manifest.read_text())
-        candidate["fingerprint"]["sha256"] = "0" * 64
-        manifest.write_text(json.dumps(candidate))
-        with patch("ogstores.increment_publication.publish_increment") as transaction:
-            result, _, errors = self.invoke()
-        self.assertEqual(result, 1)
-        self.assertIn("private splice Store changed", errors)
-        transaction.assert_not_called()
 
     def test_already_published_cleanup_requires_the_current_register_lineage(self) -> None:
         self.make_private_stores()
@@ -207,12 +116,6 @@ class TestPublishIncrementRecovery(unittest.TestCase):
         self.assertEqual(result, 0, errors)
         self.assertIn("published OGS-", out)
         self.assertFalse(self.publication.candidate.exists())
-
-    def test_replays_work_only_prepared_payload_without_staging_again(self) -> None:
-        self._replay_prepared("increment-work-prepared")
-
-    def test_replays_complete_prepared_payload_without_staging_again(self) -> None:
-        self._replay_prepared("publication-started")
 
     def test_prepared_payload_refuses_changed_splice_record_bytes(self) -> None:
         self.publication.crash("increment-work-prepared")

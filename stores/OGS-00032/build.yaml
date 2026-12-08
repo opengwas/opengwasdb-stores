@@ -1,6 +1,6 @@
 store_id: OGS-00032
 layout: hybrid
-completion_state: observed_only
+completion_state: reference_completed
 build:
   command: build-hybrid
   options:
@@ -11,7 +11,26 @@ build:
     source-assembly: hg38
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+complete:
+  command: complete-hybrid
+  options:
+    ld-panel: /data/opengwasdb/reference/hgdp1kgp-v2-cpra-eas-ld-9b18a84e/panel
+    ld-panel-id: OGL-00009
+    ancestry: EAS
+    n-workers: 24
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
   top_hits: false
   overview: true
+  rho: true
+  clumps: true
+  ld_stores:
+    EAS: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EAS-k10-genotype-0.3.0-fd1d793f/hgdp1kgp-v2-EAS-k10.store
+    EUR: /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+  ld_stores_y:
+    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+  ld_stores_mt:
+    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+  unassigned_ancestry: EUR
 indexed_subsets: []

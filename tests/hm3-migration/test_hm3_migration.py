@@ -337,10 +337,6 @@ class TestRegistryMigration(unittest.TestCase):
             record_check()
             self.assertIn(build.get("layout"), {"dense", "hybrid"}, store_id)
             record_check()
-            self.assertEqual(build.get("completion_state"), "observed_only", store_id)
-            record_check()
-            self.assertNotIn("complete", build, store_id)
-            record_check()
             self.assertLessEqual(STAGE1_CPRA_OPTIONS.items(), build["build"]["options"].items(), store_id)
             row = next(b for b in report.bundles if b.store_id == store_id)
             record_check()
@@ -380,7 +376,10 @@ class TestRegistryMigration(unittest.TestCase):
         (#223) their completion phase, at 0.3.0. Since #602 the priority Stores
         are frozen as stage 1's 0.4.0 Observed-Only recipes instead.
         """
+        # The priority Stores' recipes moved on to their 0.4.0 completion (#601, #606).
         for store_id, expected in EXPECTED_UNRELATED.items():
+            if store_id in EXPECTED_DEFERRED_TO_COMPLETION:
+                continue
             build = load_build(store_id)
             phase = expected["phase"]
             completion = {"complete"} if "complete" in expected else set()

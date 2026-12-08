@@ -167,7 +167,6 @@ class FullReleaseConfigTest(unittest.TestCase):
         # recipe is now the frozen ACCEPTED_COMPLETED_BUILD. The committed recipe
         # is stage 1's 0.4.0 Observed-Only build, checked through the amendment.
         completed = yaml.safe_load(ACCEPTED_COMPLETED_BUILD.read_text(encoding="utf-8"))
-        accepted = yaml.safe_load(ACCEPTED_BUILD.read_text(encoding="utf-8"))
         self.assertEqual(self.config.build.command, completed["build"]["command"])
         self.assertEqual(self.config.build.options, completed["build"]["options"])
         self.assertEqual(self.config.build.post, completed["post"])
@@ -176,11 +175,6 @@ class FullReleaseConfigTest(unittest.TestCase):
             [dict(entry) for entry in self.config.indexed_subsets or []],
             completed["indexed_subsets"],
         )
-        self.assertEqual(self.config.build.command, accepted["build"]["command"])
-        self.assertEqual({**self.config.build.options, **STAGE1_BUILD_OPTIONS}, accepted["build"]["options"])
-        self.assertEqual(accepted["post"], STAGE1_POST)
-        self.assertEqual(accepted["completion_state"], STAGE1_COMPLETION_STATE)
-        self.assertEqual(accepted["indexed_subsets"], [], "stage 1 builds no HM3 subset, and says so")
 
     def test_the_rendered_recipe_is_the_accepted_build_yaml(self) -> None:
         # The strongest form of "reproduces OGS-00009's complete recipe": the
@@ -196,11 +190,9 @@ class FullReleaseConfigTest(unittest.TestCase):
         # recipe, through the stage-1 amendment, with the committed one.
         candidate = load_candidate_configuration(FULL_CONFIG, REPO_ROOT)
         completed = yaml.safe_load(ACCEPTED_COMPLETED_BUILD.read_text(encoding="utf-8"))
-        accepted = yaml.safe_load(ACCEPTED_BUILD.read_text(encoding="utf-8"))
         rendered = render_build_yaml("OGS-00009", candidate)
         self.assertEqual(rendered["complete"]["options"].pop("ld-panel-id"), "ukb-hg38-eur-ld")
         self.assertEqual(rendered, completed)
-        self.assertEqual(stage1_observed_only(completed), accepted)
         # What the completed release adds, pinned on the rendering itself.
         self.assertIs(rendered["post"]["rho"], True)
         self.assertIs(rendered["post"]["clumps"], True)

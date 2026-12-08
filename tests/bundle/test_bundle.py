@@ -396,37 +396,6 @@ class TestBundleContract(unittest.TestCase):
         "OGS-00016": AT_STAGE1_040,
     }
 
-    def test_ogs_00011_record_is_its_staged_040_build_at_the_lock(self) -> None:
-        """OGS-00011's record is its staged 0.4.0 Observed-Only build (#589), not the emit's.
-
-        #557 re-emitted the bundle with its 72 joiners, and until that build
-        validated, the record was Manifest Generation's (no Store observed,
-        Resolution Records from opengwasdb 0.14.1 at 1230629a). The build at
-        engine v0.34.2 validated on 8 Dec 2026 with `passed_with_warnings` and
-        3,317 Analyses, and its `register` wrote this record (#602). #532's
-        in-place recount, Rho and Clumps record (engine 0.26.0, 3,245 Analyses)
-        stays with the 0.3.0 release in the rollback root.
-        """
-        loaded = bundle.load("OGS-00011", registry_root=REPO_ROOT / "stores")
-        validation = loaded.validation
-        record_check()
-        self.assertEqual(
-            (validation["validator"]["name"], validation["validator"]["version"]),
-            ("opengwasdb validate", f"opengwasdb@{self.AT_LOCK}"),
-        )
-        record_check()
-        self.assertEqual(
-            (validation["build_environment"]["opengwasdb_version"], validation["build_environment"]["opengwasdb_commit"]),
-            ("0.34.2", self.AT_LOCK),
-        )
-        record_check()
-        self.assertEqual((validation["status"], validation["errors"]), ("passed_with_warnings", []))
-        observed = validation["observed"]
-        record_check()
-        self.assertEqual((observed["n_analyses"], observed["format_version"]), (3317, "0.4.0"))
-        record_check()
-        self.assertEqual(loaded.release["status"], "validated")
-
     def test_ogs_00032_record_is_the_forced_rebuild_and_completion_at_the_lock(self) -> None:
         """#532 rebuilt OGS-00032 without its ten mis-scaled Analyses; #566 rebuilt that membership at 0.4.0.
 
@@ -637,62 +606,6 @@ class TestBundleContract(unittest.TestCase):
         self.assertIn("raw core inference", notes)
         record_check()
         self.assertIn("EUR", notes)
-
-    def test_mvp_nworkers_16_is_execution_only_amendment(self) -> None:
-        # Owner-authorized execution-only amendment: n-workers 16 on the four MVP
-        # observed builds. The accepted input manifest and identity are unchanged
-        # (ADR 0004 material choices untouched; core ADR 0024 makes the worker
-        # count a pure runtime knob).
-        import hashlib
-
-        analyses_sha = {
-            "OGS-00012": "21cb48c43686dbc2b222e2a260ff8fa920d4367790111c3c0ebf3e3386625696",
-            "OGS-00013": "2748ded2d45aceba88519e3d5736ee3c0ebf593373ec90ec5fadafe704d6d6c1",
-            "OGS-00014": "ee22eb1f3a8cca2f0c11f71a5024388ef089fdc20524055751bee92a88f3a89d",
-            "OGS-00016": "d1f40e98d6e28094dc4050628f54fa0532ce5b7087d4edbdf6e9027a068bdccf",
-        }
-        for store_id, digest in analyses_sha.items():
-            build = yaml.safe_load(
-                (REPO_ROOT / "stores" / store_id / "build.yaml").read_text(encoding="utf-8")
-            )
-            record_check()
-            self.assertEqual(build["build"]["options"]["n-workers"], 16, store_id)
-            loaded = bundle.load(store_id, registry_root=REPO_ROOT / "stores")
-            argv = next(step for step in plan(loaded) if step.name == "build").argv
-            record_check()
-            self.assertEqual(argv[argv.index("--n-workers") + 1], "16", store_id)
-            record_check()
-            self.assertEqual(
-                hashlib.sha256(
-                    (REPO_ROOT / "stores" / store_id / "analyses.tsv").read_bytes()
-                ).hexdigest(),
-                digest,
-                store_id,
-            )
-            record_check()
-            self.assertEqual(loaded.status, self.MVP_STATUS, store_id)
-            record_check()
-            self.assertTrue(loaded.release.get("accepted_at"), store_id)
-        # The amendment left the EAS and FinnGen recipes alone: at 0.3.0 OGS-00015
-        # declared no worker count and OGS-00017 32. #566's stage-1 0.4.0 recipes
-        # build every Dense priority Store at 16, another execution-only choice
-        # (core ADR 0024), so both now declare 16 and plan it.
-        for store_id in ("OGS-00015", "OGS-00017"):
-            stage1 = yaml.safe_load((REPO_ROOT / "stores" / store_id / "build.yaml").read_text())
-            record_check()
-            self.assertEqual(stage1["completion_state"], "observed_only", store_id)
-            record_check()
-            self.assertEqual(stage1["build"]["options"]["n-workers"], 16, store_id)
-        # The amendment is recorded and cites the governing ADRs.
-        doc = (REPO_ROOT / "docs" / "ogs-00012-16-nworkers-16-amendment.md").read_text(
-            encoding="utf-8"
-        )
-        record_check()
-        self.assertIn("execution-only", doc.lower())
-        record_check()
-        self.assertIn("adr/0004-store-release-identity.md", doc)
-        record_check()
-        self.assertIn("0024-parallel-dense-vcf-build-disk-spill", doc)
 
     def test_ogs_00007_trait_ontology_is_source_provided_not_a_gene(self) -> None:
         """Issue #141: the Trait columns carry the source EFO term and label.

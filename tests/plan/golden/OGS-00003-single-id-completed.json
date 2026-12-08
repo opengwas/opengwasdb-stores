@@ -27,26 +27,6 @@
     ]
   },
   {
-    "name": "indexed-subset-hm3",
-    "argv": [
-      "opengwasdb",
-      "build-indexed-subset",
-      "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb",
-      "hm3",
-      "--variant-list",
-      "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt",
-      "--reference-assembly",
-      "GRCh38"
-    ],
-    "inputs": [
-      "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb",
-      "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt"
-    ],
-    "outputs": [
-      "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
-    ]
-  },
-  {
     "name": "overview",
     "argv": [
       "opengwasdb",
@@ -78,8 +58,6 @@
   },
   {
     "name": "complete",
-    "phase": "completion",
-    "published_store_arg": 2,
     "argv": [
       "opengwasdb",
       "complete-dense",
@@ -99,11 +77,12 @@
     ],
     "outputs": [
       "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
-    ]
+    ],
+    "phase": "completion",
+    "published_store_arg": 2
   },
   {
     "name": "completion-indexed-subset-hm3",
-    "phase": "completion",
     "argv": [
       "opengwasdb",
       "build-indexed-subset",
@@ -120,11 +99,11 @@
     ],
     "outputs": [
       "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
-    ]
+    ],
+    "phase": "completion"
   },
   {
     "name": "completion-overview",
-    "phase": "completion",
     "argv": [
       "opengwasdb",
       "regenerate-overview",
@@ -135,11 +114,11 @@
     ],
     "outputs": [
       "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
-    ]
+    ],
+    "phase": "completion"
   },
   {
     "name": "completion-validate",
-    "phase": "completion",
     "argv": [
       "opengwasdb",
       "validate",
@@ -152,12 +131,11 @@
     "inputs": [
       "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
     ],
-    "outputs": []
+    "outputs": [],
+    "phase": "completion"
   },
   {
     "name": "completion-observed-view-check",
-    "phase": "completion",
-    "published_store_arg": 2,
     "argv": [
       "opengwasdb",
       "check-observed-view",
@@ -173,6 +151,8 @@
     "inputs": [
       "/data/opengwasdb/stores-0.4.0/OGS-00003/store.opengwasdb"
     ],
-    "outputs": []
+    "outputs": [],
+    "phase": "completion",
+    "published_store_arg": 2
   }
 ]

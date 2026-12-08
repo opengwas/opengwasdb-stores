@@ -365,6 +365,10 @@ POST_DEFAULTS: dict[str, Any] = {
 # were. Its first step keeps the name `complete`, so `register` still
 # accepts a `complete-dense-resume` substitution for it.
 COMPLETION_STEP_PREFIX: str = "completion-"
+#: The post keys a release that completes its own Store plans in its completion phase only.
+COMPLETION_PHASE_POST_KEYS: frozenset[str] = frozenset(
+    {"rho", "clumps", "ld_stores", "ld_stores_y", "ld_stores_mt", "unassigned_ancestry"}
+)
 REGISTER_STEPS: dict[str, str] = {
     BUILD_PHASE: "register",
     COMPLETION_PHASE: f"{COMPLETION_STEP_PREFIX}register",
@@ -649,7 +653,10 @@ def _post_steps(
         steps.append(
             Step(
                 name="clump",
-                argv=["opengwasdb", CLUMP_COMMAND, str(store_p), *ld_store_argv],
+                argv=[
+                    "opengwasdb", CLUMP_COMMAND, str(store_p), *ld_store_argv,
+                    *(["--unassigned-ancestry", post["unassigned_ancestry"]] if post.get("unassigned_ancestry") else []),
+                ],
                 inputs=[store_p, *clump_references],
                 outputs=[store_p],
                 reference_inputs=clump_references,
@@ -1145,11 +1152,21 @@ def _plan_completing_own_store(bundle: Bundle, artifact_root: Path | str | None)
             "must declare a 'build' block: its build phase builds and publishes the "
             "Observed-Only Store that its completion phase completes (ADR 0037)"
         )
+    # The post steps the completion phase runs on the completed Store are left out of the
+    # build phase (ADR 0037: they run in its completion phase). Planned there too, a recipe
+    # that gains them after its Observed-Only Store was published would stale that phase,
+    # which the release then refuses to re-run over the published Store (#606).
+    build_post = {
+        key: value
+        for key, value in (bundle.build.get("post") or {}).items()
+        if key not in COMPLETION_PHASE_POST_KEYS
+    }
     observed_only = replace(
         bundle,
         build={
-            **{key: value for key, value in bundle.build.items() if key != "complete"},
+            **{key: value for key, value in bundle.build.items() if key not in ("complete", INDEXED_SUBSETS_KEY)},
             "completion_state": "observed_only",
+            "post": build_post,
         },
     )
     build_phase = plan(observed_only, artifact_root=artifact_root)

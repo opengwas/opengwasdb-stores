@@ -79,8 +79,6 @@ EXEMPT_TESTS: dict[str, str] = {
         "tools/check_changelog.py and tools/release.py, the release-versioning entry points (#386), "
         "which are scripts rather than importable modules",
     "tests/workflow/test_release_faults.py": "Store Release Build tests importing their sibling test module",
-    "tests/clumps-pipeline/test_clumps_pipeline.py":
-        "the workflow suite's Dense fixture bundle writer, which is a sibling test module, not a package",
     "tests/post-additions/test_post_additions.py":
         "the workflow suite's Dense fixture bundle writer (#528), which is a sibling test module, not a package",
     "tests/hybrid-rho-pipeline/test_hybrid_rho_pipeline.py":

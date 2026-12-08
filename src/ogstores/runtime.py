@@ -60,8 +60,13 @@ OPENGWASDB_GIT_URL: str = engine.OPENGWASDB_GIT_URL
 #: `n_missing_se_out_of_range` to `analyses.tsv` and stores no SE above 65,504
 #: (opengwas/opengwasdb#338, ADR 0068). Every build writes `0.2.3`, with or
 #: without a Ragged release's `regions.tsv`. It lives in the core, not here;
-#: this is the value the guard reports.
-REQUIRED_FORMAT_VERSION: str = "0.3.0"
+#: this is the value the guard reports. `0.4.0` is the CPRA format
+#: (opengwas/opengwasdb#546), which a writer produces only given `--byte-genome`
+#: and `--dbsnp`; with it active the guard requires both, and a validation Step,
+#: in every scheduled writer's phase (`_verify_cpra_writers`, #572), and a
+#: completion consumes only a 0.4.0 Observed-Only parent. Activated with the
+#: switch of the Artifact Root to the 0.4.0 Store Releases (#602).
+REQUIRED_FORMAT_VERSION: str = "0.4.0"
 
 #: Every format Reference Completion may consume: `0.2.2`, `0.2.3` and `0.3.0`.
 #: A `0.2.2` source completes to `0.2.3` or later, because every completion

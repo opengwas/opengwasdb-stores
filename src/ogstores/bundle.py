@@ -1455,6 +1455,10 @@ def clump_ld_store_mapping_problems(post: Mapping[str, Any]) -> list[str]:
             missing = sorted(declared.keys() - ordinary.keys())
             if missing:
                 errors.append(f"post.{key} requires an entry in post.ld_stores for {', '.join(missing)}")
+    # Analyses with a blank assigned_ancestry are clumped as this ancestry (opengwasdb#566).
+    unassigned = post.get("unassigned_ancestry")
+    if unassigned is not None and not (isinstance(ordinary, Mapping) and unassigned in ordinary):
+        errors.append(f"post.unassigned_ancestry {unassigned!r} has no entry in post.ld_stores")
     return errors
 
 

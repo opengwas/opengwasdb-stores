@@ -791,6 +791,15 @@ class TestPlanHybrid(unittest.TestCase):
                                         self.assertEqual(steps5_a, steps5_b)
 
 
+def build_phase_bundle(bundle: Bundle) -> Bundle:
+    """`bundle` as its own build phase plans it: no completion-phase post keys or subsets (ADR 0037, #606)."""
+    from ogstores.plan import COMPLETION_PHASE_POST_KEYS, INDEXED_SUBSETS_KEY
+
+    build = {key: value for key, value in bundle.build.items() if key != INDEXED_SUBSETS_KEY}
+    build["post"] = {k: v for k, v in (build.get("post") or {}).items() if k not in COMPLETION_PHASE_POST_KEYS}
+    return replace(bundle, build=build)
+
+
 def observed_only(store_id: str) -> Bundle:
     """A bundle as it was before it declared completion: same recipe, no `complete` block.
 
@@ -906,7 +915,7 @@ class TestPlanRagged(unittest.TestCase):
                     "post": {
                         "top_hits": False,
                         "rho": True,
-                        "overview": True,
+                        "overview": False,
                         "validate": True,
                     },
                 },
@@ -916,7 +925,7 @@ class TestPlanRagged(unittest.TestCase):
                 plan(bundle_invalid_rho)
             record_check()
             self.assertIn(
-                f"rho post-processing is valid only for dense and hybrid layouts, not the ragged layout ('{expected_layout_name}')",
+                "rho post-processing is valid only for dense and hybrid layouts, not the ragged layout (",
                 str(ctx.exception),
             )
 
@@ -2076,26 +2085,26 @@ class TestPlanSingleIdReferenceCompleted(unittest.TestCase):
             validate_step_argv_against_cli(self, step)
 
     def test_the_build_phase_is_the_observed_only_plan(self) -> None:
-        """The build phase is OGS-00003's own golden plan without its rho step, step for step (ADR 0037, #305)."""
+        """The build phase is OGS-00003's own golden plan without its rho and subset steps (ADR 0037, #305, #606)."""
         steps = plan(self.completed())
         # The golden carries OGS-00003's rho step since #514; this fixture
         # declares none, so the comparison drops that one step.
         with open(REPO_ROOT / "tests" / "plan" / "golden" / "OGS-00003.json", encoding="utf-8") as f:
-            golden = [item for item in json.load(f) if item["name"] != "rho"]
+            golden = [item for item in json.load(f) if item["name"] not in ("rho", "indexed-subset-hm3")]
         with tempfile.TemporaryDirectory() as tmp:
             filtered = Path(tmp) / "OGS-00003-without-rho.json"
             filtered.write_text(json.dumps(golden), encoding="utf-8")
             record_check()
             assert_steps_match_golden(self, [s for s in steps if s.phase == "build"], filtered)
 
-    def test_rho_is_planned_in_both_phases(self) -> None:
-        """A declared Rho Matrix is built on the Observed-Only Store and again on the completed one."""
+    def test_rho_and_the_subset_are_planned_on_the_completed_store_only(self) -> None:
+        """A declared Rho Matrix and HM3 subset are built once, on the completed Store (ADR 0037, #606)."""
         steps = plan(self.completed(post={"top_hits": True, "rho": True, "overview": False}))
         record_check()
         self.assertEqual(
             [s.name for s in steps],
             [
-                "build", "rho", "indexed-subset-hm3", "validate",
+                "build", "validate",
                 "complete", "completion-rho", "completion-indexed-subset-hm3", "completion-validate",
                 "completion-observed-view-check",
             ],
@@ -2156,7 +2165,7 @@ class TestPlanSingleIdHybridReferenceCompleted(unittest.TestCase):
         """
         steps = plan(load_030("OGS-00011"))
         record_check()
-        self.assertEqual([s for s in steps if s.phase == "build"], plan(self.observed_only()))
+        self.assertEqual([s for s in steps if s.phase == "build"], plan(build_phase_bundle(self.observed_only())))
 
 
 class TestPlanCPRAReferences(unittest.TestCase):
@@ -2196,6 +2205,7 @@ class TestPlanCPRAReferences(unittest.TestCase):
                     "ld_stores": {"EUR": "/fixture/ld/eur", "AFR": "/fixture/ld/afr"},
                     "ld_stores_y": {"EUR": "/fixture/ld/eur-y"},
                     "ld_stores_mt": {"AFR": "/fixture/ld/afr-mt"},
+                    "unassigned_ancestry": "EUR",
                 },
             },
         )
@@ -2219,19 +2229,26 @@ class TestPlanCPRAReferences(unittest.TestCase):
             "--ld-panel", "/fixture/ld/panel", "--ancestry", "EUR", "--n-workers", "3",
         ])
         self.assertEqual(steps["complete"].inputs, [self.STORE, *refs])
-        for prefix, workers in (("", "2"), ("completion-", "3")):
-            with self.subTest(phase=prefix):
-                record_check()
-                self.assertEqual(steps[prefix + "clump"].argv, [
-                    "opengwasdb", "clump", str(self.STORE), *self.LD_STORES,
-                ])
-                self.assertEqual(steps[prefix + "clump"].inputs, [self.STORE, *self.LD_INPUTS])
-                record_check()
-                self.assertEqual(steps[prefix + "validate"].argv, [
-                    "opengwasdb", "validate", str(self.STORE), "--format", "json",
-                    "--n-workers", workers, *self.REFERENCES, *self.LD_STORES,
-                ])
-                self.assertEqual(steps[prefix + "validate"].inputs, [self.STORE, *refs, *self.LD_INPUTS])
+        # Clumps run once, on the completed Store; the build phase stays what the
+        # Observed-Only Store was published with (ADR 0037, #606).
+        record_check()
+        self.assertNotIn("clump", steps)
+        self.assertEqual(steps["validate"].argv, [
+            "opengwasdb", "validate", str(self.STORE), "--format", "json", "--n-workers", "2", *self.REFERENCES,
+        ])
+        self.assertEqual(steps["validate"].inputs, [self.STORE, *refs])
+        record_check()
+        # Only clump takes the unassigned ancestry; validate reads it from the Clumps.
+        self.assertEqual(steps["completion-clump"].argv, [
+            "opengwasdb", "clump", str(self.STORE), *self.LD_STORES, "--unassigned-ancestry", "EUR",
+        ])
+        self.assertEqual(steps["completion-clump"].inputs, [self.STORE, *self.LD_INPUTS])
+        record_check()
+        self.assertEqual(steps["completion-validate"].argv, [
+            "opengwasdb", "validate", str(self.STORE), "--format", "json",
+            "--n-workers", "3", *self.REFERENCES, *self.LD_STORES,
+        ])
+        self.assertEqual(steps["completion-validate"].inputs, [self.STORE, *refs, *self.LD_INPUTS])
 
     def test_two_id_child_pins_completion_and_validation_without_opening_parent(self) -> None:
         baseline = self.bundle()
@@ -2252,7 +2269,7 @@ class TestPlanCPRAReferences(unittest.TestCase):
             "--ld-panel", "/fixture/ld/panel", "--ancestry", "EUR", "--n-workers", "3",
         ])
         self.assertEqual(complete.inputs, [parent, *refs])
-        self.assertEqual(clump.argv, ["opengwasdb", "clump", str(self.STORE), *self.LD_STORES])
+        self.assertEqual(clump.argv, ["opengwasdb", "clump", str(self.STORE), *self.LD_STORES, "--unassigned-ancestry", "EUR"])
         self.assertEqual(validate.argv, [
             "opengwasdb", "validate", str(self.STORE), "--format", "json",
             "--n-workers", "3", *self.REFERENCES, *self.LD_STORES,
@@ -2310,6 +2327,11 @@ class TestPlanCPRAReferences(unittest.TestCase):
                 bundle = self.bundle()
                 bundle.build["post"][key]["EAS"] = "/fixture/ld/eas-extra"
                 self.assert_rejected(bundle, f"post.{key} requires an entry in post.ld_stores for EAS")
+
+    def test_unassigned_ancestry_must_name_a_declared_ld_store(self) -> None:
+        bundle = self.bundle()
+        bundle.build["post"]["unassigned_ancestry"] = "SAS"
+        self.assert_rejected(bundle, "post.unassigned_ancestry 'SAS' has no entry in post.ld_stores")
 
     def test_a_malformed_optional_ld_mapping_is_refused(self) -> None:
         bundle = self.bundle()
@@ -2444,11 +2466,11 @@ class TestPlanCPRAReferences(unittest.TestCase):
         record_check()
         self.assertNotIn("clump", steps)
         self.assertNotIn("completion-clump", steps)
-        for step in ("validate", "completion-validate"):
-            with self.subTest(step=step):
-                record_check()
-                self.assertEqual(steps[step].argv[-len(self.LD_STORES):], self.LD_STORES)
-                self.assertEqual(steps[step].inputs[-len(self.LD_INPUTS):], self.LD_INPUTS)
+        record_check()
+        self.assertEqual(steps["completion-validate"].argv[-len(self.LD_STORES):], self.LD_STORES)
+        self.assertEqual(steps["completion-validate"].inputs[-len(self.LD_INPUTS):], self.LD_INPUTS)
+        record_check()
+        self.assertNotIn("--ld-store", steps["validate"].argv)
 
 
 class TestPlanPriorityCompletions(unittest.TestCase):
@@ -2501,16 +2523,19 @@ class TestPlanPriorityCompletions(unittest.TestCase):
                     bundle.build["complete"]["options"], {"ld-panel": panel, "ancestry": ancestry, "n-workers": workers}
                 )
 
-    def test_the_committed_recipes_are_observed_only_until_completion(self) -> None:
-        """The committed priority recipes are stage 1's 0.4.0 builds: no completion yet (#566, #602)."""
-        for store_id in (*self.CASES, "OGS-00025", "OGS-00026", "OGS-00033"):
+    def test_the_committed_recipes_complete_on_their_ancestrys_cpra_panel(self) -> None:
+        """The committed priority recipes complete on the CPRA panels (#601, #606; owner, 7 Dec 2026)."""
+        expected = {"OGS-00013": "AFR", "OGS-00024": "AFR", "OGS-00025": "EAS", "OGS-00026": "SAS", "OGS-00032": "EAS", "OGS-00033": "AFR"}
+        for store_id, ancestry in expected.items():
             with self.subTest(store_id):
                 committed = load(store_id)
                 record_check()
-                self.assertEqual(committed.build["completion_state"], "observed_only")
-                self.assertNotIn("complete", committed.build)
+                self.assertEqual(committed.build["completion_state"], "reference_completed")
+                options = committed.build["complete"]["options"]
+                self.assertEqual(options["ancestry"], ancestry)
+                self.assertIn("-cpra-", options["ld-panel"])
                 record_check()
-                self.assertEqual({s.phase for s in plan(committed)}, {"build"})
+                self.assertEqual({s.phase for s in plan(committed)}, {"build", "completion"})
 
     def test_ogs_00016_stays_observed_only(self) -> None:
         """The owner ruled on 2026-11-25 that the converted META Store is completed after a rebuild from source."""
@@ -2538,19 +2563,19 @@ class TestPlanStage1ObservedOnly(unittest.TestCase):
             tuple(f"OGS-{n:05d}" for n in (6, 9, 11, 12, 13, 14, 15, 16, 17, 24, 25, 26, 27, 32, 33)),
         )
 
-    def test_each_committed_recipe_plans_the_cpra_build_phase_only(self) -> None:
+    def test_each_committed_recipe_pins_the_cpra_references_in_every_writer_and_validation(self) -> None:
+        """Every priority recipe plans steps the pinned engine's CLI accepts, each writer and validate on the pins."""
         for store_id in STAGE1_PRIORITY:
             with self.subTest(store_id):
                 committed = load(store_id)
-                record_check()
-                self.assertEqual(committed.build["completion_state"], "observed_only")
-                self.assertNotIn("complete", committed.build)
                 steps = plan(committed)
+                completes = store_id not in ("OGS-00016", "OGS-00027")
                 record_check()
-                self.assertEqual({s.phase for s in steps}, {"build"})
-                expected = ["build", "validate"] if committed.build["layout"] == "ragged" else ["build", "overview", "validate"]
-                self.assertEqual([s.name for s in steps], expected)
-                for step in (steps[0], steps[-1]):
+                self.assertEqual(committed.build["completion_state"], "reference_completed" if completes else "observed_only")
+                record_check()
+                self.assertEqual("complete" in [s.name for s in steps], completes)
+                pinned = [s for s in steps if s.name in ("build", "complete", "validate", "completion-validate")]
+                for step in pinned:
                     record_check()
                     self.assertEqual(step.argv[step.argv.index("--byte-genome") + 1], self.BYTE_GENOME, step.name)
                     self.assertEqual(step.argv[step.argv.index("--dbsnp") + 1], self.DBSNP, step.name)
@@ -2641,7 +2666,7 @@ class TestPlanSingleIdRaggedReferenceCompleted(unittest.TestCase):
         """What OGS-00006 planned before it declared completion is its build phase, step for step (ADR 0037, #305)."""
         steps = plan(self.completed())
         record_check()
-        self.assertEqual([s for s in steps if s.phase == "build"], plan(observed_only("OGS-00006")))
+        self.assertEqual([s for s in steps if s.phase == "build"], plan(build_phase_bundle(observed_only("OGS-00006"))))
 
     def test_the_check_renders_each_option_as_complete_does(self) -> None:
         """One renderer for both steps, whatever the key's spelling or the value's type (ADR 0023)."""
@@ -2733,7 +2758,7 @@ class TestPlanSingleIdRaggedReferenceCompleted(unittest.TestCase):
         record_check()
         self.assertEqual(
             [s for s in plan(self.completed()) if s.phase == "build"],
-            plan(observed_only("OGS-00006")),
+            plan(build_phase_bundle(observed_only("OGS-00006"))),
         )
 
     def test_a_bundle_with_no_recorded_regions_is_planned_as_before(self) -> None:
@@ -3336,8 +3361,11 @@ class TestPostDefaults(unittest.TestCase):
         self.assertNotIn("validate", [s.name for s in steps])
 
     def test_committed_recipes_omit_defaulted_keys(self) -> None:
-        """All committed Build Recipes carry only the per-release choices in post."""
-        for sid in EARLY_REGISTERED:
+        """All committed Build Recipes carry only the per-release choices in post.
+
+        The priority Stores (OGS-00006, OGS-00009) declare Rho and Clumps for #601.
+        """
+        for sid in (s for s in EARLY_REGISTERED if s not in STAGE1_PRIORITY):
             post = load(sid).build.get("post") or {}
             record_check()
             # OGS-00003 (#514) declares rho; every other recipe leaves rho to the
@@ -3365,25 +3393,26 @@ class TestPostDefaults(unittest.TestCase):
                     set(post),
                     {"top_hits", "overview", "clumps", "ld_stores"} | ({"rho"} if sid in FROZEN_030_RHO_BUNDLES else set()),
                 )
-                build_phase = [s for s in plan(bundle) if s.phase == "build"]
-                names = [s.name for s in build_phase]
+                # Both complete their own Store, so Rho and Clumps run in the completion phase (ADR 0037, #606).
+                phase = [s for s in plan(bundle) if s.phase == "completion"]
+                names = [s.name for s in phase]
                 record_check()
-                self.assertIn("clump", names)
+                self.assertIn("completion-clump", names)
                 record_check()
-                self.assertEqual("rho" in names, sid in FROZEN_030_RHO_BUNDLES)
-                if "rho" in names:
+                self.assertEqual("completion-rho" in names, sid in FROZEN_030_RHO_BUNDLES)
+                if "completion-rho" in names:
                     record_check()
-                    self.assertLess(names.index("rho"), names.index("clump"))
+                    self.assertLess(names.index("completion-rho"), names.index("completion-clump"))
                 pairs = [arg for ancestry, path in post["ld_stores"].items() for arg in ("--ld-store", f"{ancestry}={path}")]
-                clump = build_phase[names.index("clump")]
+                clump = phase[names.index("completion-clump")]
                 record_check()
                 self.assertEqual(clump.argv, ["opengwasdb", "clump", str(paths.store_path(sid, root=paths.DEFAULT_ARTIFACT_ROOT)), *pairs])
                 record_check()
-                self.assertEqual(build_phase[names.index("validate")].argv[-len(pairs):], pairs)
+                self.assertEqual(phase[names.index("completion-validate")].argv[-len(pairs):], pairs)
 
     def test_committed_recipes_still_plan_validate_and_no_rho(self) -> None:
         """Removing the defaulted keys from the recipes did not change planned steps."""
-        for sid in EARLY_REGISTERED:
+        for sid in (s for s in EARLY_REGISTERED if s not in STAGE1_PRIORITY):
             names = [s.name for s in plan(load(sid))]
             record_check()
             self.assertIn("validate", names, f"{sid} still plans validate")

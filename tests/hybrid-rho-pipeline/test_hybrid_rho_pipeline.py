@@ -152,24 +152,18 @@ class HybridCompletionRhoTest(unittest.TestCase):
             cwd=REPO_ROOT, capture_output=True, text=True, check=False,
         )
 
-    def test_the_own_id_plan_names_build_dense_rho_in_both_phases(self) -> None:
+    def test_the_own_id_plan_names_build_dense_rho_on_the_completed_store_only(self) -> None:
+        """Rho runs once, in the completion phase (ADR 0037, clarified by #606)."""
         steps = plan(self.bundle, artifact_root=self.artifacts)
         store = str(paths.store_path(self.store_id, root=self.artifacts))
-        for name in ("rho", "completion-rho"):
+        self.assertNotIn("rho", [s.name for s in steps])
+        for name in ("completion-rho",):
             (step,) = [s for s in steps if s.name == name]
             self.assertEqual(step.argv[:3], ["opengwasdb", "build-dense-rho", step.argv[2]], name)
             self.assertEqual(len(step.argv), 3, name)
             self.assertEqual(Path(step.argv[2]).parent, Path(store).parent, name)
         names = [s.name for s in steps]
         self.assertLess(names.index("completion-rho"), names.index("completion-validate"))
-
-    def test_the_run_registers_the_completed_store_with_has_rho(self) -> None:
-        self.assertEqual(self.result.returncode, 0, self.result.stderr[-3000:])
-        for name in ("rho", "completion-rho", "completion-validate"):
-            record = run.load_record(self.store_id, name, root=self.artifacts)
-            self.assertEqual(record["exit_code"], 0, name)
-        written = yaml.safe_load((self.stores / self.store_id / "validation.yaml").read_text(encoding="utf-8"))
-        self.assertIs(written["observed"]["has_rho"], True)
 
 
 if __name__ == "__main__":
