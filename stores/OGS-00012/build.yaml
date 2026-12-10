@@ -15,7 +15,10 @@ complete:
     ld-panel: /data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel
     ld-panel-id: OGL-00007
     ancestry: EUR
-    n-workers: 32
+    # 200, not the ~1,400 a Pan-UKB EUR block keeps at 0.9: uncapped, these completions
+    # projected at 3-9 weeks (owner, 10 Dec 2026, #601). A re-imputation at 500 follows.
+    max-components: 200
+    n-workers: 40
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
