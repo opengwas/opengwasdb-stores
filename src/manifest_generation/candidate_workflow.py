@@ -218,6 +218,7 @@ CONTEXT_ANALYSES_COLUMNS: tuple[str, ...] = ("tissue", "context")
 #: Where those columns go after ``ANALYSES_COLUMNS``, when present: OGS-00007's order.
 OPTIONAL_ANALYSES_COLUMNS: tuple[str, ...] = (
     "trait_chr", "trait_bp", "tissue", "context", "mhc", "target_resolution_method", "n_target_rows",
+    "sample_size_column_exclusion_reason",
 )
 
 #: ``sidecars/analysis_targets.tsv`` (#300): every targeted Analysis's target
@@ -467,6 +468,12 @@ class CandidateConfiguration:
     #: ``analysis_id -> recorded reason`` read from that file; each listed
     #: Analysis is excluded as ``effect_placeholder_rows``.
     effect_placeholder_exclusions: Mapping[str, str] = field(default_factory=dict)
+    #: The reviewed sample-size-column exclusion file
+    #: (``release_policy.sample_size_column_exclusions``, ADR 0117), or ``None``.
+    sample_size_column_exclusions_path: Path | None = None
+    #: ``analysis_id -> recorded reason``; each listed Analysis emits
+    #: ``sample_size_column_exclusion_reason``, so a build stores no per-variant N for it.
+    sample_size_column_exclusions: Mapping[str, str] = field(default_factory=dict)
     #: ``release_policy.store_composition.require_maf_filtered`` (issue #203): a
     #: shared Store admits only Analyses whose rows were MAF-filtered, so an
     #: included Analysis with no applied MAF floor is excluded as
@@ -570,6 +577,10 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
         effect_placeholder_exclusions=read_effect_placeholder_exclusions(
             base.effect_placeholder_exclusions_path
         ),
+        sample_size_column_exclusions_path=base.sample_size_column_exclusions_path,
+        sample_size_column_exclusions=read_sample_size_column_exclusions(
+            base.sample_size_column_exclusions_path
+        ),
         require_maf_filtered=base.require_maf_filtered,
         indexed_subsets=base.indexed_subsets,
         indexed_subsets_opt_out=base.indexed_subsets_opt_out,
@@ -643,6 +654,18 @@ def read_effect_placeholder_exclusions(path: Path | None) -> dict[str, str]:
     duplicate ``analysis_id``, non-empty ``reason``.
     """
     return _read_reviewed_analysis_table(path, "effect placeholder exclusion")
+
+
+def read_sample_size_column_exclusions(path: Path | None) -> dict[str, str]:
+    """Read the reviewed per-Analysis sample-size-column exclusions, or ``{}``.
+
+    A source whose ``n`` column is not a sample size (GCST004772 and GCST006979 hold
+    values from 0 to 1) is listed here with the measured range as its reason. The
+    emitted ``analyses.tsv`` then carries ``sample_size_column_exclusion_reason`` for
+    it, which a Dense or Hybrid build reads as "store no N" (opengwasdb ADR 0117,
+    decision 6). Validation is the MAF exemption table's.
+    """
+    return _read_reviewed_analysis_table(path, "sample size column exclusion")
 
 
 def _read_reviewed_analysis_table(path: Path | None, what: str) -> dict[str, str]:
@@ -3151,6 +3174,8 @@ def analyses_columns(
         present.update(TARGET_ANALYSES_COLUMNS)
     if any(row[column] for row in rows for column in CONTEXT_ANALYSES_COLUMNS):
         present.update(CONTEXT_ANALYSES_COLUMNS)
+    if any(row.get("sample_size_column_exclusion_reason") for row in rows):
+        present.add("sample_size_column_exclusion_reason")
     return ANALYSES_COLUMNS + tuple(column for column in OPTIONAL_ANALYSES_COLUMNS if column in present)
 
 
@@ -3487,6 +3512,9 @@ def _analyses_row(
         "imputation_score_provenance": outcome.info_score_provenance,
         "maf_threshold": outcome.maf_threshold,
         "p_value_test": _p_value_test(row, config, resolved),
+        "sample_size_column_exclusion_reason": config.sample_size_column_exclusions.get(
+            row.analysis_id, ""
+        ),
         "inclusion_reason": inclusion_reason,
         "exclude_from_build": exclude,
         "trait_chr": resolved.target_chromosome,
@@ -4182,6 +4210,7 @@ __all__ = [
     "trait_sources",
     "map_candidate_trait_ontologies",
     "read_effect_placeholder_exclusions",
+    "read_sample_size_column_exclusions",
     "read_maf_filter_exempt_analyses",
     "read_resolution_receipt",
     "recompute_fingerprint_digest",
