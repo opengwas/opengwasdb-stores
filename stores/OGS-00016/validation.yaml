@@ -1,8 +1,8 @@
 status: passed
-validated_at: '2026-12-04T18:37:04.624092Z'
+validated_at: '2026-12-09T08:37:21.728241Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+  version: opengwasdb@9ec724dd63bc03f8fae0897b9aa4e65b066a292b
 build_environment:
   opengwasdb_version: 0.33.0
   opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
@@ -13,6 +13,12 @@ build_environment:
     opengwasdb_version: 0.33.0
     steps:
     - build
+  - opengwasdb_commit: 9ec724dd63bc03f8fae0897b9aa4e65b066a292b
+    opengwasdb_version: 0.36.1
+    steps:
+    - rho
+    - clump
+    - indexed-subset-hm3
     - overview
     - validate
 observed:
@@ -22,14 +28,14 @@ observed:
   n_associations: null
   association_coverage: gwas
   reference_assembly: null
-  store_bytes: 109643012794
+  store_bytes: 116094913912
   has_hm3: false
-  has_rho: null
+  has_rho: true
   n_top_hits: null
-  has_clumps: null
-  n_loci_5e8: null
-  n_unclumped_5e8: null
-  build_elapsed_s: 118712.836
+  has_clumps: true
+  n_loci_5e8: 86063
+  n_unclumped_5e8: 293600
+  build_elapsed_s: 120398.817
   validate_status: passed
   completion_state: observed_only
 checks:
@@ -51,3 +57,21 @@ acceptance:
   reports: null
   reference_overlap: null
   store_composition: null
+replaced:
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00016/replaced/20261209T075610Z
+  replaced_at: '2026-12-09T08:37:21.728241Z'
+post_additions:
+- added_at: '2026-12-09T08:37:21.728241Z'
+  steps:
+  - rho
+  - clump
+  - indexed-subset-hm3
+  - overview
+  records:
+  - /data/opengwasdb/stores-0.4.0/OGS-00016/records/rho.json
+  - /data/opengwasdb/stores-0.4.0/OGS-00016/records/clump.json
+  - /data/opengwasdb/stores-0.4.0/OGS-00016/records/indexed-subset-hm3.json
+  - /data/opengwasdb/stores-0.4.0/OGS-00016/records/overview.json
+  - /data/opengwasdb/stores-0.4.0/OGS-00016/records/validate.json
+  release_id: OGS-00016
+  replaced_archive: /data/opengwasdb/stores-0.4.0/OGS-00016/replaced/20261209T075610Z
