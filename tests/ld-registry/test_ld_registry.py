@@ -185,6 +185,14 @@ class TestRecordValidation(RegistryCase):
                 document["status"] = status
                 self.assert_refused(self.check(document), "status")
 
+    def test_a_label_that_is_not_a_bare_name_is_refused(self) -> None:
+        # The Data API names an LD resource by its label, in requests and results (stores#611).
+        for label in ("hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0)", "hgdp1kgp v2", "", None):
+            with self.subTest(label=label):
+                document = literal_record()
+                document["label"] = label
+                self.assert_refused(self.check(document), "label")
+
     def test_an_empty_licence_is_refused(self) -> None:
         for empty in ("", "  ", None):
             with self.subTest(licence=empty):
@@ -845,7 +853,7 @@ class TestTheIndex(RegistryCase):
         (row,) = (r for r in csv.DictReader(committed.splitlines(), delimiter="\t") if r["ld_id"] == "OGL-00001")
         self.assertEqual(
             (row["label"], row["status"], row["n"], row["k"], row["licence"]),
-            ("hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0)", "served", "665", "10", "to confirm"),
+            ("hgdp1kgp-v2-EUR-k10", "served", "665", "10", "to confirm"),
         )
 
     def test_a_hand_edit_leaves_a_dirty_tree_after_regeneration(self) -> None:
@@ -1056,7 +1064,7 @@ class TestTheWriterMeasuresLinks(RegistryCase):
 def overlay_record(**changes: Any) -> dict[str, Any]:
     """The draft's OGL-00006, as its record would read: links into OGL-00001 and scratch/64/69-eur."""
     document = literal_record()
-    document.update(ld_id="OGL-00006", label="hgdp1kgp-v2-EUR-k10 (Partner Rows)", status="reference",
+    document.update(ld_id="OGL-00006", label="hgdp1kgp-v2-EUR-k10-partner-rows", status="reference",
                     location="/data/opengwasdb/work/ogld/scratch/64/81-eur")
     document["measured"]["links"] = {
         "far": f"{LOCATION}/far",
@@ -1297,15 +1305,15 @@ class TestTheCommittedRecords(unittest.TestCase):
 
     #: label, kind, status, ancestry, n, k, n_variants, licence, issue, default, access_posture
     REGISTERED = {
-        "OGL-00001": ("hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0)", "genotype_store", "served", "EUR", "665", "10",
+        "OGL-00001": ("hgdp1kgp-v2-EUR-k10", "genotype_store", "served", "EUR", "665", "10",
                       "8897322", "to confirm", "stores#575", "", "public"),
-        "OGL-00002": ("hgdp1kgp-v2-AFR-k10 (one Store, 0.3.0)", "genotype_store", "served", "AFR", "608", "10",
+        "OGL-00002": ("hgdp1kgp-v2-AFR-k10", "genotype_store", "served", "AFR", "608", "10",
                       "15003992", "to confirm", "stores#575", "", "public"),
-        "OGL-00003": ("hgdp1kgp-v2-AMR-k10 (one Store, 0.3.0)", "genotype_store", "served", "AMR", "341", "10",
+        "OGL-00003": ("hgdp1kgp-v2-AMR-k10", "genotype_store", "served", "AMR", "341", "10",
                       "7826850", "to confirm", "stores#575", "", "public"),
-        "OGL-00004": ("hgdp1kgp-v2-EAS-k10 (one Store, 0.3.0)", "genotype_store", "served", "EAS", "724", "10",
+        "OGL-00004": ("hgdp1kgp-v2-EAS-k10", "genotype_store", "served", "EAS", "724", "10",
                       "8119585", "to confirm", "stores#575", "", "public"),
-        "OGL-00005": ("hgdp1kgp-v2-SAS-k10 (one Store, 0.3.0)", "genotype_store", "served", "SAS", "672", "10",
+        "OGL-00005": ("hgdp1kgp-v2-SAS-k10", "genotype_store", "served", "SAS", "672", "10",
                       "9200944", "to confirm", "stores#575", "", "public"),
         "OGL-00006": ("panukb-EUR-X-k15-cpra", "ld_store", "served", "EUR", "420542", "15", "23910306", "CC BY 4.0",
                       "opengwasdb#532", "1", "public"),

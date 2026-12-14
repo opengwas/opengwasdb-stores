@@ -4,7 +4,7 @@
 # writer keeps it as written.
 ld_id: OGL-00001
 kind: genotype_store
-label: hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0)
+label: hgdp1kgp-v2-EUR-k10
 status: served
 licence: to confirm
 access_posture: public
