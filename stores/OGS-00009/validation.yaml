@@ -1,37 +1,41 @@
 status: passed
-validated_at: '2026-12-04T17:35:17.202519Z'
+validated_at: '2026-12-11T19:53:07.018384Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+  version: opengwasdb@4a7730bbf56ee086d4fdeae1ea2b8fbf2078211a
 build_environment:
-  opengwasdb_version: 0.33.0
-  opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+  opengwasdb_version: 0.39.0
+  opengwasdb_commit: 4a7730bbf56ee086d4fdeae1ea2b8fbf2078211a
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
-    opengwasdb_version: 0.33.0
+  - opengwasdb_commit: 4a7730bbf56ee086d4fdeae1ea2b8fbf2078211a
+    opengwasdb_version: 0.39.0
     steps:
-    - build
-    - overview
-    - validate
+    - complete
+    - completion-rho
+    - completion-clump
+    - completion-indexed-subset-hm3
+    - completion-overview
+    - completion-validate
+    - completion-observed-view-check
 observed:
   format_version: 0.4.0
   n_analyses: 2514
-  n_variants: 9846080
+  n_variants: 20931948
   n_associations: null
   association_coverage: gwas
   reference_assembly: null
-  store_bytes: 41268305559
-  has_hm3: false
-  has_rho: null
+  store_bytes: 71502416248
+  has_hm3: true
+  has_rho: true
   n_top_hits: null
-  has_clumps: null
-  n_loci_5e8: null
-  n_unclumped_5e8: null
-  build_elapsed_s: 30958.408
+  has_clumps: true
+  n_loci_5e8: 58413
+  n_unclumped_5e8: 37511
+  build_elapsed_s: 76172.914
   validate_status: passed
-  completion_state: observed_only
+  completion_state: reference_completed
 checks:
   store: passed
 warnings: []
@@ -75,3 +79,6 @@ acceptance:
   - 'ancestry is the provider/source label (source_fallback), not an AF-based assignment;
     no AF-assigned ancestry records were supplied; checks.ancestry=not_run (run `opengwasdb
     assign-ancestry` before acceptance/build, #222)'
+replaced:
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00009/replaced/20261211T195307Z
+  replaced_at: '2026-12-11T19:53:07.018384Z'
