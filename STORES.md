@@ -79,11 +79,11 @@ Generated from the LD Store Registry's records in `stores/ld/` (docs/spec/ld-sto
 
 | LD ID | Label | Kind | Status | Ancestry | n | k | Format | Variants | Bytes | Licence |
 |:---|:---|:---|:---|:---|---:|---:|:---|---:|---:|:---|
-| `OGL-00001` | hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0) | genotype_store | served | EUR | 665 | 10 | 0.3.0 | 8,897,322 | 1,532,406,467 | to confirm |
-| `OGL-00002` | hgdp1kgp-v2-AFR-k10 (one Store, 0.3.0) | genotype_store | served | AFR | 608 | 10 | 0.3.0 | 15,003,992 | 2,574,153,384 | to confirm |
-| `OGL-00003` | hgdp1kgp-v2-AMR-k10 (one Store, 0.3.0) | genotype_store | served | AMR | 341 | 10 | 0.3.0 | 7,826,850 | 1,347,522,346 | to confirm |
-| `OGL-00004` | hgdp1kgp-v2-EAS-k10 (one Store, 0.3.0) | genotype_store | served | EAS | 724 | 10 | 0.3.0 | 8,119,585 | 1,399,096,503 | to confirm |
-| `OGL-00005` | hgdp1kgp-v2-SAS-k10 (one Store, 0.3.0) | genotype_store | served | SAS | 672 | 10 | 0.3.0 | 9,200,944 | 1,581,811,874 | to confirm |
+| `OGL-00001` | hgdp1kgp-v2-EUR-k10 | genotype_store | served | EUR | 665 | 10 | 0.3.0 | 8,897,322 | 1,532,406,467 | to confirm |
+| `OGL-00002` | hgdp1kgp-v2-AFR-k10 | genotype_store | served | AFR | 608 | 10 | 0.3.0 | 15,003,992 | 2,574,153,384 | to confirm |
+| `OGL-00003` | hgdp1kgp-v2-AMR-k10 | genotype_store | served | AMR | 341 | 10 | 0.3.0 | 7,826,850 | 1,347,522,346 | to confirm |
+| `OGL-00004` | hgdp1kgp-v2-EAS-k10 | genotype_store | served | EAS | 724 | 10 | 0.3.0 | 8,119,585 | 1,399,096,503 | to confirm |
+| `OGL-00005` | hgdp1kgp-v2-SAS-k10 | genotype_store | served | SAS | 672 | 10 | 0.3.0 | 9,200,944 | 1,581,811,874 | to confirm |
 | `OGL-00006` | panukb-EUR-X-k15-cpra | ld_store | served | EUR | 420,542 | 15 | 0.3.0 | 23,910,306 | 642,585,639,441 | CC BY 4.0 |
 | `OGL-00007` | panukb-hgdp1kgp-cpra-eur-ld-f22266a1 | ld_panel | available | EUR | - | - | - | 20,842,455 | 904,675,679,897 | to confirm |
 | `OGL-00008` | hgdp1kgp-v2-cpra-afr-ld-00c20e1c | ld_panel | available | AFR | 608 | - | - | 10,283,793 | 35,489,851,131 | to confirm |

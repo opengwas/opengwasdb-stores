@@ -43,7 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 REFERENCE_RESOURCES = Path("resources", "reference-resources")
 GENOME = "263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258"
-PERSON = {"label": "a label", "status": "built", "licence": "to confirm", "access_posture": "public",
+PERSON = {"label": "a-label", "status": "built", "licence": "to confirm", "access_posture": "public",
           "used_for": "a use",
           "rebuild": {"repository": "opengwas/opengwasdb", "version": "v0", "script": "s", "commands": ["c"]}}
 
