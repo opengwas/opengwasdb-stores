@@ -29,7 +29,7 @@ observed:
   association_coverage: gwas
   reference_assembly: null
   store_bytes: 116094913912
-  has_hm3: false
+  has_hm3: true
   has_rho: true
   n_top_hits: null
   has_clumps: true
