@@ -18,9 +18,9 @@ from typing import Any
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
-#: The flag that asks `info` for a digest of every byte of the Store (#627). No engine
-#: offers it yet: it is the interface opengwas/opengwasdb#596 is asked for, so a
-#: caller that needs it fails closed until then.
+#: The flag that asks `info` for a digest of every byte of the Store (#627): the
+#: opt-in `opengwasdb-store-content-sha256-v1` paired with it in the engine (#579).
+#: The engine pinned today does not offer it, so a caller that needs it fails closed.
 CONTENT_DIGEST_FLAG: str = "--content-digest"
 
 
