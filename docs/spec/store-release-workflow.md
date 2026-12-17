@@ -347,6 +347,21 @@ identifier and a store found on disk joins directly back to its registry record.
 only the child `--release-id` and preserves the source Store identity, as defined
 by the upstream completion interface.
 
+`ogstores.release_identity` allocates every `--release-id` (#627). A Build
+Recipe that declares `release_revision: N` (a rebuild whose content may
+change) passes `<store_id>-rN`, and `<store_id>-rN-completed` for the Store it
+completes itself. The Store and Analysis IDs are kept, and a served
+`release_id` is never claimed for other content (ADR 0045, amendment of
+17 Dec 2026). Before anything is replaced, `register` refuses a staged Store
+whose `release_id` the registered or an archived Validation Record served.
+The exception is a live release whose `opengwasdb info --fingerprint` the
+staged Store matches. `register` records the identity as
+`observed.release_id`. Output from a Store-producing step is reused, resumed
+or published only when its record names an exact engine commit that is not
+in `release_identity.SUPERSEDED_PRODUCERS`. The release preflight,
+`register` and the `complete-dense` resume check it. The validator's engine
+does not count.
+
 The Release Bundle's source-natural `label` is display/provenance metadata, not
 identity. The current `opengwasdb` CLI cannot populate the manifest's free-form
 provenance mapping with it; [opengwasdb#181](https://github.com/opengwas/opengwasdb/issues/181)
