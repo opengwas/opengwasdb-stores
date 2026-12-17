@@ -350,17 +350,45 @@ by the upstream completion interface.
 `ogstores.release_identity` allocates every `--release-id` (#627). A Build
 Recipe that declares `release_revision: N` (a rebuild whose content may
 change) passes `<store_id>-rN`, and `<store_id>-rN-completed` for the Store it
-completes itself. The Store and Analysis IDs are kept, and a served
-`release_id` is never claimed for other content (ADR 0045, amendment of
-17 Dec 2026). Before anything is replaced, `register` refuses a staged Store
-whose `release_id` the registered or an archived Validation Record served.
-The exception is a live release whose `opengwasdb info --fingerprint` the
-staged Store matches. `register` records the identity as
-`observed.release_id`. Output from a Store-producing step is reused, resumed
-or published only when its record names an exact engine commit that is not
-in `release_identity.SUPERSEDED_PRODUCERS`. The release preflight,
-`register` and the `complete-dense` resume check it. The validator's engine
-does not count.
+completes itself; no recipe option may pass a second `--release-id`. The
+Store and Analysis IDs are kept, and a served `release_id` is never claimed
+again (ADR 0045, amendment of 17 Dec 2026).
+
+- **Agreement.** `register` holds the phase's Store to its plan: the
+  Store-producing record ran with exactly the planned `--release-id`, and
+  `opengwasdb info` reports that `release_id`, the Store id, the same id for a
+  Hybrid's Dense Component, and, for a completion, the build phase's id as
+  `provenance.source_release_id`. `observed.release_id` records the id `info`
+  reported. The publication marker carries the staged Store's verified id and
+  fingerprint, and recovery publishes the staged Store only while `info`
+  still reports both.
+- **Collision.** Before anything is replaced, `register`, `publish-rewrite`
+  and an Increment refuse a `release_id` the Store has served: in the
+  registered Validation Record (its `observed`, `rewrite`, `increments` and
+  `post_additions` ids before any inference), in an archived one under
+  `replaced/<UTC>/`, or as an archived Store's own id. An archive without a
+  readable `validation.yaml` refuses. There is no exception for unchanged
+  content: the engine's fingerprint covers file sizes and metadata, not
+  every byte. An in-place addition (ADR 0044) keeps its release's id, so its
+  staged copy must report the published Store's.
+- **Producer evidence.** `complete-hybrid` must apply the reference-N rule
+  #587 rules. It starts, is reused by the release preflight, or is published
+  only when the engine is in `release_identity.REVIEWED_PRODUCERS` for that
+  rule, its record carries the start record naming the same plan and engine,
+  and the Store's producer receipt (`provenance.producer_receipt`) names
+  that rule, engine and argv, an output digest equal to
+  `info --content-digest` now, and each input's content now. No engine offers
+  the receipt or the digest yet (opengwas/opengwasdb#596), and no engine is
+  reviewed, so every Hybrid completion refuses, deleting nothing. The
+  validator's engine does not count. Observed-Only builds are not gated.
+- **Resume.** A `complete-dense` checkpoint resumes only when every input is
+  the content its start record named: a file's own bytes, a Store's
+  `info --content-digest`. Until #596 a Store input cannot be named, so the
+  start records why and a resume refuses, keeping the checkpoint.
+- **Lookup.** `release_identity.resolve` returns the live or archived Store a
+  pinned `(store_id, release_id)` names, as `info` reports it. The live Store
+  wins; an archive an in-place addition replaced gives way to its later
+  state; none, or two unrelated Stores, refuse.
 
 The Release Bundle's source-natural `label` is display/provenance metadata, not
 identity. The current `opengwasdb` CLI cannot populate the manifest's free-form

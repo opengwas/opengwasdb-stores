@@ -13,7 +13,7 @@ from typing import Any
 import yaml
 
 from ogstores import (
-    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, manifest, paths, register, run,
+    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, manifest, paths, register, release_identity, run,
     staged_publication,
 )
 from ogstores.increment_recovery import (
@@ -185,6 +185,10 @@ def _check_splice(
         or any(key not in last or last[key] != report.get(key) for key in ("increment_release_id", "added", "dropped"))
     ):
         raise IncrementPublicationRefused("staged release identity, format, or membership differs from the splice report")
+    try:  # nor any release_id the Store served before, archived ones included (#627)
+        release_identity.require_unclaimed(b, root, new["release_id"])
+    except release_identity.ReleaseIdentityError as exc:
+        raise IncrementPublicationRefused(str(exc)) from exc
     if formats == ("0.4.0", "0.4.0"):
         _verify_cpra(change, old, new, last)
     if errors := amendment.increment_changes(b, change.number, root, splice_report=report):

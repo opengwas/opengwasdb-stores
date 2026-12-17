@@ -62,7 +62,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
-from ogstores import amendment, bundle, paths, publish_rewrite, register, run, runtime, staged_publication
+from ogstores import amendment, bundle, paths, publish_rewrite, register, release_identity, run, runtime, staged_publication
 from ogstores.plan import (
     BUILD_PHASE,
     COMPLETION_PHASE,
@@ -511,8 +511,10 @@ def _failure_detail(record: Mapping[str, Any]) -> str:
 class _Run:
     """One call: the records it has run, and the step that failed."""
 
-    def __init__(self, a: Assessment) -> None:
+    def __init__(self, a: Assessment, release_id: Any = None) -> None:
         self.a = a
+        #: The published Store's release_id, as `info` reported it in the preflight (#627).
+        self.release_id = release_id
         self.records: dict[str, dict[str, Any]] = {}
         self.replaced: dict[str, dict[str, Any]] = {}
         self.failed: Path | None = None
@@ -546,9 +548,18 @@ def _assemble(a: Assessment, r: _Run, stamp: str, snapshot: Path) -> tuple[dict[
     status, warnings, _errors = register.validate_verdict(validate_record)
     _judge_rewrite_warnings(a, validate_record)
     try:
-        staged_info = store_info(partial)
+        staged_info = store_info(partial, fingerprint=True)
     except (OSError, ValueError) as exc:
         raise PostAdditionRefused(f"`opengwasdb info` cannot read the staged copy {partial}: {exc}") from exc
+    # An addition keeps the release it adds to (ADR 0044), so the staged copy
+    # reports the published Store's release_id, and the marker binds that copy (#627).
+    identity = release_identity.identity_of(staged_info)
+    if identity is None or not r.release_id or identity["release_id"] != r.release_id:
+        raise PostAdditionRefused(
+            f"the staged copy {partial} reports release {staged_info.get('release_id')!r}"
+            f"{'' if identity else ' and no fingerprint'}, not the published release {r.release_id!r} "
+            "it adds to; nothing was published"
+        )
     previous = dict(a.bundle.validation)
     wrote_store = register.recorded_engine(a.register_record)
     now = run.utc_timestamp()
@@ -563,7 +574,7 @@ def _assemble(a: Assessment, r: _Run, stamp: str, snapshot: Path) -> tuple[dict[
     # The records that made the Store stay; this run's steps, its `validate` last, follow them.
     inputs = [str(p) for p in a.register_record.get("inputs") or [] if Path(str(p)).stem not in ran]
     inputs += addition["records"]
-    return staged_publication.republication(
+    validation, marker = staged_publication.republication(
         b=a.bundle,
         root=root,
         phase=a.phase,
@@ -594,6 +605,8 @@ def _assemble(a: Assessment, r: _Run, stamp: str, snapshot: Path) -> tuple[dict[
         carried_validation=previous,
         carried_register={k: v for k, v in a.register_record.items() if k != "format_version_unread"},
     )
+    marker["identity"] = identity
+    return validation, marker
 
 
 def add_post_steps(
@@ -615,10 +628,10 @@ def add_post_steps(
     if a.up_to_date:
         return None
     store_id, root = a.store_id, a.root
-    preflight(a, registry_root=registry_root, lock=lock)
+    published = preflight(a, registry_root=registry_root, lock=lock)
     stamp = register.unused_archive_stamp(store_id, root)
     store_p, partial = paths.store_path(store_id, root=root), paths.partial_store_path(store_id, root=root)
-    r = _Run(a)
+    r = _Run(a, published.get("release_id"))
     result: dict[str, Any] = {}
 
     def stage() -> None:

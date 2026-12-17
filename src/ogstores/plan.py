@@ -373,6 +373,18 @@ REGISTER_STEPS: dict[str, str] = {
     BUILD_PHASE: "register",
     COMPLETION_PHASE: f"{COMPLETION_STEP_PREFIX}register",
 }
+
+
+def _refuse_release_id_option(bundle: Bundle, options: Mapping[str, Any], block: str) -> None:
+    """`--release-id` is `release_identity`'s alone: an option that set it would pass a second (#627)."""
+    overridden = reserved_options(options, ("release-id",))
+    if overridden:
+        raise ValueError(
+            f"Bundle {bundle.store_id}: build.{block}.options must not set {overridden}; the release_id "
+            f"is allocated by the registry (declare `{release_identity.REVISION_KEY}` for a fresh one)"
+        )
+
+
 # The completed Store keeps the Store identity it inherits from its source,
 # the id, and takes a release identity of its own (opengwasdb ADR 0011),
 # following the Hybrid Dense Component's `<store-id>-dense`. Every
@@ -1051,6 +1063,7 @@ def plan(
     if spec.identity:
         argv.extend(["--store-id", bundle.store_id])
     argv.extend(["--release-id", release_identity.release_id(bundle, completed=False)])
+    _refuse_release_id_option(bundle, options, spec.phase)
     if spec.analyses_flag:
         argv.extend(["--analyses", str(paths.build_manifest_path(bundle.store_id, root=root))])
     if command in RAGGED_BUILD_COMMANDS:
@@ -1203,6 +1216,7 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
             published_store_arg = len(argv)
         argv.extend(str(p) for p in _resolve(token, bundle, root))
     argv.extend(["--release-id", release_identity.release_id(bundle, completed=True)])
+    _refuse_release_id_option(bundle, options, "complete")
     argv.extend(render_options(options))
     inputs = [p for token in spec.inputs for p in _resolve(token, bundle, root)]
     inputs.extend(reference_inputs)

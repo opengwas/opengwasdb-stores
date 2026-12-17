@@ -37,7 +37,7 @@ from unittest.mock import patch
 
 import yaml
 
-from ogstores import bundle, manifest, paths, register, run
+from ogstores import bundle, manifest, paths, register, release_identity, run
 from ogstores import store_info as store_info_module
 from ogstores.bundle import Bundle
 from ogstores.plan import OBSERVED_VIEW_CHECK_STEP, Step, plan
@@ -52,6 +52,79 @@ from ogstores.register import (
     normalize_executed_argv_for_staging,
     register_release,
 )
+
+
+# `opengwasdb info <store> --format json [--fingerprint]` as an engine that honoured
+# its record's `--release-id` answers it (#627): the Store id is the directory's,
+# the release_id the one its Store-producing record ran with, and the fingerprint, like the engine's, covers file sizes and
+# not bytes. No engine runs; it reads only records, never a Store file. The
+# kill-at-boundary children install it too (`KILL_REGISTER_SCRIPT`).
+ENGINE_INFO_SOURCE = """
+def engine_info(argv):
+    import hashlib, json, subprocess
+    from pathlib import Path
+    if list(argv[1:2]) != ["info"]:
+        return subprocess.CompletedProcess(argv, 2, "", "not stubbed")
+    store = Path(argv[2])
+    component = store.name == "dense"
+    store = store.parent if component else store
+    if not store.is_dir():
+        return subprocess.CompletedProcess(argv, 2, "", f"{store}: no Store")
+    records = store.parent / "records"
+
+    def ran(name):
+        try:
+            record = json.loads((records / name).read_text())
+        except (OSError, ValueError):
+            return None
+        for argv_ in (record.get("argv") or [], record.get("planned_argv") or []):
+            ids = [argv_[i + 1] for i, token in enumerate(argv_[:-1]) if token == "--release-id"]
+            if ids:
+                return ids[-1]
+        return None
+
+    # A staged Store is the completion's once the build phase registered; the
+    # published one is, once the completion phase registered. A derived
+    # release's build phase runs `complete`.
+    completed = (records / ("register.json" if store.name.endswith(".partial") else "completion-register.json")).exists()
+    release_id = (completed and ran("complete.json")) or ran("build.json") or ran("complete.json")
+    if completed and ran("complete.json"):
+        payload_provenance = {"source_release_id": ran("build.json")}
+    else:
+        payload_provenance = {}
+    payload = {"store_id": store.parent.name + ("-dense" if component else ""), "release_id": release_id,
+               "provenance": payload_provenance}
+    if "--fingerprint" in argv:
+        sizes = sorted((str(p.relative_to(store)), p.stat().st_size) for p in store.rglob("*") if p.is_file())
+        payload["fingerprint"] = {"algorithm": "stub", "sha256": hashlib.sha256(repr(sizes).encode()).hexdigest()}
+    return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
+"""
+exec(ENGINE_INFO_SOURCE)
+
+
+def setUpModule() -> None:
+    patcher = patch.object(store_info_module, "_default_runner", engine_info)  # noqa: F821 (from ENGINE_INFO_SOURCE)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+def with_format(version: str) -> Callable[[Any], subprocess.CompletedProcess[str]]:
+    """The engine stand-in, also reporting `format_version`."""
+    def info(argv: Any) -> subprocess.CompletedProcess[str]:
+        answer = engine_info(argv)  # noqa: F821
+        return subprocess.CompletedProcess(argv, 0, json.dumps({**json.loads(answer.stdout), "format_version": version}), "")
+    return info
+
+
+def reporting(release_id: str) -> Callable[[Any], subprocess.CompletedProcess[str]]:
+    """The engine stand-in, reporting `release_id` for a staged Store whose records it cannot tell apart."""
+    def info(argv: Any) -> subprocess.CompletedProcess[str]:
+        answer = engine_info(argv)  # noqa: F821
+        payload = json.loads(answer.stdout) if answer.returncode == 0 else None
+        if payload is None or not str(argv[2]).endswith(".partial"):
+            return answer
+        return subprocess.CompletedProcess(argv, 0, json.dumps({**payload, "release_id": release_id}), "")
+    return info
 
 
 def observed_view_verdict(*, passed: bool) -> str:
@@ -890,10 +963,12 @@ class TestStoreFacts(unittest.TestCase):
         write_store_files(paths.partial_store_path("OGS-00067", root=artifact_root), {"manifest.json": b"{}"})
         set_build_stdout("OGS-00067", artifact_root, {"n_analyses": 2})
         calls: list[list[str]] = []
+        reported = with_format("0.2.3")
 
         def info(argv: Any) -> subprocess.CompletedProcess[str]:
-            calls.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0, '{"format_version": "0.2.3"}', "")
+            if "--fingerprint" not in argv:  # the identity check's own read (#627) is not this one
+                calls.append(list(argv))
+            return reported(argv)
 
         with patch.object(store_info_module, "_default_runner", info):
             val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
@@ -908,10 +983,7 @@ class TestStoreFacts(unittest.TestCase):
         write_store_files(paths.partial_store_path("OGS-00068", root=artifact_root), {"manifest.json": b"{}"})
         set_build_stdout("OGS-00068", artifact_root, {"format_version": "0.2.0"})
 
-        def info(argv: Any) -> subprocess.CompletedProcess[str]:
-            return subprocess.CompletedProcess(argv, 0, '{"format_version": "0.2.3"}', "")
-
-        with patch.object(store_info_module, "_default_runner", info):
+        with patch.object(store_info_module, "_default_runner", with_format("0.2.3")):
             val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
 
         self.assertEqual(val_data["observed"]["format_version"], "0.2.0")
@@ -922,6 +994,9 @@ class TestStoreFacts(unittest.TestCase):
         set_build_stdout("OGS-00069", artifact_root, {"n_analyses": 2})
 
         def info(argv: Any) -> subprocess.CompletedProcess[str]:
+            # The format read fails; the identity read (#627) has its fingerprint.
+            if "--fingerprint" in argv:
+                return engine_info(argv)  # noqa: F821
             return subprocess.CompletedProcess(argv, 2, "", "no such store")
 
         with patch.object(store_info_module, "_default_runner", info):
@@ -1528,9 +1603,10 @@ class TestForcedRegistration(unittest.TestCase):
         self.assertFalse((paths.store_dir(b.store_id, root=artifact_root) / "replaced").exists())
 
 
-KILL_REGISTER_SCRIPT = """
+KILL_REGISTER_SCRIPT = ENGINE_INFO_SOURCE + """
 import sys
-from ogstores import bundle, register
+from ogstores import bundle, register, store_info
+store_info._default_runner = engine_info
 stores_root, artifact_root, store_id, force, phase = sys.argv[1:6]
 b = bundle.load(store_id, registry_root=stores_root)
 register.register_release(b, registry_root=stores_root, artifact_root=artifact_root, force=force == "1", phase=phase)
@@ -2094,7 +2170,10 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
             },
         )
 
-        written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
+        # A Hybrid completion publishes only on its producer's evidence, which no
+        # engine offers yet (#596); `tests/release-identity` holds that check.
+        with patch.object(release_identity, "require_completion_evidence"):
+            written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
 
         self.assertEqual(
             written["observed"]["rsid_conflicts"],
@@ -2115,7 +2194,10 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
             {"n_variants": 1000, "n_analyses": 2, "format_version": "0.2.0"},
         )
 
-        written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
+        # A Hybrid completion publishes only on its producer's evidence, which no
+        # engine offers yet (#596); `tests/release-identity` holds that check.
+        with patch.object(release_identity, "require_completion_evidence"):
+            written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
 
         self.assertNotIn("rsid_conflicts", written["observed"])
         self.assertNotIn(
@@ -2145,12 +2227,13 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
         partial = paths.partial_store_path(b.store_id, root=artifact_root)
         (partial / "version.txt").write_text("observed again", encoding="utf-8")
         paths.force_snapshot_path(b.store_id, run_stamp, root=artifact_root).mkdir()
-        register_release(
-            bundle.load(b.store_id, registry_root=stores_root),
-            registry_root=stores_root,
-            artifact_root=artifact_root,
-            force=True,
-        )
+        with patch.object(store_info_module, "_default_runner", reporting(f"{b.store_id}-r2")):
+            register_release(
+                bundle.load(b.store_id, registry_root=stores_root),
+                registry_root=stores_root,
+                artifact_root=artifact_root,
+                force=True,
+            )
 
         self.assertTrue(register.forced_completion(run_stamp, b.store_id, artifact_root))
         self.assertFalse(register.forced_completion(earlier_stamp, b.store_id, artifact_root), "another run")
@@ -2377,6 +2460,8 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
         self.publish_build_phase(b, stores_root, artifact_root)
         taken = paths.replaced_dir(b.store_id, self.STAMP, root=artifact_root)
         taken.mkdir(parents=True)
+        # An archive names what it served, or no publication proceeds (#627).
+        (taken / "validation.yaml").write_text(yaml.safe_dump({"status": "passed", "observed": {"release_id": "earlier"}}))
 
         with patch.object(run, "utc_stamp", return_value=self.STAMP):
             register_release(
@@ -2386,7 +2471,7 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
                 phase="completion",
             )
 
-        self.assertEqual(sorted(p.name for p in taken.iterdir()), [])
+        self.assertEqual(sorted(p.name for p in taken.iterdir()), ["validation.yaml"])
         archive = paths.replaced_dir(b.store_id, f"{self.STAMP}-2", root=artifact_root)
         self.assertEqual(sorted(p.name for p in archive.iterdir()), ["records", "validation.yaml"])
 

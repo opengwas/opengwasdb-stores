@@ -1585,36 +1585,45 @@ VALIDATED_RECORD_STATUSES: frozenset[str] = frozenset({"passed", "passed_with_wa
 COMPLETED_RELEASE_SUFFIX: str = "-completed"
 
 
-def record_release_ids(bundle: Bundle, record: Mapping[str, Any]) -> list[str]:
-    """The `release_id`s a validated Validation Record of `bundle` served, the published one first (#627).
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
 
-    `observed.release_id` where the record carries it. A record written
-    before #627 does not: the plan then always passed the first identities,
-    so its `observed.completion_state` implies the one published. A release
-    that completes its own Store published its build phase, under the id
-    without `-completed`, before it; each Increment names the releases it
-    joined. `ogstores.release_identity` owns the identities; this is their
-    one reader of a record, shared with the Analysis Catalog.
+
+def record_release_ids(bundle: Bundle, record: Mapping[str, Any]) -> list[str]:
+    """The `release_id`s a Validation Record of `bundle` names, the published one first (#627).
+
+    The record's own statements come first, and win: `observed.release_id`,
+    then a rewrite's `rewrite.release_id` (ADR 0043), then the last
+    Increment's (ADR 0045), then the last in-place addition's (ADR 0044). Each
+    block's predecessor ids follow. Only a record that states none, written
+    before #627 by a route that recorded nothing, is inferred: the plan then
+    always passed the first identities, so `observed.completion_state` names
+    the published one. A release that completes its own Store published its
+    build phase first, under the id without `-completed`.
+    `ogstores.release_identity` owns the identities; this is the one reader of
+    a record, shared with the Analysis Catalog.
     """
     observed = record.get("observed") if isinstance(record.get("observed"), Mapping) else {}
-    recorded = observed.get("release_id")
-    ids: list[str] = []
-    if isinstance(recorded, str) and recorded:
-        ids.append(recorded)
-    elif (observed.get("completion_state") or record.get("completion_state")) == "reference_completed" and (
-        bundle.completes_own_store
-    ):
-        ids.append(f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}")
-    else:
-        ids.append(bundle.store_id)
-    if bundle.completes_own_store and ids[0].endswith(COMPLETED_RELEASE_SUFFIX):
-        ids.append(ids[0][: -len(COMPLETED_RELEASE_SUFFIX)])
-    for entry in record.get("increments") or []:
-        if isinstance(entry, Mapping):
-            ids.extend(
-                str(entry[key]) for key in ("release_id", "source_release_id")
-                if isinstance(entry.get(key), str) and entry[key]
-            )
+    rewrite = record.get("rewrite") if isinstance(record.get("rewrite"), Mapping) else {}
+    increments = [e for e in record.get("increments") or [] if isinstance(e, Mapping)]
+    additions = [e for e in record.get("post_additions") or [] if isinstance(e, Mapping)]
+    stated = [
+        _text(observed.get("release_id")),
+        _text(rewrite.get("release_id")),
+        *(_text(e.get("release_id")) for e in reversed(increments)),
+        *(_text(e.get("release_id")) for e in reversed(additions)),
+    ]
+    ids = [rid for rid in stated if rid]
+    if not ids:
+        state = observed.get("completion_state") or record.get("completion_state")
+        if state == "reference_completed" and bundle.completes_own_store:
+            ids.append(f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}")
+        else:
+            ids.append(bundle.store_id)
+    ids += [rid for rid in (_text(rewrite.get("source_release_id")),
+                            *(_text(e.get("source_release_id")) for e in increments)) if rid]
+    if bundle.completes_own_store:
+        ids += [rid[: -len(COMPLETED_RELEASE_SUFFIX)] for rid in list(ids) if rid.endswith(COMPLETED_RELEASE_SUFFIX)]
     return list(dict.fromkeys(ids))
 
 

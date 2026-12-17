@@ -969,7 +969,9 @@ def harvest_observed_measurements(
         "build_elapsed_s": round(total_elapsed, 3),
         "validate_status": validate_status,
         "completion_state": published_completion_state(bundle_obj, phase),
-        "release_id": release_identity.phase_release_id(bundle_obj, phase),
+        # The id `opengwasdb info` reports for the Store, set by `register_release`
+        # once it has verified it against the plan (#627).
+        "release_id": None,
     }
 
     # Variant-reference provenance (issue #148). A declared pre-stage records
@@ -1117,10 +1119,13 @@ def load_publication_marker(store_id: str, root: Path) -> dict[str, Any] | None:
         raise PublicationError(f"Cannot read the pending publication {marker_p}: {exc}") from exc
     # Recognise the current marker, the Increment extension, and the marker before #309, which
     # has no `replaced_store`. A crash may have left the older one, and it
-    # meant what it still means: a replaced Store is archived.
+    # meant what it still means: a replaced Store is archived. `identity` is
+    # #627's; a marker without it publishes no staged Store (`complete_publication`).
     if (
         not isinstance(marker, dict)
-        or set(marker) not in (_MARKER_KEYS, _MARKER_KEYS | {"increment"}, _MARKER_KEYS - {"replaced_store"})
+        or set(marker) - {"identity"} not in (
+            _MARKER_KEYS, _MARKER_KEYS | {"increment"}, _MARKER_KEYS - {"replaced_store"},
+        )
         or marker.get("store_id") != store_id
     ):
         raise PublicationError(f"{marker_p} is not a publication marker for {store_id}")
@@ -1316,6 +1321,14 @@ def complete_publication(
             f"Cannot complete the publication of {store_id} ({marker_p}): {state}. "
             "Nothing was changed; the marker is kept for an operator."
         )
+
+    # A staged Store is published only while it is the one the marker verified
+    # (#627). An Increment's recovery verifies its own (`increment_recovery`).
+    if _exists(partial_p) and "increment" not in marker:
+        try:
+            release_identity.verify_staged(marker.get("identity"), partial_p)
+        except release_identity.ReleaseIdentityError as exc:
+            raise stuck(str(exc)) from exc
 
     if marker["archive"] is None:
         # A first publication: no Store is replaced.
@@ -1581,9 +1594,16 @@ def build_publication_marker(
     validation_record: Mapping[str, Any],
     register_record: Mapping[str, Any],
     written_at: str,
+    identity: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """`publication.json`: the whole outcome `complete_publication` carries out (#195)."""
+    """`publication.json`: the whole outcome `complete_publication` carries out (#195).
+
+    `identity` is the staged Store's verified `release_id` and fingerprint
+    (#627); recovery publishes the staged Store only while it still reports
+    them.
+    """
     return {
+        "identity": dict(identity) if identity is not None else None,
         "store_id": store_id,
         "archive": str(archive) if archive else None,
         "snapshot": str(snapshot) if snapshot else None,
@@ -1608,20 +1628,45 @@ def begin_publication(marker: Mapping[str, Any], root: Path | str) -> None:
 
 
 def _verified_steps(store_id: str, phase: str, root: Path) -> frozenset[str] | None:
-    """The steps `phase`'s register record verified: the stems of its `inputs`.
+    """The steps `phase`'s register record verified: the stems of `run.verified_records`.
 
-    None when the record is missing or unreadable or lists no inputs: that
-    phase cannot say which steps it verified, so none of its planned steps
-    may be skipped (every one is required).
+    None when that phase cannot say which steps it verified, so none of its
+    planned steps may be skipped (every one is required).
     """
+    records = run.verified_records(store_id, REGISTER_STEPS[phase], root)
+    return None if records is None else frozenset(Path(item).stem for item in records)
+
+
+def verify_publishable(
+    b: Bundle,
+    phase: str,
+    planned_steps: list[Step],
+    step_records: Mapping[str, Mapping[str, Any]],
+    root: Path,
+    staged: Path | None,
+) -> dict[str, Any]:
+    """The verified identity of the phase's Store, or the reason it may not be registered (#627).
+
+    The Store-producing record ran with the planned `--release-id`, and the
+    engine reports that id, the Store id, the Dense Component and the
+    completion lineage (`release_identity.verify_candidate`). A `staged`
+    Store, about to be published, also needs its producer evidenced
+    (`require_completion_evidence`) and an id the Store has never served
+    (`require_unclaimed`).
+    """
+    store = staged if staged is not None else paths.store_path(b.store_id, root=root)
+    producing = [s for s in planned_steps if run.is_store_producing_step(s)]
+    if len(producing) != 1:
+        raise RegisterError(f"Cannot register {b.store_id}: its {phase} phase has no one Store-producing step")
+    record = step_records[producing[0].name]
     try:
-        record = run.read_record(paths.record_path(store_id, REGISTER_STEPS[phase], root=root))
-    except ValueError:
-        return None
-    inputs = record.get("inputs") if isinstance(record, Mapping) else None
-    if not isinstance(inputs, list) or not inputs:
-        return None
-    return frozenset(Path(str(item)).stem for item in inputs)
+        identity = release_identity.verify_candidate(b, phase, store, record)
+        if staged is not None:
+            release_identity.require_completion_evidence(b.store_id, root, record, staged)
+            release_identity.require_unclaimed(b, root, identity["release_id"])
+    except release_identity.ReleaseIdentityError as exc:
+        raise RegisterError(str(exc)) from exc
+    return identity
 
 
 def register_release(
@@ -1813,20 +1858,15 @@ def register_release(
     # published, so that replacement is no rebuild and takes no `force`.
     if replacing and not force and phase == BUILD_PHASE:
         raise run.StoreExistsError(f"Target store already exists at {target_p}. Set force=True to replace.")
-    if staged:
-        # Before anything is replaced (#627): the Store about to be published
-        # was written by an engine whose rule is current, and claims no
-        # release_id the Store has served for other content.
-        for step in planned_steps:
-            if run.is_store_producing_step(step):
-                release_identity.require_reusable_producer(
-                    step_records[step.name],
-                    paths.record_path(store_id, step.name, root=resolved_root),
-                    use=f"publish {store_id}'s {phase} phase",
-                )
-        release_identity.require_unclaimed(
-            b, phase, resolved_root, candidate=partial_p, live=target_p if replacing else None,
+    # The Store's identity agrees with its plan and record wherever there is
+    # a Store; before anything is replaced, a staged one also has its producer
+    # evidenced and claims no release_id the Store has served (#627).
+    identity: dict[str, Any] | None = None
+    if staged or target_p.is_dir():
+        identity = verify_publishable(
+            b, phase, planned_steps, step_records, resolved_root, partial_p if staged else None,
         )
+        observed["release_id"] = identity["release_id"]
 
     archive: Path | None = None
     snapshot: Path | None = None
@@ -1926,6 +1966,7 @@ def register_release(
             validation_record=validation_data,
             register_record=register_result,
             written_at=now_iso,
+            identity=identity,
         )
         begin_publication(marker, resolved_root)
         complete_publication(store_id, resolved_root, finalize=finalize, staged_registry=staged_registry)
