@@ -191,6 +191,25 @@ class TempDirCase(unittest.TestCase):
         return os.readlink(self.root / "catalog" / "current")
 
 
+class SampleSizeScopeTest(TempDirCase):
+    """The catalogue carries every Analysis's `sample_size_scope`, `variant_level` included
+    (opengwasdb ADR 0117: a Dense or Hybrid release that keeps per-variant N)."""
+
+    def test_every_analysis_has_its_scope_and_a_variant_level_one_keeps_its_sample_size(self) -> None:
+        write_bundle(self.registry, "OGS-00001", layout="dense", rows=[
+            analysis_row("A1"),
+            analysis_row("A2", sample_size_scope="variant_level", sample_size="9000"),
+        ])
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, sample_size_scope, sample_size FROM analyses ORDER BY id"),
+            [("A1", "analysis_level", 1000), ("A2", "variant_level", 9000)],
+        )
+        self.assertEqual(
+            query(self.root, "SELECT COUNT(*) FROM analyses WHERE sample_size_scope IS NULL"), [(0,)]
+        )
+
+
 class ServingPolicyTest(unittest.TestCase):
     """One fixture bundle per serving-policy case, built once and only read."""
 

@@ -42,3 +42,5 @@ ADR 0045 §1. Every other change to the Release Manifest or to a material Build
 Recipe choice still needs a new Store id, under the rule above. Here a "new
 Store Release" in that rule means a new Store id, never only a new
 `release_id`.
+
+**Noted 17 December 2026 (issue #625):** ADR 0045's amendment of that date records the conditions under which a future correction keeps the Store and Analysis IDs; it enables nothing yet, and the rules above stand.

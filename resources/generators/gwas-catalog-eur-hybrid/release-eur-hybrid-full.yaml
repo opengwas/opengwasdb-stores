@@ -448,6 +448,10 @@ release_policy:
   # not. The 8 MR-MEGA Analyses are refused by the resolver (owner: drop); the
   # 35 joint 2-df tests resolve with the effect-consistency check skipped.
   p_value_tests: resources/generators/gwas-catalog-eur-hybrid/p-value-tests.tsv
+  # opengwasdb ADR 0117 (decision 6): two sources whose `n` column holds fractions, not
+  # sample sizes. Their rows emit sample_size_column_exclusion_reason, so a Dense or
+  # Hybrid build stores no per-variant N for them (the OGS-00011 repair uses the same two).
+  sample_size_column_exclusions: resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv
   # The 27 included Analyses with a +-2.2250738585072014e-308 placeholder
   # effect, excluded as effect_placeholder_rows until core refuses it (#285).
   effect_placeholder_exclusions: resources/generators/gwas-catalog-eur-hybrid/effect-placeholder-exclusions.tsv

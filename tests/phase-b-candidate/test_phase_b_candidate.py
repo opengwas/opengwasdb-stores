@@ -1357,6 +1357,56 @@ class CandidateWorkflowTests(unittest.TestCase):
             read_maf_filter_exempt_analyses(missing)
         self.assertIn(f"not found: {missing}", str(caught.exception))
 
+    def _set_sample_size_exclusions(self, path: object) -> None:
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["sample_size_column_exclusions"] = path
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+
+    def test_committed_sample_size_column_exclusions_name_the_two_fraction_sources(self) -> None:
+        # ADR 0117 survey: the same two Analyses the OGS-00011 repair declares.
+        self._set_sample_size_exclusions(
+            "resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv"
+        )
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        self.assertEqual(
+            dict(config.sample_size_column_exclusions),
+            {
+                "GCST004772": "n column holds values from 2.2e-9 to 0.999999, not a sample size (ADR 0117 survey)",
+                "GCST006979": "n column holds values from 0 to 1, not a sample size (ADR 0117 survey)",
+            },
+        )
+        release = yaml.safe_load(
+            (REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml").read_text()
+        )
+        self.assertEqual(
+            release["release_policy"]["sample_size_column_exclusions"],
+            "resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv",
+        )
+
+    def test_listed_analysis_emits_sample_size_column_exclusion_reason(self) -> None:
+        listed = "GCST90000001"
+        table = self.fixture.root / "sample-size-column-exclusions.tsv"
+        table.write_text(
+            f"analysis_id\treason\n{listed}\tn column holds fractions (fixture)\n", encoding="utf-8"
+        )
+        self._set_sample_size_exclusions(str(table))
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rows = _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")
+        by_id = {row["analysis_id"]: row for row in rows}
+        self.assertEqual(
+            by_id[listed]["sample_size_column_exclusion_reason"], "n column holds fractions (fixture)"
+        )
+        others = [r for r in rows if r["analysis_id"] != listed]
+        self.assertTrue(others)
+        self.assertTrue(all(r["sample_size_column_exclusion_reason"] == "" for r in others))
+
+    def test_unlisted_release_has_no_sample_size_column_exclusion_column(self) -> None:
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rows = _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")
+        self.assertNotIn("sample_size_column_exclusion_reason", rows[0])
+
     def test_committed_maf_filter_exemptions_resolve_against_the_repo_root(self) -> None:
         # `release_policy.maf_filter_exempt_analyses` is a repo-root-relative path and the
         # committed table records the operator's reason for each exemption.
