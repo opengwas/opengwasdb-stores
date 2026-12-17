@@ -157,7 +157,13 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `build_environment.opengwasdb_version`, the engine that wrote the Store,
   and from `observed`: `n_analyses`,
   `n_variants`, `n_associations`, `store_bytes`, `has_hm3`, `has_rho`,
-  `n_top_hits`, `format_version`, `reference_assembly`). `has_hm3` and
+  `n_top_hits`, `format_version`, `reference_assembly`, and `release_id`).
+  `release_id` is the release the Validation Record served, so a reader pinned
+  to a catalog version can tell its release from a later one and refuse rather
+  than read it (`ogstores.release_identity.resolve`, #627); a record from
+  before #627 carries none, and its `observed.completion_state` implies it
+  (`<id>-completed` for a release that completed its own Store, `<id>`
+  otherwise). It is `NULL` for a Store whose record served nothing. `has_hm3` and
   `has_rho` are `1`, `0`, or `NULL` when the record does not say (`CHECK (... IN (0, 1))`, which admits `NULL`), and
   `n_top_hits` is the record's threshold-to-count mapping as compact JSON
   `TEXT`, `NULL` until opengwas/opengwasdb#488 reports the counts (#502). A

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ogstores import bundle as release_bundle
+from ogstores import release_identity
 
 from analysis_catalog.columns import ANALYSIS_COLUMNS, MANIFEST_COLUMNS, STORE_COLUMNS
 
@@ -208,6 +209,7 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "accepted_at": release.get("accepted_at"),
         "validated_at": validation.get("validated_at"),
         "notes": release.get("notes"),
+        "release_id": release_identity.registered_release_id(bundle),
     }
     row = []
     for column, kind in STORE_COLUMNS.items():

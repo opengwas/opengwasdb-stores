@@ -128,6 +128,14 @@ def _record_ids(record: Mapping[str, Any], bundle: Bundle) -> list[str]:
     return ids
 
 
+def registered_release_id(bundle: Bundle) -> str | None:
+    """The `release_id` the bundle's registered Validation Record served, or None when it served none."""
+    record = bundle.validation
+    if not isinstance(record, Mapping) or record.get("status") not in VALIDATED_RECORD_STATUSES:
+        return None
+    return _record_ids(record, bundle)[0]
+
+
 def _read_record(path: Path) -> Mapping[str, Any] | None:
     try:
         loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -300,6 +308,7 @@ __all__ = [
     "Served",
     "next_revision",
     "phase_release_id",
+    "registered_release_id",
     "release_id",
     "require_reusable_producer",
     "require_unclaimed",

@@ -7,3 +7,5 @@ The Validation Record now records `observed.release_id`.
 Output from a Store-producing step is no longer reused or published when its record names no exact engine commit, or names one in `SUPERSEDED_PRODUCERS`. That list holds `45ea0397`, whose completions used `sample_size` as the reference N. The release preflight (`run.refuse_superseded_outputs`), `register` and the resume of a `complete-dense` checkpoint all enforce this. A forced run rebuilds such output. Ordinary retries, and a validate re-run by a newer engine, are unaffected.
 
 `release_identity.resolve` returns the live or archived Store that a pinned `(store_id, release_id)` names, and refuses when the pin is missing or ambiguous.
+
+The Analysis Catalog's `stores` table gains a trailing `release_id` column: the release the Validation Record served. A record written before #627 implies it, and it is `NULL` when the record served nothing. A reader pinned to a catalog version can now tell that release apart from a later one.
