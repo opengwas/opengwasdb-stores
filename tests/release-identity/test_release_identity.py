@@ -624,9 +624,13 @@ class TestHybridCompletionPreflightAndStart(HybridCompletion):
 
     def test_a_failed_register_listing_the_record_verifies_nothing(self) -> None:
         self.complete(producer=UNKNOWN)
-        write_register(self.artifacts, "completion-register", [self.complete_record()], success=False)
-        with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
-            self.prepare()
+        for failed in ({"success": False, "exit_code": 0}, {"success": True, "exit_code": 1}):
+            with self.subTest(**failed):
+                run.write_record_atomically({"step": "completion-register", **failed,
+                                             "inputs": [str(self.complete_record())]},
+                                            paths.record_path(STORE_ID, "completion-register", root=self.artifacts))
+                with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
+                    self.prepare()
 
     def test_a_register_listing_another_record_of_that_name_verifies_nothing(self) -> None:
         self.complete(producer=UNKNOWN)
