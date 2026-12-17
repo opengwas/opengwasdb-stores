@@ -524,13 +524,8 @@ def require_sequence_evidence(
                                    f"{step.evidence_rule} by the engine its record ran")
             if evidence.get("planned_argv") != list(step.argv) or evidence.get("argv") != record.get("argv"):
                 raise refuse(step, "names another argv than the plan's and the one its record ran")
-            stated = evidence.get("inputs")
-            if not isinstance(stated, list) or [e.get("path") if isinstance(e, Mapping) else None for e in stated] != [
-                str(p) for p in step.inputs
-            ]:
-                raise refuse(step, "does not name exactly the plan's inputs")
-            if stated != input_evidence(step.inputs, runner=runner):
-                raise refuse(step, "names inputs whose content differs now")
+            if evidence.get("inputs") != input_evidence(step.inputs, runner=runner):
+                raise refuse(step, "does not name exactly the plan's inputs at their content now")
             expected = evidence.get("output")
         else:
             if evidence.get("received") != expected:

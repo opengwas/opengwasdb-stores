@@ -8,10 +8,13 @@ and reuse needs positive evidence.
 Every fixture is synthetic, in its own temporary directory under `TMPDIR`. Fake
 Stores are directories whose `info.json` a stubbed `opengwasdb info` reports.
 Its fingerprint, like the engine's, sees file sizes and not bytes, so a
-same-size change is invisible to it. `--content-digest` and the producer
-receipt are the interfaces opengwas/opengwasdb#596 is asked for: the stub
-refuses the flag, as today's engine does, unless a test turns on a synthetic
-engine that offers them. No engine runs.
+same-size change is invisible to it. `--content-digest` is the opt-in digest
+of every byte paired with #627 in the engine (#579): the stub refuses the flag,
+as the engine pinned today does, unless a test turns on the engine that offers
+it, and then answers in its contract's form
+(`opengwasdb-store-content-sha256-v1`). The Hybrid completion sequence runs
+through `run.execute_step` under a fake `opengwasdb` on PATH; no real engine
+runs.
 
 ## Seams and what each catches
 
@@ -29,25 +32,42 @@ engine that offers them. No engine runs.
 4. **`complete_publication`**: recovery publishes an untouched staged Store,
    and keeps a substituted one (another id, or same id and other size) and its
    marker. A marker without an identity is left for an operator.
-5. **Hybrid completion**: no engine is reviewed, so unknown, old and current
-   engines all refuse, and today's engine (no content digest) refuses even
-   when reviewed. With a synthetic #596 engine, a compatible completion and a
-   newer validator publish; another rule, engine or argv, a missing start or
-   receipt, a substituted output, changed source bytes and a wrong lineage
-   refuse.
-6. **Preflight and start**: a stale staged completion, a failed register
-   listing its record, or a register listing another record of that name
-   refuses; a forced run and verified output pass; an Observed-Only release is
-   not affected; `execute_step` refuses to start, keeping the staged Store.
-7. **Dense resume**: unchanged inputs resume; changed bytes, or a start that
-   could not name its inputs, refuse without deleting or suggesting force. A
-   file input is named by its bytes, not its name or time.
-8. **Pinned lookup from the catalogue**: the Analysis Catalog is built, its
+5. **Reviewed producer and binding**: `REVIEWED_PRODUCERS` names opengwasdb
+   2c068160 for the reference-N rule, not today's pin 6d105a51 or 45ea0397;
+   `bind_evidence` binds `complete-hybrid` and every later step of its phase,
+   and nothing in a Dense completion or an Observed-Only build.
+6. **`execute_step`, the completion sequence**: a reviewed engine records its
+   receipt (rule, engine, planned and executed argv, inputs, output digest)
+   and each later step what it received and left; it publishes, binds the
+   marker to the digest, takes a newer validator, and is retried after an
+   interruption. Today's pin, an old, unknown or unavailable engine, or a
+   reviewed one without the digest never starts, keeping an older staged
+   Store; an input changed during the run fails the step, keeping its output;
+   a later step does not start on a Store it cannot digest.
+7. **`register_release`, every stage**: a record without evidence; a
+   receipt naming another rule, engine, planned or executed argv, inputs or
+   input path, digest algorithm or a malformed digest; an unreviewed engine
+   in the record; changed source bytes at the same path; a same-size
+   substitution the fingerprint cannot see; bytes changed between two steps;
+   and stale later records from before a retry all refuse.
+8. **`prepare_release_run` and `complete_publication`**: a staged Store that
+   is no longer the evidenced one refuses before reuse, whatever a register
+   record lists; an evidenced one, a forced rebuild, a published completion
+   and an Observed-Only release pass; recovery refuses a same-size byte
+   substitution and keeps the marker.
+9. **Dense resume**: with the digest, unchanged inputs resume and changed
+   ones refuse without suggesting force; under today's engine a Dense
+   completion resumes, and so does a start record from before #627; a Store
+   input read at the start must still be read.
+10. **Input digests**: a file is named by its bytes; a directory by every
+    path and byte, unambiguously; links, special files and unreadable
+    directories refuse; a Store digest not in the engine's form refuses.
+11. **Pinned lookup from the catalogue**: the Analysis Catalog is built, its
    `stores.release_id` read, and `release_identity.resolve` follows it through
    a cutover, an unpublished retry, an in-place addition (live and archived)
    and an ambiguous pin. A refused publication leaves other Stores' rows.
 
 `tests/post-additions` and `tests/publish-rewrite` hold the addition's
 identity check and the rewrite's archived-collision check. Each guard was
-proved by mutation (`resume-17/identity627-logs/fix1-mutations.log` in the
-orchestrate run).
+proved by mutation (`resume-17/identity627-logs/fix1-mutations.log` and
+`resume-17/identity627-logs/paired/mutations.log` in the orchestrate run).
