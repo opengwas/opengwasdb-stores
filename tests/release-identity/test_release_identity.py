@@ -6,10 +6,11 @@ registry, an artifact root and fake Store directories. No engine runs. Where
 the engine's `info` is the evidence, `info_stub` answers for a fake Store from
 the JSON file inside it, as the engine would from its manifest. Its
 fingerprint, like the engine's (opengwasdb ADR 0112 §9), sees file sizes and
-not their bytes. `--content-digest` and the producer receipt are interfaces
-no engine offers yet (opengwas/opengwasdb#596): the stub refuses the flag, as
-today's engine does, unless a test turns on the synthetic engine that offers
-them.
+not their bytes. `--content-digest` is the opt-in digest of every byte paired
+with this change in the engine (opengwasdb #579): the stub refuses the flag, as
+today's pinned engine does, unless a test turns on the engine that offers it,
+and then answers in its contract's form. The completion sequence runs through
+`run.execute_step` under a fake `opengwasdb` on PATH (`FAKE_ENGINE`).
 
 Seams: `plan`, `register_release` and `complete_publication` (publication
 and its recovery), `run.prepare_release_run`, `run.execute_step` and
@@ -24,6 +25,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,7 +45,7 @@ CURRENT = "a9e8bc825af692cdb5bb7cba39d56d11654fcebe"
 NEWER = "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0"
 UNKNOWN = "0123456789abcdef0123456789abcdef01234567"
 OLD = "45ea0397bbd368a30028227814b4e93f19693c8b"
-SYNTHETIC_DIGEST = "synthetic-content-sha256"
+SYNTHETIC_DIGEST = "opengwasdb-store-content-sha256-v1"
 CATALOG_COLUMNS = (
     "analysis_id", "stored_effect_scale", "sample_size_kind", "sample_size_scope", "sample_size",
     "original_effect_scale", "original_sd_method", "assigned_ancestry", "ancestry_assignment_method",
@@ -55,7 +57,7 @@ CATALOG_COLUMNS = (
 
 
 class Engine:
-    """What the stub engine offers: today's (no content digest), or a synthetic #596 one."""
+    """What the stub engine offers: today's pin (no content digest), or the paired one that has it."""
 
     content_digest = False
 
@@ -76,10 +78,6 @@ def info_stub(argv: Any) -> subprocess.CompletedProcess[str]:
     if "--content-digest" in argv:
         payload["content_digest"] = {"algorithm": SYNTHETIC_DIGEST, "sha256": hashlib.sha256(data).hexdigest()}
     return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
-
-
-def store_digest(store: Path) -> dict[str, str]:
-    return {"algorithm": SYNTHETIC_DIGEST, "sha256": hashlib.sha256((store / "data.bin").read_bytes()).hexdigest()}
 
 
 def fake_store(path: Path, release_id: str, content: str, *, store_id: str = STORE_ID,
@@ -474,14 +472,71 @@ class TestRecoveryPublishesOnlyTheVerifiedStore(Fixture):
         self.assertFalse(self.live().exists())
 
 
-# -- Hybrid completion: positive producer evidence --------------------------------------
+# -- a synthetic engine that runs the completion sequence --------------------------------
+
+#: The engine's contract for `info --content-digest` (opengwasdb #579, paired with #627).
+CONTRACT_ALGORITHM = "opengwasdb-store-content-sha256-v1"
+#: The engine commit #579 reviewed as applying the ruled reference-N rule.
+REVIEWED_RULE_ENGINE = "2c068160ee57aa6d4e0541b4c210b498202124e1"
+#: The engine this repository pins today: it predates the reference-N fix.
+TODAYS_PIN = "6d105a515c9cbd59cc9a167eb2f8af02df205dbd"
+RULE = "opengwasdb.completion.reference-n.largest-stored-n"
+
+FAKE_ENGINE = """\
+import json, os, sys
+from pathlib import Path
+
+command, args = sys.argv[1], sys.argv[2:]
+def store(path):
+    return Path(path)
+def append(path, text):
+    with open(Path(path) / "data.bin", "a", encoding="utf-8") as handle:
+        handle.write(text)
+if command == "complete-hybrid":
+    parent, dest = store(args[0]), store(args[1])
+    release = args[args.index("--release-id") + 1]
+    source = json.loads((parent / "info.json").read_text())
+    built = (parent / "data.bin").read_text()
+    for where, store_id in ((dest, source["store_id"]), (dest / "dense", source["store_id"] + "-dense")):
+        where.mkdir(parents=True, exist_ok=True)
+        (where / "info.json").write_text(json.dumps({
+            "store_id": store_id, "release_id": release,
+            "provenance": {"source_release_id": source["release_id"]}}))
+        (where / "data.bin").write_text(built + "|completed")
+    if os.environ.get("FAKE_TOUCH_INPUT"):
+        (parent / "data.bin").write_text(built.upper())
+    print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.3.0"}))
+elif command == "regenerate-overview":
+    append(args[0], "|overview")
+elif command == "validate":
+    print(json.dumps({"errors": [], "ok": True, "warnings": []}))
+elif command == "check-observed-view":
+    verdict = json.dumps({"seed": 20261021, "totals": {}, "failures": [], "passed": True})
+    output = Path(args[args.index("--output") + 1])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(verdict)
+    print(verdict)
+else:
+    sys.exit(f"fake engine: no command {command}")
+sys.exit(1 if os.environ.get("FAKE_FAIL") == command else 0)
+"""
 
 
-class HybridCompletion(Fixture):
-    """A Hybrid completing its own Store, whose build phase is published and registered."""
+def sha(text: str) -> dict[str, str]:
+    return {"algorithm": CONTRACT_ALGORITHM, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+class CompletionSequence(Fixture):
+    """A Hybrid completing its own Store, run step by step by `run.execute_step` under a fake engine.
+
+    Its build phase is published and registered; the completion phase is
+    the workflow's, with `release_identity.bind_evidence` applied as the
+    workflow applies it.
+    """
 
     def setUp(self) -> None:
         super().setUp()
+        Engine.content_digest = True
         self.b = write_bundle(
             self.td, completes=True, layout="hybrid", revision=2,
             build_options={"source-assembly": "hg38", "variant-reference": "/data/v.txt.gz"},
@@ -492,27 +547,42 @@ class HybridCompletion(Fixture):
         write_register(self.artifacts, "register", [
             paths.record_path(STORE_ID, s.name, root=self.artifacts)
             for s in plan(self.b, artifact_root=self.artifacts) if s.phase == "build"])
+        bin_dir = self.td / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "opengwasdb"
+        fake.write_text(f"#!{sys.executable}\n{FAKE_ENGINE}", encoding="utf-8")
+        fake.chmod(0o755)
+        self.env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+        self.engine_commit = REVIEWED_RULE_ENGINE
+        for patcher in (
+            patch.object(run, "get_opengwasdb_revision", side_effect=lambda **_: self.engine_commit),
+            patch.object(run, "get_opengwasdb_version", return_value="0.35.0"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def complete(self, *, producer: str = CURRENT, validator: str | None = None, start: bool = True,
-                 receipt: dict[str, Any] | None = None, output: str = "completed") -> None:
-        """The completion's records, and a staged Store carrying the receipt a #596 engine would write."""
-        write_records(self.b, self.artifacts, "completion", producer=producer, validator=validator)
-        record_p = paths.record_path(STORE_ID, "complete", root=self.artifacts)
-        record = run.read_record(record_p)
-        inputs = [{"path": p, "digest": store_digest(Path(p))} for p in record["inputs"]]
-        if start:
-            record["start"] = {"planned_argv": record["planned_argv"], "checkpoint": "x",
-                               "opengwasdb_rev": producer, "inputs": inputs}
-        run.write_record_atomically(record, record_p)
-        stated = {"rule": release_identity.REFERENCE_N_RULE, "engine_commit": producer,
-                  "argv": record["argv"][1:], "inputs": inputs,
-                  "output": {"algorithm": SYNTHETIC_DIGEST, "sha256": hashlib.sha256(output.encode()).hexdigest()}}
-        stated.update(receipt or {})
-        fake_store(self.partial(), "OGS-00042-r2-completed", output, dense="OGS-00042-r2-completed",
-                   provenance={"source_release_id": "OGS-00042-r2", release_identity.RECEIPT_KEY: stated})
+    def steps(self) -> list[Any]:
+        bound = release_identity.bind_evidence(plan(self.b, artifact_root=self.artifacts))
+        return [step for step in bound if step.phase == "completion"]
 
-    def reviewed(self, *commits: str) -> Any:
-        return patch.dict(release_identity.REVIEWED_PRODUCERS, {release_identity.REFERENCE_N_RULE: frozenset(commits)})
+    def execute(self, name: str, **env: str) -> Any:
+        step = next(s for s in self.steps() if s.name == name)
+        return run.execute_step(step, bundle=self.reload(self.b), artifact_root=self.artifacts,
+                                env={**self.env, **env}, check=False)
+
+    def run_completion(self, *, after_complete: Any = None) -> None:
+        for step in self.steps():
+            self.execute(step.name)
+            if step.name == "complete" and after_complete is not None:
+                after_complete()
+
+    def record(self, name: str) -> dict[str, Any]:
+        return run.read_record(paths.record_path(STORE_ID, name, root=self.artifacts))
+
+    def rewrite(self, name: str, change: Any) -> None:
+        record = self.record(name)
+        change(record)
+        run.write_record_atomically(record, paths.record_path(STORE_ID, name, root=self.artifacts))
 
     def register_completion(self) -> dict[str, Any]:
         return self.register(self.b, phase="completion")
@@ -527,147 +597,235 @@ class HybridCompletion(Fixture):
         self.assertFalse(self.marker().exists())
 
 
-class TestHybridCompletionNeedsPositiveEvidence(HybridCompletion):
-    """No engine is reviewed for the ruled rule yet, so every Hybrid completion refuses, naming #596."""
+class TestTheReviewedProducer(unittest.TestCase):
+    """One place names the engine reviewed for the ruled rule, and only the Hybrid completion is bound to it."""
 
-    def test_no_engine_is_reviewed_for_the_rule_yet(self) -> None:
-        self.assertEqual(dict(release_identity.REVIEWED_PRODUCERS), {release_identity.REFERENCE_N_RULE: frozenset()})
+    def test_the_reviewed_engine_is_the_579_commit_and_not_todays_pin(self) -> None:
+        self.assertEqual(release_identity.INTENDED_RULES, {"complete-hybrid": RULE})
+        reviewed = release_identity.REVIEWED_PRODUCERS[RULE]
+        self.assertIn(REVIEWED_RULE_ENGINE, reviewed)
+        self.assertNotIn(TODAYS_PIN, reviewed)
+        self.assertNotIn(OLD, reviewed)
 
-    def test_an_unknown_old_or_current_engine_is_refused_whatever_it_claims(self) -> None:
-        for producer in (UNKNOWN, OLD, CURRENT):
-            with self.subTest(producer=producer):
-                self.complete(producer=producer)
-                self.assert_refused(f"opengwasdb {producer} is not an engine reviewed.*#596")
+    def test_the_bound_sequence_is_the_hybrid_completion_and_the_steps_after_it(self) -> None:
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as td:
+            hybrid = write_bundle(Path(td), completes=True, layout="hybrid")
+            bound = release_identity.bind_evidence(plan(hybrid, artifact_root=Path(td) / "artifacts"))
+            self.assertEqual([(s.phase, s.name) for s in bound if s.evidence_rule == RULE], [
+                ("completion", "complete"), ("completion", "completion-overview"),
+                ("completion", "completion-validate"), ("completion", OBSERVED_VIEW_CHECK_STEP)])
+            self.assertTrue(all(s.evidence_rule is None for s in bound if s.phase == "build"))
+            self.assertTrue(all(s.evidence_rule is None for s in plan(hybrid, artifact_root=Path(td))))
+            for other in (write_bundle(Path(td), completes=True, store_id="OGS-00043"),
+                          write_bundle(Path(td), completes=False, layout="hybrid", store_id="OGS-00044")):
+                with self.subTest(store=other.store_id):
+                    bound = release_identity.bind_evidence(plan(other, artifact_root=Path(td) / "artifacts"))
+                    self.assertTrue(all(s.evidence_rule is None for s in bound))
 
-    def test_todays_engine_gives_no_content_digest_even_for_a_reviewed_commit(self) -> None:
-        self.complete()
-        with self.reviewed(CURRENT):
-            self.assert_refused("no content digest.*#596")
 
+class TestACompatibleCompletionIsAccepted(CompletionSequence):
+    """The reviewed engine's completion, its steps and a retry are accepted on their recorded evidence."""
 
-class TestHybridCompletionEvidence(HybridCompletion):
-    """With a synthetic #596 engine every piece of evidence must hold, and a compatible retry passes."""
+    def test_the_step_records_its_receipt_and_each_later_step_its_content(self) -> None:
+        self.run_completion()
+        evidence = self.record("complete")["evidence"]
+        self.assertEqual(evidence["rule"], RULE)
+        self.assertEqual(evidence["engine_commit"], REVIEWED_RULE_ENGINE)
+        self.assertEqual(evidence["planned_argv"], self.record("complete")["planned_argv"])
+        self.assertEqual(evidence["argv"], self.record("complete")["argv"])
+        self.assertEqual(evidence["inputs"], [{"path": str(self.live()), "digest": sha("built")}])
+        self.assertEqual(evidence["output"], sha("built|completed"))
+        self.assertEqual(self.record("completion-overview")["evidence"],
+                         {"received": sha("built|completed"), "resulting": sha("built|completed|overview")})
+        self.assertEqual(self.record("completion-validate")["evidence"],
+                         {"received": sha("built|completed|overview"), "resulting": sha("built|completed|overview")})
 
-    def setUp(self) -> None:
-        super().setUp()
-        Engine.content_digest = True
-        reviewed = self.reviewed(CURRENT)
-        reviewed.start()
-        self.addCleanup(reviewed.stop)
-
-    def test_a_compatible_completion_publishes_under_its_fresh_identity(self) -> None:
-        self.complete()
-        self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
-        self.assertEqual((self.live() / "data.bin").read_text(), "completed")
+    def test_it_publishes_under_its_fresh_identity_and_binds_the_marker_to_its_bytes(self) -> None:
+        self.run_completion()
+        with patch.object(register, "complete_publication", return_value=None):
+            record = self.register_completion()
+        self.assertEqual(record["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual(json.loads(self.marker().read_text())["identity"]["content_digest"],
+                         sha("built|completed|overview"))
+        register.complete_publication(STORE_ID, self.artifacts)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
 
     def test_a_newer_validator_does_not_matter(self) -> None:
-        self.complete(validator=NEWER)
+        self.execute("complete")
+        self.engine_commit = NEWER
+        for step in self.steps()[1:]:
+            self.execute(step.name)
         self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
 
-    def test_an_unreviewed_producer_is_refused(self) -> None:
-        self.complete(producer=NEWER)
-        self.assert_refused(f"opengwasdb {NEWER} is not an engine reviewed")
+    def test_an_interrupted_completion_is_retried(self) -> None:
+        self.assertFalse(self.execute("complete", FAKE_FAIL="complete-hybrid").success)
+        self.assertNotIn("evidence", self.record("complete"))
+        run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID}, registry_root=self.td / "stores")
+        self.run_completion()
+        self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
 
-    def test_a_receipt_of_another_rule_or_engine_is_refused(self) -> None:
-        for receipt in ({"rule": "opengwasdb.completion.reference-n.max-reported"}, {"engine_commit": OLD}):
-            with self.subTest(receipt=receipt):
-                self.complete(receipt=receipt)
-                self.assert_refused("its receipt names rule")
 
-    def test_a_receipt_of_another_configuration_is_refused(self) -> None:
-        self.complete(receipt={"argv": ["complete-hybrid", "--max-components", "500"]})
-        self.assert_refused("another configuration")
+class TestTheProducerMustBeReviewedAndEvidenced(CompletionSequence):
+    """An engine that is not reviewed, or cannot evidence its work, never starts; its older output is kept."""
 
-    def test_a_missing_start_record_is_refused(self) -> None:
-        self.complete(start=False)
-        self.assert_refused("no start record")
+    def stale(self) -> None:
+        fake_store(self.partial(), "OGS-00042-r2-completed", "older output")
 
-    def test_a_store_without_a_receipt_is_refused(self) -> None:
-        self.complete()
-        info = json.loads((self.partial() / "info.json").read_text())
-        del info["provenance"][release_identity.RECEIPT_KEY]
-        (self.partial() / "info.json").write_text(json.dumps(info))
-        self.assert_refused("carries no producer receipt")
+    def assert_not_started(self, pattern: str) -> None:
+        with self.assertRaisesRegex(ReleaseIdentityError, pattern) as refused:
+            self.execute("complete")
+        self.assertNotIn("force", str(refused.exception))
+        self.assertEqual((self.partial() / "data.bin").read_text(), "older output")
+        self.assertFalse(paths.record_path(STORE_ID, "complete", root=self.artifacts).exists())
 
-    def test_a_substituted_output_is_refused(self) -> None:
-        self.complete()
-        (self.partial() / "data.bin").write_text("completeD")  # same size: the fingerprint cannot see it
-        self.assert_refused("content now differs from the output its receipt names")
+    def test_todays_pin_an_old_or_an_unknown_engine_is_refused(self) -> None:
+        for commit in (TODAYS_PIN, OLD, UNKNOWN, "unavailable"):
+            with self.subTest(commit=commit):
+                self.stale()
+                self.engine_commit = commit
+                self.assert_not_started(f"opengwasdb {commit} is not an engine reviewed")
 
-    def test_changed_source_bytes_at_the_same_path_are_refused(self) -> None:
-        self.complete()
+    def test_a_reviewed_engine_without_a_content_digest_is_refused(self) -> None:
+        self.stale()
+        Engine.content_digest = False
+        self.assert_not_started("content digest")
+
+    def test_an_input_changed_while_the_completion_ran_fails_the_step_and_keeps_its_output(self) -> None:
+        result = self.execute("complete", FAKE_TOUCH_INPUT="1")
+        self.assertFalse(result.success)
+        self.assertIn("changed while", self.record("complete")["stderr"])
+        self.assertNotIn("evidence", self.record("complete"))
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed")
+
+    def test_a_later_step_does_not_start_on_a_store_it_cannot_digest(self) -> None:
+        self.execute("complete")
+        Engine.content_digest = False
+        with self.assertRaisesRegex(ReleaseIdentityError, "content digest"):
+            self.execute("completion-overview")
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed")
+
+
+class TestAcceptanceChecksEveryStage(CompletionSequence):
+    """Register accepts the sequence only on evidence of each exact stage, against the plan, at its bytes now."""
+
+    def test_a_record_without_evidence_or_with_a_failed_one_is_refused(self) -> None:
+        for name in ("complete", "completion-overview", OBSERVED_VIEW_CHECK_STEP):
+            with self.subTest(name=name):
+                self.setUp()
+                self.run_completion()
+                self.rewrite(name, lambda r: r.pop("evidence"))
+                self.assert_refused(f"step {name!r}.*no evidence")
+
+    def test_a_tampered_receipt_is_refused(self) -> None:
+        tampered = {
+            "rule": lambda e: e.__setitem__("rule", "opengwasdb.completion.reference-n.max-reported"),
+            "engine": lambda e: e.__setitem__("engine_commit", OLD),
+            "plan": lambda e: e["planned_argv"].append("--max-components=500"),
+            "argv": lambda e: e["argv"].append("--extra"),
+            "incomplete inputs": lambda e: e.__setitem__("inputs", []),
+            "input path": lambda e: e["inputs"][0].__setitem__("path", str(self.td / "elsewhere.opengwasdb")),
+            "algorithm": lambda e: e["output"].__setitem__("algorithm", "ogstores-content-sha256-v1"),
+            "malformed digest": lambda e: e["output"].__setitem__("sha256", "ABC"),
+        }
+        for what, change in tampered.items():
+            with self.subTest(what=what):
+                self.setUp()
+                self.run_completion()
+                self.rewrite("complete", lambda r: change(r["evidence"]))
+                self.assert_refused("step 'complete'")
+
+    def test_an_unreviewed_engine_in_the_record_is_refused(self) -> None:
+        self.run_completion()
+        self.rewrite("complete", lambda r: (r.__setitem__("opengwasdb_rev", OLD),
+                                            r["evidence"].__setitem__("engine_commit", OLD)))
+        self.assert_refused(f"opengwasdb {OLD} is not an engine reviewed")
+
+    def test_same_name_changed_source_bytes_are_refused(self) -> None:
+        self.run_completion()
         (self.source / "data.bin").write_text("BUILT")
-        self.assert_refused("does not name exactly the inputs", live="BUILT")
+        self.assert_refused("inputs", live="BUILT")
 
-    def test_a_wrong_lineage_is_refused(self) -> None:
-        self.complete()
-        info = json.loads((self.partial() / "info.json").read_text())
-        info["provenance"]["source_release_id"] = "OGS-00042"
-        (self.partial() / "info.json").write_text(json.dumps(info))
-        self.assert_refused("lineage source_release_id 'OGS-00042'")
+    def test_a_same_size_substitution_the_fingerprint_cannot_see_is_refused(self) -> None:
+        self.run_completion()
+        before = store_info_module.store_info(self.partial(), fingerprint=True)["fingerprint"]
+        (self.partial() / "data.bin").write_text("built|completed|OVERVIEW")
+        self.assertEqual(store_info_module.store_info(self.partial(), fingerprint=True)["fingerprint"], before)
+        self.assert_refused("content")
+
+    def test_bytes_changed_between_two_steps_are_refused(self) -> None:
+        self.run_completion(after_complete=lambda: (self.partial() / "data.bin").write_text("built|COMPLETED"))
+        self.assert_refused("step 'completion-overview'.*received")
+
+    def test_a_stale_successful_record_of_an_earlier_run_is_refused(self) -> None:
+        self.run_completion()
+        (self.source / "data.bin").write_text("BUILT-AGAIN")
+        self.execute("complete")  # a retry: the later steps' records are the earlier run's
+        self.assert_refused("step 'completion-overview'.*received", live="BUILT-AGAIN")
 
 
-class TestHybridCompletionPreflightAndStart(HybridCompletion):
-    """The release's preflight and the step's start refuse an unevidenced Hybrid completion, deleting nothing."""
+class TestPreflightAndRecovery(CompletionSequence):
+    """A staged completion is reused or published only while it is still the evidenced one."""
 
     def prepare(self, forced: frozenset[str] = frozenset()) -> None:
-        run.prepare_release_run([(self.artifacts, STORE_ID)], forced=forced, completing={STORE_ID})
-
-    def complete_record(self) -> Path:
-        return paths.record_path(STORE_ID, "complete", root=self.artifacts)
+        run.prepare_release_run([(self.artifacts, STORE_ID)], forced=forced, completing={STORE_ID},
+                                registry_root=self.td / "stores")
 
     def test_a_stale_staged_completion_is_refused_before_any_job_reuses_it(self) -> None:
-        self.complete(producer=UNKNOWN)
-        with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
+        self.run_completion()
+        (self.partial() / "data.bin").write_text("built|completed|OVERVIEW")
+        with self.assertRaisesRegex(ReleaseIdentityError, "content") as refused:
             self.prepare()
-        self.assertEqual((self.partial() / "data.bin").read_text(), "completed")
+        self.assertNotIn("force", str(refused.exception))
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|OVERVIEW")
 
-    def test_a_failed_register_listing_the_record_verifies_nothing(self) -> None:
-        self.complete(producer=UNKNOWN)
-        for failed in ({"success": False, "exit_code": 0}, {"success": True, "exit_code": 1}):
-            with self.subTest(**failed):
-                run.write_record_atomically({"step": "completion-register", **failed,
-                                             "inputs": [str(self.complete_record())]},
-                                            paths.record_path(STORE_ID, "completion-register", root=self.artifacts))
-                with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
-                    self.prepare()
-
-    def test_a_register_listing_another_record_of_that_name_verifies_nothing(self) -> None:
-        self.complete(producer=UNKNOWN)
-        write_register(self.artifacts, "completion-register", [self.td / "elsewhere" / "complete.json"])
-        with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
+    def test_a_successful_register_record_is_no_bypass(self) -> None:
+        self.run_completion()
+        write_register(self.artifacts, "completion-register", [
+            paths.record_path(STORE_ID, s.name, root=self.artifacts) for s in self.steps()])
+        (self.partial() / "data.bin").write_text("built|completed|OVERVIEW")
+        with self.assertRaisesRegex(ReleaseIdentityError, "content"):
             self.prepare()
 
-    def test_a_forced_rebuild_passes(self) -> None:
-        self.complete(producer=UNKNOWN)
+    def test_an_evidenced_staged_completion_and_a_forced_rebuild_pass(self) -> None:
+        self.run_completion()
+        self.prepare()
+        (self.partial() / "data.bin").write_text("built|completed|OVERVIEW")
         self.prepare(forced=frozenset({STORE_ID}))
 
-    def test_output_a_successful_register_verified_passes(self) -> None:
-        self.complete(producer=UNKNOWN)
-        write_register(self.artifacts, "completion-register", [self.complete_record()])
+    def test_a_published_completion_has_nothing_staged_to_check(self) -> None:
+        self.run_completion()
+        self.register_completion()
+        Engine.content_digest = False
         self.prepare()
 
     def test_an_observed_only_release_is_not_affected(self) -> None:
+        Engine.content_digest = False
         other = write_bundle(self.td, completes=False, store_id="OGS-00043")
         write_records(other, self.artifacts, "build", producer=UNKNOWN)
-        run.prepare_release_run([(self.artifacts, "OGS-00043")])
+        fake_store(paths.partial_store_path("OGS-00043", root=self.artifacts), "OGS-00043", "staged")
+        run.prepare_release_run([(self.artifacts, "OGS-00043")], registry_root=self.td / "stores")
 
-    def test_the_step_refuses_to_start_and_keeps_the_staged_store(self) -> None:
-        self.complete(producer=UNKNOWN)
-        complete = step_of(self.b, self.artifacts, "complete")
-        with patch.object(run, "get_opengwasdb_revision", return_value=UNKNOWN), \
-                patch.object(run, "get_opengwasdb_executable", return_value="/fake/bin/opengwasdb"):
-            with self.assertRaisesRegex(ReleaseIdentityError, "Cannot start OGS-00042's complete-hybrid"):
-                run.execute_step(complete, bundle=self.reload(self.b), artifact_root=self.artifacts)
-        self.assertEqual((self.partial() / "data.bin").read_text(), "completed")
-        self.assertFalse(paths.completion_start_path(STORE_ID, root=self.artifacts).exists())
+    def test_recovery_refuses_a_byte_substitution_and_keeps_the_marker(self) -> None:
+        self.run_completion()
+        with patch.object(register, "complete_publication", return_value=None):
+            self.register_completion()
+        (self.partial() / "data.bin").write_text("built|completed|OVERVIEW")
+        with self.assertRaisesRegex(register.PublicationError, "not the Store the marker verified"):
+            register.complete_publication(STORE_ID, self.artifacts)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+        self.assertTrue(self.marker().is_file())
 
 
 # -- Dense resume: same argv is not same data -------------------------------------------
 
 
-class TestDenseResumeNeedsItsInputs(Fixture):
-    """An interrupted `complete-dense` resumes only on the input content it started from."""
+class TestDenseResumeChecksTheContentItCanRead(Fixture):
+    """An interrupted `complete-dense` resumes on the input content it started from, as far as it can be read.
+
+    Today's engine gives no content digest, so a Store input is recorded as
+    unread and the Dense flow resumes as it did; any other input is read
+    from its own bytes. With the digest, a changed Store input refuses.
+    """
 
     def setUp(self) -> None:
         super().setUp()
@@ -676,9 +834,9 @@ class TestDenseResumeNeedsItsInputs(Fixture):
         self.step = step_of(self.b, self.artifacts, "complete")
         paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).mkdir(parents=True)
 
-    def start(self, inputs: dict[str, Any]) -> None:
+    def start(self, **started: Any) -> None:
         run.write_record_atomically(
-            {"planned_argv": list(self.step.argv), "checkpoint": "x", "opengwasdb_rev": CURRENT, **inputs},
+            {"planned_argv": list(self.step.argv), "checkpoint": "x", "opengwasdb_rev": CURRENT, **started},
             paths.completion_start_path(STORE_ID, root=self.artifacts))
 
     def resume(self) -> list[str]:
@@ -686,34 +844,38 @@ class TestDenseResumeNeedsItsInputs(Fixture):
                 patch.object(run, "get_opengwasdb_executable", return_value="/fake/bin/opengwasdb"):
             return run.resume_argv_for_completion(self.step, list(self.step.argv), STORE_ID, self.artifacts)
 
-    def test_unchanged_inputs_resume(self) -> None:
+    def test_with_the_digest_unchanged_inputs_resume_and_changed_ones_refuse(self) -> None:
         Engine.content_digest = True
-        self.start({"inputs": [{"path": str(self.live()), "digest": store_digest(self.live())}]})
+        self.start(inputs=release_identity.input_evidence(self.step.inputs, strict=False))
         self.assertEqual(self.resume()[1], "complete-dense-resume")
-
-    def test_changed_source_bytes_at_the_same_path_refuse(self) -> None:
-        Engine.content_digest = True
-        self.start({"inputs": [{"path": str(self.live()), "digest": store_digest(self.live())}]})
         (self.source / "data.bin").write_text("BUILT")
-        with self.assertRaisesRegex(run.ResumeRefusedError, "not the content it started from"):
+        with self.assertRaisesRegex(run.ResumeRefusedError, "not the content it started from") as refused:
             self.resume()
+        self.assertNotIn("force", str(refused.exception))
         self.assertTrue(paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).is_dir())
 
-    def test_a_start_that_could_not_name_its_inputs_refuses_without_suggesting_deletion(self) -> None:
-        for started in ({}, {"inputs": None, "inputs_unverified": "no content digest"}):
-            with self.subTest(started=started):
-                self.start(started)
-                with self.assertRaises(run.ResumeRefusedError) as refused:
-                    self.resume()
-                self.assertIn("checkpoint is kept", str(refused.exception))
-                self.assertNotIn("force", str(refused.exception))
-                self.assertTrue(paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).is_dir())
+    def test_todays_engine_still_resumes_a_dense_completion(self) -> None:
+        started = release_identity.input_evidence(self.step.inputs, strict=False)
+        self.assertEqual(started, [{"path": str(self.live()), "digest": None}])
+        self.start(inputs=started)
+        self.assertEqual(self.resume()[1], "complete-dense-resume")
 
-    def test_todays_engine_cannot_name_a_store_input(self) -> None:
-        with self.assertRaisesRegex(ReleaseIdentityError, "#596"):
-            release_identity.input_evidence(self.step.inputs)
+    def test_a_start_record_from_before_627_resumes_as_before(self) -> None:
+        self.start()
+        self.assertEqual(self.resume()[1], "complete-dense-resume")
 
-    def test_a_file_input_is_named_by_its_bytes_not_its_name_or_time(self) -> None:
+    def test_a_store_input_read_at_start_must_still_be_read(self) -> None:
+        Engine.content_digest = True
+        self.start(inputs=release_identity.input_evidence(self.step.inputs, strict=False))
+        Engine.content_digest = False
+        with self.assertRaisesRegex(run.ResumeRefusedError, "not the content it started from"):
+            self.resume()
+
+
+class TestInputDigests(Fixture):
+    """A non-Store input is read from its own bytes, all of them, or refused; a Store's digest has the engine's form."""
+
+    def test_a_file_is_named_by_its_bytes_not_its_name_or_time(self) -> None:
         reference = self.td / "panel.txt"
         reference.write_text("abc")
         before = release_identity.input_evidence([reference])
@@ -721,6 +883,46 @@ class TestDenseResumeNeedsItsInputs(Fixture):
         self.assertEqual(release_identity.input_evidence([reference]), before)
         reference.write_text("abd")
         self.assertNotEqual(release_identity.input_evidence([reference]), before)
+
+    def test_a_directory_names_every_path_and_byte_unambiguously(self) -> None:
+        digests = set()
+        for layout in ({"a": "bc"}, {"ab": "c"}, {"a\nb": ""}, {"a": "", "b": ""}, {"sub/a": "bc"}):
+            directory = self.td / f"layout-{len(digests)}"
+            for name, text in layout.items():
+                (directory / name).parent.mkdir(parents=True, exist_ok=True)
+                (directory / name).write_text(text)
+            digests.add(release_identity.content_digest(directory))
+        self.assertEqual(len(digests), 5)
+
+    def test_links_special_files_and_unreadable_directories_are_refused(self) -> None:
+        cases = {"symbolic link": lambda d: (d / "link").symlink_to(self.td),
+                 "neither a regular file": lambda d: os.mkfifo(d / "fifo")}
+        if os.geteuid() != 0:
+            cases["cannot be read"] = lambda d: ((d / "closed").mkdir(), (d / "closed").chmod(0))
+        for what, make in cases.items():
+            with self.subTest(what=what):
+                directory = self.td / what.replace(" ", "-")
+                directory.mkdir()
+                make(directory)
+                try:
+                    with self.assertRaisesRegex(ReleaseIdentityError, what):
+                        release_identity.content_digest(directory)
+                finally:
+                    if (directory / "closed").exists():
+                        (directory / "closed").chmod(0o700)
+
+    def test_a_store_digest_not_in_the_engines_form_is_refused(self) -> None:
+        store = fake_store(self.td / "s.opengwasdb", "OGS-00042", "x")
+        Engine.content_digest = True
+        self.assertEqual(release_identity.store_digest(store), sha("x"))
+        for algorithm, digest in (("ogstores-content-sha256-v1", "a" * 64), (CONTRACT_ALGORITHM, "A" * 64),
+                                  (CONTRACT_ALGORITHM, "a" * 63)):
+            with self.subTest(algorithm=algorithm, digest=digest):
+                answer = json.dumps({"content_digest": {"algorithm": algorithm, "sha256": digest}})
+                with patch.object(store_info_module, "_default_runner",
+                                  lambda argv: subprocess.CompletedProcess(argv, 0, answer, "")):
+                    with self.assertRaisesRegex(ReleaseIdentityError, "content digest"):
+                        release_identity.store_digest(store)
 
 
 # -- the pinned lookup, from the Analysis Catalog ----------------------------------------

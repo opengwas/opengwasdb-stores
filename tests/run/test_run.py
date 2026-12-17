@@ -1649,10 +1649,10 @@ class TestCompletingAPublishedObservedOnlyStore(unittest.TestCase):
 
 
 def content_digest_engine(argv: Any) -> subprocess.CompletedProcess[str]:
-    """`opengwasdb info <store> --format json --content-digest` as opengwas/opengwasdb#596 is asked to answer it.
+    """`opengwasdb info <store> --format json --content-digest`, in the form of the engine paired with #627.
 
-    Synthetic: no engine offers the digest yet. Without one, a start record
-    cannot name a Store input's content, and its checkpoint is not resumed (#627).
+    Synthetic: the engine this repository pins gives no digest. With it, a
+    start record names a Store input's content and a resume compares it.
     """
     import hashlib
 
@@ -1661,8 +1661,8 @@ def content_digest_engine(argv: Any) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(argv, 2, "", "not stubbed")
     files = sorted((str(p.relative_to(store)), p.read_bytes()) for p in store.rglob("*") if p.is_file())
     digest = hashlib.sha256(repr(files).encode()).hexdigest()
-    return subprocess.CompletedProcess(
-        argv, 0, json.dumps({"content_digest": {"algorithm": "synthetic", "sha256": digest}}), "")
+    return subprocess.CompletedProcess(argv, 0, json.dumps(
+        {"content_digest": {"algorithm": "opengwasdb-store-content-sha256-v1", "sha256": digest}}), "")
 
 
 class TestResumingAnInterruptedCompletion(unittest.TestCase):
@@ -1748,8 +1748,8 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
         self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint), "--n-workers", "4"])
         record_check()
 
-    def test_without_a_content_digest_a_checkpoint_is_kept_and_not_resumed(self) -> None:
-        """Today's engine cannot name a Store input's content, so its start says why and a resume refuses (#627)."""
+    def test_without_a_content_digest_a_checkpoint_is_resumed_as_before(self) -> None:
+        """Today's engine cannot name a Store input's content: its start says so, and the Dense flow resumes (#627)."""
         def todays_engine(argv: Any) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(argv, 2, "", "No such option: --content-digest")
 
@@ -1757,13 +1757,9 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
         with patch.object(store_info_module, "_default_runner", todays_engine):
             self.interrupted(started_by=step)
             started = json.loads(paths.completion_start_path(self.STORE_ID, root=self.root).read_text())
-            self.assertIsNone(started["inputs"])
-            self.assertIn("#596", started["inputs_unverified"])
-            with self.assertRaises(ValueError) as ctx:
-                execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
-        self.assertIn("checkpoint is kept", str(ctx.exception))
-        self.assertIsNone(self.called(), "nothing ran")
-        self.assertTrue(self.checkpoint.is_dir())
+            self.assertEqual(started["inputs"], [{"path": str(self.store), "digest": None}])
+            execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
+        self.assertEqual(self.called()[:2], ["complete-dense-resume", str(self.checkpoint)])
 
     def test_a_checkpoint_started_from_another_plan_is_refused_naming_the_difference(self) -> None:
         self.interrupted(started_by=self.complete("--min-cor", "0.0"))

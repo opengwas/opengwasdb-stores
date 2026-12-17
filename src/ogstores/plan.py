@@ -124,6 +124,11 @@ class Step:
     `reference_inputs` is the subset of `inputs` supplied by the recipe's
     CPRA reference pins and LD Store mappings. The workflow schedules them
     alongside the records that stand for produced artifacts.
+
+    `evidence_rule` is None as `plan` returns a Step. The release workflow
+    binds a gated completion's sequence to its rule
+    (`release_identity.bind_evidence`), and `run.execute_step` then records
+    the evidence acceptance requires (#627).
     """
 
     name: str
@@ -133,6 +138,7 @@ class Step:
     phase: str = BUILD_PHASE
     published_store_arg: int | None = None
     reference_inputs: tuple[Path, ...] = ()
+    evidence_rule: str | None = None
 
 
 @dataclass(frozen=True)

@@ -272,14 +272,15 @@ class StepResult:
     published_store: str | None = None
     skipped: bool = False
     skip_reason: str | None = None
-    #: A gated completion's start record, its evidence of what it started from (#627).
-    start: dict[str, Any] | None = None
+    #: A gated completion step's evidence (`release_identity.bind_evidence`, #627): the
+    #: producer's receipt, or the content a later step received and left.
+    evidence: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert result to a JSON-serializable dictionary for records/<step>.json."""
         record = asdict(self)
-        if record["start"] is None:
-            del record["start"]
+        if record["evidence"] is None:
+            del record["evidence"]
         return record
 
 
@@ -1247,53 +1248,32 @@ def refuse_rebuilding_published_releases(
         )
 
 
-def verified_records(store_id: str, register_step: str, root: Path | str) -> frozenset[str] | None:
-    """The step records a successful register record verified: its `inputs`, as paths (#627).
-
-    None when the register record is missing, unreadable, unsuccessful or
-    lists no inputs: it verified nothing anyone may rely on. The one reader of
-    what a register verified, for `register` and the preflight.
-    """
-    try:
-        record = read_record(paths.record_path(store_id, register_step, root=root))
-    except ValueError:
-        return None
-    if not isinstance(record, dict) or record.get("success") is not True or record.get("exit_code") != 0:
-        return None
-    inputs = record.get("inputs")
-    if not isinstance(inputs, list) or not inputs:
-        return None
-    return frozenset(str(item) for item in inputs)
-
-
 def refuse_unevidenced_outputs(
-    scheduled: Iterable[tuple[Path | str, str]], forced: Iterable[str] = frozenset()
+    scheduled: Iterable[tuple[Path | str, str]],
+    forced: Iterable[str] = frozenset(),
+    registry_root: Path | str | None = None,
 ) -> None:
-    """Refuse a run that would reuse a gated completion's unpublished output without evidence (#627).
+    """Refuse a run that would reuse a staged gated completion that is not still the evidenced one (#627).
 
-    A `complete` record that succeeded is up to date as far as Snakemake can
-    tell, so its staged output would be read by every later step and
-    published. Unless a successful register record verified that very record,
-    a command `release_identity.INTENDED_RULES` gates needs its producer
-    evidenced (`release_identity.require_completion_evidence`). A forced
-    release is let through: its run rebuilds that output, under the start
-    gate. Nothing is deleted.
+    A record that succeeded is up to date as far as Snakemake can tell, so a
+    staged Store a gated completion's sequence left would be read by every
+    later step and published. It is held to the evidence of each stage that
+    has succeeded (`release_identity.require_sequence_evidence`), whatever
+    any register record says. A release with nothing staged has nothing to
+    reuse; a forced release rebuilds it under the start gate. Nothing is
+    deleted.
     """
     passed = frozenset(forced)
     for root, store_id in _scheduled_releases(scheduled):
-        if store_id in passed:
+        staged = paths.partial_store_path(store_id, root=root)
+        if store_id in passed or not staged.is_dir():
             continue
-        verified = set().union(*(verified_records(store_id, step, root) or () for step in REGISTER_STEPS.values()))
-        for name in sorted(STORE_PRODUCING_STEPS):
-            record_p = paths.record_path(store_id, name, root=root)
-            record = read_record(record_p)
-            if record is None or str(record_p) in verified:
-                continue
-            argv = record.get("argv") or []
-            if len(argv) > 1 and argv[1] in release_identity.INTENDED_RULES:
-                release_identity.require_completion_evidence(
-                    store_id, root, record, paths.partial_store_path(store_id, root=root),
-                )
+        steps = plan(load_bundle(store_id, registry_root=registry_root), artifact_root=root)
+        records = {step.name: read_record(paths.record_path(store_id, step.name, root=root)) for step in steps}
+        for phase in dict.fromkeys(step.phase for step in steps):
+            release_identity.require_sequence_evidence(
+                [step for step in steps if step.phase == phase], records, staged,
+            )
 
 
 def prepare_release_run(
@@ -1302,6 +1282,7 @@ def prepare_release_run(
     forced: Iterable[str] = frozenset(),
     stamp: str | None = None,
     completing: Iterable[str] = frozenset(),
+    registry_root: Path | str | None = None,
 ) -> list[Path]:
     """The entry point's preflight: refuse, then snapshot what a forced run may replace (#195).
 
@@ -1329,7 +1310,7 @@ def prepare_release_run(
         )
     refuse_pending_force_snapshots(releases)
     refuse_rebuilding_published_releases(releases, forced=forced_ids, completing=completing)
-    refuse_unevidenced_outputs(releases, forced=forced_ids)
+    refuse_unevidenced_outputs(releases, forced=forced_ids, registry_root=registry_root)
     for root, store_id in releases:
         store_dir_p = paths.store_dir(store_id, root=root)
         if store_dir_p.is_dir():
@@ -1516,36 +1497,24 @@ def _finish_build_phase_publication(step: Step, store_id: str, root: Path) -> No
 
 def _record_completion_start(
     step: Step, executed_argv: list[str], store_id: str, root: Path, engine_commit: str
-) -> dict[str, Any] | None:
-    """Record the plan, engine and inputs a fresh completion starts from, before it can write a checkpoint.
+) -> None:
+    """Record the plan, engine and inputs a fresh `complete-dense` starts from, before it can write a checkpoint.
 
-    An interrupted `complete-dense` is then resumed only from that plan, by
-    the engine that started it (#305), on the same input content (#627). A
-    command `release_identity.INTENDED_RULES` gates starts only under an
-    engine reviewed for its rule, and its record carries the start as
-    evidence. Inputs whose content cannot be named are recorded as such,
-    and resuming from them refuses. Any other step records nothing.
+    An interrupted completion is then resumed only from that plan, by the
+    engine that started it (#305), on the input content it could read at the
+    start (#627, `release_identity.require_same_inputs`). A resumed
+    completion, and any other step, records nothing.
     """
-    command = executed_argv[1] if len(executed_argv) > 1 else ""
-    if step.name != "complete" or command not in (COMPLETE_DENSE, *release_identity.INTENDED_RULES):
-        return None
-    release_identity.require_reviewed_producer(
-        command, engine_commit, use=f"start {store_id}'s {command}",
-    )
-    started: dict[str, Any] = {
-        "planned_argv": list(step.argv),
-        "checkpoint": str(paths.completion_checkpoint_path(store_id, root=root)),
-        "opengwasdb_rev": engine_commit,
-    }
-    try:
-        started["inputs"] = release_identity.input_evidence(step.inputs)
-    except release_identity.ReleaseIdentityError as exc:
-        if command != COMPLETE_DENSE:
-            raise
-        started["inputs"] = None
-        started["inputs_unverified"] = str(exc)
-    write_record_atomically(started, paths.completion_start_path(store_id, root=root))
-    return started
+    if step.name == "complete" and executed_argv[1:2] == [COMPLETE_DENSE]:
+        write_record_atomically(
+            {
+                "planned_argv": list(step.argv),
+                "checkpoint": str(paths.completion_checkpoint_path(store_id, root=root)),
+                "opengwasdb_rev": engine_commit,
+                "inputs": release_identity.input_evidence(step.inputs, strict=False),
+            },
+            paths.completion_start_path(store_id, root=root),
+        )
 
 
 TEMP_VARIABLES = ("TMPDIR", "TMP", "TEMP")
@@ -1706,16 +1675,23 @@ def execute_step(
         _finish_build_phase_publication(step, store_id, resolved_root)
         _recover_pending_backup(store_id, resolved_root)
 
-    # A completion that must apply a ruled rule starts only under an engine
-    # reviewed for it, refused before anything is cleaned up (#627).
-    gated = step.argv[1] if len(step.argv) > 1 and step.argv[1] in release_identity.INTENDED_RULES else None
-    if gated is not None and not increment:
+    # A gated completion's sequence (`release_identity.bind_evidence`, #627) is
+    # refused before anything is cleaned up unless it can be evidenced: the
+    # producer starts only under an engine reviewed for its rule, on inputs
+    # whose content is read now; a later step reads the content it receives.
+    rule = step.evidence_rule if not increment else None
+    started_inputs: list[dict[str, Any]] | None = None
+    received: dict[str, str] | None = None
+    if rule is not None and is_producing:
         starter = required_engine.executable if required_engine is not None else step.argv[0]
         release_identity.require_reviewed_producer(
-            gated,
+            rule,
             get_opengwasdb_revision(executable=get_opengwasdb_executable(starter, env=env), env=env),
-            use=f"start {store_id}'s {gated}",
+            use=f"start {store_id}'s {step.argv[1]}",
         )
+        started_inputs = release_identity.input_evidence(step.inputs)
+    elif rule is not None:
+        received = release_identity.store_digest(partial_store_p)
 
     # 4. Clean up stale partial store before starting a fresh build (unless explicit resume)
     if is_producing and _lstat_exists(partial_store_p) and not resume:
@@ -1837,7 +1813,7 @@ def execute_step(
         write_record_atomically(skip_result.to_dict(), record_p)
         return skip_result
 
-    started = _record_completion_start(step, executed_argv, store_id, resolved_root, ogdb_rev)
+    _record_completion_start(step, executed_argv, store_id, resolved_root, ogdb_rev)
 
     # A test-only pause or crash point: the step's record is gone and its
     # command has not started, so a run stopped here is mid-step (#195).
@@ -2014,6 +1990,21 @@ def execute_step(
             stderr_captured = (stderr_captured or "") + f"\n{err_msg}"
             proc_error = FileNotFoundError(err_msg)
 
+    # A gated sequence's step records what it did, taken from its own run (#627).
+    evidence: dict[str, Any] | None = None
+    if success and rule is not None:
+        try:
+            if started_inputs is not None:
+                evidence = release_identity.producer_evidence(
+                    step, executed_argv, ogdb_rev, started_inputs, partial_store_p,
+                )
+            else:
+                evidence = {"received": received, "resulting": release_identity.store_digest(partial_store_p)}
+        except release_identity.ReleaseIdentityError as exc:
+            success = False
+            exit_code = 1
+            stderr_captured = (stderr_captured or "") + f"\nEvidence error: {exc}"
+
     if success and increment and increment_outputs is not None:
         try:
             for output in increment_outputs:
@@ -2043,11 +2034,8 @@ def execute_step(
             stderr_captured = (stderr_captured or "") + f"\nPublication error: {exc}"
             publication_error = exc
 
-    # A finished completion, fresh or resumed, has no checkpoint left to resume;
-    # a gated one keeps its start in its record (#627).
-    if success and step.name == "complete" and (
-        started is not None or executed_argv[1:2] in ([COMPLETE_DENSE], ["complete-dense-resume"])
-    ):
+    # A finished completion, fresh or resumed, has no checkpoint left to resume.
+    if success and step.name == "complete" and executed_argv[1:2] in ([COMPLETE_DENSE], ["complete-dense-resume"]):
         _remove_path_if_exists(paths.completion_start_path(store_id, root=resolved_root))
 
     # 9. Construct StepResult and atomically write record
@@ -2070,7 +2058,7 @@ def execute_step(
         stderr=stderr_captured or "",
         record_path=str(record_p),
         published_store=published_store_str,
-        start=started if started is not None and executed_argv[1] in release_identity.INTENDED_RULES else None,
+        evidence=evidence,
     )
 
     write_record_atomically(result.to_dict(), record_p)
@@ -2330,7 +2318,6 @@ __all__ = [
     "get_opengwasdb_version",
     "is_exact_commit_hash",
     "is_store_producing_step",
-    "verified_records",
     "job_record",
     "load_record",
     "pending_force_snapshots",

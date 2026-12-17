@@ -1244,6 +1244,7 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
                 forced=run.forced_releases(force, inv.targets),
                 stamp=stamp,
                 completing=run.completing_own_stores(records, registry_root=registry_root),
+                registry_root=registry_root,
             )
             run.fault_boundary("snapshots-taken")
             # The hand-off spares the Snakefile's `onstart` check from probing

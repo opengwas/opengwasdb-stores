@@ -372,19 +372,50 @@ again (ADR 0045, amendment of 17 Dec 2026).
   every byte. An in-place addition (ADR 0044) keeps its release's id, so its
   staged copy must report the published Store's.
 - **Producer evidence.** `complete-hybrid` must apply the reference-N rule
-  #587 rules. It starts, is reused by the release preflight, or is published
-  only when the engine is in `release_identity.REVIEWED_PRODUCERS` for that
-  rule, its record carries the start record naming the same plan and engine,
-  and the Store's producer receipt (`provenance.producer_receipt`) names
-  that rule, engine and argv, an output digest equal to
-  `info --content-digest` now, and each input's content now. No engine offers
-  the receipt or the digest yet (opengwas/opengwasdb#596), and no engine is
-  reviewed, so every Hybrid completion refuses, deleting nothing. The
-  validator's engine does not count. Observed-Only builds are not gated.
-- **Resume.** A `complete-dense` checkpoint resumes only when every input is
-  the content its start record named: a file's own bytes, a Store's
-  `info --content-digest`. Until #596 a Store input cannot be named, so the
-  start records why and a resume refuses, keeping the checkpoint.
+  #587 rules (`release_identity.INTENDED_RULES`). The workflow's `get_steps`
+  binds it and every later step of its phase to that rule
+  (`release_identity.bind_evidence`), and each step records its evidence in
+  its own record (`evidence`), taken from its own run, never from the Store
+  or the validator:
+  - The completion starts only under an engine
+    `release_identity.REVIEWED_PRODUCERS` names for the rule: opengwasdb
+    `2c068160`, #579's merge carrying the rule. The engine pinned today,
+    `6d105a51`, predates the fix and is not named. It also starts only when
+    every planned input's content can be read: a Store's through
+    `opengwasdb info --content-digest` (`opengwasdb-store-content-sha256-v1`,
+    every byte), any other input's from its own bytes, refusing links,
+    special files and anything unreadable. Either refusal comes before the
+    stale staged Store is cleaned up, so nothing is deleted.
+  - After it succeeds, its inputs must read the same again, and its record
+    states the rule, the engine its record ran, the planned and executed
+    argv, the inputs' content and the staged Store's digest. Otherwise the
+    step fails, keeping its output.
+  - Each later step of the phase reads the staged Store's digest before it
+    runs, refusing to start without one, and records what it received and
+    what it left.
+
+  `register` accepts the phase only on that chain, read against the plan
+  (rule, command, argv and inputs are the plan's, never a record's): the
+  producer's engine is reviewed, its inputs read the same now, each step
+  received what the one before it left, and the staged Store's digest now
+  is what the last step left. The digest then binds the publication marker,
+  and recovery reads it again, since the fingerprint does not see a
+  same-size byte change. The release preflight holds a staged Store to the
+  stages that have succeeded, whatever any register record lists; with
+  nothing staged there is nothing to reuse. The engine pinned today gives no
+  digest, so a Hybrid completion refuses until a reviewed engine that gives
+  it is pinned. Equal digests say that two snapshots hold the same bytes,
+  not that the bytes are right: that is the validation's, and
+  opengwas/opengwasdb#596's. Observed-Only builds, Dense completions,
+  in-place additions and rewrites, which do not run through `get_steps`, are
+  not bound.
+- **Resume.** A `complete-dense` start record names its inputs' content as
+  far as it can be read (`input_evidence(strict=False)`): a file's own
+  bytes, and a Store's digest when the engine gives one, otherwise `null`.
+  A resume refuses, keeping the checkpoint, when any input reads
+  differently now, an input no longer read included. Under today's engine,
+  then, a Dense resume checks its other inputs and resumes as before. A
+  start record written before #627 names no inputs and is judged as before.
 - **Lookup.** `release_identity.resolve` returns the live or archived Store a
   pinned `(store_id, release_id)` names, as `info` reports it. The live Store
   wins; an archive an in-place addition replaced gives way to its later

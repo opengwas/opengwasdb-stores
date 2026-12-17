@@ -22,13 +22,20 @@ changed data a fresh `release_id`. This module is the one owner of:
   Store. `require_unclaimed` refuses any of them: there is no exception for
   "the same content", because the engine's fingerprint does not hash plane
   bytes. An archive whose record cannot be read refuses.
-- **Producer evidence.** A Hybrid completion is started, reused or
-  published only on positive evidence (`require_reviewed_producer`,
-  `require_completion_evidence`): an engine reviewed for the intended rule,
-  the start record, and a producer receipt whose configuration, inputs and
-  output match their actual bytes. No engine offers the receipt or
-  `info --content-digest` yet (opengwas/opengwasdb#596), so every Hybrid
-  completion refuses until one does.
+- **Producer evidence.** A gated completion (`INTENDED_RULES`) and every
+  later step of its phase are bound to evidence (`bind_evidence`). The
+  release workflow records it in each step's own record (`run.execute_step`),
+  never in the Store and never from the validator: the producer starts only
+  under an engine `REVIEWED_PRODUCERS` names for the rule, reads its inputs'
+  content before and after, and records the digest of what it left; each
+  later step records the content it received and left. Acceptance, a
+  retry's preflight and the publication marker hold the staged Store to
+  that chain (`require_sequence_evidence`, `verify_staged`). A Store's
+  content is the engine's digest of every byte (`store_digest`,
+  `info --content-digest`); an engine without it cannot evidence a gated
+  completion, which then refuses, keeping any output. Equal digests say two
+  snapshots are the same bytes, not that the bytes are right: that remains
+  the validation's and opengwas/opengwasdb#596's.
 - **Lookup.** `resolve` finds the Store a pinned `(store_id, release_id)`
   names, live or archived, and refuses rather than return another release.
 
@@ -43,7 +50,7 @@ import json
 import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +59,7 @@ import yaml
 from ogstores import engine, paths
 from ogstores.bundle import (
     COMPLETED_RELEASE_SUFFIX,
+    STORE_PRODUCING_STEPS,
     Bundle,
     record_release_ids,
     registered_release_id,
@@ -67,24 +75,23 @@ RESUMED_COMPLETION: str = "complete-dense-resume"
 #: The completion rule #587 rules: the reference N is each Analysis's largest stored N
 #: (opengwasdb ADR 0116 decision 2, as amended 14 Dec 2026).
 REFERENCE_N_RULE: str = "opengwasdb.completion.reference-n.largest-stored-n"
-#: The rule each gated completion command must have applied.
+#: The rule each gated completion command must have applied, by the command the plan names.
 INTENDED_RULES: Mapping[str, str] = {"complete-hybrid": REFERENCE_N_RULE}
-#: The engine commits reviewed as applying each rule. None yet: no engine records
-#: the rule it applied (opengwas/opengwasdb#596), so none can be reviewed for it.
-REVIEWED_PRODUCERS: Mapping[str, frozenset[str]] = {REFERENCE_N_RULE: frozenset()}
-#: Where a Store-producing completion states what it did: `info`'s `provenance`.
-RECEIPT_KEY: str = "producer_receipt"
+#: The one place an engine is allowed to produce under a rule: the exact commits
+#: reviewed as applying it. opengwasdb 2c068160 is #579's merge carrying the #587
+#: reference-N rule. The engine this repository pins today (6d105a51) predates that
+#: fix and is not listed; nor is any commit a review has not named. Add the paired
+#: commit that also gives `info --content-digest` once it is reviewed.
+REVIEWED_PRODUCERS: Mapping[str, frozenset[str]] = {
+    REFERENCE_N_RULE: frozenset({"2c068160ee57aa6d4e0541b4c210b498202124e1"}),
+}
 #: A Store's directory name ends so (`paths.store_path`).
 STORE_SUFFIX: str = ".opengwasdb"
-#: The digest of an input that is not a Store, as the receipt and this module compute it.
+#: The engine's digest of every byte of a Store (`info --content-digest`, opengwasdb #579).
+STORE_DIGEST_ALGORITHM: str = "opengwasdb-store-content-sha256-v1"
+#: The digest of an input that is not a Store, as this module computes it.
 INPUT_DIGEST_ALGORITHM: str = "ogstores-content-sha256-v1"
-
-_NEEDS_596 = (
-    "No engine yet offers this evidence: opengwas/opengwasdb#596 is asked for a producer "
-    f"receipt in `info`'s provenance.{RECEIPT_KEY} (rule, engine_commit, argv, inputs, "
-    f"output) and `info {CONTENT_DIGEST_FLAG}`, a digest of every byte of a Store. "
-    "Nothing was started, reused, deleted or published; keep any output as it is."
-)
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class ReleaseIdentityError(ValueError):
@@ -199,18 +206,27 @@ def staged_identity(candidate: Path, *, runner: Runner | None = None) -> dict[st
 
 
 def verify_staged(marker_identity: Any, candidate: Path, *, runner: Runner | None = None) -> None:
-    """Refuse to publish a staged Store that is not the one its marker verified (#627)."""
+    """Refuse to publish a staged Store that is not the one its marker verified (#627).
+
+    The identity and fingerprint are read again; when the marker also binds
+    the Store's content digest (a gated completion), so is that, since the
+    fingerprint does not see a same-size change to a plane's bytes.
+    """
     if not isinstance(marker_identity, Mapping) or not marker_identity.get("release_id"):
         raise ReleaseIdentityError(
             f"the publication marker records no verified identity for {candidate}, so what it would publish "
             "cannot be checked"
         )
     now = staged_identity(candidate, runner=runner)
+    if "content_digest" in marker_identity:
+        now["content_digest"] = store_digest(candidate, runner=runner)
     if now != dict(marker_identity):
         raise ReleaseIdentityError(
             f"{candidate} is not the Store the marker verified: it reports {now['release_id']} "
-            f"(fingerprint {now['fingerprint'].get('sha256')}), the marker {marker_identity.get('release_id')} "
-            f"(fingerprint {(marker_identity.get('fingerprint') or {}).get('sha256')})"
+            f"(fingerprint {now['fingerprint'].get('sha256')}, content {(now.get('content_digest') or {}).get('sha256')}), "
+            f"the marker {marker_identity.get('release_id')} "
+            f"(fingerprint {(marker_identity.get('fingerprint') or {}).get('sha256')}, "
+            f"content {(marker_identity.get('content_digest') or {}).get('sha256')})"
         )
 
 
@@ -302,156 +318,237 @@ def require_unclaimed(
 # -- producer evidence -------------------------------------------------------------------
 
 
-def require_reviewed_producer(command: str, commit: Any, *, use: str) -> str | None:
-    """The rule `command` must apply, when its engine is reviewed for it; None for an ungated command."""
-    rule = INTENDED_RULES.get(command)
-    if rule is None:
-        return None
-    reviewed = REVIEWED_PRODUCERS.get(rule, frozenset())
-    if not (isinstance(commit, str) and engine.is_exact_commit_hash(commit) and commit in reviewed):
+def require_reviewed_producer(rule: str, commit: Any, *, use: str) -> None:
+    """Refuse to `use` an engine that is not an exact commit reviewed as applying `rule`."""
+    if not (isinstance(commit, str) and engine.is_exact_commit_hash(commit) and commit in REVIEWED_PRODUCERS.get(rule, ())):
         raise ReleaseIdentityError(
-            f"Cannot {use}: `{command}` must apply {rule}, and opengwasdb {commit} is not an engine reviewed "
-            f"as applying it (release_identity.REVIEWED_PRODUCERS). {_NEEDS_596}"
+            f"Cannot {use}: it must apply {rule}, and opengwasdb {commit} is not an engine reviewed as "
+            "applying it (release_identity.REVIEWED_PRODUCERS). Nothing was started, reused, deleted or "
+            "published; any output is kept as it is."
         )
-    return rule
+
+
+def bind_evidence(steps: Sequence[Any]) -> list[Any]:
+    """The planned steps, with each step of a gated completion's sequence bound to its rule.
+
+    In a phase whose Store-producing step runs a command `INTENDED_RULES`
+    gates, that step and every later step of the phase carry
+    `evidence_rule`: the release workflow then records the producer's
+    evidence and each later step's received and resulting content
+    (`run.execute_step`), and acceptance requires them
+    (`require_sequence_evidence`). Every other step is returned unchanged.
+    """
+    rules: dict[str, str] = {}
+    bound = []
+    for step in steps:
+        if step.phase not in rules and step.name in STORE_PRODUCING_STEPS and len(step.argv) > 1:
+            if step.argv[1] in INTENDED_RULES:
+                rules[step.phase] = INTENDED_RULES[step.argv[1]]
+        rule = rules.get(step.phase)
+        bound.append(replace(step, evidence_rule=rule) if rule is not None else step)
+    return bound
+
+
+def store_digest(store: Path | str, *, runner: Runner | None = None) -> dict[str, str]:
+    """The engine's digest of every byte of `store`, in its contract's form, or a refusal naming why."""
+    try:
+        digest = store_info(Path(store), runner, content_digest=True).get("content_digest")
+    except (OSError, ValueError) as exc:
+        raise ReleaseIdentityError(
+            f"`opengwasdb info {CONTENT_DIGEST_FLAG}` gives no content digest for {store} ({exc}). An engine "
+            "that offers it is needed (opengwasdb #579, paired with #627)."
+        ) from exc
+    if not (
+        isinstance(digest, Mapping) and set(digest) == {"algorithm", "sha256"}
+        and digest["algorithm"] == STORE_DIGEST_ALGORITHM
+        and isinstance(digest["sha256"], str) and _SHA256.match(digest["sha256"])
+    ):
+        raise ReleaseIdentityError(
+            f"`opengwasdb info {CONTENT_DIGEST_FLAG}` gives {digest!r} for {store}, not a content digest "
+            f"of the form {{algorithm: {STORE_DIGEST_ALGORITHM}, sha256: <64 lower-case hex>}}"
+        )
+    return dict(digest)
 
 
 def content_digest(path: Path) -> str:
-    """`INPUT_DIGEST_ALGORITHM` of an input that is not a Store: a file's bytes, or every file under a directory."""
+    """`INPUT_DIGEST_ALGORITHM` of an input that is not a Store: a file's bytes, or every file under a directory.
+
+    A directory's digest frames each file's relative path and its sha256 as a
+    JSON pair, in path order. A symbolic link, an entry that is neither a
+    regular file nor a directory, and anything that cannot be listed or read
+    refuse: an input is never named by part of its content.
+    """
     if path.is_symlink():
         raise ReleaseIdentityError(f"{path} is a symbolic link; an input's content is read only from its own bytes")
     if path.is_file():
         return _file_sha256(path)
     if not path.is_dir():
-        raise ReleaseIdentityError(f"{path} is neither a file nor a directory; its content is unknown")
-    lines = []
-    for dirpath, dirnames, filenames in os.walk(path):
+        raise ReleaseIdentityError(f"{path} is neither a regular file nor a directory; its content is unknown")
+
+    def unreadable(exc: OSError) -> None:
+        raise ReleaseIdentityError(f"{exc.filename} cannot be read ({exc.strerror}); the input {path} is not named")
+
+    members = []
+    for dirpath, dirnames, filenames in os.walk(path, onerror=unreadable):
         for name in [*filenames, *dirnames]:
             member = Path(dirpath, name)
             if member.is_symlink():
                 raise ReleaseIdentityError(f"{member} is a symbolic link inside the input {path}")
             if member.is_file():
-                lines.append(f"{member.relative_to(path).as_posix()}\0{_file_sha256(member)}\n")
-    return hashlib.sha256("".join(sorted(lines)).encode()).hexdigest()
-
-
-def _canonical(entry: Any) -> str:
-    return json.dumps(entry, sort_keys=True, default=str)
+                members.append([member.relative_to(path).as_posix(), _file_sha256(member)])
+            elif not member.is_dir():
+                raise ReleaseIdentityError(f"{member} is neither a regular file nor a directory, inside the input {path}")
+    return hashlib.sha256(json.dumps(sorted(members)).encode()).hexdigest()
 
 
 def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+    except OSError as exc:
+        raise ReleaseIdentityError(f"{path} cannot be read ({exc.strerror}); its content is not named") from exc
     return digest.hexdigest()
 
 
-def input_evidence(inputs: Iterable[Path | str], *, runner: Runner | None = None) -> list[dict[str, Any]]:
-    """`[{path, digest}]` for each input: a Store's digest of every byte from the engine, any other's own bytes.
+def input_evidence(
+    inputs: Iterable[Path | str], *, strict: bool = True, runner: Runner | None = None
+) -> list[dict[str, Any]]:
+    """`[{path, digest}]` for each input: a Store's from the engine (`store_digest`), any other's own bytes.
 
-    A Store is read only by the engine (ADR 0023), and no engine yet gives
-    that digest (`CONTENT_DIGEST_FLAG`), so an input Store refuses here.
+    `strict=False` records an input whose content cannot be named with
+    `digest: None` instead of refusing: an ungated `complete-dense` start does
+    so under an engine without the digest, and its resume then compares what
+    it could read.
     """
     evidence = []
     for item in inputs:
         path = Path(item)
-        if path.name.endswith(STORE_SUFFIX):
-            try:
-                digest = store_info(path, runner, content_digest=True).get("content_digest")
-            except (OSError, ValueError) as exc:
-                raise ReleaseIdentityError(
-                    f"`opengwasdb info` gives no content digest for the input Store {path} ({exc}). {_NEEDS_596}"
-                ) from exc
-            if not isinstance(digest, Mapping) or not digest.get("sha256"):
-                raise ReleaseIdentityError(f"`opengwasdb info` gives no content digest for the input Store {path}. {_NEEDS_596}")
-            evidence.append({"path": str(path), "digest": dict(digest)})
-        else:
-            evidence.append({"path": str(path), "digest": {"algorithm": INPUT_DIGEST_ALGORITHM, "sha256": content_digest(path)}})
+        try:
+            if path.name.endswith(STORE_SUFFIX):
+                digest: Any = store_digest(path, runner=runner)
+            else:
+                digest = {"algorithm": INPUT_DIGEST_ALGORITHM, "sha256": content_digest(path)}
+        except ReleaseIdentityError:
+            if strict:
+                raise
+            digest = None
+        evidence.append({"path": str(path), "digest": digest})
     return evidence
 
 
 def require_same_inputs(started: Mapping[str, Any], inputs: Iterable[Path | str], *, use: str, runner: Runner | None = None) -> None:
-    """Refuse to `use` a checkpoint unless every input is the content its start record names.
+    """Refuse to `use` a checkpoint unless its inputs are, as far as they were read, the content it started from.
 
-    The start record names its inputs' content (`input_evidence`) or why it
-    could not; either way, unknown or changed content refuses, and the
-    checkpoint is left where it is.
+    A start record from before #627 names no inputs and is judged by its plan
+    and engine alone, as it was. Otherwise each input is read now as it was
+    at the start (`input_evidence(strict=False)`), and any difference, an
+    input no longer read included, refuses; the checkpoint is kept.
     """
     recorded = started.get("inputs")
-    if not isinstance(recorded, list):
-        why = started.get("inputs_unverified") or "it was written before inputs were recorded"
+    if recorded is None and "inputs" not in started:
+        return
+    now = input_evidence(inputs, strict=False, runner=runner)
+    if now != recorded:
+        changed = [e["path"] for e in now if not isinstance(recorded, list) or e not in recorded]
         raise ReleaseIdentityError(
-            f"Cannot {use}: its start record does not name its inputs' content ({why}). Nothing was resumed "
-            "or deleted; the checkpoint is kept."
-        )
-    try:
-        now = input_evidence(inputs, runner=runner)
-    except ReleaseIdentityError as exc:
-        raise ReleaseIdentityError(f"Cannot {use}: {exc}") from exc
-    changed = [e["path"] for e in now if e not in recorded] + [
-        str(e.get("path")) for e in recorded if e not in now
-    ]
-    if changed:
-        raise ReleaseIdentityError(
-            f"Cannot {use}: its inputs are not the content it started from ({', '.join(dict.fromkeys(changed))}). "
+            f"Cannot {use}: its inputs are not the content it started from ({', '.join(changed) or 'its input list'}). "
             "Nothing was resumed or deleted; the checkpoint is kept."
         )
 
 
-def require_completion_evidence(
-    store_id: str, root: Path | str, record: Mapping[str, Any], candidate: Path, *, runner: Runner | None = None
-) -> None:
-    """Refuse a gated completion's output unless every piece of producer evidence is positive.
+def producer_evidence(
+    step: Any, executed_argv: Sequence[str], engine_commit: str, started: list[dict[str, Any]], staged: Path,
+    *, runner: Runner | None = None,
+) -> dict[str, Any]:
+    """A gated Store-producing step's receipt, taken after it succeeded: rule, engine, argv, inputs, output.
 
-    The record's engine is reviewed for the intended rule; its start record
-    names the same plan and engine; and the receipt the output carries names
-    that rule, engine and configuration, an output digest equal to the
-    engine's digest of every byte now, and for each recorded input a digest
-    equal to its content now. A validator's engine plays no part.
+    `started` is its inputs' evidence from before it ran; they must read
+    the same now, or the step's output is not evidence of those inputs.
     """
-    argv = list(record.get("argv") or [])
-    command = argv[1] if len(argv) > 1 else ""
-    use = f"reuse or publish {store_id}'s {command} output ({candidate})"
-    commit = record.get("opengwasdb_rev")
-    rule = require_reviewed_producer(command, commit, use=use)
-    if rule is None:
-        return
+    now = input_evidence(step.inputs, runner=runner)
+    if now != started:
+        raise ReleaseIdentityError(
+            f"the inputs of {step.name} changed while the step ran; its output is kept, and is not accepted"
+        )
+    return {
+        "rule": step.evidence_rule,
+        "engine_commit": engine_commit,
+        "planned_argv": list(step.argv),
+        "argv": list(executed_argv),
+        "inputs": started,
+        "output": store_digest(staged, runner=runner),
+    }
 
-    def refuse(why: str) -> ReleaseIdentityError:
-        return ReleaseIdentityError(f"Cannot {use}: {why}. Nothing was reused, deleted or published.")
 
-    if record.get("success") is not True:
-        raise refuse("its record does not show success")
-    start = record.get("start")
-    if not isinstance(start, Mapping) or start.get("planned_argv") != record.get("planned_argv") or (
-        start.get("opengwasdb_rev") != commit
-    ):
-        raise refuse("its record carries no start record naming the same plan and engine")
-    if not candidate.is_dir():
-        raise refuse("the output it describes is not there")
-    try:
-        info = store_info(candidate, runner, content_digest=True)
-    except (OSError, ValueError) as exc:
-        raise ReleaseIdentityError(f"Cannot {use}: `opengwasdb info` gives no content digest ({exc}). {_NEEDS_596}") from exc
-    provenance = info.get("provenance") if isinstance(info.get("provenance"), Mapping) else {}
-    receipt = provenance.get(RECEIPT_KEY)
-    if not isinstance(receipt, Mapping):
-        raise ReleaseIdentityError(f"Cannot {use}: the Store carries no producer receipt. {_NEEDS_596}")
-    if receipt.get("rule") != rule or receipt.get("engine_commit") != commit:
-        raise refuse(f"its receipt names rule {receipt.get('rule')!r} by {receipt.get('engine_commit')!r}, "
-                     f"not {rule} by {commit}")
-    if receipt.get("argv") != argv[1:]:
-        raise refuse("its receipt names another configuration than the record ran")
-    output = info.get("content_digest")
-    if not isinstance(output, Mapping) or not output.get("sha256") or receipt.get("output") != dict(output):
-        raise refuse("its content now differs from the output its receipt names")
-    stated = receipt.get("inputs")
-    now = input_evidence(record.get("inputs") or [], runner=runner)
-    if not isinstance(stated, list) or sorted(map(_canonical, stated)) != sorted(map(_canonical, now)):
-        raise refuse("its receipt does not name exactly the inputs the record read, at their content now")
-    if start.get("inputs") != now:
-        raise refuse("its start record does not name its inputs at their content now")
+def require_sequence_evidence(
+    steps: Sequence[Any], records: Mapping[str, Mapping[str, Any] | None], staged: Path,
+    *, runner: Runner | None = None,
+) -> dict[str, str] | None:
+    """The digest of a staged gated completion, held to the evidence of every stage that made it.
+
+    `steps` are a phase's planned steps (bound here); `records` their records
+    by name. The producer's record names the plan's rule, an engine reviewed
+    for it (the engine its record ran), the plan's argv and inputs, the
+    inputs' content now, and its output; each later step received what the
+    one before it left, and the last left the staged Store's bytes now.
+    Nothing is read from a record's command name. The stages up to the first
+    without a successful record are checked: `register` has already required
+    them all; a retry's preflight checks those it would reuse. Returns the
+    staged Store's digest, or None when the phase is not gated or its
+    producer has not succeeded.
+    """
+    sequence = [step for step in bind_evidence(steps) if step.evidence_rule is not None]
+    if not sequence:
+        return None
+
+    def refuse(step: Any, why: str) -> ReleaseIdentityError:
+        return ReleaseIdentityError(
+            f"Cannot accept the staged Store {staged}: step {step.name!r} {why}. Nothing was reused, "
+            "deleted or published; the staged Store is kept."
+        )
+
+    expected: Any = None
+    for index, step in enumerate(sequence):
+        record = records.get(step.name)
+        if not (isinstance(record, Mapping) and record.get("success") is True and record.get("exit_code") == 0):
+            break
+        evidence = record.get("evidence")
+        if not isinstance(evidence, Mapping):
+            raise refuse(step, "has no evidence of the content it received and left")
+        if index == 0:
+            require_reviewed_producer(step.evidence_rule, record.get("opengwasdb_rev"), use=f"accept {step.name}'s output")
+            if evidence.get("rule") != step.evidence_rule or evidence.get("engine_commit") != record.get("opengwasdb_rev"):
+                raise refuse(step, f"names rule {evidence.get('rule')!r} by {evidence.get('engine_commit')!r}, not "
+                                   f"{step.evidence_rule} by the engine its record ran")
+            if evidence.get("planned_argv") != list(step.argv) or evidence.get("argv") != record.get("argv"):
+                raise refuse(step, "names another argv than the plan's and the one its record ran")
+            stated = evidence.get("inputs")
+            if not isinstance(stated, list) or [e.get("path") if isinstance(e, Mapping) else None for e in stated] != [
+                str(p) for p in step.inputs
+            ]:
+                raise refuse(step, "does not name exactly the plan's inputs")
+            if stated != input_evidence(step.inputs, runner=runner):
+                raise refuse(step, "names inputs whose content differs now")
+            expected = evidence.get("output")
+        else:
+            if evidence.get("received") != expected:
+                raise refuse(step, "received other content than the step before it left")
+            expected = evidence.get("resulting")
+        if not (isinstance(expected, Mapping) and expected.get("algorithm") == STORE_DIGEST_ALGORITHM
+                and isinstance(expected.get("sha256"), str) and _SHA256.match(expected["sha256"])):
+            raise refuse(step, f"names no content digest of the form {STORE_DIGEST_ALGORITHM}")
+    if expected is None:
+        return None
+    now = store_digest(staged, runner=runner)
+    if now != dict(expected):
+        raise ReleaseIdentityError(
+            f"Cannot accept the staged Store {staged}: its content now ({now['sha256']}) is not what its last "
+            f"evidenced step left ({expected['sha256']}). Nothing was reused, deleted or published; the staged "
+            "Store is kept."
+        )
+    return now
 
 
 # -- lookup ------------------------------------------------------------------------------
@@ -515,27 +612,30 @@ def resolve(bundle: Bundle, pinned: str, artifact_root: Path | str, *, runner: R
 __all__ = [
     "INPUT_DIGEST_ALGORITHM",
     "INTENDED_RULES",
-    "RECEIPT_KEY",
     "REFERENCE_N_RULE",
     "REVIEWED_PRODUCERS",
     "REVISION_KEY",
+    "STORE_DIGEST_ALGORITHM",
     "ReleaseIdentityError",
     "Served",
+    "bind_evidence",
     "content_digest",
     "identity_of",
     "input_evidence",
     "next_revision",
     "phase_release_id",
+    "producer_evidence",
     "release_id",
     "release_id_args",
-    "require_completion_evidence",
     "require_reviewed_producer",
     "require_same_inputs",
+    "require_sequence_evidence",
     "require_unclaimed",
     "resolve",
     "revision",
     "served",
     "staged_identity",
+    "store_digest",
     "verify_candidate",
     "verify_staged",
 ]

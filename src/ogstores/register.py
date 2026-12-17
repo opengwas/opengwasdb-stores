@@ -1628,13 +1628,20 @@ def begin_publication(marker: Mapping[str, Any], root: Path | str) -> None:
 
 
 def _verified_steps(store_id: str, phase: str, root: Path) -> frozenset[str] | None:
-    """The steps `phase`'s register record verified: the stems of `run.verified_records`.
+    """The steps `phase`'s register record verified: the stems of its `inputs`.
 
-    None when that phase cannot say which steps it verified, so none of its
-    planned steps may be skipped (every one is required).
+    None when the record is missing or unreadable or lists no inputs: that
+    phase cannot say which steps it verified, so none of its planned steps
+    may be skipped (every one is required).
     """
-    records = run.verified_records(store_id, REGISTER_STEPS[phase], root)
-    return None if records is None else frozenset(Path(item).stem for item in records)
+    try:
+        record = run.read_record(paths.record_path(store_id, REGISTER_STEPS[phase], root=root))
+    except ValueError:
+        return None
+    inputs = record.get("inputs") if isinstance(record, Mapping) else None
+    if not isinstance(inputs, list) or not inputs:
+        return None
+    return frozenset(Path(str(item)).stem for item in inputs)
 
 
 def verify_publishable(
@@ -1650,9 +1657,10 @@ def verify_publishable(
     The Store-producing record ran with the planned `--release-id`, and the
     engine reports that id, the Store id, the Dense Component and the
     completion lineage (`release_identity.verify_candidate`). A `staged`
-    Store, about to be published, also needs its producer evidenced
-    (`require_completion_evidence`) and an id the Store has never served
-    (`require_unclaimed`).
+    Store, about to be published, also needs an id the Store has never
+    served (`require_unclaimed`) and, when a gated completion made it, the
+    evidence of each stage of its sequence, whose digest then binds the
+    publication marker (`require_sequence_evidence`).
     """
     store = staged if staged is not None else paths.store_path(b.store_id, root=root)
     producing = [s for s in planned_steps if run.is_store_producing_step(s)]
@@ -1662,7 +1670,9 @@ def verify_publishable(
     try:
         identity = release_identity.verify_candidate(b, phase, store, record)
         if staged is not None:
-            release_identity.require_completion_evidence(b.store_id, root, record, staged)
+            digest = release_identity.require_sequence_evidence(planned_steps, step_records, staged)
+            if digest is not None:
+                identity["content_digest"] = digest
             release_identity.require_unclaimed(b, root, identity["release_id"])
     except release_identity.ReleaseIdentityError as exc:
         raise RegisterError(str(exc)) from exc

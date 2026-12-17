@@ -2170,9 +2170,9 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
             },
         )
 
-        # A Hybrid completion publishes only on its producer's evidence, which no
-        # engine offers yet (#596); `tests/release-identity` holds that check.
-        with patch.object(release_identity, "require_completion_evidence"):
+        # A Hybrid completion publishes only on its sequence's recorded evidence,
+        # which these records do not carry; `tests/release-identity` holds that check.
+        with patch.object(release_identity, "require_sequence_evidence", return_value=None):
             written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
 
         self.assertEqual(
@@ -2194,9 +2194,9 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
             {"n_variants": 1000, "n_analyses": 2, "format_version": "0.2.0"},
         )
 
-        # A Hybrid completion publishes only on its producer's evidence, which no
-        # engine offers yet (#596); `tests/release-identity` holds that check.
-        with patch.object(release_identity, "require_completion_evidence"):
+        # A Hybrid completion publishes only on its sequence's recorded evidence,
+        # which these records do not carry; `tests/release-identity` holds that check.
+        with patch.object(release_identity, "require_sequence_evidence", return_value=None):
             written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
 
         self.assertNotIn("rsid_conflicts", written["observed"])
