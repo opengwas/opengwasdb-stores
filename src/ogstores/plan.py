@@ -82,7 +82,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from ogstores import paths
+from ogstores import paths, release_identity
 from ogstores.bundle import (
     CLUMP_LD_STORE_FLAGS,
     INDEXED_SUBSETS_KEY,
@@ -375,8 +375,10 @@ REGISTER_STEPS: dict[str, str] = {
 }
 # The completed Store keeps the Store identity it inherits from its source,
 # the id, and takes a release identity of its own (opengwasdb ADR 0011),
-# following the Hybrid Dense Component's `<store-id>-dense`.
-COMPLETED_RELEASE_SUFFIX: str = "-completed"
+# following the Hybrid Dense Component's `<store-id>-dense`. Every
+# `--release-id` comes from `release_identity`, which owns the identities
+# and the collision check (#627).
+COMPLETED_RELEASE_SUFFIX: str = release_identity.COMPLETED_RELEASE_SUFFIX
 # Only the layouts the Observed-View Check can compare complete their own
 # Store; any other would keep needing a two-id child (ADR 0037).
 SINGLE_ID_COMPLETION_LAYOUTS: frozenset[str] = frozenset({"dense", "hybrid", "ragged"})
@@ -1048,7 +1050,7 @@ def plan(
         argv.extend(str(p) for p in _resolve(token, bundle, root))
     if spec.identity:
         argv.extend(["--store-id", bundle.store_id])
-    argv.extend(["--release-id", bundle.store_id])
+    argv.extend(["--release-id", release_identity.release_id(bundle, completed=False)])
     if spec.analyses_flag:
         argv.extend(["--analyses", str(paths.build_manifest_path(bundle.store_id, root=root))])
     if command in RAGGED_BUILD_COMMANDS:
@@ -1200,7 +1202,7 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
         if token == "parent_store":
             published_store_arg = len(argv)
         argv.extend(str(p) for p in _resolve(token, bundle, root))
-    argv.extend(["--release-id", f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}"])
+    argv.extend(["--release-id", release_identity.release_id(bundle, completed=True)])
     argv.extend(render_options(options))
     inputs = [p for token in spec.inputs for p in _resolve(token, bundle, root)]
     inputs.extend(reference_inputs)

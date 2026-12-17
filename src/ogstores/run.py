@@ -85,7 +85,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from ogstores import engine, paths
+from ogstores import engine, paths, release_identity
 from ogstores.bundle import (
     INDEXED_SUBSET_STEP_PREFIX,
     STORE_PRODUCING_STEPS,
@@ -655,6 +655,12 @@ def resume_argv_for_completion(
             "`--config force=1` discards it and rebuilds the release."
         )
     started_record = _started_completion(store_id, artifact_root)
+    if started_record.get("opengwasdb_rev") in release_identity.SUPERSEDED_PRODUCERS:
+        # An engine whose rule a ruling superseded resumes nothing, even itself (#627).
+        release_identity.require_reusable_producer(
+            started_record, paths.completion_start_path(store_id, root=artifact_root),
+            use=f"resume {store_id}'s completion from {checkpoint}",
+        )
     current = engine.executable_commit(get_opengwasdb_executable(executed_argv[0], env=env), env)
     started_by = started_record.get("opengwasdb_rev")
     if "opengwasdb_rev" not in started_record:
@@ -1235,6 +1241,38 @@ def refuse_rebuilding_published_releases(
         )
 
 
+def refuse_superseded_outputs(
+    scheduled: Iterable[tuple[Path | str, str]], forced: Iterable[str] = frozenset()
+) -> None:
+    """Refuse a run that would reuse a Store-producing step's unpublished output it cannot trust (#627).
+
+    A `build` or `complete` record that succeeded is up to date as far as
+    Snakemake can tell, so its staged output would be read by every later
+    step and published by `register`. Unless a register record already lists
+    it (its output was published), its record must name an exact producer
+    whose rule is current (`release_identity.require_reusable_producer`). A
+    forced release is let through: its run rebuilds that output.
+    """
+    passed = frozenset(forced)
+    for root, store_id in _scheduled_releases(scheduled):
+        if store_id in passed:
+            continue
+        published: set[str] = set()
+        for register_step in REGISTER_STEPS.values():
+            registered = read_record(paths.record_path(store_id, register_step, root=root))
+            inputs = registered.get("inputs") if isinstance(registered, dict) else None
+            if isinstance(inputs, list):
+                published.update(Path(str(item)).stem for item in inputs)
+        for name in sorted(STORE_PRODUCING_STEPS):
+            record_p = paths.record_path(store_id, name, root=root)
+            record = read_record(record_p)
+            if record is None or record.get("success") is not True or name in published:
+                continue
+            release_identity.require_reusable_producer(
+                record, record_p, use=f"reuse {store_id}'s unpublished {name} output"
+            )
+
+
 def prepare_release_run(
     scheduled: Iterable[tuple[Path | str, str]],
     *,
@@ -1268,6 +1306,7 @@ def prepare_release_run(
         )
     refuse_pending_force_snapshots(releases)
     refuse_rebuilding_published_releases(releases, forced=forced_ids, completing=completing)
+    refuse_superseded_outputs(releases, forced=forced_ids)
     for root, store_id in releases:
         store_dir_p = paths.store_dir(store_id, root=root)
         if store_dir_p.is_dir():

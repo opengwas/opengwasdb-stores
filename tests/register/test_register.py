@@ -77,8 +77,13 @@ def create_test_bundle_and_records(
     build_options: dict[str, Any] | None = None,
     coverage: str = "gwas",
     indexed_subsets: list[dict[str, Any]] | None = None,
+    release_revision: int | None = None,
 ) -> tuple[Bundle, Path, Path]:
-    """Helper to create a test bundle with staged artifact directories and valid execution records."""
+    """Helper to create a test bundle with staged artifact directories and valid execution records.
+
+    `release_revision` gives the release fresh release_ids: a staged Store that
+    replaces a validated release publishes under one, never the served one (#627).
+    """
     stores_root = temp_dir / "stores"
     artifact_root = temp_dir / "artifacts"
     store_bundle_dir = stores_root / store_id
@@ -127,6 +132,8 @@ def create_test_bundle_and_records(
         bld_dict[block_key]["variant_reference"] = variant_reference
     if indexed_subsets is not None:
         bld_dict["indexed_subsets"] = indexed_subsets
+    if release_revision is not None:
+        bld_dict["release_revision"] = release_revision
 
     with open(store_bundle_dir / "release.yaml", "w", encoding="utf-8") as f:
         yaml.safe_dump(rel_dict, f)
@@ -306,7 +313,8 @@ class TestRegisterExecutionAndSafety(unittest.TestCase):
 
     def test_validation_yaml_written_only_by_register_atomic_safety(self) -> None:
         """validation.yaml is written atomically only on register success; failed run leaves previous intact."""
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00042")
+        # The previous record served OGS-00042, so this build takes a fresh release_id (#627).
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00042", release_revision=2)
         val_yaml_p = b.root / "validation.yaml"
 
         # Pre-populate an existing validation.yaml
@@ -1044,7 +1052,7 @@ class TestRegisterRecordsOnlyThisRun(unittest.TestCase):
 
     def test_stale_findings_are_not_carried_into_the_new_record(self) -> None:
         """Only the new run's verdict, warning and errors appear; the previous record's are gone."""
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00052")
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00052", release_revision=2)
         b, _stale = self.write_stale_record(b)
         set_validate_output(
             b.store_id,
@@ -1065,7 +1073,7 @@ class TestRegisterRecordsOnlyThisRun(unittest.TestCase):
 
     def test_a_clean_validate_records_no_findings(self) -> None:
         """No warning from validate means `passed` with empty findings, not fabricated checks."""
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00053")
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00053", release_revision=2)
         b, _stale = self.write_stale_record(b)
 
         written = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
@@ -1480,8 +1488,8 @@ class TestForcedRegistration(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def published(self, store_id: str) -> tuple[Bundle, Path, Path, bytes]:
-        """A bundle whose release is published, with a new build staged beside it."""
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, store_id)
+        """A bundle whose release is published, with a new build staged beside it under a fresh release_id (#627)."""
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, store_id, release_revision=2)
         store_p = paths.store_path(store_id, root=artifact_root)
         store_p.mkdir()
         (store_p / "version.txt").write_text("old", encoding="utf-8")
@@ -1580,7 +1588,8 @@ class TestPublicationTransaction(unittest.TestCase):
             partial_p.mkdir()
             (partial_p / "version.txt").write_text("new", encoding="utf-8")
             return bundle.load(store_id, registry_root=stores_root), stores_root, artifact_root, (b.root / "validation.yaml").read_bytes()
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td / store_id, store_id)
+        # The forced rebuild changes the content, so it takes a fresh release_id (#627).
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td / store_id, store_id, release_revision=2)
         store_p = paths.store_path(store_id, root=artifact_root)
         store_p.mkdir()
         (store_p / "version.txt").write_text("old", encoding="utf-8")
@@ -2127,7 +2136,12 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
         self.publish_build_phase(b, stores_root, artifact_root)
         self.assertFalse(register.forced_completion(run_stamp, b.store_id, artifact_root), "an unforced build phase")
 
-        # A forced run of the published release: its build phase replaces the Store.
+        # A forced run of the published release: its build phase replaces the Store,
+        # under a fresh release_id since its content changes (#627).
+        create_test_bundle_and_records(
+            self.td, b.store_id, completion_state="reference_completed", command="complete-dense",
+            options={"ld-panel": "/data/ld", "ancestry": "EUR"}, release_revision=2,
+        )
         partial = paths.partial_store_path(b.store_id, root=artifact_root)
         (partial / "version.txt").write_text("observed again", encoding="utf-8")
         paths.force_snapshot_path(b.store_id, run_stamp, root=artifact_root).mkdir()

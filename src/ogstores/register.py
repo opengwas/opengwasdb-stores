@@ -52,7 +52,7 @@ from typing import Any, Iterable, Mapping
 
 import yaml
 
-from ogstores import bundle, engine, paths, run
+from ogstores import bundle, engine, paths, release_identity, run
 from ogstores.audit_indexed_subsets import DEFAULT_SUBSET_NAME
 from ogstores.bundle import Bundle, indexed_subset_step_name
 from ogstores.plan import (
@@ -110,6 +110,12 @@ OBSERVED_FIELDS: tuple[str, ...] = (
     # written before #307 do not carry it and are not migrated; the master list
     # reports their bundle's declared state instead.
     "completion_state",
+    # The `release_id` of the Store this publication published: the identity
+    # `release_identity` allocated and `plan` passed as `--release-id`, which
+    # the argv drift check holds the executed step to. A later publication
+    # may never claim it for other content (#627). Records written before
+    # #627 do not carry it; `release_identity.served` implies theirs.
+    "release_id",
 )
 BUILD_ENVIRONMENT_FIELDS: tuple[str, ...] = (
     "opengwasdb_version",
@@ -963,6 +969,7 @@ def harvest_observed_measurements(
         "build_elapsed_s": round(total_elapsed, 3),
         "validate_status": validate_status,
         "completion_state": published_completion_state(bundle_obj, phase),
+        "release_id": release_identity.phase_release_id(bundle_obj, phase),
     }
 
     # Variant-reference provenance (issue #148). A declared pre-stage records
@@ -1806,6 +1813,20 @@ def register_release(
     # published, so that replacement is no rebuild and takes no `force`.
     if replacing and not force and phase == BUILD_PHASE:
         raise run.StoreExistsError(f"Target store already exists at {target_p}. Set force=True to replace.")
+    if staged:
+        # Before anything is replaced (#627): the Store about to be published
+        # was written by an engine whose rule is current, and claims no
+        # release_id the Store has served for other content.
+        for step in planned_steps:
+            if run.is_store_producing_step(step):
+                release_identity.require_reusable_producer(
+                    step_records[step.name],
+                    paths.record_path(store_id, step.name, root=resolved_root),
+                    use=f"publish {store_id}'s {phase} phase",
+                )
+        release_identity.require_unclaimed(
+            b, phase, resolved_root, candidate=partial_p, live=target_p if replacing else None,
+        )
 
     archive: Path | None = None
     snapshot: Path | None = None

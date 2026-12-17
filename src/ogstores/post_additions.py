@@ -428,6 +428,7 @@ def _observed(
     replaced: Mapping[str, Mapping[str, Any]],
     *,
     format_version: str,
+    release_id: Any,
     store_bytes: int,
     status: str,
 ) -> dict[str, Any]:
@@ -436,6 +437,8 @@ def _observed(
     for key in register.OBSERVED_FIELDS:
         observed.setdefault(key, None)
     observed["format_version"] = format_version
+    # An in-place addition keeps the release's identity (ADR 0044); `info` names it (#627).
+    observed["release_id"] = release_id
     observed["store_bytes"] = store_bytes
     observed["validate_status"] = status
     added = {base_name(step.name) for step in a.missing}
@@ -582,6 +585,7 @@ def _assemble(a: Assessment, r: _Run, stamp: str, snapshot: Path) -> tuple[dict[
             records,
             r.replaced,
             format_version=str(staged_info.get("format_version")),
+            release_id=staged_info.get("release_id"),
             store_bytes=store_size_on_disk(partial),
             status=status,
         ),

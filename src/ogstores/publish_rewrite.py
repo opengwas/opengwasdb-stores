@@ -582,6 +582,7 @@ def _observed(
     *,
     format_version: str,
     completion_state: str,
+    release_id: str,
     store_bytes: int,
     status: str,
     convert_legacy: bool,
@@ -612,6 +613,8 @@ def _observed(
             "keeps its source's state"
         )
     observed["completion_state"] = completion_state
+    # The rewrite is a new release under its own release_id, as `info` reports it (#627).
+    observed["release_id"] = release_id
     observed["store_bytes"] = store_bytes
     observed["validate_status"] = status
     before = carried.get("build_elapsed_s")
@@ -721,6 +724,7 @@ def _assemble(
             previous.get("observed"),
             format_version=p.candidate["format_version"],
             completion_state=_field(p.candidate, "completion_state", "staged release"),
+            release_id=_field(p.candidate, "release_id", "staged release"),
             store_bytes=store_size_on_disk(paths.partial_store_path(store_id, root=root)),
             status=status,
             convert_legacy=p.evidence.convert_legacy,
