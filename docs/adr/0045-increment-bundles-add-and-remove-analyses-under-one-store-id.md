@@ -666,3 +666,56 @@ its rules are qualified:
   them.
 - A forced rebuild of an incremented release builds the union from scratch and starts a new
   lineage. The earlier increments stay in the bundle as history.
+
+## Amendment, 17 December 2026: when a correction keeps its IDs (#625)
+
+**Conditions for future work only.** The owner's rulings on #625 set the conditions below:
+[identity](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7814302196),
+[the unregistered intermediate](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7814320588),
+[recovery](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7819421551),
+[clarifications](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7819727992)
+and [final scope](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7820305734).
+**They do not yet enable any correction.** Every current refusal and rule stands, §2's
+refusal of a replace and §6's checks included, and no operating procedure is superseded.
+#626 and #627 must first reconcile these conditions with this ADR, then implement the
+exceptions they need, repeat corrections and immutable history included, before any cutover.
+Engine [opengwasdb#596](https://github.com/opengwas/opengwasdb/issues/596) owns the proof
+checks. Nothing here authorises a proof run, a Store operation or a publication.
+
+| Outcome | Identity | Refused when |
+|---|---|---|
+| Imputation corrected for the same Analysis | Store and Analysis IDs kept; fresh `release_id` | an observation changes without explanation |
+| Study-count N excluded (OGS-00011's 15) | IDs kept; fresh `release_id`; a reviewed reason recorded per ID | any fill, a non-blank completion field, or a lost observation |
+| Material change: source, Trait, selection or Build Recipe | new Store ID (ADR 0004) | the correction route is asked to carry it |
+| Defect removal | §2's drop, with a Release Erratum | a later rebuild re-admits the Analysis |
+| Rebuild applying a correction | public IDs kept under the same checks; fresh `release_id` for changed data | a served `release_id` would name changed data |
+
+**In every case** one active row per public Analysis ID resolves to the corrected data, and
+indices are rebuilt and checked by ID. A replacement is not a removal. The exact predecessor,
+identified by content, stays archived with its sidecars, and each correction, a corrected
+rebuild included, records a Release Erratum. The existing archive, deletion and forced-rebuild
+rules are unchanged, and the existing generator exclusion input carries through a rebuild.
+Acceptance binds the exact content and the accepted warnings.
+
+**Proof for OGS-00011.** Its registered parent is Observed-Only, so it is not an eligible
+completed splice source, and no 435-only splice is assumed. The older unregistered completion
+may serve only as a verified proof input, never promoted or retried as it stands, and its
+historical reference-N rule must be proven for the retained data. Acceptance requires, link by
+link from the registered parent:
+
+- the repaired N and the 15 study-count removals accounted for;
+- retained rows matching the verified SOURCE, and replacements their Increment;
+- positions and observations checked by Analysis ID;
+- full proof on the as-spliced snapshot;
+- the enriched candidate validated independently, its analytical content shown unchanged
+  from that snapshot.
+
+Any gap, stale repair flags included, rejects reuse, and the originals are preserved. If no
+compatible verified source exists or evidence is missing, the operator stops and seeks
+separate approval for the smallest feasible completion or rebuild.
+
+**Recovery** after an interruption is manual and confined to the affected Store. The operator
+identifies the releases, decides whether a restart is safe, and makes that Store consistent
+with its registry and the current catalogue before it is served. There is no automatic
+rollback and no catalogue rewind, and other Stores' updates are kept. An old pinned
+`release_id` resolves to its own content or refuses clearly.
