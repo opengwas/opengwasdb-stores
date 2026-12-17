@@ -307,6 +307,18 @@ class TestAdding(PostAdditionsCase):
 
         self.assertEqual([s.name for s in self.fx.assess().steps], ["overview", "validate"])
 
+    def test_an_in_place_addition_keeps_and_records_its_release_id(self) -> None:
+        """An in-place addition is no new release (ADR 0044): `info`'s release_id is recorded, not reallocated (#627)."""
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.edit_recipe(lambda doc: doc["post"].update({"rho": False, "clumps": False}))
+        paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
+
+        self.add()
+
+        observed = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))["observed"]
+        self.assertEqual(observed["release_id"], RELEASE_ID)
+
     def test_a_declared_indexed_subset_the_store_lacks_is_added(self) -> None:
         """An Indexed Variant Subset is re-runnable in place, like Rho and Clumps (#607; OGS-00016's HM3)."""
         self.fx.edit_recipe(lambda doc: (

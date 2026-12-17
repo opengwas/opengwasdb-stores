@@ -27,7 +27,11 @@ directories whose `info.json` the stubbed `opengwasdb info` reports, and whose
    that names no exact engine commit is refused too. An ordinary retry, a
    validate re-run by a newer engine, a forced rebuild, and output a register
    record already published are let through.
-4. **`release_identity.resolve`**: a pinned `(store_id, release_id)` resolves to
+4. **Retry**: a checkpoint started under a revision resumes under it. Once the
+   recipe declares a new revision, a checkpoint started under the old identity
+   is refused. A refused publication leaves another Store's registry record and
+   tree as they were.
+5. **`release_identity.resolve`**: a pinned `(store_id, release_id)` resolves to
    the live or the archived Store that `info` reports it for, before and after a
    manual rollback. A pin that no Store reports, or that more than one reports,
    is refused, and another Store's tree is left alone.

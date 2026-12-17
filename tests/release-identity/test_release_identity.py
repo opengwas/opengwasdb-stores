@@ -370,6 +370,54 @@ class TestSupersededCompletionIsNeverReused(Fixture):
                 run.resume_argv_for_completion(complete, list(complete.argv), b.store_id, self.artifacts)
 
 
+class TestRetryKeepsItsPinnedIdentities(Fixture):
+    """An interrupted completion resumes under the identities it started with, and under no others."""
+
+    def started(self, b: bundle.Bundle) -> Any:
+        complete = next(step for step in plan(b, artifact_root=self.artifacts) if step.name == "complete")
+        paths.completion_checkpoint_path(b.store_id, root=self.artifacts).mkdir(parents=True, exist_ok=True)
+        run.write_record_atomically(
+            {"planned_argv": list(complete.argv), "checkpoint": "x", "opengwasdb_rev": CURRENT},
+            paths.completion_start_path(b.store_id, root=self.artifacts),
+        )
+        return complete
+
+    def resume(self, b: bundle.Bundle) -> list[str]:
+        complete = next(step for step in plan(self.reload(b), artifact_root=self.artifacts) if step.name == "complete")
+        with patch.object(engine, "executable_commit", return_value=CURRENT), \
+                patch.object(run, "get_opengwasdb_executable", return_value="/fake/bin/opengwasdb"):
+            return run.resume_argv_for_completion(complete, list(complete.argv), b.store_id, self.artifacts)
+
+    def test_a_retry_of_a_revision_resumes_its_checkpoint(self) -> None:
+        b = write_bundle(self.td, completes=True, revision=2)
+        self.started(b)
+        self.assertEqual(self.resume(b)[1], "complete-dense-resume")
+
+    def test_a_new_revision_does_not_resume_the_checkpoint_of_the_old_identity(self) -> None:
+        b = write_bundle(self.td, completes=True)
+        self.started(b)
+        write_bundle(self.td, completes=True, revision=2)
+        with self.assertRaisesRegex(run.ResumeRefusedError, "OGS-00042-r2-completed"):
+            self.resume(b)
+
+    def test_a_refused_publication_leaves_other_stores_alone(self) -> None:
+        other = write_bundle(self.td, completes=False, store_id="OGS-00043")
+        other_before = registered(other, release_id="OGS-00043")
+        other_store = fake_store(paths.store_path("OGS-00043", root=self.artifacts), "OGS-00043", "other", "OGS-00043")
+        b = write_bundle(self.td, completes=False)
+        write_records(b, self.artifacts, "build")
+        fake_store(paths.partial_store_path(b.store_id, root=self.artifacts), "OGS-00042", "new")
+        registered(b, release_id="OGS-00042")
+
+        with self.assertRaises(ReleaseIdentityError):
+            self.register(b)
+
+        self.assertEqual((other.root / "validation.yaml").read_bytes(), other_before)
+        self.assertEqual((other_store / "data.bin").read_text(), "other")
+        self.assertEqual(sorted(p.name for p in paths.store_dir("OGS-00043", root=self.artifacts).iterdir()),
+                         ["records", "store.opengwasdb"])
+
+
 class TestPinnedLookup(Fixture):
     """A pinned `(store_id, release_id)` reads its own release or refuses, through a cutover and a rollback."""
 
