@@ -40,7 +40,7 @@ runs.
    receipt (rule, engine, planned and executed argv, inputs, output digest)
    and each later step what it received and left; it publishes, binds the
    marker to the digest, takes a newer validator, and is retried after an
-   interruption. Today's pin, an old, unknown or unavailable engine, or a
+   interruption. An old, unknown or unidentified engine, or a
    reviewed one without the digest never starts, keeping an older staged
    Store; an input changed during the run fails the step, keeping its output;
    a later step does not start on a Store it cannot digest.

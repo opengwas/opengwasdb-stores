@@ -478,8 +478,9 @@ class TestRecoveryPublishesOnlyTheVerifiedStore(Fixture):
 CONTRACT_ALGORITHM = "opengwasdb-store-content-sha256-v1"
 #: The engine commit #579 reviewed as applying the ruled reference-N rule.
 REVIEWED_RULE_ENGINE = "2c068160ee57aa6d4e0541b4c210b498202124e1"
-#: The engine this repository pins today: it predates the reference-N fix.
-TODAYS_PIN = "6d105a515c9cbd59cc9a167eb2f8af02df205dbd"
+#: The engine this repository pins today predates the reference-N fix. Only its prefix
+#: is named: `pixi.lock` is the one place its commit is written (#253).
+TODAYS_PIN_PREFIX = "6d105a51"
 RULE = "opengwasdb.completion.reference-n.largest-stored-n"
 
 FAKE_ENGINE = """\
@@ -604,7 +605,7 @@ class TestTheReviewedProducer(unittest.TestCase):
         self.assertEqual(release_identity.INTENDED_RULES, {"complete-hybrid": RULE})
         reviewed = release_identity.REVIEWED_PRODUCERS[RULE]
         self.assertIn(REVIEWED_RULE_ENGINE, reviewed)
-        self.assertNotIn(TODAYS_PIN, reviewed)
+        self.assertFalse(any(commit.startswith(TODAYS_PIN_PREFIX) for commit in reviewed))
         self.assertNotIn(OLD, reviewed)
 
     def test_the_bound_sequence_is_the_hybrid_completion_and_the_steps_after_it(self) -> None:
@@ -678,8 +679,8 @@ class TestTheProducerMustBeReviewedAndEvidenced(CompletionSequence):
         self.assertEqual((self.partial() / "data.bin").read_text(), "older output")
         self.assertFalse(paths.record_path(STORE_ID, "complete", root=self.artifacts).exists())
 
-    def test_todays_pin_an_old_or_an_unknown_engine_is_refused(self) -> None:
-        for commit in (TODAYS_PIN, OLD, UNKNOWN, "unavailable"):
+    def test_an_old_an_unknown_or_an_unidentified_engine_is_refused(self) -> None:
+        for commit in (OLD, UNKNOWN, "unavailable"):
             with self.subTest(commit=commit):
                 self.stale()
                 self.engine_commit = commit
