@@ -218,6 +218,12 @@ class TestRegisterRefusesAServedIdentity(Fixture):
             "OGS-00042",
         )
 
+    def test_an_observed_only_record_from_before_627_claims_the_store_id(self) -> None:
+        b = self.staged()
+        registered(b, completion_state="observed_only")
+        with self.assertRaisesRegex(ReleaseIdentityError, "release OGS-00042,"):
+            self.register(b)
+
     def test_a_declared_revision_publishes_and_records_its_identity(self) -> None:
         b = self.staged(completes=True, revision=2)
         registered(b, completion_state="reference_completed")

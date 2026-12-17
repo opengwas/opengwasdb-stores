@@ -1581,6 +1581,50 @@ def _check_previous_status(
 # decided 7 Oct 2026): warnings are non-blocking, so they stay in the record.
 VALIDATED_RECORD_STATUSES: frozenset[str] = frozenset({"passed", "passed_with_warnings"})
 
+#: The suffix of the release a release that completes its own Store publishes second (ADR 0037).
+COMPLETED_RELEASE_SUFFIX: str = "-completed"
+
+
+def record_release_ids(bundle: Bundle, record: Mapping[str, Any]) -> list[str]:
+    """The `release_id`s a validated Validation Record of `bundle` served, the published one first (#627).
+
+    `observed.release_id` where the record carries it. A record written
+    before #627 does not: the plan then always passed the first identities,
+    so its `observed.completion_state` implies the one published. A release
+    that completes its own Store published its build phase, under the id
+    without `-completed`, before it; each Increment names the releases it
+    joined. `ogstores.release_identity` owns the identities; this is their
+    one reader of a record, shared with the Analysis Catalog.
+    """
+    observed = record.get("observed") if isinstance(record.get("observed"), Mapping) else {}
+    recorded = observed.get("release_id")
+    ids: list[str] = []
+    if isinstance(recorded, str) and recorded:
+        ids.append(recorded)
+    elif (observed.get("completion_state") or record.get("completion_state")) == "reference_completed" and (
+        bundle.completes_own_store
+    ):
+        ids.append(f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}")
+    else:
+        ids.append(bundle.store_id)
+    if bundle.completes_own_store and ids[0].endswith(COMPLETED_RELEASE_SUFFIX):
+        ids.append(ids[0][: -len(COMPLETED_RELEASE_SUFFIX)])
+    for entry in record.get("increments") or []:
+        if isinstance(entry, Mapping):
+            ids.extend(
+                str(entry[key]) for key in ("release_id", "source_release_id")
+                if isinstance(entry.get(key), str) and entry[key]
+            )
+    return list(dict.fromkeys(ids))
+
+
+def registered_release_id(bundle: Bundle) -> str | None:
+    """The `release_id` the bundle's registered Validation Record published, or None when it served none (#627)."""
+    record = bundle.validation
+    if not isinstance(record, Mapping) or record.get("status") not in VALIDATED_RECORD_STATUSES:
+        return None
+    return record_release_ids(bundle, record)[0]
+
 
 def _check_validation(bundle: Bundle) -> list[str]:
     release = bundle.release if isinstance(bundle.release, Mapping) else {}
@@ -2386,6 +2430,9 @@ def check(
 
 
 __all__ = [
+    "COMPLETED_RELEASE_SUFFIX",
+    "record_release_ids",
+    "registered_release_id",
     "ASSOCIATION_COVERAGES",
     "read_sidecar_rows",
     "BUILDABLE_STATUSES",

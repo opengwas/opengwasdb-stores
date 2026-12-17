@@ -160,7 +160,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `n_top_hits`, `format_version`, `reference_assembly`, and `release_id`).
   `release_id` is the release the Validation Record served, so a reader pinned
   to a catalog version can tell its release from a later one and refuse rather
-  than read it (`ogstores.release_identity.resolve`, #627); a record from
+  than read it (`ogstores.release_identity.resolve`, #627). `ogstores.bundle.registered_release_id` reads it, inside the catalog's import surface; a record from
   before #627 carries none, and its `observed.completion_state` implies it
   (`<id>-completed` for a release that completed its own Store, `<id>`
   otherwise). It is `NULL` for a Store whose record served nothing. `has_hm3` and

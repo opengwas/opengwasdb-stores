@@ -41,13 +41,17 @@ from typing import Any
 import yaml
 
 from ogstores import engine, paths
-from ogstores.bundle import VALIDATED_RECORD_STATUSES, Bundle
+from ogstores.bundle import (
+    COMPLETED_RELEASE_SUFFIX,
+    VALIDATED_RECORD_STATUSES,
+    Bundle,
+    record_release_ids,
+    registered_release_id,
+)
 from ogstores.store_info import Runner, run_engine_json
 
 #: The Build Recipe key that gives a rebuild fresh release identities.
 REVISION_KEY: str = "release_revision"
-#: The suffix of the release a release that completes its own Store publishes second (ADR 0037).
-COMPLETED_RELEASE_SUFFIX: str = "-completed"
 _REVISION = re.compile(r"^(?P<store>OGS-\d{5})-r(?P<n>[0-9]+)(?:" + re.escape(COMPLETED_RELEASE_SUFFIX) + ")?$")
 
 #: Engine commits whose Store-producing output applies a rule a later ruling
@@ -102,40 +106,6 @@ class Served:
     archived: bool
 
 
-def _record_ids(record: Mapping[str, Any], bundle: Bundle) -> list[str]:
-    """The `release_id`s one validated record names: recorded, or implied for a record from before #627."""
-    observed = record.get("observed") if isinstance(record.get("observed"), Mapping) else {}
-    recorded = observed.get("release_id")
-    ids: list[str] = []
-    if isinstance(recorded, str) and recorded:
-        ids.append(recorded)
-    else:
-        # Written before #627: the plan then always passed the first identities.
-        state = observed.get("completion_state") or record.get("completion_state")
-        if state == "reference_completed" and bundle.completes_own_store:
-            ids.append(f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}")
-        else:
-            ids.append(bundle.store_id)
-    # A self-completed release's build phase was published, under its own id, first.
-    if bundle.completes_own_store and ids[0].endswith(COMPLETED_RELEASE_SUFFIX):
-        ids.append(ids[0][: -len(COMPLETED_RELEASE_SUFFIX)])
-    for entry in record.get("increments") or []:
-        if isinstance(entry, Mapping):
-            ids.extend(
-                str(entry[key]) for key in ("release_id", "source_release_id")
-                if isinstance(entry.get(key), str) and entry[key]
-            )
-    return ids
-
-
-def registered_release_id(bundle: Bundle) -> str | None:
-    """The `release_id` the bundle's registered Validation Record served, or None when it served none."""
-    record = bundle.validation
-    if not isinstance(record, Mapping) or record.get("status") not in VALIDATED_RECORD_STATUSES:
-        return None
-    return _record_ids(record, bundle)[0]
-
-
 def _read_record(path: Path) -> Mapping[str, Any] | None:
     try:
         loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -161,7 +131,7 @@ def served(bundle: Bundle, artifact_root: Path | str) -> list[Served]:
         record = _read_record(path)
         if record is None or record.get("status") not in VALIDATED_RECORD_STATUSES:
             continue
-        found.extend(Served(rid, path, archived) for rid in dict.fromkeys(_record_ids(record, bundle)))
+        found.extend(Served(rid, path, archived) for rid in record_release_ids(bundle, record))
     return found
 
 
