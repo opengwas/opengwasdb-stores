@@ -1093,6 +1093,8 @@ admitted; the acceptance bound to its ids and bytes; an attested
 into `analyses.tsv` in its order, after every earlier increment's rows, and its
 drops excluded.
 
+ADR 0045's amendment of 17 December 2026 (#625) records the conditions under which a future correction may keep its Store and Analysis IDs; until #626 and #627 implement them, these checks are unchanged.
+
 ### The Validation Record of an incremented release
 
 The increment route's republication carries every block the replaced record

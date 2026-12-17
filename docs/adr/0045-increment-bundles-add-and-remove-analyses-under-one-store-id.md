@@ -666,3 +666,65 @@ its rules are qualified:
   them.
 - A forced rebuild of an incremented release builds the union from scratch and starts a new
   lineage. The earlier increments stay in the bundle as history.
+
+## Amendment, 17 December 2026: when a correction keeps its IDs (#625)
+
+**Conditions for future work only.** The owner's rulings on #625 set the conditions below:
+[identity](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7814302196),
+[the unregistered intermediate](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7814320588),
+[recovery](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7819421551),
+[clarifications](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7819727992)
+and [final scope](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7820305734).
+**They do not yet enable any correction.** Every current refusal and rule stands, §2's
+refusal of a replace and §6's checks included, and no operating procedure is superseded.
+#626 and #627 must first reconcile these conditions with this ADR, then implement and verify
+the exceptions they need, repeat corrections and immutable history included, before any
+cutover.
+Engine [opengwasdb#596](https://github.com/opengwas/opengwasdb/issues/596) owns the proof
+checks. Nothing here authorises a proof run, a Store operation or a publication.
+
+| Outcome | Identity | Refused when |
+|---|---|---|
+| Imputation corrected for the same Analysis | Store and Analysis IDs kept; fresh `release_id` | an observation changes without explanation |
+| Study-count N excluded (OGS-00011's 15) | IDs kept; fresh `release_id`; a durable reviewed reason recorded per ID | study-count N remains, an observation changes or is lost, any cell is filled, or a completion field is not blank |
+| Material change: source, Trait, selection or Build Recipe | new Store ID (ADR 0004) | the correction route is asked to carry it |
+| Defect removal | §2's drop, under a fresh `release_id`, with a Release Erratum | a later rebuild re-admits the Analysis |
+| Rebuild applying a correction | public IDs kept under the same checks; fresh `release_id` for changed data | a served `release_id` would name changed data |
+
+**Identity and history.** Each retained Analysis ID has exactly one active row, which
+resolves to the corrected data, and indices are rebuilt and checked by ID. A replacement takes
+its own active sidecars and adds no removal exclusion. A correction, a corrected rebuild
+included, keeps the exact predecessor under its original `release_id`, with its content and
+sidecars, and records a Release Erratum. The existing archive, deletion and forced-rebuild
+rules are unchanged, and the existing generator exclusion input carries through a rebuild.
+Acceptance binds the exact content and the accepted warnings.
+
+**Proof for OGS-00011.** Its registered parent is Observed-Only, so it is not an eligible
+completed splice source, and no 435-only splice is assumed. The older unregistered completion
+may serve as the splice SOURCE only as a verified proof input, never promoted or retried as it
+stands, and its historical reference-N rule must be proven for the retained data. For this
+targeted case, acceptance binds, each verified separately: the content fingerprint of the
+registered Observed-Only parent; the content fingerprint of the unregistered completed SOURCE;
+the exact Increment and request; the original proof on the as-spliced snapshot; the exact,
+independently validated enriched candidate; and the accepted warnings. A `release_id` or a
+lineage account alone does not identify content. Acceptance also requires, link by link from
+the registered parent:
+
+- the repaired N and the 15 study-count removals accounted for;
+- retained rows matching the verified SOURCE, and replacements their Increment;
+- observations checked by Analysis ID and CPRA, and every physical index position by
+  Analysis ID;
+- full proof on the as-spliced snapshot;
+- the enriched candidate validated independently, its analytical content shown unchanged
+  from that snapshot.
+
+Any gap, stale repair flags included, rejects reuse, and the originals are preserved. If no
+compatible verified source exists or evidence is missing, the operator stops and seeks
+separate approval for the smallest feasible completion or rebuild.
+
+**Recovery.** If publication is interrupted, the operator stops. Recovery is manual and
+confined to the affected Store: the operator identifies the releases, decides whether a restart
+is safe, and makes that Store consistent with its registry and the current Analysis Catalog
+before it is served. There is no automatic rollback and no rewind of the Analysis Catalog, and
+other Stores' updates are kept. An old pinned
+`release_id` resolves to its own content or refuses clearly.
