@@ -41,8 +41,9 @@ INCREMENT_FILE: str = "increment.yaml"
 SOURCE_RECORD_FILE: str = "source-record.json"
 ANALYSES_FILE: str = "analyses.tsv"
 SIDECARS_DIRNAME: str = "sidecars"
-#: The declaration of a same-ID correction (ADR 0045, 17 December amendment). Only
-#: `ogstores.correction` folds one, in memory; no route applies it yet (#626).
+#: The declaration of a same-ID correction (ADR 0045, 17 December amendment). Its presence alone,
+#: whatever its value, refuses the contract and the fold: only `ogstores.correction` reads it, and
+#: folds it in memory; no route applies one yet (#626).
 CORRECTIONS_KEY: str = "corrections"
 
 STATUSES: tuple[str, ...] = ("candidate", "accepted", "published", "withdrawn")
@@ -145,17 +146,9 @@ class Increment:
         return [str(d.get("analysis_id")) for d in self.drops]
 
     @property
-    def corrections(self) -> list[dict[str, Any]]:
-        value = self.document.get(CORRECTIONS_KEY) or []
-        return [c for c in value if isinstance(c, Mapping)] if isinstance(value, list) else []
-
-    @property
-    def correction_ids(self) -> list[str]:
-        return [str(c.get("analysis_id")) for c in self.corrections]
-
-    @property
     def declares_correction(self) -> bool:
-        return self.document.get(CORRECTIONS_KEY) not in (None, [])
+        """Whether `increment.yaml` has a `corrections` key, whatever its value."""
+        return CORRECTIONS_KEY in self.document
 
     @property
     def analyses_path(self) -> Path:
@@ -809,22 +802,33 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
 def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
     """Every error in `b`'s increments; empty when it has none or all are valid (ADR 0045 §4).
 
-    A declared correction is refused, whatever it replaces: no route applies one yet.
+    An increment with a `corrections` key is refused, whatever its value: no route applies one yet.
     """
-    return _contract_errors(b, corrections=None)
+    return _contract(b, corrections=None).errors
 
 
-def _contract_errors(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None) -> list[str]:
-    """The contract, with the declared corrections `ogstores.correction` rehearses, or none (`check`).
+@dataclass(frozen=True)
+class _Contract:
+    """The contract's verdict, and the bundle rows it judged, for `ogstores.correction` to reuse."""
 
-    `corrections` maps an increment's number to the ids it declares it
-    replaces. Only those ids are spared §2's refusal of an id already held,
-    and a published increment's row a later declared correction replaced is
-    not looked for. With `None`, every declared correction refuses.
+    errors: list[str]
+    header: list[str]
+    rows: list[dict[str, str]]
+    admitted: frozenset[str]
+
+
+def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None) -> _Contract:
+    """The contract, with the corrections `ogstores.correction` validated, or none (`check`).
+
+    `corrections` maps a number to the ids that increment's validated
+    declaration replaces. Only those ids are spared §2's refusal of an id
+    already held, and a published increment's row a later published
+    correction replaced is not looked for. With `None`, any `corrections`
+    key refuses.
     """
     increments, errors = scan(b)
     if not increments and not errors:
-        return []
+        return _Contract([], [], [], frozenset())
     errors += eligibility_errors(b, opening=any(inc.is_open for inc in increments))
     numbers = [inc.number for inc in increments]
     if numbers != list(range(1, len(numbers) + 1)):
@@ -842,7 +846,7 @@ def _contract_errors(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | N
     try:
         header, body = _read_table(b.analyses_path)
     except (IncrementError, OSError) as exc:
-        return [*errors, f"increments cannot be checked against analyses.tsv: {exc}"]
+        return _Contract([*errors, f"increments cannot be checked against analyses.tsv: {exc}"], [], [], frozenset())
     rows = [dict(zip(header, r)) for r in body]
     bundle_rows: dict[str, list[dict[str, str]]] = {}
     for r in rows:
@@ -863,7 +867,7 @@ def _contract_errors(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | N
         errors += _check_declaration(b, inc)
         if corrections is None and inc.declares_correction:
             errors.append(
-                f"increment {directory_name(inc.number)} declares a correction of {inc.correction_ids}; no route "
+                f"increment {directory_name(inc.number)} declares a correction (`{CORRECTIONS_KEY}`); no route "
                 "applies one yet (ADR 0045, 17 December amendment; #626), so it may only be rehearsed in memory"
             )
         # An open increment's ids must be new to the bundle and to every earlier increment.
@@ -893,7 +897,7 @@ def _contract_errors(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | N
                     "of every earlier increment"
                 )
             last_position = max([last_position, *positions])
-    return errors
+    return _Contract(errors, header, rows, frozenset(admitted))
 
 
 def _safe_ids(inc: Increment) -> list[str]:
@@ -914,7 +918,7 @@ def _replace_fields(line: str, header: Sequence[str], values: Mapping[str, str])
     return "\t".join(fields)
 
 
-def fold(b: Bundle, number: int, *, replacing: Collection[str] = ()) -> dict[str, str]:
+def fold(b: Bundle, number: int) -> dict[str, str]:
     """The bundle files increment `number` folds into, by path relative to the bundle (ADR 0045 §2).
 
     Pure: nothing is written. ``analyses.tsv`` gains the increment's rows,
@@ -924,17 +928,27 @@ def fold(b: Bundle, number: int, *, replacing: Collection[str] = ()) -> dict[str
     exclusion columns and ``exclusions.tsv`` gains each drop's row. Every other
     byte is kept. Raises `IncrementError` for what cannot fold.
 
-    `replacing` names the ids of an increment's declared `corrections`, and
-    only `ogstores.correction.rehearse` passes it (ADR 0045, 17 December
-    amendment). It must be exactly the declared ids: an increment that declares
-    a correction is refused here otherwise, so no ordinary caller folds one.
+    An increment with a `corrections` key refuses, whatever its value: only
+    `ogstores.correction.rehearse` folds a correction, after validating it.
+    """
+    inc = get(b, number)
+    if inc.declares_correction:
+        raise IncrementError(
+            f"increment {directory_name(number)} declares a correction (`{CORRECTIONS_KEY}`); no route applies "
+            "one yet (ADR 0045, 17 December amendment; #626), so it may only be rehearsed in memory"
+        )
+    return _fold(b, inc, frozenset())
+
+
+def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]:
+    """`fold`'s one implementation. `replaced` is non-empty only from `ogstores.correction.rehearse`.
+
     Each replaced Analysis's active row and per-Analysis sidecar rows are
     swapped for the increment's, which follow the kept rows in the splice's
     order (ADR 0112 §2: a replace is a drop and an add), and every row's
     ``analysis_index`` is renumbered. No removal exclusion is written for it.
     """
-    inc = get(b, number)
-    replaced = _replaced_ids(inc, replacing)
+    number = inc.number
     texts: dict[str, str] = {}
 
     lines = _lines(b.analyses_path)
@@ -1046,21 +1060,6 @@ def fold(b: Bundle, number: int, *, replacing: Collection[str] = ()) -> dict[str
                 side.append("\t".join(values.get(column, "") for column in side_header))
         texts[relative] = "\n".join(side) + "\n"
     return texts
-
-
-def _replaced_ids(inc: Increment, replacing: Collection[str]) -> frozenset[str]:
-    """`replacing`, when it is exactly what `inc` declares; an undeclared or unnamed correction refuses."""
-    replaced = frozenset(replacing)
-    if not replaced and not inc.declares_correction:
-        return replaced
-    declared = inc.correction_ids
-    if not inc.declares_correction or replaced != set(declared) or len(declared) != len(set(declared)):
-        raise IncrementError(
-            f"increment {directory_name(inc.number)} declares corrections {sorted(declared)}; the fold replaces "
-            f"{sorted(replaced)}. Only ogstores.correction rehearses a correction, in memory, and no route "
-            "applies one yet (ADR 0045, 17 December amendment; #626)"
-        )
-    return replaced
 
 
 def _sidecar_ids(path: Path) -> list[str]:

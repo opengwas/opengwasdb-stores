@@ -60,19 +60,45 @@ Covered by `tests/increments/test_increments.py`:
   without its record.
 
 Covered by `tests/increments/test_correction.py` (#626's first slice, ADR 0045's
-17 December amendment): a declared same-ID correction is rehearsed in memory only,
-through `ogstores.correction.rehearse` and the one fold. The replaced Analysis
-keeps one active row, renumbered in splice order, and its sidecar rows are
-swapped by id. Kept rows and old exclusions are unchanged, no removal
-exclusion is added, and a rebuild's derived manifest names each id once. Only
-an admitted Analysis is replaced, never a new id or an excluded audit row,
-and never beside an undeclared replace. A material change, a removal, a
-duplicate, a study-count N without its reviewed reason (or in a bundle
-without that column) and a non-open increment are refused. Acceptance stays
-bound to the bytes. A second correction supersedes the first, whose evidence
-stays in its own directory. `bundle-check`, the amendment check and the plain
-fold refuse any declared correction, and no publication module imports the
-rehearsal.
+17 December amendment), with the shared fixtures above and, for the study-count
+case, the generator's own reviewed-input reader and header owner
+(`manifest_generation.candidate_workflow`):
+
+- **The rehearsal** (`ogstores.correction.rehearse`, in memory only):
+  - one active row per id, renumbered in splice order, with sidecar rows swapped by id;
+  - kept rows and old exclusions unchanged, and no removal exclusion added;
+  - a rebuild's derived manifest names each id once;
+  - acceptance stays bound to the bytes, and the rehearsal is byte-stable and writes nothing.
+- **The ordinary entry points.** `increment.check`, `bundle-check`, the amendment check and
+  `increment.fold` refuse any `corrections` key, whatever its value (null, empty, a mapping or
+  a list). The fold takes no replacement from its caller. No publication module imports or
+  folds the rehearsal.
+- **The declaration.** Each entry is exactly `{analysis_id, outcome, reason}`. A list outcome,
+  an unknown key, an integer id, a missing or blank reason, a duplicate and an unknown outcome
+  are each refused by name.
+- **The right to replace.**
+  - No re-admission and no new id.
+  - No undeclared replace.
+  - A removal stays a drop.
+  - A material change points to a new Store ID.
+  - The headline sample size is kept.
+  - Any other changed column is refused as unsupported, not as material.
+- **Sidecars by id.**
+  - A row in every sidecar the predecessor had one in.
+  - No duplicate or foreign rows.
+  - No exclusion row for an active replacement.
+  - The target identity unchanged.
+  - Multi-row sidecars keep every other Analysis's rows.
+- **A repeated correction.**
+  - The second correction supersedes the first, whose evidence stays in its own directory.
+  - A predecessor changed after it was folded refuses the next correction.
+  - A malformed or null historical declaration refuses before it can supersede.
+- **The study-count case**, on a bundle regenerated through the generator's header owner, with
+  the fraction exclusions #618 already reviewed:
+  - the reason must equal the independently reviewed one;
+  - a remaining study-count N refuses, and so does a headline change;
+  - an imputation correction leaves the fraction exclusion as it is;
+  - a legacy bundle without the column is directed to regenerate from its reviewed inputs.
 
 The end-to-end run of `generate-candidate --increment` (resolve, render, emit
 through the entry point, with the fake resolver as the only stand-in) is in
