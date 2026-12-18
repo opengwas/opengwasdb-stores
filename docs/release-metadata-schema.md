@@ -1026,6 +1026,7 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `erratum` | When a drop has `defect: true` | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005). |
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
+| `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). |
 | `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. |
 
 `content_sha256` is `ogstores.increment.content_sha256`: the sha256 of a
@@ -1093,7 +1094,16 @@ admitted; the acceptance bound to its ids and bytes; an attested
 into `analyses.tsv` in its order, after every earlier increment's rows, and its
 drops excluded.
 
-ADR 0045's amendment of 17 December 2026 (#625) records the conditions under which a future correction may keep its Store and Analysis IDs; until #626 and #627 implement them, these checks are unchanged.
+ADR 0045's amendment of 17 December 2026 (#625) records the conditions under which a future correction may keep its Store and Analysis IDs. Until #626 and #627 implement them, an increment with a `corrections` key fails the contract, whatever the key's value, and the checks above are otherwise unchanged.
+
+`ogstores.correction.rehearse(bundle, n, reviewed_sample_size_exclusions=…)` checks a declared correction and folds it in memory only, through the same fold. It never writes. It reports every refusal at once:
+
+- **The declaration.** Each entry has exactly its three keys, and no id is coerced. Earlier increments' declarations are held to the same shape.
+- **The replacement row.** It replaces only an admitted Analysis, once, and is not excluded. It keeps the source, the Trait, the selection and the headline sample size. For `study_count_n_excluded`, its `sample_size_column_exclusion_reason` equals the reviewed reason the generator reads (`release_policy.sample_size_column_exclusions`). A bundle without that column must be regenerated from its reviewed inputs first.
+- **The sidecars.** They name only the increment's own rows, once each in a one-row-per-Analysis sidecar. They carry no exclusion for the replacement, a row in every sidecar the predecessor had one in, and the same target identity.
+- **Earlier increments.** Every published increment's active rows still match its own sidecar evidence.
+
+The fold moves the replacement after the kept rows, renumbers `analysis_index`, and swaps exactly that Analysis's sidecar rows.
 
 ### The Validation Record of an incremented release
 

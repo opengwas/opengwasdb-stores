@@ -728,3 +728,67 @@ is safe, and makes that Store consistent with its registry and the current Analy
 before it is served. There is no automatic rollback and no rewind of the Analysis Catalog, and
 other Stores' updates are kept. An old pinned
 `release_id` resolves to its own content or refuses clearly.
+
+### Reconciled for #626's first slice: the declaration and the fold, rehearsed in memory only
+
+This records how #626's first slice meets the amendment above. It enables no correction. Where
+the work lies: #626 owns the correction's publication, its recovery and its acceptance binding,
+after #627's identity guards; engine opengwasdb#596 owns the actual proof; #618 owns the generator
+work and the real reviewed inputs.
+
+- **The declaration.** An increment declares a correction in `increment.yaml`'s `corrections`
+  list. Each entry is exactly `{analysis_id, outcome, reason}`, with `analysis_id` a non-empty
+  string read as written, never coerced. The list is part of the declaration digest, so the
+  owner's acceptance binds it. `reason` is the reviewed reason, kept for audit. Each id is
+  declared once.
+- **The outcomes.** `imputation_corrected` keeps the whole row apart from `analysis_index`.
+  `study_count_n_excluded` may change only `sample_size_column_exclusion_reason` (opengwasdb ADR
+  0117), and that value must equal the Analysis's reviewed reason. The reviewed reason is the
+  `analysis_id -> reason` table the generator already reads
+  (`release_policy.sample_size_column_exclusions`, #618). The caller reads it with the
+  generator's reader and passes it in, so the registry takes no dependency on Manifest
+  Generation. The headline sample size (`sample_size`, its kind and scope, `n_cases`,
+  `n_controls`) is kept, because a correction excludes per-variant N only. Excluding N does not
+  show that the completion is blank. That is #596's proof.
+- **Refused changes.** A change to the source, the Trait or the selection is material, and
+  points to a new Store ID (ADR 0004). So is a change to the target identity in
+  `sidecars/analysis_targets.tsv`. A declared `material_change` is refused the same way. Any
+  other changed column is refused as a change no outcome makes, not as a material change. A
+  declared `defect_removal`, or a replacement row that excludes its Analysis, refuses and points
+  to §2's drop with a Release Erratum.
+- **A bundle without the column.** A bundle without that column cannot take the study-count
+  outcome. The refusal directs the operator to regenerate the bundle from its reviewed inputs,
+  so the generator emits the column. A rehearsal never adds a column. The two existing
+  fraction exclusions keep their reasons whatever the correction does.
+- **The right to replace.** A correction replaces only an Analysis that the bundle admits, under
+  that Analysis's own id. It needs one admitted row in the increment, and that row may not also
+  be dropped. An excluded audit row is never re-admitted, and a new id is an add. Any other
+  row whose id the bundle already holds is still refused by §2.
+- **Sidecars agree by id.** An increment that corrects may name only its own rows in its
+  sidecars. It holds one row per Analysis where the schema says one: quality checks, ancestry,
+  SD estimation and targets. A sidecar such as `sparse_regions.tsv` keeps several. It carries
+  no exclusion row for an active replacement. It carries a row for the replaced Analysis in
+  every sidecar that held one. The fold swaps exactly the replaced Analysis's rows, so every
+  other Analysis's rows, several per Analysis included, are kept.
+- **History before supersession.** Every declaration is held to its exact shape, published and
+  withdrawn ones included. Only a well-formed declaration spares its ids §2's refusal or
+  supersedes an earlier row. A published increment's active rows must still carry its own
+  sidecar evidence in the bundle. A predecessor changed after it was folded therefore refuses
+  the next correction. A superseded row and its evidence stay in their own
+  `increments/<nnnn>/`.
+- **The fold.** `increment.fold(b, n)` keeps its signature and refuses any increment with a
+  `corrections` key, whatever its value: null, empty, a mapping or a list. Only
+  `ogstores.correction.rehearse` reaches the private fold with the validated ids, and only
+  after the checks above, on the bytes it checked. It removes the replaced Analysis's active
+  row and sidecar rows. It appends the increment's rows after the kept rows in ADR 0112 §2's
+  splice order, and renumbers `analysis_index`. It writes no removal exclusion.
+- **Still refused.** `increment.check` refuses any `corrections` key. That covers
+  `bundle-check`, `amendment.increment_changes`, and so the route's plan, stage and
+  publication. `ogstores.correction` writes nothing, and no publication module imports it.
+- **Left for later.**
+  - #626's publication stage, after #627: acceptance bound to the parent and intermediate
+    fingerprints, the proof scope and the accepted warnings; the splice report's `replaced`
+    set in `increment_changes`; the immutable predecessor, the erratum and the Validation
+    Record; manual recovery.
+  - opengwasdb#596: the observation, cell and completion checks.
+  - #618: the real reviewed inputs and the 15 IDs.
