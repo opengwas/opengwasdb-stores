@@ -1,0 +1,97 @@
+# Release identity test suite
+
+Tests for `ogstores.release_identity` (#627), under the ruling recorded in
+[ADR 0045](../../docs/adr/0045-increment-bundles-add-and-remove-analyses-under-one-store-id.md)
+(amendment of 17 Dec 2026): a served `release_id` names one content for good,
+and reuse needs positive evidence.
+
+Every fixture is synthetic, in its own temporary directory under `TMPDIR`. Fake
+Stores are directories whose `info.json` a stubbed `opengwasdb info` reports.
+Its fingerprint, like the engine's, sees file sizes and not bytes, so a
+same-size change is invisible to it. `--content-digest` is the opt-in digest
+of every byte paired with #627 in the engine (#579): the stub refuses the flag,
+as an engine without the digest does, unless a test turns on the engine that
+offers it, and then answers in its contract's form
+(`opengwasdb-store-content-sha256-v1`). The Hybrid completion sequence runs
+through `run.execute_step` under a fake `opengwasdb` on PATH; no real engine
+runs.
+
+## Seams and what each catches
+
+1. **`plan`**: first identities unchanged; `release_revision: N` gives
+   `<id>-rN` and `<id>-rN-completed`; a bad revision, or a recipe option that
+   would pass a second `--release-id`, is refused.
+2. **`register_release`, agreement**: a candidate reporting another
+   `release_id` or Store id, a record that ran with two `--release-id`s, no
+   fingerprint, or a Hybrid Dense Component that disagrees is not published.
+3. **`register_release`, collision**: any served id refuses, including the
+   registered record's, an archived record's, an archived Store's own, a
+   rewrite's or an Increment's recorded id, and an unchanged-content forced
+   republish. An archive without its record refuses. A candidate record served
+   nothing; a completion follows its own build phase.
+4. **`complete_publication`**: recovery publishes an untouched staged Store,
+   and keeps a substituted one (another id, or same id and other size) and its
+   marker. A marker without an identity is left for an operator.
+5. **Reviewed producer and binding**: the review receipt
+   (`docs/data/reviewed-producers.json`) names one engine for the reference-N
+   rule, the one `pixi.lock` names today, with public evidence and no local
+   path; the tests read its commit from it and never write it (#253).
+   45ea0397, 2c068160, 6d105a51, a future lock's commit, an abbreviation, an
+   upper-case spelling and another rule are refused, whatever the lock names.
+   A receipt that is missing, not JSON, of another schema, or holding a
+   review with a key added or missing, an empty statement, no evidence or an
+   abbreviated commit names no engine;
+   `bind_evidence` binds `complete-hybrid` and every later step of its phase,
+   and nothing in a Dense completion or an Observed-Only build.
+6. **`execute_step`, the completion sequence**: a reviewed engine records its
+   receipt (rule, engine, planned and executed argv, inputs, output digest)
+   and each later step what it received and left; it publishes, binds the
+   marker to the digest, takes a newer validator, and is retried after an
+   interruption. An old, unknown or unidentified engine, or a
+   reviewed one without the digest never starts, keeping an older staged
+   Store; an input changed during the run fails the step, keeping its output;
+   a later step does not start on a Store it cannot digest, or without an
+   LD Store it reads, and fails when one changes while it runs. A missing
+   LD panel never starts the completion.
+7. **`register_release`, every stage**: a record without evidence; a
+   receipt naming another rule, engine, planned or executed argv, inputs or
+   input path, digest algorithm or a malformed digest; an unreviewed engine
+   in the record; changed source, LD panel, exclusion file or LD Store bytes at the same
+   path (here and in the preflight); a same-size
+   substitution the fingerprint cannot see; bytes changed between two steps;
+   and stale later records from before a retry all refuse.
+8. **`prepare_release_run` and `complete_publication`**: a staged Store that
+   is no longer the evidenced one refuses before reuse, whatever a register
+   record lists; an evidenced one, a forced rebuild, a published completion
+   and an Observed-Only release pass; recovery refuses a same-size byte
+   substitution and keeps the marker.
+9. **Dense resume**: with the digest, unchanged inputs resume and changed
+   ones refuse without suggesting force; under today's engine a Dense
+   completion resumes, and so does a start record from before #627; a Store
+   input read at the start must still be read.
+10. **Planned inputs**: a Hybrid completion names the LD panel its
+    `--ld-panel` passes, either spelling, and is not planned without one,
+    and a declared `--not-imputed` file, passed at most once; a
+    post step names each LD Store it is given, and only CPRA recipes are
+    scheduled on them; a Dense completion's inputs are unchanged.
+11. **The workflow itself**: the real Snakefile runs the completion under a
+    fake engine and nothing patched. The runtime guard refuses it while its
+    install names 6d105a51, and accepts it once its install names the commit
+    `pixi.lock` resolves, as it would the real engine; the completion start
+    then holds it to the receipt. The record is `complete-hybrid`'s with the panel's digest; a panel
+    changed at the same path refuses at `completion_register`, keeping the
+    Validation Record and published Store; a forced rerun of `complete`
+    publishes from the new panel. It takes about 30 s: Snakemake starts a
+    process for each of the phase's jobs.
+12. **Input digests**: a file is named by its bytes; a directory by every
+    path and byte, unambiguously; links, special files and unreadable
+    directories refuse; a Store digest not in the engine's form refuses.
+13. **Pinned lookup from the catalogue**: the Analysis Catalog is built, its
+   `stores.release_id` read, and `release_identity.resolve` follows it through
+   a cutover, an unpublished retry, an in-place addition (live and archived)
+   and an ambiguous pin. A refused publication leaves other Stores' rows.
+
+`tests/post-additions` and `tests/publish-rewrite` hold the addition's
+identity check and the rewrite's archived-collision check. Each guard was
+proved by mutation (`resume-17/identity627-logs/fix1-mutations.log` and
+`resume-17/identity627-logs/paired/mutations.log` in the orchestrate run).

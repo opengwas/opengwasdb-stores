@@ -86,7 +86,11 @@ if (store / f"stub-fail-{{command}}").exists():
     print(f"{{command}} failed on purpose", file=sys.stderr)
     sys.exit(1)
 if command == "info":
-    print((store / "stub-info.json").read_text().strip())
+    info = json.loads((store / "stub-info.json").read_text())
+    if "--fingerprint" in sys.argv:  # the engine's: file sizes and metadata, not bytes (#627)
+        info["fingerprint"] = {{"algorithm": "stub", "sha256": str(sorted(
+            (str(p.relative_to(store)), p.stat().st_size) for p in store.rglob("*") if p.is_file()))}}
+    print(json.dumps(info))
 elif command == "validate":
     payload = (store / "stub-validate.json").read_text().strip()
     print(payload)
@@ -306,6 +310,36 @@ class TestAdding(PostAdditionsCase):
         paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
 
         self.assertEqual([s.name for s in self.fx.assess().steps], ["overview", "validate"])
+
+    def test_an_in_place_addition_keeps_and_records_its_release_id(self) -> None:
+        """An in-place addition is no new release (ADR 0044): `info`'s release_id is recorded, not reallocated (#627)."""
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.edit_recipe(lambda doc: doc["post"].update({"rho": False, "clumps": False}))
+        paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
+
+        self.add()
+
+        observed = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))["observed"]
+        self.assertEqual(observed["release_id"], RELEASE_ID)
+
+    def test_a_staged_copy_reporting_another_release_is_not_published(self) -> None:
+        """The copy an addition publishes is the release it adds to, as `info` reports it (#627)."""
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.edit_recipe(lambda doc: doc["post"].update({"rho": False, "clumps": False}))
+        paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
+        before = self.fx.state()
+        real = post_additions.store_info
+
+        def substituted(path: Any, runner: Any = None, **flags: Any) -> dict[str, Any]:
+            info = real(path, runner, **flags)
+            return {**info, "release_id": "rel-2"} if flags.get("fingerprint") else info
+
+        with mock.patch.object(post_additions, "store_info", substituted):
+            with self.assertRaisesRegex(post_additions.PostAdditionRefused, "reports release 'rel-2'.*'rel-1'"):
+                self.add()
+        self.assert_untouched(before)
 
     def test_a_declared_indexed_subset_the_store_lacks_is_added(self) -> None:
         """An Indexed Variant Subset is re-runnable in place, like Rho and Clumps (#607; OGS-00016's HM3)."""

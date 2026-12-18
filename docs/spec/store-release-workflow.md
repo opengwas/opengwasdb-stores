@@ -347,6 +347,102 @@ identifier and a store found on disk joins directly back to its registry record.
 only the child `--release-id` and preserves the source Store identity, as defined
 by the upstream completion interface.
 
+`ogstores.release_identity` allocates every `--release-id` (#627). A Build
+Recipe that declares `release_revision: N` (a rebuild whose content may
+change) passes `<store_id>-rN`, and `<store_id>-rN-completed` for the Store it
+completes itself; no recipe option may pass a second `--release-id`. The
+Store and Analysis IDs are kept, and a served `release_id` is never claimed
+again (ADR 0045, amendment of 17 Dec 2026).
+
+- **Agreement.** `register` holds the phase's Store to its plan: the
+  Store-producing record ran with exactly the planned `--release-id`, and
+  `opengwasdb info` reports that `release_id`, the Store id, the same id for a
+  Hybrid's Dense Component, and, for a completion, the build phase's id as
+  `provenance.source_release_id`. `observed.release_id` records the id `info`
+  reported. The publication marker carries the staged Store's verified id and
+  fingerprint, and recovery publishes the staged Store only while `info`
+  still reports both.
+- **Collision.** Before anything is replaced, `register`, `publish-rewrite`
+  and an Increment refuse a `release_id` the Store has served: in the
+  registered Validation Record (its `observed`, `rewrite`, `increments` and
+  `post_additions` ids before any inference), in an archived one under
+  `replaced/<UTC>/`, or as an archived Store's own id. An archive without a
+  readable `validation.yaml` refuses. There is no exception for unchanged
+  content: the engine's fingerprint covers file sizes and metadata, not
+  every byte. An in-place addition (ADR 0044) keeps its release's id, so its
+  staged copy must report the published Store's.
+- **Producer evidence.** `complete-hybrid` must apply the reference-N rule
+  #587 rules (`release_identity.INTENDED_RULES`). The workflow's `get_steps`
+  binds it and every later step of its phase to that rule
+  (`release_identity.bind_evidence`), and each step records its evidence in
+  its own record (`evidence`), taken from its own run, never from the Store
+  or the validator:
+  - The completion starts only under an engine the review receipt,
+    `docs/data/reviewed-producers.json` (`release_identity.REVIEW_RECEIPT`),
+    names for the rule. Each review there names one full engine commit, the
+    rule, what was reviewed, and where its evidence can be read publicly. The
+    receipt is read strictly, and one that is missing, not its schema's JSON,
+    or holding an entry without a full commit or any evidence names no engine,
+    so every gated completion refuses. `pixi.lock` says which engine runs,
+    never which is reviewed: a pin move to an engine no review names refuses
+    until its review is recorded, and so do opengwasdb `45ea0397`
+    (#587's first merge), `2c068160` (#579's merge carrying the rule, without
+    the digest) and `6d105a51` (the pin before #627). Today the lock follows
+    #579's integration branch, at the merge the receipt records; it returns
+    to `main` with #579's merge, after the release pin is reviewed. It also
+    starts only when
+    every planned input's content can be read. Its planned inputs are the
+    published Store, the LD panel its `--ld-panel` names (the one path the
+    `complete` options must pass it), the file of Analyses its
+    `--not-imputed` leaves Observed-Only when one is declared
+    (`CommandSpec.path_options`), and its CPRA references: a Store's content
+    is read through
+    `opengwasdb info --content-digest` (`opengwasdb-store-content-sha256-v1`,
+    every byte), any other input's from its own bytes, refusing links,
+    special files and anything unreadable. Either refusal comes before the
+    stale staged Store is cleaned up, so nothing is deleted.
+  - After it succeeds, its inputs must read the same again, and its record
+    states the rule, the engine its record ran, the planned and executed
+    argv, the inputs' content and the staged Store's digest. Otherwise the
+    step fails, keeping its output.
+  - Each later step of the phase reads the staged Store's digest before it
+    runs, and the content of its own planned inputs (the LD Stores
+    `post.ld_stores` maps, the references it validates against, a variant
+    list), refusing to start without either. It records what it received,
+    what it left and those inputs, which must read the same after it
+    succeeds. Every LD Store a step is given is one of its planned inputs;
+    only CPRA recipes are scheduled on them (`reference_inputs`), so the
+    dependency graph of other recipes is unchanged.
+
+  `register` accepts the phase only on that chain, read against the plan
+  (rule, command, argv and inputs are the plan's, never a record's): the
+  producer's engine is reviewed, its inputs read the same now, each step
+  received what the one before it left and its own inputs read the same
+  now, and the staged Store's digest now is what the last step left. An LD
+  panel or LD Store changed at the same path therefore refuses; a forced
+  rerun of `complete` (`--forcerun` of its record, as `--config force=1`
+  passes) completes again from the panel as it is. The digest then binds the publication marker,
+  and recovery reads it again, since the fingerprint does not see a
+  same-size byte change. The release preflight holds a staged Store to the
+  stages that have succeeded, whatever any register record lists; with
+  nothing staged there is nothing to reuse. An engine without the digest
+  cannot evidence a Hybrid completion, which then refuses. Equal digests say that two snapshots hold the same bytes,
+  not that the bytes are right: that is the validation's, and
+  opengwas/opengwasdb#596's. Observed-Only builds, Dense completions,
+  in-place additions and rewrites, which do not run through `get_steps`, are
+  not bound.
+- **Resume.** A `complete-dense` start record names its inputs' content as
+  far as it can be read (`input_evidence(strict=False)`): a file's own
+  bytes, and a Store's digest when the engine gives one, otherwise `null`.
+  A resume refuses, keeping the checkpoint, when any input reads
+  differently now, an input no longer read included. Under today's engine,
+  then, a Dense resume checks its other inputs and resumes as before. A
+  start record written before #627 names no inputs and is judged as before.
+- **Lookup.** `release_identity.resolve` returns the live or archived Store a
+  pinned `(store_id, release_id)` names, as `info` reports it. The live Store
+  wins; an archive an in-place addition replaced gives way to its later
+  state; none, or two unrelated Stores, refuse.
+
 The Release Bundle's source-natural `label` is display/provenance metadata, not
 identity. The current `opengwasdb` CLI cannot populate the manifest's free-form
 provenance mapping with it; [opengwasdb#181](https://github.com/opengwas/opengwasdb/issues/181)

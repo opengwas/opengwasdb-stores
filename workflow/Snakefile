@@ -55,7 +55,9 @@ from pathlib import Path
 from snakemake.exceptions import WorkflowError
 
 # `ogstores` is installed editable into the pixi environment (#257).
-from ogstores import amendment, bundle, index, manifest, paths, post_additions, register, resources, run, runtime
+from ogstores import (
+    amendment, bundle, index, manifest, paths, post_additions, register, release_identity, resources, run, runtime,
+)
 from ogstores.plan import (
     BUILD_PHASE,
     COMPLETION_PHASE,
@@ -109,8 +111,12 @@ def get_artifact_root() -> Path:
 
 
 def get_steps(store_id: str, root: Path | str | None = None):
-    """Derive the planned Step list for store_id without layout branching (ADR 0023)."""
-    return plan(get_bundle(store_id), artifact_root=root or get_artifact_root())
+    """Derive the planned Step list for store_id without layout branching (ADR 0023).
+
+    A gated completion's sequence is bound to its rule, so each of its steps
+    records the evidence `register` requires (#627).
+    """
+    return release_identity.bind_evidence(plan(get_bundle(store_id), artifact_root=root or get_artifact_root()))
 
 
 def record(store_id: str, step: str, root: Path | str | None = None) -> str:

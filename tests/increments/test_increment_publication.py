@@ -168,6 +168,19 @@ class TestIncrementPublication(unittest.TestCase):
             self.publish()
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
 
+    def test_a_release_id_an_archived_release_served_is_refused(self) -> None:
+        """The staged release takes a release_id the Store never served, archived ones included (#627)."""
+        archived = paths.replaced_dir(STORE_ID, "20261201T000000Z", self.root)
+        archived.mkdir(parents=True)
+        (archived / "validation.yaml").write_text(
+            yaml.safe_dump({"status": "passed", "observed": {"release_id": "candidate"}}), encoding="utf-8")
+        files = self.validation, self.register, self.manifest, self.sidecar
+        before = {path: path.read_bytes() for path in files}
+        with self.assertRaisesRegex(IncrementPublicationRefused, "as release candidate: .*already served"):
+            self.publish()
+        self.assertEqual({path: path.read_bytes() for path in files}, before)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
+
     def test_binds_parent_fingerprint(self) -> None:
         self.parent_info["fingerprint"] = {**self.fingerprint, "sha256": "b" * 64}
         (self.parent / "manifest.json").write_text(json.dumps(self.parent_info), encoding="utf-8")

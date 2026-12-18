@@ -85,7 +85,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from ogstores import engine, paths
+from ogstores import engine, paths, release_identity
 from ogstores.bundle import (
     INDEXED_SUBSET_STEP_PREFIX,
     STORE_PRODUCING_STEPS,
@@ -272,10 +272,16 @@ class StepResult:
     published_store: str | None = None
     skipped: bool = False
     skip_reason: str | None = None
+    #: A gated completion step's evidence (`release_identity.bind_evidence`, #627): the
+    #: producer's receipt, or the content a later step received and left.
+    evidence: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert result to a JSON-serializable dictionary for records/<step>.json."""
-        return asdict(self)
+        record = asdict(self)
+        if record["evidence"] is None:
+            del record["evidence"]
+        return record
 
 
 def validate_step_name(name: str) -> str:
@@ -667,6 +673,13 @@ def resume_argv_for_completion(
             "Nothing was resumed. Install the engine that started it, or `--config force=1` discards "
             "the checkpoint and rebuilds the release."
         )
+    # Same argv is not same data: the inputs must be the content it started from (#627).
+    try:
+        release_identity.require_same_inputs(
+            started_record, step.inputs, use=f"resume {store_id}'s completion from {checkpoint}",
+        )
+    except release_identity.ReleaseIdentityError as exc:
+        raise ResumeRefusedError(str(exc)) from exc
     resume = [executed_argv[0], "complete-dense-resume", str(checkpoint)]
     for i, token in enumerate(executed_argv):
         name = token.split("=", 1)[0]
@@ -1235,12 +1248,41 @@ def refuse_rebuilding_published_releases(
         )
 
 
+def refuse_unevidenced_outputs(
+    scheduled: Iterable[tuple[Path | str, str]],
+    forced: Iterable[str] = frozenset(),
+    registry_root: Path | str | None = None,
+) -> None:
+    """Refuse a run that would reuse a staged gated completion that is not still the evidenced one (#627).
+
+    A record that succeeded is up to date as far as Snakemake can tell, so a
+    staged Store a gated completion's sequence left would be read by every
+    later step and published. It is held to the evidence of each stage that
+    has succeeded (`release_identity.require_sequence_evidence`), whatever
+    any register record says. A release with nothing staged has nothing to
+    reuse; a forced release rebuilds it under the start gate. Nothing is
+    deleted.
+    """
+    passed = frozenset(forced)
+    for root, store_id in _scheduled_releases(scheduled):
+        staged = paths.partial_store_path(store_id, root=root)
+        if store_id in passed or not staged.is_dir():
+            continue
+        steps = plan(load_bundle(store_id, registry_root=registry_root), artifact_root=root)
+        records = {step.name: read_record(paths.record_path(store_id, step.name, root=root)) for step in steps}
+        for phase in dict.fromkeys(step.phase for step in steps):
+            release_identity.require_sequence_evidence(
+                [step for step in steps if step.phase == phase], records, staged,
+            )
+
+
 def prepare_release_run(
     scheduled: Iterable[tuple[Path | str, str]],
     *,
     forced: Iterable[str] = frozenset(),
     stamp: str | None = None,
     completing: Iterable[str] = frozenset(),
+    registry_root: Path | str | None = None,
 ) -> list[Path]:
     """The entry point's preflight: refuse, then snapshot what a forced run may replace (#195).
 
@@ -1268,6 +1310,7 @@ def prepare_release_run(
         )
     refuse_pending_force_snapshots(releases)
     refuse_rebuilding_published_releases(releases, forced=forced_ids, completing=completing)
+    refuse_unevidenced_outputs(releases, forced=forced_ids, registry_root=registry_root)
     for root, store_id in releases:
         store_dir_p = paths.store_dir(store_id, root=root)
         if store_dir_p.is_dir():
@@ -1455,11 +1498,12 @@ def _finish_build_phase_publication(step: Step, store_id: str, root: Path) -> No
 def _record_completion_start(
     step: Step, executed_argv: list[str], store_id: str, root: Path, engine_commit: str
 ) -> None:
-    """Record the plan a fresh `complete-dense` starts from, before it can write a checkpoint (#305).
+    """Record the plan, engine and inputs a fresh `complete-dense` starts from, before it can write a checkpoint.
 
-    An interrupted completion is then resumed only from that plan
-    (`resume_argv_for_completion`), and by the engine that started it. A
-    resumed completion, and any other step, records nothing.
+    An interrupted completion is then resumed only from that plan, by the
+    engine that started it (#305), on the input content it could read at the
+    start (#627, `release_identity.require_same_inputs`). A resumed
+    completion, and any other step, records nothing.
     """
     if step.name == "complete" and executed_argv[1:2] == [COMPLETE_DENSE]:
         write_record_atomically(
@@ -1467,6 +1511,7 @@ def _record_completion_start(
                 "planned_argv": list(step.argv),
                 "checkpoint": str(paths.completion_checkpoint_path(store_id, root=root)),
                 "opengwasdb_rev": engine_commit,
+                "inputs": release_identity.input_evidence(step.inputs, strict=False),
             },
             paths.completion_start_path(store_id, root=root),
         )
@@ -1629,6 +1674,28 @@ def execute_step(
         _preflight_paths(store_id, resolved_root)
         _finish_build_phase_publication(step, store_id, resolved_root)
         _recover_pending_backup(store_id, resolved_root)
+
+    # A gated completion's sequence (`release_identity.bind_evidence`, #627) is
+    # refused before anything is cleaned up unless it can be evidenced: the
+    # producer starts only under an engine reviewed for its rule, on inputs
+    # whose content is read now; a later step reads the content it receives
+    # and its own inputs beside it.
+    rule = step.evidence_rule if not increment else None
+    started_inputs: list[dict[str, Any]] | None = None
+    received: dict[str, str] | None = None
+    if rule is not None and is_producing:
+        starter = required_engine.executable if required_engine is not None else step.argv[0]
+        release_identity.require_reviewed_producer(
+            rule,
+            get_opengwasdb_revision(executable=get_opengwasdb_executable(starter, env=env), env=env),
+            use=f"start {store_id}'s {step.argv[1]}",
+        )
+        started_inputs = release_identity.input_evidence(step.inputs)
+    elif rule is not None:
+        received = release_identity.store_digest(partial_store_p)
+        started_inputs = release_identity.input_evidence(
+            release_identity.own_inputs(step, paths.store_path(store_id, root=resolved_root))
+        )
 
     # 4. Clean up stale partial store before starting a fresh build (unless explicit resume)
     if is_producing and _lstat_exists(partial_store_p) and not resume:
@@ -1927,6 +1994,23 @@ def execute_step(
             stderr_captured = (stderr_captured or "") + f"\n{err_msg}"
             proc_error = FileNotFoundError(err_msg)
 
+    # A gated sequence's step records what it did, taken from its own run (#627).
+    evidence: dict[str, Any] | None = None
+    if success and rule is not None:
+        try:
+            if received is None:
+                evidence = release_identity.producer_evidence(
+                    step, executed_argv, ogdb_rev, started_inputs, partial_store_p,
+                )
+            else:
+                evidence = release_identity.later_step_evidence(
+                    step, received, started_inputs, paths.store_path(store_id, root=resolved_root), partial_store_p,
+                )
+        except release_identity.ReleaseIdentityError as exc:
+            success = False
+            exit_code = 1
+            stderr_captured = (stderr_captured or "") + f"\nEvidence error: {exc}"
+
     if success and increment and increment_outputs is not None:
         try:
             for output in increment_outputs:
@@ -1980,6 +2064,7 @@ def execute_step(
         stderr=stderr_captured or "",
         record_path=str(record_p),
         published_store=published_store_str,
+        evidence=evidence,
     )
 
     write_record_atomically(result.to_dict(), record_p)

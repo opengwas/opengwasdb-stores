@@ -208,6 +208,7 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "accepted_at": release.get("accepted_at"),
         "validated_at": validation.get("validated_at"),
         "notes": release.get("notes"),
+        "release_id": release_bundle.registered_release_id(bundle),
     }
     row = []
     for column, kind in STORE_COLUMNS.items():
