@@ -998,15 +998,13 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
     texts[ANALYSES_FILE] = "\n".join(lines) + "\n"
 
     drop_rows = {str(d.get("analysis_id")): d for d in inc.drops}
-    sidecar_names = {
-        p.name for p in (inc.root / SIDECARS_DIRNAME).glob("*.tsv") if p.name not in INCREMENT_LOCAL_SIDECARS
-    } if (inc.root / SIDECARS_DIRNAME).is_dir() else set()
+    sidecar_names = set(_sidecar_paths(inc.root))
     for relative in (bundle_module.QUALITY_CHECKS_SIDECAR, bundle_module.EXCLUSIONS_SIDECAR):
         if drop_rows and (b.root / relative).is_file():
             sidecar_names.add(Path(relative).name)
     if replaced:
-        for path in sorted((b.root / SIDECARS_DIRNAME).glob("*.tsv")):
-            if path.name in INCREMENT_LOCAL_SIDECARS or path.name in sidecar_names:
+        for path in _sidecar_paths(b.root).values():
+            if path.name in sidecar_names:
                 continue
             held = sorted(replaced & set(_sidecar_ids(path)))
             if held:
@@ -1060,6 +1058,14 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
                 side.append("\t".join(values.get(column, "") for column in side_header))
         texts[relative] = "\n".join(side) + "\n"
     return texts
+
+
+def _sidecar_paths(root: Path) -> dict[str, Path]:
+    """The sidecars under `root` a fold carries, by name: every `sidecars/*.tsv` but the increment-local ones."""
+    directory = root / SIDECARS_DIRNAME
+    if not directory.is_dir():
+        return {}
+    return {p.name: p for p in sorted(directory.glob("*.tsv")) if p.name not in INCREMENT_LOCAL_SIDECARS}
 
 
 def _sidecar_ids(path: Path) -> list[str]:

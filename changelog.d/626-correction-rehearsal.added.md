@@ -8,6 +8,10 @@
   in splice order, renumbers `analysis_index` and adds no removal exclusion. The rehearsal
   refuses a re-admission, a new id, a removal and a material change. It also refuses a changed
   headline sample size, a duplicate or foreign sidecar row, and a predecessor changed after it
-  was folded. `bundle-check`, the amendment check, the increment route and `increment.fold` now
+  was folded. A correction carries only its declared replacements, with no ordinary add or
+  drop. A declaration supersedes an earlier row only through its actual replacement row and the
+  same underlying Analysis, checked across sidecars. Eligibility is read from the bytes folded,
+  and the folded outcome keeps exactly one active row per id, no exclusion for an active id and
+  only reviewed opt-outs of per-variant N. `bundle-check`, the amendment check, the increment route and `increment.fold` now
   refuse any increment with a `corrections` key, whatever its value. Nothing is written and
   nothing is published.

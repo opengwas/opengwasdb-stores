@@ -67,6 +67,10 @@ case, the generator's own reviewed-input reader and header owner
 - **The rehearsal** (`ogstores.correction.rehearse`, in memory only):
   - one active row per id, renumbered in splice order, with sidecar rows swapped by id;
   - kept rows and old exclusions unchanged, and no removal exclusion added;
+  - a correction mixed with an ordinary add or drop refuses;
+  - eligibility is read again from the bytes the fold judges;
+  - the folded outcome is checked: exactly one active row per retained and corrected id, no
+    exclusion for an active id, one row per Analysis in a one-row sidecar;
   - a rebuild's derived manifest names each id once;
   - acceptance stays bound to the bytes, and the rehearsal is byte-stable and writes nothing.
 - **The ordinary entry points.** `increment.check`, `bundle-check`, the amendment check and
@@ -88,15 +92,22 @@ case, the generator's own reviewed-input reader and header owner
   - No duplicate or foreign rows.
   - No exclusion row for an active replacement.
   - The target identity unchanged.
+  - The source identity checked across sidecars, against the manifest or any predecessor row,
+    and refused when there is no predecessor identity to check it against.
   - Multi-row sidecars keep every other Analysis's rows.
 - **A repeated correction.**
   - The second correction supersedes the first, whose evidence stays in its own directory.
   - A predecessor changed after it was folded refuses the next correction.
+  - Supersession needs the actual replacement row: a published increment that declares an id
+    without carrying it supersedes nothing, so its predecessor's evidence is still checked.
+  - Each id keeps one entry in the folded manifest and sidecars.
   - A malformed or null historical declaration refuses before it can supersede.
 - **The study-count case**, on a bundle regenerated through the generator's header owner, with
   the fraction exclusions #618 already reviewed:
   - the reason must equal the independently reviewed one;
   - a remaining study-count N refuses, and so does a headline change;
+  - both fraction exclusions stand, apart from the study-count one and the build exclusion;
+  - given the reviewed mapping, every active opt-out of per-variant N is a reviewed one;
   - an imputation correction leaves the fraction exclusion as it is;
   - a legacy bundle without the column is directed to regenerate from its reviewed inputs.
 

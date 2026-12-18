@@ -163,20 +163,38 @@ class TestTheRehearsal(CorrectionTestCase):
         edit_increment(directory, corrections=[{**imputation("A1"), "reason": "another reason"}])
         self.refused("changed after the owner accepted it")
 
-    def test_kept_rows_and_old_exclusions_are_unchanged_beside_an_add_and_a_drop(self) -> None:
-        write_correction(self.root, rows=[row("N1"), row("A1")], corrections=[imputation("A1")],
-                         drops=[{"analysis_id": "A3", "reason": "fixture", "defect": False}])
+    def test_kept_rows_are_unchanged_and_the_old_exclusion_is_still_enforced(self) -> None:
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
         folded = correction.rehearse(self.load(), 1)
         before = {r["analysis_id"]: r for r in table((self.root / "analyses.tsv").read_text())}
         after = {r["analysis_id"]: r for r in table(folded["analyses.tsv"])}
-        self.assertEqual(ids(folded["analyses.tsv"]), ["A2", "X1", "A3", "N1", "A1"])
-        for kept in ("A2", "X1"):
+        for kept in ("A2", "X1", "A3"):
             self.assertEqual({k: v for k, v in after[kept].items() if k != "analysis_index"},
                              {k: v for k, v in before[kept].items() if k != "analysis_index"})
-        self.assertEqual(after["A3"]["inclusion_reason"], increment.removed_reason(1, "fixture"))
-        exclusions = table(folded["sidecars/exclusions.tsv"])
-        self.assertEqual([(r["analysis_id"], r["reason"]) for r in exclusions],
-                         [("X1", "no_build_eligible_rows"), ("A3", increment.removal_code(1))])
+        self.assertEqual(after["X1"]["exclude_from_build"], "true")
+        self.assertEqual([(r["analysis_id"], r["reason"]) for r in table(folded["sidecars/exclusions.tsv"])],
+                         [("X1", "no_build_eligible_rows")])
+
+    def test_a_correction_is_never_mixed_with_an_ordinary_add_or_drop(self) -> None:
+        self.rewrite(rows=[row("N1"), row("A1")], corrections=[imputation("A1")])
+        self.refused("carries only its declared replacements: 'N1' is an ordinary add")
+        self.rewrite(rows=[row("A1")], corrections=[imputation("A1")],
+                     drops=[{"analysis_id": "A3", "reason": "fixture", "defect": False}])
+        self.refused("carries no drops: 'A3' is an ordinary drop")
+
+    def test_eligibility_is_read_from_the_bytes_it_folds(self) -> None:
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        loaded = self.load()
+        recipe = self.root / "build.yaml"
+        recipe.write_text(recipe.read_text().replace("reference_completed", "observed_only"))
+        with self.assertRaisesRegex(correction.CorrectionRefused, "only a Reference-Completed Hybrid"):
+            correction.rehearse(loaded, 1)
+
+    def test_every_retained_and_corrected_id_has_exactly_one_active_row(self) -> None:
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=[*BASE_ROWS, row("A2")])
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        self.refused("'A2' has 2 active rows in analyses.tsv; each retained id has exactly one")
 
     def test_a_rebuild_from_the_rehearsed_bundle_names_each_retained_id_once(self) -> None:
         write_correction(self.root, rows=[row("A3"), row("A1")], corrections=[imputation("A3"), imputation("A1")])
@@ -354,6 +372,28 @@ class TestSidecarsAgreeById(CorrectionTestCase):
         (directory / "sidecars/analysis_targets.tsv").write_text("analysis_id\ttarget_ids\nA1\tENSG00000000001\n")
         correction.rehearse(self.load(), 1)
 
+    def test_the_source_identity_is_checked_across_sidecars_not_only_against_an_old_row(self) -> None:
+        (self.root / "sidecars/sd_estimation.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tsd\nA1\tS-A1\t1.0\nA2\tS-A2\t1.1\n")
+        (self.root / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA2\tS-A2\t2:1-2\n")
+        directory = write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / "sidecars/sd_estimation.tsv").write_text("analysis_id\tsource_analysis_id\tsd\nA1\tS-A1\t0.9\n")
+        (directory / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA1\tOTHER\t5:1-2\n")
+        self.refused("correction 'A1' changes source_analysis_id in sidecars/sparse_regions.tsv")
+        (directory / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA1\tS-A1\t5:1-2\n")
+        correction.rehearse(self.load(), 1)
+
+    def test_an_identity_with_no_predecessor_to_check_against_is_refused(self) -> None:
+        (self.root / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA2\tS-A2\t2:1-2\n")
+        directory = write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA1\tOTHER\t5:1-2\n")
+        self.refused("its source_analysis_id cannot be checked against its predecessor")
+
     def test_a_sidecar_with_several_rows_per_analysis_keeps_every_other_row(self) -> None:
         (self.root / "sidecars/sparse_regions.tsv").write_text(
             "analysis_id\tregion\nA1\t1:1-2\nA2\t2:1-2\nA1\t3:1-2\nA2\t4:1-2\n")
@@ -395,6 +435,27 @@ class TestRepeatedCorrection(CorrectionTestCase):
         write_correction(self.root, 2, rows=[row("A2")], corrections=[imputation("A2")])
         self.refused("'A2' in sidecars/ancestry.tsv is not increment 0001's", 2)
 
+    def test_supersession_needs_the_actual_replacement_row_not_the_declaration_alone(self) -> None:
+        self.publish_first()
+        ancestry = self.root / "sidecars/ancestry.tsv"
+        ancestry.write_text(ancestry.read_text().replace("A2\tEUR unmeasured", "A2\tAFR unrelated"))
+        # A published 0002 declaring A2 that carries only N1: it supersedes nothing.
+        second = write_correction(self.root, 2, rows=[row("N1")], corrections=[imputation("A2")], status="published")
+        self.assertTrue(second.is_dir())
+        errors = correction.contract_errors(self.load())
+        self.assertTrue(any("'A2' in sidecars/ancestry.tsv is not increment 0001's" in e for e in errors), errors)
+        self.assertTrue(any("increment 0002 carries only its declared replacements" in e for e in errors), errors)
+
+    def test_a_repeated_correction_keeps_one_history_entry_per_id(self) -> None:
+        self.publish_first()
+        second = write_correction(self.root, 2, rows=[row("A2")], corrections=[imputation("A2")],
+                                  qc_result="not_applicable")
+        accept(second)
+        folded = correction.rehearse(self.load(), 2)
+        for name in ("analyses.tsv", "sidecars/quality_checks.tsv", "sidecars/ancestry.tsv"):
+            self.assertEqual(ids(folded[name]).count("A2"), 1, name)
+        self.assertNotIn("A2", ids(folded["sidecars/exclusions.tsv"]))
+
     def test_a_historical_declaration_is_checked_before_it_supersedes(self) -> None:
         for broken, fragment in (
             ([{**imputation("A2"), "outcome": "defect_removal", "reason": ""}], "increment 0001: correction 'A2'"),
@@ -414,11 +475,12 @@ class TestStudyCountN(CorrectionTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        # The bundle as regenerated from the reviewed inputs #618 already has: A3's fraction exclusion.
-        self.reviewed_then = write_reviewed_input(self.scratch / "then.tsv", {"A3": FRACTION_REASON})
-        self.reviewed = write_reviewed_input(self.scratch / "now.tsv",
-                                             {"A3": FRACTION_REASON, "A2": STUDY_COUNT_REASON})
-        rows = [regenerated(r["analysis_id"], self.reviewed_then, excluded=code_of(r)) for r in BASE_ROWS]
+        # The bundle as regenerated from the reviewed inputs #618 already has: A3's and A4's fraction exclusions.
+        fractions = {"A3": FRACTION_REASON, "A4": FRACTION_REASON}
+        self.reviewed_then = write_reviewed_input(self.scratch / "then.tsv", fractions)
+        self.reviewed = write_reviewed_input(self.scratch / "now.tsv", {**fractions, "A2": STUDY_COUNT_REASON})
+        rows = [regenerated(r["analysis_id"], self.reviewed_then, excluded=code_of(r))
+                for r in [*BASE_ROWS, row("A4")]]
         self.columns = regenerated_columns(rows)
         shutil.rmtree(self.root)
         self.root = write_hybrid_bundle(self.registry, rows=rows, columns=self.columns)
@@ -433,8 +495,19 @@ class TestStudyCountN(CorrectionTestCase):
             self.load(), 1, reviewed_sample_size_exclusions=self.reviewed)["analyses.tsv"])}
         self.assertEqual(folded["A2"][REASON_COLUMN], STUDY_COUNT_REASON)
         self.assertEqual(folded["A2"]["sample_size"], "1000")
+        # Both existing fraction exclusions stand, apart from the study-count one and from the build exclusion.
         self.assertEqual(folded["A3"][REASON_COLUMN], FRACTION_REASON)
+        self.assertEqual(folded["A4"][REASON_COLUMN], FRACTION_REASON)
+        self.assertEqual({a: r["exclude_from_build"] for a, r in folded.items() if a != "X1"},
+                         dict.fromkeys(("A1", "A2", "A3", "A4"), ""))
         self.assertEqual(folded["A1"][REASON_COLUMN], "")
+
+    def test_only_reviewed_opt_outs_remain_active(self) -> None:
+        write_correction(self.root, rows=[self.corrected()], corrections=[study_count("A2")], columns=self.columns)
+        unreviewed = write_reviewed_input(self.scratch / "partial.tsv",
+                                          {"A3": FRACTION_REASON, "A2": STUDY_COUNT_REASON})
+        self.refused("active 'A4' carries a sample_size_column_exclusion_reason that is not reviewed",
+                     reviewed_sample_size_exclusions=unreviewed)
 
     def test_the_reason_must_be_the_independently_reviewed_one(self) -> None:
         self.rewrite(rows=[self.corrected(**{REASON_COLUMN: "sample size looks wrong"})],

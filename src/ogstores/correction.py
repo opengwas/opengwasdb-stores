@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from ogstores import bundle as bundle_module
 from ogstores import increment
 from ogstores.bundle import EXCLUSIONS_SIDECAR, Bundle
 
@@ -147,12 +148,94 @@ def _check(b: Bundle) -> _Checked:
             errors += malformed
             if found and inc.status != "withdrawn":
                 declared[inc.number] = found
-    contract = increment._contract(b, corrections={
-        n: frozenset(c.analysis_id for c in found) for n, found in declared.items()
-    })
+    by_number = {inc.number: inc for inc in increments}
+    for number in declared:
+        errors += _mixture_errors(by_number[number], declared[number])
+    replacing, identity = _replacements(increments, declared)
+    errors += identity
+    contract = increment._contract(b, corrections=replacing)
     errors += contract.errors
-    errors += _history_errors(b, increments, declared)
+    errors += _history_errors(b, increments, replacing)
     return _Checked(errors, contract, declared)
+
+
+def _row_ids(inc: increment.Increment) -> list[str]:
+    try:
+        return [r.get("analysis_id", "") for r in inc.rows()[1]] if inc.adds_rows else []
+    except increment.IncrementError:
+        return []
+
+
+def _mixture_errors(inc: increment.Increment, declared: list[Correction]) -> list[str]:
+    """A correction carries its declared replacements and nothing else: no ordinary add, replace or drop."""
+    where = f"increment {increment.directory_name(inc.number)}"
+    names = {c.analysis_id for c in declared}
+    found = [f"{where} carries only its declared replacements: {a!r} is an ordinary add, or an undeclared "
+             "replace, and belongs in an increment of its own" for a in dict.fromkeys(_row_ids(inc)) if a not in names]
+    found += [f"{where} carries no drops: {a!r} is an ordinary drop, and belongs in an increment of its own"
+              for a in inc.drop_ids]
+    return found
+
+
+@dataclass(frozen=True)
+class _Evidence:
+    """One version of an Analysis: its `analyses.tsv` row and its rows in each folded sidecar."""
+
+    row: Mapping[str, str]
+    tables: Mapping[str, tuple[list[str], list[list[str]]] | None]
+
+
+def _tables(root: Path) -> dict[str, tuple[list[str], list[list[str]]] | None]:
+    return {name: _sidecar(path) for name, path in increment._sidecar_paths(root).items()}
+
+
+def _replacements(increments: list[increment.Increment],
+                  declared: Mapping[int, list[Correction]]) -> tuple[dict[int, frozenset[str]], list[str]]:
+    """The ids each declaring increment actually replaces, and why a published one may not supersede.
+
+    Supersession is never read from a declaration alone: an id counts only
+    when the increment carries its replacement row, and, for a published
+    increment, when that replacement is the same underlying Analysis as the
+    earlier published increment's retained evidence. A predecessor that is
+    the bundle's own row is checked when it is rehearsed; its immutable
+    original is the publication stage's (#626's later stage).
+    """
+    replacing: dict[int, frozenset[str]] = {}
+    found: list[str] = []
+    held: dict[str, increment.Increment] = {}
+    for inc in increments:
+        if inc.status == "withdrawn":
+            continue
+        rows: dict[str, Mapping[str, str]] = {}
+        try:
+            rows = {r.get("analysis_id", ""): r for r in inc.rows()[1]} if inc.adds_rows else {}
+        except increment.IncrementError:
+            pass
+        names = [c.analysis_id for c in declared.get(inc.number, [])]
+        ids = {a for a in names if a in rows}
+        if inc.status == "published":
+            try:
+                carried = _tables(inc.root)
+                for analysis_id in sorted(ids):
+                    predecessor = held.get(analysis_id)
+                    if predecessor is None:
+                        continue
+                    before_rows = {r.get("analysis_id", ""): r for r in predecessor.rows()[1]}
+                    problems = _identity_errors(
+                        f"increment {increment.directory_name(inc.number)}: correction {analysis_id!r}",
+                        analysis_id, _Evidence(before_rows[analysis_id], _tables(predecessor.root)),
+                        _Evidence(rows[analysis_id], carried))
+                    if problems:
+                        found += problems
+                        ids.discard(analysis_id)
+            except increment.IncrementError as exc:
+                found.append(str(exc))
+                ids = set()
+            for analysis_id in rows:
+                held[analysis_id] = inc
+        if names:
+            replacing[inc.number] = frozenset(ids)
+    return replacing, found
 
 
 def contract_errors(b: Bundle) -> list[str]:
@@ -207,7 +290,8 @@ def errors(b: Bundle, number: int, *,
             continue
         replaced.add(analysis_id)
         found += _row_errors(name, declared, contract.header, before, after, reviewed_sample_size_exclusions)
-    found += _sidecar_errors(b, inc, where, [r.get("analysis_id", "") for r in rows], replaced)
+    found += _sidecar_errors(b, inc, where, [r.get("analysis_id", "") for r in rows],
+                             {a: (current[a], replacements[a]) for a in replaced})
     return list(dict.fromkeys(found))
 
 
@@ -220,8 +304,8 @@ def _row_errors(name: str, declared: Correction, header: list[str], before: Mapp
         if column == "analysis_index" or column in permitted or before.get(column) == after.get(column):
             continue
         if column in MATERIAL_COLUMNS:
-            found.append(f"{name} changes {column}, a material change: a new Store ID (ADR 0004)")
-        elif column in HEADLINE_N_COLUMNS:
+            continue  # judged by `_identity_errors`, with the sidecars
+        if column in HEADLINE_N_COLUMNS:
             found.append(f"{name} changes {column}: a correction keeps the headline sample size and excludes "
                          "per-variant N only")
         else:
@@ -263,20 +347,50 @@ def _rows_for(table: tuple[list[str], list[list[str]]] | None, analysis_id: str)
     return [r for r in body if r[at] == analysis_id]
 
 
-def _folded_sidecars(root: Path) -> dict[str, Path]:
-    directory = root / increment.SIDECARS_DIRNAME
-    if not directory.is_dir():
-        return {}
-    return {p.name: p for p in sorted(directory.glob("*.tsv")) if p.name not in increment.INCREMENT_LOCAL_SIDECARS}
+def _identity_errors(name: str, analysis_id: str, before: _Evidence, after: _Evidence) -> list[str]:
+    """`after` is the same underlying Analysis as `before`: its source, Trait, selection and targets.
+
+    The source identity is the manifest's `source_analysis_id` where the row
+    carries one, else every one the predecessor's sidecars record, in any
+    sidecar: a replacement's sidecar row is checked whether or not the
+    predecessor had a row in that same sidecar.
+    """
+    found = [f"{name} changes {column}, a material change: a new Store ID (ADR 0004)"
+             for column in sorted(MATERIAL_COLUMNS)
+             if column in after.row and before.row.get(column) != after.row.get(column)]
+    for table in sorted(IDENTITY_SIDECARS):
+        if _rows_for(before.tables.get(table), analysis_id) != _rows_for(after.tables.get(table), analysis_id):
+            found.append(f"{name} changes its row in sidecars/{table}, its identity: a new Store ID (ADR 0004)")
+    expected = {before.row["source_analysis_id"]} if before.row.get("source_analysis_id") else {
+        value for table in before.tables.values() for value in _source_ids(table, analysis_id)
+    }
+    for table_name, table in sorted(after.tables.items()):
+        carried = _source_ids(table, analysis_id)
+        if not carried or carried <= expected:
+            continue
+        if expected:
+            found.append(f"{name} changes source_analysis_id in sidecars/{table_name}, a material change: a new "
+                         "Store ID (ADR 0004)")
+        else:
+            found.append(f"{name} carries {sorted(carried)} in sidecars/{table_name}, but its source_analysis_id "
+                         "cannot be checked against its predecessor, which records none")
+    return found
 
 
-def _sidecar_errors(b: Bundle, inc: increment.Increment, where: str, own: list[str], replaced: set[str]) -> list[str]:
+def _source_ids(table: tuple[list[str], list[list[str]]] | None, analysis_id: str) -> set[str]:
+    if table is None or "source_analysis_id" not in table[0]:
+        return set()
+    at = table[0].index("source_analysis_id")
+    return {r[at] for r in _rows_for(table, analysis_id) if r[at]}
+
+
+def _sidecar_errors(b: Bundle, inc: increment.Increment, where: str, own: list[str],
+                    replaced: Mapping[str, tuple[Mapping[str, str], Mapping[str, str]]]) -> list[str]:
     """The increment's sidecars name only its own rows, once where the schema says once; replacements agree by id."""
     found: list[str] = []
-    carried: dict[str, tuple[list[str], list[list[str]]] | None] = {}
     try:
-        for name, path in _folded_sidecars(inc.root).items():
-            table = carried[name] = _sidecar(path)
+        carried = _tables(inc.root)
+        for name, table in carried.items():
             if table is None:
                 if replaced:
                     found.append(f"{where}: sidecars/{name} names no analysis_id, so it cannot agree by id")
@@ -291,47 +405,37 @@ def _sidecar_errors(b: Bundle, inc: increment.Increment, where: str, own: list[s
             if name == Path(EXCLUSIONS_SIDECAR).name:
                 found += [f"{where}: an active replacement carries no exclusion: {a!r}" for a in sorted(replaced)
                           if a in ids]
-        for name, path in _folded_sidecars(b.root).items():
-            table = _sidecar(path)
-            if table is None:
-                continue
-            for analysis_id in sorted(replaced):
-                before, after = _rows_for(table, analysis_id), _rows_for(carried.get(name), analysis_id)
-                if before and not after:
+        held = _tables(b.root)
+        for analysis_id, (before, after) in sorted(replaced.items()):
+            for name, table in held.items():
+                if _rows_for(table, analysis_id) and not _rows_for(carried.get(name), analysis_id):
                     found.append(f"{where}: sidecars/{name} has no row for replaced {analysis_id!r}: a "
                                  "replacement takes its own sidecar rows")
-                if name in IDENTITY_SIDECARS and before != after:
-                    found.append(f"{where}: correction {analysis_id!r} changes its row in sidecars/{name}, its "
-                                 "identity: a new Store ID (ADR 0004)")
-                if before and after and "source_analysis_id" in table[0]:
-                    at = table[0].index("source_analysis_id")
-                    if {r[at] for r in before} != {r[at] for r in after}:
-                        found.append(f"{where}: correction {analysis_id!r} changes source_analysis_id in "
-                                     f"sidecars/{name}, a material change: a new Store ID (ADR 0004)")
+            found += _identity_errors(f"{where}: correction {analysis_id!r}", analysis_id,
+                                      _Evidence(before, held), _Evidence(after, carried))
     except increment.IncrementError as exc:
         found.append(f"{where}: {exc}")
     return found
 
 
 def _history_errors(b: Bundle, increments: list[increment.Increment],
-                    declared: Mapping[int, list[Correction]]) -> list[str]:
+                    replacing: Mapping[int, frozenset[str]]) -> list[str]:
     """Each published increment's active rows still carry its own sidecar evidence in the bundle.
 
-    A row a later published correction replaced, or a later published
-    increment dropped, is history: it is not looked for.
+    A row a later published correction actually replaced (`_replacements`),
+    or a later published increment dropped, is history: it is not looked for.
     """
     published = [inc for inc in increments if inc.status == "published"]
     found: list[str] = []
     try:
-        bundle_sidecars = {name: _sidecar(path) for name, path in _folded_sidecars(b.root).items()}
+        bundle_sidecars = _tables(b.root)
         for inc in published:
             later = [other for other in published if other.number > inc.number]
-            retired = {c.analysis_id for other in later for c in declared.get(other.number, [])}
+            retired = {a for other in later for a in replacing.get(other.number, frozenset())}
             retired |= {a for other in later for a in other.drop_ids}
             _, rows = inc.rows()
             active = [r.get("analysis_id", "") for r in rows if r.get("analysis_id", "") not in retired]
-            for name, path in _folded_sidecars(inc.root).items():
-                own = _sidecar(path)
+            for name, own in _tables(inc.root).items():
                 if own is None:
                     continue
                 for analysis_id in active:
@@ -353,16 +457,64 @@ def _snapshot(root: Path) -> str:
     return digest.hexdigest()
 
 
+def _outcome_errors(b: Bundle, texts: Mapping[str, str], reviewed: Mapping[str, str] | None) -> list[str]:
+    """The folded bundle's contract, checked on what the fold returned.
+
+    Every active id has exactly one row and no exclusion row, a one-row
+    sidecar holds one row per Analysis, and, given the reviewed mapping, every
+    active opt-out of per-variant N is the reviewed one.
+    """
+    def lines(relative: str) -> list[list[str]]:
+        text = texts.get(relative)
+        if text is None:
+            path = b.root / relative
+            text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        return [line.split("\t") for line in text.splitlines()]
+
+    found: list[str] = []
+    header, *body = lines(increment.ANALYSES_FILE)
+    rows = [dict(zip(header, r)) for r in body]
+    active = [r.get("analysis_id", "") for i, r in enumerate(rows) if not increment._excluded(r, i)]
+    for analysis_id in dict.fromkeys(active):
+        if active.count(analysis_id) > 1:
+            found.append(f"{analysis_id!r} has {active.count(analysis_id)} active rows in analyses.tsv; each "
+                         "retained id has exactly one")
+        elif [r.get("analysis_id") for r in rows].count(analysis_id) > 1:
+            found.append(f"{analysis_id!r} is both active and excluded in analyses.tsv; a correction never re-admits")
+    for relative in sorted({f"{increment.SIDECARS_DIRNAME}/{n}" for n in ONE_ROW_SIDECARS} | {EXCLUSIONS_SIDECAR}):
+        table = lines(relative)
+        if not table or "analysis_id" not in table[0]:
+            continue
+        ids = [r[table[0].index("analysis_id")] for r in table[1:]]
+        if relative == EXCLUSIONS_SIDECAR:
+            found += [f"active {a!r} has an exclusion row in {relative}" for a in dict.fromkeys(active) if a in ids]
+        else:
+            found += [f"{relative} has {ids.count(a)} rows for {a!r}; it holds one per Analysis"
+                      for a in dict.fromkeys(ids) if ids.count(a) > 1]
+    if reviewed is not None and SAMPLE_SIZE_EXCLUSION_COLUMN in header:
+        for i, r in enumerate(rows):
+            analysis_id, value = r.get("analysis_id", ""), r.get(SAMPLE_SIZE_EXCLUSION_COLUMN, "")
+            if value and not increment._excluded(r, i) and reviewed.get(analysis_id) != value:
+                found.append(f"active {analysis_id!r} carries a {SAMPLE_SIZE_EXCLUSION_COLUMN} that is not reviewed: "
+                             f"{value!r}; only the reviewed opt-outs the generator reads remain")
+    return found
+
+
 def rehearse(b: Bundle, number: int, *,
              reviewed_sample_size_exclusions: Mapping[str, str] | None = None) -> dict[str, str]:
     """The bundle files increment `number`'s declared correction would fold into; nothing is written.
 
     `reviewed_sample_size_exclusions` is the reviewed `analysis_id -> reason`
     mapping the generator reads, needed only for a study-count correction.
-    Raises `CorrectionRefused` naming every condition it fails, or when the
-    bundle changes between the check and the fold.
+    The bundle is read again from its files, so eligibility, the checks and
+    the fold all judge the same bytes. Raises `CorrectionRefused` naming every
+    condition it fails, including the folded outcome's, or when the bundle
+    changes between the check and the fold.
     """
+    if b.root.name != b.store_id:
+        raise CorrectionRefused(f"{b.store_id}: its bundle is not at <registry>/{b.store_id}")
     before = _snapshot(b.root)
+    b = bundle_module.load(b.store_id, registry_root=b.root)
     found = errors(b, number, reviewed_sample_size_exclusions=reviewed_sample_size_exclusions)
     if found:
         raise CorrectionRefused(f"{b.store_id}: " + "; ".join(found))
@@ -371,6 +523,9 @@ def rehearse(b: Bundle, number: int, *,
         texts = increment._fold(b, increment.get(b, number), replaced)
     except increment.IncrementError as exc:
         raise CorrectionRefused(f"{b.store_id}: {exc}") from exc
+    found = _outcome_errors(b, texts, reviewed_sample_size_exclusions)
+    if found:
+        raise CorrectionRefused(f"{b.store_id}: " + "; ".join(found))
     if _snapshot(b.root) != before:
         raise CorrectionRefused(f"{b.store_id}: the bundle changed while increment {number} was rehearsed")
     return texts

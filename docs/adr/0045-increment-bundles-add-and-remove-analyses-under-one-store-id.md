@@ -764,24 +764,38 @@ work and the real reviewed inputs.
   that Analysis's own id. It needs one admitted row in the increment, and that row may not also
   be dropped. An excluded audit row is never re-admitted, and a new id is an add. Any other
   row whose id the bundle already holds is still refused by §2.
+- **A correction stands alone.** An increment that declares a correction carries exactly its
+  declared replacements: no ordinary add, undeclared replace or drop. Each of those is an
+  increment of its own, under §2's unchanged rules.
 - **Sidecars agree by id.** An increment that corrects may name only its own rows in its
   sidecars. It holds one row per Analysis where the schema says one: quality checks, ancestry,
   SD estimation and targets. A sidecar such as `sparse_regions.tsv` keeps several. It carries
   no exclusion row for an active replacement. It carries a row for the replaced Analysis in
   every sidecar that held one. The fold swaps exactly the replaced Analysis's rows, so every
-  other Analysis's rows, several per Analysis included, are kept.
+  other Analysis's rows, several per Analysis included, are kept. Its `source_analysis_id`, in
+  any sidecar, is the manifest's where the row carries one, else one its predecessor recorded in
+  any sidecar. With no predecessor identity to check against, it refuses.
 - **History before supersession.** Every declaration is held to its exact shape, published and
-  withdrawn ones included. Only a well-formed declaration spares its ids §2's refusal or
-  supersedes an earlier row. A published increment's active rows must still carry its own
+  withdrawn ones included. A declaration alone supersedes nothing. An id is replaced only when
+  a well-formed declaration's increment carries its actual replacement row and, for a
+  published increment, that row and its sidecars are the same underlying Analysis as the
+  earlier published increment's retained evidence. Only such an id is spared §2's refusal or
+  retires an earlier row. A published increment's active rows must still carry its own
   sidecar evidence in the bundle. A predecessor changed after it was folded therefore refuses
   the next correction. A superseded row and its evidence stay in their own
-  `increments/<nnnn>/`.
+  `increments/<nnnn>/`. Where the predecessor is the bundle's own row, its immutable original
+  is the publication stage's.
 - **The fold.** `increment.fold(b, n)` keeps its signature and refuses any increment with a
   `corrections` key, whatever its value: null, empty, a mapping or a list. Only
   `ogstores.correction.rehearse` reaches the private fold with the validated ids, and only
   after the checks above, on the bytes it checked. It removes the replaced Analysis's active
   row and sidecar rows. It appends the increment's rows after the kept rows in ADR 0112 §2's
-  splice order, and renumbers `analysis_index`. It writes no removal exclusion.
+  splice order, and renumbers `analysis_index`. It writes no removal exclusion. The rehearsal
+  reads the bundle again from its files, so eligibility, the checks and the fold judge the
+  same bytes, and it checks the folded outcome: exactly one active row for every retained and
+  corrected id, no exclusion row for an active id, one row per Analysis in a one-row sidecar
+  and, given the reviewed mapping, only reviewed opt-outs of per-variant N. The build exclusions
+  and the reviewed fraction exclusions stay as they were, apart from the study-count one.
 - **Still refused.** `increment.check` refuses any `corrections` key. That covers
   `bundle-check`, `amendment.increment_changes`, and so the route's plan, stage and
   publication. `ogstores.correction` writes nothing, and no publication module imports it.

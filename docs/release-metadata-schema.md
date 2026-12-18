@@ -1098,10 +1098,11 @@ ADR 0045's amendment of 17 December 2026 (#625) records the conditions under whi
 
 `ogstores.correction.rehearse(bundle, n, reviewed_sample_size_exclusions=…)` checks a declared correction and folds it in memory only, through the same fold. It never writes. It reports every refusal at once:
 
-- **The declaration.** Each entry has exactly its three keys, and no id is coerced. Earlier increments' declarations are held to the same shape.
+- **The declaration.** Each entry has exactly its three keys, and no id is coerced. Earlier increments' declarations are held to the same shape. An increment that declares a correction carries only its declared replacements, with no add or drop.
 - **The replacement row.** It replaces only an admitted Analysis, once, and is not excluded. It keeps the source, the Trait, the selection and the headline sample size. For `study_count_n_excluded`, its `sample_size_column_exclusion_reason` equals the reviewed reason the generator reads (`release_policy.sample_size_column_exclusions`). A bundle without that column must be regenerated from its reviewed inputs first.
 - **The sidecars.** They name only the increment's own rows, once each in a one-row-per-Analysis sidecar. They carry no exclusion for the replacement, a row in every sidecar the predecessor had one in, and the same target identity.
-- **Earlier increments.** Every published increment's active rows still match its own sidecar evidence.
+- **Earlier increments.** Every published increment's active rows still match its own sidecar evidence. A declaration supersedes an earlier row only when its increment carries the actual replacement row, and the same underlying Analysis as the predecessor's retained evidence.
+- **The folded outcome.** Exactly one active row per retained and corrected id, no exclusion row for an active id, one row per Analysis in a one-row sidecar and, given the reviewed mapping, only reviewed opt-outs of per-variant N. The rehearsal reads the bundle again from its files, so eligibility is judged on the bytes it folds.
 
 The fold moves the replacement after the kept rows, renumbers `analysis_index`, and swaps exactly that Analysis's sidecar rows.
 
