@@ -59,9 +59,9 @@ threadpoolctl = ">=3.0"
 # The `ld-build` extra is pgenlib, which `opengwasdb clump` needs to read the
 # HGDP+1kGP Genotype Stores the Clumps step maps ancestries to (stores#522;
 # without it the step refuses each one as "reading a pgen needs pgenlib").
-# TEMPORARY (epic #579, #627): the engine follows #579's integration branch, whose
-# merge 13d21ff4 is the one reviewed for the paired content digest and the
-# reference-N rule; it returns to `main` with #579's merge and the release-pin review.
+# TEMPORARY (epic #579, #627): the engine follows #579's integration branch, locked
+# at the merge of the paired content digest that docs/data/reviewed-producers.json
+# records as accepted. It returns to `main` with #579's merge and the release-pin review.
 opengwasdb = { git = "https://github.com/opengwas/opengwasdb", branch = "orch/579-per-variant-n", extras = ["ld-build"] }
 # The yardstick reads LD Stores and Genotype Stores through ogquery (#504), never the
 # engine (docs/architecture/engine-imports-baseline.yaml), so it declares ogquery itself,

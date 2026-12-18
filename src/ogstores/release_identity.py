@@ -73,8 +73,9 @@ _REVISION = re.compile(r"^(?P<store>OGS-\d{5})-r(?P<n>[0-9]+)(?:" + re.escape(CO
 
 #: The command that resumes an interrupted `complete-dense` from its checkpoint.
 RESUMED_COMPLETION: str = "complete-dense-resume"
-#: The completion rule #587 rules: the reference N is each Analysis's largest stored N
-#: (opengwasdb ADR 0116 decision 2, as amended 14 Dec 2026).
+#: The completion rule #587 rules (opengwasdb ADR 0116 decision 2, as amended 14 Dec 2026):
+#: an Analysis that keeps per-variant N has as its reference N the largest N it stores;
+#: any other Analysis keeps its recorded `sample_size`.
 REFERENCE_N_RULE: str = "opengwasdb.completion.reference-n.largest-stored-n"
 #: The rule each gated completion command must have applied, by the command the plan names.
 INTENDED_RULES: Mapping[str, str] = {"complete-hybrid": REFERENCE_N_RULE}
