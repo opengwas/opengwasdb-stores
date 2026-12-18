@@ -134,7 +134,7 @@ def _increment_steps(
         for path in build.inputs
     ]
     axis_input = _required_path_option(build_argv, "--variant-reference")
-    panel_inputs = _path_options(build_argv, "--reference-panel")
+    panel_inputs = plan.path_options(build_argv, "--reference-panel")
     for path in (axis_input, *panel_inputs):
         if path not in build_inputs:
             build_inputs.append(path)
@@ -145,7 +145,9 @@ def _increment_steps(
         observed if path == parent else path
         for path in complete.inputs
     ]
-    complete_inputs.append(_required_path_option(complete_argv, "--ld-panel"))
+    ld_panel = _required_path_option(complete_argv, "--ld-panel")
+    if ld_panel not in complete_inputs:  # a Hybrid's plan already names it (#627)
+        complete_inputs.append(ld_panel)
     if cpra:
         complete_argv.extend(("--increment-of", str(parent)))
         complete_inputs.append(parent)
@@ -162,22 +164,8 @@ def _increment_steps(
     ]
 
 
-def _path_options(argv: list[str], flag: str) -> list[Path]:
-    inputs: list[Path] = []
-    for i, token in enumerate(argv):
-        name, inline, value = token.partition("=")
-        if name != flag:
-            continue
-        if not inline:
-            value = argv[i + 1] if i + 1 < len(argv) else ""
-        if not value or value.startswith("--"):
-            raise ValueError(f"{argv[1]} requires a path for {flag}")
-        inputs.append(Path(value))
-    return inputs
-
-
 def _required_path_option(argv: list[str], flag: str) -> Path:
-    inputs = _path_options(argv, flag)
+    inputs = plan.path_options(argv, flag)
     if len(inputs) != 1:
         raise ValueError(f"{argv[1]} for an Increment needs exactly one declared {flag} path")
     return inputs[0]

@@ -458,6 +458,27 @@ def require_same_inputs(started: Mapping[str, Any], inputs: Iterable[Path | str]
         )
 
 
+def own_inputs(step: Any, store: Path | str) -> list[Path]:
+    """A later gated step's inputs other than the `store` it works on: the content it reads beside it (#627)."""
+    return [Path(item) for item in step.inputs if Path(item) != Path(store)]
+
+
+def later_step_evidence(
+    step: Any, received: Mapping[str, str], started: list[dict[str, Any]], store: Path | str, staged: Path,
+    *, runner: Runner | None = None,
+) -> dict[str, Any]:
+    """A later gated step's record, taken after it succeeded: what it received, its own inputs, what it left.
+
+    `started` is the evidence of its `own_inputs` from before it ran; they
+    must read the same now.
+    """
+    if input_evidence(own_inputs(step, store), runner=runner) != started:
+        raise ReleaseIdentityError(
+            f"the inputs of {step.name} changed while the step ran; its output is kept, and is not accepted"
+        )
+    return {"received": dict(received), "resulting": store_digest(staged, runner=runner), "inputs": started}
+
+
 def producer_evidence(
     step: Any, executed_argv: Sequence[str], engine_commit: str, started: list[dict[str, Any]], staged: Path,
     *, runner: Runner | None = None,
@@ -493,7 +514,9 @@ def require_sequence_evidence(
     for it (the engine its record ran), the plan's argv and inputs, the
     inputs' content now, and its output; each later step received what the
     one before it left, and the last left the staged Store's bytes now.
-    Nothing is read from a record's command name. The stages up to the first
+    A later step also read its own inputs (an LD Store, a reference) at the
+    content they hold now. Nothing is read from a record's command name. The
+    stages up to the first
     without a successful record are checked: `register` has already required
     them all; a retry's preflight checks those it would reuse. Returns the
     staged Store's digest, or None when the phase is not gated or its
@@ -502,6 +525,7 @@ def require_sequence_evidence(
     sequence = [step for step in bind_evidence(steps) if step.evidence_rule is not None]
     if not sequence:
         return None
+    store = sequence[0].outputs[0]
 
     def refuse(step: Any, why: str) -> ReleaseIdentityError:
         return ReleaseIdentityError(
@@ -530,6 +554,8 @@ def require_sequence_evidence(
         else:
             if evidence.get("received") != expected:
                 raise refuse(step, "received other content than the step before it left")
+            if evidence.get("inputs") != input_evidence(own_inputs(step, store), runner=runner):
+                raise refuse(step, "does not name exactly the plan's inputs at their content now")
             expected = evidence.get("resulting")
         if not (isinstance(expected, Mapping) and expected.get("algorithm") == STORE_DIGEST_ALGORITHM
                 and isinstance(expected.get("sha256"), str) and _SHA256.match(expected["sha256"])):

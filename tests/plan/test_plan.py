@@ -466,7 +466,8 @@ class TestPlanDense(unittest.TestCase):
             Step(
                 name="clump",
                 argv=["opengwasdb", "clump", str(store_p), *pairs],
-                inputs=[store_p],
+                # Each LD Store is an input (#627); a pre-CPRA recipe still schedules on none.
+                inputs=[store_p, Path("/ld/AFR"), Path("/ld/EUR")],
                 outputs=[store_p],
             ),
         )
@@ -2228,7 +2229,8 @@ class TestPlanCPRAReferences(unittest.TestCase):
             "--release-id", "OGS-00011-completed", *self.REFERENCES,
             "--ld-panel", "/fixture/ld/panel", "--ancestry", "EUR", "--n-workers", "3",
         ])
-        self.assertEqual(steps["complete"].inputs, [self.STORE, *refs])
+        # The LD panel it completes from is an input, bound by content (#627).
+        self.assertEqual(steps["complete"].inputs, [self.STORE, Path("/fixture/ld/panel"), *refs])
         # Clumps run once, on the completed Store; the build phase stays what the
         # Observed-Only Store was published with (ADR 0037, #606).
         record_check()

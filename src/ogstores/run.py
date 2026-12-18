@@ -1678,7 +1678,8 @@ def execute_step(
     # A gated completion's sequence (`release_identity.bind_evidence`, #627) is
     # refused before anything is cleaned up unless it can be evidenced: the
     # producer starts only under an engine reviewed for its rule, on inputs
-    # whose content is read now; a later step reads the content it receives.
+    # whose content is read now; a later step reads the content it receives
+    # and its own inputs beside it.
     rule = step.evidence_rule if not increment else None
     started_inputs: list[dict[str, Any]] | None = None
     received: dict[str, str] | None = None
@@ -1692,6 +1693,9 @@ def execute_step(
         started_inputs = release_identity.input_evidence(step.inputs)
     elif rule is not None:
         received = release_identity.store_digest(partial_store_p)
+        started_inputs = release_identity.input_evidence(
+            release_identity.own_inputs(step, paths.store_path(store_id, root=resolved_root))
+        )
 
     # 4. Clean up stale partial store before starting a fresh build (unless explicit resume)
     if is_producing and _lstat_exists(partial_store_p) and not resume:
@@ -1994,12 +1998,14 @@ def execute_step(
     evidence: dict[str, Any] | None = None
     if success and rule is not None:
         try:
-            if started_inputs is not None:
+            if received is None:
                 evidence = release_identity.producer_evidence(
                     step, executed_argv, ogdb_rev, started_inputs, partial_store_p,
                 )
             else:
-                evidence = {"received": received, "resulting": release_identity.store_digest(partial_store_p)}
+                evidence = release_identity.later_step_evidence(
+                    step, received, started_inputs, paths.store_path(store_id, root=resolved_root), partial_store_p,
+                )
         except release_identity.ReleaseIdentityError as exc:
             success = False
             exit_code = 1

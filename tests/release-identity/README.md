@@ -43,11 +43,14 @@ runs.
    interruption. An old, unknown or unidentified engine, or a
    reviewed one without the digest never starts, keeping an older staged
    Store; an input changed during the run fails the step, keeping its output;
-   a later step does not start on a Store it cannot digest.
+   a later step does not start on a Store it cannot digest, or without an
+   LD Store it reads, and fails when one changes while it runs. A missing
+   LD panel never starts the completion.
 7. **`register_release`, every stage**: a record without evidence; a
    receipt naming another rule, engine, planned or executed argv, inputs or
    input path, digest algorithm or a malformed digest; an unreviewed engine
-   in the record; changed source bytes at the same path; a same-size
+   in the record; changed source, LD panel or LD Store bytes at the same
+   path (here and in the preflight); a same-size
    substitution the fingerprint cannot see; bytes changed between two steps;
    and stale later records from before a retry all refuse.
 8. **`prepare_release_run` and `complete_publication`**: a staged Store that
@@ -59,10 +62,22 @@ runs.
    ones refuse without suggesting force; under today's engine a Dense
    completion resumes, and so does a start record from before #627; a Store
    input read at the start must still be read.
-10. **Input digests**: a file is named by its bytes; a directory by every
+10. **Planned inputs**: a Hybrid completion names the LD panel its
+    `--ld-panel` passes, either spelling, and is not planned without one; a
+    post step names each LD Store it is given, and only CPRA recipes are
+    scheduled on them; a Dense completion's inputs are unchanged.
+11. **The workflow itself**: the real Snakefile runs the completion under a
+    fake engine whose install names the reviewed commit. Its pin guard
+    refuses that engine, which is not the locked one, and the test then
+    stands that one check down; the record is `complete-hybrid`'s with the panel's digest; a panel
+    changed at the same path refuses at `completion_register`, keeping the
+    Validation Record and published Store; a forced rerun of `complete`
+    publishes from the new panel. It takes about 30 s: Snakemake starts a
+    process for each of the phase's jobs.
+12. **Input digests**: a file is named by its bytes; a directory by every
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.
-11. **Pinned lookup from the catalogue**: the Analysis Catalog is built, its
+13. **Pinned lookup from the catalogue**: the Analysis Catalog is built, its
    `stores.release_id` read, and `release_identity.resolve` follows it through
    a cutover, an unpublished retry, an in-place addition (live and archived)
    and an ambiguous pin. A refused publication leaves other Stores' rows.

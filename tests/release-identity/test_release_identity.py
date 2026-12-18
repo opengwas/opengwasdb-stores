@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -35,7 +36,7 @@ from unittest.mock import patch
 import yaml
 
 from analysis_catalog import build as catalog_build
-from ogstores import bundle, engine, paths, register, release_identity, run
+from ogstores import bundle, engine, manifest, paths, register, release_identity, run
 from ogstores import store_info as store_info_module
 from ogstores.plan import OBSERVED_VIEW_CHECK_STEP, plan
 from ogstores.release_identity import ReleaseIdentityError
@@ -97,7 +98,7 @@ def fake_store(path: Path, release_id: str, content: str, *, store_id: str = STO
 
 def write_bundle(root: Path, *, completes: bool, revision: Any = None, store_id: str = STORE_ID,
                  layout: str = "dense", build_options: dict[str, Any] | None = None,
-                 complete_options: dict[str, Any] | None = None) -> bundle.Bundle:
+                 complete_options: dict[str, Any] | None = None, post: dict[str, Any] | None = None) -> bundle.Bundle:
     """A registry bundle, Observed-Only or completing its own Store, that the Analysis Catalog also reads."""
     stores, artifacts = root / "stores", root / "artifacts"
     (stores / store_id).mkdir(parents=True, exist_ok=True)
@@ -112,7 +113,7 @@ def write_bundle(root: Path, *, completes: bool, revision: Any = None, store_id:
     build: dict[str, Any] = {
         "store_id": store_id, "layout": layout,
         "completion_state": "reference_completed" if completes else "observed_only",
-        "post": {"top_hits": False, "rho": False, "overview": True, "validate": True},
+        "post": {"top_hits": False, "rho": False, "overview": True, "validate": True, **(post or {})},
         "build": {
             "command": "build-hybrid" if hybrid else "build-dense-vcf",
             "options": build_options or {"source-assembly": "hg38"},
@@ -484,17 +485,31 @@ TODAYS_PIN_PREFIX = "6d105a51"
 RULE = "opengwasdb.completion.reference-n.largest-stored-n"
 
 FAKE_ENGINE = """\
-import json, os, sys
+import hashlib, json, os, sys
 from pathlib import Path
 
-command, args = sys.argv[1], sys.argv[2:]
-def store(path):
-    return Path(path)
+command, args = (sys.argv[1] if len(sys.argv) > 1 else "--help"), sys.argv[2:]
+if command in ("--help", "-h") or "--help" in args:
+    print("Commands: info complete-hybrid clump regenerate-overview validate check-observed-view")
+    sys.exit(0)
 def append(path, text):
     with open(Path(path) / "data.bin", "a", encoding="utf-8") as handle:
         handle.write(text)
-if command == "complete-hybrid":
-    parent, dest = store(args[0]), store(args[1])
+if command == "info":  # as `info_stub` answers
+    store = Path(args[0])
+    try:
+        payload = json.loads((store / "info.json").read_text())
+        data = (store / "data.bin").read_bytes()
+    except FileNotFoundError:
+        sys.exit(f"error: {store}: not a Store")
+    if "--fingerprint" in args:
+        payload["fingerprint"] = {"algorithm": "fixture-v1", "sha256": hashlib.sha256(
+            f"{len(data)}:{json.dumps(payload, sort_keys=True)}".encode()).hexdigest()}
+    if "--content-digest" in args:
+        payload["content_digest"] = {"algorithm": "%s", "sha256": hashlib.sha256(data).hexdigest()}
+    print(json.dumps(payload))
+elif command == "complete-hybrid":
+    parent, dest = Path(args[0]), Path(args[1])
     release = args[args.index("--release-id") + 1]
     source = json.loads((parent / "info.json").read_text())
     built = (parent / "data.bin").read_text()
@@ -507,6 +522,11 @@ if command == "complete-hybrid":
     if os.environ.get("FAKE_TOUCH_INPUT"):
         (parent / "data.bin").write_text(built.upper())
     print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.3.0"}))
+elif command == "clump":
+    ld_store = Path(args[args.index("--ld-store") + 1].split("=", 1)[1])
+    if os.environ.get("FAKE_TOUCH_INPUT"):
+        (ld_store / "ld.bin").write_text("LD")
+    append(args[0], "|clump")
 elif command == "regenerate-overview":
     append(args[0], "|overview")
 elif command == "validate":
@@ -520,11 +540,30 @@ elif command == "check-observed-view":
 else:
     sys.exit(f"fake engine: no command {command}")
 sys.exit(1 if os.environ.get("FAKE_FAIL") == command else 0)
-"""
+""" % CONTRACT_ALGORITHM
 
 
 def sha(text: str) -> dict[str, str]:
     return {"algorithm": CONTRACT_ALGORITHM, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+def tree_digest(files: dict[str, bytes]) -> dict[str, str]:
+    """A non-Store input directory's digest as `release_identity.content_digest` documents its framing."""
+    members = sorted([name, hashlib.sha256(data).hexdigest()] for name, data in files.items())
+    return {"algorithm": "ogstores-content-sha256-v1",
+            "sha256": hashlib.sha256(json.dumps(members).encode()).hexdigest()}
+
+
+def write_tree(root: Path, files: dict[str, bytes]) -> Path:
+    for name, data in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(data)
+    return root
+
+
+#: The fixture LD panel (`--ld-panel`, a root of `<ancestry>/<chr>/...`) and LD Store.
+PANEL = {"EUR/1/block.bin": b"panel-v1"}
+LD_STORE = {"ld.bin": b"ld"}
 
 
 class CompletionSequence(Fixture):
@@ -535,13 +574,19 @@ class CompletionSequence(Fixture):
     workflow applies it.
     """
 
+    #: Whether the recipe also clumps against an LD Store (a post step's own input).
+    CLUMPS = False
+
     def setUp(self) -> None:
         super().setUp()
         Engine.content_digest = True
+        self.panel = write_tree(self.td / "ld-panel", PANEL)
+        self.ld_store = write_tree(self.td / "ld" / "EUR.store", LD_STORE)
         self.b = write_bundle(
             self.td, completes=True, layout="hybrid", revision=2,
             build_options={"source-assembly": "hg38", "variant-reference": "/data/v.txt.gz"},
-            complete_options={"ld-panel": "/data/ld", "ancestry": "EUR", "max-components": 200})
+            complete_options={"ld-panel": str(self.panel), "ancestry": "EUR", "max-components": 200},
+            post={"clumps": True, "ld_stores": {"EUR": str(self.ld_store)}} if self.CLUMPS else None)
         self.source = fake_store(self.live(), "OGS-00042-r2", "built", dense="OGS-00042-r2")
         registered(self.b, observed={"release_id": "OGS-00042-r2", "completion_state": "observed_only"})
         write_records(self.b, self.artifacts, "build")
@@ -634,12 +679,13 @@ class TestACompatibleCompletionIsAccepted(CompletionSequence):
         self.assertEqual(evidence["engine_commit"], REVIEWED_RULE_ENGINE)
         self.assertEqual(evidence["planned_argv"], self.record("complete")["planned_argv"])
         self.assertEqual(evidence["argv"], self.record("complete")["argv"])
-        self.assertEqual(evidence["inputs"], [{"path": str(self.live()), "digest": sha("built")}])
+        self.assertEqual(evidence["inputs"], [{"path": str(self.live()), "digest": sha("built")},
+                                              {"path": str(self.panel), "digest": tree_digest(PANEL)}])
         self.assertEqual(evidence["output"], sha("built|completed"))
-        self.assertEqual(self.record("completion-overview")["evidence"],
-                         {"received": sha("built|completed"), "resulting": sha("built|completed|overview")})
-        self.assertEqual(self.record("completion-validate")["evidence"],
-                         {"received": sha("built|completed|overview"), "resulting": sha("built|completed|overview")})
+        self.assertEqual(self.record("completion-overview")["evidence"], {
+            "received": sha("built|completed"), "resulting": sha("built|completed|overview"), "inputs": []})
+        self.assertEqual(self.record("completion-validate")["evidence"], {
+            "received": sha("built|completed|overview"), "resulting": sha("built|completed|overview"), "inputs": []})
 
     def test_it_publishes_under_its_fresh_identity_and_binds_the_marker_to_its_bytes(self) -> None:
         self.run_completion()
@@ -815,6 +861,205 @@ class TestPreflightAndRecovery(CompletionSequence):
             register.complete_publication(STORE_ID, self.artifacts)
         self.assertEqual((self.live() / "data.bin").read_text(), "built")
         self.assertTrue(self.marker().is_file())
+
+
+class TestThePlanNamesEveryMaterialInput(Fixture):
+    """The plan names a Hybrid completion's LD panel and a post step's LD Stores as inputs; scheduling is unchanged."""
+
+    def test_a_hybrid_completion_reads_its_declared_panel(self) -> None:
+        panel = self.td / "ld-panel"
+        for declared in ({"--ld-panel": str(panel)}, {f"ld-panel={panel}": True}):
+            with self.subTest(declared=declared):
+                b = write_bundle(self.td, completes=True, layout="hybrid", complete_options={**declared, "ancestry": "EUR"})
+                complete = step_of(b, self.artifacts, "complete")
+                self.assertEqual(complete.inputs, [self.live(), panel])
+                self.assertEqual(complete.reference_inputs, ())
+
+    def test_a_hybrid_completion_without_a_panel_is_not_planned(self) -> None:
+        b = write_bundle(self.td, completes=True, layout="hybrid", complete_options={"ancestry": "EUR"})
+        with self.assertRaisesRegex(ValueError, "ld-panel"):
+            plan(b, artifact_root=self.artifacts)
+
+    def test_post_steps_name_their_ld_stores_and_nothing_else_changes(self) -> None:
+        ld_store = self.td / "ld" / "EUR.store"
+        for layout, completes in (("hybrid", True), ("dense", True), ("dense", False)):
+            with self.subTest(layout=layout, completes=completes):
+                b = write_bundle(self.td, completes=completes, layout=layout,
+                                 post={"clumps": True, "ld_stores": {"EUR": str(ld_store)}})
+                steps = {s.name: s for s in plan(b, artifact_root=self.artifacts)}
+                clump = steps.get("completion-clump") or steps["clump"]
+                validate = steps.get("completion-validate") or steps["validate"]
+                self.assertEqual((clump.inputs, validate.inputs), ([self.live(), ld_store], [self.live(), ld_store]))
+                self.assertEqual((clump.reference_inputs, validate.reference_inputs), ((), ()))
+                if completes and layout == "dense":
+                    self.assertEqual(steps["complete"].inputs, [self.live()])
+
+
+class TestEveryMaterialInputIsBound(CompletionSequence):
+    """Neither the LD panel nor a post step's LD Store can be replaced at the same name."""
+
+    CLUMPS = True
+
+    def test_the_clump_records_its_ld_store(self) -> None:
+        self.run_completion()
+        self.assertEqual(self.record("completion-clump")["evidence"]["inputs"],
+                         [{"path": str(self.ld_store), "digest": tree_digest(LD_STORE)}])
+
+    def prepare(self) -> None:
+        run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID}, registry_root=self.td / "stores")
+
+    def test_changed_panel_bytes_at_the_same_path_are_refused(self) -> None:
+        self.run_completion()
+        (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        self.assert_refused("step 'complete'.*inputs")
+        with self.assertRaisesRegex(ReleaseIdentityError, "step 'complete'.*inputs"):
+            self.prepare()
+
+    def test_changed_ld_store_bytes_at_the_same_path_are_refused(self) -> None:
+        self.run_completion()
+        (self.ld_store / "ld.bin").write_bytes(b"LD")
+        self.assert_refused("step 'completion-clump'.*inputs")
+        with self.assertRaisesRegex(ReleaseIdentityError, "step 'completion-clump'.*inputs"):
+            self.prepare()
+
+    def test_an_unchanged_sequence_passes_the_preflight(self) -> None:
+        self.run_completion()
+        self.prepare()
+
+    def test_an_ld_store_changed_while_the_clump_ran_fails_it_and_keeps_the_store(self) -> None:
+        self.execute("complete")
+        self.assertFalse(self.execute("completion-clump", FAKE_TOUCH_INPUT="1").success)
+        self.assertIn("changed while", self.record("completion-clump")["stderr"])
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|clump")
+
+    def test_a_missing_ld_store_never_runs_the_clump(self) -> None:
+        self.execute("complete")
+        shutil.rmtree(self.ld_store)
+        with self.assertRaisesRegex(ReleaseIdentityError, "EUR.store"):
+            self.execute("completion-clump")
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed")
+        self.assertFalse(paths.record_path(STORE_ID, "completion-clump", root=self.artifacts).exists())
+
+    def test_a_missing_panel_never_starts_the_completion(self) -> None:
+        fake_store(self.partial(), "OGS-00042-r2-completed", "older output")
+        shutil.rmtree(self.panel)
+        with self.assertRaisesRegex(ReleaseIdentityError, "ld-panel"):
+            self.execute("complete")
+        self.assertEqual((self.partial() / "data.bin").read_text(), "older output")
+        self.assertFalse(paths.record_path(STORE_ID, "complete", root=self.artifacts).exists())
+
+
+def _workflow_python() -> str | None:
+    """An interpreter with Snakemake and this checkout's `ogstores`: this one, or the dev environment's."""
+    try:
+        import snakemake  # noqa: F401
+        return sys.executable
+    except ImportError:
+        dev = REPO_ROOT / ".pixi" / "envs" / "dev" / "bin" / "python"
+        return str(dev) if dev.is_file() else None
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+#: Runs the real Snakefile in-process. Only the runtime guard's pin check is stood down
+#: when asked: a synthetic engine is not the locked one.
+SNAKEMAKE_DRIVER = """\
+import sys
+from unittest import mock
+from ogstores import runtime
+from snakemake.cli import main
+if sys.argv[1] == "--synthetic-engine":
+    with mock.patch.object(runtime, "verify_runtime_for_releases", lambda *args, **kwargs: None):
+        main(sys.argv[2:])
+else:
+    main(sys.argv[2:])
+"""
+
+
+class TestTheWorkflowBindsTheSequence(Fixture):
+    """The real Snakefile (`get_steps`, `rule step`, `rule completion_register`) runs a Hybrid completion.
+
+    A fake engine whose own install metadata names the reviewed commit runs
+    every command; `info` is its own answer. Nothing in-process is patched
+    but the runtime guard's pin check, and only where the test says so.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.python = _workflow_python()
+        if self.python is None:
+            self.skipTest("no interpreter with Snakemake")
+        self.panel = write_tree(self.td / "ld-panel", PANEL)
+        self.b = write_bundle(self.td, completes=True, layout="hybrid", revision=2,
+                              complete_options={"ld-panel": str(self.panel), "ancestry": "EUR"})
+        manifest_p = paths.build_manifest_path(STORE_ID, root=self.artifacts)
+        manifest_p.parent.mkdir(parents=True, exist_ok=True)
+        manifest.materialise_build_manifest(self.b.root / "analyses.tsv", manifest_p,
+                                            manifest_p.with_name("analyses.exclusions.json"))
+        fake_store(self.live(), "OGS-00042-r2", "built", dense="OGS-00042-r2")
+        registered(self.b, observed={"release_id": "OGS-00042-r2", "completion_state": "observed_only"})
+        write_records(self.b, self.artifacts, "build")
+        built = [paths.record_path(STORE_ID, s.name, root=self.artifacts)
+                 for s in plan(self.b, artifact_root=self.artifacts) if s.phase == "build"]
+        write_register(self.artifacts, "register", built)
+        # The build phase is current, and past: each record newer than what it was made from.
+        stamp = manifest_p.stat().st_mtime - 60
+        current = [manifest_p, *built, paths.record_path(STORE_ID, "register", root=self.artifacts)]
+        for offset, current_p in enumerate(current):
+            os.utime(current_p, (stamp + offset, stamp + offset))
+        prefix = self.td / "engine"
+        (prefix / "bin").mkdir(parents=True)
+        dist = prefix / "opengwasdb-0.0.0.dist-info"
+        dist.mkdir()
+        (dist / "direct_url.json").write_text(json.dumps(
+            {"url": "https://github.com/opengwas/opengwasdb", "vcs_info": {"vcs": "git", "commit_id": REVIEWED_RULE_ENGINE}}))
+        (dist / "METADATA").write_text("Name: opengwasdb\nVersion: 0.0.0\n")
+        fake = prefix / "bin" / "opengwasdb"
+        fake.write_text(f"#!{sys.executable}\n{FAKE_ENGINE}", encoding="utf-8")
+        fake.chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{prefix / 'bin'}{os.pathsep}{os.environ['PATH']}", "PYTHONNOUSERSITE": "1"}
+        self.workdir = self.td / "snakemake"
+        self.workdir.mkdir()
+
+    def snakemake(self, target: str, *extra: str, synthetic_engine: bool = True) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [self.python, "-c", SNAKEMAKE_DRIVER, "--synthetic-engine" if synthetic_engine else "--pinned",
+             "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+             "--config", f"registry_root={self.td / 'stores'}", f"artifact_root={self.artifacts}",
+             "--cores", "1", "--rerun-triggers", "mtime", *extra, "--",
+             str(paths.record_path(STORE_ID, target, root=self.artifacts))],
+            # Its own `.snakemake/` (locks, metadata), never the checkout's.
+            cwd=self.workdir, env=self.env, capture_output=True, text=True, timeout=600)
+
+    def test_a_changed_panel_is_refused_and_a_fresh_retry_publishes(self) -> None:
+        refused = self.snakemake("complete", synthetic_engine=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not the commit pixi.lock resolves", refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(STORE_ID, "complete", root=self.artifacts).exists())
+
+        completed = self.snakemake("complete")
+        self.assertEqual(completed.returncode, 0, completed.stderr[-2000:])
+        record = run.read_record(paths.record_path(STORE_ID, "complete", root=self.artifacts))
+        self.assertEqual(record["argv"][1], "complete-hybrid")
+        self.assertEqual(record["evidence"]["engine_commit"], REVIEWED_RULE_ENGINE)
+        self.assertIn({"path": str(self.panel), "digest": tree_digest(PANEL)}, record["evidence"]["inputs"])
+
+        (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        before = (self.b.root / "validation.yaml").read_bytes()
+        failed = self.snakemake("completion-register")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertRegex(failed.stdout + failed.stderr, "step 'complete'.*inputs")
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+
+        # A fresh retry runs the completion again, on the panel as it is now.
+        retry = self.snakemake("completion-register", "--forcerun",
+                               str(paths.record_path(STORE_ID, "complete", root=self.artifacts)))
+        self.assertEqual(retry.returncode, 0, retry.stderr[-3000:])
+        retried = run.read_record(paths.record_path(STORE_ID, "complete", root=self.artifacts))
+        self.assertIn({"path": str(self.panel), "digest": tree_digest({"EUR/1/block.bin": b"panel-v2"})},
+                      retried["evidence"]["inputs"])
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
 
 
 # -- Dense resume: same argv is not same data -------------------------------------------

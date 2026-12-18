@@ -89,7 +89,8 @@
       "AFR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store"
     ],
     "inputs": [
-      "/data/opengwasdb/stores-0.4.0/OGS-00024/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00024/store.opengwasdb",
+      "/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store"
     ],
     "outputs": [
       "/data/opengwasdb/stores-0.4.0/OGS-00024/store.opengwasdb"
@@ -110,7 +111,8 @@
       "AFR=/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store"
     ],
     "inputs": [
-      "/data/opengwasdb/stores-0.4.0/OGS-00024/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00024/store.opengwasdb",
+      "/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store"
     ],
     "outputs": [],
     "phase": "completion"

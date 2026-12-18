@@ -381,7 +381,10 @@ again (ADR 0045, amendment of 17 Dec 2026).
     `release_identity.REVIEWED_PRODUCERS` names for the rule: opengwasdb
     `2c068160`, #579's merge carrying the rule. The engine pinned today,
     `6d105a51`, predates the fix and is not named. It also starts only when
-    every planned input's content can be read: a Store's through
+    every planned input's content can be read. Its planned inputs are the
+    published Store, the LD panel its `--ld-panel` names (the one path the
+    `complete` options must pass it, `CommandSpec.path_options`) and its
+    CPRA references: a Store's content is read through
     `opengwasdb info --content-digest` (`opengwasdb-store-content-sha256-v1`,
     every byte), any other input's from its own bytes, refusing links,
     special files and anything unreadable. Either refusal comes before the
@@ -391,14 +394,22 @@ again (ADR 0045, amendment of 17 Dec 2026).
     argv, the inputs' content and the staged Store's digest. Otherwise the
     step fails, keeping its output.
   - Each later step of the phase reads the staged Store's digest before it
-    runs, refusing to start without one, and records what it received and
-    what it left.
+    runs, and the content of its own planned inputs (the LD Stores
+    `post.ld_stores` maps, the references it validates against, a variant
+    list), refusing to start without either. It records what it received,
+    what it left and those inputs, which must read the same after it
+    succeeds. Every LD Store a step is given is one of its planned inputs;
+    only CPRA recipes are scheduled on them (`reference_inputs`), so the
+    dependency graph of other recipes is unchanged.
 
   `register` accepts the phase only on that chain, read against the plan
   (rule, command, argv and inputs are the plan's, never a record's): the
   producer's engine is reviewed, its inputs read the same now, each step
-  received what the one before it left, and the staged Store's digest now
-  is what the last step left. The digest then binds the publication marker,
+  received what the one before it left and its own inputs read the same
+  now, and the staged Store's digest now is what the last step left. An LD
+  panel or LD Store changed at the same path therefore refuses; a forced
+  rerun of `complete` (`--forcerun` of its record, as `--config force=1`
+  passes) completes again from the panel as it is. The digest then binds the publication marker,
   and recovery reads it again, since the fingerprint does not see a
   same-size byte change. The release preflight holds a staged Store to the
   stages that have succeeded, whatever any register record lists; with

@@ -198,6 +198,11 @@ class CommandSpec:
     rho_cmd: str | None = None
     overview_cmd: str | None = None
     check_options: tuple[str, ...] = ()
+    #: Options whose declared path the command reads as material input: the
+    #: path is one of the step's `inputs`, so a gated completion binds its
+    #: content (#627), and a `complete` block must declare it. Unlike
+    #: `reference_inputs` they are not scheduled on.
+    path_options: tuple[str, ...] = ()
 
 
 #: The Ragged SSF builder (see its `CommandSpec` below). It is the only command
@@ -266,6 +271,8 @@ COMMANDS: dict[str, CommandSpec] = {
         identity=False,
         rho_cmd="build-dense-rho",
         overview_cmd="regenerate-overview",
+        # The LD panel root its Dense Component is completed from (#627).
+        path_options=("ld-panel",),
     ),
     # The Ragged Observed-View Check rebuilds the regions completion retained
     # from the same LD panel, and is refused without it. Neither command needs
@@ -521,6 +528,36 @@ def _besd_prefix(bundle: Bundle) -> Path:
     return Path(prefix)
 
 
+def path_options(argv: Sequence[str], flag: str) -> list[Path]:
+    """The paths a rendered argv passes `flag` (`--flag PATH` or `--flag=PATH`), in order."""
+    found: list[Path] = []
+    for i, token in enumerate(argv):
+        name, inline, value = token.partition("=")
+        if name != flag:
+            continue
+        if not inline:
+            value = argv[i + 1] if i + 1 < len(argv) else ""
+        if not value or value.startswith("--"):
+            raise ValueError(f"{argv[1]} requires a path for {flag}")
+        found.append(Path(value))
+    return found
+
+
+def _declared_path_options(bundle: Bundle, command: str, spec: CommandSpec, rendered: Sequence[str]) -> list[Path]:
+    """The one path the rendered `complete` options pass each of its command's `path_options`, or a refusal."""
+    found = []
+    for option in spec.path_options:
+        declared = path_options(["opengwasdb", command, *rendered], f"--{option}")
+        if len(declared) != 1:
+            raise ValueError(
+                f"{bundle.store_id}: {command} reads the path its `--{option}` names, and the `complete` block "
+                f"declares {len(declared) or 'no'} `{option}` path{'s' if declared else ''} in its options; "
+                "it must declare exactly one (#627)"
+            )
+        found.extend(declared)
+    return found
+
+
 def _resolve(token: str, bundle: Bundle, root: Path) -> list[Path]:
     """Resolve one positional/input token to concrete paths."""
     if token == "analyses":
@@ -633,9 +670,10 @@ def _post_steps(
             "(ANCESTRY: LD Store path): the LD Store an ancestry is clumped against is "
             "never defaulted (#526)"
         )
-    if not track_ld_inputs:
-        # Keep the dependency graph of pre-CPRA recipes intact.
-        ld_store_inputs = []
+    # Every LD Store a step is given is one of its inputs, so a gated
+    # completion binds its content (#627); only CPRA recipes schedule on them,
+    # which keeps the dependency graph of pre-CPRA recipes intact.
+    ld_store_references = ld_store_inputs if track_ld_inputs else []
 
     top_hits_declared = declared_top_hits(post)
     if top_hits_declared:
@@ -669,7 +707,7 @@ def _post_steps(
         )
 
     if clumps_declared:
-        clump_references = tuple(ld_store_inputs)
+        clump_references = tuple(ld_store_references)
         steps.append(
             Step(
                 name="clump",
@@ -677,7 +715,7 @@ def _post_steps(
                     "opengwasdb", CLUMP_COMMAND, str(store_p), *ld_store_argv,
                     *(["--unassigned-ancestry", post["unassigned_ancestry"]] if post.get("unassigned_ancestry") else []),
                 ],
-                inputs=[store_p, *clump_references],
+                inputs=[store_p, *ld_store_inputs],
                 outputs=[store_p],
                 reference_inputs=clump_references,
             )
@@ -700,7 +738,7 @@ def _post_steps(
     if post.get("validate"):
         # `--format json` is the machine-readable verdict `register` records
         # (opengwasdb#175); the text form would leave it searching prose (#195).
-        validation_references = (*(Path(path) for path in reference_pins.values()), *ld_store_inputs)
+        validation_references = (*(Path(path) for path in reference_pins.values()), *ld_store_references)
         steps.append(
             Step(
                 name="validate",
@@ -715,7 +753,7 @@ def _post_steps(
                     # `clumps.reclump` runs only given the LD Stores (spec §20.0).
                     *ld_store_argv,
                 ],
-                inputs=[store_p, *validation_references],
+                inputs=[store_p, *(Path(path) for path in reference_pins.values()), *ld_store_inputs],
                 outputs=[],
                 reference_inputs=validation_references,
             )
@@ -1223,8 +1261,10 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
         argv.extend(str(p) for p in _resolve(token, bundle, root))
     argv.extend(["--release-id", release_identity.release_id(bundle, completed=True)])
     _refuse_release_id_option(bundle, options, "complete")
-    argv.extend(render_options(options))
+    rendered = render_options(options)
+    argv.extend(rendered)
     inputs = [p for token in spec.inputs for p in _resolve(token, bundle, root)]
+    inputs.extend(_declared_path_options(bundle, command, spec, rendered))
     inputs.extend(reference_inputs)
     complete = Step(
         name=spec.phase,
