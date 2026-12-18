@@ -10,8 +10,8 @@ Stores are directories whose `info.json` a stubbed `opengwasdb info` reports.
 Its fingerprint, like the engine's, sees file sizes and not bytes, so a
 same-size change is invisible to it. `--content-digest` is the opt-in digest
 of every byte paired with #627 in the engine (#579): the stub refuses the flag,
-as the engine pinned today does, unless a test turns on the engine that offers
-it, and then answers in its contract's form
+as an engine without the digest does, unless a test turns on the engine that
+offers it, and then answers in its contract's form
 (`opengwasdb-store-content-sha256-v1`). The Hybrid completion sequence runs
 through `run.execute_step` under a fake `opengwasdb` on PATH; no real engine
 runs.
@@ -32,8 +32,15 @@ runs.
 4. **`complete_publication`**: recovery publishes an untouched staged Store,
    and keeps a substituted one (another id, or same id and other size) and its
    marker. A marker without an identity is left for an operator.
-5. **Reviewed producer and binding**: `REVIEWED_PRODUCERS` names opengwasdb
-   2c068160 for the reference-N rule, not today's pin 6d105a51 or 45ea0397;
+5. **Reviewed producer and binding**: the review receipt
+   (`docs/data/reviewed-producers.json`) names one engine for the reference-N
+   rule, the one `pixi.lock` names today, with public evidence and no local
+   path; the tests read its commit from it and never write it (#253).
+   45ea0397, 2c068160, 6d105a51, a future lock's commit, an abbreviation, an
+   upper-case spelling and another rule are refused, whatever the lock names.
+   A receipt that is missing, not JSON, of another schema, or holding a
+   review with a key added or missing, an empty statement, no evidence or an
+   abbreviated commit names no engine;
    `bind_evidence` binds `complete-hybrid` and every later step of its phase,
    and nothing in a Dense completion or an Observed-Only build.
 6. **`execute_step`, the completion sequence**: a reviewed engine records its
@@ -68,9 +75,10 @@ runs.
     post step names each LD Store it is given, and only CPRA recipes are
     scheduled on them; a Dense completion's inputs are unchanged.
 11. **The workflow itself**: the real Snakefile runs the completion under a
-    fake engine whose install names the reviewed commit. Its pin guard
-    refuses that engine, which is not the locked one, and the test then
-    stands that one check down; the record is `complete-hybrid`'s with the panel's digest; a panel
+    fake engine and nothing patched. The runtime guard refuses it while its
+    install names 6d105a51, and accepts it once its install names the commit
+    `pixi.lock` resolves, as it would the real engine; the completion start
+    then holds it to the receipt. The record is `complete-hybrid`'s with the panel's digest; a panel
     changed at the same path refuses at `completion_register`, keeping the
     Validation Record and published Store; a forced rerun of `complete`
     publishes from the new panel. It takes about 30 s: Snakemake starts a

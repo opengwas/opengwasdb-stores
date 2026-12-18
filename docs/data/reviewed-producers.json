@@ -1,0 +1,15 @@
+{
+  "schema": "ogstores-reviewed-producers-v1",
+  "reviews": [
+    {
+      "rule": "opengwasdb.completion.reference-n.largest-stored-n",
+      "engine_commit": "13d21ff49fc0b5f370c8e4158c95580d9446a634",
+      "reviewed": "opengwas/opengwasdb commit 13d21ff49fc0b5f370c8e4158c95580d9446a634, the merge of the paired content digest (`opengwasdb info --content-digest`, algorithm opengwasdb-store-content-sha256-v1) for opengwas/opengwasdb-stores#627 into opengwas/opengwasdb#579's integration branch orch/579-per-variant-n. That branch already carries opengwas/opengwasdb#587's reference-N rule: a Hybrid completion weights each Analysis by its largest stored N. The merge's tree, 257e57e911ebdd94550df6fd307f9977ab155edb, is the tree of the reviewed commit 63d3f8b9514953b68ac750cb23bf0f73e715d098. It is the only engine commit reviewed for the digest together with the rule.",
+      "evidence": [
+        "Digest review disposition: two independent reviews (spec and standards) accepted the opt-in content digest at 63d3f8b9 for the agreed registry use, with its stated limits. https://github.com/opengwas/opengwasdb-stores/issues/627#issuecomment-7826143054",
+        "Detached checks: 314 of opengwasdb's tests run detached against the reviewed engine, recorded with the opengwas/opengwasdb#579 integration review."
+      ],
+      "recorded": "2026-12-18"
+    }
+  ]
+}

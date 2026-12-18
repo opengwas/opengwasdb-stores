@@ -477,12 +477,21 @@ class TestRecoveryPublishesOnlyTheVerifiedStore(Fixture):
 
 #: The engine's contract for `info --content-digest` (opengwasdb #579, paired with #627).
 CONTRACT_ALGORITHM = "opengwasdb-store-content-sha256-v1"
-#: The engine commit #579 reviewed as applying the ruled reference-N rule.
-REVIEWED_RULE_ENGINE = "2c068160ee57aa6d4e0541b4c210b498202124e1"
-#: The engine this repository pins today predates the reference-N fix. Only its prefix
-#: is named: `pixi.lock` is the one place its commit is written (#253).
-TODAYS_PIN_PREFIX = "6d105a51"
 RULE = "opengwasdb.completion.reference-n.largest-stored-n"
+#: The review receipt: which exact engine commit was reviewed as applying which rule.
+#: The engine commit is read from it here, never written: a receipt in `docs/data/` is a
+#: record of what was checked, and `pixi.lock` stays the one place the pin is written (#253).
+RECEIPT = Path(__file__).resolve().parents[2] / "docs" / "data" / "reviewed-producers.json"
+REVIEWED_RULE_ENGINE = json.loads(RECEIPT.read_text(encoding="utf-8"))["reviews"][0]["engine_commit"]
+#: Engines that are not reviewed producers of the rule: #587's first merge, the pin before
+#: #627 (both predate the rule or the digest), #579's merge carrying the rule without the
+#: digest, and a commit a future lock could name.
+UNREVIEWED = {
+    "45ea0397": "45ea0397bbd368a30028227814b4e93f19693c8b",
+    "6d105a51": "6d105a515c9cbd59cc9a167eb2f8af02df205dbd",
+    "2c068160": "2c068160ee57aa6d4e0541b4c210b498202124e1",
+    "a future lock": "e" * 40,
+}
 
 FAKE_ENGINE = """\
 import hashlib, json, os, sys
@@ -646,12 +655,64 @@ class CompletionSequence(Fixture):
 class TestTheReviewedProducer(unittest.TestCase):
     """One place names the engine reviewed for the ruled rule, and only the Hybrid completion is bound to it."""
 
-    def test_the_reviewed_engine_is_the_579_commit_and_not_todays_pin(self) -> None:
+    def test_the_receipt_names_one_reviewed_engine_and_it_is_the_locked_one(self) -> None:
         self.assertEqual(release_identity.INTENDED_RULES, {"complete-hybrid": RULE})
-        reviewed = release_identity.REVIEWED_PRODUCERS[RULE]
-        self.assertIn(REVIEWED_RULE_ENGINE, reviewed)
-        self.assertFalse(any(commit.startswith(TODAYS_PIN_PREFIX) for commit in reviewed))
-        self.assertNotIn(OLD, reviewed)
+        self.assertEqual(release_identity.REVIEW_RECEIPT, RECEIPT)
+        self.assertEqual(release_identity.reviewed_producers(), {RULE: frozenset({REVIEWED_RULE_ENGINE})})
+        # Today's lock names the reviewed engine. A pin move to an unreviewed engine fails
+        # here and refuses every Hybrid completion, until its own review is recorded.
+        self.assertEqual(engine.locked_commit(RECEIPT.parents[2] / "pixi.lock"), REVIEWED_RULE_ENGINE)
+        release_identity.require_reviewed_producer(RULE, REVIEWED_RULE_ENGINE, use="test")
+
+    def test_the_receipt_is_self_contained(self) -> None:
+        """Each review says what was reviewed and where it can be read, publicly; no local run directory."""
+        for review in json.loads(RECEIPT.read_text(encoding="utf-8"))["reviews"]:
+            self.assertIn(review["engine_commit"], review["reviewed"])
+            self.assertTrue(any("https://github.com/opengwas/" in item for item in review["evidence"]))
+            self.assertNotIn("/data/", json.dumps(review))
+
+    def test_an_unreviewed_engine_is_refused_whatever_the_lock_names(self) -> None:
+        for name, commit in {**UNREVIEWED, "abbreviated": REVIEWED_RULE_ENGINE[:12],
+                             "upper case": REVIEWED_RULE_ENGINE.upper(), "unavailable": "unavailable"}.items():
+            with self.subTest(engine=name), patch.object(engine, "locked_commit", return_value=commit):
+                with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
+                    release_identity.require_reviewed_producer(RULE, commit, use="test")
+        with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
+            release_identity.require_reviewed_producer("another.rule", REVIEWED_RULE_ENGINE, use="test")
+
+    def test_the_receipt_fails_closed(self) -> None:
+        good = json.loads(RECEIPT.read_text(encoding="utf-8"))
+        review = good["reviews"][0]
+        broken = {
+            "absent": None,
+            "not JSON": "{",
+            "not an object": [],
+            "another schema": {**good, "schema": "ogstores-reviewed-producers-v0"},
+            "an extra key": {**good, "note": "x"},
+            "no reviews": {**good, "reviews": []},
+            "a review not an object": {**good, "reviews": ["x"]},
+            "a review missing a key": {**good, "reviews": [{k: v for k, v in review.items() if k != "reviewed"}]},
+            "a review with an extra key": {**good, "reviews": [{**review, "trusted": True}]},
+            "an abbreviated commit": {**good, "reviews": [{**review, "engine_commit": review["engine_commit"][:12]}]},
+            "an empty rule": {**good, "reviews": [{**review, "rule": ""}]},
+            "no evidence": {**good, "reviews": [{**review, "evidence": []}]},
+            "evidence not a list": {**good, "reviews": [{**review, "evidence": review["evidence"][0]}]},
+            "an empty item of evidence": {**good, "reviews": [{**review, "evidence": [*review["evidence"], " "]}]},
+            "an empty statement": {**good, "reviews": [{**review, "reviewed": " "}]},
+        }
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as td:
+            for name, document in broken.items():
+                receipt = Path(td) / f"{len(name)}.json"
+                if document is not None:
+                    receipt.write_text(document if isinstance(document, str) else json.dumps(document))
+                with self.subTest(receipt=name), patch.object(release_identity, "REVIEW_RECEIPT", receipt):
+                    with self.assertRaisesRegex(ReleaseIdentityError, "review receipt"):
+                        release_identity.require_reviewed_producer(RULE, REVIEWED_RULE_ENGINE, use="test")
+            other_rule = Path(td) / "other-rule.json"
+            other_rule.write_text(json.dumps({**good, "reviews": [{**review, "rule": "another.rule"}]}))
+            with patch.object(release_identity, "REVIEW_RECEIPT", other_rule):
+                with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
+                    release_identity.require_reviewed_producer(RULE, REVIEWED_RULE_ENGINE, use="test")
 
     def test_the_bound_sequence_is_the_hybrid_completion_and_the_steps_after_it(self) -> None:
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as td:
@@ -983,27 +1044,16 @@ def _workflow_python() -> str | None:
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-#: Runs the real Snakefile in-process. Only the runtime guard's pin check is stood down
-#: when asked: a synthetic engine is not the locked one.
-SNAKEMAKE_DRIVER = """\
-import sys
-from unittest import mock
-from ogstores import runtime
-from snakemake.cli import main
-if sys.argv[1] == "--synthetic-engine":
-    with mock.patch.object(runtime, "verify_runtime_for_releases", lambda *args, **kwargs: None):
-        main(sys.argv[2:])
-else:
-    main(sys.argv[2:])
-"""
 
 
 class TestTheWorkflowBindsTheSequence(Fixture):
     """The real Snakefile (`get_steps`, `rule step`, `rule completion_register`) runs a Hybrid completion.
 
-    A fake engine whose own install metadata names the reviewed commit runs
-    every command; `info` is its own answer. Nothing in-process is patched
-    but the runtime guard's pin check, and only where the test says so.
+    A fake engine runs every command; `info` is its own answer. Nothing is
+    patched: the runtime guard holds the fake to `pixi.lock` by its own
+    install metadata, as it holds the real engine, and the completion start
+    holds it to the review receipt. The recipe is a CPRA one, as the guard
+    requires of a 0.4.0 writer.
     """
 
     def setUp(self) -> None:
@@ -1012,13 +1062,16 @@ class TestTheWorkflowBindsTheSequence(Fixture):
         if self.python is None:
             self.skipTest("no interpreter with Snakemake")
         self.panel = write_tree(self.td / "ld-panel", PANEL)
-        self.b = write_bundle(self.td, completes=True, layout="hybrid", revision=2,
-                              complete_options={"ld-panel": str(self.panel), "ancestry": "EUR"})
+        references = {"byte-genome": str(write_tree(self.td / "refs", {"grch38.bytes": b"ACGT"}) / "grch38.bytes"),
+                      "dbsnp": str(write_tree(self.td / "refs" / "dbsnp", {"table": b"rs1"}))}
+        self.b = write_bundle(self.td, completes=True, layout="hybrid", revision=2, build_options=references,
+                              complete_options={"ld-panel": str(self.panel), "ancestry": "EUR", **references})
         manifest_p = paths.build_manifest_path(STORE_ID, root=self.artifacts)
         manifest_p.parent.mkdir(parents=True, exist_ok=True)
         manifest.materialise_build_manifest(self.b.root / "analyses.tsv", manifest_p,
                                             manifest_p.with_name("analyses.exclusions.json"))
-        fake_store(self.live(), "OGS-00042-r2", "built", dense="OGS-00042-r2")
+        fake_store(self.live(), "OGS-00042-r2", "built", dense="OGS-00042-r2",
+                   format_version="0.4.0", completion_state="observed_only")
         registered(self.b, observed={"release_id": "OGS-00042-r2", "completion_state": "observed_only"})
         write_records(self.b, self.artifacts, "build")
         built = [paths.record_path(STORE_ID, s.name, root=self.artifacts)
@@ -1026,16 +1079,15 @@ class TestTheWorkflowBindsTheSequence(Fixture):
         write_register(self.artifacts, "register", built)
         # The build phase is current, and past: each record newer than what it was made from.
         stamp = manifest_p.stat().st_mtime - 60
-        current = [manifest_p, *built, paths.record_path(STORE_ID, "register", root=self.artifacts)]
+        current = [*(Path(path) for path in references.values()), manifest_p, *built,
+                   paths.record_path(STORE_ID, "register", root=self.artifacts)]
         for offset, current_p in enumerate(current):
             os.utime(current_p, (stamp + offset, stamp + offset))
         prefix = self.td / "engine"
         (prefix / "bin").mkdir(parents=True)
-        dist = prefix / "opengwasdb-0.0.0.dist-info"
-        dist.mkdir()
-        (dist / "direct_url.json").write_text(json.dumps(
-            {"url": "https://github.com/opengwas/opengwasdb", "vcs_info": {"vcs": "git", "commit_id": REVIEWED_RULE_ENGINE}}))
-        (dist / "METADATA").write_text("Name: opengwasdb\nVersion: 0.0.0\n")
+        self.dist = prefix / "opengwasdb-0.0.0.dist-info"
+        self.dist.mkdir()
+        (self.dist / "METADATA").write_text("Name: opengwasdb\nVersion: 0.0.0\n")
         fake = prefix / "bin" / "opengwasdb"
         fake.write_text(f"#!{sys.executable}\n{FAKE_ENGINE}", encoding="utf-8")
         fake.chmod(0o755)
@@ -1043,10 +1095,14 @@ class TestTheWorkflowBindsTheSequence(Fixture):
         self.workdir = self.td / "snakemake"
         self.workdir.mkdir()
 
-    def snakemake(self, target: str, *extra: str, synthetic_engine: bool = True) -> subprocess.CompletedProcess[str]:
+    def install(self, commit: str) -> None:
+        """The commit the fake's own install records, as pip records an engine installed from git."""
+        (self.dist / "direct_url.json").write_text(json.dumps(
+            {"url": "https://github.com/opengwas/opengwasdb", "vcs_info": {"vcs": "git", "commit_id": commit}}))
+
+    def snakemake(self, target: str, *extra: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [self.python, "-c", SNAKEMAKE_DRIVER, "--synthetic-engine" if synthetic_engine else "--pinned",
-             "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+            [self.python, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
              "--config", f"registry_root={self.td / 'stores'}", f"artifact_root={self.artifacts}",
              "--cores", "1", "--rerun-triggers", "mtime", *extra, "--",
              str(paths.record_path(STORE_ID, target, root=self.artifacts))],
@@ -1054,16 +1110,19 @@ class TestTheWorkflowBindsTheSequence(Fixture):
             cwd=self.workdir, env=self.env, capture_output=True, text=True, timeout=600)
 
     def test_a_changed_panel_is_refused_and_a_fresh_retry_publishes(self) -> None:
-        refused = self.snakemake("complete", synthetic_engine=False)
+        locked = engine.locked_commit(REPO_ROOT / "pixi.lock")
+        self.install(UNREVIEWED["6d105a51"])
+        refused = self.snakemake("complete")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("not the commit pixi.lock resolves", refused.stdout + refused.stderr)
         self.assertFalse(paths.record_path(STORE_ID, "complete", root=self.artifacts).exists())
 
+        self.install(locked)
         completed = self.snakemake("complete")
         self.assertEqual(completed.returncode, 0, completed.stderr[-2000:])
         record = run.read_record(paths.record_path(STORE_ID, "complete", root=self.artifacts))
         self.assertEqual(record["argv"][1], "complete-hybrid")
-        self.assertEqual(record["evidence"]["engine_commit"], REVIEWED_RULE_ENGINE)
+        self.assertEqual(record["evidence"]["engine_commit"], locked)
         self.assertIn({"path": str(self.panel), "digest": tree_digest(PANEL)}, record["evidence"]["inputs"])
 
         (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")

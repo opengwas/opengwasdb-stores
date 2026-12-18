@@ -377,10 +377,20 @@ again (ADR 0045, amendment of 17 Dec 2026).
   (`release_identity.bind_evidence`), and each step records its evidence in
   its own record (`evidence`), taken from its own run, never from the Store
   or the validator:
-  - The completion starts only under an engine
-    `release_identity.REVIEWED_PRODUCERS` names for the rule: opengwasdb
-    `2c068160`, #579's merge carrying the rule. The engine pinned today,
-    `6d105a51`, predates the fix and is not named. It also starts only when
+  - The completion starts only under an engine the review receipt,
+    `docs/data/reviewed-producers.json` (`release_identity.REVIEW_RECEIPT`),
+    names for the rule. Each review there names one full engine commit, the
+    rule, what was reviewed, and where its evidence can be read publicly. The
+    receipt is read strictly, and one that is missing, not its schema's JSON,
+    or holding an entry without a full commit or any evidence names no engine,
+    so every gated completion refuses. `pixi.lock` says which engine runs,
+    never which is reviewed: a pin move to an engine no review names refuses
+    until its review is recorded, and so do opengwasdb `45ea0397`
+    (#587's first merge), `2c068160` (#579's merge carrying the rule, without
+    the digest) and `6d105a51` (the pin before #627). Today the lock follows
+    #579's integration branch, at the merge the receipt records; it returns
+    to `main` with #579's merge, after the release pin is reviewed. It also
+    starts only when
     every planned input's content can be read. Its planned inputs are the
     published Store, the LD panel its `--ld-panel` names (the one path the
     `complete` options must pass it), the file of Analyses its
@@ -415,9 +425,8 @@ again (ADR 0045, amendment of 17 Dec 2026).
   and recovery reads it again, since the fingerprint does not see a
   same-size byte change. The release preflight holds a staged Store to the
   stages that have succeeded, whatever any register record lists; with
-  nothing staged there is nothing to reuse. The engine pinned today gives no
-  digest, so a Hybrid completion refuses until a reviewed engine that gives
-  it is pinned. Equal digests say that two snapshots hold the same bytes,
+  nothing staged there is nothing to reuse. An engine without the digest
+  cannot evidence a Hybrid completion, which then refuses. Equal digests say that two snapshots hold the same bytes,
   not that the bytes are right: that is the validation's, and
   opengwas/opengwasdb#596's. Observed-Only builds, Dense completions,
   in-place additions and rewrites, which do not run through `get_steps`, are

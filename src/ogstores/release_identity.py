@@ -26,7 +26,8 @@ changed data a fresh `release_id`. This module is the one owner of:
   later step of its phase are bound to evidence (`bind_evidence`). The
   release workflow records it in each step's own record (`run.execute_step`),
   never in the Store and never from the validator: the producer starts only
-  under an engine `REVIEWED_PRODUCERS` names for the rule, reads its inputs'
+  under an engine the review receipt (`REVIEW_RECEIPT`) names for the rule,
+  never one the lock merely names, reads its inputs'
   content before and after, and records the digest of what it left; each
   later step records the content it received and left. Acceptance, a
   retry's preflight and the publication marker hold the staged Store to
@@ -77,14 +78,14 @@ RESUMED_COMPLETION: str = "complete-dense-resume"
 REFERENCE_N_RULE: str = "opengwasdb.completion.reference-n.largest-stored-n"
 #: The rule each gated completion command must have applied, by the command the plan names.
 INTENDED_RULES: Mapping[str, str] = {"complete-hybrid": REFERENCE_N_RULE}
-#: The one place an engine is allowed to produce under a rule: the exact commits
-#: reviewed as applying it. opengwasdb 2c068160 is #579's merge carrying the #587
-#: reference-N rule. The engine this repository pins today (6d105a51) predates that
-#: fix and is not listed; nor is any commit a review has not named. Add the paired
-#: commit that also gives `info --content-digest` once it is reviewed.
-REVIEWED_PRODUCERS: Mapping[str, frozenset[str]] = {
-    REFERENCE_N_RULE: frozenset({"2c068160ee57aa6d4e0541b4c210b498202124e1"}),
-}
+#: The one place an engine is allowed to produce under a rule: a receipt of the
+#: exact commits reviewed as applying it, and of what each review checked. It is a
+#: record of a review, so it may name a commit `pixi.lock` also names (#253); the
+#: lock says which engine runs, never which is reviewed. A pin move to an engine no
+#: review names leaves every gated completion refused until its review is recorded.
+REVIEW_RECEIPT: Path = paths.REPO_ROOT / "docs" / "data" / "reviewed-producers.json"
+REVIEW_RECEIPT_SCHEMA: str = "ogstores-reviewed-producers-v1"
+_REVIEW_KEYS: frozenset[str] = frozenset({"rule", "engine_commit", "reviewed", "evidence", "recorded"})
 #: A Store's directory name ends so (`paths.store_path`).
 STORE_SUFFIX: str = ".opengwasdb"
 #: The engine's digest of every byte of a Store (`info --content-digest`, opengwasdb #579).
@@ -318,12 +319,61 @@ def require_unclaimed(
 # -- producer evidence -------------------------------------------------------------------
 
 
+def _stated(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def reviewed_producers() -> dict[str, frozenset[str]]:
+    """The exact engine commits the review receipt names, by the rule each was reviewed as applying.
+
+    The receipt is read whole and strictly: one that is missing, is not the
+    schema's JSON, or holds an entry with another key set, an empty
+    statement, no item of evidence or a commit that is not a full lower-case
+    hash, names no engine at all. Each item of evidence says where the review
+    can be read (a public record, such as the issue comment holding its
+    disposition).
+    """
+    def unreadable(why: str) -> ReleaseIdentityError:
+        return ReleaseIdentityError(f"the review receipt {REVIEW_RECEIPT} {why}, so it names no reviewed engine")
+
+    try:
+        document = json.loads(REVIEW_RECEIPT.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise unreadable(f"cannot be read ({exc.strerror})") from exc
+    except ValueError as exc:
+        raise unreadable("is not JSON") from exc
+    if not (isinstance(document, dict) and set(document) == {"schema", "reviews"}
+            and document["schema"] == REVIEW_RECEIPT_SCHEMA):
+        raise unreadable(f"is not a {REVIEW_RECEIPT_SCHEMA} document")
+    reviews = document["reviews"]
+    if not (isinstance(reviews, list) and reviews):
+        raise unreadable("lists no review")
+    reviewed: dict[str, set[str]] = {}
+    for index, review in enumerate(reviews):
+        if not (isinstance(review, dict) and set(review) == _REVIEW_KEYS
+                and all(_stated(review[key]) for key in _REVIEW_KEYS - {"evidence"})
+                and isinstance(review["evidence"], list) and review["evidence"]
+                and all(_stated(item) for item in review["evidence"])
+                and engine.is_exact_commit_hash(review["engine_commit"])
+                and review["engine_commit"] == review["engine_commit"].strip().lower()):
+            raise unreadable(f"has a review {index} that does not state exactly {sorted(_REVIEW_KEYS)}, "
+                             "with a full engine commit and at least one item of evidence")
+        reviewed.setdefault(review["rule"], set()).add(review["engine_commit"])
+    return {rule: frozenset(commits) for rule, commits in reviewed.items()}
+
+
 def require_reviewed_producer(rule: str, commit: Any, *, use: str) -> None:
-    """Refuse to `use` an engine that is not an exact commit reviewed as applying `rule`."""
-    if not (isinstance(commit, str) and engine.is_exact_commit_hash(commit) and commit in REVIEWED_PRODUCERS.get(rule, ())):
+    """Refuse to `use` an engine that is not an exact commit the review receipt names as applying `rule`."""
+    try:
+        reviewed = reviewed_producers()
+    except ReleaseIdentityError as exc:
+        raise ReleaseIdentityError(
+            f"Cannot {use}: {exc}. Nothing was started, reused, deleted or published; any output is kept as it is."
+        ) from exc
+    if not (isinstance(commit, str) and engine.is_exact_commit_hash(commit) and commit in reviewed.get(rule, ())):
         raise ReleaseIdentityError(
             f"Cannot {use}: it must apply {rule}, and opengwasdb {commit} is not an engine reviewed as "
-            "applying it (release_identity.REVIEWED_PRODUCERS). Nothing was started, reused, deleted or "
+            f"applying it ({REVIEW_RECEIPT}). Nothing was started, reused, deleted or "
             "published; any output is kept as it is."
         )
 
@@ -634,7 +684,7 @@ __all__ = [
     "INPUT_DIGEST_ALGORITHM",
     "INTENDED_RULES",
     "REFERENCE_N_RULE",
-    "REVIEWED_PRODUCERS",
+    "REVIEW_RECEIPT",
     "REVISION_KEY",
     "STORE_DIGEST_ALGORITHM",
     "ReleaseIdentityError",
@@ -649,6 +699,7 @@ __all__ = [
     "release_id",
     "release_id_args",
     "require_reviewed_producer",
+    "reviewed_producers",
     "require_same_inputs",
     "require_sequence_evidence",
     "require_unclaimed",
