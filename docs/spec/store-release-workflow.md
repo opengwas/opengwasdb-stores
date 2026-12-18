@@ -383,8 +383,10 @@ again (ADR 0045, amendment of 17 Dec 2026).
     `6d105a51`, predates the fix and is not named. It also starts only when
     every planned input's content can be read. Its planned inputs are the
     published Store, the LD panel its `--ld-panel` names (the one path the
-    `complete` options must pass it, `CommandSpec.path_options`) and its
-    CPRA references: a Store's content is read through
+    `complete` options must pass it), the file of Analyses its
+    `--not-imputed` leaves Observed-Only when one is declared
+    (`CommandSpec.path_options`), and its CPRA references: a Store's content
+    is read through
     `opengwasdb info --content-digest` (`opengwasdb-store-content-sha256-v1`,
     every byte), any other input's from its own bytes, refusing links,
     special files and anything unreadable. Either refusal comes before the

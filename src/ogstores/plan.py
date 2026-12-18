@@ -200,9 +200,11 @@ class CommandSpec:
     check_options: tuple[str, ...] = ()
     #: Options whose declared path the command reads as material input: the
     #: path is one of the step's `inputs`, so a gated completion binds its
-    #: content (#627), and a `complete` block must declare it. Unlike
+    #: content (#627). Each is passed at most once, and a `complete` block
+    #: must declare those `required_path_options` also names. Unlike
     #: `reference_inputs` they are not scheduled on.
     path_options: tuple[str, ...] = ()
+    required_path_options: tuple[str, ...] = ()
 
 
 #: The Ragged SSF builder (see its `CommandSpec` below). It is the only command
@@ -271,8 +273,10 @@ COMMANDS: dict[str, CommandSpec] = {
         identity=False,
         rho_cmd="build-dense-rho",
         overview_cmd="regenerate-overview",
-        # The LD panel root its Dense Component is completed from (#627).
-        path_options=("ld-panel",),
+        # The LD panel root its Dense Component is completed from, and the
+        # Analyses it leaves Observed-Only (opengwasdb #579), when declared (#627).
+        path_options=("ld-panel", "not-imputed"),
+        required_path_options=("ld-panel",),
     ),
     # The Ragged Observed-View Check rebuilds the regions completion retained
     # from the same LD panel, and is refused without it. Neither command needs
@@ -544,15 +548,16 @@ def path_options(argv: Sequence[str], flag: str) -> list[Path]:
 
 
 def _declared_path_options(bundle: Bundle, command: str, spec: CommandSpec, rendered: Sequence[str]) -> list[Path]:
-    """The one path the rendered `complete` options pass each of its command's `path_options`, or a refusal."""
+    """The path the rendered `complete` options pass each of its command's `path_options`, or a refusal."""
     found = []
     for option in spec.path_options:
         declared = path_options(["opengwasdb", command, *rendered], f"--{option}")
-        if len(declared) != 1:
+        required = option in spec.required_path_options
+        if len(declared) > 1 or (required and not declared):
             raise ValueError(
                 f"{bundle.store_id}: {command} reads the path its `--{option}` names, and the `complete` block "
                 f"declares {len(declared) or 'no'} `{option}` path{'s' if declared else ''} in its options; "
-                "it must declare exactly one (#627)"
+                f"it must declare {'exactly' if required else 'at most'} one (#627)"
             )
         found.extend(declared)
     return found

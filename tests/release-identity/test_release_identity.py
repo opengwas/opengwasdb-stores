@@ -880,6 +880,17 @@ class TestThePlanNamesEveryMaterialInput(Fixture):
         with self.assertRaisesRegex(ValueError, "ld-panel"):
             plan(b, artifact_root=self.artifacts)
 
+    def test_a_declared_exclusion_file_is_an_input(self) -> None:
+        """`--not-imputed` (opengwasdb #579) names a file of Analyses left Observed-Only; it is optional."""
+        panel, exclusions = self.td / "ld-panel", self.td / "not-imputed.json"
+        b = write_bundle(self.td, completes=True, layout="hybrid",
+                         complete_options={"ld-panel": str(panel), "not-imputed": str(exclusions)})
+        self.assertEqual(step_of(b, self.artifacts, "complete").inputs, [self.live(), panel, exclusions])
+        twice = write_bundle(self.td, completes=True, layout="hybrid", complete_options={
+            "ld-panel": str(panel), "not-imputed": str(exclusions), f"not-imputed={exclusions}": True})
+        with self.assertRaisesRegex(ValueError, "not-imputed"):
+            plan(twice, artifact_root=self.artifacts)
+
     def test_post_steps_name_their_ld_stores_and_nothing_else_changes(self) -> None:
         ld_store = self.td / "ld" / "EUR.store"
         for layout, completes in (("hybrid", True), ("dense", True), ("dense", False)):
@@ -914,6 +925,18 @@ class TestEveryMaterialInputIsBound(CompletionSequence):
         self.assert_refused("step 'complete'.*inputs")
         with self.assertRaisesRegex(ReleaseIdentityError, "step 'complete'.*inputs"):
             self.prepare()
+
+    def test_a_changed_exclusion_file_at_the_same_path_is_refused(self) -> None:
+        exclusions = self.td / "not-imputed.json"
+        exclusions.write_text('{"a1": "reason"}')
+        self.b = write_bundle(
+            self.td, completes=True, layout="hybrid", revision=2,
+            build_options={"source-assembly": "hg38", "variant-reference": "/data/v.txt.gz"},
+            complete_options={"ld-panel": str(self.panel), "not-imputed": str(exclusions), "ancestry": "EUR"},
+            post={"clumps": True, "ld_stores": {"EUR": str(self.ld_store)}})
+        self.run_completion()
+        exclusions.write_text('{"a2": "reason"}')
+        self.assert_refused("step 'complete'.*inputs")
 
     def test_changed_ld_store_bytes_at_the_same_path_are_refused(self) -> None:
         self.run_completion()

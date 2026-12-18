@@ -49,7 +49,7 @@ runs.
 7. **`register_release`, every stage**: a record without evidence; a
    receipt naming another rule, engine, planned or executed argv, inputs or
    input path, digest algorithm or a malformed digest; an unreviewed engine
-   in the record; changed source, LD panel or LD Store bytes at the same
+   in the record; changed source, LD panel, exclusion file or LD Store bytes at the same
    path (here and in the preflight); a same-size
    substitution the fingerprint cannot see; bytes changed between two steps;
    and stale later records from before a retry all refuse.
@@ -63,7 +63,8 @@ runs.
    completion resumes, and so does a start record from before #627; a Store
    input read at the start must still be read.
 10. **Planned inputs**: a Hybrid completion names the LD panel its
-    `--ld-panel` passes, either spelling, and is not planned without one; a
+    `--ld-panel` passes, either spelling, and is not planned without one,
+    and a declared `--not-imputed` file, passed at most once; a
     post step names each LD Store it is given, and only CPRA recipes are
     scheduled on them; a Dense completion's inputs are unchanged.
 11. **The workflow itself**: the real Snakefile runs the completion under a
