@@ -17,7 +17,18 @@ provides, and what upgrading it does **not** do.
 
 `pixi.toml` follows opengwasdb's `main`. Every merge there has been a tagged
 release since `v0.3.0` (epic #385), so the tip of `main` is always a version,
-and the installed version names the release it was built from. `pixi.lock`
+and the installed version names the release it was built from. For now, and
+only until epic #579 merges, it follows #579's integration branch
+`orch/579-per-variant-n` instead, with ogquery on its own integration branch
+(#627). The checks that the lock follows `main` (`tests/runtime`) fail until
+then, by design. Returning to `main`, and reviewing that release pin, is a
+gate of #579's merge.
+
+A Hybrid completion also needs its engine named in the review receipt
+`docs/data/reviewed-producers.json`, for the rule that it applies
+(`release_identity.REVIEW_RECEIPT`). The lock names the engine that runs; it
+never stands in for a review. So moving the engine to a commit no review
+names refuses every Hybrid completion until its review is recorded there. `pixi.lock`
 records the exact commit the solve resolved, and that is the only place the
 commit is written: the release guard, Manifest Generation's resolve stage
 and `env-check` read it from there (`ogstores.engine.locked_commit`). Each proves the engine it runs from that
