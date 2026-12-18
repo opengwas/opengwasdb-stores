@@ -728,3 +728,47 @@ is safe, and makes that Store consistent with its registry and the current Analy
 before it is served. There is no automatic rollback and no rewind of the Analysis Catalog, and
 other Stores' updates are kept. An old pinned
 `release_id` resolves to its own content or refuses clearly.
+
+### Reconciled for #626's first slice: the declaration and the fold, rehearsed in memory only
+
+This records how #626's first slice meets the amendment above. It enables no correction. The
+outcome names and the columns each may change below are this slice's proposal, for the owner to
+confirm before any cutover.
+
+- **The declaration.** An increment declares a correction in `increment.yaml`'s `corrections`
+  list, each `{analysis_id, outcome, reason}`. It is part of the declaration digest, so the
+  owner's acceptance binds it. `reason` is the reviewed reason, kept for audit. Each id is
+  declared once.
+- **The outcomes.** `imputation_corrected` keeps the whole row apart from `analysis_index`.
+  `study_count_n_excluded` may change only `sample_size_column_exclusion_reason` (#618,
+  opengwasdb ADR 0117), and the replacement row must carry it, non-blank. That reason is the
+  durable per-ID reason, and it is the generator's existing exclusion input. A bundle without
+  that column cannot take this outcome. Any other changed column is a material change, so the
+  correction refuses it and points to a new Store ID (ADR 0004). A declared `material_change`
+  is refused the same way. A declared `defect_removal`, or a replacement row that excludes its
+  Analysis, refuses and points to §2's drop with a Release Erratum.
+- **The right to replace.** A correction replaces only an Analysis that the bundle admits, under
+  that Analysis's own id. It needs one admitted row in the increment, and that row may not also
+  be dropped. An excluded audit row is never re-admitted, and a new id is an add, not a
+  correction. Any other row whose id the bundle already holds is still refused by §2.
+- **The fold.** `ogstores.correction.rehearse` checks all of this together with §4's contract.
+  It then calls the one fold, `increment.fold(..., replacing=<the declared ids>)`. The fold
+  removes the replaced Analysis's active row and its rows in each per-Analysis sidecar. It
+  appends the increment's rows and sidecar rows after the kept rows, in ADR 0112 §2's splice
+  order, where a replace is a drop and an add. Then it renumbers `analysis_index`. It writes no
+  removal exclusion for a replacement. The replacement must bring its own row to every
+  sidecar that held one. Each predecessor's row and evidence stay in its own
+  `increments/<nnnn>/`. A later correction supersedes an earlier correction's row, and the
+  contract then no longer looks for the superseded row in `analyses.tsv`.
+- **Still refused.** `increment.check` refuses every increment that declares `corrections`,
+  whatever it replaces. That covers `bundle-check`, `amendment.increment_changes` and so the
+  increment route's plan, stage and publication. `increment.fold` refuses an increment that
+  declares a correction unless the caller names exactly its declared ids. `ogstores.correction`
+  writes nothing, and no publication module imports it.
+- **Left for later stages.** Acceptance has to bind the parent and intermediate fingerprints,
+  the proof scope and the accepted warnings (#627, opengwasdb#596). `increment_changes` has to
+  learn the splice report's `replaced` set. The immutable predecessor, the erratum, the
+  Validation Record and manual recovery belong to #627's publication stage. The observation,
+  cell and completion checks belong to opengwasdb#596. OGS-00011's bundle has no
+  `sample_size_column_exclusion_reason` column, so its 15 cannot be declared until the owner
+  rules on adding that column.

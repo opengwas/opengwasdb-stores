@@ -59,6 +59,21 @@ Covered by `tests/increments/test_increments.py`:
   refuses a blank `source_genome_build` and a declared Indexed Variant Subset
   without its record.
 
+Covered by `tests/increments/test_correction.py` (#626's first slice, ADR 0045's
+17 December amendment): a declared same-ID correction is rehearsed in memory only,
+through `ogstores.correction.rehearse` and the one fold. The replaced Analysis
+keeps one active row, renumbered in splice order, and its sidecar rows are
+swapped by id. Kept rows and old exclusions are unchanged, no removal
+exclusion is added, and a rebuild's derived manifest names each id once. Only
+an admitted Analysis is replaced, never a new id or an excluded audit row,
+and never beside an undeclared replace. A material change, a removal, a
+duplicate, a study-count N without its reviewed reason (or in a bundle
+without that column) and a non-open increment are refused. Acceptance stays
+bound to the bytes. A second correction supersedes the first, whose evidence
+stays in its own directory. `bundle-check`, the amendment check and the plain
+fold refuse any declared correction, and no publication module imports the
+rehearsal.
+
 The end-to-end run of `generate-candidate --increment` (resolve, render, emit
 through the entry point, with the fake resolver as the only stand-in) is in
 `tests/phase-b-candidate/test_phase_b_candidate.py`, `IncrementEndToEndTests`,
