@@ -328,8 +328,9 @@ def reviewed_producers() -> dict[str, frozenset[str]]:
 
     The receipt is read whole and strictly: one that is missing, is not the
     schema's JSON, or holds an entry with another key set, an empty
-    statement, no item of evidence or a commit that is not a full lower-case
-    hash, names no engine at all. Each item of evidence says where the review
+    statement, no item of evidence or a commit that is not a full hash,
+    names no engine at all; a commit spelled otherwise than an engine
+    reports its own never matches one. Each item of evidence says where the review
     can be read (a public record, such as the issue comment holding its
     disposition).
     """
@@ -354,8 +355,7 @@ def reviewed_producers() -> dict[str, frozenset[str]]:
                 and all(_stated(review[key]) for key in _REVIEW_KEYS - {"evidence"})
                 and isinstance(review["evidence"], list) and review["evidence"]
                 and all(_stated(item) for item in review["evidence"])
-                and engine.is_exact_commit_hash(review["engine_commit"])
-                and review["engine_commit"] == review["engine_commit"].strip().lower()):
+                and engine.is_exact_commit_hash(review["engine_commit"])):
             raise unreadable(f"has a review {index} that does not state exactly {sorted(_REVIEW_KEYS)}, "
                              "with a full engine commit and at least one item of evidence")
         reviewed.setdefault(review["rule"], set()).add(review["engine_commit"])
