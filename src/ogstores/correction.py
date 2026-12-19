@@ -24,6 +24,7 @@ It never opens a Store (ADR 0023).
 
 from __future__ import annotations
 
+import csv
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -319,18 +320,35 @@ def _row_errors(name: str, declared: Correction, header: list[str], before: Mapp
             "before a study-count correction. A rehearsal never adds a column"
         )
         return found
-    value = after.get(SAMPLE_SIZE_EXCLUSION_COLUMN) or ""
+    key = reviewed_key(after)
+    previous, value = before.get(SAMPLE_SIZE_EXCLUSION_COLUMN) or "", after.get(SAMPLE_SIZE_EXCLUSION_COLUMN) or ""
     if not value.strip():
         found.append(f"{name}: study-count N remains; its row carries no {SAMPLE_SIZE_EXCLUSION_COLUMN}")
-    elif reviewed is None or declared.analysis_id not in reviewed:
+    elif previous and previous != value:
+        found.append(f"{name} would replace its existing {SAMPLE_SIZE_EXCLUSION_COLUMN} {previous!r}: a reviewed "
+                     "exclusion, a fraction one included, stands whatever a correction does")
+    elif reviewed is None or key not in reviewed:
         found.append(
-            f"{name}: {declared.analysis_id!r} has no independently reviewed sample-size-column exclusion; pass the "
+            f"{name}: {key!r} has no independently reviewed sample-size-column exclusion; pass the "
             "reviewed mapping the generator reads (release_policy.sample_size_column_exclusions)"
         )
-    elif value != reviewed[declared.analysis_id]:
+    elif value != reviewed[key]:
         found.append(f"{name}: {SAMPLE_SIZE_EXCLUSION_COLUMN} {value!r} is not its independently reviewed reason "
-                     f"{reviewed[declared.analysis_id]!r}")
+                     f"{reviewed[key]!r}")
+    if reviewed is not None and key in reviewed and declared.reason != reviewed[key]:
+        found.append(f"{name} declares the reason {declared.reason!r}, not its independently reviewed reason "
+                     f"{reviewed[key]!r}: the declaration and the row record the same reviewed reason")
     return found
+
+
+def reviewed_key(row: Mapping[str, str]) -> str:
+    """The id the generator looks a reviewed sample-size-column exclusion up by.
+
+    The generator keys `release_policy.sample_size_column_exclusions` by the
+    upstream `source_analysis_id` (`candidate_workflow._analyses_row`); a row
+    without one falls back to its public `analysis_id`.
+    """
+    return row.get("source_analysis_id") or row.get("analysis_id", "")
 
 
 def _sidecar(path: Path) -> tuple[list[str], list[list[str]]] | None:
@@ -464,14 +482,27 @@ def _outcome_errors(b: Bundle, texts: Mapping[str, str], reviewed: Mapping[str, 
     sidecar holds one row per Analysis, and, given the reviewed mapping, every
     active opt-out of per-variant N is the reviewed one.
     """
+    found: list[str] = []
+
     def lines(relative: str) -> list[list[str]]:
+        """A folded table, read at its physical records by the strict reader; empty when it is absent."""
         text = texts.get(relative)
         if text is None:
             path = b.root / relative
             text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        return [line.split("\t") for line in text.splitlines()]
+        if not text:
+            return []
+        try:
+            header, body = bundle_module.read_sidecar_text(text)
+        except (ValueError, csv.Error) as exc:
+            found.append(f"the folded {relative} is not a strict TSV: {exc}")
+            return []
+        return [header, *body]
 
-    found: list[str] = []
+    for relative in sorted(texts):
+        lines(relative)
+    if found:
+        return found
     header, *body = lines(increment.ANALYSES_FILE)
     rows = [dict(zip(header, r)) for r in body]
     active = [r.get("analysis_id", "") for i, r in enumerate(rows) if not increment._excluded(r, i)]
@@ -494,7 +525,7 @@ def _outcome_errors(b: Bundle, texts: Mapping[str, str], reviewed: Mapping[str, 
     if reviewed is not None and SAMPLE_SIZE_EXCLUSION_COLUMN in header:
         for i, r in enumerate(rows):
             analysis_id, value = r.get("analysis_id", ""), r.get(SAMPLE_SIZE_EXCLUSION_COLUMN, "")
-            if value and not increment._excluded(r, i) and reviewed.get(analysis_id) != value:
+            if value and not increment._excluded(r, i) and reviewed.get(reviewed_key(r)) != value:
                 found.append(f"active {analysis_id!r} carries a {SAMPLE_SIZE_EXCLUSION_COLUMN} that is not reviewed: "
                              f"{value!r}; only the reviewed opt-outs the generator reads remain")
     return found
@@ -534,5 +565,5 @@ def rehearse(b: Bundle, number: int, *,
 __all__ = [
     "DECLARATION_KEYS", "HEADLINE_N_COLUMNS", "IDENTITY_SIDECARS", "MATERIAL_COLUMNS", "ONE_ROW_SIDECARS",
     "OUTCOMES", "REFUSED_OUTCOMES", "SAMPLE_SIZE_EXCLUSION_COLUMN", "Correction", "CorrectionRefused",
-    "contract_errors", "declarations", "errors", "rehearse",
+    "contract_errors", "declarations", "errors", "rehearse", "reviewed_key",
 ]

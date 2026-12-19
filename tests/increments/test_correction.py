@@ -20,6 +20,7 @@ reviewed-input reader and header owner (`manifest_generation.candidate_workflow`
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import re
 import shutil
@@ -30,6 +31,7 @@ import unittest
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from manifest_generation import candidate_workflow, check_bundles
 from ogstores import amendment, bundle, correction, increment, manifest
@@ -49,8 +51,9 @@ def imputation(analysis_id: Any) -> dict[str, Any]:
     return {"analysis_id": analysis_id, "outcome": "imputation_corrected", "reason": f"{analysis_id}: reviewed fix"}
 
 
-def study_count(analysis_id: str) -> dict[str, str]:
-    return {"analysis_id": analysis_id, "outcome": "study_count_n_excluded", "reason": f"{analysis_id}: reviewed"}
+def study_count(analysis_id: str, reason: str = STUDY_COUNT_REASON) -> dict[str, str]:
+    """A study-count declaration, its reason the reviewed one by default."""
+    return {"analysis_id": analysis_id, "outcome": "study_count_n_excluded", "reason": reason}
 
 
 def write_correction(bundle_root: Path, number: int = 1, *, rows: list[dict[str, str]], corrections: Any,
@@ -61,9 +64,9 @@ def write_correction(bundle_root: Path, number: int = 1, *, rows: list[dict[str,
 
 
 def table(text: str) -> list[dict[str, str]]:
-    lines = text.splitlines()
-    header = lines[0].split("\t")
-    return [dict(zip(header, line.split("\t"))) for line in lines[1:]]
+    """A folded table read at its physical TSV records, as the strict reader reads a file."""
+    header, *body = list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", quoting=csv.QUOTE_NONE))
+    return [dict(zip(header, r)) for r in body]
 
 
 def ids(text: str) -> list[str]:
@@ -195,6 +198,34 @@ class TestTheRehearsal(CorrectionTestCase):
         self.root = write_hybrid_bundle(self.registry, rows=[*BASE_ROWS, row("A2")])
         write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
         self.refused("'A2' has 2 active rows in analyses.tsv; each retained id has exactly one")
+
+    def test_a_line_separator_inside_a_retained_field_stays_in_its_row(self) -> None:
+        shutil.rmtree(self.root)
+        pasted = "/data/source/A2\u2028pasted.tsv"
+        self.root = write_hybrid_bundle(self.registry, rows=[row("A1"), {**row("A2"), "source_file": pasted},
+                                                              row("X1", excluded="no_build_eligible_rows"), row("A3")])
+        self.assertEqual(bundle.read_sidecar_rows(self.root / "analyses.tsv")[1][1][increment._read_table(
+            self.root / "analyses.tsv")[0].index("source_file")], pasted)
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        folded = correction.rehearse(self.load(), 1)
+        (self.scratch / "analyses.tsv").write_text(folded["analyses.tsv"], encoding="utf-8")
+        header, body = bundle.read_sidecar_rows(self.scratch / "analyses.tsv")
+        self.assertEqual([r[header.index("analysis_id")] for r in body], ["A2", "X1", "A3", "A1"])
+        self.assertEqual(body[0][header.index("source_file")], pasted)
+        manifest.materialise_build_manifest(self.scratch / "analyses.tsv", self.scratch / "work.tsv",
+                                            self.scratch / "work.json")
+
+    def test_a_folded_table_the_strict_reader_refuses_is_never_returned(self) -> None:
+        # The guard behind the fold: a row cut in two (the old splitlines fold) refuses, not returns.
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        fold = increment._fold
+
+        def cut(*args: Any) -> dict[str, str]:
+            texts = fold(*args)
+            return {**texts, "analyses.tsv": texts["analyses.tsv"].replace("\tA2\t", "\tA2\n", 1)}
+
+        with mock.patch.object(increment, "_fold", cut):
+            self.refused("the folded analyses.tsv is not a strict TSV")
 
     def test_a_rebuild_from_the_rehearsed_bundle_names_each_retained_id_once(self) -> None:
         write_correction(self.root, rows=[row("A3"), row("A1")], corrections=[imputation("A3"), imputation("A1")])
@@ -508,6 +539,46 @@ class TestStudyCountN(CorrectionTestCase):
                                           {"A3": FRACTION_REASON, "A2": STUDY_COUNT_REASON})
         self.refused("active 'A4' carries a sample_size_column_exclusion_reason that is not reviewed",
                      reviewed_sample_size_exclusions=unreviewed)
+
+    def test_the_declared_reason_is_the_reviewed_one_too(self) -> None:
+        self.rewrite(rows=[self.corrected()], corrections=[study_count("A2", "A2: looked wrong")], columns=self.columns)
+        self.refused("declares the reason 'A2: looked wrong', not its independently reviewed reason",
+                     reviewed_sample_size_exclusions=self.reviewed)
+
+    def test_the_reviewed_reason_is_found_by_the_generators_source_id(self) -> None:
+        # The generator keys the reviewed table by `source_analysis_id`; a blank one falls back to the public id.
+        shutil.rmtree(self.root)
+        rows = [regenerated(r["analysis_id"], self.reviewed_then, excluded=code_of(r)) for r in [*BASE_ROWS, row("A4")]]
+        rows[1]["source_analysis_id"] = "SOURCE-2"
+        self.root = write_hybrid_bundle(self.registry, rows=rows, columns=self.columns)
+        by_source = write_reviewed_input(self.scratch / "by-source.tsv", {**self.reviewed_then,
+                                                                         "SOURCE-2": STUDY_COUNT_REASON})
+        write_correction(self.root, rows=[self.corrected(source_analysis_id="SOURCE-2")],
+                         corrections=[study_count("A2")], columns=self.columns)
+        folded = {r["analysis_id"]: r for r in table(correction.rehearse(
+            self.load(), 1, reviewed_sample_size_exclusions=by_source)["analyses.tsv"])}
+        self.assertEqual(folded["A2"][REASON_COLUMN], STUDY_COUNT_REASON)
+        self.assertEqual(folded["A4"][REASON_COLUMN], FRACTION_REASON)
+        self.refused("'SOURCE-2' has no independently reviewed sample-size-column exclusion",
+                     reviewed_sample_size_exclusions=self.reviewed)
+
+    def test_a_fraction_reason_is_never_replaced_by_a_study_count_one(self) -> None:
+        revised = write_reviewed_input(self.scratch / "revised.tsv", {"A3": STUDY_COUNT_REASON, "A4": FRACTION_REASON})
+        self.rewrite(rows=[self.corrected("A3", **{REASON_COLUMN: STUDY_COUNT_REASON})],
+                     corrections=[study_count("A3")], columns=self.columns)
+        self.refused(f"would replace its existing {REASON_COLUMN} {FRACTION_REASON!r}",
+                     reviewed_sample_size_exclusions=revised)
+
+    def test_a_line_separator_in_the_reviewed_reason_folds_intact(self) -> None:
+        pasted = "n column holds study counts\u2028reviewed 17 December"
+        reviewed = write_reviewed_input(self.scratch / "pasted.tsv", {**self.reviewed_then, "A2": pasted})
+        self.assertEqual(reviewed["A2"], pasted)
+        write_correction(self.root, rows=[self.corrected(**{REASON_COLUMN: pasted})],
+                         corrections=[study_count("A2", pasted)], columns=self.columns)
+        folded = {r["analysis_id"]: r for r in table(correction.rehearse(
+            self.load(), 1, reviewed_sample_size_exclusions=reviewed)["analyses.tsv"])}
+        self.assertEqual(sorted(folded), ["A1", "A2", "A3", "A4", "X1"])
+        self.assertEqual(folded["A2"][REASON_COLUMN], pasted)
 
     def test_the_reason_must_be_the_independently_reviewed_one(self) -> None:
         self.rewrite(rows=[self.corrected(**{REASON_COLUMN: "sample size looks wrong"})],

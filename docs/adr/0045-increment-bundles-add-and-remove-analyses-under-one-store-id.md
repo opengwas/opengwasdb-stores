@@ -731,7 +731,8 @@ other Stores' updates are kept. An old pinned
 
 ### Reconciled for #626's first slice: the declaration and the fold, rehearsed in memory only
 
-This records how #626's first slice meets the amendment above. It enables no correction. Where
+This records how #626's first slice meets the amendment above. Its contract is
+[`docs/spec/increment-correction-rehearsal.md`](../spec/increment-correction-rehearsal.md). It enables no correction. Where
 the work lies: #626 owns the correction's publication, its recovery and its acceptance binding,
 after #627's identity guards; engine opengwasdb#596 owns the actual proof; #618 owns the generator
 work and the real reviewed inputs.
@@ -743,9 +744,11 @@ work and the real reviewed inputs.
   declared once.
 - **The outcomes.** `imputation_corrected` keeps the whole row apart from `analysis_index`.
   `study_count_n_excluded` may change only `sample_size_column_exclusion_reason` (opengwasdb ADR
-  0117), and that value must equal the Analysis's reviewed reason. The reviewed reason is the
-  `analysis_id -> reason` table the generator already reads
-  (`release_policy.sample_size_column_exclusions`, #618). The caller reads it with the
+  0117). That value and the declaration's `reason` must both equal the Analysis's reviewed
+  reason, and a row that already carries another reason, a fraction exclusion included, is
+  refused. The reviewed reason is the table the generator already reads
+  (`release_policy.sample_size_column_exclusions`, #618), looked up as the generator does: by
+  the row's `source_analysis_id`, or its `analysis_id` when that is blank. The caller reads it with the
   generator's reader and passes it in, so the registry takes no dependency on Manifest
   Generation. The headline sample size (`sample_size`, its kind and scope, `n_cases`,
   `n_controls`) is kept, because a correction excludes per-variant N only. Excluding N does not
@@ -790,7 +793,9 @@ work and the real reviewed inputs.
   `ogstores.correction.rehearse` reaches the private fold with the validated ids, and only
   after the checks above, on the bytes it checked. It removes the replaced Analysis's active
   row and sidecar rows. It appends the increment's rows after the kept rows in ADR 0112 §2's
-  splice order, and renumbers `analysis_index`. It writes no removal exclusion. The rehearsal
+  splice order, and renumbers `analysis_index`. It writes no removal exclusion. It splits
+  tables only at the physical TSV records the strict reader reads, so a line separator inside
+  a field stays in its row, and every folded table is read back with that reader. The rehearsal
   reads the bundle again from its files, so eligibility, the checks and the fold judge the
   same bytes, and it checks the folded outcome: exactly one active row for every retained and
   corrected id, no exclusion row for an active id, one row per Analysis in a one-row sidecar

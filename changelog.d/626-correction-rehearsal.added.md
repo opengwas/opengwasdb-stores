@@ -12,6 +12,10 @@
   drop. A declaration supersedes an earlier row only through its actual replacement row and the
   same underlying Analysis, checked across sidecars. Eligibility is read from the bytes folded,
   and the folded outcome keeps exactly one active row per id, no exclusion for an active id and
-  only reviewed opt-outs of per-variant N. `bundle-check`, the amendment check, the increment route and `increment.fold` now
+  only reviewed opt-outs of per-variant N. A study-count declaration's reason and its row's
+  reason must both be the reviewed one, found by `source_analysis_id` as the generator finds
+  it, and never replace a fraction exclusion. The fold splits tables only at physical TSV
+  records, so a U+2028 inside a field no longer cuts a retained row in two. The contract is
+  `docs/spec/increment-correction-rehearsal.md`. `bundle-check`, the amendment check, the increment route and `increment.fold` now
   refuse any increment with a `corrections` key, whatever its value. Nothing is written and
   nothing is published.

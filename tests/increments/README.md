@@ -71,6 +71,8 @@ case, the generator's own reviewed-input reader and header owner
   - eligibility is read again from the bytes the fold judges;
   - the folded outcome is checked: exactly one active row per retained and corrected id, no
     exclusion for an active id, one row per Analysis in a one-row sidecar;
+  - a line separator (U+2028) inside a retained field stays in its row, and the folded table
+    passes the strict reader and the build manifest;
   - a rebuild's derived manifest names each id once;
   - acceptance stays bound to the bytes, and the rehearsal is byte-stable and writes nothing.
 - **The ordinary entry points.** `increment.check`, `bundle-check`, the amendment check and
@@ -104,7 +106,11 @@ case, the generator's own reviewed-input reader and header owner
   - A malformed or null historical declaration refuses before it can supersede.
 - **The study-count case**, on a bundle regenerated through the generator's header owner, with
   the fraction exclusions #618 already reviewed:
-  - the reason must equal the independently reviewed one;
+  - the reason must equal the independently reviewed one, in the row and in the declaration;
+  - the reviewed reason is found by the generator's `source_analysis_id` key, falling back to
+    the public id;
+  - a fraction reason is never replaced by a study-count one;
+  - a reviewed reason holding U+2028 folds intact;
   - a remaining study-count N refuses, and so does a headline change;
   - both fraction exclusions stand, apart from the study-count one and the build exclusion;
   - given the reviewed mapping, every active opt-out of per-variant N is a reviewed one;

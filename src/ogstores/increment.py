@@ -326,10 +326,15 @@ def _read_table(path: Path) -> tuple[list[str], list[list[str]]]:
 
 
 def _lines(path: Path) -> list[str]:
+    """`path`'s physical TSV records, the ones `bundle.read_sidecar_rows` reads.
+
+    Only a newline ends a record: a line separator such as U+2028 inside a
+    field stays in its row, where `str.splitlines` would cut it in two.
+    """
     text = path.read_text(encoding="utf-8")
     if text and not text.endswith("\n"):
         raise IncrementError(f"{path} does not end in a newline")
-    return text.splitlines()
+    return text.split("\n")[:-1]
 
 
 def _excluded(row: Mapping[str, str], index: int) -> bool:
