@@ -366,6 +366,18 @@ EXCLUSIONS_SIDECAR: str = "sidecars/exclusions.tsv"
 #: completion then reads with no flag of its own. Absent: the build is planned
 #: with no regions, exactly as before #459.
 SPARSE_REGIONS_SIDECAR: str = "sidecars/sparse_regions.tsv"
+#: ``sidecars/not_imputed.json``: the Analyses a Hybrid completion of this release
+#: leaves Observed-Only, each with its reason (#618, opengwasdb #579). It is the
+#: engine's ``--not-imputed`` contract, a JSON object of ``analysis_id`` to reason,
+#: as Manifest Generation renders it from the release config's
+#: ``release_policy.not_imputed`` (:func:`render_not_imputed`). The Build Recipe
+#: binds its sha256 (``not_imputed``, :func:`not_imputed_binding`), so a table
+#: dropped, added or edited after generation is refused rather than changing which
+#: Analyses a completion fills. A completion phase is given its staged copy
+#: (``paths.not_imputed_path``) as ``--not-imputed``; the build phase never reads it.
+NOT_IMPUTED_SIDECAR: str = "sidecars/not_imputed.json"
+#: The Build Recipe key binding it: ``not_imputed: {sha256: <64 lower-case hex>}``.
+NOT_IMPUTED_KEY: str = "not_imputed"
 #: How many row-level errors one sidecar reports before summarising the rest.
 _MAX_SIDECAR_ROW_ERRORS: int = 10
 
@@ -467,6 +479,11 @@ class Bundle:
     #: so ``check()`` reports it and `plan()` refuses it rather than planning the
     #: build without the regions the bundle meant to record.
     sparse_regions_defect: str | None = None
+    #: The bundle's carried ``sidecars/not_imputed.json``, or ``None`` when it
+    #: carries none (#618); read once by :func:`load`, as the regions table is.
+    not_imputed_path: Path | None = None
+    #: Why the entry at ``not_imputed_path`` is not a carried file, or ``None`` (#618).
+    not_imputed_defect: str | None = None
 
     @property
     def status(self) -> str | None:
@@ -1077,6 +1094,7 @@ def load(store_id: str, registry_root: Path | str | None = None) -> Bundle:
         analyses_path=root / "analyses.tsv",
         validation=_read_yaml(root / "validation.yaml"),
         **_carried_file(root, SPARSE_REGIONS_SIDECAR),
+        **_carried_file(root, NOT_IMPUTED_SIDECAR, "not_imputed"),
     )
 
 
@@ -1954,7 +1972,7 @@ def _resolves_inside(root: Path, path: Path) -> bool:
         return False
 
 
-def _carried_file(root: Path, relative: str) -> dict[str, Any]:
+def _carried_file(root: Path, relative: str, field: str = "sparse_regions") -> dict[str, Any]:
     """`Bundle`'s fields for the optional contract file ``root/relative`` (issue #459).
 
     One read at :func:`load`, so a planner or a guard can ask whether the bundle
@@ -1968,22 +1986,20 @@ def _carried_file(root: Path, relative: str) -> dict[str, Any]:
     """
     path = root / relative
     kind = _entry_kind(path)
+    found, defect = f"{field}_path", f"{field}_defect"
     if kind == "absent":
-        return {"sparse_regions_path": None, "sparse_regions_defect": None}
+        return {found: None, defect: None}
     if kind == "file" and _resolves_inside(root, path):
-        return {"sparse_regions_path": path, "sparse_regions_defect": None}
+        return {found: path, defect: None}
     if kind == "file":
         return {
-            "sparse_regions_path": None,
-            "sparse_regions_defect": (
+            found: None,
+            defect: (
                 f"{relative} resolves outside the bundle, to {path.resolve()}; "
                 "a bundle carries its own files, not one linked in from elsewhere"
             ),
         }
-    return {
-        "sparse_regions_path": None,
-        "sparse_regions_defect": f"{relative} must be a regular file, not a {kind} entry",
-    }
+    return {found: None, defect: f"{relative} must be a regular file, not a {kind} entry"}
 
 
 def _analyses_reader(bundle: Bundle) -> Callable[[], opengwasdb_analyses.AnalysesTable]:
@@ -2436,6 +2452,104 @@ def _check_sparse_regions(bundle: Bundle) -> list[str]:
     return [bundle.sparse_regions_defect] if bundle.sparse_regions_defect else []
 
 
+def render_not_imputed(named: Mapping[str, str]) -> bytes:
+    """``sidecars/not_imputed.json``'s bytes for ``named``: one canonical rendering (#618).
+
+    Keys sorted, so the same declaration always gives the same bytes and the
+    same binding; the engine records the names in ``analysis_index`` order
+    whatever order the file gives them.
+    """
+    return (json.dumps(dict(sorted(named.items())), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def not_imputed_binding(build: Mapping[str, Any]) -> str | None:
+    """The sha256 the Build Recipe binds ``sidecars/not_imputed.json`` to, or ``None`` (#618).
+
+    Reads the recorded field only, so the planner may call it. A binding that is
+    not exactly ``{sha256: <64 lower-case hex>}`` raises ``ValueError``.
+    """
+    if NOT_IMPUTED_KEY not in build:
+        return None
+    raw = build[NOT_IMPUTED_KEY]
+    if not (isinstance(raw, Mapping) and set(raw) == {"sha256"}
+            and isinstance(raw["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", raw["sha256"])):
+        raise ValueError(
+            f"build.yaml {NOT_IMPUTED_KEY} must be {{sha256: <64 lower-case hex>}}, the checksum of "
+            f"{NOT_IMPUTED_SIDECAR}, not {raw!r}"
+        )
+    return raw["sha256"]
+
+
+def not_imputed_agreement(bundle: Bundle) -> str | None:
+    """Why the bundle's carried table and its binding disagree in presence, or ``None`` (#618).
+
+    No file is read: a binding with no carried file, a carried file with no
+    binding, or an entry that is not a carried file. The bytes are compared
+    with the binding where they are read (:func:`check`, the staging).
+    """
+    if bundle.not_imputed_defect:
+        return bundle.not_imputed_defect
+    try:
+        bound = not_imputed_binding(bundle.build if isinstance(bundle.build, Mapping) else {})
+    except ValueError as exc:
+        return str(exc)
+    if bound is not None and bundle.not_imputed_path is None:
+        return f"build.yaml binds {NOT_IMPUTED_SIDECAR} ({NOT_IMPUTED_KEY}), which the bundle does not carry"
+    if bound is None and bundle.not_imputed_path is not None:
+        return (
+            f"the bundle carries {NOT_IMPUTED_SIDECAR}, which build.yaml does not bind ({NOT_IMPUTED_KEY}); "
+            "regenerate the bundle so the Build Recipe names the table it was made with"
+        )
+    return None
+
+
+def not_imputed_unbuilt(named: Iterable[str], rows: Iterable[Mapping[str, str]]) -> list[str]:
+    """The named Analyses that are not built from ``rows`` (``analyses.tsv``), in order (#618).
+
+    A completion holds only what the build built, so a name for an Analysis that
+    is excluded from the build, or not in the release at all, records a reason
+    for nothing; the engine would refuse it.
+    """
+    built = {
+        row.get("analysis_id", ""): None
+        for index, row in enumerate(rows, 1)
+        if not classify_exclusion(row.get("exclude_from_build"), index, row.get("analysis_id", ""))
+    }
+    return sorted(set(named) - set(built))
+
+
+def _check_not_imputed(bundle: Bundle) -> list[str]:
+    """``sidecars/not_imputed.json`` is bound, unchanged, the engine's contract, and names built Analyses (#618).
+
+    Absent and unbound is valid: a completion then leaves no Analysis
+    Observed-Only by name, as before #618.
+    """
+    disagreement = not_imputed_agreement(bundle)
+    if disagreement:
+        return [disagreement]
+    if bundle.not_imputed_path is None:
+        return []
+    from opengwasdb.completion.not_imputed import NotImputedError, read_not_imputed
+
+    path = bundle.not_imputed_path
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    bound = not_imputed_binding(bundle.build)
+    if actual != bound:
+        return [f"{NOT_IMPUTED_SIDECAR} has sha256 {actual}, but build.yaml binds {bound}"]
+    try:
+        named = read_not_imputed(path)
+    except NotImputedError as exc:
+        return [f"{NOT_IMPUTED_SIDECAR}: {exc}"]
+    with bundle.analyses_path.open(newline="", encoding="utf-8") as handle:
+        unbuilt = not_imputed_unbuilt(named, csv.DictReader(handle, delimiter="\t"))
+    if unbuilt:
+        return [
+            f"{NOT_IMPUTED_SIDECAR} names {', '.join(unbuilt)}, which this release does not build: a "
+            "completion holds only built Analyses"
+        ]
+    return []
+
+
 def _check_increments(bundle: Bundle, registry_root: Path | str | None) -> list[str]:
     """The Increment Bundles under ``increments/`` (ADR 0045); imported here, as it imports this module."""
     from ogstores import increment
@@ -2486,6 +2600,7 @@ def check(
         ("analyses.tsv", lambda: _check_analyses(bundle, analyses)),
         (QUALITY_CHECKS_SIDECAR, lambda: (_check_quality_checks(bundle, analyses), [])),
         (SPARSE_REGIONS_SIDECAR, lambda: (_check_sparse_regions(bundle), [])),
+        (NOT_IMPUTED_SIDECAR, lambda: (_check_not_imputed(bundle), [])),
         ("Column Map", lambda: _check_column_map(bundle, analyses)),
         ("increments", lambda: (_check_increments(bundle, registry_root), [])),
         ("increment transitions", lambda: (_check_increment_transitions(bundle, previous_status), [])),
@@ -2530,6 +2645,12 @@ __all__ = [
     "NotBuildableError",
     "RELEASE_REQUIRED_KEYS",
     "SPARSE_REGIONS_SIDECAR",
+    "NOT_IMPUTED_SIDECAR",
+    "NOT_IMPUTED_KEY",
+    "render_not_imputed",
+    "not_imputed_binding",
+    "not_imputed_agreement",
+    "not_imputed_unbuilt",
     "STORE_PRODUCING_STEPS",
     "SUPERPOPULATIONS",
     "TRAIT_ONTOLOGY_ID_SEPARATOR",

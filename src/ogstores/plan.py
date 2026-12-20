@@ -92,6 +92,7 @@ from ogstores.bundle import (
     INDEXED_SUBSET_RESERVED_OPTION_KEYS,
     Bundle,
     ColumnMapBinding,
+    NOT_IMPUTED_SIDECAR,
     SPARSE_REGIONS_SIDECAR,
     clump_ld_store_mapping_problems,
     column_map_binding,
@@ -99,6 +100,7 @@ from ogstores.bundle import (
     indexed_subset_step_name,
     is_valid_indexed_subset_name,
     normalize_option_key,
+    not_imputed_agreement,
     reserved_options,
     unrenderable_options,
 )
@@ -435,6 +437,11 @@ OBSERVED_VIEW_VERDICT_FILENAME: str = "observed-view-check.json"
 # run-time capability guard (`resources.verify_regions_for_releases`) refuses a
 # runtime whose `build-ragged-ssf` does not take it.
 REGIONS_FLAG: str = "regions"
+# The Analyses a Hybrid completion leaves Observed-Only (opengwasdb #579, #618). A
+# bundle that carries them (`bundle.NOT_IMPUTED_SIDECAR`, bound in build.yaml) gives
+# its completion phase the staged copy (`paths.not_imputed_path`) as this flag, the
+# same path from any checkout; the build phase is planned as if it carried nothing.
+NOT_IMPUTED_FLAG: str = "not-imputed"
 
 
 def completion_step_name(name: str) -> str:
@@ -1126,12 +1133,15 @@ def plan(
     argv.extend(rendered)
     column_map_args, column_map_inputs = _column_map_arguments(bundle, spec, command, root)
     argv.extend(column_map_args)
+    not_imputed_args, not_imputed_inputs = _carried_not_imputed(bundle, spec, command, options, root)
+    argv.extend(not_imputed_args)
 
     inputs: list[Path] = []
     for token in spec.inputs:
         inputs.extend(_resolve(token, bundle, root))
     # A two-id child's completion reads its LD panel and exclusions as one completing its own Store does (#627).
     inputs.extend(_declared_path_options(bundle, command, spec, rendered))
+    inputs.extend(not_imputed_inputs)
     inputs.extend(column_map_inputs)
     inputs.extend(regions_inputs)
     inputs.extend(reference_inputs)
@@ -1271,8 +1281,11 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
     _refuse_release_id_option(bundle, options, "complete")
     rendered = render_options(options)
     argv.extend(rendered)
+    not_imputed_args, not_imputed_inputs = _carried_not_imputed(bundle, spec, command, options, root)
+    argv.extend(not_imputed_args)
     inputs = [p for token in spec.inputs for p in _resolve(token, bundle, root)]
     inputs.extend(_declared_path_options(bundle, command, spec, rendered))
+    inputs.extend(not_imputed_inputs)
     inputs.extend(reference_inputs)
     complete = Step(
         name=spec.phase,
@@ -1380,6 +1393,51 @@ def _recorded_regions(
     return [f"--{REGIONS_FLAG}", str(table)], [table]
 
 
+def _carried_not_imputed(
+    bundle: Bundle, spec: CommandSpec, command: str, options: Mapping[Any, Any], root: Path
+) -> tuple[list[str], list[Path]]:
+    """`--not-imputed TABLE` and the table among the inputs, for a completion of a bundle that carries one (#618).
+
+    The table is the bundle's own `sidecars/not_imputed.json`, bound by checksum
+    in build.yaml; `load()` noted whether it is carried, so this decides without
+    reading it. The path named is the copy the workflow stages under the release's
+    `work/` directory (`paths.not_imputed_path`, `resources.stage_not_imputed`),
+    which is an input of the step: a gated completion's evidence binds its
+    content, and the workflow checks it against the binding before the step runs
+    (`resources.verify_staged_not_imputed`). A build phase is given nothing, so
+    the Observed-Only build plans as it did without the table.
+
+    Refused, by name: a table and binding that disagree (one without the other,
+    or an entry that is not a carried file), a completion command that takes no
+    such flag, and a recipe option rendering the same flag, which would name a
+    second list. A bundle that carries neither plans as before #618.
+    """
+    if spec.phase != "complete":
+        return [], []
+    disagreement = not_imputed_agreement(bundle)
+    if disagreement:
+        raise ValueError(
+            f"Bundle {bundle.store_id}: {disagreement}; the bound {NOT_IMPUTED_SIDECAR} is the "
+            f"Analyses its completion leaves Observed-Only (#618)"
+        )
+    if bundle.not_imputed_path is None:
+        return [], []
+    if NOT_IMPUTED_FLAG not in spec.path_options:
+        raise ValueError(
+            f"Bundle {bundle.store_id} carries {NOT_IMPUTED_SIDECAR}, but {command!r} takes no "
+            f"--{NOT_IMPUTED_FLAG}: it would fill the Analyses the table leaves Observed-Only (#618)"
+        )
+    overridden = reserved_options(options, (NOT_IMPUTED_FLAG,))
+    if overridden:
+        raise ValueError(
+            f"Bundle {bundle.store_id}: complete.options must not set {overridden}; "
+            f"--{NOT_IMPUTED_FLAG} is the bundle's carried {NOT_IMPUTED_SIDECAR}, which the registry "
+            "composes whenever the bundle carries one (#618)"
+        )
+    staged = paths.not_imputed_path(bundle.store_id, root=root)
+    return [f"--{NOT_IMPUTED_FLAG}", str(staged)], [staged]
+
+
 def needs_recorded_regions(bundle: Bundle) -> bool:
     """Whether `plan()` gives this release's build the regions table the bundle records (#459).
 
@@ -1434,6 +1492,7 @@ __all__ = [
     "RAGGED_BUILD_COMMANDS",
     "RAGGED_SSF_COMMAND",
     "REGIONS_FLAG",
+    "NOT_IMPUTED_FLAG",
     "REGISTER_STEPS",
     "SINGLE_ID_COMPLETION_LAYOUTS",
     "VARIANT_REFERENCE_BLOCK_KEYS",

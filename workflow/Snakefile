@@ -171,7 +171,8 @@ def step_input(wildcards) -> list:
     steps = get_steps(wildcards.store_id, wildcards.root)
     names = [s.name for s in steps]
     idx = names.index(wildcards.step)
-    reference_inputs = [str(path) for path in steps[idx].reference_inputs]
+    staged_not_imputed, carried = carried_not_imputed_inputs(wildcards, steps[idx])
+    reference_inputs = [str(path) for path in steps[idx].reference_inputs] + carried
     if idx > 0 and steps[idx - 1].phase == steps[idx].phase:
         previous = record(wildcards.store_id, names[idx - 1], wildcards.root)
         if names[idx - 1] in amendment.STORE_WRITING_STEPS:
@@ -184,7 +185,7 @@ def step_input(wildcards) -> list:
     parent = get_bundle(wildcards.store_id).derived_from
     if parent:
         return [record(parent, "register", wildcards.root), *reference_inputs]
-    inputs = [str(p) for p in steps[0].inputs]
+    inputs = [str(p) for p in steps[0].inputs if str(p) != staged_not_imputed] + carried
     manifest_path = str(paths.build_manifest_path(wildcards.store_id, root=wildcards.root))
     if (
         manifest_path in inputs
@@ -217,6 +218,30 @@ def stage_regions_table(store_id: str, destination: Path) -> None:
         resources.stage_regions_table(get_bundle(store_id), destination)
     except resources.ReferenceResourceError as exc:
         raise WorkflowError(str(exc))
+
+
+def stage_carried_not_imputed(store_id: str, root: str, inputs) -> None:
+    """Stage the bound not-imputed table for a completion that reads it, or refuse naming it (#618)."""
+    try:
+        resources.stage_not_imputed_for_step(get_bundle(store_id), root, inputs)
+    except resources.ReferenceResourceError as exc:
+        raise WorkflowError(str(exc))
+
+
+def carried_not_imputed_inputs(wildcards, step) -> tuple[str | None, list]:
+    """The staged not-imputed path a step reads, and the bundle file that stands for it (#618).
+
+    The `step` rule stages the table itself, just before the step runs, so the
+    staged path is no rule's output: Snakemake is given the bundle's own
+    `sidecars/not_imputed.json` instead, as an existence dependency only
+    (`ancient`). Its bytes are held to build.yaml's binding by the staging, and
+    a gated completion's evidence binds the staged copy's content.
+    """
+    staged = str(paths.not_imputed_path(wildcards.store_id, root=wildcards.root))
+    if staged not in {str(path) for path in step.inputs}:
+        return None, []
+    carried = Path(get_bundle(wildcards.store_id).root) / bundle.NOT_IMPUTED_SIDECAR
+    return staged, [ancient(str(carried))]
 
 
 def check_staged_column_map(store_id: str, root: str, inputs) -> None:
@@ -469,6 +494,8 @@ rule step:
         # A staged Column Map is up to date as far as Snakemake can tell, even
         # if it changed since: its bytes are checked here, before the step reads them.
         check_staged_column_map(wildcards.store_id, wildcards.root, step.inputs)
+        # A completion's not-imputed table is staged afresh from the bound bundle bytes (#618).
+        stage_carried_not_imputed(wildcards.store_id, wildcards.root, step.inputs)
         run.run_step(
             step,
             store_id=wildcards.store_id,

@@ -119,6 +119,12 @@ def _increment_steps(
             "The engine checks EAF orientation against the parent Store’s EAF Baselines."
         )
 
+    if release.not_imputed_path is not None or bundle.not_imputed_binding(release.build) is not None:
+        raise ValueError(
+            f"{release.store_id} carries {bundle.NOT_IMPUTED_SIDECAR}, the whole release's Analyses its "
+            "completion leaves Observed-Only; an Increment's completion holds only its own Analyses, so the "
+            "table is not given to it. Planning it needs a table for the Increment's own Analyses (#618)."
+        )
     ordinary = {step.name: step for step in plan.plan(release, root)}
     build, complete = ordinary["build"], ordinary["complete"]
     check = ordinary[plan.OBSERVED_VIEW_CHECK_STEP]

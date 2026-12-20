@@ -1421,6 +1421,188 @@ class CandidateWorkflowTests(unittest.TestCase):
         rows = _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")
         self.assertNotIn("sample_size_column_exclusion_reason", rows[0])
 
+    def _set_not_imputed(self, named: object) -> Path:
+        """Declare `release_policy.not_imputed` (#618): a JSON object, or text written as it is."""
+        path = self.fixture.root / "not-imputed.json"
+        path.write_text(named if isinstance(named, str) else json.dumps(named), encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["not_imputed"] = str(path)
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+        return path
+
+    def test_declared_not_imputed_analyses_are_carried_bound_and_leave_the_build_phase_alone(self) -> None:
+        # #618: the study-count decision is its own declaration. A column exclusion
+        # (GCST90000001) is not one, and the build phase plans exactly as without it.
+        table = self.fixture.root / "sample-size-column-exclusions.tsv"
+        table.write_text(
+            "analysis_id\treason\nGCST90000001\tn column holds fractions (fixture)\n"
+            "GCST90000002\tn column holds a count of studies (fixture)\n", encoding="utf-8")
+        self._set_sample_size_exclusions(str(table))
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        bundle_dir = self.fixture.registry_root / STORE_ID
+        without = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertFalse((bundle_dir / "sidecars" / "not_imputed.json").exists())
+        self.assertNotIn("not_imputed", without.build)
+        build_phase = plan(without, artifact_root=self.fixture.root / "artifacts")
+
+        first = self.fixture
+        self.fixture = FixtureBuilder(first.root / "declared").build()
+        table = self.fixture.root / "sample-size-column-exclusions.tsv"
+        table.write_bytes((first.root / "sample-size-column-exclusions.tsv").read_bytes())
+        self._set_sample_size_exclusions(str(table))
+        self._set_not_imputed({"GCST90000002": "n column counts studies (fixture)"})
+        result = _run_cli(self.fixture)
+        bundle_dir = self.fixture.registry_root / STORE_ID
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        carried = (bundle_dir / "sidecars" / "not_imputed.json").read_bytes()
+        self.assertEqual(json.loads(carried), {"GCST90000002": "n column counts studies (fixture)"})
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(loaded.build["not_imputed"], {"sha256": _sha256_bytes(carried)})
+        self.assertEqual(loaded.not_imputed_path, bundle_dir / "sidecars" / "not_imputed.json")
+        self.assertEqual(bundle_module.check(loaded), [])
+        artifacts = self.fixture.root / "artifacts"
+        self.assertEqual(
+            [replace(step, argv=[t.replace(str(self.fixture.root), "<root>") for t in step.argv], inputs=[],
+                     outputs=[]) for step in plan(loaded, artifact_root=artifacts)],
+            [replace(step, argv=[t.replace(str(first.root), "<root>") for t in step.argv], inputs=[],
+                     outputs=[]) for step in build_phase],
+        )
+
+    def test_committed_not_imputed_declaration_names_the_fifteen_study_count_sources_only(self) -> None:
+        # #618, the owner's ruling of 14 Dec 2026 (opengwasdb ADR 0116): an Analysis whose
+        # `n` counts studies is not completed. The two fraction sources keep a column
+        # exclusion only and stay eligible for completion.
+        release = yaml.safe_load(
+            (REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml").read_text()
+        )
+        declared = release["release_policy"]["not_imputed"]
+        self.assertEqual(declared, "resources/generators/gwas-catalog-eur-hybrid/not-imputed.json")
+        self.assertNotEqual(declared, release["release_policy"]["sample_size_column_exclusions"])
+        named = candidate_workflow.read_not_imputed_declaration(REPO_ROOT / declared)
+        self.assertEqual(named, {
+            analysis_id: (
+                "n column holds a count of studies, so no sample_size describes the Analysis "
+                "and it is not completed (owner, 14 Dec 2026; opengwasdb ADR 0116)"
+            )
+            for analysis_id in (
+                "GCST011071", "GCST011072", "GCST011073", "GCST011074", "GCST011075",
+                "GCST011076", "GCST011077", "GCST011078", "GCST011080", "GCST011081",
+                "GCST011082", "GCST011083", "GCST011084", "GCST011085", "GCST011086",
+            )
+        })
+        self.assertNotIn("GCST004772", named)
+        self.assertNotIn("GCST006979", named)
+        self.assertNotIn("GCST011079", named)
+
+    #: OGS-00011's approved completion phase (#601, #606; stores/OGS-00011/build.yaml), copied as a fixture.
+    APPROVED_COMPLETE = {
+        "command": "complete-hybrid",
+        "options": {
+            "ld-panel": "/data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel",
+            "ld-panel-id": "OGL-00007",
+            "ancestry": "EUR",
+            "max-components": 200,
+            "n-workers": 32,
+            "byte-genome": "/data/opengwasdb/reference/grch38/GRCh38.primary.bytes",
+            "dbsnp": "/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b",
+        },
+    }
+
+    def test_the_committed_declarations_reach_the_approved_completion_plan_and_only_its_second_phase(self) -> None:
+        # #618, end to end on a synthetic bundle: the release config's two declarations
+        # regenerate the sidecar and its binding; the first phase plans as without them;
+        # the approved complete-hybrid recipe then leaves exactly the fifteen Observed-Only.
+        self.assertEqual(
+            yaml.safe_load((REPO_ROOT / "stores/OGS-00011/build.yaml").read_text())["complete"], self.APPROVED_COMPLETE)
+        config = load_candidate_configuration(
+            REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml", REPO_ROOT)
+        study_counts = sorted(config.not_imputed)
+        self.assertEqual(len(study_counts), 15)
+        fractions = ["GCST004772", "GCST006979"]
+        self.assertTrue(set(fractions + study_counts) <= set(config.sample_size_column_exclusions))
+        rows = [(a, "") for a in [*fractions, *study_counts, "GCST000028"]] + [("GCST011079", "true")]
+        analyses_tsv = "analysis_id\texclude_from_build\n" + "".join(f"{a}\t{x}\n" for a, x in rows)
+
+        def emitted(config: candidate_workflow.CandidateConfiguration, name: str) -> bundle_module.Bundle:
+            directory = self.fixture.root / name / "OGS-00011"
+            (directory / "sidecars").mkdir(parents=True)
+            (directory / "release.yaml").write_text(yaml.safe_dump({"store_id": "OGS-00011"}))
+            (directory / "analyses.tsv").write_text(analyses_tsv)
+            (directory / "build.yaml").write_text(
+                yaml.safe_dump(candidate_workflow.render_build_yaml("OGS-00011", config)))
+            for sidecar, text in candidate_workflow.render_not_imputed_sidecar(config, analyses_tsv).items():
+                (directory / "sidecars" / sidecar).write_text(text, encoding="utf-8")
+            return bundle_module.load("OGS-00011", registry_root=directory.parent)
+
+        artifacts = self.fixture.root / "artifacts"
+        declared = emitted(config, "declared")
+        again = emitted(config, "again")
+        self.assertEqual(again.not_imputed_path.read_bytes(), declared.not_imputed_path.read_bytes())
+        self.assertEqual(json.loads(declared.not_imputed_path.read_text()), dict(config.not_imputed))
+        self.assertEqual([e for e in bundle_module.check(declared) if "not_imputed" in e], [])
+        undeclared = emitted(replace(config, not_imputed={}), "undeclared")
+        self.assertIsNone(undeclared.not_imputed_path)
+        self.assertEqual(plan(declared, artifact_root=artifacts), plan(undeclared, artifact_root=artifacts))
+
+        def completing(b: bundle_module.Bundle) -> bundle_module.Bundle:
+            build = {**b.build, "completion_state": "reference_completed", "complete": self.APPROVED_COMPLETE}
+            (b.root / "build.yaml").write_text(yaml.safe_dump(build, sort_keys=False))
+            return bundle_module.load("OGS-00011", registry_root=b.root.parent)
+
+        steps = plan(completing(declared), artifact_root=artifacts)
+        without = plan(completing(undeclared), artifact_root=artifacts)
+        self.assertEqual([s for s in steps if s.phase == "build"], [s for s in without if s.phase == "build"])
+        [complete] = [s for s in steps if s.name == "complete"]
+        store = str(artifacts / "OGS-00011" / "store.opengwasdb")
+        staged = artifacts / "OGS-00011" / "work" / "not_imputed.json"
+        self.assertEqual(complete.argv, [
+            "opengwasdb", "complete-hybrid", store, store, "--release-id", "OGS-00011-completed",
+            "--ld-panel", "/data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel",
+            "--ld-panel-id", "OGL-00007", "--ancestry", "EUR", "--max-components", "200", "--n-workers", "32",
+            "--byte-genome", "/data/opengwasdb/reference/grch38/GRCh38.primary.bytes",
+            "--dbsnp", "/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b",
+            "--not-imputed", str(staged),
+        ])
+        self.assertEqual(complete.inputs, [
+            Path(store), Path("/data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel"), staged,
+            Path("/data/opengwasdb/reference/grch38/GRCh38.primary.bytes"),
+            Path("/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b"),
+        ])
+        from ogstores import release_identity
+
+        [bound] = [s for s in release_identity.bind_evidence(steps) if s.name == "complete"]
+        self.assertEqual(bound.evidence_rule, release_identity.REFERENCE_N_RULE)
+        [before] = [s for s in without if s.name == "complete"]
+        self.assertEqual(complete.argv[:-2], before.argv)
+        self.assertEqual([s for s in steps if s.name != "complete"], [s for s in without if s.name != "complete"])
+
+        # A stale or missing sidecar never changes the plan quietly.
+        declared.not_imputed_path.write_text(json.dumps({**config.not_imputed, "GCST004772": "a column reason"}))
+        self.assertTrue(any("but build.yaml binds" in e for e in bundle_module.check(completing(declared))))
+        declared.not_imputed_path.unlink()
+        with self.assertRaisesRegex(ValueError, "does not carry"):
+            plan(completing(declared), artifact_root=artifacts)
+
+    def test_a_not_imputed_declaration_naming_no_built_analysis_is_refused(self) -> None:
+        # GCST90000003 is excluded from the build: a completion would never hold it.
+        root = self.fixture.root
+        for number, (named, message) in enumerate((
+            ({"GCST90000003": "counts studies"}, "release_policy.not_imputed names GCST90000003"),
+            ({"GCST90000099": "counts studies"}, "release_policy.not_imputed names GCST90000099"),
+            ('{"GCST90000002": " "}', "no reason"),
+            ('{"GCST90000002": "a", "GCST90000002": "b"}', "more than once"),
+            ("{}", "empty"),
+        )):
+            with self.subTest(named=named):
+                self.fixture = FixtureBuilder(root / f"refused-{number}").build()
+                self._set_not_imputed(named)
+                result = _run_cli(self.fixture)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr + result.stdout)
+                self.assertFalse(
+                    (self.fixture.registry_root / STORE_ID / "sidecars" / "not_imputed.json").exists())
+
     def test_committed_maf_filter_exemptions_resolve_against_the_repo_root(self) -> None:
         # `release_policy.maf_filter_exempt_analyses` is a repo-root-relative path and the
         # committed table records the operator's reason for each exemption.

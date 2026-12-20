@@ -103,6 +103,7 @@ from manifest_generation.candidate_workflow import (
     read_analysis_metadata,
     read_resolution_receipt,
     render_build_yaml,
+    render_not_imputed_sidecar,
     render_column_maps,
     render_release_yaml,
     render_resolver_manifest,
@@ -740,7 +741,8 @@ def stage_render(
             trait_ontology_mapping=trait_ontology_run.provenance(),
             completion=pipeline.config.completion,
         ),
-        sidecars=sidecars | dict(tables.acquisition_evidence),
+        sidecars=sidecars | dict(tables.acquisition_evidence)
+        | render_not_imputed_sidecar(pipeline.config, tables.analyses_tsv),
     )
     write_rendered(candidate, pipeline.rendered_path)
     print(f"Rendered: {pipeline.rendered_path}")

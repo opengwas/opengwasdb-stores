@@ -520,6 +520,58 @@ def stage_regions_table(loaded: bundle_module.Bundle, destination: Path | str) -
     )
 
 
+def _not_imputed_binding(loaded: bundle_module.Bundle) -> str:
+    """The checksum the Build Recipe binds the carried not-imputed table to, or a refusal naming why (#618)."""
+    disagreement = bundle_module.not_imputed_agreement(loaded)
+    if disagreement:
+        raise ReferenceResourceError(f"Release {loaded.store_id}: {disagreement}")
+    if loaded.not_imputed_path is None:
+        raise ReferenceResourceError(
+            f"Release {loaded.store_id} carries no {bundle_module.NOT_IMPUTED_SIDECAR} to stage"
+        )
+    return bundle_module.not_imputed_binding(loaded.build)  # type: ignore[return-value]
+
+
+def stage_not_imputed(loaded: bundle_module.Bundle, destination: Path | str) -> Path:
+    """Copy the bundle's bound not-imputed table to `destination`, the path `plan()` passes as `--not-imputed` (#618).
+
+    Only the bytes `build.yaml` binds are staged: a table edited, dropped or
+    added after generation is refused by name, and nothing is written.
+    """
+    expected = _not_imputed_binding(loaded)
+    source = loaded.not_imputed_path
+    if not source.is_file() or source.is_symlink() or sha256_file(source) != expected:
+        raise ReferenceResourceError(
+            f"Release {loaded.store_id}: {source} is not the table build.yaml binds "
+            f"({bundle_module.NOT_IMPUTED_KEY}: sha256 {expected}); regenerate the bundle"
+        )
+    return _stage_file(
+        source,
+        destination,
+        expected=expected,
+        refusal=lambda: ReferenceResourceError(
+            f"Release {loaded.store_id}: {source} changed while it was staged to {destination}"
+        ),
+    )
+
+
+def stage_not_imputed_for_step(
+    loaded: bundle_module.Bundle, artifact_root: Path | str, inputs: Iterable[Path | str]
+) -> Path | None:
+    """Stage the bound not-imputed table for a step that reads it, immediately before it runs (#618).
+
+    A step whose inputs list `paths.not_imputed_path` -- a completion of a bundle
+    that carries the table -- gets the bundle's bound bytes there afresh, so it
+    never reads a copy left by an earlier attempt or changed since; a table that
+    is not the one build.yaml binds is refused and nothing is staged. Any other
+    step is left alone and `None` is returned.
+    """
+    staged = paths.not_imputed_path(loaded.store_id, root=artifact_root)
+    if staged not in {Path(item) for item in inputs}:
+        return None
+    return stage_not_imputed(loaded, staged)
+
+
 def staged_regions_is_current(loaded: bundle_module.Bundle, staged: Path | str) -> bool:
     """Whether `staged` holds exactly the bundle's recorded regions (#459).
 
@@ -622,6 +674,8 @@ __all__ = [
     "sha256_file",
     "stage_column_map",
     "stage_regions_table",
+    "stage_not_imputed",
+    "stage_not_imputed_for_step",
     "staged_regions_is_current",
     "verify_column_map",
     "verify_column_maps_for_releases",

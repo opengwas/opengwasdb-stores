@@ -97,6 +97,19 @@ class TestIncrementPlan(unittest.TestCase):
         self.assertEqual(planned.splice_plan_argv, [*splice.argv, "--plan"])
         self.assertNotIn("validate", [step.argv[1] for step in planned.steps])
 
+    def test_a_carried_not_imputed_table_is_never_given_to_an_increments_completion(self) -> None:
+        """The release's whole table names Analyses its Increment does not build: refused, not applied (#618)."""
+        table = bundle.render_not_imputed({"A1": "n column counts studies (fixture)"})
+        (self.bundle_root / "sidecars").mkdir(exist_ok=True)
+        (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).write_bytes(table)
+        import hashlib
+
+        self.recipe[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(table).hexdigest()}
+        self.write_recipe()
+        accept(write_increment(self.bundle_root))
+        with self.assertRaisesRegex(ValueError, "not_imputed.json.*Increment"):
+            self.plan()
+
     def test_drop_without_admitted_additions_has_no_build_completion_or_check(self) -> None:
         directory = write_increment(
             self.bundle_root, rows=[row("X2", excluded="no_build_eligible_rows")],
