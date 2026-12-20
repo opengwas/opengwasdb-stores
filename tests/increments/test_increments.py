@@ -627,6 +627,26 @@ class TestTheEmitsIncrementMode(IncrementTestCase):
         self.assertFalse((root / "increments" / "0002" / "analyses.tsv").exists())
         self.assertEqual(self.errors(), [])
 
+    def test_the_command_line_refuses_a_rendered_correction_by_its_key_and_writes_nothing(self) -> None:
+        # Without this, the import drops the key and emits a correction as an ordinary candidate (#626).
+        write_hybrid_bundle(self.registry)
+        rendered = Path(self._tmp.name) / "rendered"
+        write_texts(rendered, table_texts([row("N1")]))
+        selection = write_selection(Path(self._tmp.name) / "selection.tsv", ["N1"])
+        for value in (None, [{"analysis_id": "N1", "outcome": "imputation_corrected", "reason": "fix"}]):
+            with self.subTest(value=value):
+                (rendered / "increment.yaml").write_text(yaml.safe_dump({
+                    "reason": "fixture", increment.CORRECTIONS_KEY: value,
+                }))
+                before = self.tree(self.registry)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    code = emitter.main([STORE_ID, "--increment", "--from", str(rendered), "--command", "render",
+                                         "--selection", str(selection), "--registry-root", str(self.registry)])
+                self.assertNotEqual(code, 0)
+                self.assertIn("declares a correction", err.getvalue())
+                self.assertEqual(self.tree(self.registry), before)
+
     def test_generate_candidate_selects_only_unseen_analyses(self) -> None:
         root = write_hybrid_bundle(self.registry)
         accept(write_increment(root))

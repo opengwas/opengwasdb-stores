@@ -81,7 +81,10 @@ case, the generator's own reviewed-input reader and header owner
   folds the rehearsal.
 - **The declaration.** Each entry is exactly `{analysis_id, outcome, reason}`. A list outcome,
   an unknown key, an integer id, a missing or blank reason, a duplicate and an unknown outcome
-  are each refused by name.
+  are each refused by name. A repeated key, in an entry or `corrections` itself, refuses even
+  after acceptance. An ordinary declaration's repeated key reads as before.
+- **The emit.** `emit --increment --from` refuses a rendered `corrections` key, null or a real
+  declaration, and writes nothing (`test_increments.py`).
 - **The right to replace.**
   - No re-admission and no new id.
   - No undeclared replace.
@@ -109,7 +112,9 @@ case, the generator's own reviewed-input reader and header owner
     same id. The withdrawn rows supersede nothing and stay in their own directory.
   - Only its declared, carried ids are spared the collision check. An undeclared held id
     still refuses, and so does a malformed withdrawn declaration.
-  - A withdrawn mixture is history: its new id does not block a later rehearsal.
+  - A withdrawn mixture is history: its new id does not block a later rehearsal, even after
+    a later verified ordinary publication admits it. An id held at withdrawal, or held through
+    a later correction or an unverified row, still refuses.
   - It is never rehearsed. `increment.check` and `increment.fold` still refuse, and a later
     ordinary add of a held id is still refused by §2.
 - **The study-count case**, on a bundle regenerated through the generator's header owner, with

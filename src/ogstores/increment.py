@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from ogstores import bundle as bundle_module
 from ogstores import manifest, resources
 from ogstores.bundle import Bundle
@@ -223,7 +225,7 @@ def scan(b: Bundle) -> tuple[list[Increment], list[str]]:
         if entry.is_symlink() or not entry.is_dir() or not _DIRECTORY_RE.fullmatch(entry.name):
             problems.append(f"{INCREMENTS_DIRNAME}/{entry.name} is not a four-digit increment directory")
             continue
-        document = bundle_module._read_yaml(entry / INCREMENT_FILE)
+        document = _read_declaration(entry / INCREMENT_FILE)
         if document is None:
             problems.append(f"{INCREMENTS_DIRNAME}/{entry.name} has no {INCREMENT_FILE}")
             continue
@@ -233,6 +235,41 @@ def scan(b: Bundle) -> tuple[list[Increment], list[str]]:
             continue
         found.append(Increment(int(entry.name), entry, document))
     return found, problems
+
+
+class _DeclarationLoader(yaml.SafeLoader):
+    """Refuse a repeated key in a declared correction before PyYAML keeps only the last (#626).
+
+    Only the `corrections` key and its entries are held to this; every other
+    key of `increment.yaml` is read as `bundle._read_yaml` always reads it.
+    """
+
+    _STR = "tag:yaml.org,2002:str"
+
+    def construct_document(self, node: yaml.Node) -> Any:
+        if isinstance(node, yaml.MappingNode):
+            named = [(k, v) for k, v in node.value if k.tag == self._STR and k.value == CORRECTIONS_KEY]
+            if len(named) > 1:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"{INCREMENT_FILE} holds the key {CORRECTIONS_KEY!r} twice", named[1][0].start_mark)
+            for _, value in named:
+                entries = value.value if isinstance(value, yaml.SequenceNode) else []
+                for entry in entries:
+                    if not isinstance(entry, yaml.MappingNode):
+                        continue
+                    seen: set[str] = set()
+                    for key, _ in entry.value:
+                        if key.tag != self._STR:
+                            continue
+                        if key.value in seen:
+                            raise yaml.constructor.ConstructorError(
+                                None, None, f"a correction holds the key {key.value!r} twice", key.start_mark)
+                        seen.add(key.value)
+        return super().construct_document(node)
+
+
+def _read_declaration(path: Path) -> dict[str, Any] | None:
+    return bundle_module._read_yaml(path, loader=_DeclarationLoader)
 
 
 def load(b: Bundle) -> list[Increment]:
@@ -307,7 +344,7 @@ def content_sha256(directory: Path | str) -> str:
         if not path.is_file() or relative == INCREMENT_FILE:
             continue
         lines.append(f"{resources.sha256_file(path)}  {relative}")
-    document = bundle_module._read_yaml(root / INCREMENT_FILE) or {}
+    document = _read_declaration(root / INCREMENT_FILE) or {}
     lines.append(f"{declaration_sha256(document)}  {INCREMENT_FILE}#declaration")
     lines.sort(key=lambda line: line.split("  ", 1)[1])
     return hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest()

@@ -741,7 +741,9 @@ work and the real reviewed inputs.
   list. Each entry is exactly `{analysis_id, outcome, reason}`, with `analysis_id` a non-empty
   string read as written, never coerced. The list is part of the declaration digest, so the
   owner's acceptance binds it. `reason` is the reviewed reason, kept for audit. Each id is
-  declared once.
+  declared once. A key written twice, `corrections` itself or one inside an entry, refuses as
+  the file is read, before YAML keeps only the last and before the digest is taken. Every other
+  key of `increment.yaml` is read as before.
 - **The outcomes.** `imputation_corrected` keeps the whole row apart from `analysis_index`.
   `study_count_n_excluded` may change only `sample_size_column_exclusion_reason` (opengwasdb ADR
   0117). That value and the declaration's `reason` must both equal the Analysis's reviewed
@@ -794,7 +796,11 @@ work and the real reviewed inputs.
   be kept beside a later increment, a later correction of the same id included. It is never
   rehearsed, confers no right to replace and supersedes nothing. Its other rows are judged as
   any withdrawn increment's are: an undeclared row with a held id still refuses, and a
-  withdrawn mixture is not refused as a mixture, since withdrawal is its remedy.
+  withdrawn mixture is not refused as a mixture, since withdrawal is its remedy. Its ordinary
+  new add stays free after a later published ordinary increment admits that id. The rehearsal
+  proves that admission: the later increment declares no correction, and the bundle's one row
+  for the id is that increment's row. An id the bundle held at withdrawal, or holds through a
+  later correction or an unverified row, still refuses.
 - **The fold.** `increment.fold(b, n)` keeps its signature and refuses any increment with a
   `corrections` key, whatever its value: null, empty, a mapping or a list. Only
   `ogstores.correction.rehearse` reaches the private fold with the validated ids, and only
@@ -810,7 +816,8 @@ work and the real reviewed inputs.
   and the reviewed fraction exclusions stay as they were, apart from the study-count one.
 - **Still refused.** `increment.check` refuses any `corrections` key. That covers
   `bundle-check`, `amendment.increment_changes`, and so the route's plan, stage and
-  publication. `ogstores.correction` writes nothing, and no publication module imports it.
+  publication. `emit --increment --from` refuses a rendered `increment.yaml` with the key,
+  whatever its value, and writes nothing. `ogstores.correction` writes nothing, and no publication module imports it.
 - **Left for later.**
   - #626's publication stage, after #627: acceptance bound to the parent and intermediate
     fingerprints, the proof scope and the accepted warnings; the splice report's `replaced`

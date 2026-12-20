@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -140,9 +141,11 @@ def _check(b: Bundle) -> _Checked:
     """Every declaration, history included, then the contract with the well-formed ones, then history.
 
     A withdrawn increment's well-formed declaration is audited history: the
-    ids it names and its rows actually carry are spared only §2's collision
-    check (`withdrawn`), so a later increment can be opened (ADR 0045 §3).
-    It is never rehearsed, replaces nothing and supersedes nothing.
+    ids it names and its rows actually carry, and the ordinary adds it
+    carried that a later verified ordinary publication admitted
+    (`_admitted_later`), are spared only §2's collision check (`withdrawn`),
+    so a later increment can be opened (ADR 0045 §3). It is never rehearsed,
+    replaces nothing and supersedes nothing.
     """
     increments, problems = increment.scan(b)
     if problems:
@@ -155,7 +158,9 @@ def _check(b: Bundle) -> _Checked:
             found, malformed = declarations(inc)
             errors += malformed
             if found and inc.status == "withdrawn":
-                withdrawn[inc.number] = frozenset(c.analysis_id for c in found) & frozenset(_row_ids(inc))
+                carried = frozenset(_row_ids(inc))
+                withdrawn[inc.number] = (frozenset(c.analysis_id for c in found) & carried) | _admitted_later(
+                    b, increments, inc.number, carried)
             elif found:
                 declared[inc.number] = found
     by_number = {inc.number: inc for inc in increments}
@@ -167,6 +172,40 @@ def _check(b: Bundle) -> _Checked:
     errors += contract.errors
     errors += _history_errors(b, increments, replacing)
     return _Checked(errors, contract, declared)
+
+
+def _admitted_later(b: Bundle, increments: list[increment.Increment], number: int,
+                    carried: frozenset[str]) -> frozenset[str]:
+    """The ids withdrawn increment `number` carried that the bundle holds only from a later ordinary publication.
+
+    Withdrawal is the remedy for a mixture, so its ordinary new add stays
+    free once a later published increment admits or refuses that id. The admission is
+    proved here: the later increment declares no correction, and the
+    bundle's one row for the id is that increment's row, apart from
+    `analysis_index` and, after a later published drop, its two exclusion
+    columns. An id the bundle held before, or holds by any other row, frees nothing.
+    """
+    try:
+        header, body = increment._read_table(b.analyses_path)
+    except (increment.IncrementError, OSError):
+        return frozenset()
+    held: dict[str, list[dict[str, str]]] = {}
+    for values in body:
+        held.setdefault(dict(zip(header, values)).get("analysis_id", ""), []).append(dict(zip(header, values)))
+    published = [inc for inc in increments if inc.status == "published"]
+    freed: set[str] = set()
+    for later in (inc for inc in published if inc.number > number and not inc.declares_correction):
+        try:
+            rows = {r.get("analysis_id", ""): r for r in later.rows()[1]} if later.adds_rows else {}
+        except increment.IncrementError:
+            continue
+        for analysis_id in carried & rows.keys():
+            found = held.get(analysis_id) or []
+            dropped = any(analysis_id in inc.drop_ids for inc in published if inc.number > later.number)
+            ignored = {"analysis_index", *(("exclude_from_build", "inclusion_reason") if dropped else ())}
+            if len(found) == 1 and all(found[0].get(k) == v for k, v in rows[analysis_id].items() if k not in ignored):
+                freed.add(analysis_id)
+    return frozenset(freed)
 
 
 def _row_ids(inc: increment.Increment) -> list[str]:
@@ -514,23 +553,23 @@ def _outcome_errors(b: Bundle, texts: Mapping[str, str], reviewed: Mapping[str, 
         return found
     header, *body = lines(increment.ANALYSES_FILE)
     rows = [dict(zip(header, r)) for r in body]
-    active = [r.get("analysis_id", "") for i, r in enumerate(rows) if not increment._excluded(r, i)]
-    for analysis_id in dict.fromkeys(active):
-        if active.count(analysis_id) > 1:
-            found.append(f"{analysis_id!r} has {active.count(analysis_id)} active rows in analyses.tsv; each "
-                         "retained id has exactly one")
-        elif [r.get("analysis_id") for r in rows].count(analysis_id) > 1:
+    active = Counter(r.get("analysis_id", "") for i, r in enumerate(rows) if not increment._excluded(r, i))
+    every = Counter(r.get("analysis_id", "") for r in rows)
+    for analysis_id, count in active.items():
+        if count > 1:
+            found.append(f"{analysis_id!r} has {count} active rows in analyses.tsv; each retained id has exactly one")
+        elif every[analysis_id] > 1:
             found.append(f"{analysis_id!r} is both active and excluded in analyses.tsv; a correction never re-admits")
     for relative in sorted({f"{increment.SIDECARS_DIRNAME}/{n}" for n in ONE_ROW_SIDECARS} | {EXCLUSIONS_SIDECAR}):
         table = lines(relative)
         if not table or "analysis_id" not in table[0]:
             continue
-        ids = [r[table[0].index("analysis_id")] for r in table[1:]]
+        at = table[0].index("analysis_id")
+        ids = Counter(r[at] for r in table[1:])
         if relative == EXCLUSIONS_SIDECAR:
-            found += [f"active {a!r} has an exclusion row in {relative}" for a in dict.fromkeys(active) if a in ids]
+            found += [f"active {a!r} has an exclusion row in {relative}" for a in active if a in ids]
         else:
-            found += [f"{relative} has {ids.count(a)} rows for {a!r}; it holds one per Analysis"
-                      for a in dict.fromkeys(ids) if ids.count(a) > 1]
+            found += [f"{relative} has {n} rows for {a!r}; it holds one per Analysis" for a, n in ids.items() if n > 1]
     if reviewed is not None and SAMPLE_SIZE_EXCLUSION_COLUMN in header:
         for i, r in enumerate(rows):
             analysis_id, value = r.get("analysis_id", ""), r.get(SAMPLE_SIZE_EXCLUSION_COLUMN, "")

@@ -18,7 +18,11 @@
   records, so a U+2028 inside a field no longer cuts a retained row in two. A withdrawn
   correction is kept as checked history and no longer blocks a later rehearsal, even one
   correcting the same id. Only its declared, carried ids are spared the collision check, and
-  it never replaces or supersedes anything. The contract is
+  it never replaces or supersedes anything. Its ordinary new add stays free once a later,
+  verified ordinary publication admits that id. `emit --increment --from` now refuses a
+  rendered `increment.yaml` with a `corrections` key, and writes nothing. A key repeated in a
+  correction declaration refuses before YAML keeps only the last. The folded outcome counts
+  each table once, so a 3,317-row check takes about 0.03 s rather than about 1 s. The contract is
   `docs/spec/increment-correction-rehearsal.md`. `bundle-check`, the amendment check, the increment route and `increment.fold` now
   refuse any increment with a `corrections` key, whatever its value. Nothing is written and
   nothing is published.

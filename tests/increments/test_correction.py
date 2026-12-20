@@ -199,6 +199,14 @@ class TestTheRehearsal(CorrectionTestCase):
         write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
         self.refused("'A2' has 2 active rows in analyses.tsv; each retained id has exactly one")
 
+    def test_an_id_both_active_and_excluded_fails_every_folded_count(self) -> None:
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=[*BASE_ROWS, row("A2", excluded="no_build_eligible_rows")])
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        refused = self.refused("'A2' is both active and excluded in analyses.tsv")
+        self.assertIn("active 'A2' has an exclusion row in sidecars/exclusions.tsv", refused)
+        self.assertIn("sidecars/quality_checks.tsv has 2 rows for 'A2'", refused)
+
     def test_a_line_separator_inside_a_retained_field_stays_in_its_row(self) -> None:
         shutil.rmtree(self.root)
         pasted = "/data/source/A2\u2028pasted.tsv"
@@ -311,6 +319,29 @@ class TestTheDeclaration(CorrectionTestCase):
             with self.subTest(corrections=corrections):
                 self.rewrite(rows=[row("A1")], corrections=corrections)
                 self.refused(fragment)
+
+    def test_a_repeated_key_refuses_before_parsing_collapses_it(self) -> None:
+        # PyYAML keeps the last of two equal keys: an earlier `defect_removal` would vanish unseen.
+        declared = "  outcome: imputation_corrected\n"
+        for repeat, fragment in (
+            (lambda t: t.replace(declared, "  outcome: defect_removal\n" + declared), "'outcome' twice"),
+            (lambda t: t.replace("corrections:\n", "corrections: null\ncorrections:\n"), "'corrections' twice"),
+        ):
+            with self.subTest(fragment=fragment):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                accept(directory)
+                path = directory / increment.INCREMENT_FILE
+                path.write_text(repeat(path.read_text()))  # after acceptance: the collapsed digest still matches
+                self.refused(fragment)
+                self.assertTrue(any(fragment in e for e in increment.check(self.load())))
+
+    def test_an_ordinary_declaration_keeps_yaml_s_usual_reading(self) -> None:
+        directory = write_increment(self.root, rows=[row("N1")])
+        path = directory / increment.INCREMENT_FILE
+        path.write_text(path.read_text().replace("reason: fixture increment\n",
+                                                 "reason: first\nreason: fixture increment\n"))
+        self.assertEqual(increment.get(self.load(), 1).document["reason"], "fixture increment")
+        self.assertEqual(increment.check(self.load()), [])
 
     def test_each_correction_has_one_admitted_replacement_row(self) -> None:
         self.rewrite(rows=[row("N1")], corrections=[imputation("A1")])
@@ -586,6 +617,46 @@ class TestAWithdrawnCorrection(CorrectionTestCase):
         write_increment(self.root, 2, rows=[row("A1")])
         errors = correction.contract_errors(self.load())
         self.assertTrue(any("increment 0002: analysis_id 'A1' is already in the bundle" in e for e in errors), errors)
+
+    def publish_ordinary(self, number: int, analysis_id: str) -> None:
+        """An ordinary add, accepted and folded by the plain fold, recorded published by the stand-in stage."""
+        accept(write_increment(self.root, number, rows=[row(analysis_id)]))
+        published_reserved_stage(self.root, number, increment.fold(self.load(), number))
+
+    def test_a_withdrawn_new_add_stays_free_after_a_later_ordinary_publication_admits_it(self) -> None:
+        self.withdraw_first([row("A1"), row("N1")], [imputation("A1")])
+        self.publish_ordinary(2, "N1")
+        write_correction(self.root, 3, rows=[row("A2")], corrections=[imputation("A2")])
+
+        folded = correction.rehearse(self.load(), 3)
+
+        self.assertEqual(ids(folded["analyses.tsv"]), ["A1", "X1", "A3", "N1", "A2"])
+
+    def test_a_later_row_frees_nothing_unless_it_is_a_verified_ordinary_admission(self) -> None:
+        # Unverified: the bundle's N1 is not the row published 0002 admitted, so 0002 proves nothing.
+        self.withdraw_first([row("A1"), row("N1")], [imputation("A1")])
+        self.publish_ordinary(2, "N1")
+        analyses = self.root / increment.ANALYSES_FILE
+        analyses.write_text(analyses.read_text().replace("/data/source/N1.tsv", "/data/source/other.tsv"))
+        write_correction(self.root, 3, rows=[row("A2")], corrections=[imputation("A2")])
+        self.refused("increment 0001: analysis_id 'N1' is already in the bundle", 3)
+
+    def test_an_earlier_publication_never_frees_an_id_held_when_it_was_withdrawn(self) -> None:
+        self.publish_ordinary(1, "N1")
+        second = write_correction(self.root, 2, rows=[row("A1"), row("N1")], corrections=[imputation("A1")])
+        edit_increment(second, status="withdrawn")
+        write_correction(self.root, 3, rows=[row("A2")], corrections=[imputation("A2")])
+        self.refused("increment 0002: analysis_id 'N1' is already in the bundle", 3)
+
+    def test_a_later_correction_never_frees_an_id_held_when_it_was_withdrawn(self) -> None:
+        # 0001 replaced A2 without declaring it; 0002's published correction of A2 does not make A2 free.
+        self.withdraw_first([row("A1"), row("A2")], [imputation("A1")])
+        second = write_correction(self.root, 2, rows=[row("A2")], corrections=[imputation("A2")])
+        accept(second)
+        b = self.load()
+        published_reserved_stage(self.root, 2, increment._fold(b, increment.get(b, 2), frozenset({"A2"})))
+        write_correction(self.root, 3, rows=[row("A3")], corrections=[imputation("A3")])
+        self.refused("increment 0001: analysis_id 'A2' is already in the bundle", 3)
 
 
 class TestStudyCountN(CorrectionTestCase):

@@ -1004,7 +1004,8 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
   resolves and renders exactly the roster's Analyses (an `analysis_id` or
   `accession` column; each a ready inventory row the bundle has never held);
 - `python3 -m manifest_generation.emit <id> --increment --from <dir> --selection <roster.tsv>`
-  emits one rendered elsewhere, reconciled to the roster;
+  emits one rendered elsewhere, reconciled to the roster. A rendered `increment.yaml` with a
+  `corrections` key refuses, and nothing is written (#626);
 - `python3 -m manifest_generation.emit <id> --increment --drop ID=REASON --reason …`
   writes a drop-only one.
 

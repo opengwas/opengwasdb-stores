@@ -20,7 +20,9 @@ from [CONTEXT.md](../../CONTEXT.md).
 - **What still refuses.** Every route refuses an increment with a `corrections` key,
   whatever the key's value. That covers `increment.check` and therefore `bundle-check`,
   `amendment.increment_changes`, and the increment route's plan, stage and publication. It
-  also covers `increment.fold`. No publication module imports `ogstores.correction`.
+  also covers `increment.fold`, and `emit --increment --from`, which refuses a rendered
+  `increment.yaml` with the key and writes nothing. No publication module imports
+  `ogstores.correction`.
 
 ## The declaration
 
@@ -28,6 +30,8 @@ from [CONTEXT.md](../../CONTEXT.md).
   - `analysis_id` is a non-empty string, read as written.
   - `outcome` is `imputation_corrected` or `study_count_n_excluded`.
   - Each id is declared once.
+  - A key written twice, `corrections` itself or one inside an entry, refuses as the file is
+    read, before YAML keeps only the last. Every other key is read as before.
 - **Nothing else in the increment.** An increment that declares a correction carries only
   its declared replacements: no ordinary add, no undeclared replace and no drop.
 - **The study-count outcome.**
@@ -69,6 +73,11 @@ from [CONTEXT.md](../../CONTEXT.md).
     even a correction of the same id, can still be rehearsed. It is never rehearsed itself,
     and it replaces and supersedes nothing. An undeclared row of it whose id the bundle
     holds still refuses.
+  - A withdrawn mixture's ordinary new add stays free after a later published ordinary
+    increment admits that id. The rehearsal proves the admission: the later increment
+    declares no correction, and the bundle's one row for the id is that increment's row. An
+    id held at withdrawal, or held through a later correction or an unverified row, still
+    refuses.
 - **The same bytes throughout.**
   - The bundle is read again from its files, so eligibility, the checks and the fold all
     judge the same bytes.
