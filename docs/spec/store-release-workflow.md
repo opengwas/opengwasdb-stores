@@ -373,7 +373,9 @@ again (ADR 0045, amendment of 17 Dec 2026).
   its canonical path whatever the registry's record says or lacks, in an
   archived one under `replaced/<UTC>/`, or as an archived Store's own id. A
   live Store `info` cannot name an id for, and an archive without a readable
-  `validation.yaml`, refuse: missing history is never read as none. There is no exception for unchanged
+  `validation.yaml`, refuse: missing history is never read as none. An
+  Increment, which identifies its live parent with the engine it records,
+  is held to that answer rather than a second reading. There is no exception for unchanged
   content: the engine's fingerprint covers file sizes and metadata, not
   every byte. An in-place addition (ADR 0044) keeps its release's id, so its
   staged copy must report the published Store's.

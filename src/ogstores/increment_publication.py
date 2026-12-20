@@ -185,8 +185,9 @@ def _check_splice(
         or any(key not in last or last[key] != report.get(key) for key in ("increment_release_id", "added", "dropped"))
     ):
         raise IncrementPublicationRefused("staged release identity, format, or membership differs from the splice report")
-    try:  # nor any release_id the Store served before, archived ones included (#627)
-        release_identity.require_unclaimed(b, root, new["release_id"])
+    try:  # nor any release_id the Store served before, archived ones included (#627);
+        # the live parent is the one this route's engine identified above
+        release_identity.require_unclaimed(b, root, new["release_id"], live=old)
     except release_identity.ReleaseIdentityError as exc:
         raise IncrementPublicationRefused(str(exc)) from exc
     if formats == ("0.4.0", "0.4.0"):

@@ -260,7 +260,10 @@ def _archives(store_id: str, root: Path | str) -> list[Path]:
     return sorted(replaced.iterdir()) if replaced.is_dir() else []
 
 
-def served(bundle: Bundle, artifact_root: Path | str, *, runner: Runner | None = None) -> list[Served]:
+def served(
+    bundle: Bundle, artifact_root: Path | str, *, runner: Runner | None = None,
+    live: Mapping[str, Any] | None = None,
+) -> list[Served]:
     """Every `release_id` the Store served: its registered record's, the live Store's, then each archive's.
 
     The live Store at its canonical path names its own id as `info` reports
@@ -268,22 +271,25 @@ def served(bundle: Bundle, artifact_root: Path | str, *, runner: Runner | None =
     missing, or only a candidate's, does not free the id being served. An
     archive names its Validation Record's ids, and its Store's own. A Store
     that cannot report its id, and an archive without a readable record,
-    refuse: an unknown history is never read as an empty one.
+    refuse: an unknown history is never read as an empty one. A route that
+    has already identified the live Store with its own engine passes that
+    `info` answer as `live`, and it is used instead of reading the Store again.
     """
     found: list[Served] = []
     registered = bundle.root / "validation.yaml"
     _read_record(registered)
     if registered_release_id(bundle) is not None:
         found.extend(Served(r, registered, False) for r in record_release_ids(bundle, bundle.validation))
-    live = paths.store_path(bundle.store_id, root=artifact_root)
-    if os.path.lexists(live):
-        reported = _info(live, runner, what="the live Store's identity").get("release_id")
+    live_p = paths.store_path(bundle.store_id, root=artifact_root)
+    if live is not None or os.path.lexists(live_p):
+        answer = live if live is not None else _info(live_p, runner, what="the live Store's identity")
+        reported = answer.get("release_id")
         if not isinstance(reported, str) or not reported:
             raise ReleaseIdentityError(
-                f"`opengwasdb info` reports no release_id for the live Store {live}, so the id it serves is "
+                f"`opengwasdb info` reports no release_id for the live Store {live_p}, so the id it serves is "
                 "unknown. Nothing was replaced or published."
             )
-        found.append(Served(reported, live, False, live=True))
+        found.append(Served(reported, live_p, False, live=True))
     for archive in _archives(bundle.store_id, artifact_root):
         record_p = archive / "validation.yaml"
         record = _read_record(record_p)
@@ -313,10 +319,11 @@ def next_revision(bundle: Bundle, claimed: Iterable[Served]) -> int:
 
 
 def require_unclaimed(
-    bundle: Bundle, artifact_root: Path | str, candidate_id: str, *, runner: Runner | None = None
+    bundle: Bundle, artifact_root: Path | str, candidate_id: str, *, runner: Runner | None = None,
+    live: Mapping[str, Any] | None = None,
 ) -> None:
-    """Refuse to publish a Store as `candidate_id` when the Store has served that `release_id`."""
-    history = served(bundle, artifact_root, runner=runner)
+    """Refuse to publish a Store as `candidate_id` when the Store has served that `release_id` (`served`)."""
+    history = served(bundle, artifact_root, runner=runner, live=live)
     claims = [entry for entry in history if entry.release_id == candidate_id]
     if not claims:
         return

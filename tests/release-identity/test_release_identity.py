@@ -318,6 +318,16 @@ class TestRegisterVerifiesTheActualIdentity(Fixture):
         with self.assertRaisesRegex(ReleaseIdentityError, r"--release-id \['OGS-00042-r2', 'OGS-00042'\]"):
             release_identity.verify_candidate(self.reload(b), "build", self.partial(), record)
 
+    def test_a_record_that_does_not_say_plainly_that_it_succeeded_is_not_published(self) -> None:
+        # An Observed-Only build has no evidence chain: register's own reading of the record decides.
+        b = self.staged()
+        validate = paths.record_path(STORE_ID, "validate", root=self.artifacts)
+        record = run.read_record(validate)
+        run.write_record_atomically({**record, "success": 1}, validate)
+        with self.assertRaisesRegex(register.StepFailedError, "'validate' does not say plainly whether it succeeded"):
+            self.register(b)
+        self.assert_nothing_published(b, None)
+
     def test_a_candidate_of_another_store_is_not_published(self) -> None:
         b = self.staged()
         fake_store(self.partial(), "OGS-00042-r2", "new", store_id="OGS-00043")
@@ -429,6 +439,18 @@ class TestRegisterRefusesAServedIdentity(Fixture):
         with self.assertRaisesRegex(register.RegisterError, "reports no release_id for the live Store"):
             self.register(b, force=True)
         self.assert_nothing_published(b, None, live="served")
+
+    def test_a_route_that_identified_the_live_store_itself_is_held_to_that_answer(self) -> None:
+        # An Increment reads its parent with the engine it records, and passes that answer on.
+        b = self.staged(revision=2)
+        fake_store(self.live(), "unreadable by this engine", "served")
+        with self.assertRaisesRegex(ReleaseIdentityError, "live at"):
+            release_identity.require_unclaimed(self.reload(b), self.artifacts, "OGS-00042-r2",
+                                               live={"release_id": "OGS-00042-r2"})
+        release_identity.require_unclaimed(self.reload(b), self.artifacts, "OGS-00042-r2",
+                                           live={"release_id": "OGS-00042"})
+        with self.assertRaisesRegex(ReleaseIdentityError, "reports no release_id for the live Store"):
+            release_identity.require_unclaimed(self.reload(b), self.artifacts, "OGS-00042-r2", live={})
 
     def test_a_live_store_of_another_release_leaves_a_fresh_id_free(self) -> None:
         b = self.staged(revision=2)
