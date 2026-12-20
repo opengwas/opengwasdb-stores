@@ -532,6 +532,48 @@ class TestTheFoldRebindsTheNotImputedTable(IncrementTestCase):
         self.assertNotIn("build.yaml", texts)
         self.assertNotIn(bundle.NOT_IMPUTED_SIDECAR, texts)
         self.assertEqual(increment.fold_removals(self.load(), 1), ())
+        self.assertIsNone(increment.not_imputed_change(self.load(), 1))
+
+    def test_the_fold_names_the_declaration_it_replaces_the_names_it_removes_and_what_it_leaves(self) -> None:
+        both = bundle.render_not_imputed({"A1": self.R1, "A2": self.R2})
+        rest = bundle.render_not_imputed({"A2": self.R2})
+        root = self.bundle_with({"A1": self.R1, "A2": self.R2})
+        self.drop(root, "A3", "A1")
+        self.assertEqual(increment.not_imputed_change(self.load(), 1), {
+            "sha256_before": hashlib.sha256(both).hexdigest(), "removed": ["A1"],
+            "sha256_after": hashlib.sha256(rest).hexdigest(),
+        })
+        publish(root, 1, self.artifacts)
+        self.drop_next(root, 2, "A2")
+        self.assertEqual(increment.not_imputed_change(self.load(), 2), {
+            "sha256_before": hashlib.sha256(rest).hexdigest(), "removed": ["A2"], "sha256_after": None,
+        })
+
+    def drop_next(self, root: Path, number: int, *ids: str) -> None:
+        accept(write_increment(root, number, rows=[], drops=[
+            {"analysis_id": a, "reason": "fixture", "defect": False} for a in ids]))
+
+    def test_published_not_imputed_evidence_must_explain_only_the_increment_s_own_drops(self) -> None:
+        root = self.bundle_with({"A2": self.R2})
+        before = hashlib.sha256(bundle.render_not_imputed({"A2": self.R2})).hexdigest()
+        self.drop(root, "A2")
+        publish(root, 1, self.artifacts)
+        directory = root / "increments" / "0001"
+        published = yaml.safe_load((directory / increment.INCREMENT_FILE).read_text())["published"]
+        good = {"sha256_before": before, "removed": ["A2"], "sha256_after": None}
+        edit_increment(directory, published={**published, "not_imputed": good})
+        self.assertEqual(self.errors(), [])
+        for bad, fragment in (
+            ({**good, "removed": ["A1"]}, "names A1, which the increment does not drop"),
+            ({**good, "removed": []}, "is not a non-empty list"),
+            ({**good, "sha256_before": "x"}, "`sha256_before` 'x' is not a sha256"),
+            ({**good, "sha256_after": before}, "a fold that changes no declaration records none"),
+            ({"sha256_before": before, "removed": ["A2"]}, "must be a mapping of exactly"),
+        ):
+            with self.subTest(fragment=fragment):
+                edit_increment(directory, published={**published, "not_imputed": bad})
+                self.assert_refused(fragment)
+                self.assertTrue(all("`published.not_imputed`" in e for e in self.errors()), self.errors())
 
     def test_a_table_that_is_not_the_bound_one_does_not_fold(self) -> None:
         root = self.bundle_with({"A1": self.R1, "A2": self.R2})

@@ -346,6 +346,11 @@ def _receipt(
         "manifest_sha256": work[manifest_file.name]["after"],
         "exclusions_sha256": work[sidecar.name]["after"],
     }
+    # A drop that changes the generated not-imputed declaration is recorded with the fold
+    # it explains, in the declaration and so in the register's lineage entry (#618).
+    declared = increment.not_imputed_change(b, change.number)
+    if declared is not None:
+        published[increment.NOT_IMPUTED_EVIDENCE_KEY] = declared
     entry = {
         **published,
         "increment": change.number,
