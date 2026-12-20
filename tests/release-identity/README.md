@@ -33,7 +33,16 @@ runs.
    nothing; a completion follows its own build phase.
 4. **`complete_publication`**: recovery publishes an untouched staged Store,
    and keeps a substituted one (another id, or same id and other size) and its
-   marker. A marker without an identity is left for an operator.
+   marker. A marker without an identity is left for an operator. A forced
+   rebuild stopped just after its rename (`store-published`, through the real
+   fault boundaries) while another Store publishes and the catalogue is
+   rebuilt: the old pin fails clearly meanwhile; manual recovery of that Store
+   alone reverifies the live Store, publishes it, leaves the other Store's
+   record and row, and the catalogue moves forward with the old pin on the
+   archive; a live Store substituted after the rename is not recorded, and the
+   marker, set-aside Store and registry stay as they were. A gated
+   completion's same-size byte substitution after the rename refuses the same
+   way, and recovers once the evidenced bytes are back.
 5. **Reviewed producer and binding**: the review receipt
    (`docs/data/reviewed-producers.json`) names one engine for the reference-N
    rule, the one `pixi.lock` names today, with public evidence and no local

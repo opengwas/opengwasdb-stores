@@ -57,8 +57,9 @@ from ogstores.register import (
 # `opengwasdb info <store> --format json [--fingerprint]` as an engine that honoured
 # its record's `--release-id` answers it (#627): the Store id is the directory's,
 # the release_id the one its Store-producing record ran with, and the fingerprint, like the engine's, covers file sizes and
-# not bytes. A Store published before those records were written keeps the id it was
-# built with: a fixture names it in the Store's `release_id` file (`built_as`). No engine runs; it reads only records, never a Store file. The
+# not bytes. A Store keeps the id it was first reported with, in its own `~release_id`
+# file (`ENGINE_STUB_FILE`, named to sort after a Store's own files), as the engine reads it from inside the Store wherever it is moved; a Store
+# published before the records a fixture writes names its own (`built_as`). No engine runs; it reads only records, never a Store file. The
 # kill-at-boundary children install it too (`KILL_REGISTER_SCRIPT`).
 ENGINE_INFO_SOURCE = """
 def engine_info(argv):
@@ -89,8 +90,13 @@ def engine_info(argv):
     # release's build phase runs `complete`.
     completed = (records / ("register.json" if store.name.endswith(".partial") else "completion-register.json")).exists()
     release_id = (completed and ran("complete.json")) or ran("build.json") or ran("complete.json")
-    if (store / "release_id").is_file():
-        release_id = (store / "release_id").read_text().strip()
+    # A Store keeps the id it was first reported with wherever it moves, as the
+    # engine reads it from inside the Store: the stub writes it there.
+    own = store / "~release_id"
+    if own.is_file():
+        release_id = own.read_text().strip()
+    elif release_id is not None:
+        own.write_text(release_id)
     if completed and ran("complete.json"):
         payload_provenance = {"source_release_id": ran("build.json")}
     else:
@@ -103,6 +109,7 @@ def engine_info(argv):
     return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
 """
 exec(ENGINE_INFO_SOURCE)
+ENGINE_STUB_FILE = "~release_id"
 
 
 def setUpModule() -> None:
@@ -113,7 +120,7 @@ def setUpModule() -> None:
 
 def built_as(store: Path, release_id: str) -> None:
     """Name the id a published Store was built with, which the records of a later build no longer name."""
-    (store / "release_id").write_text(release_id, encoding="utf-8")
+    (store / ENGINE_STUB_FILE).write_text(release_id, encoding="utf-8")
 
 
 def with_format(version: str) -> Callable[[Any], subprocess.CompletedProcess[str]]:
@@ -1763,7 +1770,8 @@ class TestPublicationTransaction(unittest.TestCase):
                     if boundary == "old-store-deleting":
                         # Killed mid-deletion: the old Store is half gone.
                         (half_deleted,) = (paths.store_dir(b.store_id, root=artifact_root) / "replaced").glob("*/*")
-                        self.assertEqual(sorted(p.name for p in half_deleted.iterdir()), ["z"])
+                        left = sorted(p.name for p in half_deleted.iterdir() if p.name != ENGINE_STUB_FILE)
+                        self.assertEqual(left, ["z"])
 
                     register.complete_publication(b.store_id, artifact_root)
 

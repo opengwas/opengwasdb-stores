@@ -361,7 +361,11 @@ again (ADR 0045, amendment of 17 Dec 2026).
   `provenance.source_release_id`. `observed.release_id` records the id `info`
   reported. The publication marker carries the staged Store's verified id and
   fingerprint, and recovery publishes the staged Store only while `info`
-  still reports both.
+  still reports both. When a crash left the staged Store already renamed into
+  place, recovery verifies the live Store against the marker in the same way
+  before it moves anything else or writes any record, and otherwise stops,
+  keeping the marker, the set-aside Store and the registry's record as they
+  are.
 - **Collision.** Before anything is replaced, `register`, `publish-rewrite`
   and an Increment refuse a `release_id` the Store has served: in the
   registered Validation Record (its `observed`, `rewrite`, `increments` and
@@ -454,6 +458,14 @@ again (ADR 0045, amendment of 17 Dec 2026).
   pinned `(store_id, release_id)` names, as `info` reports it. The live Store
   wins; an archive an in-place addition replaced gives way to its later
   state; none, or two unrelated Stores, refuse.
+- **Interrupted publication.** Recovery is manual and confined to the
+  interrupted Store (ADR 0045, amendment of 17 Dec 2026): `complete_publication`
+  for that Store id, which never touches another Store's files or the
+  catalogue. While the replaced Store waits as `.backup`, a pin of the
+  release it served does not resolve, and fails clearly; once recovered, it
+  resolves to the archived Store. Another Store published meanwhile keeps its
+  catalogue row, and the catalogue is rebuilt forward from the registry as
+  it then stands: no version is rewound or removed.
 
 The Release Bundle's source-natural `label` is display/provenance metadata, not
 identity. The current `opengwasdb` CLI cannot populate the manifest's free-form

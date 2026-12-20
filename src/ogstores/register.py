@@ -1255,7 +1255,9 @@ def complete_publication(
     record and assembled the Validation Record, and then calls this function.
     The entry point calls it again for any marker a crash left behind. Each
     step checks what is already done, so the function is idempotent, and the
-    marker is removed last, only when everything below agrees:
+    marker is removed last, only when everything below agrees. Before any
+    step, the staged Store, or the live one when a crash left it renamed into
+    place, must be the one the marker verified (#627):
 
     1. The staged Store is published. For a replacement, the old Store is first
        set aside as `.backup`. After the swap a forced run renames it into the
@@ -1323,10 +1325,14 @@ def complete_publication(
         )
 
     # A staged Store is published only while it is the one the marker verified
-    # (#627). An Increment's recovery verifies its own (`increment_recovery`).
-    if _exists(partial_p) and "increment" not in marker:
+    # (#627); once a crash has left it renamed into place, the live Store is
+    # verified in its stead, before anything is moved or recorded. An old Store
+    # still in place with nothing staged fits no step and is refused either way.
+    # An Increment's recovery verifies its own (`increment_recovery`).
+    verified = partial_p if _exists(partial_p) else store_p if _exists(store_p) else None
+    if verified is not None and "increment" not in marker:
         try:
-            release_identity.verify_staged(marker.get("identity"), partial_p)
+            release_identity.verify_staged(marker.get("identity"), verified)
         except release_identity.ReleaseIdentityError as exc:
             raise stuck(str(exc)) from exc
 

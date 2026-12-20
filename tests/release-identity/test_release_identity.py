@@ -509,6 +509,106 @@ class TestRecoveryPublishesOnlyTheVerifiedStore(Fixture):
         self.assertFalse(self.live().exists())
 
 
+class Interrupted(Exception):
+    """The process stops at a publication boundary, as a kill there leaves it."""
+
+
+def interrupt_at(boundary: str) -> Any:
+    """Patch the publication's fault boundaries so that the transaction stops at `boundary`."""
+    def stop(name: str) -> None:
+        if name == boundary:
+            raise Interrupted(name)
+    return patch.object(run, "fault_boundary", side_effect=stop)
+
+
+class TestRecoveryAfterTheRename(Fixture):
+    """A forced rebuild stops just after its staged Store was renamed into place (`store-published`).
+
+    The registry still names the replaced release, which waits as `.backup`;
+    meanwhile another Store publishes and the catalogue is rebuilt. Recovery
+    is manual and confined to the interrupted Store (`complete_publication`):
+    it reverifies the live Store against the marker before it writes any
+    record, the shared catalogue is never moved back, and the old pin reads
+    its archived release once recovered, or fails clearly before.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.other = write_bundle(self.td, completes=False, store_id="OGS-00043")
+        registered(self.other, observed={"release_id": "OGS-00043", "n_analyses": 1, "n_variants": 10})
+        self.b = write_bundle(self.td, completes=False)
+        registered(self.b, observed={"release_id": "OGS-00042", "completion_state": "observed_only",
+                                     "n_analyses": 1, "n_variants": 10})
+        fake_store(self.live(), "OGS-00042", "old")
+        self.first = self.catalogue()
+        self.b = write_bundle(self.td, completes=False, revision=2)
+        write_records(self.b, self.artifacts, "build")
+        fake_store(self.partial(), "OGS-00042-r2", "rebuilt")
+        with interrupt_at("store-published"), self.assertRaises(Interrupted):
+            self.register(self.b, force=True)
+        self.record = (self.b.root / "validation.yaml").read_bytes()
+        self.assertEqual((self.live() / "data.bin").read_text(), "rebuilt")
+        self.assertTrue(self.backup().is_dir() and self.marker().is_file() and not self.partial().exists())
+        # Meanwhile another Store publishes, and the catalogue is rebuilt for it.
+        self.other_record = registered(self.other, observed={"release_id": "OGS-00043-r2", "n_analyses": 1,
+                                                             "n_variants": 10})
+        self.meanwhile = self.catalogue()
+
+    def backup(self) -> Path:
+        return paths.backup_store_path(STORE_ID, root=self.artifacts)
+
+    def catalogue(self) -> tuple[str, dict[str, str]]:
+        """Build the catalogue for the registry as it stands: its version, and each Store's pinned release."""
+        catalog_root = self.td / "catalog-root"
+        catalog_build.build_catalog(self.td / "stores", catalog_root, renderer=lambda _version: None)
+        current = catalog_root / "catalog" / "current"
+        connection = sqlite3.connect(current / "catalog.sqlite")
+        try:
+            rows = dict(connection.execute("SELECT store_id, release_id FROM stores").fetchall())
+        finally:
+            connection.close()
+        return os.readlink(current), rows
+
+    def versions(self) -> list[str]:
+        return sorted(p.name for p in (self.td / "catalog-root" / "catalog" / "versions").iterdir())
+
+    def test_meanwhile_the_old_pin_fails_clearly_and_the_other_store_is_served(self) -> None:
+        self.assertEqual(self.meanwhile[1], {"OGS-00042": "OGS-00042", "OGS-00043": "OGS-00043-r2"})
+        with self.assertRaisesRegex(ReleaseIdentityError, "does not resolve"):
+            release_identity.resolve(self.reload(self.b), self.meanwhile[1][STORE_ID], self.artifacts)
+
+    def test_recovery_reverifies_the_live_store_and_publishes_it(self) -> None:
+        register.complete_publication(STORE_ID, self.artifacts)
+        b = self.reload(self.b)
+        self.assertEqual(b.validation["observed"]["release_id"], "OGS-00042-r2")
+        self.assertFalse(self.marker().exists() or self.backup().exists())
+        self.assertEqual((self.other.root / "validation.yaml").read_bytes(), self.other_record)
+        version, rows = self.catalogue()
+        self.assertEqual(rows, {"OGS-00042": "OGS-00042-r2", "OGS-00043": "OGS-00043-r2"})
+        # The catalogue moves forward from the other Store's update; nothing is rewound or removed.
+        self.assertNotIn(version, (self.first[0], self.meanwhile[0]))
+        self.assertTrue({Path(self.first[0]).name, Path(self.meanwhile[0]).name} <= set(self.versions()))
+        self.assertEqual(release_identity.resolve(b, rows[STORE_ID], self.artifacts), self.live())
+        old = release_identity.resolve(b, self.first[1][STORE_ID], self.artifacts)
+        self.assertEqual((old / "data.bin").read_text(), "old")
+
+    def test_a_live_store_substituted_after_the_rename_is_not_recorded(self) -> None:
+        for reports, content in (("OGS-00042", "rebuilt"), ("OGS-00042-r2", "substituted, longer")):
+            with self.subTest(reports=reports, content=content):
+                self.setUp()
+                fake_store(self.live(), reports, content)
+                with self.assertRaisesRegex(register.PublicationError, "not the Store the marker verified"):
+                    register.complete_publication(STORE_ID, self.artifacts)
+                self.assertEqual((self.b.root / "validation.yaml").read_bytes(), self.record)
+                self.assertEqual((self.backup() / "data.bin").read_text(), "old")
+                self.assertTrue(self.marker().is_file())
+                self.assertFalse(paths.record_path(STORE_ID, "register", root=self.artifacts).exists())
+                self.assertEqual(self.catalogue()[1], self.meanwhile[1])
+                if reports != "OGS-00042":  # a substitute naming the old id is what `info` says it is
+                    with self.assertRaisesRegex(ReleaseIdentityError, "does not resolve"):
+                        release_identity.resolve(self.reload(self.b), "OGS-00042", self.artifacts)
+
+
 # -- a synthetic engine that runs the completion sequence --------------------------------
 
 #: The engine's contract for `info --content-digest` (opengwasdb #579, paired with #627).
@@ -1006,6 +1106,21 @@ class TestPreflightAndRecovery(CompletionSequence):
             register.complete_publication(STORE_ID, self.artifacts)
         self.assertEqual((self.live() / "data.bin").read_text(), "built")
         self.assertTrue(self.marker().is_file())
+
+    def test_recovery_after_the_rename_refuses_a_byte_substitution_and_keeps_the_marker(self) -> None:
+        self.run_completion()
+        before = (self.b.root / "validation.yaml").read_bytes()
+        with interrupt_at("store-published"), self.assertRaises(Interrupted):
+            self.register_completion()
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
+        (self.live() / "data.bin").write_text("built|completed|OVERVIEW")  # the same size
+        with self.assertRaisesRegex(register.PublicationError, "not the Store the marker verified"):
+            register.complete_publication(STORE_ID, self.artifacts)
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertTrue(self.marker().is_file())
+        (self.live() / "data.bin").write_text("built|completed|overview")
+        register.complete_publication(STORE_ID, self.artifacts)  # the evidenced bytes again: recovered
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
 
 
 class TestThePlanNamesEveryMaterialInput(Fixture):
