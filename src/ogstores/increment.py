@@ -92,6 +92,11 @@ CPRA_DBSNP_INPUTS: frozenset[str] = frozenset(f"dbsnp/{name}" for name in (
 
 #: The per-Analysis sidecars the contract ties to an increment's rows (`bundle._check_quality_checks`).
 ANCESTRY_SIDECAR: str = "sidecars/ancestry.tsv"
+#: Sidecars with one row per Analysis (docs/release-metadata-schema.md), by file name; others may hold several.
+ONE_ROW_SIDECARS: frozenset[str] = frozenset(Path(p).name for p in (
+    bundle_module.QUALITY_CHECKS_SIDECAR, ANCESTRY_SIDECAR, "sidecars/sd_estimation.tsv",
+    "sidecars/analysis_targets.tsv",
+))
 #: Columns of a sidecar row that name the Analysis rather than give evidence about it.
 IDENTITY_COLUMNS: frozenset[str] = frozenset({"analysis_id", "source_analysis_id"})
 #: Sidecars an increment keeps to itself: inventory-scoped, not per-Analysis evidence, so never folded.

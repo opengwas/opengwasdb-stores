@@ -67,10 +67,6 @@ MATERIAL_COLUMNS: frozenset[str] = frozenset({
 HEADLINE_N_COLUMNS: frozenset[str] = frozenset({
     "sample_size", "sample_size_kind", "sample_size_scope", "n_cases", "n_controls",
 })
-#: Sidecars with one row per Analysis (docs/release-metadata-schema.md); others may hold several.
-ONE_ROW_SIDECARS: frozenset[str] = frozenset({
-    "quality_checks.tsv", "ancestry.tsv", "sd_estimation.tsv", "analysis_targets.tsv",
-})
 #: Sidecars whose rows are the Analysis's identity: a correction keeps them as they are.
 IDENTITY_SIDECARS: frozenset[str] = frozenset({"analysis_targets.tsv"})
 
@@ -465,7 +461,7 @@ def _sidecar_errors(b: Bundle, inc: increment.Increment, where: str, own: list[s
             ids = [r[header.index("analysis_id")] for r in body]
             found += [f"{where}: sidecars/{name} names {a!r}, which is not one of its rows"
                       for a in dict.fromkeys(ids) if a not in own]
-            if name in ONE_ROW_SIDECARS:
+            if name in increment.ONE_ROW_SIDECARS:
                 found += [f"{where}: sidecars/{name} has two rows for {a!r}; it holds one per Analysis"
                           for a in dict.fromkeys(ids) if ids.count(a) > 1]
             if name == Path(EXCLUSIONS_SIDECAR).name:
@@ -560,7 +556,8 @@ def _outcome_errors(b: Bundle, texts: Mapping[str, str], reviewed: Mapping[str, 
             found.append(f"{analysis_id!r} has {count} active rows in analyses.tsv; each retained id has exactly one")
         elif every[analysis_id] > 1:
             found.append(f"{analysis_id!r} is both active and excluded in analyses.tsv; a correction never re-admits")
-    for relative in sorted({f"{increment.SIDECARS_DIRNAME}/{n}" for n in ONE_ROW_SIDECARS} | {EXCLUSIONS_SIDECAR}):
+    one_row = {f"{increment.SIDECARS_DIRNAME}/{n}" for n in increment.ONE_ROW_SIDECARS}
+    for relative in sorted(one_row | {EXCLUSIONS_SIDECAR}):
         table = lines(relative)
         if not table or "analysis_id" not in table[0]:
             continue
@@ -611,7 +608,7 @@ def rehearse(b: Bundle, number: int, *,
 
 
 __all__ = [
-    "DECLARATION_KEYS", "HEADLINE_N_COLUMNS", "IDENTITY_SIDECARS", "MATERIAL_COLUMNS", "ONE_ROW_SIDECARS",
+    "DECLARATION_KEYS", "HEADLINE_N_COLUMNS", "IDENTITY_SIDECARS", "MATERIAL_COLUMNS",
     "OUTCOMES", "REFUSED_OUTCOMES", "SAMPLE_SIZE_EXCLUSION_COLUMN", "Correction", "CorrectionRefused",
     "contract_errors", "declarations", "errors", "rehearse", "reviewed_key",
 ]
