@@ -2294,13 +2294,57 @@ class TestThePreflightDropsTheRecordsItsRunRewrites(CompletionSequence):
             self.prepare(*scheduled)
         self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|rho|clump|overview")
 
+    ALL = ("complete", "completion-rho", "completion-clump", "completion-overview", "completion-validate")
+
     def test_an_ordinary_continuation_and_a_completion_run_again_pass(self) -> None:
-        # The steps after Rho have not run yet: the run schedules them, and the staged Store is what Rho left.
+        # A completion the run makes again before any post step ran: its start record holds its
+        # verified receipt, which the retry continues from, so it is not held to its old record.
         self.assertTrue(self.execute("complete", resume=True).success)
+        self.assertTrue(paths.completion_start_path(STORE_ID, root=self.artifacts).is_file())
+        self.prepare(*self.ALL)
+        # The steps after Rho have not run yet: the run schedules them, and the staged Store is what Rho left.
         self.assertTrue(self.execute("completion-rho").success)
         self.prepare("completion-clump", "completion-overview", "completion-validate")
-        # A completion the run makes again (a verified retry, its record removed) is not held to its old record.
-        self.prepare("complete", "completion-rho", "completion-clump", "completion-overview", "completion-validate")
+
+    def test_a_completion_scheduled_again_once_its_start_record_is_gone_is_refused(self) -> None:
+        """As an input touched after Rho, or `complete` marked incomplete, schedules it again (#627 review)."""
+        self.run_completion()
+        start = paths.completion_start_path(STORE_ID, root=self.artifacts)
+        self.assertFalse(start.exists())  # Rho, the first gated post step, removed it
+        records = paths.records_dir(STORE_ID, root=self.artifacts)
+        kept = {p: p.read_bytes() for p in records.glob("*.json")}
+        complete = paths.record_path(STORE_ID, "complete", root=self.artifacts)
+        for scheduled in (self.ALL, ("complete",)):
+            with self.subTest(scheduled=scheduled):
+                with self.assertRaisesRegex(ReleaseIdentityError, "would remove its record") as refused:
+                    self.prepare(*scheduled)
+                said = str(refused.exception)
+                self.assertIn(str(complete), said)
+                self.assertIn("Recovery is manual", said)
+                self.assertNotIn("force", said.replace("--config", ""))
+                self.assertEqual({p: p.read_bytes() for p in records.glob("*.json")}, kept)
+                self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|rho|clump|overview")
+        # So does a direct run's `onstart`, which shares the check.
+        with self.assertRaisesRegex(ReleaseIdentityError, "would remove its record"):
+            run.refuse_unevidenced_schedule([(self.artifacts, STORE_ID)], [(str(self.artifacts), STORE_ID, "complete")],
+                                            release_run=None, handoff=None, registry_root=self.td / "stores")
+
+    def test_a_kept_start_record_a_forced_run_and_a_failed_record_are_not_refused(self) -> None:
+        self.run_completion()
+        start = paths.completion_start_path(STORE_ID, root=self.artifacts)
+        # A start record left holds the evidence: the retry judges the attempt by it, as before.
+        start.write_text(json.dumps({"argv": []}))
+        self.prepare(*self.ALL)
+        start.unlink()
+        # A forced run rebuilds the release, its start record discarded as before.
+        run.prepare_release_run([(self.artifacts, STORE_ID)], forced={STORE_ID}, completing={STORE_ID},
+                                registry_root=self.td / "stores",
+                                rerun=[(str(self.artifacts), STORE_ID, record) for record in self.ALL])
+
+    def test_a_producer_whose_record_says_it_failed_has_no_receipt_to_lose(self) -> None:
+        self.run_completion()
+        self.rewrite("complete", lambda r: r.update(success=False, exit_code=1))
+        self.prepare(*self.ALL)
 
 
 class TestOnstartSparesOnlyThePreflightedSchedule(CompletionSequence):
@@ -2355,6 +2399,43 @@ class TestOnstartSparesOnlyThePreflightedSchedule(CompletionSequence):
             with self.subTest(handoff=handoff, release_run=release_run), self.assertRaises(ReleaseIdentityError):
                 self.onstart(self.AGAIN, handoff=handoff, release_run=release_run)
         self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|rho|clump|OVERVIEW")
+
+    OTHER = "OGS-00043"
+
+    def test_another_releases_changed_jobs_do_not_rescan_this_one(self) -> None:
+        """An Observed-Only release whose Clumps an LD Store touch adds leaves the Hybrid's evidence unread."""
+        self.run_completion()
+        other = [(str(self.artifacts), self.OTHER, "overview")]
+        planned = self.records(("completion-validate",)) + other
+        handoff = run.preflighted_schedule(self.STAMP, planned)
+        scheduled = [(self.artifacts, STORE_ID), (self.artifacts, self.OTHER)]
+        actual = self.records(("completion-validate",)) + [(str(self.artifacts), self.OTHER, "clump"), *other]
+        with patch.object(release_identity, "require_sequence_evidence") as scan, \
+                patch.object(run, "refuse_unevidenced_outputs", wraps=run.refuse_unevidenced_outputs) as check:
+            checked = run.refuse_unevidenced_schedule(scheduled, actual, release_run=self.STAMP, handoff=handoff,
+                                                      registry_root=self.td / "stores")
+        scan.assert_not_called()
+        self.assertEqual(checked, [self.OTHER])
+        ((checked_releases,), kwargs) = check.call_args
+        self.assertEqual(checked_releases, [(self.artifacts, self.OTHER)])
+        self.assertEqual(sorted(kwargs["rerun"]), sorted([(self.artifacts, self.OTHER, "clump"),
+                                                          (self.artifacts, self.OTHER, "overview")]))
+
+        # Should the Hybrid's own jobs change too, it is checked in full, and refused before Clumps runs again.
+        actual = self.records(self.AGAIN) + [(str(self.artifacts), self.OTHER, "clump"), *other]
+        with self.assertRaisesRegex(ReleaseIdentityError, "not what step 'completion-rho', its last evidenced step"):
+            run.refuse_unevidenced_schedule(scheduled, actual, release_run=self.STAMP, handoff=handoff,
+                                            registry_root=self.td / "stores")
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|rho|clump|overview")
+
+    def test_a_schedule_too_long_to_hand_off_is_checked_again_in_full(self) -> None:
+        many = [(str(self.artifacts), f"OGS-{n:05d}", "overview") for n in range(100, 1200)]
+        self.assertIsNone(run.preflighted_schedule(self.STAMP, many))
+        self.assertIsNotNone(run.preflighted_schedule(self.STAMP, many[:900]))
+        self.run_completion()
+        (self.partial() / "data.bin").write_text("built|completed|rho|clump|OVERVIEW")
+        with self.assertRaises(ReleaseIdentityError):
+            self.onstart(self.AGAIN, handoff=run.preflighted_schedule(self.STAMP, [*many, *self.records(self.AGAIN)]))
 
     def test_a_release_the_run_forces_is_not_held_to_what_it_replaces(self) -> None:
         self.run_completion()

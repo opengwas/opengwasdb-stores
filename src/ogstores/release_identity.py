@@ -51,7 +51,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -761,6 +761,41 @@ def require_sequence_evidence(
     return now
 
 
+def require_producer_receipt_kept(
+    steps: Sequence[Any], records: Mapping[str, Any], rewritten: Collection[str], staged: Path, *, start_left: bool,
+) -> None:
+    """Refuse a run that would rewrite the only receipt of a staged gated completion's producer (#627 review).
+
+    `steps` are a phase's planned steps, `records` their records as they
+    are on disk, `rewritten` the names of those the run will write again
+    and `start_left` whether the completion's start record is still there.
+    Snakemake removes a job's output before the job runs, so a producer
+    (`complete`) scheduled again, by an input's mtime or an incomplete mark,
+    loses the success record that binds the staged Store to the reviewed
+    producer and its inputs. While the start record is left, it holds that
+    evidence, and the retry continues from it (`run.execute_step`); once
+    the first post step has removed it, the record is the only one, and
+    `complete` cannot be made again over the staged Store it describes.
+    That run is refused before any job, with the Store's manual route;
+    nothing is moved or deleted.
+    """
+    sequence = [step for step in bind_evidence(steps) if step.evidence_rule is not None]
+    if not sequence or start_left or sequence[0].name not in rewritten:
+        return
+    producer = sequence[0]
+    if record_succeeded(records.get(producer.name)) is not True:
+        return
+    store_id, root = staged.parent.name, staged.parent.parent
+    raise ReleaseIdentityError(
+        f"Cannot run step {producer.name!r} of {store_id} again over the staged Store {staged}: Snakemake would "
+        f"remove its record {paths.record_path(store_id, producer.name, root=root)} before the step runs, and that "
+        "record is the only evidence left of what made the staged Store (the completion's start record is gone). "
+        "This run schedules it again because an input is newer than the record, or the record is marked "
+        "incomplete. Nothing was run, moved or deleted; the staged Store and its records are kept. "
+        + _manual_recovery(staged, steps)
+    )
+
+
 def _manual_recovery(staged: Path, steps: Sequence[Any]) -> str:
     """The manual route out of a staged gated completion no evidence describes (#627; ADR 0045, amendment of 17 Dec 2026).
 
@@ -926,6 +961,7 @@ __all__ = [
     "require_reviewed_producer",
     "reviewed_producers",
     "require_same_inputs",
+    "require_producer_receipt_kept",
     "require_sequence_evidence",
     "require_unclaimed",
     "read_pinned",

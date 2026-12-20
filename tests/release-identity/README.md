@@ -129,12 +129,18 @@ runs.
    route, for a changed Store and for a broken chain. The preflight drops
    the records its run will write again (`rerun`), so a finished Clumps
    scheduled again is refused before it runs, while an ordinary
-   continuation and a completion run again pass. `onstart` spares only the
-   schedule the same run's preflight checked (`run.preflighted_schedule`):
-   that one is not scanned again; a Clumps added since is refused before it
-   runs, a changed schedule still evidenced passes, and another run's
-   hand-off, none, or a direct run is checked; a release the run forces is
-   exempt.
+   continuation and a completion run again from its kept start record pass.
+   A `complete` scheduled again once Rho removed its start record is refused
+   before its record would be removed, with the manual route, every record
+   kept, by the preflight and a direct run's `onstart`; a kept start record,
+   a forced run and a failed record are not. `onstart` spares only the
+   releases whose jobs the same run's preflight checked
+   (`run.preflighted_schedule`, one digest per release): those are not
+   scanned again, even when another release's jobs changed, which alone is
+   checked; a Clumps added since is refused before it runs, a changed
+   schedule still evidenced passes, and another run's hand-off, none, one
+   too long to pass, or a direct run is checked; a release the run forces
+   is exempt.
 7. **`register_release`, every stage**: a record without evidence; a
    receipt naming another rule, engine, planned or executed argv, inputs or
    input path, digest algorithm or a malformed digest; an unreviewed engine
@@ -188,6 +194,11 @@ runs.
     is paused after its preflight (`snapshots-taken`): `onstart` refuses
     before Clumps runs again, every byte and record kept, while the same
     retry left alone publishes without `onstart` checking again.
+    `TestARescheduledCompletionKeepsItsOnlyReceipt` touches a two-id Hybrid
+    child's dbSNP directory after Rho removed its start record: the release
+    route's `onstart` and preflight and a direct run's `onstart` refuse
+    before Snakemake would remove `complete.json`, every record and byte
+    kept, and moving aside what the refusal names publishes the child.
 13. **Input digests**: a file is named by its bytes; a directory by every
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.

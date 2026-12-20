@@ -311,12 +311,12 @@ onstart:
     # A staged gated completion that a scheduled job would consume is held to
     # the evidence of each stage it reuses, as the entry point's preflight
     # holds it, before any job reads or writes it (#627). Under the entry
-    # point, only the very schedule its preflight checked is not checked
-    # again: Snakemake has planned this run afresh, and a changed schedule
-    # (an LD Store touched since, say) is checked as it is.
+    # point, a release whose jobs are those its preflight checked is not
+    # checked again: Snakemake has planned this run afresh, and a release
+    # whose jobs changed (an LD Store touched since, say) is checked as it is.
     rechecked = (
         "This run's schedule is not the one the entry point's preflight checked, so the staged "
-        "Stores its jobs reuse were checked again before any job ran"
+        "Stores its changed jobs reuse were checked again before any job ran"
     )
     try:
         checked = run.refuse_unevidenced_schedule(
@@ -329,7 +329,7 @@ onstart:
     except ValueError as exc:
         raise WorkflowError(f"{rechecked}:\n{exc}" if config.get("release_run") else str(exc))
     if checked and config.get("release_run"):
-        print(f"release: {rechecked}.", file=sys.stderr)
+        print(f"release: {rechecked} ({', '.join(checked)}).", file=sys.stderr)
     # Defence in depth for a direct `snakemake` run (#218): the resolved
     # runtime must be the tracked pin, provide every capability the scheduled
     # steps name, and be able to complete each parent a scheduled completion
