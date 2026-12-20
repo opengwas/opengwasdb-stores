@@ -340,6 +340,11 @@ def read_rendered_increment(
     declaration = yaml.safe_load(path.read_text(encoding="utf-8")) if path.is_file() else None
     if not isinstance(declaration, Mapping):
         raise EmitError(f"{path} must be a YAML mapping declaring at least `reason`")
+    if increment.CORRECTIONS_KEY in declaration:
+        raise EmitError(
+            f"{path} declares a correction (`{increment.CORRECTIONS_KEY}`); no route applies one yet (ADR 0045, "
+            "17 December amendment; #626), so nothing was emitted"
+        )
     for key in ("status", "acceptance", "published", "increment"):
         if declaration.get(key) not in (None, CANDIDATE_STATUS if key == "status" else None):
             raise EmitError(f"{path} may not set {key!r}: the emit numbers it and a human accepts it")

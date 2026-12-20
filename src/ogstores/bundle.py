@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import functools
 import hashlib
+import io
 import json
 import re
 import tomllib
@@ -594,6 +595,60 @@ def is_completion_pending(bundle: Bundle, published: str | None) -> bool:
     ADR 0037).
     """
     return bundle.completes_own_store and published == "observed_only"
+
+
+#: The completion states a Store can be published in, the only values the
+#: register-written `observed.completion_state` may take (#307, ADR 0037).
+PUBLISHED_COMPLETION_STATES: tuple[str, ...] = ("observed_only", "reference_completed")
+
+
+def published_completion_state(bundle: Bundle) -> str:
+    """The completion state of the Store users can query, never the bundle's declaration (#307).
+
+    `register` records it as `observed.completion_state` in the Validation Record of
+    each publication, so a release that completes its own Store reads `observed_only`
+    while completion runs and `reference_completed` after the swap (ADR 0037). The
+    master list and the Analysis Catalog both read it here (stores#611). A record
+    that contradicts its bundle, or names an undocumented state, raises ValueError.
+    """
+    store_id = bundle.store_id
+    declared = bundle.completion_state or ""
+    validation = bundle.validation or {}
+    observed = validation.get("observed", {})
+    if "completion_state" in observed:
+        recorded = observed["completion_state"]
+        if recorded not in PUBLISHED_COMPLETION_STATES:
+            raise ValueError(
+                f"{store_id}: validation.yaml records observed.completion_state "
+                f"{recorded!r}, not one of the documented states "
+                f"{sorted(PUBLISHED_COMPLETION_STATES)}"
+            )
+        # The record and the declaration differ only while a release that
+        # completes its own Store sits between its two publications (ADR 0037).
+        # Anything else -- a two-id child whose record claims an Observed-Only
+        # Store, say -- contradicts the bundle, so it is refused rather than
+        # rendered as a pending completion.
+        if recorded != declared and not is_completion_pending(bundle, recorded):
+            raise ValueError(
+                f"{store_id}: validation.yaml records observed.completion_state "
+                f"{recorded!r} but the bundle declares "
+                f"{declared!r}, and only a release that completes "
+                "its own Store can have an Observed-Only Store published under its id"
+            )
+        return str(recorded)
+    if bundle.completes_own_store and isinstance(observed, dict) and observed:
+        # A record that records a publication but predates #307 wrote no
+        # `completion_state`. ADR 0037's one amendment lets an accepted
+        # `observed_only` bundle gain a `complete` block, so such a bundle can
+        # declare `reference_completed` while its published Store is still the
+        # Observed-Only one. No `register` on `dev` ever wrote a field-less
+        # record for a completed single-id Store: #304 and #307 land together.
+        # Reporting the declaration would claim a completed Store that does not
+        # exist, so the record's own publication is what the row says.
+        return "observed_only"
+    # Two-id children and Observed-Only releases published before #307: the
+    # declaration is the state their Store was published in.
+    return declared
 
 
 def is_buildable(bundle: Bundle) -> bool:
@@ -1950,7 +2005,15 @@ def read_sidecar_rows(path: Path) -> tuple[list[str], list[list[str]]]:
     increment's tables through it too (ADR 0045).
     """
     with path.open(newline="", encoding="utf-8") as fh:
-        rows = list(csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+        return _sidecar_rows(list(csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE)))
+
+
+def read_sidecar_text(text: str) -> tuple[list[str], list[list[str]]]:
+    """`read_sidecar_rows` of a table held in memory, at the same physical records."""
+    return _sidecar_rows(list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", quoting=csv.QUOTE_NONE)))
+
+
+def _sidecar_rows(rows: list[list[str]]) -> tuple[list[str], list[list[str]]]:
     if not rows:
         raise ValueError("is empty; it needs at least a header")
     header, body = rows[0], rows[1:]
@@ -2459,6 +2522,7 @@ __all__ = [
     "LEGACY_ANALYSIS_ID_RELEASES",
     "LEGACY_BLANK_ANALYSIS_RELEASES",
     "LEGAL_STATUS_TRANSITIONS",
+    "PUBLISHED_COMPLETION_STATES",
     "QUALITY_CHECKS_SIDECAR",
     "QUALITY_CHECK_LEADING_COLUMNS",
     "QUALITY_CHECK_MEASURED_SUFFIX",
@@ -2489,6 +2553,7 @@ __all__ = [
     "membership_ids",
     "observed_flag",
     "partition_buildable",
+    "published_completion_state",
     "partition_membership",
     "refuse_unbuildable",
     "reserved_options",

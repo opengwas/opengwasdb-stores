@@ -87,6 +87,7 @@ def write_bundle(
     observed_extra: dict[str, Any] | None = None,
     validation_status: str = "passed",
     layout: str = "dense",
+    build: dict[str, Any] | None = None,
 ) -> None:
     root = registry / store_id
     root.mkdir(parents=True, exist_ok=True)
@@ -117,6 +118,7 @@ def write_bundle(
         },
         "post": {"top_hits": False, "rho": False, "overview": layout == "dense", "validate": True},
     }
+    build_data.update(build or {})
     (root / "release.yaml").write_text(yaml.safe_dump(release_data), encoding="utf-8")
     (root / "build.yaml").write_text(yaml.safe_dump(build_data), encoding="utf-8")
     write_manifest(root, rows)
@@ -493,6 +495,36 @@ class StoreFactsTest(TempDirCase):
                     connection.execute(f"INSERT INTO stores (store_id, {column}) VALUES ('OGS-00009', 2)")
         finally:
             connection.close()
+
+    def test_the_completion_state_is_the_published_stores_not_the_declared_one(self) -> None:
+        # A release that completes its own Store declares `reference_completed` from the start, but
+        # until its completion is validated users query its Observed-Only Store (#307, ADR 0037).
+        # The catalog read the declaration and listed OGS-00011 as completed while it was not (#611).
+        completing = {"completion_state": "reference_completed",
+                      "complete": {"command": "complete-dense", "options": {"ancestry": "EUR"}}}
+        write_bundle(self.registry, "OGS-00001", build=completing,
+                     observed_extra={"completion_state": "observed_only"})
+        write_bundle(self.registry, "OGS-00002", build=completing,
+                     observed_extra={"completion_state": "reference_completed"})
+        write_bundle(self.registry, "OGS-00003")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT store_id, completion_state FROM stores ORDER BY store_id"),
+            [("OGS-00001", "observed_only"), ("OGS-00002", "reference_completed"), ("OGS-00003", "observed_only")],
+        )
+
+    def test_a_completion_state_that_contradicts_the_bundle_refuses_the_store(self) -> None:
+        # An Observed-Only release cannot have published a completed Store, and no Store is "completed".
+        write_bundle(self.registry, "OGS-00001", observed_extra={"completion_state": "reference_completed"})
+        write_bundle(self.registry, "OGS-00002", observed_extra={"completion_state": "completed"})
+        self.build()
+        refusals = query(self.root, "SELECT store_id, decision, reason FROM selection ORDER BY store_id")
+        self.assertEqual([(store_id, decision) for store_id, decision, _ in refusals],
+                         [("OGS-00001", "refused"), ("OGS-00002", "refused")])
+        for _, _, reason in refusals:
+            with self.subTest(reason=reason):
+                self.assertTrue(reason.startswith("Validation Record: "), reason)
+                self.assertIn("observed.completion_state", reason)
 
     def test_a_flag_that_is_not_a_boolean_refuses_the_store(self) -> None:
         write_bundle(self.registry, "OGS-00001", observed_extra={"has_hm3": "yes"})

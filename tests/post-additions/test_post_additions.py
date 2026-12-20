@@ -77,7 +77,7 @@ N_LOCI = 3
 STUB = """#!{python}
 import json, sys
 from pathlib import Path
-known = ("info", "validate", "build-dense-rho", "clump", "regenerate-overview", "recount-top-hits")
+known = ("build-indexed-subset", "info", "validate", "build-dense-rho", "clump", "regenerate-overview", "recount-top-hits")
 command = sys.argv[1]
 if sys.argv[2:] == ["--help"]:
     sys.exit(0 if command in known else 2)
@@ -95,6 +95,8 @@ elif command == "validate":
     payload = (store / "stub-validate.json").read_text().strip()
     print(payload)
     sys.exit(0 if json.loads(payload)["ok"] else 1)
+elif command == "build-indexed-subset":
+    (store / sys.argv[3]).write_text("subset")
 elif command == "build-dense-rho":
     (store / "rho").write_text("rho\\n")
 elif command == "clump":
@@ -351,6 +353,13 @@ class TestAdding(PostAdditionsCase):
             }]}),
         ))
         self.assertEqual([s.name for s in self.fx.assess().steps], ["indexed-subset-hm3", "overview", "validate"])
+        self.fx.write_info("0.4.0")
+        previous = yaml.safe_load(self.fx.validation_yaml.read_text())
+        previous["observed"]["has_hm3"] = False
+        self.fx.validation_yaml.write_text(yaml.safe_dump(previous))
+        self.add()
+        self.assertTrue((self.fx.store / "hm3").is_file())
+        self.assertIs(yaml.safe_load(self.fx.validation_yaml.read_text())["observed"]["has_hm3"], True)
 
     def test_a_release_still_to_complete_its_store_is_left_to_completion(self) -> None:
         """Completion comes first: a recipe that also gains `complete` is the own-id completion's (ADR 0037)."""

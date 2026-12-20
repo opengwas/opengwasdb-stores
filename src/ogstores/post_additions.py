@@ -63,6 +63,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
 from ogstores import amendment, bundle, paths, publish_rewrite, register, release_identity, run, runtime, staged_publication
+from ogstores.audit_indexed_subsets import DEFAULT_SUBSET_NAME
 from ogstores.plan import (
     BUILD_PHASE,
     COMPLETION_PHASE,
@@ -443,6 +444,8 @@ def _observed(
     observed["validate_status"] = status
     added = {base_name(step.name) for step in a.missing}
     facts = {**register.store_facts(a.phase_steps, records, None), **register.clump_facts(a.phase_steps, records)}
+    if bundle.indexed_subset_step_name(DEFAULT_SUBSET_NAME) in added:
+        observed["has_hm3"] = facts["has_hm3"]
     if "rho" in added:
         observed["has_rho"] = facts["has_rho"]
     if "clump" in added:

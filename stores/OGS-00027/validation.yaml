@@ -1,8 +1,8 @@
 status: passed
-validated_at: '2026-12-03T10:15:38.556833Z'
+validated_at: '2026-12-09T08:41:42.653762Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+  version: opengwasdb@9ec724dd63bc03f8fae0897b9aa4e65b066a292b
 build_environment:
   opengwasdb_version: 0.33.0
   opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
@@ -13,6 +13,10 @@ build_environment:
     opengwasdb_version: 0.33.0
     steps:
     - build
+  - opengwasdb_commit: 9ec724dd63bc03f8fae0897b9aa4e65b066a292b
+    opengwasdb_version: 0.36.1
+    steps:
+    - clump
     - validate
 observed:
   format_version: 0.4.0
@@ -21,14 +25,14 @@ observed:
   n_associations: 127040133
   association_coverage: cis
   reference_assembly: null
-  store_bytes: 2548258647
+  store_bytes: 2559590693
   has_hm3: false
   has_rho: null
   n_top_hits: null
-  has_clumps: null
-  n_loci_5e8: null
-  n_unclumped_5e8: null
-  build_elapsed_s: 2147.028
+  has_clumps: true
+  n_loci_5e8: 33115
+  n_unclumped_5e8: 158864
+  build_elapsed_s: 2183.736
   validate_status: passed
   completion_state: observed_only
 checks:
@@ -196,3 +200,15 @@ acceptance:
     quality_checks: sidecars/quality_checks.tsv
     analysis_targets: sidecars/analysis_targets.tsv
   warnings: []
+replaced:
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00027/replaced/20261209T083728Z
+  replaced_at: '2026-12-09T08:41:42.653762Z'
+post_additions:
+- added_at: '2026-12-09T08:41:42.653762Z'
+  steps:
+  - clump
+  records:
+  - /data/opengwasdb/stores-0.4.0/OGS-00027/records/clump.json
+  - /data/opengwasdb/stores-0.4.0/OGS-00027/records/validate.json
+  release_id: OGS-00027
+  replaced_archive: /data/opengwasdb/stores-0.4.0/OGS-00027/replaced/20261209T083728Z

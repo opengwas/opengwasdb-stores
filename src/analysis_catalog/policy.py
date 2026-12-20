@@ -178,6 +178,13 @@ def _store_facts(observed: Mapping[str, Any]) -> dict[str, Any]:
     return {**{key: None if flag is None else int(flag) for key, flag in flags.items()}, "n_top_hits": counts}
 
 
+def _published_completion_state(bundle: release_bundle.Bundle) -> str:
+    try:
+        return release_bundle.published_completion_state(bundle)
+    except ValueError as exc:
+        raise RefusedRow(f"Validation Record: {exc}") from exc
+
+
 def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tuple:
     release, validation = bundle.release, bundle.validation or {}
     environment = _mapping(validation.get("build_environment"))
@@ -189,7 +196,10 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "superseded_by": bundle.superseded_by,
         "access_posture": release.get("access_posture"),
         "layout": bundle.layout,
-        "completion_state": bundle.completion_state,
+        # The Store users can query, from its Validation Record, never build.yaml's
+        # declaration: a release that completes its own Store declares
+        # `reference_completed` while its Observed-Only Store is served (#307, stores#611).
+        "completion_state": _published_completion_state(bundle),
         # opengwasdb's values, stored as reported; null until opengwasdb#294.
         "reference_assembly": observed.get("reference_assembly"),
         # The release's own declaration, never the builder's report (#341):

@@ -74,12 +74,17 @@ def code_of(r: dict[str, str]) -> str:
     return r["inclusion_reason"].split(": ")[1] if r["exclude_from_build"] == "true" else ""
 
 
-def table_texts(rows: list[dict[str, str]]) -> dict[str, str]:
-    """analyses.tsv and its three sidecars for `rows`, with `analysis_index` numbered 0..n-1."""
+def table_texts(rows: list[dict[str, str]], *, columns: tuple[str, ...] | list[str] = COLUMNS,
+                qc_result: str = "passed", ancestry: str = "EUR") -> dict[str, str]:
+    """analyses.tsv and its three sidecars for `rows`, with `analysis_index` numbered 0..n-1.
+
+    `columns` is the analyses.tsv header; `qc_result` and `ancestry` tell one
+    version's evidence from another's.
+    """
     numbered = [{**r, "analysis_index": str(i)} for i, r in enumerate(rows)]
     qc = [
         {"analysis_id": r["analysis_id"], "exclude_from_build": r["exclude_from_build"],
-         "exclusion_reason": code_of(r), "eaf_orientation": "passed", "eaf_orientation_measured": "true"}
+         "exclusion_reason": code_of(r), "eaf_orientation": qc_result, "eaf_orientation_measured": "true"}
         for r in rows
     ]
     exclusions = [
@@ -87,12 +92,12 @@ def table_texts(rows: list[dict[str, str]]) -> dict[str, str]:
          "reason": code_of(r), "detail": "fixture", "exclude_from_build": "true"}
         for r in rows if r["exclude_from_build"] == "true"
     ]
-    ancestry = [{"analysis_id": r["analysis_id"], "assigned_ancestry": "EUR"} for r in rows]
+    assigned = [{"analysis_id": r["analysis_id"], "assigned_ancestry": ancestry} for r in rows]
     return {
-        "analyses.tsv": tsv(COLUMNS, numbered),
+        "analyses.tsv": tsv(columns, numbered),
         "sidecars/quality_checks.tsv": tsv(QC_HEADER, qc),
         "sidecars/exclusions.tsv": tsv(EXCLUSIONS_HEADER, exclusions),
-        "sidecars/ancestry.tsv": tsv(ANCESTRY_HEADER, ancestry),
+        "sidecars/ancestry.tsv": tsv(ANCESTRY_HEADER, assigned),
     }
 
 
@@ -104,7 +109,8 @@ def write_texts(root: Path, texts: dict[str, str]) -> None:
 
 
 def write_hybrid_bundle(registry: Path, *, store_id: str = STORE_ID, status: str = "validated",
-                        layout: str = "hybrid", rows: list[dict[str, str]] | None = None) -> Path:
+                        layout: str = "hybrid", rows: list[dict[str, str]] | None = None,
+                        columns: tuple[str, ...] | list[str] = COLUMNS) -> Path:
     root = registry / store_id
     root.mkdir(parents=True)
     release = {
@@ -124,17 +130,18 @@ def write_hybrid_bundle(registry: Path, *, store_id: str = STORE_ID, status: str
     (root / "validation.yaml").write_text(yaml.safe_dump({"status": "passed", "checks": {"store": "passed"}}),
                                           encoding="utf-8")
     base = rows if rows is not None else [row("A1"), row("A2"), row("X1", excluded="no_build_eligible_rows")]
-    write_texts(root, table_texts(base))
+    write_texts(root, table_texts(base, columns=columns))
     return root
 
 
 def write_increment(bundle_root: Path, number: int = 1, *, rows: list[dict[str, str]] | None = None,
-                    drops: list[dict[str, Any]] | None = None, **declaration: Any) -> Path:
+                    drops: list[dict[str, Any]] | None = None, columns: tuple[str, ...] | list[str] = COLUMNS,
+                    qc_result: str = "passed", ancestry: str = "EUR", **declaration: Any) -> Path:
     directory = bundle_root / increment.INCREMENTS_DIRNAME / f"{number:04d}"
     directory.mkdir(parents=True)
     added = rows if rows is not None else [row("N1"), row("R1", excluded="ancestry_not_eur")]
     if added:
-        write_texts(directory, table_texts(added))
+        write_texts(directory, table_texts(added, columns=columns, qc_result=qc_result, ancestry=ancestry))
     document: dict[str, Any] = {
         "increment": number, "store_id": bundle_root.name, "status": "candidate",
         "reason": "fixture increment", "created_at": "2026-11-29T00:00:00Z",
@@ -619,6 +626,26 @@ class TestTheEmitsIncrementMode(IncrementTestCase):
         self.assertEqual(document["erratum"]["issue"], "opengwas/opengwasdb-stores#532")
         self.assertFalse((root / "increments" / "0002" / "analyses.tsv").exists())
         self.assertEqual(self.errors(), [])
+
+    def test_the_command_line_refuses_a_rendered_correction_by_its_key_and_writes_nothing(self) -> None:
+        # Without this, the import drops the key and emits a correction as an ordinary candidate (#626).
+        write_hybrid_bundle(self.registry)
+        rendered = Path(self._tmp.name) / "rendered"
+        write_texts(rendered, table_texts([row("N1")]))
+        selection = write_selection(Path(self._tmp.name) / "selection.tsv", ["N1"])
+        for value in (None, [{"analysis_id": "N1", "outcome": "imputation_corrected", "reason": "fix"}]):
+            with self.subTest(value=value):
+                (rendered / "increment.yaml").write_text(yaml.safe_dump({
+                    "reason": "fixture", increment.CORRECTIONS_KEY: value,
+                }))
+                before = self.tree(self.registry)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    code = emitter.main([STORE_ID, "--increment", "--from", str(rendered), "--command", "render",
+                                         "--selection", str(selection), "--registry-root", str(self.registry)])
+                self.assertNotEqual(code, 0)
+                self.assertIn("declares a correction", err.getvalue())
+                self.assertEqual(self.tree(self.registry), before)
 
     def test_generate_candidate_selects_only_unseen_analyses(self) -> None:
         root = write_hybrid_bundle(self.registry)

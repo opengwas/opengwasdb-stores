@@ -152,12 +152,20 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   discoverable here; `selection` is where it is accounted for.
   Facts come from `release.yaml` (`label`, `description`, `status`,
   `superseded_by`, `access_posture`, `source_snapshot_id`, `accepted_at`,
-  `notes`, and `association_coverage`), `build.yaml` (`layout`,
-  `completion_state`) and `validation.yaml` (`validated_at`,
+  `notes`, and `association_coverage`), `build.yaml` (`layout`) and
+  `validation.yaml` (`validated_at`,
   `build_environment.opengwasdb_version`, the engine that wrote the Store,
   and from `observed`: `n_analyses`,
   `n_variants`, `n_associations`, `store_bytes`, `has_hm3`, `has_rho`,
   `n_top_hits`, `format_version`, `reference_assembly`, and `release_id`).
+  `completion_state` is the state of the Store users can query, the one
+  `register` recorded as `observed.completion_state`, read by the same rule as
+  `stores.tsv` (`ogstores.bundle.published_completion_state`, #307). It is never
+  `build.yaml`'s declaration: a release that completes its own Store declares
+  `reference_completed` from the start while its Observed-Only Store is served
+  (ADR 0037), so the declaration would describe a Store that does not yet exist
+  beside counts from the one that does (stores#611). A record whose state
+  contradicts its bundle, or is not a documented state, refuses the Store.
   `release_id` is the release the Validation Record served, so a reader pinned
   to a catalog version can tell its release from a later one and refuse rather
   than read it (`ogstores.release_identity.resolve`, #627). `ogstores.bundle.registered_release_id` reads it, inside the catalog's import surface: `observed.release_id`, else the record's
