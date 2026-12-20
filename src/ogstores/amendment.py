@@ -73,7 +73,11 @@ register record's `increments` entry. While that lineage is live, the record may
 differ from the plan by exactly that pair at the record's own root
 (`_not_imputed_removal`), and the bundle must declare the binding the lineage
 left (`_not_imputed_lineage_changes`). Without such evidence, every difference is
-compared whole, as before. `register`'s drift check is unchanged.
+compared whole, as before. `register`'s drift check is unchanged. A gated
+completion's own evidence names the table it read: before any change is
+recorded, the bundle must still bind that digest, so a table regenerated under
+the same path is refused before a drop can publish from it
+(`_producer_read_other_table`).
 """
 
 from __future__ import annotations
@@ -367,30 +371,48 @@ def _not_imputed_lineage_changes(b: Bundle, lineage: _NotImputedLineage) -> list
 
 
 def _producer_read_other_table(
-    b: Bundle, record: dict[str, Any], record_root: Path, lineage: _NotImputedLineage,
+    b: Bundle, record: dict[str, Any], record_root: Path, lineage: _NotImputedLineage | None,
 ) -> str | None:
-    """Why a completion record's own evidence contradicts the lineage's original declaration, or None (#618).
+    """Why a completion record's own evidence contradicts the declaration it should have read, or None (#618).
 
     A gated completion's evidence names the content of each input it read
     (`release_identity.input_evidence`). When it names the staged table, that
-    digest is the original declaration, so the first recorded change must have
-    replaced it. A record without such evidence says nothing here.
+    digest is the original declaration. Before the live lineage records any
+    change, the bundle must still bind it: a table regenerated under the same
+    path leaves the argv as it was, so only this names it. Once a change is
+    recorded, the first change must have replaced it, and the chain holds the
+    binding from there. A record without such evidence, or a bundle that
+    declares no table and has no lineage (a recipe's own file, held by the
+    sequence evidence), says nothing here.
     """
     evidence = record.get("evidence")
     inputs = evidence.get("inputs") if isinstance(evidence, dict) else None
     if not isinstance(inputs, list):
         return None
     table = str(paths.not_imputed_path(b.store_id, root=record_root))
-    for item in inputs:
-        if isinstance(item, dict) and item.get("path") == table:
-            digest = item.get("digest")
-            read = digest.get("sha256") if isinstance(digest, dict) else None
-            if read != lineage.original:
-                return (
-                    f"{b.store_id}: completion phase: the completion read {table} with sha256 {read!r}, but the "
-                    f"lineage's first change to the not-imputed declaration replaced {lineage.original}"
-                )
-    return None
+    read_items = [item for item in inputs if isinstance(item, dict) and item.get("path") == table]
+    if not read_items:
+        return None
+    digest = read_items[0].get("digest")
+    read = digest.get("sha256") if isinstance(digest, dict) else None
+    if lineage is not None:
+        if read == lineage.original:
+            return None
+        return (
+            f"{b.store_id}: completion phase: the completion read {table} with sha256 {read!r}, but the "
+            f"lineage's first change to the not-imputed declaration replaced {lineage.original}"
+        )
+    try:
+        bound = bundle_module.not_imputed_binding(b.build)
+    except ValueError as exc:
+        return f"{b.store_id}: completion phase: {exc}"
+    if bound is None or read == bound:
+        return None
+    return (
+        f"{b.store_id}: completion phase: the completion read {table} with sha256 {read!r}, but build.yaml "
+        f"binds {bound}: the not-imputed declaration changed since the Store was made, and no publication "
+        f"records the change; {INCREMENT_POINTER}"
+    )
 
 
 def _names_not_imputed(argv: list[str]) -> bool:
@@ -468,7 +490,7 @@ def _phase_changes(
             continue
         record_root = _record_root(record, store_id, root)
         step = planned_at(record_root).get(name)
-        if lineage is not None and (read_other := _producer_read_other_table(b, record, record_root, lineage)):
+        if phase == COMPLETION_PHASE and (read_other := _producer_read_other_table(b, record, record_root, lineage)):
             changes.append(read_other)
         if lineage is not None and lineage.active is None and step is not None and _names_not_imputed(step.argv):
             # Whatever its path: the lineage removed the generated table, and a table the

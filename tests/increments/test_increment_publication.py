@@ -986,6 +986,52 @@ class TestSuccessiveIncrementsAfterANamedDrop(unittest.TestCase):
                 else:
                     self.assert_refused(fragment)
 
+    def read_by_producer(self, digest: str | None) -> None:
+        """The original completion's evidence names the staged table with `digest`, as a gated completion's does."""
+        producer = paths.record_path(STORE_ID, "complete", self.case.root)
+        record = run.read_record(producer)
+        table = str(paths.not_imputed_path(STORE_ID, self.case.root))
+        record["evidence"] = {"inputs": [{"path": table, "digest": {"sha256": digest}}]}
+        run.write_record_atomically(record, producer)
+
+    def test_a_declaration_regenerated_at_the_same_path_is_refused_before_the_first_drop(self) -> None:
+        """The producer read A1 and A2; a regenerated table names only A2 at the same path (#618 review)."""
+        case = self.case
+        case.carry(self.NAMED)
+        self.read_by_producer(self.binding())
+        self.assertEqual(self.walk(), [])
+        carry_not_imputed(case.bundle_root, {"A2": self.NAMED["A2"]})
+        regenerated = self.binding()
+        files = case.validation, case.register, case.manifest, case.sidecar, case.bundle_root / "build.yaml"
+        before = {path: path.read_bytes() for path in files}
+        with self.assertRaisesRegex(IncrementPublicationRefused, f"but build.yaml binds {regenerated}"):
+            case.publish()
+        self.assertEqual({path: path.read_bytes() for path in files}, before)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, case.root))
+        self.assertEqual(case.info(["", "", str(case.parent)])["release_id"], "parent")
+        with self.assertRaisesRegex(ValueError, f"but build.yaml binds {regenerated}"):
+            self.plan(1)
+        self.assertTrue(any(f"but build.yaml binds {regenerated}" in c for c in self.walk()), self.walk())
+
+    def test_the_producer_s_own_table_and_an_explicit_file_still_compare(self) -> None:
+        case = self.case
+        case.carry(self.NAMED)
+        self.read_by_producer(self.binding())
+        case.publish()  # drops A2: a partial change from the producer's own declaration
+        self.assertEqual(self.walk(), [])
+        other = TestSuccessiveIncrementsAfterANamedDrop()
+        other.setUp()
+        try:  # a recipe's own file at the staged path is an ordinary input, held by the sequence evidence
+            recipe_p = other.case.bundle_root / "build.yaml"
+            recipe = yaml.safe_load(recipe_p.read_text(encoding="utf-8"))
+            recipe["complete"]["options"]["not-imputed"] = str(paths.not_imputed_path(STORE_ID, other.case.root))
+            recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+            other.case.record_published_steps()
+            other.read_by_producer("e" * 64)
+            self.assertEqual(other.walk(), [])
+        finally:
+            other.doCleanups()
+
     def test_a_forced_replacement_ends_the_lineage(self) -> None:
         case = self.case
         self.last_drop()
@@ -1011,6 +1057,7 @@ class TestSuccessiveIncrementsAfterANamedDrop(unittest.TestCase):
                     self.assertEqual(other.walk(), [])
                 finally:
                     other.doCleanups()
+
 
 
 if __name__ == "__main__":
