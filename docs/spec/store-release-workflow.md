@@ -948,6 +948,28 @@ bound. A Store that does not match is refused with its marker kept.
 or the catalogue is touched. A run that succeeded settles its own
 correction's publication as before.
 
+That rule has one owner: `register.complete_publication`, which every route
+to a pending marker goes through, takes who is finishing it (`by`). A route
+that meets a marker on its way (`BY_ROUTE`: the next run's recovery, a failed
+run's settlement, `publish-increment` as it starts, `publish-rewrite`, an
+Increment's publication, and the completion phase's first step) finishes an
+ordinary marker as before and refuses a correction's with
+`CorrectionPendingError`, naming the command, before anything changes. Only
+`--recover-publication` (`BY_OPERATOR`) and the run or call that wrote the
+marker (`BY_OWN_RUN`: `register_release`'s own commit, a staged
+publication's, a succeeded run's settlement) finish one. The completion
+phase's first step finishes its build phase's correction marker only under
+the entry-point run that wrote it: Snakemake's `release_run` stamp is no
+later than the marker's `written_at` (`register.written_by_run`); a marker
+from an earlier run, or a direct `snakemake` run, is left for the operator.
+Under `--stage`, a recovery also reads the serving deployment's history
+again before it renames or records anything
+(`release_identity.require_unclaimed(..., serving_only=True)`): an id that
+serving has published since the marker was written stops it, with the
+marker, the staged or renamed Store and the registry kept. The staged root's
+own history is not read again, so the Store already renamed into place
+there is not mistaken for a claim.
+
 Either resolution also clears Snakemake's marks that the killed run's outputs (the release's records and derived manifest) are incomplete. Otherwise a restored record would stop every later run with `IncompleteFilesException`. A whole-host crash also leaves Snakemake's lock on the working directory. If a later run reports it, check that no other run is active, then run `snakemake --snakefile workflow/Snakefile --unlock`. That writes nothing under a release.
 
 **Nothing deletes an archive.** `publish_store(force=True)` renames the old Store into it rather than removing it, and so does crash recovery of a `store.opengwasdb.backup` found without a marker. An archive failure is raised, never swallowed. **A forced run's archive holds a full Store**, so replacing a release costs its size again in disk until a person deletes the archive: 2.7 GB for OGS-00005 and about 35 GB for OGS-00009; OGS-00010's was 50 GB before #312 retired it. Only a completion phase deletes a Store, the one it replaced, and only under its marker.

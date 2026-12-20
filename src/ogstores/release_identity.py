@@ -382,14 +382,17 @@ def next_revision(bundle: Bundle, claimed: Iterable[Served]) -> int:
 
 def require_unclaimed(
     bundle: Bundle, artifact_root: Path | str, candidate_id: str, *, runner: Runner | None = None,
-    live: Mapping[str, Any] | None = None,
+    live: Mapping[str, Any] | None = None, serving_only: bool = False,
 ) -> None:
     """Refuse to publish a Store as `candidate_id` when the Store has served that `release_id`.
 
     Its history is what this deployment served (`served`) and, for a staged
-    operation, what the serving deployment served (`serving_history`).
+    operation, what the serving deployment served (`serving_history`). A
+    staged recovery passes `serving_only`: its own deployment's history was
+    checked before its marker was written, and the Store it is publishing may
+    already be renamed into place there, but serving may have moved since.
     """
-    history = [*served(bundle, artifact_root, runner=runner, live=live),
+    history = [*([] if serving_only else served(bundle, artifact_root, runner=runner, live=live)),
                *serving_history(bundle, artifact_root, runner=runner)]
     claims = [entry for entry in history if entry.release_id == candidate_id]
     if not claims:

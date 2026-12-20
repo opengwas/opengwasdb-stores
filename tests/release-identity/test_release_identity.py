@@ -20,7 +20,9 @@ Catalog's store rows read through `release_identity.resolve` (a pinned lookup).
 
 from __future__ import annotations
 
+import datetime
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -30,6 +32,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import redirect_stderr
 from typing import Any
 from unittest.mock import patch
 
@@ -239,6 +242,28 @@ class Fixture(unittest.TestCase):
 
     def marker(self) -> Path:
         return paths.publication_marker(STORE_ID, root=self.artifacts)
+
+    def serving(self, *, archived: str | None = None, live: str | None = None, record: dict | None = None) -> Path:
+        """A synthetic serving deployment beside the staging roots, named as `release --stage` names it (#567)."""
+        elsewhere = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(elsewhere.cleanup)
+        serving = Path(elsewhere.name) / "serving"
+        (serving / "stores" / STORE_ID).mkdir(parents=True)
+        (serving / "artifacts" / STORE_ID).mkdir(parents=True)
+        if record is not None:
+            (serving / "stores" / STORE_ID / "validation.yaml").write_text(yaml.safe_dump(record))
+        if live is not None:
+            fake_store(paths.store_path(STORE_ID, root=serving / "artifacts"), live, "served")
+        if archived is not None:
+            where = paths.replaced_dir(STORE_ID, "20261201T000000Z", root=serving / "artifacts")
+            where.mkdir(parents=True)
+            (where / "validation.yaml").write_text(yaml.safe_dump(served_record(archived)))
+            fake_store(where / "store.opengwasdb", archived, "archived")
+        patcher = patch.dict(os.environ, {paths.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
+                                          paths.SERVING_REGISTRY_ROOT_ENV: str(serving / "stores")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return serving
 
     def assert_nothing_published(self, b: bundle.Bundle, record: bytes | None, live: str | None = None) -> None:
         validation = b.root / "validation.yaml"
@@ -463,28 +488,6 @@ class TestRegisterRefusesAServedIdentity(Fixture):
         with self.assertRaisesRegex(ReleaseIdentityError, "reports no release_id for the live Store"):
             release_identity.require_unclaimed(self.reload(b), self.artifacts, "OGS-00042-r2", live={})
 
-    def serving(self, *, archived: str | None = None, live: str | None = None, record: dict | None = None) -> Path:
-        """A synthetic serving deployment beside the staging roots, named as `release --stage` names it (#567)."""
-        elsewhere = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
-        self.addCleanup(elsewhere.cleanup)
-        serving = Path(elsewhere.name) / "serving"
-        (serving / "stores" / STORE_ID).mkdir(parents=True)
-        (serving / "artifacts" / STORE_ID).mkdir(parents=True)
-        if record is not None:
-            (serving / "stores" / STORE_ID / "validation.yaml").write_text(yaml.safe_dump(record))
-        if live is not None:
-            fake_store(paths.store_path(STORE_ID, root=serving / "artifacts"), live, "served")
-        if archived is not None:
-            where = paths.replaced_dir(STORE_ID, "20261201T000000Z", root=serving / "artifacts")
-            where.mkdir(parents=True)
-            (where / "validation.yaml").write_text(yaml.safe_dump(served_record(archived)))
-            fake_store(where / "store.opengwasdb", archived, "archived")
-        patcher = patch.dict(os.environ, {paths.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
-                                          paths.SERVING_REGISTRY_ROOT_ENV: str(serving / "stores")})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        return serving
-
     def test_staging_cannot_admit_an_id_the_serving_deployment_archived(self) -> None:
         # The staged registry holds a copied candidate record and no history of its own.
         b = self.staged(revision=2)
@@ -571,7 +574,7 @@ class TestRecoveryPublishesOnlyTheVerifiedStore(Fixture):
 
     def test_an_untouched_staged_store_is_published(self) -> None:
         self.interrupted()
-        register.complete_publication(STORE_ID, self.artifacts)
+        register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)
         self.assertEqual((self.live() / "data.bin").read_text(), "verified")
 
     def test_a_substituted_staged_store_is_kept_with_its_marker(self) -> None:
@@ -581,7 +584,7 @@ class TestRecoveryPublishesOnlyTheVerifiedStore(Fixture):
                 self.interrupted()
                 fake_store(self.partial(), reports, content)
                 with self.assertRaisesRegex(register.PublicationError, "not the Store the marker verified"):
-                    register.complete_publication(STORE_ID, self.artifacts)
+                    register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)
                 self.assertFalse(self.live().exists())
                 self.assertTrue(self.marker().is_file())
 
@@ -665,7 +668,7 @@ class TestRecoveryAfterTheRename(Fixture):
             release_identity.resolve(self.reload(self.b), self.meanwhile[1][STORE_ID], self.artifacts)
 
     def test_recovery_reverifies_the_live_store_and_publishes_it(self) -> None:
-        register.complete_publication(STORE_ID, self.artifacts)
+        register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)
         b = self.reload(self.b)
         self.assertEqual(b.validation["observed"]["release_id"], "OGS-00042-r2")
         self.assertFalse(self.marker().exists() or self.backup().exists())
@@ -735,7 +738,7 @@ class TestRecoveryAfterTheRename(Fixture):
                 self.setUp()
                 fake_store(self.live(), reports, content)
                 with self.assertRaisesRegex(register.PublicationError, "not the Store the marker verified"):
-                    register.complete_publication(STORE_ID, self.artifacts)
+                    register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)
                 self.assertEqual((self.b.root / "validation.yaml").read_bytes(), self.record)
                 self.assertEqual((self.backup() / "data.bin").read_text(), "old")
                 self.assertTrue(self.marker().is_file())
@@ -744,6 +747,132 @@ class TestRecoveryAfterTheRename(Fixture):
                 if reports != "OGS-00042":  # a substitute naming the old id is what `info` says it is
                     with self.assertRaisesRegex(ReleaseIdentityError, "does not resolve"):
                         release_identity.resolve(self.reload(self.b), "OGS-00042", self.artifacts)
+
+
+class TestAStagedCorrectionWaitsForItsOperator(Fixture):
+    """A staged corrected rebuild interrupted mid-publication is finished only by its Store's explicit recovery.
+
+    Every route that meets a pending marker on its way, an Increment's
+    publication included, goes through one admission
+    (`register.complete_publication`'s `by`): a correction's marker is left,
+    with nothing changed, for `release <ID> --recover-publication`. That
+    recovery reads the serving deployment's history again before it renames
+    or records anything, and its own Store, already renamed into place, is
+    not mistaken for a claim (ADR 0045, amendment of 17 Dec 2026).
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.serving_root = self.serving(live="OGS-00042", record=served_record("OGS-00042"))
+        self.other = write_bundle(self.td, completes=False, store_id="OGS-00043")
+        self.other_record = registered(self.other, observed={"release_id": "OGS-00043"})
+        self.b = write_bundle(self.td, completes=False, revision=2)
+        # The staged registry holds a copy of serving's record, as a candidate.
+        self.record = registered(self.b, status="candidate", observed={"release_id": "OGS-00042"})
+        write_records(self.b, self.artifacts, "build")
+        fake_store(self.partial(), "OGS-00042-r2", "rebuilt")
+
+    def interrupt(self, boundary: str) -> None:
+        with interrupt_at(boundary), self.assertRaises(Interrupted):
+            self.register(self.b)
+        self.assertTrue(self.marker().is_file())
+
+    def invocation(self) -> Any:
+        return release.Invocation(stage=True, config={"registry_root": str(self.td / "stores"),
+                                                      "artifact_root": str(self.artifacts)})
+
+    def assert_left_pending(self, *, staged: bool) -> None:
+        self.assertTrue(self.marker().is_file())
+        self.assertEqual(self.partial().is_dir(), staged)
+        self.assertEqual(self.live().is_dir(), not staged)
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), self.record)
+        self.assertFalse(paths.record_path(STORE_ID, "register", root=self.artifacts).exists())
+        self.assertEqual((self.other.root / "validation.yaml").read_bytes(), self.other_record)
+
+    def test_publishing_an_increment_leaves_it_for_the_operator(self) -> None:
+        from ogstores import publish_increment
+
+        self.interrupt("store-published")
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            code = publish_increment.main([STORE_ID, "--artifact-root", str(self.artifacts),
+                                           "--registry-root", str(self.td / "stores")])
+        self.assertEqual(code, 1)
+        self.assertIn(f"release {STORE_ID} --recover-publication", stderr.getvalue())
+        self.assert_left_pending(staged=False)
+
+    def test_no_route_on_its_way_finishes_it(self) -> None:
+        self.interrupt("store-published")
+        registry = self.td / "stores"
+        routes = {
+            "complete_publication": lambda: register.complete_publication(
+                STORE_ID, self.artifacts, staged_registry=registry),
+            "finish_publication": lambda: release.finish_publication(self.invocation(), STORE_ID, self.artifacts),
+            "finish_build_phase_publication": lambda: register.finish_build_phase_publication(
+                STORE_ID, self.artifacts, staged_registry=registry),
+        }
+        for name, route in routes.items():
+            with self.subTest(route=name):
+                with self.assertRaisesRegex(register.PublicationError,
+                                            f"corrected rebuild.*release {STORE_ID} --recover-publication"):
+                    route()
+                self.assert_left_pending(staged=False)
+
+    def test_the_operator_finishes_it_whether_or_not_it_was_renamed(self) -> None:
+        for boundary in ("marker-written", "store-published"):
+            with self.subTest(boundary=boundary):
+                self.setUp()
+                self.interrupt(boundary)
+                self.assertEqual(release.recover_publication(self.invocation(), STORE_ID, self.artifacts),
+                                 f"release: completed the interrupted publication of {STORE_ID}")
+                self.assertFalse(self.marker().exists() or self.partial().exists())
+                self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2")
+                self.assertEqual((self.other.root / "validation.yaml").read_bytes(), self.other_record)
+
+    def test_an_id_serving_claimed_meanwhile_stops_the_recovery(self) -> None:
+        for boundary in ("marker-written", "store-published"):
+            with self.subTest(boundary=boundary):
+                self.setUp()
+                self.interrupt(boundary)
+                # Meanwhile the serving deployment registers other bytes as OGS-00042-r2.
+                fake_store(paths.store_path(STORE_ID, root=self.serving_root / "artifacts"), "OGS-00042-r2", "theirs")
+                (self.serving_root / "stores" / STORE_ID / "validation.yaml").write_text(
+                    yaml.safe_dump(served_record("OGS-00042-r2")))
+                with self.assertRaisesRegex(register.PublicationError,
+                                            "as release OGS-00042-r2: .*already served.*serving"):
+                    release.recover_publication(self.invocation(), STORE_ID, self.artifacts)
+                self.assert_left_pending(staged=boundary == "marker-written")
+
+    def test_a_build_phase_correction_is_finished_by_its_own_run_only(self) -> None:
+        # Under the entry point the build phase's register job leaves its marker for the run to remove;
+        # the completion's first step finishes it, as the run's own, and nothing else does.
+        before = run.utc_stamp(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=5))
+        self.register(self.b, finalize=False)
+        later = run.utc_stamp(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5))
+        registry = self.td / "stores"
+        for release_run in (None, later):
+            with self.subTest(release_run=release_run):
+                with self.assertRaisesRegex(register.PublicationError, "--recover-publication"):
+                    register.finish_build_phase_publication(STORE_ID, self.artifacts, staged_registry=registry,
+                                                            release_run=release_run)
+                self.assertTrue(self.marker().is_file())
+        self.assertTrue(register.finish_build_phase_publication(STORE_ID, self.artifacts, staged_registry=registry,
+                                                                release_run=before))
+        self.assertFalse(self.marker().exists())
+
+    def test_an_ordinary_marker_is_still_finished_on_the_way(self) -> None:
+        # A first publication: serving has published nothing for this Store yet.
+        shutil.rmtree(paths.store_path(STORE_ID, root=self.serving_root / "artifacts"))
+        (self.serving_root / "stores" / STORE_ID / "validation.yaml").unlink()
+        self.b = write_bundle(self.td, completes=False, revision=None)
+        (self.b.root / "validation.yaml").unlink()
+        write_records(self.b, self.artifacts, "build")
+        shutil.rmtree(self.partial())
+        fake_store(self.partial(), "OGS-00042", "first")
+        self.interrupt("store-published")
+        self.assertTrue(release.finish_publication(self.invocation(), STORE_ID, self.artifacts))
+        self.assertFalse(self.marker().exists())
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042")
 
 
 # -- a synthetic engine that runs the completion sequence --------------------------------
@@ -1049,7 +1178,7 @@ class TestACompatibleCompletionIsAccepted(CompletionSequence):
         self.assertEqual(record["observed"]["release_id"], "OGS-00042-r2-completed")
         self.assertEqual(json.loads(self.marker().read_text())["identity"]["content_digest"],
                          sha("built|completed|overview"))
-        register.complete_publication(STORE_ID, self.artifacts)
+        register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)
         self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
 
     def test_a_newer_validator_does_not_matter(self) -> None:
@@ -1349,7 +1478,7 @@ class TestPreflightAndRecovery(CompletionSequence):
             self.register_completion()
         (self.partial() / "data.bin").write_text("built|completed|OVERVIEW")
         with self.assertRaisesRegex(register.PublicationError, "not the Store the marker verified"):
-            register.complete_publication(STORE_ID, self.artifacts)
+            register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)
         self.assertEqual((self.live() / "data.bin").read_text(), "built")
         self.assertTrue(self.marker().is_file())
 
@@ -1361,11 +1490,11 @@ class TestPreflightAndRecovery(CompletionSequence):
         self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
         (self.live() / "data.bin").write_text("built|completed|OVERVIEW")  # the same size
         with self.assertRaisesRegex(register.PublicationError, "not the Store the marker verified"):
-            register.complete_publication(STORE_ID, self.artifacts)
+            register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)
         self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
         self.assertTrue(self.marker().is_file())
         (self.live() / "data.bin").write_text("built|completed|overview")
-        register.complete_publication(STORE_ID, self.artifacts)  # the evidenced bytes again: recovered
+        register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)  # the evidenced bytes again: recovered
         self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
 
 

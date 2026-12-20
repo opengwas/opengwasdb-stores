@@ -450,6 +450,8 @@ rule step:
             store_id=wildcards.store_id,
             artifact_root=wildcards.root,
             resume=(step.name == "complete"),
+            # The build phase's own pending publication is this run's to finish (#627).
+            release_run=config.get("release_run"),
         )
 
 

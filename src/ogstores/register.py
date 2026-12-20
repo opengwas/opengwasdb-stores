@@ -40,6 +40,7 @@ See docs/spec/store-release-workflow.md and ADRs 0022, 0023.
 from __future__ import annotations
 
 import copy
+import datetime
 import json
 import os
 import platform
@@ -187,6 +188,10 @@ class PublicationError(RegisterError):
     """Raised when a pending publication's state matches no step of its transaction."""
 
     pass
+
+
+class CorrectionPendingError(PublicationError):
+    """A corrected rebuild's interrupted publication, met by a route that may not finish it (#627)."""
 
 
 def normalize_executed_argv_for_staging(
@@ -1053,6 +1058,42 @@ _MARKER_KEYS: frozenset[str] = frozenset({
 ARCHIVE_REPLACED_STORE = "archive"
 DELETE_REPLACED_STORE = "delete"
 
+# Who finishes a pending publication: `complete_publication`'s `by` (#627). A
+# corrected rebuild's interrupted publication waits for its operator (ADR 0045,
+# amendment of 17 Dec 2026), so this is the one admission every caller passes.
+#: A run or command that meets a marker on its way: it finishes an ordinary one, never a correction's.
+BY_ROUTE = "route"
+#: `release <ID> --recover-publication`: that Store's operator, explicitly, for that Store only.
+BY_OPERATOR = "operator"
+#: The publication's own commit, by the call or entry-point run that wrote the marker.
+BY_OWN_RUN = "own-run"
+_ADMISSIONS: frozenset[str] = frozenset({BY_ROUTE, BY_OPERATOR, BY_OWN_RUN})
+
+
+def awaiting_operator(store_id: str) -> str:
+    """Why a corrected rebuild's interrupted publication is left, and the one command that finishes it."""
+    return (
+        f"the interrupted publication of {store_id} is a corrected rebuild's; it is left as it is "
+        f"for its operator (ADR 0045, amendment of 17 Dec 2026). Check the staged Store, then run "
+        f"`pixi run release {store_id} --recover-publication` to finish it"
+    )
+
+
+def written_by_run(marker: Mapping[str, Any], release_run: str | None) -> bool:
+    """Whether the entry-point run stamped `release_run` wrote `marker`: one written before it started did not.
+
+    The entry point recovers or refuses every marker it finds before its jobs
+    run, so under it a marker no older than the run is the run's own.
+    """
+    if not release_run or not run._STAMP_PATTERN.match(str(release_run)):
+        return False
+    started = datetime.datetime.strptime(release_run, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
+    try:
+        written = datetime.datetime.fromisoformat(str(marker.get("written_at")).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return written.tzinfo is not None and written >= started
+
 
 def _dump_yaml(data: dict[str, Any]) -> str:
     return yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
@@ -1157,7 +1198,7 @@ def publication_register_step(marker: Mapping[str, Any]) -> str:
 
 
 def finish_build_phase_publication(
-    store_id: str, root: Path | str, *, staged_registry: Path | None = None,
+    store_id: str, root: Path | str, *, staged_registry: Path | None = None, release_run: str | None = None,
 ) -> bool:
     """Finish the build phase's deferred publication before the completion phase stages (ADR 0037).
 
@@ -1174,7 +1215,10 @@ def finish_build_phase_publication(
     Snakemake runs no job over an output it still marks incomplete. So
     finishing the publication here, marker last, is what the entry point's
     settlement would do. A pending publication of any other phase is not this
-    function's to finish and is refused. Returns whether one was finished.
+    function's to finish and is refused. A corrected rebuild's is finished
+    only when the entry-point run `release_run` wrote it (`written_by_run`);
+    one left by an earlier run waits for its operator. Returns whether one
+    was finished.
     """
     resolved_root = Path(root)
     marker = load_publication_marker(store_id, resolved_root)
@@ -1186,7 +1230,8 @@ def finish_build_phase_publication(
             f"{paths.publication_marker(store_id, root=resolved_root)} has not finished; "
             "`pixi run release` completes it first"
         )
-    complete_publication(store_id, resolved_root, staged_registry=staged_registry)
+    by = BY_OWN_RUN if written_by_run(marker, release_run) else BY_ROUTE
+    complete_publication(store_id, resolved_root, staged_registry=staged_registry, by=by)
     return True
 
 
@@ -1249,7 +1294,8 @@ def remove_publication_marker(store_id: str, root: Path | str) -> None:
 
 
 def complete_publication(
-    store_id: str, root: Path | str, *, finalize: bool = True, staged_registry: Path | None = None
+    store_id: str, root: Path | str, *, finalize: bool = True, staged_registry: Path | None = None,
+    by: str = BY_ROUTE,
 ) -> dict[str, Any] | None:
     """Finish a pending publication from wherever it stopped (#195).
 
@@ -1285,7 +1331,18 @@ def complete_publication(
     A state that fits no step, such as neither a Store nor a staged Store, is
     raised as `PublicationError` and the marker is kept. Returns the marker, or
     None when nothing was pending.
+
+    `by` is the one admission (#627; ADR 0045, amendment of 17 Dec 2026): a
+    corrected rebuild's marker is finished only `BY_OPERATOR` or `BY_OWN_RUN`,
+    and any route that meets one on its way (`BY_ROUTE`) is refused with
+    `CorrectionPendingError` before anything changes. A staged recovery
+    (`staged_registry`, not `BY_OWN_RUN`) also reads the serving deployment's
+    history again before it renames or records anything, and refuses an id
+    serving has claimed meanwhile; its own Store, renamed into place in the
+    staged root, is no claim.
     """
+    if by not in _ADMISSIONS:
+        raise ValueError(f"unknown admission {by!r}; expected one of {sorted(_ADMISSIONS)}")
     resolved_root = Path(root)
     if staged_registry is not None:
         marker_path = paths.publication_marker(store_id, root=resolved_root)
@@ -1294,6 +1351,11 @@ def complete_publication(
     marker = load_publication_marker(store_id, resolved_root)
     if marker is None:
         return None
+    if release_identity.interrupted_correction(marker) and by == BY_ROUTE:
+        raise CorrectionPendingError(
+            f"Cannot complete the publication of {store_id} ({paths.publication_marker(store_id, root=resolved_root)}) "
+            f"on the way: {awaiting_operator(store_id)}. Nothing was changed."
+        )
     if staged_registry is not None:
         # A shared file can appear after register checked the tree and wrote the marker.
         paths.require_stage_release_writes(store_id, resolved_root, staged_registry)
@@ -1335,6 +1397,12 @@ def complete_publication(
     if verified is not None and "increment" not in marker:
         try:
             release_identity.verify_staged(marker.get("identity"), verified)
+            if staged_registry is not None and by != BY_OWN_RUN:
+                # Serving may have published the id since the marker was written.
+                release_identity.require_unclaimed(
+                    bundle.load(store_id, registry_root=staged_registry), resolved_root,
+                    marker["identity"]["release_id"], serving_only=True,
+                )
         except release_identity.ReleaseIdentityError as exc:
             raise stuck(str(exc)) from exc
 
@@ -2002,7 +2070,8 @@ def register_release(
             identity=identity,
         )
         begin_publication(marker, resolved_root)
-        complete_publication(store_id, resolved_root, finalize=finalize, staged_registry=staged_registry)
+        complete_publication(store_id, resolved_root, finalize=finalize, staged_registry=staged_registry,
+                             by=BY_OWN_RUN)
         return validation_data
 
     # Nothing staged: write the record beside whatever is (or is not) published.
@@ -2038,6 +2107,12 @@ __all__ = [
     "build_register_record",
     "build_validation_record",
     "complete_publication",
+    "BY_OPERATOR",
+    "BY_OWN_RUN",
+    "BY_ROUTE",
+    "CorrectionPendingError",
+    "awaiting_operator",
+    "written_by_run",
     "engines_of",
     "load_publication_marker",
     "phase_validate_step",

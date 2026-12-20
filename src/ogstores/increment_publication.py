@@ -539,7 +539,7 @@ def publish_increment(
         _prepare_under_lock(
             b, number, root, registry, accepted_content_sha256, expected_splice, expected_records,
         )
-        published = register.complete_publication(store_id, root, staged_registry=registry)
+        published = register.complete_publication(store_id, root, staged_registry=registry, by=register.BY_OWN_RUN)
         if published is None:
             raise IncrementPublicationRefused("the prepared Increment publication marker disappeared")
         return published

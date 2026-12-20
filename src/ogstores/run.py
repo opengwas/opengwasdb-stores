@@ -1508,7 +1508,7 @@ def _supervised_command(
     ]
 
 
-def _finish_build_phase_publication(step: Step, store_id: str, root: Path) -> None:
+def _finish_build_phase_publication(step: Step, store_id: str, root: Path, release_run: str | None) -> None:
     """Finish the build phase's publication before a step that reads it stages anything (ADR 0037).
 
     A step with a `published_store_arg` reads the published Store its
@@ -1522,7 +1522,8 @@ def _finish_build_phase_publication(step: Step, store_id: str, root: Path) -> No
         staged_registry = None
         if paths.serving_paths_configured():
             root, staged_registry = paths.staged_roots(root, os.environ.get(STAGED_REGISTRY_ROOT_ENV))
-        register.finish_build_phase_publication(store_id, root, staged_registry=staged_registry)
+        register.finish_build_phase_publication(
+            store_id, root, staged_registry=staged_registry, release_run=release_run)
 
 
 def _record_completion_start(
@@ -1580,6 +1581,7 @@ def execute_step(
     timeout: float | None = None,
     required_engine: engine.EngineIdentity | None = None,
     lock_fds: tuple[int, ...] = (),
+    release_run: str | None = None,
 ) -> StepResult:
     """Execute one Step in a staged release transaction and record it atomically.
 
@@ -1597,6 +1599,8 @@ def execute_step(
         timeout: Optional execution timeout in seconds.
         required_engine: Verified Increment executable and commit, when the route has pinned it.
         lock_fds: Private release locks the supervisor retains through process-group teardown.
+        release_run: The entry point's run stamp (Snakemake's `release_run`), under which the
+            build phase's own pending publication, a corrected rebuild's included, is finished here.
     """
     if store_id is None:
         if bundle is not None:
@@ -1702,7 +1706,7 @@ def execute_step(
     # 3. Preflight paths and recover any stale backup from prior crash/interruption
     if not increment:
         _preflight_paths(store_id, resolved_root)
-        _finish_build_phase_publication(step, store_id, resolved_root)
+        _finish_build_phase_publication(step, store_id, resolved_root, release_run)
         _recover_pending_backup(store_id, resolved_root)
 
     # A gated completion's sequence (`release_identity.bind_evidence`, #627) is
@@ -2251,6 +2255,7 @@ def run_step(
     env: Mapping[str, str] | None = None,
     cwd: Path | str | None = None,
     timeout: float | None = None,
+    release_run: str | None = None,
 ) -> StepResult:
     """Alias for execute_step."""
     return execute_step(
@@ -2265,6 +2270,7 @@ def run_step(
         env=env,
         cwd=cwd,
         timeout=timeout,
+        release_run=release_run,
     )
 
 

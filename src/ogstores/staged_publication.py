@@ -244,7 +244,7 @@ def _publish(s: Staging) -> None:
         raise
     try:
         if s.finish is None:
-            register.complete_publication(s.store_id, s.root)
+            register.complete_publication(s.store_id, s.root, by=register.BY_OWN_RUN)
         else:
             s.finish()
     except KeyboardInterrupt as exc:

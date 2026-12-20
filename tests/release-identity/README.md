@@ -49,7 +49,14 @@ runs.
    rebuild is not published. An interrupted correction is left, marker and
    snapshot, by the next run's recovery and by a failed run's settlement;
    `release <ID> --recover-publication` finishes it, for that Store only,
-   and still refuses changed bytes. A gated
+   and still refuses changed bytes. Staged, every route that meets the
+   correction's marker on its way (`publish-increment` as it starts,
+   `complete_publication`, `finish_publication`, the completion's first step)
+   refuses with the command named and changes nothing; the build phase's
+   marker is finished only under the run stamp that wrote it. The operator
+   finishes it before or after the rename; an id the synthetic serving
+   deployment published meanwhile stops that recovery at either point, with
+   everything kept. An ordinary marker is still finished on the way. A gated
    completion's same-size byte substitution after the rename refuses the same
    way, and recovers once the evidenced bytes are back.
 5. **Reviewed producer and binding**: the review receipt

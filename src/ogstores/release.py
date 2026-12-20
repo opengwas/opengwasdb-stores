@@ -563,7 +563,7 @@ def publication_outputs(marker: dict, store_id: str, root: Path) -> list[Path]:
     return outputs
 
 
-def finish_publication(inv: Invocation, store_id: str, root: Path | str) -> bool:
+def finish_publication(inv: Invocation, store_id: str, root: Path | str, *, by: str = register.BY_ROUTE) -> bool:
     """Finish a release's pending publication, removing its marker last (#195).
 
     `complete_publication` brings the Store and archive into line and rewrites
@@ -572,11 +572,12 @@ def finish_publication(inv: Invocation, store_id: str, root: Path | str) -> bool
     names is cleared (`publication_outputs`), and only then is
     `publication.json` removed. A crash anywhere in here leaves the marker, so
     the next run repeats this function, cleanup included. Returns whether a
-    publication was pending.
+    publication was pending. `by` is `complete_publication`'s admission: on
+    the way, a corrected rebuild's is refused (#627).
     """
     marker = register.complete_publication(
         store_id, root, finalize=False,
-        staged_registry=Path(inv.config["registry_root"]) if inv.stage else None,
+        staged_registry=Path(inv.config["registry_root"]) if inv.stage else None, by=by,
     )
     if marker is None:
         return False
@@ -596,11 +597,7 @@ def correction_pending(store_id: str, root: Path | str) -> bool:
 
 
 def _awaiting_operator(store_id: str) -> str:
-    return (
-        f"release: the interrupted publication of {store_id} is a corrected rebuild's; it is left as it is "
-        f"for its operator (ADR 0045, amendment of 17 Dec 2026). Check the staged Store, then run "
-        f"`pixi run release {store_id} --recover-publication` to finish it."
-    )
+    return f"release: {register.awaiting_operator(store_id)}."
 
 
 def recover_publication(inv: Invocation, store_id: str, root: Path | str) -> str:
@@ -610,7 +607,7 @@ def recover_publication(inv: Invocation, store_id: str, root: Path | str) -> str
     a staged Store that is not the one the marker bound is refused and the
     marker kept. No other Store is touched, and nothing is rolled back.
     """
-    if not finish_publication(inv, store_id, root):
+    if not finish_publication(inv, store_id, root, by=register.BY_OPERATOR):
         raise run.PublicationPendingError(f"{store_id} has no pending publication to recover")
     return f"release: completed the interrupted publication of {store_id}"
 
@@ -801,7 +798,8 @@ def settle(inv: Invocation, scheduled: list[tuple[str, str]], snapshots: list[Pa
         if not succeeded and correction_pending(store_id, root):
             held.add((str(Path(root)), store_id))
             print(_awaiting_operator(store_id), file=sys.stderr)
-        elif finish_publication(inv, store_id, root):
+        # The preflight refused every scheduled release's pending marker, so what is left is this run's.
+        elif finish_publication(inv, store_id, root, by=register.BY_OWN_RUN if succeeded else register.BY_ROUTE):
             print(f"release: finished the publication of {store_id}")
     snapshots = [s for s in snapshots if (str(s.parent.parent), s.parent.name) not in held]
     restored = [s for s in snapshots if s.exists()] if not succeeded else []

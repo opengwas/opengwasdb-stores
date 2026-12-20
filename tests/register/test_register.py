@@ -1752,11 +1752,13 @@ class TestPublicationTransaction(unittest.TestCase):
         ).returncode
 
     def test_a_kill_after_the_marker_is_completed_by_the_next_run(self) -> None:
-        """At every boundary from the marker on, a SIGKILL-like exit is finished by complete_publication.
+        """At every boundary from the marker on, a SIGKILL-like exit is finished by its operator's recovery.
 
         A forced replacement, which archives the old Store, and a completion
         phase's, which deletes it (#309), are each killed at every boundary
-        they cross. The run after the one that finishes finds nothing to do.
+        they cross. Both are corrected rebuilds (`release_revision`), so their
+        operator finishes them (`BY_OPERATOR`, #627). The recovery after the
+        one that finishes finds nothing to do.
         """
         self.assertLessEqual(self.ARCHIVE_ONLY | self.DELETE_ONLY, set(register.PUBLICATION_BOUNDARIES))
         for boundary in register.PUBLICATION_BOUNDARIES[1:]:
@@ -1778,10 +1780,10 @@ class TestPublicationTransaction(unittest.TestCase):
                         left = sorted(p.name for p in half_deleted.iterdir() if p.name != ENGINE_STUB_FILE)
                         self.assertEqual(left, ["z"])
 
-                    register.complete_publication(b.store_id, artifact_root)
+                    register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR)
 
                     self.assert_replaced(b, artifact_root, old_record, completion)
-                    self.assertIsNone(register.complete_publication(b.store_id, artifact_root))
+                    self.assertIsNone(register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR))
 
     def test_a_raise_at_any_boundary_is_completed(self) -> None:
         """An exception at every boundary from the marker on leaves a state complete_publication finishes."""
@@ -1808,7 +1810,7 @@ class TestPublicationTransaction(unittest.TestCase):
                             )
                     self.assertTrue(paths.publication_marker(b.store_id, root=artifact_root).exists())
 
-                    register.complete_publication(b.store_id, artifact_root)
+                    register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR)
 
                     self.assert_replaced(b, artifact_root, old_record, completion)
 
@@ -1817,7 +1819,7 @@ class TestPublicationTransaction(unittest.TestCase):
         b, stores_root, artifact_root, old_record = self.staged_replacement("OGS-00300")
         self.assertEqual(self.kill_register_at("publication-started", b, stores_root, artifact_root), 137)
 
-        self.assertIsNone(register.complete_publication(b.store_id, artifact_root))
+        self.assertIsNone(register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR))
         self.assertEqual((paths.store_path(b.store_id, root=artifact_root) / "version.txt").read_text(), "old")
         self.assertEqual((b.root / "validation.yaml").read_bytes(), old_record)
         self.assertFalse(paths.replaced_dir(b.store_id, self.STAMP, root=artifact_root).exists())
@@ -1860,7 +1862,7 @@ class TestPublicationTransaction(unittest.TestCase):
 
                 marker = paths.publication_marker(b.store_id, root=artifact_root)
                 self.assertTrue(marker.exists())
-                register.complete_publication(b.store_id, artifact_root, finalize=False)
+                register.complete_publication(b.store_id, artifact_root, finalize=False, by=register.BY_OWN_RUN)
                 self.assertTrue(marker.exists(), "completing again without finalize keeps the marker")
                 register.remove_publication_marker(b.store_id, artifact_root)
                 self.assert_replaced(b, artifact_root, old_record, completion)
@@ -1884,7 +1886,7 @@ class TestPublicationTransaction(unittest.TestCase):
 
         # The marker still stands, so this is the entry point's pass after the
         # register job, made again on a publication that is already written.
-        register.complete_publication(b.store_id, artifact_root, finalize=False)
+        register.complete_publication(b.store_id, artifact_root, finalize=False, by=register.BY_OWN_RUN)
 
         for p, (mtime, payload) in before.items():
             self.assertEqual(p.read_bytes(), payload, f"{p.name} holds different bytes")
@@ -1896,7 +1898,7 @@ class TestPublicationTransaction(unittest.TestCase):
         shutil.rmtree(paths.partial_store_path(b.store_id, root=artifact_root))
 
         with self.assertRaises(register.PublicationError):
-            register.complete_publication(b.store_id, artifact_root)
+            register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR)
         self.assertTrue(paths.publication_marker(b.store_id, root=artifact_root).exists())
         self.assertTrue(paths.backup_store_path(b.store_id, root=artifact_root).exists())
 
