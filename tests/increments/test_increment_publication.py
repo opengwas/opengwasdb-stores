@@ -21,7 +21,7 @@ from ogstores.increment_publication import IncrementPublicationRefused, publish_
 from ogstores.release import ReleaseInProgressError, ReleaseLocks
 from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
 from test_increments import (
-    STORE_ID, accept, carry_not_imputed, materialise_work, row, write_hybrid_bundle, write_increment,
+    STORE_ID, accept, carry_not_imputed, edit_increment, materialise_work, row, write_hybrid_bundle, write_increment,
 )
 
 
@@ -41,6 +41,7 @@ class TestIncrementPublication(unittest.TestCase):
         }))
         self.bundle_root = write_hybrid_bundle(self.registry)
         materialise_work(self.bundle_root, self.root)
+        self.number = 1
         self.change = write_increment(self.bundle_root, rows=[], drops=[
             {"analysis_id": "A2", "reason": "fixture", "defect": False},
         ])
@@ -127,7 +128,7 @@ class TestIncrementPublication(unittest.TestCase):
     def planned_steps(self) -> list:
         loaded = bundle.load(STORE_ID, registry_root=self.registry)
         fmt = str(self.parent_info["format_version"])
-        return increment_plan.plan_increment(loaded, 1, self.root, source_format=fmt).steps
+        return increment_plan.plan_increment(loaded, self.number, self.root, source_format=fmt).steps
 
     def write_step(self) -> None:
         """Write the Step Records of the plan the Stage would have run, splice last."""
@@ -144,7 +145,7 @@ class TestIncrementPublication(unittest.TestCase):
 
     def publish(self) -> dict:
         return publish_increment(
-            STORE_ID, 1, artifact_root=self.root, registry_root=self.registry,
+            STORE_ID, self.number, artifact_root=self.root, registry_root=self.registry,
             accepted_content_sha256=self.digest,
         )
 
@@ -712,6 +713,304 @@ class TestIncrementPublication(unittest.TestCase):
             self.publish()
         self.assertIsNone(self.recover())
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+
+
+
+class TestSuccessiveIncrementsAfterANamedDrop(unittest.TestCase):
+    """A drop that takes a not-imputed name is carried by the published lineage (ADR 0045 §§1, 5, 7; #618).
+
+    The original completion record still names the generated table; the
+    publication that changed the declaration records how, and the next
+    ordinary Increment is compared to the original through that evidence.
+    Every sequence runs through `publish_increment` on the synthetic fixture.
+    """
+
+    NAMED = {"A1": "counts studies (1)", "A2": "counts studies (2)"}
+
+    def setUp(self) -> None:
+        self.case = TestIncrementPublication()
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+        # A later publication also reads the archived Stores' ids (#627), as the fixture's info does.
+        self.case.enterContext(patch("ogstores.store_info.run_engine_json",
+                                     side_effect=lambda argv, runner=None: self.case.info(argv)))
+        self.case.declare_references()
+
+    def stage(self, number: int, *, rows: list[dict[str, str]] = (), drops: tuple[str, ...] = ()) -> None:
+        """Stage accepted Increment `number` on the release the last publication left, as the route would."""
+        case = self.case
+        parent = case.info(["", "", str(case.parent)])
+        case.parent_info = parent
+        case.number = number
+        case.change = write_increment(case.bundle_root, number, rows=list(rows), drops=[
+            {"analysis_id": a, "reason": "fixture", "defect": False} for a in drops])
+        accept(case.change)
+        case.digest = increment.content_sha256(case.change)
+        added = [r["analysis_id"] for r in rows if not r["exclude_from_build"]]
+        after = parent["n_analyses"] + len(added) - len(drops)
+        lineage = {
+            "source_release_id": parent["release_id"], "source_fingerprint": parent["fingerprint"],
+            "increment_release_id": f"private-{number}" if added else None, "added": added, "dropped": list(drops),
+        }
+        case.candidate_info = {
+            **parent, "release_id": f"candidate-{number}", "n_analyses": after,
+            "fingerprint": {**case.fingerprint, "sha256": hashlib.sha256(f"{number}".encode()).hexdigest()},
+            "provenance": {"lineage": [lineage]},
+        }
+        case.candidate.mkdir(exist_ok=True)
+        (case.candidate / "manifest.json").write_text(json.dumps(case.candidate_info), encoding="utf-8")
+        case.report = {
+            **case.report, **lineage, "release_id": f"candidate-{number}",
+            "n_analyses_before": parent["n_analyses"], "n_analyses_after": after,
+        }
+        case.step = paths.record_path(STORE_ID, f"increment-{increment.directory_name(number)}-splice", case.root)
+        case.step_record["start_time"] = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
+        case.write_step()
+
+    def plan(self, number: int) -> list:
+        loaded = bundle.load(STORE_ID, registry_root=self.case.registry)
+        return increment_plan.plan_increment(loaded, number, self.case.root, source_format="0.3.1").steps
+
+    def walk(self) -> list[str]:
+        """What the ordinary unforced release's guard says of the bundle now (ADR 0037 walk)."""
+        return amendment.bundle_changes(bundle.load(STORE_ID, registry_root=self.case.registry), self.case.root)
+
+    def binding(self) -> str | None:
+        return bundle.not_imputed_binding(bundle.load(STORE_ID, registry_root=self.case.registry).build)
+
+    def evidence(self, number: int) -> tuple[object, object, object]:
+        """The publication's not-imputed evidence in the declaration, the register and the Validation Record."""
+        case = self.case
+        name = increment.directory_name(number)
+        declared = yaml.safe_load((case.bundle_root / "increments" / name / increment.INCREMENT_FILE).read_text(
+            encoding="utf-8"))["published"].get("not_imputed")
+        entries = {e["increment"]: e for e in run.read_record(case.register)["increments"]}
+        validation = {e["increment"]: e for e in yaml.safe_load(case.validation.read_text(encoding="utf-8"))["increments"]}
+        return declared, entries[number].get("not_imputed"), validation[number].get("not_imputed")
+
+    def last_drop(self) -> str:
+        """The parent names only A2; accepted Increment 1 drops it and publishes. The original binding."""
+        self.case.carry({"A2": self.NAMED["A2"]})
+        original = self.binding()
+        self.case.publish()
+        return original
+
+    def refusals(self) -> tuple[list[str], str]:
+        """What the ordinary release's guard, and planning accepted Increment 2 (adding N1), say now."""
+        case = self.case
+        directory = case.bundle_root / "increments" / "0002"
+        if not directory.exists():
+            accept(write_increment(case.bundle_root, 2, rows=[row("N1")]))
+        with self.assertRaises(ValueError) as refused:
+            self.plan(2)
+        return self.walk(), str(refused.exception)
+
+    def assert_refused(self, fragment: str) -> None:
+        walk, planned = self.refusals()
+        self.assertTrue(any(fragment in change for change in walk), walk)
+        self.assertIn(fragment, planned)
+
+    def edit_register(self, change) -> None:
+        record = run.read_record(self.case.register)
+        change(record)
+        run.write_record_atomically(record, self.case.register)
+
+    def relocate_recorded_table(self, path: str) -> None:
+        """The original completion record names another table than the staged generated one."""
+        producer = paths.record_path(STORE_ID, "complete", self.case.root)
+        record = run.read_record(producer)
+        argv = record["planned_argv"]
+        argv[argv.index("--not-imputed") + 1] = path
+        run.write_record_atomically(record, producer)
+
+    def edit_published(self, number: int, change) -> None:
+        directory = self.case.bundle_root / "increments" / increment.directory_name(number)
+        document = yaml.safe_load((directory / increment.INCREMENT_FILE).read_text(encoding="utf-8"))
+        change(document["published"])
+        edit_increment(directory, published=document["published"])
+
+    def test_the_next_disjoint_increment_plans_after_the_last_named_drop(self) -> None:
+        case = self.case
+        case.carry({"A2": self.NAMED["A2"]})
+        original = self.binding()
+        producer = paths.record_path(STORE_ID, "complete", case.root)
+        recorded = producer.read_bytes()
+        self.assertIn("--not-imputed", run.read_record(producer)["planned_argv"])
+        case.publish()
+        self.assertIsNone(case.table())
+        self.assertIsNone(self.binding())
+        expected = {"sha256_before": original, "removed": ["A2"], "sha256_after": None}
+        self.assertEqual(self.evidence(1), (expected, expected, expected))
+        self.stage(2, rows=[row("N1")])
+        self.assertEqual([s.name for s in self.plan(2)][-1], "increment-0002-splice")
+        self.assertEqual(self.walk(), [])
+        self.assertEqual(producer.read_bytes(), recorded)
+
+    def test_partial_drops_and_unrelated_increments_carry_the_lineage_to_later_ones(self) -> None:
+        case = self.case
+        case.carry(self.NAMED)
+        original = self.binding()
+        shutil.rmtree(case.change)
+        self.stage(1, drops=("A1",))
+        case.publish()
+        partial = self.binding()
+        self.assertEqual(partial, hashlib.sha256(bundle.render_not_imputed({"A2": self.NAMED["A2"]})).hexdigest())
+        self.assertEqual(self.evidence(1)[1], {"sha256_before": original, "removed": ["A1"], "sha256_after": partial})
+        self.stage(2, rows=[row("N1")])
+        case.publish()
+        self.assertEqual(self.evidence(2), (None, None, None))
+        self.stage(3, drops=("A2",))
+        case.publish()
+        self.assertEqual(self.evidence(3)[1], {"sha256_before": partial, "removed": ["A2"], "sha256_after": None})
+        self.stage(4, rows=[row("N2")])
+        case.publish()
+        self.assertEqual(self.walk(), [])
+        self.stage(5, rows=[row("N3")])
+        self.assertEqual(self.walk(), [])
+        # The chain must be continuous: a change that does not start where the last one left is refused.
+        broken = {"sha256_before": original, "removed": ["A2"], "sha256_after": None}
+        self.edit_published(3, lambda block: block.update(not_imputed=broken))
+        self.edit_register(lambda record: record["increments"][2].update(not_imputed=broken))
+        self.assert_refused("increment 0003 changed the not-imputed declaration from")
+
+    def test_a_restored_or_rebound_table_under_the_same_filename_is_refused(self) -> None:
+        self.last_drop()
+        carry_not_imputed(self.case.bundle_root, {"A1": self.NAMED["A1"]})
+        self.assert_refused("but increment 0001's publication left no table")
+
+    def test_a_partial_drop_then_an_unexplained_removal_or_rebinding_is_refused(self) -> None:
+        case = self.case
+        case.carry(self.NAMED)
+        shutil.rmtree(case.change)
+        self.stage(1, drops=("A1",))
+        case.publish()
+        self.assertEqual(self.walk(), [])
+        carry_not_imputed(case.bundle_root, {"A2": "another reason"})
+        self.assert_refused("increment 0001's publication left")
+        (case.bundle_root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        recipe = yaml.safe_load((case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        del recipe[bundle.NOT_IMPUTED_KEY]
+        (case.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("became `nothing`")
+
+    def test_an_explicit_table_at_the_staged_path_after_the_removal_is_refused(self) -> None:
+        self.last_drop()
+        recipe = yaml.safe_load((self.case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        recipe["complete"]["options"]["not-imputed"] = str(paths.not_imputed_path(STORE_ID, self.case.root))
+        (self.case.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("removed the generated sidecars/not_imputed.json")
+
+    def test_another_recipe_change_beside_the_removal_is_compared_whole(self) -> None:
+        self.last_drop()
+        recipe = yaml.safe_load((self.case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        recipe["complete"]["options"]["ancestry"] = "AFR"
+        (self.case.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("--not-imputed")
+
+    def test_missing_failed_or_unrelated_evidence_is_refused(self) -> None:
+        cases = {
+            "register entry lacks it": (
+                lambda t: t.edit_register(lambda r: r["increments"][0].pop("not_imputed")),
+                "in its declaration but None in the register record"),
+            "both lack it": (
+                lambda t: (t.edit_register(lambda r: r["increments"][0].pop("not_imputed")),
+                           t.edit_published(1, lambda b: b.pop("not_imputed"))),
+                "became `nothing`"),
+            "it names an Analysis the increment does not drop": (
+                lambda t: (t.edit_register(lambda r: r["increments"][0]["not_imputed"].update(removed=["A1"])),
+                           t.edit_published(1, lambda b: b["not_imputed"].update(removed=["A1"]))),
+                "names A1, which the increment does not drop"),
+            "it leaves a table": (
+                lambda t: (t.edit_register(lambda r: r["increments"][0]["not_imputed"].update(sha256_after="0" * 64)),
+                           t.edit_published(1, lambda b: b["not_imputed"].update(sha256_after="0" * 64))),
+                "publication left " + "0" * 64),
+            "the publishing register did not succeed": (
+                lambda t: t.edit_register(lambda r: r.update(success=False)), "became `nothing`"),
+            "the original record names a table elsewhere": (
+                lambda t: t.relocate_recorded_table("/data/elsewhere/not_imputed.json"),
+                "`--not-imputed /data/elsewhere/not_imputed.json` became `nothing`"),
+        }
+        for label, (tamper, fragment) in cases.items():
+            with self.subTest(label):
+                other = TestSuccessiveIncrementsAfterANamedDrop()
+                other.setUp()
+                try:
+                    other.last_drop()
+                    tamper(other)
+                    walk, planned = other.refusals()
+                    self.assertTrue(any(fragment in change for change in walk), walk)
+                    self.assertIn(fragment, planned)
+                finally:
+                    other.doCleanups()
+
+    def test_an_unrelated_drop_explains_no_removed_declaration(self) -> None:
+        case = self.case
+        case.carry({"A1": self.NAMED["A1"]})
+        case.publish()  # Increment 1 drops A2, which the table does not name
+        self.assertEqual(self.evidence(1), (None, None, None))
+        (case.bundle_root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        recipe = yaml.safe_load((case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        del recipe[bundle.NOT_IMPUTED_KEY]
+        (case.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("became `nothing`")
+
+    def test_removing_an_explicit_table_at_the_staged_path_is_refused(self) -> None:
+        case = self.case
+        recipe_p = case.bundle_root / "build.yaml"
+        recipe = yaml.safe_load(recipe_p.read_text(encoding="utf-8"))
+        recipe["complete"]["options"]["not-imputed"] = str(paths.not_imputed_path(STORE_ID, case.root))
+        recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        case.record_published_steps()
+        index.write_bundle_summary(bundle.load(STORE_ID, registry_root=case.registry))
+        case.write_step()
+        case.publish()
+        self.assertEqual(self.walk(), [])
+        del recipe["complete"]["options"]["not-imputed"]
+        recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("became `nothing`")
+
+    def test_the_original_completion_s_own_evidence_must_name_the_replaced_declaration(self) -> None:
+        case = self.case
+        case.carry({"A2": self.NAMED["A2"]})
+        producer = paths.record_path(STORE_ID, "complete", case.root)
+        table = str(paths.not_imputed_path(STORE_ID, case.root))
+        for read, fragment in ((self.binding(), None), ("f" * 64, "replaced")):
+            with self.subTest(read=read):
+                record = run.read_record(producer)
+                record["evidence"] = {"inputs": [{"path": table, "digest": {"sha256": read}}]}
+                run.write_record_atomically(record, producer)
+                if not case.register.read_text().count('"increments"'):
+                    case.publish()
+                if fragment is None:
+                    self.assertEqual(self.walk(), [])
+                else:
+                    self.assert_refused(fragment)
+
+    def test_a_forced_replacement_ends_the_lineage(self) -> None:
+        case = self.case
+        self.last_drop()
+        self.edit_register(lambda record: record.pop("increments"))
+        self.assert_refused("became `nothing`")
+        case.record_published_steps()  # what the forced rebuild's own completion records
+        self.assertEqual(self.walk(), [])
+
+    def test_the_evidence_survives_recovery_at_every_bundle_boundary(self) -> None:
+        for boundary in ("increment-work-prepared", "publication-started", "increment-bundle-exchanged"):
+            with self.subTest(boundary=boundary):
+                other = TestSuccessiveIncrementsAfterANamedDrop()
+                other.setUp()
+                try:
+                    other.case.carry({"A2": self.NAMED["A2"]})
+                    original = other.binding()
+                    other.case.crash(boundary)
+                    if other.case.recover() is None:
+                        other.case.publish()
+                    expected = {"sha256_before": original, "removed": ["A2"], "sha256_after": None}
+                    self.assertEqual(other.evidence(1), (expected, expected, expected))
+                    other.stage(2, rows=[row("N1")])
+                    self.assertEqual(other.walk(), [])
+                finally:
+                    other.doCleanups()
 
 
 if __name__ == "__main__":

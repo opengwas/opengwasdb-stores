@@ -10,5 +10,6 @@
   - Additions disjoint from the parent's table are planned without it, and one that admits a name it holds is refused.
   - `generate-candidate --increment` writes the parent's `analyses.tsv` header, so a parent's N-exclusion column is kept, blank for unlisted rows.
   - An accepted drop of a named Analysis takes it out of the active table and rebinds it in the same fold. The last name's drop removes the table and its binding.
+  - The publication records that change as `not_imputed: {sha256_before, removed, sha256_after}` in the Increment's `published` block and in the register's lineage entry. A later Increment, and the ordinary release's amendment check, compare the plan with the kept original completion record through that evidence. So the next ordinary Increment plans after the last name's drop. A table restored, rebound or removed without such a record is still refused, as are an explicit table and any other recipe change.
 - `docs/release-metadata-schema.md` documents the `not_imputed` binding.
 - The committed OGS-00011 bundle is unchanged; a re-emit from `release-eur-hybrid-full.yaml` now carries the table.
