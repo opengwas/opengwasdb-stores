@@ -101,7 +101,9 @@ runs.
    engine's `FAKE_STOP_BEFORE_CLEANUP`, `FAKE_STOP_PARTWAY_CLEANUP`, which
    leaves `build_params.json` and a block but not `panel-read-version`, and
    `FAKE_STOP_MID_CLEANUP`), a verified retry sets both aside, kept, and
-   starts again under the same release id; another plan, engine, input
+   starts again under the same release id, moving the checkpoint first, so
+   a retry stopped between the two moves starts again rather than resuming
+   it; another plan, engine, input
    content or no start record refuses before anything moves. A checkpoint
    alone resumes as before, and one missing its attestation is refused by
    the engine and kept. A retry reads its inputs once.

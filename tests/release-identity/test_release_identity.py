@@ -1664,6 +1664,78 @@ class TestACompletionStoppedBeforeItsCheckpointWent(CompletionSequence):
                 with patch.object(register, "complete_publication", return_value=None):
                     self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
 
+    def retry_stopped_between_the_moves(self) -> None:
+        """A retry stopped after its first set-aside rename, before its second: one path is left in place."""
+        renamed = Path.rename
+        moves: list[Path] = []
+
+        def stop_at_the_second(path: Path, target: Any) -> Any:
+            if ".set-aside-" in str(target):
+                moves.append(path)
+                if len(moves) == 2:
+                    raise Interrupted("between the moves")
+            return renamed(path, target)
+
+        with patch.object(Path, "rename", stop_at_the_second), self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+        self.assertEqual(len(moves), 2)
+
+    def test_a_retry_stopped_between_its_moves_is_retried_without_resuming_the_checkpoint(self) -> None:
+        """The checkpoint goes aside first, so a stop leaves only the staged Store, an unverified output (#627 review)."""
+        self.stop("FAKE_STOP_PARTWAY_CLEANUP")
+        started = json.loads(self.start().read_text())
+        self.retry_stopped_between_the_moves()
+        self.assertFalse(self.checkpoint().exists())
+        (kept,) = self.asides(self.checkpoint())
+        self.assertEqual(self.files(kept), self.STOPS["FAKE_STOP_PARTWAY_CLEANUP"])
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed")
+        # Retried again, and stopped again while verifying: the output is still unverified, kept.
+        with patch.object(release_identity, "producer_evidence", side_effect=Interrupted("verifying")), \
+                self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+        self.assertNotIn("verified", json.loads(self.start().read_text()))
+        # An ordinary retry then starts again: never a resume of the partly removed checkpoint.
+        self.assertTrue(self.execute("complete", resume=True).success)
+        complete = self.record("complete")
+        self.assertEqual(complete["argv"][1], "complete-hybrid")
+        self.assertEqual(complete["argv"][complete["argv"].index("--release-id") + 1], "OGS-00042-r2-completed")
+        self.assertEqual(complete["evidence"]["inputs"], started["inputs"])
+        self.assertEqual(complete["evidence"]["output"], sha("built|completed"))
+        asides = self.asides(self.partial())
+        self.assertEqual(len(asides), 2)
+        self.assertTrue(all((aside / "data.bin").read_text() == "built|completed" for aside in asides))
+        self.assertEqual(self.asides(self.checkpoint()), [kept])
+        self.assertEqual(self.files(kept), self.STOPS["FAKE_STOP_PARTWAY_CLEANUP"])
+        for step in self.steps()[1:]:
+            self.assertTrue(self.execute(step.name).success, step.name)
+        with patch.object(register, "complete_publication", return_value=None):
+            self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_retries_in_the_same_second_keep_every_set_aside_output(self) -> None:
+        self.stop("FAKE_STOP_PARTWAY_CLEANUP")
+        with patch.object(run, "utc_stamp", return_value="20261220T000000Z"):
+            self.retry_stopped_between_the_moves()
+            with patch.object(release_identity, "producer_evidence", side_effect=Interrupted("verifying")), \
+                    self.assertRaises(Interrupted):
+                self.execute("complete", resume=True)
+            self.assertTrue(self.execute("complete", resume=True).success)
+        self.assertEqual([aside.name for aside in self.asides(self.partial())], [
+            "store.opengwasdb.partial.set-aside-20261220T000000Z",
+            "store.opengwasdb.partial.set-aside-20261220T000000Z-2"])
+        self.assertTrue(all((aside / "data.bin").read_text() == "built|completed"
+                            for aside in self.asides(self.partial())))
+
+    def test_after_a_stop_between_the_moves_changed_inputs_still_refuse_and_keep_the_output(self) -> None:
+        self.stop("FAKE_STOP_PARTWAY_CLEANUP")
+        self.retry_stopped_between_the_moves()
+        (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        with self.assertRaisesRegex(run.ResumeRefusedError, "not the content it started from") as refused:
+            self.execute("complete", resume=True)
+        self.assertNotIn("force", str(refused.exception))
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed")
+        self.assertEqual(self.asides(self.partial()), [])
+        self.assertEqual(len(self.asides(self.checkpoint())), 1)
+
     def test_an_ordinary_checkpoint_missing_its_attestation_is_refused_by_its_engine_and_kept(self) -> None:
         # With no destination beside it, a checkpoint is resumed as it is: its engine judges it.
         self.assertFalse(self.execute("complete", resume=True, FAKE_INTERRUPT="complete-hybrid").success)

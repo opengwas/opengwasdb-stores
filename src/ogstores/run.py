@@ -1588,6 +1588,19 @@ def _record_verified_completion(store_id: str, root: Path, verified: Mapping[str
         write_record_atomically({**started, "verified": dict(verified)}, start)
 
 
+def _set_aside(path: Path, stamp: str) -> None:
+    """Rename `path` aside as `<name>.set-aside-<stamp>`, kept; `-2`, `-3`... when a retry in the same second took that name (#627).
+
+    Nothing is renamed over: a name already taken is skipped, never replaced.
+    """
+    aside = path.with_name(f"{path.name}.set-aside-{stamp}")
+    n = 1
+    while _lstat_exists(aside):
+        n += 1
+        aside = path.with_name(f"{path.name}.set-aside-{stamp}-{n}")
+    path.rename(aside)
+
+
 def _retry_after_engine_exit(
     step: Step, store_id: str, root: Path, current: str, inputs: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
@@ -1628,9 +1641,8 @@ def _retry_after_engine_exit(
 
     started = _require_started_as_now(step, store_id, root, current, inputs, use=use, refuse=refuse)
     if "verified" not in started:
-        aside = partial.with_name(f"{partial.name}.set-aside-{utc_stamp()}")
         _assert_real_directory(partial, "partial store")
-        partial.rename(aside)
+        _set_aside(partial, utc_stamp())
         fsync_dir(partial.parent)
         return None
     started_by = started.get("opengwasdb_rev")
@@ -1698,9 +1710,10 @@ def _retry_over_committed_destination(
     (ADR 0023), and refuses one its removal has reached in part, which a
     resume would meet on every retry. The retry must match the start record
     first (`_require_started_as_now`); otherwise it refuses with both kept in
-    place. Then the destination, whose bytes nothing has evidenced, and the
-    checkpoint are both set aside beside them, kept, and the completion
-    starts again from the same plan, so under the same `--release-id`. A
+    place. Then the checkpoint and the destination, whose bytes nothing has
+    evidenced, are both set aside beside them, kept, the checkpoint first,
+    and the completion starts again from the same plan, so under the same
+    `--release-id`. A
     checkpoint with no destination beside it is an ordinary interruption,
     resumed by `resume_argv_for_completion`. Nothing is deleted or
     overwritten.
@@ -1720,8 +1733,12 @@ def _retry_over_committed_destination(
     _assert_real_directory(partial, "partial store")
     _assert_real_directory(checkpoint, "completion checkpoint")
     stamp = utc_stamp()
-    partial.rename(partial.with_name(f"{partial.name}.set-aside-{stamp}"))
-    checkpoint.rename(checkpoint.with_name(f"{checkpoint.name}.set-aside-{stamp}"))
+    # The checkpoint goes first, durably: a stop before the staged Store follows leaves that
+    # Store alone, an output with no receipt, which the next retry sets aside and starts again
+    # (`_retry_after_engine_exit`). The other order would leave the checkpoint for a resume.
+    _set_aside(checkpoint, stamp)
+    fsync_dir(checkpoint.parent)
+    _set_aside(partial, stamp)
     fsync_dir(partial.parent)
 
 
