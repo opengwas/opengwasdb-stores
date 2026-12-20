@@ -241,43 +241,42 @@ class _DeclarationLoader(yaml.SafeLoader):
     """Refuse a repeated key in a declared correction before PyYAML keeps only the last (#626).
 
     Only the `corrections` key and its entries are held to this, with their
-    keys as SafeLoader reads them: merges (`<<`) expanded and every key
-    normalised, so a key repeated in a merged mapping, written both there and
-    directly, or written under a tag SafeLoader reads as the plain key, refuses
-    too. Every other key of `increment.yaml` is read as `bundle._read_yaml`
-    always reads it.
+    keys as SafeLoader constructs them: merges (`<<`) expanded and every key
+    built by its own constructor, so a key repeated in a merged mapping,
+    written both there and directly, or written in any form SafeLoader reads
+    as the plain key, refuses too. Every other key of `increment.yaml` is read
+    as `bundle._read_yaml` always reads it.
     """
 
-    _STR = "tag:yaml.org,2002:str"
+    def _keys(self, node: yaml.MappingNode) -> list[tuple[Any, yaml.Node, yaml.Node]]:
+        """`node`'s pairs with each key as SafeLoader will construct it: every one kept, none collapsed.
 
-    def _expanded(self, node: yaml.MappingNode) -> list[tuple[yaml.Node, yaml.Node]]:
-        """`node`'s keys and values exactly as SafeLoader will construct them: every one kept, none collapsed.
-
-        This is SafeLoader's own normalisation, done early: construction runs
-        `flatten_mapping` on these very nodes, and a second run changes nothing.
+        This is SafeLoader's own construction, done early: construction runs
+        `flatten_mapping` on these very nodes, a second run changes nothing,
+        and a key node built here is the object construction reuses.
         """
         self.flatten_mapping(node)
-        return node.value
+        return [(self.construct_object(key), key, value) for key, value in node.value]
+
+    def _once(self, keys: list[tuple[Any, yaml.Node, yaml.Node]], message: str) -> None:
+        seen: set[Any] = set()
+        for key, node, _ in keys:
+            try:
+                repeated = key in seen
+            except TypeError:  # unhashable: construction refuses it as it always has
+                continue
+            if repeated:
+                raise yaml.constructor.ConstructorError(None, None, message.format(key=key), node.start_mark)
+            seen.add(key)
 
     def construct_document(self, node: yaml.Node) -> Any:
         if isinstance(node, yaml.MappingNode):
-            named = [(k, v) for k, v in self._expanded(node) if k.tag == self._STR and k.value == CORRECTIONS_KEY]
-            if len(named) > 1:
-                raise yaml.constructor.ConstructorError(
-                    None, None, f"{INCREMENT_FILE} holds the key {CORRECTIONS_KEY!r} twice", named[1][0].start_mark)
-            for _, value in named:
-                entries = value.value if isinstance(value, yaml.SequenceNode) else []
-                for entry in entries:
-                    if not isinstance(entry, yaml.MappingNode):
-                        continue
-                    seen: set[str] = set()
-                    for key, _ in self._expanded(entry):
-                        if key.tag != self._STR:
-                            continue
-                        if key.value in seen:
-                            raise yaml.constructor.ConstructorError(
-                                None, None, f"a correction holds the key {key.value!r} twice", key.start_mark)
-                        seen.add(key.value)
+            named = [pair for pair in self._keys(node) if isinstance(pair[0], str) and pair[0] == CORRECTIONS_KEY]
+            self._once(named, f"{INCREMENT_FILE} holds the key {{key!r}} twice")
+            for _, _, value in named:
+                for entry in value.value if isinstance(value, yaml.SequenceNode) else []:
+                    if isinstance(entry, yaml.MappingNode):
+                        self._once(self._keys(entry), "a correction holds the key {key!r} twice")
         return super().construct_document(node)
 
 

@@ -391,11 +391,44 @@ class TestTheDeclaration(CorrectionTestCase):
                 self.assertIn(fragment, str(caught.exception))
                 self.refused(fragment)
 
+    def test_a_key_yaml_constructs_from_a_tagged_node_is_counted_as_the_key_it_reads_as(self) -> None:
+        # SafeLoader constructs `? !!str {=: k}` as the string `k`: the strict read counts what YAML constructs.
+        outcome = "  outcome: imputation_corrected\n"
+        block = "corrections:\n- analysis_id: A1\n" + outcome + "  reason: 'A1: reviewed fix'\n"
+        conflicting = "[{analysis_id: A1, outcome: defect_removal, reason: 'A1: reviewed fix'}]"
+        for name, repeat, fragment in (
+            ("at the root", lambda t: t.replace("corrections:\n", "? !!str {=: corrections}\n: null\ncorrections:\n"),
+             "'corrections' twice"),
+            ("in a root merge", lambda t: t.replace(
+                "corrections:\n", f"<<: {{? !!str {{=: corrections}} : {conflicting}}}\ncorrections:\n"),
+             "'corrections' twice"),
+            ("in an entry", lambda t: t.replace(outcome, "  ? !!str {=: outcome}\n  : defect_removal\n" + outcome),
+             "'outcome' twice"),
+            ("in an entry's merge", lambda t: t.replace(
+                outcome, "  <<: {? !!str {=: outcome} : defect_removal}\n" + outcome), "'outcome' twice"),
+            ("in an entry under a constructed root", lambda t: t.replace(block, (
+                "? !!str {=: corrections}\n: [{analysis_id: A1, outcome: defect_removal,"
+                " outcome: imputation_corrected, reason: 'A1: reviewed fix'}]\n")), "'outcome' twice"),
+        ):
+            with self.subTest(name):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                accept(directory)
+                path = directory / increment.INCREMENT_FILE
+                text = path.read_text()
+                path.write_text(repeat(text))
+                self.assertNotEqual(path.read_text(), text)
+                with self.assertRaises(increment.IncrementError) as caught:
+                    increment.content_sha256(directory)
+                self.assertIn(fragment, str(caught.exception))
+                self.refused(fragment)
+
     def test_the_digest_refuses_an_unreadable_declaration_rather_than_hash_its_error(self) -> None:
         for name, text, fragment in (
             ("a repeated key", None, "'outcome' twice"),
             ("broken YAML", "corrections: [\n", "cannot be read"),
             ("not a mapping", "- corrections\n", "expected a YAML mapping"),
+            ("an unhashable key in a correction", "corrections:\n- ? [outcome]\n  : defect_removal\n",
+             "found unhashable key"),
         ):
             with self.subTest(name):
                 directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
@@ -429,6 +462,13 @@ class TestTheDeclaration(CorrectionTestCase):
             ("a tagged root", text.replace("corrections:\n", "!!value corrections:\n")),
             ("an ordinary key tagged under its own", text.replace(
                 "reason: fixture increment\n", "!!value reason: first\nreason: fixture increment\n")),
+            ("an entry's constructed key", text.replace("  outcome: imputation_corrected\n",
+                                                        "  ? !!str {=: outcome}\n  : imputation_corrected\n")),
+            ("a constructed root", text.replace("corrections:\n", "? !!str {=: corrections}\n:\n")),
+            ("a constructed key in a merged root", text.replace(
+                "corrections:\n- analysis_id: A1\n  outcome: imputation_corrected\n  reason: 'A1: reviewed fix'\n",
+                "<<: {? !!str {=: corrections} : [{analysis_id: A1, ? !!str {=: outcome} : imputation_corrected,"
+                " reason: 'A1: reviewed fix'}]}\n")),
         ):
             with self.subTest(name):
                 self.assertNotEqual(merged, text)
