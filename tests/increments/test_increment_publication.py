@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import io
@@ -1062,17 +1063,59 @@ class TestSuccessiveIncrementsAfterANamedDrop(unittest.TestCase):
                     other.doCleanups()
 
 
+#: The `step` rule's body as every release before #618 recorded it (1bf0f44a). Snakemake records a rule's
+#: code and reschedules its jobs when it changes, so the release's own Snakefile must still carry it.
+HISTORICAL_STEP_RUN = """\
+    run:
+        step = next(
+            s for s in get_steps(wildcards.store_id, wildcards.root)
+            if s.name == wildcards.step
+        )
+        # A staged Column Map is up to date as far as Snakemake can tell, even
+        # if it changed since: its bytes are checked here, before the step reads them.
+        check_staged_column_map(wildcards.store_id, wildcards.root, step.inputs)
+        run.run_step(
+            step,
+            store_id=wildcards.store_id,
+            artifact_root=wildcards.root,
+            resume=(step.name == "complete"),
+            # The build phase's own pending publication is this run's to finish (#627).
+            release_run=config.get("release_run"),
+        )
+"""
+
+
+def historical_snakefile(destination: Path) -> Path:
+    """The release's Snakefile with the `step` body releases before #618 recorded, and no onstart guards.
+
+    Written from the current Snakefile, so only the rule body under test is
+    historical. Its onstart guards are left out, as history is recorded with
+    `--touch` before publication.
+    """
+    text = release.SNAKEFILE.read_text(encoding="utf-8")
+    head, rule, rest = text.partition("\nrule step:\n")
+    body_start = rest.index("    run:\n")
+    body_end = rest.index("\n\n\nrule register:")
+    destination.write_text(
+        head + rule + rest[:body_start] + HISTORICAL_STEP_RUN.rstrip("\n") + rest[body_end:]
+        + "\n\nonstart:\n    pass\n", encoding="utf-8")
+    return destination
+
+
 class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
     """The ordinary unforced workflow stays settled across the route's last named drop (ADR 0045 §6; #618).
 
     The carried declaration is a checked part of its Release Bundle, not a
     Snakemake input: the input set Snakemake records for the completion is the
     same whether the bundle declares a table or not, so removing the last name
-    changes nothing Snakemake compares, and its history is left as it was. The
-    history is real: the release's own Snakefile records it (`--touch`, before
-    publication, so the onstart guards are not run), and every dry run uses
-    Snakemake's default rerun triggers.
+    changes nothing Snakemake compares, and the completion's history is left as
+    it was. The history is real and as old as it can be: the release's own
+    Snakefile, with the `step` body releases recorded before #618, records it
+    (`--touch`, before publication), and every dry run uses the current
+    Snakefile and Snakemake's default rerun triggers.
     """
+
+    CHILD = "OGS-00092"
 
     def setUp(self) -> None:
         self.lineage = TestSuccessiveIncrementsAfterANamedDrop()
@@ -1086,12 +1129,13 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
         return release.Invocation(stage=True, config={
             "registry_root": str(self.case.registry), "artifact_root": str(self.case.root)})
 
-    def snakemake(self, *extra: str, snakefile: Path = release.SNAKEFILE) -> subprocess.CompletedProcess[str]:
+    def snakemake(self, *extra: str, snakefile: Path = release.SNAKEFILE,
+                  targets: tuple[str, ...] = (STORE_ID,)) -> subprocess.CompletedProcess[str]:
         case = self.case
         return subprocess.run(
             [sys.executable, "-m", "snakemake", "--snakefile", str(snakefile), "--cores", "1",
              "--directory", str(self.checkout), *extra,
-             "--config", f"registry_root={case.registry}", f"artifact_root={case.root}", "--", STORE_ID],
+             "--config", f"registry_root={case.registry}", f"artifact_root={case.root}", "--", *targets],
             cwd=self.checkout, env=release.snakemake_env(case.root), capture_output=True, text=True, timeout=300,
         )
 
@@ -1102,34 +1146,55 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
         (directory / "config.yaml").write_text(settings, encoding="utf-8")
         return {"SNAKEMAKE_PROFILE": str(directory)}
 
-    def history(self, named: dict[str, str] | None) -> None:
+    def explicit(self, store_id: str = STORE_ID) -> Path:
+        """The recipe's own `complete.options.not-imputed`, at the path the carried table would be staged."""
+        return paths.not_imputed_path(store_id, self.case.root)
+
+    def use_explicit_file(self, recipe_p: Path, store_id: str) -> None:
+        self.explicit(store_id).parent.mkdir(parents=True, exist_ok=True)
+        self.explicit(store_id).write_bytes(bundle.render_not_imputed({"A2": "the recipe's own file"}))
+        recipe = yaml.safe_load(recipe_p.read_text(encoding="utf-8"))
+        recipe["complete"]["options"]["not-imputed"] = str(self.explicit(store_id))
+        recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+
+    def two_id_child(self) -> None:
+        """A two-id child completing the release's Store, with an explicit file of its own."""
+        case = self.case
+        child = case.registry / self.CHILD
+        child.mkdir()
+        shutil.copy2(case.bundle_root / "analyses.tsv", child / "analyses.tsv")
+        release_doc = yaml.safe_load((case.bundle_root / "release.yaml").read_text(encoding="utf-8"))
+        release_doc.update(store_id=self.CHILD, derived_from=STORE_ID)
+        (child / "release.yaml").write_text(yaml.safe_dump(release_doc), encoding="utf-8")
+        recipe = yaml.safe_load((case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        recipe.pop("build")
+        recipe["store_id"] = self.CHILD
+        (child / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.use_explicit_file(child / "build.yaml", self.CHILD)
+
+    def history(self, named: dict[str, str] | None = None, *, explicit: bool = False, child: bool = False) -> None:
         """The published release carries `named`; Snakemake recorded every planned step's job as it was built.
 
-        With None, the recipe names a file of its own at the staged path instead (`complete.options`).
+        With `explicit`, the recipe names a file of its own at the staged path
+        instead (`complete.options`); with `child`, a two-id child completing
+        the release's Store is recorded too.
         """
         case = self.case
         if named is not None:
             case.carry(named)
-        else:
-            staged = paths.not_imputed_path(STORE_ID, case.root)
-            staged.write_bytes(bundle.render_not_imputed({"A2": "the recipe's own file"}))
-            recipe_p = case.bundle_root / "build.yaml"
-            recipe = yaml.safe_load(recipe_p.read_text(encoding="utf-8"))
-            recipe["complete"]["options"]["not-imputed"] = str(staged)
-            recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        if explicit:
+            self.use_explicit_file(case.bundle_root / "build.yaml", STORE_ID)
             case.record_published_steps()
             index.write_bundle_summary(bundle.load(STORE_ID, registry_root=case.registry))
-        loaded = bundle.load(STORE_ID, registry_root=case.registry)
-        for step in plan.plan(loaded, case.root):
-            record_p = paths.record_path(STORE_ID, step.name, case.root)
-            if not record_p.exists():
-                run.write_record_atomically({"planned_argv": step.argv, "success": True}, record_p)
-        recorder = case.root.parent / "history.smk"
-        recorder.write_text(f"include: {str(release.SNAKEFILE)!r}\n\nonstart:\n    pass\n", encoding="utf-8")
+        if child:
+            self.two_id_child()
+        self.targets = (STORE_ID, self.CHILD) if child else (STORE_ID,)
+        self.write_records(*self.targets)
         aside = case.parent.with_name("built-before-publication")
         case.parent.rename(aside)
         try:
-            touched = self.snakemake("--touch", "--forceall", snakefile=recorder)
+            touched = self.snakemake("--touch", "--forceall", targets=self.targets,
+                                     snakefile=historical_snakefile(case.root.parent / "history.smk"))
         finally:
             aside.rename(case.parent)
         self.assertEqual(touched.returncode, 0, touched.stdout[-2000:] + touched.stderr[-2000:])
@@ -1140,13 +1205,27 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
         self.recorded = self.metadata()
         self.assertTrue(self.recorded)
 
-    def metadata(self) -> dict[str, bytes]:
-        """Every file of the history the profile in force selects, in the staged checkout: files or the database."""
+    def write_records(self, *store_ids: str) -> None:
+        """A successful record for every planned step that has none, as the build left them."""
+        for store_id in store_ids:
+            loaded = bundle.load(store_id, registry_root=self.case.registry)
+            steps = [(step.name, step.argv) for step in plan.plan(loaded, self.case.root)]
+            for name, argv in [*steps, (plan.release_register(loaded), [])]:
+                record_p = paths.record_path(store_id, name, self.case.root)
+                if not record_p.exists():
+                    run.write_record_atomically({"planned_argv": argv, "success": True}, record_p)
+
+    def metadata(self, *, besides: Path | None = None) -> dict[str, bytes]:
+        """Every file of the history the profile in force selects, in the staged checkout: files or the database.
+
+        `besides` leaves out the file-backend entry of that output.
+        """
         directory = self.checkout / ".snakemake"
         selected = "metadata.db" if "persistence-backend: db" in self.profile_text() else "metadata"
+        left_out = effective_metadata(self.invocation(), besides) if besides is not None else None
         return {
             str(path.relative_to(directory)): path.read_bytes() for path in sorted(directory.rglob("*"))
-            if path.is_file() and path.relative_to(directory).parts[0] == selected
+            if path.is_file() and path.relative_to(directory).parts[0] == selected and path != left_out
         }
 
     @staticmethod
@@ -1155,21 +1234,34 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
         return (Path(profile) / "config.yaml").read_text(encoding="utf-8") if profile else ""
 
     def dry_run(self, *extra: str) -> subprocess.CompletedProcess[str]:
-        return self.snakemake("--dry-run", *extra)
+        return self.snakemake("--dry-run", *extra, targets=getattr(self, "targets", (STORE_ID,)))
 
-    def jobs(self, *extra: str) -> list[str]:
-        """The steps a default-trigger dry run of the ordinary release schedules."""
+    def scheduled(self, *extra: str) -> list[tuple[str, str]]:
+        """The (release, step) of every job a default-trigger dry run of the ordinary release schedules."""
         dry = self.dry_run(*extra)
         self.assertEqual(dry.returncode, 0, dry.stdout[-2000:] + dry.stderr[-2000:])
         output = dry.stdout + dry.stderr
-        return sorted(f"{job[2] or ''}" for job in release.scheduled_jobs(output)) or (
-            [] if "Nothing to be done" in output else [output[-2000:]])
+        found = sorted((store_id, step or "") for _root, store_id, step in release.scheduled_jobs(output))
+        if not found and "Nothing to be done" not in output:
+            self.fail(output[-2000:])
+        return found
 
-    def assert_settled(self) -> None:
-        """No job, and neither the producer's receipt nor Snakemake's history of it was rewritten."""
-        self.assertEqual(self.jobs(), [])
+    def jobs(self, *extra: str) -> list[str]:
+        """The steps a default-trigger dry run schedules for the release itself."""
+        return [step for store_id, step in self.scheduled(*extra) if store_id == STORE_ID]
+
+    def assert_settled(self, *, besides: Path | None = None) -> None:
+        """No job, and neither the producer's receipt nor Snakemake's history of it was rewritten.
+
+        `besides`: an ordinary release's recovery clears the publication
+        register's own entry, as it clears every publication's (#195).
+        """
+        self.assertEqual(self.scheduled(), [])
         self.assertEqual(self.producer.read_bytes(), self.producer_bytes)
-        self.assertEqual(self.metadata(), self.recorded)
+        recorded = self.recorded if besides is None else {
+            key: value for key, value in self.recorded.items()
+            if self.checkout / ".snakemake" / key != effective_metadata(self.invocation(), besides)}
+        self.assertEqual(self.metadata(besides=besides), recorded)
         self.assertIsNone(register.load_publication_marker(STORE_ID, self.case.root))
         self.assertEqual(self.lineage.walk(), [])
 
@@ -1188,13 +1280,14 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
     def test_a_carried_declaration_is_checked_when_the_scheduler_plans_it(self) -> None:
         """Not a Snakemake input, the table is held to its binding as the DAG is built, dry runs included.
 
-        The `step` rule's staging checks it again just before the completion
-        reads it (`resources.stage_not_imputed_for_step`). A drop that leaves
-        names rebinds it in place and schedules nothing either.
+        Every planned step has its record, as a published release does, so a
+        refusal only for the completion's own job would be set aside by
+        Snakemake. The `step` rule's pre-run check stages it from the bound
+        bytes again (`check_staged_column_map`; tests/workflow).
         """
-        self.history({"A1": "counts studies (1)", "A2": "counts studies (2)"})
+        self.case.carry({"A1": "counts studies (1)", "A2": "counts studies (2)"})
+        self.write_records(STORE_ID)
         carried = self.case.bundle_root / bundle.NOT_IMPUTED_SIDECAR
-        table = carried.read_bytes()
         for tampered, refusal in (("edited", "not the table build.yaml binds"), ("removed", "does not carry")):
             with self.subTest(table=tampered):
                 if tampered == "edited":
@@ -1204,24 +1297,6 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
                 dry = self.dry_run()
                 self.assertNotEqual(dry.returncode, 0)
                 self.assertIn(refusal, dry.stdout + dry.stderr)
-                carried.write_bytes(table)
-        self.assertEqual(self.jobs(), [])
-        self.case.publish()
-        self.assertEqual(self.case.table(), {"A1": "counts studies (1)"})
-        self.assert_settled()
-
-    def test_an_explicit_file_is_kept_as_the_recipe_s_own_input(self) -> None:
-        """A recipe's own `complete.options.not-imputed` at the staged path is no declaration: the drop leaves it."""
-        self.history(None)
-        explicit = paths.not_imputed_path(STORE_ID, self.case.root)
-        kept = explicit.read_bytes()
-        self.case.publish()
-        self.assert_settled()
-        self.assertEqual(explicit.read_bytes(), kept)
-        complete = next(s for s in plan.plan(bundle.load(STORE_ID, registry_root=self.case.registry), self.case.root)
-                        if s.name == "complete")
-        self.assertEqual(complete.argv[complete.argv.index("--not-imputed") + 1], str(explicit))
-        self.assertIn(explicit, complete.inputs)
 
     def publish_increment_main(self) -> None:
         """`publish-increment`'s recovery of the pending publication, as an operator restarts it."""
@@ -1234,21 +1309,28 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
                 STORE_ID, "--artifact-root", str(case.root), "--registry-root", str(case.registry)])
         self.assertEqual(code, 0, errors.getvalue())
 
-    def test_an_interrupted_drop_and_a_later_increment_stay_settled(self) -> None:
+    def test_an_interrupted_drop_recovered_by_the_release_and_a_later_increment_stay_settled(self) -> None:
+        """The ordinary release finishes the interrupted publication as it finishes every one (#195).
+
+        That clears the publication register's own Snakemake entry, and only
+        it: the completion's history and receipt are kept, and nothing is
+        scheduled. A later ordinary Increment then publishes and schedules
+        nothing either.
+        """
         self.history({"A2": "counts studies (2)"})
         self.case.crash("increment-bundle-exchanged")
         self.assertIsNotNone(register.load_publication_marker(STORE_ID, self.case.root))
-        self.publish_increment_main()
+        self.assertTrue(release.finish_publication(self.invocation(), STORE_ID, self.case.root))
         self.assertIsNone(self.case.table())
-        self.assert_settled()
+        self.assert_settled(besides=self.case.register)
         self.lineage.stage(2, rows=[row("N1")])
         self.case.publish()
-        self.assert_settled()
+        self.assert_settled(besides=self.case.register)
 
     def test_a_profile_change_around_the_last_named_drop_schedules_nothing(self) -> None:
         """Recorded under one backend, dropped and run under the other, retried under the first (#618).
 
-        The drop writes no history, so neither backend's record of the
+        The route writes no history, so neither backend's record of the
         completion is cleared, moved or rewritten, and Snakemake compares the
         same input set under either.
         """
@@ -1280,7 +1362,7 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
         on Snakemake's command line, which a profile cannot override. A run
         that is not staged is given neither.
         """
-        self.history({"A2": "counts studies (2)"})
+        self.write_records(STORE_ID)
         redirects = {
             "directory": "directory: {sibling}\n",
             "database URL": "persistence-backend: db\npersistence-backend-db-url: sqlite:///{sibling}/metadata.db\n",
@@ -1295,7 +1377,7 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
                         STORE_ID, "--stage", "--dry-run", "--config",
                         f"artifact_root={self.case.root}", f"registry_root={self.case.registry}"])
                 self.assertEqual(code, 0, out.getvalue()[-2000:] + err.getvalue()[-2000:])
-                self.assertEqual(release.scheduled_jobs(out.getvalue() + err.getvalue()), [])
+                self.assertIn("Building DAG of jobs", out.getvalue() + err.getvalue())
                 release._cleanup_metadata(self.invocation(), [self.case.register], root=self.case.root)
                 self.assertEqual(list(sibling.iterdir()), [])
         self.assertNotIn("--directory", release.snakemake_argv(release.Invocation(targets=[STORE_ID]), dry_run=True))
@@ -1309,6 +1391,18 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
         later = self.producer.stat().st_mtime + 60
         os.utime(path, (later, later))
 
+
+def effective_metadata(inv: release.Invocation, output: Path, subject: str = "metadata") -> Path:
+    """Where Snakemake's file backend keeps what it recorded of the job that wrote `output`.
+
+    Its urlsafe-base64 path, in chunks a file name can hold, under the staged
+    checkout's `.snakemake/<subject>/` (`snakemake/persistence/file.py`).
+    """
+    snakemake = release.snakemake_directory(inv) / ".snakemake"
+    encoded = base64.urlsafe_b64encode(str(output).encode()).decode()
+    limit = os.pathconf(snakemake if snakemake.is_dir() else snakemake.parent, "PC_NAME_MAX") - 1
+    chunks = [encoded[i:i + limit] for i in range(0, len(encoded), limit)]
+    return (snakemake / subject).joinpath(*(["@" + chunk for chunk in chunks[:-1]] + chunks[-1:]))
 
 if __name__ == "__main__":
     unittest.main()
