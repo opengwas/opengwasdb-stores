@@ -153,6 +153,27 @@ class TestIncrementPlan(unittest.TestCase):
         del self.recipe[bundle.NOT_IMPUTED_KEY]
         self.write_recipe()
 
+    def test_an_explicit_not_imputed_option_at_the_staged_path_reaches_the_increment(self) -> None:
+        """Only the bundle's declaration makes the staged path carried: an explicit file there is kept (#618)."""
+        staged = paths.not_imputed_path(STORE_ID, self.artifacts)
+        self.recipe["complete"]["options"]["not-imputed"] = str(staged)
+        self.write_recipe()
+        accept(write_increment(self.bundle_root))
+        complete = next(step for step in self.plan().steps if step.name.endswith("-complete"))
+        at = complete.argv.index("--not-imputed")
+        self.assertEqual(complete.argv[at + 1], str(staged))
+        self.assertIn(staged, complete.inputs)
+
+    def test_an_accepted_drop_of_a_named_analysis_is_planned(self) -> None:
+        """ADR 0045: any admitted Analysis may be dropped; the fold takes it out of the table (#618)."""
+        drops = [{"analysis_id": "A1", "reason": "fixture", "defect": False}]
+        accept(write_increment(self.bundle_root, rows=[], drops=drops))
+        without = self.plan()
+        shutil.rmtree(self.bundle_root / "increments")
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)"})
+        accept(write_increment(self.bundle_root, rows=[], drops=drops))
+        self.assertEqual(self.plan(), without)
+
     def test_a_drop_only_increment_with_a_valid_table_is_planned_as_before(self) -> None:
         drops = [{"analysis_id": "A2", "reason": "fixture", "defect": False}]
         accept(write_increment(self.bundle_root, rows=[], drops=drops))

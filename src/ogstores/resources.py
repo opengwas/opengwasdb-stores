@@ -564,10 +564,12 @@ def stage_not_imputed_for_step(
     that carries the table -- gets the bundle's bound bytes there afresh, so it
     never reads a copy left by an earlier attempt or changed since; a table that
     is not the one build.yaml binds is refused and nothing is staged. Any other
-    step is left alone and `None` is returned.
+    step, and a bundle that declares no table, are left alone and `None` is
+    returned.
     """
     staged = paths.not_imputed_path(loaded.store_id, root=artifact_root)
-    if staged not in {Path(item) for item in inputs}:
+    # A recipe's own `complete.options.not-imputed` there is its input, never staged over.
+    if not bundle_module.declares_not_imputed(loaded) or staged not in {Path(item) for item in inputs}:
         return None
     return stage_not_imputed(loaded, staged)
 

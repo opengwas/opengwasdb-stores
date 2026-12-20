@@ -2839,7 +2839,8 @@ class TestACarriedNotImputedTableIsBound(CompletionSequence):
         self.b = bundle.load(STORE_ID, registry_root=self.td / "stores")
         # The plan no longer passes --not-imputed, so register's argv check refuses it first.
         self.assert_refused("argv drifted")
-        with self.assertRaisesRegex(ValueError, "not_imputed.json.*binds none"):
+        # Preflight: the plan has no --not-imputed now, so the producer's argv is not the plan's.
+        with self.assertRaisesRegex(ValueError, "another argv than the plan's"):
             self.preflight()
 
     def test_a_missing_sidecar_after_the_completion_is_refused_before_anything_is_reused(self) -> None:
@@ -2866,6 +2867,45 @@ class TestACarriedNotImputedTableIsBound(CompletionSequence):
         with self.assertRaisesRegex((run.ResumeRefusedError, ReleaseIdentityError), "not the content it started from"):
             self.execute("complete")
         self.assertTrue(paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).is_dir())
+
+
+class TestAnExplicitNotImputedFileAtTheStagedPath(CompletionSequence):
+    """A recipe's own `complete.options.not-imputed` at `work/not_imputed.json` is its input, not a carried table (#618).
+
+    The bundle declares no table, so nothing stages over the file, and preflight
+    and register hold it as any other input: by the producer's evidence.
+    """
+
+    TABLE = b'{"a1": "explicit"}\n'
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.staged = paths.not_imputed_path(STORE_ID, root=self.artifacts)
+        self.staged.parent.mkdir(parents=True, exist_ok=True)
+        self.staged.write_bytes(self.TABLE)
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        build["complete"]["options"]["not-imputed"] = str(self.staged)
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+        self.b = bundle.load(STORE_ID, registry_root=self.td / "stores")
+
+    def test_it_is_not_staged_over_and_the_completion_registers_with_it(self) -> None:
+        complete = next(step for step in self.steps() if step.name == "complete")
+        self.assertIsNone(resources.stage_not_imputed_for_step(self.b, self.artifacts, complete.inputs))
+        self.run_completion()
+        record = self.record("complete")
+        self.assertEqual(record["argv"][record["argv"].index("--not-imputed") + 1], str(self.staged))
+        recorded = {item["path"]: item["digest"] for item in record["evidence"]["inputs"]}
+        self.assertEqual(recorded[str(self.staged)]["sha256"], hashlib.sha256(self.TABLE).hexdigest())
+        self.assertEqual(self.staged.read_bytes(), self.TABLE)
+        run.refuse_unevidenced_schedule([(self.artifacts, STORE_ID)], [], release_run=None, handoff=None,
+                                        registry_root=self.td / "stores")
+        with patch.object(register, "complete_publication", return_value=None):
+            self.register_completion()
+
+    def test_a_changed_explicit_file_is_refused_as_any_input_is(self) -> None:
+        self.run_completion()
+        self.staged.write_bytes(b'{"a1": "changed"}\n')
+        self.assert_refused("step 'complete'.*inputs")
 
 
 # -- Dense resume: same argv is not same data -------------------------------------------

@@ -238,9 +238,12 @@ def carried_not_imputed_inputs(wildcards, step) -> tuple[str | None, list]:
     a gated completion's evidence binds the staged copy's content.
     """
     staged = str(paths.not_imputed_path(wildcards.store_id, root=wildcards.root))
-    if staged not in {str(path) for path in step.inputs}:
+    loaded = get_bundle(wildcards.store_id)
+    # Only the bundle's declaration makes that path the carried table: a recipe's
+    # own `complete.options.not-imputed` there stays an ordinary input.
+    if not bundle.declares_not_imputed(loaded) or staged not in {str(path) for path in step.inputs}:
         return None, []
-    carried = Path(get_bundle(wildcards.store_id).root) / bundle.NOT_IMPUTED_SIDECAR
+    carried = Path(loaded.root) / bundle.NOT_IMPUTED_SIDECAR
     return staged, [ancient(str(carried))]
 
 

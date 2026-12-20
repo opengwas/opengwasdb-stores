@@ -2518,6 +2518,18 @@ def not_imputed_unbuilt(named: Iterable[str], rows: Iterable[Mapping[str, str]])
     return sorted(set(named) - set(built))
 
 
+def declares_not_imputed(bundle: Bundle) -> bool:
+    """Whether the bundle declares a not-imputed table: it carries ``sidecars/not_imputed.json`` or binds one (#618).
+
+    The declaration, not a path, says whether ``work/not_imputed.json`` in a
+    plan is the staged carried table: a bundle that declares none may still name
+    a file there through ``complete.options.not-imputed``, its own input, which
+    nothing stages over, strips or holds to a binding. One without the other is
+    a disagreement :func:`not_imputed_agreement` names.
+    """
+    return bundle.not_imputed_path is not None or bundle.build.get(NOT_IMPUTED_KEY) is not None
+
+
 def read_not_imputed_table(path: Path | str) -> dict[str, str]:
     """The ``{analysis_id: reason}`` JSON object at ``path``, the engine's ``--not-imputed`` file contract (#618).
 
@@ -2699,6 +2711,7 @@ __all__ = [
     "not_imputed_binding",
     "not_imputed_agreement",
     "bound_not_imputed",
+    "declares_not_imputed",
     "read_not_imputed_table",
     "not_imputed_unbuilt",
     "STORE_PRODUCING_STEPS",

@@ -158,8 +158,9 @@ def _increment_steps(
     complete_argv[complete_argv.index("--release-id") + 1] = f"{release.store_id}-{stem}-completed"
     # The parent's staged not-imputed table, which the ordinary completion is given, is
     # the parent's: its caller has refused an Increment admitting any of its names (#618).
-    staged_not_imputed = paths.not_imputed_path(release.store_id, root)
-    if f"--{plan.NOT_IMPUTED_FLAG}" in complete_argv:
+    # Only a declared table is the parent's; a recipe's explicit file is passed on as it is.
+    staged_not_imputed = paths.not_imputed_path(release.store_id, root) if bundle.declares_not_imputed(release) else None
+    if staged_not_imputed is not None and f"--{plan.NOT_IMPUTED_FLAG}" in complete_argv:
         at = complete_argv.index(f"--{plan.NOT_IMPUTED_FLAG}")
         if complete_argv[at + 1] == str(staged_not_imputed):
             del complete_argv[at:at + 2]

@@ -534,6 +534,7 @@ def increment_changes(
 
     try:
         texts = increment_module.fold(b, number)
+        removed = increment_module.fold_removals(b, number)
     except increment_module.IncrementError as exc:
         return [f"{store_id}: increment {name} cannot fold: {exc}"]
     with tempfile.TemporaryDirectory() as scratch:
@@ -553,6 +554,14 @@ def increment_changes(
             except paths.StageIsolationError as exc:
                 return [f"{store_id}: increment {name} cannot fold {relative}: {exc}"]
             destination.write_text(text, encoding="utf-8")
+        for relative in removed:
+            # Only a not-imputed table whose last name the increment drops (#618).
+            destination = folded_root / relative
+            try:
+                paths.require_unlinked_stage_path(destination, folded_root)
+            except paths.StageIsolationError as exc:
+                return [f"{store_id}: increment {name} cannot fold {relative}: {exc}"]
+            destination.unlink()
         folded = bundle_module.load(store_id, registry_root=folded_root.parent)
         errors = list(bundle_module.check(folded))
         if errors:

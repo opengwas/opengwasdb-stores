@@ -454,6 +454,11 @@ def _prepare_under_lock(
             dest = folded / relative
             check_target(dest, folded)
             register.write_text_atomically(text, dest)
+        # Only a not-imputed table whose last name the increment drops (#618), in the same folded copy.
+        for relative in increment.fold_removals(b, number):
+            dest = folded / relative
+            check_target(dest, folded)
+            dest.unlink()
         with tempfile.TemporaryDirectory(prefix=".prepare-", dir=staged_work.parent) as work:
             work = Path(work) / "work"
             work.mkdir()

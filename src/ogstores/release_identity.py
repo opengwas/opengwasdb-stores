@@ -783,6 +783,10 @@ def require_bound_not_imputed(
         bound = not_imputed_binding(b.build)
     except ValueError as exc:
         raise ReleaseIdentityError(f"Cannot accept the staged Store {staged}: {exc}") from exc
+    if bound is None:
+        # No declared table: a recipe's own file at that path, or none, is any input,
+        # held by `require_sequence_evidence` to the plan's argv and its content.
+        return
     sequence = [step for step in bind_evidence(steps) if step.evidence_rule is not None]
     if not sequence:
         return
@@ -797,7 +801,7 @@ def require_bound_not_imputed(
     if used != bound:
         raise ReleaseIdentityError(
             f"Cannot accept the staged Store {staged}: step {sequence[0].name!r} read the not-imputed table "
-            f"{NOT_IMPUTED_SIDECAR} with sha256 {used or '(none)'}, but build.yaml binds {bound or 'none'}. "
+            f"{NOT_IMPUTED_SIDECAR} with sha256 {used or '(none)'}, but build.yaml binds {bound}. "
             "The release's decisions changed since it was made. Nothing was reused, deleted or published; the "
             "staged Store is kept. " + _manual_recovery(staged, steps)
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -19,7 +20,9 @@ from ogstores import amendment, bundle, engine, increment, increment_plan, index
 from ogstores.increment_publication import IncrementPublicationRefused, publish_increment
 from ogstores.release import ReleaseInProgressError, ReleaseLocks
 from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
-from test_increments import STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment
+from test_increments import (
+    STORE_ID, accept, carry_not_imputed, materialise_work, row, write_hybrid_bundle, write_increment,
+)
 
 
 class TestIncrementPublication(unittest.TestCase):
@@ -452,6 +455,52 @@ class TestIncrementPublication(unittest.TestCase):
         after = self.summary()
         self.assertEqual(after, bundle.summarise(bundle.load(STORE_ID, registry_root=self.registry)))
         self.assertEqual(after["n_analyses"], before["n_analyses"] - 1)
+
+    def carry(self, named: dict[str, str]) -> None:
+        """The parent carries a bound not-imputed table (#618); its published records are the plan's with it."""
+        carry_not_imputed(self.bundle_root, named)
+        self.record_published_steps()
+        index.write_bundle_summary(bundle.load(STORE_ID, registry_root=self.registry))
+        self.write_step()
+
+    def table(self) -> dict[str, str] | None:
+        path = self.bundle_root / bundle.NOT_IMPUTED_SIDECAR
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def test_a_drop_of_a_named_analysis_rebinds_the_table_in_the_atomic_fold(self) -> None:
+        self.carry({"A1": "counts studies (1)", "A2": "counts studies (2)"})
+        old = (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).read_bytes()
+        self.publish()
+        loaded = bundle.load(STORE_ID, registry_root=self.registry)
+        self.assertEqual(self.table(), {"A1": "counts studies (1)"})
+        self.assertEqual(bundle.not_imputed_binding(loaded.build),
+                         hashlib.sha256((self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).read_bytes()).hexdigest())
+        self.assertEqual(bundle.check(loaded, registry_root=self.registry), [])
+        audit = [line.split("\t") for line in (self.bundle_root / "analyses.tsv").read_text().splitlines()]
+        header = audit[0]
+        dropped = next(dict(zip(header, r)) for r in audit[1:] if r[header.index("analysis_id")] == "A2")
+        self.assertEqual(dropped["exclude_from_build"], "true")
+        # The predecessor's table is bound in the publication's history, the bundle before the exchange.
+        self.assertTrue(run.read_record(self.register)["increments"])
+        self.assertNotEqual(old, (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).read_bytes())
+
+    def test_the_last_named_drop_takes_the_table_and_binding_and_survives_recovery(self) -> None:
+        for boundary in ("increment-work-prepared", "publication-started", "increment-bundle-exchanged"):
+            with self.subTest(boundary=boundary):
+                case = TestIncrementPublication()
+                case.setUp()
+                try:
+                    case.carry({"A2": "counts studies"})
+                    case.crash(boundary)
+                    if case.recover() is None:
+                        case.publish()
+                    loaded = bundle.load(STORE_ID, registry_root=case.registry)
+                    self.assertIsNone(case.table())
+                    self.assertNotIn(bundle.NOT_IMPUTED_KEY, loaded.build)
+                    self.assertEqual(bundle.check(loaded, registry_root=case.registry), [])
+                    self.assertEqual(case.info(["", "", str(case.parent)])["release_id"], "candidate")
+                finally:
+                    case.doCleanups()
 
     def test_add_regenerates_summary_in_the_atomic_fold(self) -> None:
         self.parent_info["format_version"] = "0.3.0"
