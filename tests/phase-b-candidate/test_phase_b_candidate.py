@@ -5451,6 +5451,7 @@ class IncrementEndToEndTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="increment-e2e-")
         self.fixture = FixtureBuilder(Path(self._tmp.name)).build()
+        self.configure()
         base = _run_cli(self.fixture)
         self.assertEqual(base.returncode, 0, base.stderr + base.stdout)
         self.bundle_dir = self.fixture.registry_root / STORE_ID
@@ -5482,6 +5483,9 @@ class IncrementEndToEndTests(unittest.TestCase):
         self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
         self.receipt = self.fixture.work_root / STORE_ID / "resolver" / RECEIPT_FILENAME
         self.receipt_bytes = self.receipt.read_bytes()
+
+    def configure(self) -> None:
+        """The parent's release config, before its base run: the fixture's own."""
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -5541,6 +5545,95 @@ class IncrementEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("is not the bundle's own release config", result.stderr)
         self.assertFalse((self.bundle_dir / "increments").exists())
+
+
+
+class IncrementWithParentDeclarationsEndToEndTests(unittest.TestCase):
+    """A disjoint Increment of a parent with N-column exclusions and a not-imputed table, generate to plan (#618).
+
+    The parent excludes GCST90000001's N column (fractions) and GCST90000002's
+    (study counts), and leaves GCST90000002 Observed-Only. The Increment admits
+    GCST90000004, which neither names, through the real `generate-candidate
+    --increment`, and is then accepted and planned.
+    """
+
+    ADDED = IncrementEndToEndTests.ADDED
+    selection = IncrementEndToEndTests.selection
+    increment = IncrementEndToEndTests.increment
+    tearDown = IncrementEndToEndTests.tearDown
+
+    def setUp(self) -> None:
+        IncrementEndToEndTests.setUp(self)  # type: ignore[arg-type]
+
+    def configure(self) -> None:
+        table = self.fixture.root / "sample-size-column-exclusions.tsv"
+        table.write_text(
+            "analysis_id\treason\nGCST90000001\tn column holds fractions (fixture)\n"
+            "GCST90000002\tn column holds a count of studies (fixture)\n", encoding="utf-8")
+        named = self.fixture.root / "not-imputed.json"
+        named.write_text(json.dumps({"GCST90000002": "n column counts studies (fixture)"}), encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["sample_size_column_exclusions"] = str(table)
+        document["release_policy"]["not_imputed"] = str(named)
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+
+    def test_an_ordinary_added_analysis_is_generated_with_the_parents_header_and_planned(self) -> None:
+        from ogstores import increment as increment_module, manifest as manifest_module, paths as paths_module
+        from ogstores.increment_plan import plan_increment
+
+        parent_header = (self.bundle_dir / "analyses.tsv").read_text(encoding="utf-8").splitlines()[0]
+        parent = {row["analysis_id"]: row for row in _read_tsv(self.bundle_dir / "analyses.tsv")}
+        self.assertEqual(parent["GCST90000001"]["sample_size_column_exclusion_reason"], "n column holds fractions (fixture)")
+        self.assertTrue(parent["GCST90000002"]["sample_size_column_exclusion_reason"])
+        self.assertTrue((self.bundle_dir / bundle_module.NOT_IMPUTED_SIDECAR).is_file())
+
+        result = self.increment(["GCST90000004"])
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        directory = self.bundle_dir / "increments" / "0001"
+        self.assertEqual((directory / "analyses.tsv").read_text(encoding="utf-8").splitlines()[0], parent_header)
+        rows = _read_tsv(directory / "analyses.tsv")
+        self.assertEqual([(r["analysis_id"], r["sample_size_column_exclusion_reason"], r["exclude_from_build"])
+                          for r in rows], [("GCST90000004", "", "")])
+
+        (directory / increment_module.SOURCE_RECORD_FILE).write_text(json.dumps({
+            "rsid_conflict_policy": "drop", "source_assembly": "hg38", "variant_reference_sha256": "c" * 64,
+            "reference_panel_sha256": None, "ld_panel_digest": "ldpanel:" + "e" * 64, "indexed_subsets": {},
+            "attested_by": "Owner Name", "evidence": {key: "fixture attestation" for key in (
+                "rsid_conflict_policy", "source_assembly", "variant_reference_sha256", "reference_panel_sha256",
+                "ld_panel_digest")} | {"indexed_subsets": {}},
+        }), encoding="utf-8")
+        declaration = yaml.safe_load((directory / increment_module.INCREMENT_FILE).read_text(encoding="utf-8"))
+        declaration.update(status="accepted", acceptance={
+            "accepted_by": "Owner Name", "accepted_at": "2026-12-20T00:00:00Z",
+            "reviewed_analysis_ids": ["GCST90000004"], "content_sha256": increment_module.content_sha256(directory)})
+        (directory / increment_module.INCREMENT_FILE).write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
+        build = yaml.safe_load((self.bundle_dir / "build.yaml").read_text(encoding="utf-8"))
+        build["build"].setdefault("options", {})["variant-reference"] = str(self.fixture.root / "variants.tsv")
+        (self.bundle_dir / "build.yaml").write_text(yaml.safe_dump(build, sort_keys=False), encoding="utf-8")
+        artifacts = self.fixture.root / "artifacts"
+        manifest_module.materialise_build_manifest(
+            self.bundle_dir / "analyses.tsv", paths_module.build_manifest_path(STORE_ID, root=artifacts),
+            paths_module.build_manifest_sidecar_path(STORE_ID, root=artifacts))
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        planned = plan_increment(loaded, 1, artifacts, source_format="0.3.0")
+        complete = next(step for step in planned.steps if step.name.endswith("-complete"))
+        self.assertNotIn("--not-imputed", complete.argv)
+        self.assertNotIn(paths_module.not_imputed_path(STORE_ID, artifacts), complete.inputs)
+
+
+class IncrementAnalysesColumnsTests(unittest.TestCase):
+    """An Increment's header is its parent's exactly: kept blank where unused, never dropped where needed (#618)."""
+
+    BLANK = dict.fromkeys(candidate_workflow.CONTEXT_ANALYSES_COLUMNS, "")
+
+    def test_a_parent_column_its_rows_leave_blank_is_kept(self) -> None:
+        parent = (*candidate_workflow.ANALYSES_COLUMNS, "sample_size_column_exclusion_reason")
+        self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK]), parent)
+
+    def test_a_column_its_rows_need_and_the_parent_lacks_is_refused(self) -> None:
+        with self.assertRaisesRegex(CandidateError, r"sample_size_column_exclusion_reason.*does not have"):
+            candidate_workflow.increment_analyses_columns(
+                candidate_workflow.ANALYSES_COLUMNS, [], [self.BLANK | {"sample_size_column_exclusion_reason": "fractions"}])
 
 
 if __name__ == "__main__":

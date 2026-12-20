@@ -399,6 +399,13 @@ def increment_selection(pipeline: Pipeline, rows: list, manifest: list) -> list:
     return [row for row in manifest if row.analysis_id in wanted]
 
 
+def parent_analyses_columns(pipeline: Pipeline) -> tuple[str, ...]:
+    """The header of the parent bundle's ``analyses.tsv``, which an Increment's must equal (ADR 0045 §2, #618)."""
+    b = bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root)
+    with b.analyses_path.open(encoding="utf-8") as handle:
+        return tuple(handle.readline().rstrip("\r\n").split("\t"))
+
+
 def stage_prepare(pipeline: Pipeline) -> tuple[list, dict]:
     rows = read_inventory(pipeline.inventory_path)
     ready_ids = [row.analysis_id for row in rows if row.ready]
@@ -616,6 +623,11 @@ def stage_render(
         # and only from files filtered to its own region policy (#282 review).
         acquisition_evidence=acquisition_evidence(
             pipeline.config.base, [row.analysis_id for row in rows if row.ready]
+        ),
+        # An Increment's rows join the parent's table, so they take its header,
+        # an optional column the parent has blank where they have no value (#618).
+        parent_columns=(
+            parent_analyses_columns(pipeline) if pipeline.args.increment else None
         ),
     )
     print(

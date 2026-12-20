@@ -3119,10 +3119,13 @@ def build_candidate_tables(
     config: CandidateConfiguration,
     index_summary: Mapping[str, Any],
     acquisition_evidence: Mapping[str, str] | None = None,
+    parent_columns: Sequence[str] | None = None,
 ) -> CandidateTables:
     """Render every bundle table/sidecar in manifest order, deterministically.
 
     ``acquisition_evidence`` is carried as it is (:func:`acquisition_evidence`).
+    ``parent_columns``, an Increment's parent header, replaces the columns
+    this release would choose (:func:`increment_analyses_columns`).
 
     Nothing here depends on completion order or worker count: rows are indexed
     by the frozen inventory's order and every derived value is a pure function
@@ -3185,7 +3188,12 @@ def build_candidate_tables(
     ]
 
     return CandidateTables(
-        analyses_tsv=_render_tsv(analyses_columns(outcomes, analyses_rows), analyses_rows),
+        analyses_tsv=_render_tsv(
+            increment_analyses_columns(parent_columns, outcomes, analyses_rows)
+            if parent_columns is not None
+            else analyses_columns(outcomes, analyses_rows),
+            analyses_rows,
+        ),
         source_readiness_tsv=_render_tsv(SOURCE_READINESS_COLUMNS, readiness_rows),
         ancestry_tsv=_render_tsv(ANCESTRY_SIDECAR_COLUMNS, ancestry_rows),
         sd_estimation_tsv=_render_tsv(SD_ESTIMATION_SIDECAR_COLUMNS, sd_rows),
@@ -3207,6 +3215,23 @@ def build_candidate_tables(
         analysis_targets_tsv=_render_tsv(ANALYSIS_TARGETS_COLUMNS, targets) if targets else "",
         acquisition_evidence=dict(acquisition_evidence or {}),
     )
+
+
+def increment_analyses_columns(
+    parent: Sequence[str], outcomes: Sequence[AnalysisOutcome], rows: Sequence[Mapping[str, str]]
+) -> tuple[str, ...]:
+    """An Increment's ``analyses.tsv`` header: its parent's, exactly (ADR 0045 §2, #618).
+
+    An optional column the parent has and these rows leave blank is kept, blank;
+    one these rows need and the parent lacks is refused, never dropped.
+    """
+    missing = [column for column in analyses_columns(outcomes, rows) if column not in parent]
+    if missing:
+        raise CandidateError(
+            f"the Increment's Analyses need analyses.tsv column(s) {missing}, which the parent bundle's "
+            "analyses.tsv does not have; an Increment's columns are the bundle's (ADR 0045 §2)"
+        )
+    return tuple(parent)
 
 
 def analyses_columns(
@@ -4262,6 +4287,7 @@ __all__ = [
     "read_effect_placeholder_exclusions",
     "read_sample_size_column_exclusions",
     "read_not_imputed_declaration",
+    "increment_analyses_columns",
     "render_not_imputed_sidecar",
     "read_maf_filter_exempt_analyses",
     "read_resolution_receipt",
