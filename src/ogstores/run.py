@@ -1307,6 +1307,8 @@ def prepare_release_run(
     if pending:
         raise PublicationPendingError(
             "Refusing to run: these publications have not finished: " + ", ".join(pending)
+            + ". An interrupted corrected rebuild's waits for `pixi run release <id> --recover-publication`"
+            " (ADR 0045, amendment of 17 Dec 2026)."
         )
     refuse_pending_force_snapshots(releases)
     refuse_rebuilding_published_releases(releases, forced=forced_ids, completing=completing)

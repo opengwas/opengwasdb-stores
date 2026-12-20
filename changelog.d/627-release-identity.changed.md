@@ -17,3 +17,5 @@ Recovery of an interrupted publication now verifies the live Store against the m
 Under `release --stage`, the identity check also reads the serving deployment's history (its registered record, live Store and archives, read only): a staged release, rewrite or Increment cannot claim a `release_id` serving has served, and refuses when that history cannot be read. A staged rebuild of a served release declares `release_revision`.
 
 A corrected rebuild (one declaring `release_revision`) binds the engine's digest of every byte to its publication marker, and recovery checks it, so a same-size change the fingerprint cannot see is refused; it is not published under an engine without `info --content-digest`. This costs one full read of the Store at register and one on recovery.
+
+An interrupted corrected rebuild's publication is no longer finished automatically by the next run or by a failed run's settlement (ADR 0045, amendment of 17 Dec 2026). The operator finishes it, for that Store only, with `pixi run release <ID> --recover-publication`, which verifies it as any recovery does.

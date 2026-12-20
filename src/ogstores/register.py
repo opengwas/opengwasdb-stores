@@ -1685,6 +1685,8 @@ def verify_publishable(
                 digest = release_identity.store_digest(staged)
             if digest is not None:
                 identity["content_digest"] = digest
+            if release_identity.corrects(b):
+                identity[release_identity.CORRECTION] = True
             release_identity.require_unclaimed(b, root, identity["release_id"])
     except release_identity.ReleaseIdentityError as exc:
         raise RegisterError(str(exc)) from exc

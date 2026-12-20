@@ -36,7 +36,7 @@ from unittest.mock import patch
 import yaml
 
 from analysis_catalog import build as catalog_build
-from ogstores import bundle, engine, manifest, paths, register, release_identity, run
+from ogstores import bundle, engine, manifest, paths, register, release, release_identity, run
 from ogstores import store_info as store_info_module
 from ogstores.plan import OBSERVED_VIEW_CHECK_STEP, plan
 from ogstores.release_identity import ReleaseIdentityError
@@ -678,6 +678,50 @@ class TestRecoveryAfterTheRename(Fixture):
         self.assertEqual(release_identity.resolve(b, rows[STORE_ID], self.artifacts), self.live())
         old = release_identity.resolve(b, self.first[1][STORE_ID], self.artifacts)
         self.assertEqual((old / "data.bin").read_text(), "old")
+
+    def invocation(self) -> Any:
+        return release.Invocation(config={"registry_root": str(self.td / "stores"),
+                                          "artifact_root": str(self.artifacts)})
+
+    def assert_left_pending(self) -> None:
+        self.assertTrue(self.marker().is_file() and self.backup().is_dir())
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), self.record)
+        self.assertEqual((self.other.root / "validation.yaml").read_bytes(), self.other_record)
+
+    def test_neither_the_next_run_nor_a_failed_runs_settlement_recovers_a_correction(self) -> None:
+        # ADR 0045, 17 Dec 2026: the operator stops, and recovers the affected Store by hand.
+        locks = release.ReleaseLocks(self.artifacts)
+        try:
+            messages = release.recover_releases(self.invocation(), self.td / "stores", self.artifacts, locks)
+        finally:
+            locks.release_all()
+        self.assertTrue(any(f"release {STORE_ID} --recover-publication" in m for m in messages), messages)
+        self.assert_left_pending()
+        snapshot = paths.force_snapshot_path(STORE_ID, "20261218T000000Z", root=self.artifacts)
+        snapshot.mkdir()
+        release.settle(self.invocation(), [(self.artifacts, STORE_ID)], [snapshot], succeeded=False)
+        self.assert_left_pending()
+        self.assertTrue(snapshot.is_dir())  # its records are the operator's to judge, with the marker
+
+    def test_the_operator_recovers_the_one_store_explicitly(self) -> None:
+        argv = ["--recover-publication", "--config", f"registry_root={self.td / 'stores'}",
+                f"artifact_root={self.artifacts}"]
+        self.assertEqual(release.main(["OGS-00043", *argv]), 1)  # nothing pending there; A is untouched
+        self.assert_left_pending()
+        for words in ([STORE_ID, "OGS-00043", *argv], [STORE_ID, "--dry-run", *argv]):
+            with self.assertRaisesRegex(release.UsageError, "--recover-publication needs exactly one"):
+                release.parse_invocation(words)
+        self.assertEqual(release.main([STORE_ID, *argv]), 0)
+        self.assertFalse(self.marker().exists() or self.backup().exists())
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2")
+        self.assertEqual((self.other.root / "validation.yaml").read_bytes(), self.other_record)
+
+    def test_explicit_recovery_still_refuses_changed_bytes(self) -> None:
+        (self.live() / "data.bin").write_text("REBUILT")
+        argv = [STORE_ID, "--recover-publication", "--config", f"registry_root={self.td / 'stores'}",
+                f"artifact_root={self.artifacts}"]
+        self.assertEqual(release.main(argv), 1)
+        self.assert_left_pending()
 
     def test_the_corrected_rebuilds_marker_binds_its_exact_bytes(self) -> None:
         marker = json.loads(self.marker().read_text())

@@ -114,6 +114,21 @@ def revision(bundle: Bundle) -> int | None:
     return value
 
 
+#: The marker identity's flag that its publication is a corrected rebuild's (`corrects`).
+CORRECTION: str = "correction"
+
+
+def interrupted_correction(marker: Mapping[str, Any] | None) -> bool:
+    """Whether a pending publication marker is a corrected rebuild's (ADR 0045, amendment of 17 Dec 2026).
+
+    Its recovery is the operator's decision, for that Store only
+    (`release --recover-publication`): neither the next run nor a failed
+    run's settlement finishes it.
+    """
+    identity = marker.get("identity") if isinstance(marker, Mapping) else None
+    return isinstance(identity, Mapping) and identity.get(CORRECTION) is True
+
+
 def corrects(bundle: Bundle) -> bool:
     """Whether the bundle is a corrected rebuild: one that declares a `release_revision` (ADR 0045, 17 Dec 2026).
 
@@ -232,7 +247,8 @@ def verify_staged(marker_identity: Any, candidate: Path, *, runner: Runner | Non
     now = staged_identity(candidate, runner=runner)
     if "content_digest" in marker_identity:
         now["content_digest"] = store_digest(candidate, runner=runner)
-    if now != dict(marker_identity):
+    verified = {key: value for key, value in marker_identity.items() if key != CORRECTION}
+    if now != verified:
         raise ReleaseIdentityError(
             f"{candidate} is not the Store the marker verified: it reports {now['release_id']} "
             f"(fingerprint {now['fingerprint'].get('sha256')}, content {(now.get('content_digest') or {}).get('sha256')}), "
@@ -786,8 +802,10 @@ __all__ = [
     "ReleaseIdentityError",
     "Served",
     "bind_evidence",
+    "CORRECTION",
     "content_digest",
     "corrects",
+    "interrupted_correction",
     "identity_of",
     "input_evidence",
     "next_revision",

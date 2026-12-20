@@ -46,7 +46,10 @@ runs.
    marker, set-aside Store and registry stay as they were. A corrected
    rebuild's marker binds the engine's digest of every byte, so a same-size
    change after the rename is refused too; without the digest a corrected
-   rebuild is not published. A gated
+   rebuild is not published. An interrupted correction is left, marker and
+   snapshot, by the next run's recovery and by a failed run's settlement;
+   `release <ID> --recover-publication` finishes it, for that Store only,
+   and still refuses changed bytes. A gated
    completion's same-size byte substitution after the rename refuses the same
    way, and recovers once the evidenced bytes are back.
 5. **Reviewed producer and binding**: the review receipt
