@@ -87,7 +87,6 @@ import contextlib
 import gzip
 import hashlib
 import importlib.resources
-import importlib.util
 import io
 import json
 import math
@@ -3015,21 +3014,12 @@ class TestWorkflowRecordedRegions(unittest.TestCase):
 
 # -- #627: the workflow binds a gated completion's sequence ----------------------------
 #
-# Its fixtures are the release-identity suite's (`tests/release-identity`); the
-# case lives here because it runs the real Snakefile, so on the release-stack
-# runner (`run_all_tests.RELEASE_STACK_SUITES`), not in that fast suite.
+# Its fixtures are the release-identity suite's (`tests/release-identity`), the
+# minimum of them copied beside it in `release_identity_fixtures`; the case lives
+# here because it runs the real Snakefile, so on the release-stack runner
+# (`run_all_tests.RELEASE_STACK_SUITES`), not in that fast suite.
 
-
-def _identity_fixtures() -> Any:
-    path = REPO_ROOT / "tests" / "release-identity" / "test_release_identity.py"
-    spec = importlib.util.spec_from_file_location("release_identity_fixtures", path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-identity = _identity_fixtures()
+import release_identity_fixtures as identity  # noqa: E402
 
 
 class TestTheWorkflowBindsTheSequence(identity.Fixture):

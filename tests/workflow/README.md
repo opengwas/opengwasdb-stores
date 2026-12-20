@@ -159,9 +159,10 @@ Test suite for Phase A `workflow/Snakefile` orchestration (Issues #115, #116), g
     the locked commit; the `complete` record carries the LD panel's digest; a
     panel changed at the same path refuses at `completion-register`, leaving
     the Validation Record and live Store alone; and a fresh retry publishes
-    `OGS-00042-r2-completed`. Its fixtures are loaded from
-    `tests/release-identity/test_release_identity.py`; it lives here, moved
-    from that suite, because a real Snakemake run belongs on the release-stack
+    `OGS-00042-r2-completed`. Its fixtures are the minimum of
+    `tests/release-identity/test_release_identity.py`'s, copied beside it in
+    `release_identity_fixtures.py` and imported as a sibling module, never by
+    file path; it lives here, moved from that suite, because a real Snakemake run belongs on the release-stack
     runner.
 
 ## Running the suite
