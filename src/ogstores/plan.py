@@ -1403,8 +1403,8 @@ def _carried_not_imputed(
     reading it. The path named is the copy the workflow stages under the release's
     `work/` directory (`paths.not_imputed_path`, `resources.stage_not_imputed`),
     which is an input of the step: a gated completion's evidence binds its
-    content, and the workflow checks it against the binding before the step runs
-    (`resources.verify_staged_not_imputed`). A build phase is given nothing, so
+    content, and the workflow stages it afresh from the bound bytes just before
+    the step runs (`resources.stage_not_imputed_for_step`). A build phase is given nothing, so
     the Observed-Only build plans as it did without the table.
 
     Refused, by name: a table and binding that disagree (one without the other,

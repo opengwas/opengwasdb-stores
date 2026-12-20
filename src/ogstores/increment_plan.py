@@ -53,6 +53,11 @@ def plan_increment(
     if source_format not in {"0.3.0", "0.3.1", "0.4.0"}:
         raise ValueError(f"Store format {source_format} requires a compatible engine splice route")
     root = Path(artifact_root).resolve()
+    # The parent's not-imputed table is held to its binding before anything else (#618).
+    try:
+        parent_not_imputed = bundle.bound_not_imputed(release) or {}
+    except ValueError as exc:
+        raise ValueError(f"{release.store_id}: {exc}") from exc
     errors = amendment.increment_changes(release, number, root)
     if errors:
         raise ValueError("\n".join(errors))
@@ -88,6 +93,16 @@ def plan_increment(
         exclusions = work / "analyses.exclusions.json"
         completed = stores / "completed.opengwasdb"
         destinations.extend((build_manifest, exclusions))
+        # The parent's table describes the parent's Analyses. An Increment admitting none of
+        # them completes without it; one admitting a name it holds is refused, never given
+        # the parent's decision for an Analysis it builds anew (#618).
+        overlap = sorted(set(parent_not_imputed) - set(bundle.not_imputed_unbuilt(parent_not_imputed, change.rows()[1])))
+        if overlap:
+            raise ValueError(
+                f"{release.store_id} increment {number_label} admits {', '.join(overlap)}, which the parent's "
+                f"{bundle.NOT_IMPUTED_SIDECAR} leaves Observed-Only; an Increment is not given the parent's "
+                "decisions, so it cannot be planned while it admits them (#618)"
+            )
         steps.extend(_increment_steps(
             release, root, stem, build_manifest, completed, parent, source_record, cpra=cpra,
         ))
@@ -119,12 +134,6 @@ def _increment_steps(
             "The engine checks EAF orientation against the parent Store’s EAF Baselines."
         )
 
-    if release.not_imputed_path is not None or bundle.not_imputed_binding(release.build) is not None:
-        raise ValueError(
-            f"{release.store_id} carries {bundle.NOT_IMPUTED_SIDECAR}, the whole release's Analyses its "
-            "completion leaves Observed-Only; an Increment's completion holds only its own Analyses, so the "
-            "table is not given to it. Planning it needs a table for the Increment's own Analyses (#618)."
-        )
     ordinary = {step.name: step for step in plan.plan(release, root)}
     build, complete = ordinary["build"], ordinary["complete"]
     check = ordinary[plan.OBSERVED_VIEW_CHECK_STEP]
@@ -147,9 +156,17 @@ def _increment_steps(
 
     complete_argv = [*complete.argv[:2], str(observed), str(completed), *complete.argv[4:]]
     complete_argv[complete_argv.index("--release-id") + 1] = f"{release.store_id}-{stem}-completed"
+    # The parent's staged not-imputed table, which the ordinary completion is given, is
+    # the parent's: its caller has refused an Increment admitting any of its names (#618).
+    staged_not_imputed = paths.not_imputed_path(release.store_id, root)
+    if f"--{plan.NOT_IMPUTED_FLAG}" in complete_argv:
+        at = complete_argv.index(f"--{plan.NOT_IMPUTED_FLAG}")
+        if complete_argv[at + 1] == str(staged_not_imputed):
+            del complete_argv[at:at + 2]
     complete_inputs = [
         observed if path == parent else path
         for path in complete.inputs
+        if path != staged_not_imputed
     ]
     ld_panel = _required_path_option(complete_argv, "--ld-panel")
     if ld_panel not in complete_inputs:  # a Hybrid's plan already names it (#627)

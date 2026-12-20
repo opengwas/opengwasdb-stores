@@ -1804,6 +1804,7 @@ def verify_publishable(
     try:
         identity = release_identity.verify_candidate(b, phase, store, record)
         if staged is not None:
+            release_identity.require_bound_not_imputed(b, planned_steps, step_records, staged)
             digest = release_identity.require_sequence_evidence(planned_steps, step_records, staged)
             if digest is None and release_identity.corrects(b):
                 # A corrected rebuild binds its exact bytes too: recovery must

@@ -2811,6 +2811,62 @@ class TestACarriedNotImputedTableIsBound(CompletionSequence):
         paths.not_imputed_path(STORE_ID, root=self.artifacts).write_text('{"a1": "another reason"}\n')
         self.assert_refused("step 'complete'.*inputs")
 
+    def regenerate(self) -> None:
+        """A regenerated declaration, internally consistent: the bundle's table and its binding both change."""
+        self.b = carry_not_imputed(self.b, {"a1": "another reason"})
+
+    def preflight(self) -> None:
+        run.refuse_unevidenced_schedule([(self.artifacts, STORE_ID)], [], release_run=None, handoff=None,
+                                        registry_root=self.td / "stores")
+
+    def test_a_regenerated_declaration_does_not_register_the_older_result(self) -> None:
+        """The staged copy still holds the decisions the producer used, and so does its evidence (#618)."""
+        self.run_completion()
+        staged = paths.not_imputed_path(STORE_ID, root=self.artifacts)
+        before = staged.read_bytes()
+        self.regenerate()
+        self.assertEqual(staged.read_bytes(), before)
+        self.assert_refused("not_imputed.json.*build.yaml binds")
+        with self.assertRaisesRegex(ValueError, "not_imputed.json.*build.yaml binds"):
+            self.preflight()
+
+    def test_a_declaration_removed_after_the_completion_does_not_register_it(self) -> None:
+        self.run_completion()
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        del build[bundle.NOT_IMPUTED_KEY]
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+        (self.b.root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        self.b = bundle.load(STORE_ID, registry_root=self.td / "stores")
+        # The plan no longer passes --not-imputed, so register's argv check refuses it first.
+        self.assert_refused("argv drifted")
+        with self.assertRaisesRegex(ValueError, "not_imputed.json.*binds none"):
+            self.preflight()
+
+    def test_a_missing_sidecar_after_the_completion_is_refused_before_anything_is_reused(self) -> None:
+        self.run_completion()
+        (self.b.root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        self.b = bundle.load(STORE_ID, registry_root=self.td / "stores")
+        for refused in (self.register_completion, self.preflight):
+            with self.assertRaisesRegex(ValueError, "which the bundle does not carry"):
+                refused()
+        self.assertTrue(self.partial().is_dir())
+        self.assertFalse(self.marker().exists())
+
+    def test_an_unchanged_declaration_still_registers_after_a_preflight(self) -> None:
+        self.run_completion()
+        self.preflight()
+        with patch.object(register, "complete_publication", return_value=None):
+            self.register_completion()
+
+    def test_an_interrupted_completion_does_not_resume_on_another_declaration(self) -> None:
+        """Restaged from the regenerated binding, as the step rule stages it, the input differs from the start."""
+        self.assertFalse(self.execute("complete", FAKE_INTERRUPT="complete-hybrid").success)
+        self.regenerate()
+        resources.stage_not_imputed(self.b, paths.not_imputed_path(STORE_ID, root=self.artifacts))
+        with self.assertRaisesRegex((run.ResumeRefusedError, ReleaseIdentityError), "not the content it started from"):
+            self.execute("complete")
+        self.assertTrue(paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).is_dir())
+
 
 # -- Dense resume: same argv is not same data -------------------------------------------
 

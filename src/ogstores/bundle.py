@@ -2518,28 +2518,44 @@ def not_imputed_unbuilt(named: Iterable[str], rows: Iterable[Mapping[str, str]])
     return sorted(set(named) - set(built))
 
 
-def _check_not_imputed(bundle: Bundle) -> list[str]:
-    """``sidecars/not_imputed.json`` is bound, unchanged, the engine's contract, and names built Analyses (#618).
+def bound_not_imputed(bundle: Bundle) -> dict[str, str] | None:
+    """The ``{analysis_id: reason}`` the bundle's bound table names, or ``None`` when it carries none (#618).
 
-    Absent and unbound is valid: a completion then leaves no Analysis
-    Observed-Only by name, as before #618.
+    Raises ``ValueError`` naming why unless the table and its binding agree,
+    its bytes are the ones build.yaml binds, and they are the engine's
+    ``--not-imputed`` contract. Whether each name is built is
+    :func:`check`'s to say.
     """
     disagreement = not_imputed_agreement(bundle)
     if disagreement:
-        return [disagreement]
+        raise ValueError(disagreement)
     if bundle.not_imputed_path is None:
-        return []
+        return None
     from opengwasdb.completion.not_imputed import NotImputedError, read_not_imputed
 
     path = bundle.not_imputed_path
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     bound = not_imputed_binding(bundle.build)
     if actual != bound:
-        return [f"{NOT_IMPUTED_SIDECAR} has sha256 {actual}, but build.yaml binds {bound}"]
+        raise ValueError(f"{NOT_IMPUTED_SIDECAR} has sha256 {actual}, but build.yaml binds {bound}")
     try:
-        named = read_not_imputed(path)
+        return read_not_imputed(path)
     except NotImputedError as exc:
-        return [f"{NOT_IMPUTED_SIDECAR}: {exc}"]
+        raise ValueError(f"{NOT_IMPUTED_SIDECAR}: {exc}") from exc
+
+
+def _check_not_imputed(bundle: Bundle) -> list[str]:
+    """``sidecars/not_imputed.json`` is bound, unchanged, the engine's contract, and names built Analyses (#618).
+
+    Absent and unbound is valid: a completion then leaves no Analysis
+    Observed-Only by name, as before #618.
+    """
+    try:
+        named = bound_not_imputed(bundle)
+    except ValueError as exc:
+        return [str(exc)]
+    if named is None:
+        return []
     with bundle.analyses_path.open(newline="", encoding="utf-8") as handle:
         unbuilt = not_imputed_unbuilt(named, csv.DictReader(handle, delimiter="\t"))
     if unbuilt:
@@ -2650,6 +2666,7 @@ __all__ = [
     "render_not_imputed",
     "not_imputed_binding",
     "not_imputed_agreement",
+    "bound_not_imputed",
     "not_imputed_unbuilt",
     "STORE_PRODUCING_STEPS",
     "SUPERPOPULATIONS",

@@ -63,8 +63,11 @@ import yaml
 from ogstores import engine, paths
 from ogstores.bundle import (
     COMPLETED_RELEASE_SUFFIX,
+    NOT_IMPUTED_SIDECAR,
     STORE_PRODUCING_STEPS,
     Bundle,
+    bound_not_imputed,
+    not_imputed_binding,
     record_release_ids,
     registered_release_id,
 )
@@ -759,6 +762,45 @@ def require_sequence_evidence(
             "Nothing was reused, deleted or published; the staged Store is kept. " + _manual_recovery(staged, steps)
         )
     return now
+
+
+def require_bound_not_imputed(
+    b: Bundle, steps: Sequence[Any], records: Mapping[str, Any], staged: Path,
+) -> None:
+    """Refuse a staged gated completion whose producer read other not-imputed decisions than `b` binds now (#618).
+
+    The bundle's table is held to its binding first (`bundle.bound_not_imputed`).
+    The producer's evidence names the staged table's content as it read it;
+    that digest is compared with the binding, so the staged copy is not read
+    again. A regenerated declaration, its table and binding both changed,
+    leaves the staged copy, and so `require_sequence_evidence`, as they were:
+    only this names that the result was made from other decisions. A
+    producer that has not succeeded, or has no evidence, is left to
+    `require_sequence_evidence`.
+    """
+    try:
+        bound_not_imputed(b)
+        bound = not_imputed_binding(b.build)
+    except ValueError as exc:
+        raise ReleaseIdentityError(f"Cannot accept the staged Store {staged}: {exc}") from exc
+    sequence = [step for step in bind_evidence(steps) if step.evidence_rule is not None]
+    if not sequence:
+        return
+    record = records.get(sequence[0].name)
+    evidence = record.get("evidence") if record_succeeded(record) is True else None
+    inputs = evidence.get("inputs") if isinstance(evidence, Mapping) else None
+    if not isinstance(inputs, list):
+        return
+    table = str(paths.not_imputed_path(b.store_id, root=staged.parent.parent))
+    read = next((item.get("digest") for item in inputs if isinstance(item, Mapping) and item.get("path") == table), None)
+    used = read.get("sha256") if isinstance(read, Mapping) else None
+    if used != bound:
+        raise ReleaseIdentityError(
+            f"Cannot accept the staged Store {staged}: step {sequence[0].name!r} read the not-imputed table "
+            f"{NOT_IMPUTED_SIDECAR} with sha256 {used or '(none)'}, but build.yaml binds {bound or 'none'}. "
+            "The release's decisions changed since it was made. Nothing was reused, deleted or published; the "
+            "staged Store is kept. " + _manual_recovery(staged, steps)
+        )
 
 
 def require_producer_receipt_kept(

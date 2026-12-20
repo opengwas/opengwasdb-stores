@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 from dataclasses import replace
@@ -97,18 +98,69 @@ class TestIncrementPlan(unittest.TestCase):
         self.assertEqual(planned.splice_plan_argv, [*splice.argv, "--plan"])
         self.assertNotIn("validate", [step.argv[1] for step in planned.steps])
 
-    def test_a_carried_not_imputed_table_is_never_given_to_an_increments_completion(self) -> None:
-        """The release's whole table names Analyses its Increment does not build: refused, not applied (#618)."""
-        table = bundle.render_not_imputed({"A1": "n column counts studies (fixture)"})
-        (self.bundle_root / "sidecars").mkdir(exist_ok=True)
-        (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).write_bytes(table)
+    def carry_not_imputed(self, named: dict[str, str], *, table: bytes | None = None) -> None:
+        """The parent bundle carries a bound `sidecars/not_imputed.json` (#618); `table` replaces its bytes after binding."""
         import hashlib
 
-        self.recipe[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(table).hexdigest()}
+        data = bundle.render_not_imputed(named)
+        (self.bundle_root / "sidecars").mkdir(exist_ok=True)
+        (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).write_bytes(data if table is None else table)
+        self.recipe[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(data).hexdigest()}
         self.write_recipe()
+
+    def test_an_increment_disjoint_from_the_parents_table_is_planned_without_it(self) -> None:
+        """The parent's table describes the parent: an Increment admitting none of its names is not given it (#618)."""
         accept(write_increment(self.bundle_root))
-        with self.assertRaisesRegex(ValueError, "not_imputed.json.*Increment"):
+        without = self.plan()
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)"})
+        planned = self.plan()
+        staged = paths.not_imputed_path(STORE_ID, self.artifacts)
+        for step in planned.steps:
+            self.assertNotIn("--not-imputed", step.argv)
+            self.assertNotIn(staged, step.inputs)
+        self.assertEqual(planned, without)
+
+    def test_an_increment_admitting_a_name_the_parents_table_holds_is_refused(self) -> None:
+        """An overlap is never resolved by copying the parent's decision to the Increment (#618)."""
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)", "N1": "n column counts studies (fixture)"})
+        accept(write_increment(self.bundle_root))
+        with self.assertRaisesRegex(ValueError, r"admits N1.*not_imputed.json"):
             self.plan()
+
+    def test_a_name_for_an_increments_excluded_row_is_refused_by_the_folded_contract(self) -> None:
+        """R1 is an excluded audit row: nothing builds it, so the folded bundle's own check refuses the name."""
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)", "R1": "n column counts studies (fixture)"})
+        accept(write_increment(self.bundle_root))
+        with self.assertRaisesRegex(ValueError, "names R1, which this release does not build"):
+            self.plan()
+
+    def test_the_parents_binding_is_validated_before_anything_is_planned(self) -> None:
+        for name, carry, refusal in (
+            ("edited table", lambda: self.carry_not_imputed({"A1": "r"}, table=b'{"A1": "edited"}\n'), "binds"),
+            ("blank reason", lambda: self.carry_not_imputed({"A1": "r"}, table=b'{"A1": " "}\n'), "binds"),
+            ("unbound table", lambda: self.unbind(), "does not bind"),
+        ):
+            with self.subTest(name):
+                carry()
+                accept(write_increment(self.bundle_root, drops=[{"analysis_id": "A2", "reason": "fixture",
+                                                                 "defect": False}], rows=[]))
+                with self.assertRaisesRegex(ValueError, refusal):
+                    self.plan()
+                shutil.rmtree(self.bundle_root / "increments")
+
+    def unbind(self) -> None:
+        self.carry_not_imputed({"A1": "r"})
+        del self.recipe[bundle.NOT_IMPUTED_KEY]
+        self.write_recipe()
+
+    def test_a_drop_only_increment_with_a_valid_table_is_planned_as_before(self) -> None:
+        drops = [{"analysis_id": "A2", "reason": "fixture", "defect": False}]
+        accept(write_increment(self.bundle_root, rows=[], drops=drops))
+        without = self.plan()
+        shutil.rmtree(self.bundle_root / "increments")
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)"})
+        accept(write_increment(self.bundle_root, rows=[], drops=drops))
+        self.assertEqual(self.plan(), without)
 
     def test_drop_without_admitted_additions_has_no_build_completion_or_check(self) -> None:
         directory = write_increment(
