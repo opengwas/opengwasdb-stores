@@ -393,7 +393,9 @@ again (ADR 0045, amendment of 17 Dec 2026).
     #579's integration branch, at the merge the receipt records; it returns
     to `main` with #579's merge, after the release pin is reviewed. It also
     starts only when
-    every planned input's content can be read. Its planned inputs are the
+    every planned input's content can be read. Its planned inputs, whether
+    it completes its own Store or, as a two-id child (`derived_from`),
+    another id's, are the
     published Store, the LD panel its `--ld-panel` names (the one path the
     `complete` options must pass it), the file of Analyses its
     `--not-imputed` leaves Observed-Only when one is declared

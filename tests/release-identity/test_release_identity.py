@@ -98,14 +98,18 @@ def fake_store(path: Path, release_id: str, content: str, *, store_id: str = STO
 
 def write_bundle(root: Path, *, completes: bool, revision: Any = None, store_id: str = STORE_ID,
                  layout: str = "dense", build_options: dict[str, Any] | None = None,
-                 complete_options: dict[str, Any] | None = None, post: dict[str, Any] | None = None) -> bundle.Bundle:
-    """A registry bundle, Observed-Only or completing its own Store, that the Analysis Catalog also reads."""
+                 complete_options: dict[str, Any] | None = None, post: dict[str, Any] | None = None,
+                 derived_from: str | None = None) -> bundle.Bundle:
+    """A registry bundle, Observed-Only or completing its own Store, that the Analysis Catalog also reads.
+
+    With `derived_from` it is a two-id child instead: it completes that parent's Store, and builds nothing.
+    """
     stores, artifacts = root / "stores", root / "artifacts"
     (stores / store_id).mkdir(parents=True, exist_ok=True)
     (artifacts / store_id / "records").mkdir(parents=True, exist_ok=True)
     release = {
         "store_id": store_id, "label": "identity", "status": "validated", "access_posture": "public",
-        "source_collection_id": "c", "association_coverage": "gwas", "derived_from": None,
+        "source_collection_id": "c", "association_coverage": "gwas", "derived_from": derived_from,
         "created_at": "2026-12-17T00:00:00Z", "description": "fixture", "source_snapshot_id": "s",
         "release_kind": "pilot", "generator": {"commands": ["fixtures/generate.py"]},
     }
@@ -124,6 +128,8 @@ def write_bundle(root: Path, *, completes: bool, revision: Any = None, store_id:
             "command": "complete-hybrid" if hybrid else "complete-dense",
             "options": complete_options or {"ld-panel": "/data/ld", "ancestry": "EUR"},
         }
+    if derived_from is not None:
+        del build["build"]
     if revision is not None:
         build[release_identity.REVISION_KEY] = revision
     (stores / store_id / "release.yaml").write_text(yaml.safe_dump(release), encoding="utf-8")
@@ -1029,6 +1035,26 @@ class TestThePlanNamesEveryMaterialInput(Fixture):
             "ld-panel": str(panel), "not-imputed": str(exclusions), f"not-imputed={exclusions}": True})
         with self.assertRaisesRegex(ValueError, "not-imputed"):
             plan(twice, artifact_root=self.artifacts)
+
+    def test_a_two_id_completion_reads_its_declared_panel_and_exclusions(self) -> None:
+        """A child completing another id's Store (`derived_from`) names the same inputs as one completing its own."""
+        write_bundle(self.td, completes=False, layout="hybrid", store_id="OGS-00041")
+        panel, exclusions = self.td / "ld-panel", self.td / "not-imputed.json"
+        parent = paths.store_path("OGS-00041", root=self.artifacts)
+        for options, inputs in (({"ld-panel": str(panel)}, [parent, panel]),
+                                ({"ld-panel": str(panel), "not-imputed": str(exclusions)}, [parent, panel, exclusions])):
+            with self.subTest(options=options):
+                child = write_bundle(self.td, completes=True, layout="hybrid", derived_from="OGS-00041",
+                                     complete_options={**options, "ancestry": "EUR"})
+                [complete] = [s for s in plan(child, artifact_root=self.artifacts) if s.name == "complete"]
+                self.assertEqual(complete.inputs, inputs)
+                self.assertEqual(release_identity.release_id_args(complete.argv), [STORE_ID])
+                [bound] = release_identity.bind_evidence([complete])
+                self.assertEqual(bound.evidence_rule, RULE)
+        without = write_bundle(self.td, completes=True, layout="hybrid", derived_from="OGS-00041",
+                               complete_options={"ancestry": "EUR"})
+        with self.assertRaisesRegex(ValueError, "ld-panel"):
+            plan(without, artifact_root=self.artifacts)
 
     def test_post_steps_name_their_ld_stores_and_nothing_else_changes(self) -> None:
         ld_store = self.td / "ld" / "EUR.store"

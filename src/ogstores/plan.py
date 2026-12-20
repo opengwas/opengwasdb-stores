@@ -1122,13 +1122,16 @@ def plan(
             ["--" + ADMISSION_RECORD_FLAG, str(paths.admission_record_path(bundle.store_id, root=root))]
         )
     argv.extend(regions_args)
-    argv.extend(render_options(options))
+    rendered = render_options(options)
+    argv.extend(rendered)
     column_map_args, column_map_inputs = _column_map_arguments(bundle, spec, command, root)
     argv.extend(column_map_args)
 
     inputs: list[Path] = []
     for token in spec.inputs:
         inputs.extend(_resolve(token, bundle, root))
+    # A two-id child's completion reads its LD panel and exclusions as one completing its own Store does (#627).
+    inputs.extend(_declared_path_options(bundle, command, spec, rendered))
     inputs.extend(column_map_inputs)
     inputs.extend(regions_inputs)
     inputs.extend(reference_inputs)

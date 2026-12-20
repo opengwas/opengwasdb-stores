@@ -80,7 +80,8 @@ runs.
    input read at the start must still be read.
 11. **Planned inputs**: a Hybrid completion names the LD panel its
     `--ld-panel` passes, either spelling, and is not planned without one,
-    and a declared `--not-imputed` file, passed at most once; a
+    and a declared `--not-imputed` file, passed at most once, whether it
+    completes its own Store or is a two-id child's; a
     post step names each LD Store it is given, and only CPRA recipes are
     scheduled on them; a Dense completion's inputs are unchanged.
 12. **The workflow itself**: the real Snakefile runs the completion under a

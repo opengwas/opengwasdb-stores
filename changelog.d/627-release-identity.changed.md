@@ -9,3 +9,5 @@ A rebuild can no longer publish changed content under a `release_id` the Store h
 The Analysis Catalog's `stores` table gains a trailing `release_id` column: the release the Validation Record served, `NULL` when it served nothing. A reader pinned to a catalog version can now tell that release apart from a later one.
 
 A step record counts as a success only with `success: true` and exit code 0: `register` and the release preflight refuse one that says neither plainly, such as `success: 1`, which used to pass register and skip a gated completion's evidence. A completion record from before the evidence existed, such as OGS-00011's under engine `45ea0397`, is refused for its engine at the preflight and at register, and its staged output is kept.
+
+A two-id Hybrid child's `complete-hybrid` (`derived_from`) now names its `--ld-panel` and any `--not-imputed` file among its planned inputs, as a Store completing its own does, so its evidence binds their content; it is no longer planned without an LD panel.
