@@ -4,32 +4,31 @@ A 0.4.0 Dense or Hybrid Store built before opengwasdb ADR 0117 holds every assoc
 but none of its sources' per-variant N. `opengwasdb repair-sample-sizes` (ADR 0118, epic
 opengwas/opengwasdb#579) writes the N into it: it re-reads each source once, matches every
 row to its stored cell by key and z, proves it matched, writes the `n` grid into a staged
-copy beside the release, validates the copy and swaps it in whole. Each repaired release
-has a fresh `release_id`, so it is a publication (the orchestrate skill's Store build
-gates): the owner approves its command, host, budget and effect before it runs. Merging a
-change to this page approves none of it.
+copy and validates it. By default it then swaps the copy in for the release; `--into`
+writes it to another path and swaps nothing. Each repaired release has a fresh
+`release_id`, so it is a publication (the orchestrate skill's Store build gates): the
+owner approves its command, host, budget and effect before it runs. Merging a change to
+this page approves none of it.
 
 ## Applies to
 
-The command can repair any 0.4.0 Observed-Only Dense or Hybrid release that carries no N.
-That says which Stores it *could* be pointed at, not which ones are to be repaired. The
-owner's rulings of 12 Dec 2026 on opengwas/opengwasdb-stores#619 set the current routes,
-and they replace the original three-Store repair plan. Only OGS-00011 is repaired in place.
+The command can take a 0.4.0 Observed-Only Dense or Hybrid release that carries no N; it
+refuses a Reference-Completed release and one that already carries N. That is technical
+eligibility, not a route. The owner's rulings on opengwas/opengwasdb-stores#619 set the
+routes and replace the original three-Store repair plan. No live Store is to be repaired
+or swapped in place.
 
-| Store | Can the command take it? | Current route |
+| Store | Technically eligible? | Current route |
 |---|---|---|
-| OGS-00011 (EUR Hybrid) | Yes, as its Observed-Only release. Manifest: `stores/OGS-00011/analyses.tsv` as the build used it, or the one `release-eur-hybrid-full.yaml` regenerates. Opt-outs: `sample_size_column_exclusion_reason` for the fraction sources GCST004772 and GCST006979, and for the fifteen study-count sources GCST011071 to GCST011086 except GCST011079 (`sample-size-column-exclusions.tsv`). | **First, and only if it passes its proof and is approved** (#619). Prove before writing (`--prove-only`); #588's dry run was on a hardlinked copy limited to about 10 flagged Analyses. If the staged correction fails the agreed proof, the smallest safe alternative is documented and approved before it runs. Write into a staged copy only, and validate it again with the released engine. It is re-completed after opengwas/opengwasdb#587. Nothing is published without the owner's approval. Never resume the stale checkpoint of the stopped unweighted completion. |
-| OGS-00032 (EAS), OGS-00033 (AFR) Hybrids | No. Both were Reference-Completed in place on 9 Dec 2026, so no 0.4.0 Observed-Only release exists, and the repair refuses a completed one. ADR 0117's survey found no N below 1 in either. | **Rebuilt, not repaired**, after OGS-00011's repair has run (#628). Each Store is rebuilt Observed-Only from its pinned sources with N-aware `build-hybrid` (opengwas/opengwasdb#586), then re-completed after opengwasdb#587. Never patch the completed copies. Never promote the earlier old-rule staged builds (`45ea0397` reused completed release IDs): they are historical comparison evidence only. |
-
-A Reference-Completed release is refused: repair its Observed-Only release, then complete
-it again. A release that already carries N is refused too.
+| OGS-00011 (EUR Hybrid) | Yes, as its Observed-Only release. Its manifest carries `sample_size_column_exclusion_reason` for the fraction sources GCST004772 and GCST006979 and the fifteen study-count sources GCST011071 to GCST011086 except GCST011079 (`sample-size-column-exclusions.tsv`). | The existing staged correction, used only if it passes the agreed proof and the owner accepts it (#619). It is validated again with the released engine and re-completed after opengwas/opengwasdb#587 before any publication. If it fails the proof, any alternative is proposed and approved separately before it runs. The stopped unweighted completion's checkpoint is never resumed. |
+| OGS-00032 (EAS), OGS-00033 (AFR) Hybrids | No: both are Reference-Completed. | Rebuilt Observed-Only from pinned sources with N-aware `build-hybrid` (opengwas/opengwasdb#586) after OGS-00011, then re-completed (#628). The completed copies are never patched, and earlier staged builds are never promoted. |
 
 ## The command
 
-Run it from the pinned environment (`pixi run`), never from a checkout of opengwasdb:
-`pixi.lock` names the engine commit, and the repair stamps it. The current route runs it
-for OGS-00011 only (above). The placeholder `OGS-000NN` keeps the form general, and a
-release the command can take is still not approved for it.
+The example is generic. It shows a hypothetical, separately approved run that writes to
+an isolated path with `--into`; it is not the route for any current Store, and it never
+swaps a live Store. Run it from the pinned environment (`pixi run`), never from a checkout
+of opengwasdb: `pixi.lock` names the engine commit, and the repair stamps it.
 
 ```bash
 # 1. Prove, write nothing. Reads, matches, proves and judges every Analysis.
@@ -43,22 +42,20 @@ pixi run opengwasdb repair-sample-sizes \
   --n-workers 32 --prove-only \
   > <evidence>/OGS-000NN-prove.json 2> <evidence>/OGS-000NN-prove.log
 
-# 2. The repair: the same command without --prove-only, or with --into <new path> to
-#    publish the copy elsewhere and swap nothing.
+# 2. Only once separately approved: the same command with --into <isolated path>
+#    in place of --prove-only. It writes the repaired copy there and swaps nothing.
 ```
 
 - `--byte-genome`, `--dbsnp` and `--variant-reference` must be the build's own inputs; the
   repair refuses any whose digest differs from the release's `provenance` record.
-- `--n-workers` is the Analyses read at once; OGS-00011's run used 32.
-- Wrap a real run in `systemd-run --user --scope -p MemoryMax=<budget>`, as
-  OGS-00011's did (400G), so the cap is part of the approved budget.
+- `--n-workers` is the number of Analyses read at once.
+- Wrap an approved run in `systemd-run --user --scope -p MemoryMax=<budget>`, so the
+  memory cap is part of the approved budget.
 - Spill and temporary files go under `/data/opengwasdb/work` (`TMPDIR`), never `/tmp`.
-- The manifest must name exactly the release's Analyses. A manifest regenerated from
-  `release-eur-hybrid-full.yaml` carries `sample_size_column_exclusion_reason` for the two
-  fraction sources and the fifteen study-count sources. One that misses a fraction source
-  stops the repair at its first row below 1. One that misses a study-count source stops it
-  at that Analysis, whose largest N is under 1% of its `sample_size` (ADR 0117 decision 6,
-  amended 14 Dec 2026).
+- The manifest must name exactly the release's Analyses. One that misses a fraction
+  source's `sample_size_column_exclusion_reason` stops the repair at its first row below 1.
+  One that misses a study-count source's stops it at that Analysis, whose largest N is
+  under 1% of its `sample_size` (ADR 0117 decision 6).
 
 ## Evidence to record
 
