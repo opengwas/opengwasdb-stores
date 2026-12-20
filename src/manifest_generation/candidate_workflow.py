@@ -68,6 +68,7 @@ from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
     NOT_IMPUTED_KEY,
     NOT_IMPUTED_SIDECAR,
+    read_not_imputed_table,
     SUPERPOPULATIONS,
     ColumnMapBinding,
     is_valid_column_map_file,
@@ -682,16 +683,15 @@ def read_not_imputed_declaration(path: Path | None) -> dict[str, str]:
     """The reviewed Analyses a Hybrid completion leaves Observed-Only, or ``{}`` (#618).
 
     ``release_policy.not_imputed`` names a JSON object of ``analysis_id`` to reason,
-    the engine's ``complete-hybrid --not-imputed`` contract, read by the engine's own
-    reader: a duplicate key, a blank id or reason, or an empty object is refused.
+    the engine's ``complete-hybrid --not-imputed`` file contract, read by
+    :func:`ogstores.bundle.read_not_imputed_table`: a duplicate key, a blank id or
+    reason, or an empty object is refused.
     """
     if path is None:
         return {}
-    from opengwasdb.completion.not_imputed import NotImputedError, read_not_imputed
-
     try:
-        return read_not_imputed(path)
-    except NotImputedError as exc:
+        return read_not_imputed_table(path)
+    except ValueError as exc:
         raise CandidateError(f"release_policy.not_imputed: {exc}") from exc
 
 
