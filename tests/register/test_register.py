@@ -57,7 +57,8 @@ from ogstores.register import (
 # `opengwasdb info <store> --format json [--fingerprint]` as an engine that honoured
 # its record's `--release-id` answers it (#627): the Store id is the directory's,
 # the release_id the one its Store-producing record ran with, and the fingerprint, like the engine's, covers file sizes and
-# not bytes. No engine runs; it reads only records, never a Store file. The
+# not bytes. A Store published before those records were written keeps the id it was
+# built with: a fixture names it in the Store's `release_id` file (`built_as`). No engine runs; it reads only records, never a Store file. The
 # kill-at-boundary children install it too (`KILL_REGISTER_SCRIPT`).
 ENGINE_INFO_SOURCE = """
 def engine_info(argv):
@@ -88,6 +89,8 @@ def engine_info(argv):
     # release's build phase runs `complete`.
     completed = (records / ("register.json" if store.name.endswith(".partial") else "completion-register.json")).exists()
     release_id = (completed and ran("complete.json")) or ran("build.json") or ran("complete.json")
+    if (store / "release_id").is_file():
+        release_id = (store / "release_id").read_text().strip()
     if completed and ran("complete.json"):
         payload_provenance = {"source_release_id": ran("build.json")}
     else:
@@ -106,6 +109,11 @@ def setUpModule() -> None:
     patcher = patch.object(store_info_module, "_default_runner", engine_info)  # noqa: F821 (from ENGINE_INFO_SOURCE)
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
+
+
+def built_as(store: Path, release_id: str) -> None:
+    """Name the id a published Store was built with, which the records of a later build no longer name."""
+    (store / "release_id").write_text(release_id, encoding="utf-8")
 
 
 def with_format(version: str) -> Callable[[Any], subprocess.CompletedProcess[str]]:
@@ -1568,6 +1576,7 @@ class TestForcedRegistration(unittest.TestCase):
         store_p = paths.store_path(store_id, root=artifact_root)
         store_p.mkdir()
         (store_p / "version.txt").write_text("old", encoding="utf-8")
+        built_as(store_p, store_id)
         (paths.partial_store_path(store_id, root=artifact_root) / "version.txt").write_text("new", encoding="utf-8")
         old_record = yaml.safe_dump({"status": "passed", "validator": {"name": register.VALIDATOR_NAME}})
         (b.root / "validation.yaml").write_text(old_record, encoding="utf-8")
@@ -1669,6 +1678,7 @@ class TestPublicationTransaction(unittest.TestCase):
         store_p = paths.store_path(store_id, root=artifact_root)
         store_p.mkdir()
         (store_p / "version.txt").write_text("old", encoding="utf-8")
+        built_as(store_p, store_id)
         (paths.partial_store_path(store_id, root=artifact_root) / "version.txt").write_text("new", encoding="utf-8")
         old_record = yaml.safe_dump({"status": "passed", "validator": {"name": register.VALIDATOR_NAME}})
         (b.root / "validation.yaml").write_text(old_record, encoding="utf-8")
@@ -2217,6 +2227,7 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
         self.assertFalse(register.forced_completion(run_stamp, b.store_id, artifact_root), "nothing is published")
         self.publish_build_phase(b, stores_root, artifact_root)
         self.assertFalse(register.forced_completion(run_stamp, b.store_id, artifact_root), "an unforced build phase")
+        built_as(paths.store_path(b.store_id, root=artifact_root), b.store_id)
 
         # A forced run of the published release: its build phase replaces the Store,
         # under a fresh release_id since its content changes (#627).

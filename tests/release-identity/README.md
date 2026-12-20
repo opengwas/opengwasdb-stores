@@ -26,8 +26,10 @@ runs.
    fingerprint, or a Hybrid Dense Component that disagrees is not published.
 3. **`register_release`, collision**: any served id refuses, including the
    registered record's, an archived record's, an archived Store's own, a
-   rewrite's or an Increment's recorded id, and an unchanged-content forced
-   republish. An archive without its record refuses. A candidate record served
+   rewrite's or an Increment's recorded id, the live Store's own id when the
+   registry's record is missing or a candidate's, and an unchanged-content
+   forced republish. An archive without its record, and a live Store that
+   cannot report its id, refuse. A candidate record served
    nothing; a completion follows its own build phase.
 4. **`complete_publication`**: recovery publishes an untouched staged Store,
    and keeps a substituted one (another id, or same id and other size) and its

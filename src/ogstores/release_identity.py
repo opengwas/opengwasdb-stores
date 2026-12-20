@@ -18,8 +18,8 @@ changed data a fresh `release_id`. This module is the one owner of:
   the engine's `info` reports. The verified identity and fingerprint bind
   the publication marker, and `verify_staged` checks them again on recovery.
 - **Collision.** `served` lists every `release_id` the Store has served, from
-  its registered Validation Record, each archived one and each archived
-  Store. `require_unclaimed` refuses any of them: there is no exception for
+  its registered Validation Record, the live Store, each archived record and
+  each archived Store. `require_unclaimed` refuses any of them: there is no exception for
   "the same content", because the engine's fingerprint does not hash plane
   bytes. An archive whose record cannot be read refuses.
 - **Producer evidence.** A gated completion (`INTENDED_RULES`) and every
@@ -242,6 +242,7 @@ class Served:
     release_id: str
     evidence: Path
     archived: bool
+    live: bool = False
 
 
 def _read_record(path: Path) -> Mapping[str, Any] | None:
@@ -260,17 +261,29 @@ def _archives(store_id: str, root: Path | str) -> list[Path]:
 
 
 def served(bundle: Bundle, artifact_root: Path | str, *, runner: Runner | None = None) -> list[Served]:
-    """Every `release_id` the Store served: its registered record's, then each archive's.
+    """Every `release_id` the Store served: its registered record's, the live Store's, then each archive's.
 
-    An archive names its Validation Record's ids, and its Store's own as
-    `info` reports it. An archive without a readable record refuses: an
-    unknown history is never read as an empty one.
+    The live Store at its canonical path names its own id as `info` reports
+    it, whatever the registry's record says or lacks: a record that is
+    missing, or only a candidate's, does not free the id being served. An
+    archive names its Validation Record's ids, and its Store's own. A Store
+    that cannot report its id, and an archive without a readable record,
+    refuse: an unknown history is never read as an empty one.
     """
     found: list[Served] = []
     registered = bundle.root / "validation.yaml"
     _read_record(registered)
     if registered_release_id(bundle) is not None:
         found.extend(Served(r, registered, False) for r in record_release_ids(bundle, bundle.validation))
+    live = paths.store_path(bundle.store_id, root=artifact_root)
+    if os.path.lexists(live):
+        reported = _info(live, runner, what="the live Store's identity").get("release_id")
+        if not isinstance(reported, str) or not reported:
+            raise ReleaseIdentityError(
+                f"`opengwasdb info` reports no release_id for the live Store {live}, so the id it serves is "
+                "unknown. Nothing was replaced or published."
+            )
+        found.append(Served(reported, live, False, live=True))
     for archive in _archives(bundle.store_id, artifact_root):
         record_p = archive / "validation.yaml"
         record = _read_record(record_p)
@@ -307,7 +320,12 @@ def require_unclaimed(
     claims = [entry for entry in history if entry.release_id == candidate_id]
     if not claims:
         return
-    where = "; ".join(f"{'archived' if e.archived else 'registered'} in {e.evidence}" for e in claims)
+    def named(entry: Served) -> str:
+        if entry.archived:
+            return f"archived in {entry.evidence}"
+        return f"live at {entry.evidence}" if entry.live else f"registered in {entry.evidence}"
+
+    where = "; ".join(named(e) for e in claims)
     raise ReleaseIdentityError(
         f"Cannot publish {bundle.store_id} as release {candidate_id}: the Store has already served it "
         f"({where}). A served release_id names one content for good (ADR 0045, amendment of 17 Dec 2026). "

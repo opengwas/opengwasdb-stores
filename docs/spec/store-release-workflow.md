@@ -365,9 +365,11 @@ again (ADR 0045, amendment of 17 Dec 2026).
 - **Collision.** Before anything is replaced, `register`, `publish-rewrite`
   and an Increment refuse a `release_id` the Store has served: in the
   registered Validation Record (its `observed`, `rewrite`, `increments` and
-  `post_additions` ids before any inference), in an archived one under
-  `replaced/<UTC>/`, or as an archived Store's own id. An archive without a
-  readable `validation.yaml` refuses. There is no exception for unchanged
+  `post_additions` ids before any inference), as the live Store's own id at
+  its canonical path whatever the registry's record says or lacks, in an
+  archived one under `replaced/<UTC>/`, or as an archived Store's own id. A
+  live Store `info` cannot name an id for, and an archive without a readable
+  `validation.yaml`, refuse: missing history is never read as none. There is no exception for unchanged
   content: the engine's fingerprint covers file sizes and metadata, not
   every byte. An in-place addition (ADR 0044) keeps its release's id, so its
   staged copy must report the published Store's.

@@ -400,6 +400,36 @@ class TestRegisterRefusesAServedIdentity(Fixture):
         registered(b, status="candidate", observed={"release_id": "OGS-00042"})
         self.assertEqual(self.register(b)["observed"]["release_id"], "OGS-00042")
 
+    def test_the_live_store_claims_its_id_when_no_record_says_so(self) -> None:
+        # The registry's record is missing, or only a candidate: the Store being served still says what it is.
+        for record in (None, {"status": "candidate", "observed": {"release_id": "OGS-00042-r9"}}):
+            with self.subTest(record=record):
+                self.setUp()
+                b = self.staged()
+                fake_store(self.live(), "OGS-00042", "served")
+                before = registered(b, **record) if record else None
+                with self.assertRaisesRegex(register.RegisterError, r"as release OGS-00042: .*live at .*store\.opengwasdb"):
+                    self.register(b, force=True)
+                self.assert_nothing_published(b, before, live="served")
+
+    def test_a_live_store_that_cannot_say_its_id_refuses(self) -> None:
+        b = self.staged(revision=2)
+        self.live().mkdir(parents=True)  # a Store directory `info` cannot read
+        (self.live() / "data.bin").write_text("unreadable")
+        with self.assertRaisesRegex(register.RegisterError, "live Store's identity"):
+            self.register(b, force=True)
+        self.assert_nothing_published(b, None, live="unreadable")
+        fake_store(self.live(), "", "served")  # one that names no release_id
+        with self.assertRaisesRegex(register.RegisterError, "reports no release_id for the live Store"):
+            self.register(b, force=True)
+        self.assert_nothing_published(b, None, live="served")
+
+    def test_a_live_store_of_another_release_leaves_a_fresh_id_free(self) -> None:
+        b = self.staged(revision=2)
+        fake_store(self.live(), "OGS-00042", "served")
+        registered(b, observed={"release_id": "OGS-00042"})
+        self.assertEqual(self.register(b, force=True)["observed"]["release_id"], "OGS-00042-r2")
+
     def test_an_observed_only_record_from_before_627_claims_the_store_id(self) -> None:
         b = self.staged()
         registered(b, observed={"completion_state": "observed_only"})
