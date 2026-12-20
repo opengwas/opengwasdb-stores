@@ -13,3 +13,5 @@ A step record counts as a success only with `success: true` and exit code 0: `re
 A two-id Hybrid child's `complete-hybrid` (`derived_from`) now names its `--ld-panel` and any `--not-imputed` file among its planned inputs, as a Store completing its own does, so its evidence binds their content; it is no longer planned without an LD panel.
 
 Recovery of an interrupted publication now verifies the live Store against the marker when a crash left the staged Store already renamed into place, before it archives anything or writes any record, and otherwise stops with the marker kept: the post-rename path used to write the Validation Record unchecked. Recovery stays manual and confined to the affected Store; the catalogue is only ever rebuilt forward.
+
+Under `release --stage`, the identity check also reads the serving deployment's history (its registered record, live Store and archives, read only): a staged release, rewrite or Increment cannot claim a `release_id` serving has served, and refuses when that history cannot be read. A staged rebuild of a served release declares `release_revision`.

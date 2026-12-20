@@ -308,6 +308,33 @@ def served(
     return found
 
 
+def serving_history(
+    bundle: Bundle, artifact_root: Path | str, *, runner: Runner | None = None,
+) -> list[Served]:
+    """What the serving deployment served for the Store, when `artifact_root` is a staged one (#567).
+
+    A staged operation (`paths.serving_roots`) is held to the serving
+    deployment's history too, read only: its registered record, live Store
+    and archives (`served`), so a staged release cannot claim an id serving
+    has already served. Not staging, there is nothing else to read. A
+    serving deployment whose history cannot be read refuses.
+    """
+    try:
+        serving = paths.serving_roots()
+    except (paths.StageIsolationError, OSError) as exc:
+        raise ReleaseIdentityError(
+            f"the serving deployment's history of {bundle.store_id} cannot be read ({exc}), so which "
+            "release_ids it served is unknown. Nothing was replaced or published."
+        ) from exc
+    if serving is None:
+        return []
+    artifact, registry = serving
+    if Path(artifact_root).resolve() == artifact:
+        return []
+    record = _read_record(registry / bundle.store_id / "validation.yaml")
+    return served(replace(bundle, root=registry / bundle.store_id, validation=record), artifact, runner=runner)
+
+
 def next_revision(bundle: Bundle, claimed: Iterable[Served]) -> int:
     """The smallest revision above every one the Store has served or declares."""
     used = [revision(bundle) or 1]
@@ -322,8 +349,13 @@ def require_unclaimed(
     bundle: Bundle, artifact_root: Path | str, candidate_id: str, *, runner: Runner | None = None,
     live: Mapping[str, Any] | None = None,
 ) -> None:
-    """Refuse to publish a Store as `candidate_id` when the Store has served that `release_id` (`served`)."""
-    history = served(bundle, artifact_root, runner=runner, live=live)
+    """Refuse to publish a Store as `candidate_id` when the Store has served that `release_id`.
+
+    Its history is what this deployment served (`served`) and, for a staged
+    operation, what the serving deployment served (`serving_history`).
+    """
+    history = [*served(bundle, artifact_root, runner=runner, live=live),
+               *serving_history(bundle, artifact_root, runner=runner)]
     claims = [entry for entry in history if entry.release_id == candidate_id]
     if not claims:
         return
@@ -761,6 +793,7 @@ __all__ = [
     "resolve",
     "revision",
     "served",
+    "serving_history",
     "staged_identity",
     "store_digest",
     "verify_candidate",

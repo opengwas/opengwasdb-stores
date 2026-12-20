@@ -452,6 +452,59 @@ class TestRegisterRefusesAServedIdentity(Fixture):
         with self.assertRaisesRegex(ReleaseIdentityError, "reports no release_id for the live Store"):
             release_identity.require_unclaimed(self.reload(b), self.artifacts, "OGS-00042-r2", live={})
 
+    def serving(self, *, archived: str | None = None, live: str | None = None, record: dict | None = None) -> Path:
+        """A synthetic serving deployment beside the staging roots, named as `release --stage` names it (#567)."""
+        elsewhere = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(elsewhere.cleanup)
+        serving = Path(elsewhere.name) / "serving"
+        (serving / "stores" / STORE_ID).mkdir(parents=True)
+        (serving / "artifacts" / STORE_ID).mkdir(parents=True)
+        if record is not None:
+            (serving / "stores" / STORE_ID / "validation.yaml").write_text(yaml.safe_dump(record))
+        if live is not None:
+            fake_store(paths.store_path(STORE_ID, root=serving / "artifacts"), live, "served")
+        if archived is not None:
+            where = paths.replaced_dir(STORE_ID, "20261201T000000Z", root=serving / "artifacts")
+            where.mkdir(parents=True)
+            (where / "validation.yaml").write_text(yaml.safe_dump(served_record(archived)))
+            fake_store(where / "store.opengwasdb", archived, "archived")
+        patcher = patch.dict(os.environ, {paths.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
+                                          paths.SERVING_REGISTRY_ROOT_ENV: str(serving / "stores")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return serving
+
+    def test_staging_cannot_admit_an_id_the_serving_deployment_archived(self) -> None:
+        # The staged registry holds a copied candidate record and no history of its own.
+        b = self.staged(revision=2)
+        registered(b, status="candidate", observed={"release_id": "OGS-00042-r3"})
+        self.serving(archived="OGS-00042-r2", live="OGS-00042-r3", record=served_record("OGS-00042-r3"))
+        with self.assertRaisesRegex(register.RegisterError,
+                                    r"as release OGS-00042-r2: .*archived in .*serving.*release_revision: 4"):
+            self.register(b)
+        self.assert_nothing_published(b, registered(b, status="candidate", observed={"release_id": "OGS-00042-r3"}))
+        # Every explicit publication route holds a staged candidate to the same history.
+        for candidate in ("OGS-00042-r2", "OGS-00042-r3"):
+            with self.assertRaisesRegex(ReleaseIdentityError, "serving"):
+                release_identity.require_unclaimed(self.reload(b), self.artifacts, candidate,
+                                                   live={"release_id": "OGS-00042-r9"})
+        release_identity.require_unclaimed(self.reload(b), self.artifacts, "OGS-00042-r4")
+
+    def test_staging_refuses_when_the_serving_history_cannot_be_read(self) -> None:
+        b = self.staged(revision=2)
+        serving = self.serving()
+        shutil.rmtree(serving / "artifacts")
+        with self.assertRaisesRegex(paths.StageIsolationError, "serving/artifacts must be an existing directory"):
+            self.register(b)
+        self.assert_nothing_published(b, None)
+        with self.assertRaisesRegex(ReleaseIdentityError, "serving deployment.*cannot be read"):
+            release_identity.require_unclaimed(self.reload(b), self.artifacts, "OGS-00042-r2")
+        (serving / "artifacts").mkdir()
+        (serving / "stores" / STORE_ID / "validation.yaml").write_text("- not a record\n")
+        with self.assertRaisesRegex(register.RegisterError, "not a Validation Record"):
+            self.register(b)
+        self.assert_nothing_published(b, None)
+
     def test_a_live_store_of_another_release_leaves_a_fresh_id_free(self) -> None:
         b = self.staged(revision=2)
         fake_store(self.live(), "OGS-00042", "served")

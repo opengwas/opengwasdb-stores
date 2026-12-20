@@ -159,6 +159,22 @@ def serving_paths_configured() -> bool:
     return any(name in os.environ for name in (SERVING_ARTIFACT_ROOT_ENV, SERVING_REGISTRY_ROOT_ENV))
 
 
+def serving_roots() -> tuple[Path, Path] | None:
+    """The serving deployment's Artifact Root and registry a staged operation names (#567), or None.
+
+    None when no serving path is configured: the operation is the serving
+    deployment's own. Configured, both must be absolute, resolve, and be
+    existing directories, or `StageIsolationError` says which is not.
+    """
+    if not serving_paths_configured():
+        return None
+    resolved = tuple(_resolve_stage_path(location) for location in _serving_paths())
+    for location in resolved:
+        if not location.is_dir():
+            raise StageIsolationError(f"{location} must be an existing directory")
+    return resolved[0], resolved[1]
+
+
 def _absolute_stage_path(location: str, value: Path | str | None) -> Path:
     if value is None or not Path(value).is_absolute():
         raise StageIsolationError(f"{location} must be an explicit absolute path")

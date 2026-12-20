@@ -356,7 +356,8 @@ class TestStagedRegistration(unittest.TestCase):
     def test_registration_refuses_an_aliased_store_or_validation_record_and_can_retry(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         live, live_registry, serving = create_test_bundle_and_records(tmp / "serving-checkout")
-        staged, registry, stage = create_test_bundle_and_records(tmp / "staged-checkout")
+        # Serving serves OGS-00042, so the staged rebuild takes the next release_id (#627).
+        staged, registry, stage = create_test_bundle_and_records(tmp / "staged-checkout", release_revision=2)
         live_validation = live.root / "validation.yaml"
         live_validation.write_text("status: passed\nobserved: {format_version: '0.3.0'}\n")
         live_before = {p: p.read_bytes() for p in serving.rglob("*") if p.is_file()}

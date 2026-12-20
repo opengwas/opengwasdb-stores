@@ -266,6 +266,11 @@ and `registry_root=...` values. Set `OPENGWASDB_SERVING_ARTIFACT_ROOT` to the
 Artifact Root in use and `OPENGWASDB_SERVING_REGISTRY_ROOT` to the `stores/`
 directory of its registry checkout. The two environment variables describe
 the protected deployment and require `--stage` on the operator command.
+A staged release, rewrite or Increment is also held to the serving
+deployment's identity history, read only (`release_identity.serving_history`,
+#627): it cannot claim a `release_id` that serving has registered, serves
+live or has archived, and refuses when that history cannot be read. A staged
+rebuild of a served release therefore declares its `release_revision`.
 
 The staged Artifact Root holds Stores and records under their usual
 `OGS-xxxxx/` paths. The separate staged checkout holds the Release Bundles
@@ -373,7 +378,8 @@ again (ADR 0045, amendment of 17 Dec 2026).
   its canonical path whatever the registry's record says or lacks, in an
   archived one under `replaced/<UTC>/`, or as an archived Store's own id. A
   live Store `info` cannot name an id for, and an archive without a readable
-  `validation.yaml`, refuse: missing history is never read as none. An
+  `validation.yaml`, refuse: missing history is never read as none. Under
+  `--stage` the serving deployment's history counts too (below). An
   Increment, which identifies its live parent with the engine it records,
   is held to that answer rather than a second reading. There is no exception for unchanged
   content: the engine's fingerprint covers file sizes and metadata, not

@@ -29,7 +29,10 @@ runs.
    rewrite's or an Increment's recorded id, the live Store's own id when the
    registry's record is missing or a candidate's, and an unchanged-content
    forced republish. An archive without its record, and a live Store that
-   cannot report its id, refuse. A candidate record served
+   cannot report its id, refuse. Under `--stage`, an id the synthetic serving
+   deployment archived or serves is refused at staged registration and by
+   `require_unclaimed`, which every explicit publication route calls, and a
+   serving history that cannot be read refuses. A candidate record served
    nothing; a completion follows its own build phase.
 4. **`complete_publication`**: recovery publishes an untouched staged Store,
    and keeps a substituted one (another id, or same id and other size) and its
