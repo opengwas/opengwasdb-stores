@@ -2303,6 +2303,67 @@ class TestThePreflightDropsTheRecordsItsRunRewrites(CompletionSequence):
         self.prepare("complete", "completion-rho", "completion-clump", "completion-overview", "completion-validate")
 
 
+class TestOnstartSparesOnlyThePreflightedSchedule(CompletionSequence):
+    """`onstart` skips its evidence check only for the schedule the entry point's preflight checked (#627 review).
+
+    Snakemake plans its run again when it starts. The entry point hands its
+    run the schedule its preflight checked (`run.preflighted_schedule`); any
+    other schedule, or no hand-off, is checked as a direct run's is.
+    """
+
+    CLUMPS = True
+    RHO = True
+    STAMP = "20261220T000000Z"
+    AGAIN = ("completion-clump", "completion-overview", "completion-validate")
+
+    def records(self, names: tuple[str, ...]) -> list[tuple[str, str, str]]:
+        return [(str(self.artifacts), STORE_ID, name) for name in names]
+
+    def onstart(self, names: tuple[str, ...], *, handoff: str | None, release_run: str | None = STAMP) -> bool:
+        return run.refuse_unevidenced_schedule(
+            [(self.artifacts, STORE_ID)], self.records(names), release_run=release_run, handoff=handoff,
+            registry_root=self.td / "stores")
+
+    def preflighted(self, names: tuple[str, ...], stamp: str = STAMP) -> str:
+        return run.preflighted_schedule(stamp, self.records(names))
+
+    def test_the_schedule_the_preflight_checked_is_not_scanned_again(self) -> None:
+        self.run_completion()
+        with patch.object(release_identity, "require_sequence_evidence") as scan:
+            self.assertFalse(self.onstart(("completion-validate",), handoff=self.preflighted(("completion-validate",))))
+        scan.assert_not_called()
+
+    def test_a_clump_added_after_the_preflight_is_refused_before_it_runs(self) -> None:
+        self.run_completion()
+        with self.assertRaisesRegex(ReleaseIdentityError, "not what step 'completion-rho', its last evidenced step"):
+            self.onstart(self.AGAIN, handoff=self.preflighted(("completion-validate",)))
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|rho|clump|overview")
+
+    def test_a_changed_schedule_the_evidence_still_allows_runs(self) -> None:
+        self.run_completion()
+        with patch.object(release_identity, "require_sequence_evidence",
+                          wraps=release_identity.require_sequence_evidence) as scan:
+            self.assertTrue(self.onstart(("completion-validate",), handoff=self.preflighted(())))
+        scan.assert_called()
+
+    def test_another_runs_hand_off_no_hand_off_and_a_direct_run_are_checked(self) -> None:
+        self.run_completion()
+        (self.partial() / "data.bin").write_text("built|completed|rho|clump|OVERVIEW")
+        self.assertFalse(self.onstart(self.AGAIN, handoff=self.preflighted(self.AGAIN)))
+        for handoff, release_run in ((self.preflighted(self.AGAIN, "20261219T000000Z"), self.STAMP),
+                                     (None, self.STAMP), (self.preflighted(self.AGAIN), None)):
+            with self.subTest(handoff=handoff, release_run=release_run), self.assertRaises(ReleaseIdentityError):
+                self.onstart(self.AGAIN, handoff=handoff, release_run=release_run)
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|rho|clump|OVERVIEW")
+
+    def test_a_release_the_run_forces_is_not_held_to_what_it_replaces(self) -> None:
+        self.run_completion()
+        (self.partial() / "data.bin").write_text("built|completed|rho|clump|OVERVIEW")
+        # Forced by this run: it holds the run's records snapshot (`run.forced_by_transaction`).
+        paths.force_snapshot_path(STORE_ID, self.STAMP, root=self.artifacts).mkdir(parents=True)
+        self.assertTrue(self.onstart(self.AGAIN, handoff=None))
+
+
 class TestPreflightAndRecovery(CompletionSequence):
     """A staged completion is reused or published only while it is still the evidenced one."""
 

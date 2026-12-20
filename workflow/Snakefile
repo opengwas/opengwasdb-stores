@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import functools
 import os
+import sys
 from pathlib import Path
 
 from snakemake.exceptions import WorkflowError
@@ -307,15 +308,28 @@ onstart:
         forced=run.forced_by_transaction(config.get("release_run"), scheduled),
         completing=run.completing_own_stores(scheduled_records, registry_root=REGISTRY_ROOT),
     )
-    # Defence in depth for a direct `snakemake` run (#627): a staged gated
-    # completion that a scheduled job would consume is held to the evidence of
-    # each stage it reuses, as the entry point's preflight holds it, before any
-    # job reads or writes it. Under the entry point that preflight has just run.
-    if not config.get("release_run"):
-        try:
-            run.refuse_unevidenced_outputs(scheduled, registry_root=REGISTRY_ROOT, rerun=scheduled_records)
-        except ValueError as exc:
-            raise WorkflowError(str(exc))
+    # A staged gated completion that a scheduled job would consume is held to
+    # the evidence of each stage it reuses, as the entry point's preflight
+    # holds it, before any job reads or writes it (#627). Under the entry
+    # point, only the very schedule its preflight checked is not checked
+    # again: Snakemake has planned this run afresh, and a changed schedule
+    # (an LD Store touched since, say) is checked as it is.
+    rechecked = (
+        "This run's schedule is not the one the entry point's preflight checked, so the staged "
+        "Stores its jobs reuse were checked again before any job ran"
+    )
+    try:
+        checked = run.refuse_unevidenced_schedule(
+            scheduled,
+            scheduled_records,
+            release_run=config.get("release_run"),
+            handoff=os.environ.get(run.PREFLIGHTED_SCHEDULE_ENV),
+            registry_root=REGISTRY_ROOT,
+        )
+    except ValueError as exc:
+        raise WorkflowError(f"{rechecked}:\n{exc}" if config.get("release_run") else str(exc))
+    if checked and config.get("release_run"):
+        print(f"release: {rechecked}.", file=sys.stderr)
     # Defence in depth for a direct `snakemake` run (#218): the resolved
     # runtime must be the tracked pin, provide every capability the scheduled
     # steps name, and be able to complete each parent a scheduled completion

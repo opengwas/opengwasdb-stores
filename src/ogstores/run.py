@@ -72,6 +72,7 @@ from __future__ import annotations
 import datetime
 import difflib
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -166,6 +167,8 @@ PAUSE_FILE_ENV: str = "OGSTORES_TEST_PAUSE_FILE"
 ENTRY_POINT_PID_ENV: str = "OGSTORES_ENTRY_POINT_PID"
 # The release entry point's resolved staged registry for the completion handoff (#567).
 STAGED_REGISTRY_ROOT_ENV: str = "OGSTORES_STAGED_REGISTRY_ROOT"
+# The schedule the entry point's preflight checked, bound to its run (`preflighted_schedule`, #627).
+PREFLIGHTED_SCHEDULE_ENV: str = "OGSTORES_PREFLIGHTED_SCHEDULE"
 
 
 def fault_boundary(name: str) -> None:
@@ -1316,6 +1319,48 @@ def refuse_unevidenced_outputs(
             release_identity.require_sequence_evidence(
                 [step for step in steps if step.phase == phase], records, staged,
             )
+
+
+def preflighted_schedule(release_run: str, rerun: Iterable[tuple[Path | str, str, str | None]]) -> str:
+    """The `PREFLIGHTED_SCHEDULE_ENV` value: the records the preflight of run `release_run` checked (#627).
+
+    `rerun` is what `prepare_release_run` was given, `(root, store_id,
+    record)` as `job_record` names them. Only the same run with the same
+    records gives the same value.
+    """
+    jobs = sorted({(str(Path(root)), store_id, record or "") for root, store_id, record in rerun})
+    return hashlib.sha256(json.dumps([str(release_run), jobs]).encode("utf-8")).hexdigest()
+
+
+def refuse_unevidenced_schedule(
+    scheduled: Iterable[tuple[Path | str, str]],
+    rerun: Iterable[tuple[Path | str, str, str | None]],
+    *,
+    release_run: str | None,
+    handoff: str | None,
+    registry_root: Path | str | None = None,
+) -> bool:
+    """The Snakefile's `onstart` check of the staged gated completions its jobs would reuse (#627).
+
+    Snakemake plans the run again when it starts, so the schedule it runs
+    can differ from the dry run the entry point's preflight checked: an LD
+    Store touched in between schedules Clumps again over a Store it has
+    already clumped. `refuse_unevidenced_outputs` runs on the schedule the
+    run actually has (`scheduled`, `rerun`), as the preflight ran it,
+    unless `handoff` (`PREFLIGHTED_SCHEDULE_ENV`) shows that the preflight
+    of this same run (`release_run`) checked exactly these records. A
+    release the run forces is exempt, as in the preflight, when it holds
+    the run's snapshot (`forced_by_transaction`). A direct run, which has no
+    `release_run`, is always checked. Returns whether it checked; nothing is
+    deleted.
+    """
+    rerun = list(rerun)
+    if release_run and handoff is not None and handoff == preflighted_schedule(release_run, rerun):
+        return False
+    scheduled = list(scheduled)
+    refuse_unevidenced_outputs(
+        scheduled, forced=forced_by_transaction(release_run, scheduled), registry_root=registry_root, rerun=rerun)
+    return True
 
 
 def prepare_release_run(
@@ -2644,6 +2689,7 @@ __all__ = [
     "KILL_GROUP_AT_ENV",
     "PAUSE_AT_ENV",
     "PAUSE_FILE_ENV",
+    "PREFLIGHTED_SCHEDULE_ENV",
     "MissingCommandError",
     "PublicationPendingError",
     "STORE_PRODUCING_STEPS",
@@ -2671,6 +2717,7 @@ __all__ = [
     "job_record",
     "load_record",
     "pending_force_snapshots",
+    "preflighted_schedule",
     "prepare_release_run",
     "read_record",
     "snapshot_records",
@@ -2682,6 +2729,7 @@ __all__ = [
     "record_text",
     "refuse_pending_force_snapshots",
     "refuse_rebuilding_published_releases",
+    "refuse_unevidenced_schedule",
     "restore_force_snapshot",
     "resume_argv_for_completion",
     "rewrite_argv_for_staging",

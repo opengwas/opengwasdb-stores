@@ -3308,5 +3308,85 @@ class TestTheEntryPointKeepsAClumpAfterRho(WorkflowCompletion):
         self.assertEqual({p: p.read_bytes() for p in build}, build)
 
 
+class TestTheEntryPointRunsOnlyTheScheduleItChecked(WorkflowCompletion):
+    """Only the schedule the entry point's preflight checked is spared `onstart`'s evidence check (#627 review).
+
+    Snakemake plans its run again when it starts. Should that schedule differ
+    from the dry run the preflight checked (here an LD Store touched in
+    between, so Clumps runs again), `onstart` holds the staged Store to the
+    evidence of the schedule it actually runs before any job writes it. The
+    same schedule is not checked twice.
+    """
+
+    CLUMPS = True
+    RHO = True
+    #: What `onstart` says when it checks a schedule the preflight did not.
+    RECHECKED = "This run's schedule is not the one the entry point's preflight checked"
+
+    def release(self, *words: str, during: Callable[[], None] | None = None, **env: str) -> subprocess.CompletedProcess[str]:
+        """Run the entry point; with `during`, call it while the run is paused just after its preflight."""
+        run_env = {**self.env, release.SNAKEMAKE_DIRECTORY_ENV: str(self.workdir), **env}
+        if during is None:
+            return run_release([identity.STORE_ID, *words], registry_root=self.td / "stores",
+                               artifact_root=self.artifacts, env=run_env, new_session=True)
+        pause = self.td / "paused"
+        run_env.update({run.PAUSE_AT_ENV: "snapshots-taken", run.PAUSE_FILE_ENV: str(pause)})
+        argv = release_argv([identity.STORE_ID, *words], registry_root=self.td / "stores", artifact_root=self.artifacts)
+        proc = subprocess.Popen(argv, cwd=REPO_ROOT, env=run_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 600
+            while not pause.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertTrue(pause.exists(), "the run never reached its preflight's end")
+            during()
+            pause.unlink()
+            stdout, stderr = proc.communicate(timeout=600)
+        except BaseException:
+            kill_release_run(proc, pause)
+            raise
+        return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
+
+    def fail_validation(self) -> Path:
+        """A first run that completes, Rho, Clumps and overview, and then fails validation; the staged Store."""
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        failed = self.release(FAKE_FAIL="validate")
+        self.assertNotEqual(failed.returncode, 0)
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
+        return staged
+
+    def test_a_clump_scheduled_after_the_preflight_is_refused_before_it_writes(self) -> None:
+        staged = self.fail_validation()
+        records = paths.records_dir(identity.STORE_ID, root=self.artifacts)
+        kept = {p: p.read_bytes() for p in records.glob("*.json")}
+        before = (self.b.root / "validation.yaml").read_bytes()
+
+        def touch_ld_store() -> None:  # newer than the clump record, which the dry run had found current
+            os.utime(self.ld_store)
+
+        refused = self.release("--rerun-incomplete", during=touch_ld_store)
+        said = refused.stdout + refused.stderr
+        self.assertNotEqual(refused.returncode, 0, said[-3000:])
+        # Refused before any job ran: the staged bytes, every record, the registry and the live Store are as they were.
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
+        self.assertIn("not what step 'completion-rho', its last evidenced step, left", said)
+        self.assertIn(str(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)), said)
+        self.assertIn(self.RECHECKED, said)
+        self.assertEqual({p: p.read_bytes() for p in records.glob("*.json")}, kept)
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+
+    def test_the_same_schedule_retries_and_publishes(self) -> None:
+        staged = self.fail_validation()
+        retried = self.release("--rerun-incomplete", during=lambda: None)
+        self.assertEqual(retried.returncode, 0, (retried.stdout + retried.stderr)[-3000:])
+        # The schedule its preflight checked: `onstart` does not read the staged Store again.
+        self.assertNotIn(self.RECHECKED, retried.stdout + retried.stderr)
+        self.assertFalse(staged.exists())
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|rho|clump|overview")
+
+
 if __name__ == "__main__":
     unittest.main()

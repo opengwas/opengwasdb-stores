@@ -1352,7 +1352,11 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
             run.fault_boundary("snapshots-taken")
             # The hand-off spares the Snakefile's `onstart` check from probing
             # the same runtime's subcommands again; it still checks the pin.
-            child_env = {runtime.VERIFIED_RUNTIME_ENV: identity.handoff()}
+            child_env = {
+                runtime.VERIFIED_RUNTIME_ENV: identity.handoff(),
+                # Only the schedule just checked is spared `onstart`'s evidence check (#627).
+                run.PREFLIGHTED_SCHEDULE_ENV: run.preflighted_schedule(stamp, records),
+            }
             if inv.stage:
                 child_env[run.STAGED_REGISTRY_ROOT_ENV] = str(registry_root)
             returncode, interrupted = _run_snakemake(
