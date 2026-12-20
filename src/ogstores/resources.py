@@ -532,11 +532,12 @@ def _not_imputed_binding(loaded: bundle_module.Bundle) -> str:
     return bundle_module.not_imputed_binding(loaded.build)  # type: ignore[return-value]
 
 
-def stage_not_imputed(loaded: bundle_module.Bundle, destination: Path | str) -> Path:
-    """Copy the bundle's bound not-imputed table to `destination`, the path `plan()` passes as `--not-imputed` (#618).
+def verify_not_imputed(loaded: bundle_module.Bundle) -> str:
+    """The checksum the bundle's carried not-imputed table has and build.yaml binds, or a refusal naming it (#618).
 
-    Only the bytes `build.yaml` binds are staged: a table edited, dropped or
-    added after generation is refused by name, and nothing is written.
+    The workflow asks this when it plans a completion that reads the table, so
+    a table edited, dropped or added after generation is refused before any job
+    is scheduled, and the staging asks it again just before the step reads it.
     """
     expected = _not_imputed_binding(loaded)
     source = loaded.not_imputed_path
@@ -545,6 +546,17 @@ def stage_not_imputed(loaded: bundle_module.Bundle, destination: Path | str) -> 
             f"Release {loaded.store_id}: {source} is not the table build.yaml binds "
             f"({bundle_module.NOT_IMPUTED_KEY}: sha256 {expected}); regenerate the bundle"
         )
+    return expected
+
+
+def stage_not_imputed(loaded: bundle_module.Bundle, destination: Path | str) -> Path:
+    """Copy the bundle's bound not-imputed table to `destination`, the path `plan()` passes as `--not-imputed` (#618).
+
+    Only the bytes `build.yaml` binds are staged: a table edited, dropped or
+    added after generation is refused by name, and nothing is written.
+    """
+    expected = verify_not_imputed(loaded)
+    source = loaded.not_imputed_path
     return _stage_file(
         source,
         destination,
@@ -682,6 +694,7 @@ __all__ = [
     "verify_column_map",
     "verify_column_maps_for_releases",
     "verify_indexed_subsets_for_releases",
+    "verify_not_imputed",
     "verify_observed_view_check_for_releases",
     "verify_regions_for_releases",
     "verify_staged_column_map",

@@ -116,9 +116,22 @@ def get_steps(store_id: str, root: Path | str | None = None):
     """Derive the planned Step list for store_id without layout branching (ADR 0023).
 
     A gated completion's sequence is bound to its rule, so each of its steps
-    records the evidence `register` requires (#627).
+    records the evidence `register` requires (#627). A step that reads the
+    bundle's carried not-imputed table is planned only while the table is the
+    one build.yaml binds (#618): the table is a checked part of the bundle, not
+    a Snakemake input, so it is checked here, where every job of the release is
+    planned, dry runs included. Snakemake also plans the release's register job
+    from here, and a refusal there is never set aside for an output that exists.
     """
-    return release_identity.bind_evidence(plan(get_bundle(store_id), artifact_root=root or get_artifact_root()))
+    loaded = get_bundle(store_id)
+    root = root or get_artifact_root()
+    steps = plan(loaded, artifact_root=root)
+    if any(carried_not_imputed(loaded, root, step) for step in steps):
+        try:
+            resources.verify_not_imputed(loaded)
+        except resources.ReferenceResourceError as exc:
+            raise WorkflowError(str(exc))
+    return release_identity.bind_evidence(steps)
 
 
 def record(store_id: str, step: str, root: Path | str | None = None) -> str:
@@ -171,8 +184,8 @@ def step_input(wildcards) -> list:
     steps = get_steps(wildcards.store_id, wildcards.root)
     names = [s.name for s in steps]
     idx = names.index(wildcards.step)
-    staged_not_imputed, carried = carried_not_imputed_inputs(wildcards, steps[idx])
-    reference_inputs = [str(path) for path in steps[idx].reference_inputs] + carried
+    staged_not_imputed = carried_not_imputed(get_bundle(wildcards.store_id), wildcards.root, steps[idx])
+    reference_inputs = [str(path) for path in steps[idx].reference_inputs]
     if idx > 0 and steps[idx - 1].phase == steps[idx].phase:
         previous = record(wildcards.store_id, names[idx - 1], wildcards.root)
         if names[idx - 1] in amendment.STORE_WRITING_STEPS:
@@ -185,7 +198,7 @@ def step_input(wildcards) -> list:
     parent = get_bundle(wildcards.store_id).derived_from
     if parent:
         return [record(parent, "register", wildcards.root), *reference_inputs]
-    inputs = [str(p) for p in steps[0].inputs if str(p) != staged_not_imputed] + carried
+    inputs = [str(p) for p in steps[0].inputs if str(p) != staged_not_imputed]
     manifest_path = str(paths.build_manifest_path(wildcards.store_id, root=wildcards.root))
     if (
         manifest_path in inputs
@@ -228,23 +241,25 @@ def stage_carried_not_imputed(store_id: str, root: str, inputs) -> None:
         raise WorkflowError(str(exc))
 
 
-def carried_not_imputed_inputs(wildcards, step) -> tuple[str | None, list]:
-    """The staged not-imputed path a step reads, and the bundle file that stands for it (#618).
+def carried_not_imputed(loaded: bundle.Bundle, root: Path | str, step) -> str | None:
+    """The staged not-imputed path `step` reads as the bundle's carried table, or None (#618).
 
-    The `step` rule stages the table itself, just before the step runs, so the
-    staged path is no rule's output: Snakemake is given the bundle's own
-    `sidecars/not_imputed.json` instead, as an existence dependency only
-    (`ancient`). Its bytes are held to build.yaml's binding by the staging, and
-    a gated completion's evidence binds the staged copy's content.
+    The carried table is a checked part of its Release Bundle, not a Snakemake
+    input: the staged path is no rule's output, and the bundle's own
+    `sidecars/not_imputed.json` is not given to Snakemake either. So the input
+    set Snakemake records for a completion is the same whether the bundle
+    declares a table or not, and an accepted drop of its last name changes
+    nothing Snakemake compares. `get_steps` holds the table to build.yaml's
+    binding as the release is planned, and the `step` rule's staging again just
+    before the step reads it; a gated completion's evidence binds the staged
+    copy's content.
     """
-    staged = str(paths.not_imputed_path(wildcards.store_id, root=wildcards.root))
-    loaded = get_bundle(wildcards.store_id)
+    staged = str(paths.not_imputed_path(loaded.store_id, root=root))
     # Only the bundle's declaration makes that path the carried table: a recipe's
     # own `complete.options.not-imputed` there stays an ordinary input.
     if not bundle.declares_not_imputed(loaded) or staged not in {str(path) for path in step.inputs}:
-        return None, []
-    carried = Path(loaded.root) / bundle.NOT_IMPUTED_SIDECAR
-    return staged, [ancient(str(carried))]
+        return None
+    return staged
 
 
 def check_staged_column_map(store_id: str, root: str, inputs) -> None:
