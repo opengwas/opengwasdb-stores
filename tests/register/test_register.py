@@ -106,6 +106,10 @@ def engine_info(argv):
     if "--fingerprint" in argv:
         sizes = sorted((str(p.relative_to(store)), p.stat().st_size) for p in store.rglob("*") if p.is_file())
         payload["fingerprint"] = {"algorithm": "stub", "sha256": hashlib.sha256(repr(sizes).encode()).hexdigest()}
+    if "--content-digest" in argv:  # the locked engine's digest of every byte (#627)
+        files = sorted((str(p.relative_to(store)), p.read_bytes()) for p in store.rglob("*") if p.is_file())
+        payload["content_digest"] = {"algorithm": "opengwasdb-store-content-sha256-v1",
+                                     "sha256": hashlib.sha256(repr(files).encode()).hexdigest()}
     return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
 """
 exec(ENGINE_INFO_SOURCE)

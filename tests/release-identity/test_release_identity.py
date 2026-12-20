@@ -58,9 +58,9 @@ CATALOG_COLUMNS = (
 
 
 class Engine:
-    """What the stub engine offers: today's pin (no content digest), or the paired one that has it."""
+    """What the stub engine offers: the locked one, with the content digest, or an older one without it."""
 
-    content_digest = False
+    content_digest = True
 
 
 def info_stub(argv: Any) -> subprocess.CompletedProcess[str]:
@@ -218,7 +218,7 @@ class Fixture(unittest.TestCase):
         self.td = Path(self._tmp.name)
         self.artifacts = self.td / "artifacts"
         for patcher in (patch.object(store_info_module, "_default_runner", info_stub),
-                        patch.object(Engine, "content_digest", False)):
+                        patch.object(Engine, "content_digest", True)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(self._tmp.cleanup)
@@ -301,6 +301,17 @@ class TestRegisterVerifiesTheActualIdentity(Fixture):
         record = self.register(b)
         self.assertEqual(record["observed"]["release_id"], "OGS-00042-r2")
         self.assertEqual((self.live() / "data.bin").read_text(), "new")
+
+    def test_a_corrected_rebuild_needs_the_engines_digest_of_every_byte(self) -> None:
+        # Without it the marker could only bind the fingerprint, which misses a same-size change.
+        b = self.staged()
+        Engine.content_digest = False
+        with self.assertRaisesRegex(register.RegisterError, "content digest"):
+            self.register(b)
+        self.assert_nothing_published(b, None)
+        Engine.content_digest = True
+        self.register(b)
+        self.assertEqual(json.loads(json.dumps(self.reload(b).validation))["observed"]["release_id"], "OGS-00042-r2")
 
     def test_a_candidate_reporting_another_release_id_is_not_published(self) -> None:
         # The review's repro: the engine wrote OGS-00042 while the plan said OGS-00042-r2.
@@ -609,6 +620,7 @@ class TestRecoveryAfterTheRename(Fixture):
 
     def setUp(self) -> None:
         super().setUp()
+        Engine.content_digest = True  # the locked engine's digest binds a corrected rebuild's marker
         self.other = write_bundle(self.td, completes=False, store_id="OGS-00043")
         registered(self.other, observed={"release_id": "OGS-00043", "n_analyses": 1, "n_variants": 10})
         self.b = write_bundle(self.td, completes=False)
@@ -667,8 +679,14 @@ class TestRecoveryAfterTheRename(Fixture):
         old = release_identity.resolve(b, self.first[1][STORE_ID], self.artifacts)
         self.assertEqual((old / "data.bin").read_text(), "old")
 
+    def test_the_corrected_rebuilds_marker_binds_its_exact_bytes(self) -> None:
+        marker = json.loads(self.marker().read_text())
+        self.assertEqual(marker["identity"]["content_digest"], sha("rebuilt"))
+
     def test_a_live_store_substituted_after_the_rename_is_not_recorded(self) -> None:
-        for reports, content in (("OGS-00042", "rebuilt"), ("OGS-00042-r2", "substituted, longer")):
+        # The last is the same size: only the digest of every byte sees it.
+        for reports, content in (("OGS-00042", "rebuilt"), ("OGS-00042-r2", "substituted, longer"),
+                                 ("OGS-00042-r2", "REBUILT")):
             with self.subTest(reports=reports, content=content):
                 self.setUp()
                 fake_store(self.live(), reports, content)
@@ -1444,9 +1462,9 @@ class TestTheWorkflowBindsTheSequence(Fixture):
 class TestDenseResumeChecksTheContentItCanRead(Fixture):
     """An interrupted `complete-dense` resumes on the input content it started from, as far as it can be read.
 
-    Today's engine gives no content digest, so a Store input is recorded as
-    unread and the Dense flow resumes as it did; any other input is read
-    from its own bytes. With the digest, a changed Store input refuses.
+    An engine without the content digest records a Store input as unread,
+    and the Dense flow resumes as it did; any other input is read from its
+    own bytes. With the digest, a changed Store input refuses.
     """
 
     def setUp(self) -> None:
@@ -1476,7 +1494,8 @@ class TestDenseResumeChecksTheContentItCanRead(Fixture):
         self.assertNotIn("force", str(refused.exception))
         self.assertTrue(paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).is_dir())
 
-    def test_todays_engine_still_resumes_a_dense_completion(self) -> None:
+    def test_an_engine_without_the_digest_still_resumes_a_dense_completion(self) -> None:
+        Engine.content_digest = False
         started = release_identity.input_evidence(self.step.inputs, strict=False)
         self.assertEqual(started, [{"path": str(self.live()), "digest": None}])
         self.start(inputs=started)

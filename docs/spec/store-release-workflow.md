@@ -366,7 +366,13 @@ again (ADR 0045, amendment of 17 Dec 2026).
   `provenance.source_release_id`. `observed.release_id` records the id `info`
   reported. The publication marker carries the staged Store's verified id and
   fingerprint, and recovery publishes the staged Store only while `info`
-  still reports both. When a crash left the staged Store already renamed into
+  still reports both. A corrected rebuild (one declaring `release_revision`)
+  also binds the engine's digest of every byte (`info --content-digest`) to
+  the marker, whatever made it, since the fingerprint misses a same-size
+  change; it is refused under an engine without the digest. The digest reads
+  every byte of the Store at register and again on recovery, so it costs one
+  full read each time, as a gated completion's does; other publications keep
+  the fingerprint alone. When a crash left the staged Store already renamed into
   place, recovery verifies the live Store against the marker in the same way
   before it moves anything else or writes any record, and otherwise stops,
   keeping the marker, the set-aside Store and the registry's record as they

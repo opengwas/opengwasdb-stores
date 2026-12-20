@@ -9,10 +9,10 @@ Every fixture is synthetic, in its own temporary directory under `TMPDIR`. Fake
 Stores are directories whose `info.json` a stubbed `opengwasdb info` reports.
 Its fingerprint, like the engine's, sees file sizes and not bytes, so a
 same-size change is invisible to it. `--content-digest` is the opt-in digest
-of every byte paired with #627 in the engine (#579): the stub refuses the flag,
-as an engine without the digest does, unless a test turns on the engine that
-offers it, and then answers in its contract's form
-(`opengwasdb-store-content-sha256-v1`). The Hybrid completion sequence runs
+of every byte paired with #627 in the engine (#579): the stub answers it in its
+contract's form (`opengwasdb-store-content-sha256-v1`), as the locked engine
+does, unless a test turns on an older engine without it, when it refuses the
+flag. The Hybrid completion sequence runs
 through `run.execute_step` under a fake `opengwasdb` on PATH; no real engine
 runs.
 
@@ -43,7 +43,10 @@ runs.
    alone reverifies the live Store, publishes it, leaves the other Store's
    record and row, and the catalogue moves forward with the old pin on the
    archive; a live Store substituted after the rename is not recorded, and the
-   marker, set-aside Store and registry stay as they were. A gated
+   marker, set-aside Store and registry stay as they were. A corrected
+   rebuild's marker binds the engine's digest of every byte, so a same-size
+   change after the rename is refused too; without the digest a corrected
+   rebuild is not published. A gated
    completion's same-size byte substitution after the rename refuses the same
    way, and recovers once the evidenced bytes are back.
 5. **Reviewed producer and binding**: the review receipt

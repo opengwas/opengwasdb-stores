@@ -1666,7 +1666,9 @@ def verify_publishable(
     Store, about to be published, also needs an id the Store has never
     served (`require_unclaimed`) and, when a gated completion made it, the
     evidence of each stage of its sequence, whose digest then binds the
-    publication marker (`require_sequence_evidence`).
+    publication marker (`require_sequence_evidence`). A corrected rebuild
+    (`release_identity.corrects`) binds the engine's digest of its every byte
+    to the marker whatever made it, so recovery reads it again.
     """
     store = staged if staged is not None else paths.store_path(b.store_id, root=root)
     producing = [s for s in planned_steps if run.is_store_producing_step(s)]
@@ -1677,6 +1679,10 @@ def verify_publishable(
         identity = release_identity.verify_candidate(b, phase, store, record)
         if staged is not None:
             digest = release_identity.require_sequence_evidence(planned_steps, step_records, staged)
+            if digest is None and release_identity.corrects(b):
+                # A corrected rebuild binds its exact bytes too: recovery must
+                # not take a same-size change the fingerprint cannot see.
+                digest = release_identity.store_digest(staged)
             if digest is not None:
                 identity["content_digest"] = digest
             release_identity.require_unclaimed(b, root, identity["release_id"])

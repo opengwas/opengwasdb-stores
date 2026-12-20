@@ -114,6 +114,16 @@ def revision(bundle: Bundle) -> int | None:
     return value
 
 
+def corrects(bundle: Bundle) -> bool:
+    """Whether the bundle is a corrected rebuild: one that declares a `release_revision` (ADR 0045, 17 Dec 2026).
+
+    Its publication binds the engine's digest of every byte to the marker
+    (`register.verify_publishable`), and an interrupted one waits for an
+    operator's Store-scoped recovery (`interrupted_correction`).
+    """
+    return revision(bundle) is not None
+
+
 def release_id(bundle: Bundle, *, completed: bool) -> str:
     """The `release_id` `plan` passes for the bundle's first Store, or the Store it completes itself."""
     rev = revision(bundle)
@@ -777,6 +787,7 @@ __all__ = [
     "Served",
     "bind_evidence",
     "content_digest",
+    "corrects",
     "identity_of",
     "input_evidence",
     "next_revision",
