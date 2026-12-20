@@ -1272,6 +1272,35 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
                 finally:
                     fresh.doCleanups()
 
+    def test_a_staged_run_keeps_its_history_in_the_staged_checkout_whatever_profile_it_inherits(self) -> None:
+        """An inherited profile's working directory or database URL never moves a staged run's history (#618).
+
+        The staged dry run and the staged cleanup of Snakemake's metadata name
+        the staged checkout, and the database the backend would choose there,
+        on Snakemake's command line, which a profile cannot override. A run
+        that is not staged is given neither.
+        """
+        self.history({"A2": "counts studies (2)"})
+        redirects = {
+            "directory": "directory: {sibling}\n",
+            "database URL": "persistence-backend: db\npersistence-backend-db-url: sqlite:///{sibling}/metadata.db\n",
+        }
+        for name, settings in redirects.items():
+            sibling = self.case.root.parent / f"sibling-checkout-{name.replace(' ', '-')}"
+            sibling.mkdir()
+            with self.subTest(redirect=name), \
+                    patch.dict(os.environ, self.profile(name.replace(" ", "-"), settings.format(sibling=sibling))):
+                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                    code = release.main([
+                        STORE_ID, "--stage", "--dry-run", "--config",
+                        f"artifact_root={self.case.root}", f"registry_root={self.case.registry}"])
+                self.assertEqual(code, 0, out.getvalue()[-2000:] + err.getvalue()[-2000:])
+                self.assertEqual(release.scheduled_jobs(out.getvalue() + err.getvalue()), [])
+                release._cleanup_metadata(self.invocation(), [self.case.register], root=self.case.root)
+                self.assertEqual(list(sibling.iterdir()), [])
+        self.assertNotIn("--directory", release.snakemake_argv(release.Invocation(targets=[STORE_ID]), dry_run=True))
+        self.assertEqual(release.staged_history_options(release.Invocation(targets=[STORE_ID])), [])
+
     def rewrite(self, path: Path) -> None:
         """`path` holds other bytes, written after the completion's record."""
         record = run.read_record(path)
