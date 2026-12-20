@@ -1346,6 +1346,8 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
                 stamp=stamp,
                 completing=run.completing_own_stores(records, registry_root=registry_root),
                 registry_root=registry_root,
+                # A job the run will repeat cannot vouch for what it rewrites (#627).
+                rerun=records,
             )
             run.fault_boundary("snapshots-taken")
             # The hand-off spares the Snakefile's `onstart` check from probing

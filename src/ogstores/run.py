@@ -1325,6 +1325,7 @@ def prepare_release_run(
     stamp: str | None = None,
     completing: Iterable[str] = frozenset(),
     registry_root: Path | str | None = None,
+    rerun: Iterable[tuple[Path | str, str, str | None]] = (),
 ) -> list[Path]:
     """The entry point's preflight: refuse, then snapshot what a forced run may replace (#195).
 
@@ -1337,7 +1338,10 @@ def prepare_release_run(
     each forced release whose Store is published, it copies `records/` to
     `records.before-force-<stamp>/`, keeping mtimes so a restored record is the
     one Snakemake saw. It returns the snapshots for the entry point to settle
-    when the run ends.
+    when the run ends. `rerun` is the records the run's jobs will write again,
+    as its dry run scheduled them (`release.scheduled_records`): as in the
+    Snakefile's `onstart`, a staged gated completion is held to the last
+    stage it keeps, not to a record about to be rewritten (#627).
     """
     releases = _scheduled_releases(scheduled)
     forced_ids = frozenset(forced)
@@ -1354,7 +1358,7 @@ def prepare_release_run(
         )
     refuse_pending_force_snapshots(releases)
     refuse_rebuilding_published_releases(releases, forced=forced_ids, completing=completing)
-    refuse_unevidenced_outputs(releases, forced=forced_ids, registry_root=registry_root)
+    refuse_unevidenced_outputs(releases, forced=forced_ids, registry_root=registry_root, rerun=rerun)
     for root, store_id in releases:
         store_dir_p = paths.store_dir(store_id, root=root)
         if store_dir_p.is_dir():
@@ -2395,6 +2399,9 @@ def execute_step(
     )
 
     write_record_atomically(result.to_dict(), record_p)
+    # A test-only crash point: the step's record is written, and Snakemake has not yet
+    # acknowledged its job, so a run killed here leaves the record marked incomplete (#627).
+    fault_boundary(f"{step.name}-recorded")
 
     # A finished completion, fresh or resumed, has no checkpoint left to resume. A gated
     # one's start record, which holds its verified receipt, stays until Snakemake has recorded the

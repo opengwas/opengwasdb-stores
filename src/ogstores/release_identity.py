@@ -737,7 +737,8 @@ def require_sequence_evidence(
             expected = evidence.get("output")
         else:
             if evidence.get("received") != expected:
-                raise refuse(step, "received other content than the step before it left")
+                raise refuse(step, "received other content than the step before it left; "
+                                   + _manual_recovery(staged, steps))
             if evidence.get("inputs") != input_evidence(own_inputs(step, store), runner=runner):
                 raise refuse(step, "does not name exactly the plan's inputs at their content now")
             expected = evidence.get("resulting")
@@ -751,17 +752,37 @@ def require_sequence_evidence(
     if now != dict(expected):
         # A post step writes the staged Store in place: one stopped part-way leaves bytes no
         # evidence describes, so nothing continues from them, and nothing restores them (#627).
-        producer = paths.record_path(staged.parent.name, sequence[0].name, root=staged.parent.parent)
         raise ReleaseIdentityError(
             f"Cannot accept the staged Store {staged}: its content now ({now['sha256']}) is not what step "
             f"{left_by!r}, its last evidenced step, left ({expected['sha256']}). A step that writes it in place "
             "was stopped part-way, or it was changed since, and no step continues from bytes nothing evidences. "
-            "Nothing was reused, deleted or published; the staged Store is kept. Recovery is manual (ADR 0045, "
-            "amendment of 17 Dec 2026): its operator moves the staged Store aside, kept, and the record of the "
-            f"step that made it, {producer}, with it; the next run then makes the completion again from its "
-            "plan, under the same release id."
+            "Nothing was reused, deleted or published; the staged Store is kept. " + _manual_recovery(staged, steps)
         )
     return now
+
+
+def _manual_recovery(staged: Path, steps: Sequence[Any]) -> str:
+    """The manual route out of a staged gated completion no evidence describes (#627; ADR 0045, amendment of 17 Dec 2026).
+
+    `staged` is the release's staged Store (`paths.partial_store_path`, as
+    both callers give it) and `steps` its completion phase's planned steps.
+    Every record of that phase still on disk is named, with the completion's
+    start record when one is left, so that none is reused once the Store it
+    describes is gone: a Rho record left in place, say, would let the next
+    run skip Rho and clump a Store that is not there. Moved aside, they are
+    kept as the evidence of what was there. The build phase's records and
+    the inputs stay, so the completion is made again from the same plan,
+    inputs and release id. Nothing here moves or restores anything.
+    """
+    store_id, root = staged.parent.name, staged.parent.parent
+    phase = [paths.record_path(store_id, step.name, root=root) for step in steps]
+    left = [path for path in [*phase, paths.completion_start_path(store_id, root=root)] if os.path.lexists(path)]
+    return (
+        "Recovery is manual (ADR 0045, amendment of 17 Dec 2026): its operator moves the staged Store aside, "
+        f"kept, and with it, kept, every record left of this completion phase: {', '.join(map(str, left))}. "
+        "The build phase's records and the inputs stay as they are, so the next run makes the completion again "
+        "from its plan and the same inputs, under the same release id."
+    )
 
 
 # -- lookup ------------------------------------------------------------------------------

@@ -226,7 +226,7 @@ from pathlib import Path
 
 command, args = (sys.argv[1] if len(sys.argv) > 1 else "--help"), sys.argv[2:]
 if command in ("--help", "-h") or "--help" in args:
-    print("Commands: info complete-hybrid complete-hybrid-resume clump regenerate-overview validate "
+    print("Commands: info complete-hybrid complete-hybrid-resume build-dense-rho clump regenerate-overview validate "
           "check-observed-view")
     sys.exit(0)
 def append(path, text):
@@ -311,6 +311,8 @@ elif command == "clump":
         append(args[0], "|clu")
         sys.exit("fake engine: interrupted")
     append(args[0], "|clump")
+elif command == "build-dense-rho":  # writes the Store in place, as Rho does
+    append(args[0], "|rho")
 elif command == "regenerate-overview":
     append(args[0], "|overview")
 elif command == "validate":

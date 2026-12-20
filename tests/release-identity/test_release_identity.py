@@ -908,7 +908,7 @@ from pathlib import Path
 
 command, args = (sys.argv[1] if len(sys.argv) > 1 else "--help"), sys.argv[2:]
 if command in ("--help", "-h") or "--help" in args:
-    print("Commands: info complete-hybrid complete-hybrid-resume clump regenerate-overview validate "
+    print("Commands: info complete-hybrid complete-hybrid-resume build-dense-rho clump regenerate-overview validate "
           "check-observed-view")
     sys.exit(0)
 def append(path, text):
@@ -993,6 +993,8 @@ elif command == "clump":
         append(args[0], "|clu")
         sys.exit("fake engine: interrupted")
     append(args[0], "|clump")
+elif command == "build-dense-rho":  # writes the Store in place, as Rho does
+    append(args[0], "|rho")
 elif command == "regenerate-overview":
     append(args[0], "|overview")
 elif command == "validate":
@@ -1042,6 +1044,8 @@ class CompletionSequence(Fixture):
 
     #: Whether the recipe also clumps against an LD Store (a post step's own input).
     CLUMPS = False
+    #: Whether it also builds Rho first, in place, as OGS-00011 does (Rho, then Clumps).
+    RHO = False
 
     def setUp(self) -> None:
         super().setUp()
@@ -1052,7 +1056,8 @@ class CompletionSequence(Fixture):
             self.td, completes=True, layout="hybrid", revision=2,
             build_options={"source-assembly": "hg38", "variant-reference": "/data/v.txt.gz"},
             complete_options={"ld-panel": str(self.panel), "ancestry": "EUR", "max-components": 200},
-            post={"clumps": True, "ld_stores": {"EUR": str(self.ld_store)}} if self.CLUMPS else None)
+            post={**({"rho": True} if self.RHO else {}), "clumps": True, "ld_stores": {"EUR": str(self.ld_store)}}
+            if self.CLUMPS else None)
         self.source = fake_store(self.live(), "OGS-00042-r2", "built", dense="OGS-00042-r2")
         registered(self.b, observed={"release_id": "OGS-00042-r2", "completion_state": "observed_only"})
         write_records(self.b, self.artifacts, "build")
@@ -1972,6 +1977,8 @@ class TestAnInterruptedInPlaceStepIsRecoveredByHand(CompletionSequence):
     """
 
     CLUMPS = True
+    #: The step whose evidence the staged Store is held to once the clump is stopped.
+    LAST = "complete"
 
     def setUp(self) -> None:
         super().setUp()
@@ -1983,20 +1990,52 @@ class TestAnInterruptedInPlaceStepIsRecoveredByHand(CompletionSequence):
 
     def interrupt_the_clump(self) -> None:
         self.assertTrue(self.execute("complete", resume=True).success)
+        for step in self.steps()[1:]:
+            if step.name == "completion-clump":
+                break
+            self.assertTrue(self.execute(step.name).success, step.name)
         self.assertFalse(self.execute("completion-clump", FAKE_INTERRUPT="clump").success)
         # Snakemake removes a failed job's record.
         paths.record_path(STORE_ID, "completion-clump", root=self.artifacts).unlink()
-        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|clu")
+        self.assertEqual((self.partial() / "data.bin").read_text(), f"{self.made()}|clu")
+
+    def made(self) -> str:
+        """What the steps before the clump left."""
+        return "built|completed|rho" if self.RHO else "built|completed"
+
+    def refusal(self) -> str:
+        with self.assertRaisesRegex(ReleaseIdentityError, f"not what step '{self.LAST}', its last evidenced step, "
+                                                          "left") as refused:
+            run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID},
+                                    registry_root=self.td / "stores")
+        return str(refused.exception)
+
+    def named(self, message: str) -> list[Path]:
+        """The records a refusal names, among every record of the release and the completion's start record."""
+        records = paths.records_dir(STORE_ID, root=self.artifacts)
+        return [p for p in [*sorted(records.glob("*.json")), paths.completion_start_path(STORE_ID, root=self.artifacts)]
+                if str(p) in message]
+
+    def follow(self, message: str) -> Path:
+        """Move aside, kept, the staged Store and exactly the records the refusal names."""
+        kept = self.td / "recovery"
+        kept.mkdir()
+        for path in [self.partial(), *self.named(message)]:
+            path.rename(kept / path.name)
+        return kept
+
+    def test_the_refusal_names_every_surviving_record_of_the_completion_phase_and_no_build_record(self) -> None:
+        self.interrupt_the_clump()
+        records = paths.records_dir(STORE_ID, root=self.artifacts)
+        phase = {p for p in records.glob("*.json") if p.stem == "complete" or p.stem.startswith("completion-")}
+        self.assertEqual(set(self.named(self.refusal())), phase)
+        self.assertEqual({p.stem for p in phase}, {"complete", "completion-rho"} if self.RHO else {"complete"})
 
     def test_the_next_run_refuses_before_registration_and_keeps_the_uncertain_bytes(self) -> None:
         other = self.tree(self.other)
         self.interrupt_the_clump()
         uncertain = self.tree(self.partial())
-        with self.assertRaisesRegex(ReleaseIdentityError, "not what step 'complete', its last evidenced step, "
-                                                          "left") as refused:
-            run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID},
-                                    registry_root=self.td / "stores")
-        message = str(refused.exception)
+        message = self.refusal()
         self.assertNotIn("force", message)
         for route in (str(self.partial()), "moves the staged Store aside",
                       str(paths.record_path(STORE_ID, "complete", root=self.artifacts)), "same release id"):
@@ -2009,20 +2048,81 @@ class TestAnInterruptedInPlaceStepIsRecoveredByHand(CompletionSequence):
         other = self.tree(self.other)
         self.interrupt_the_clump()
         uncertain = self.tree(self.partial())
-        complete = paths.record_path(STORE_ID, "complete", root=self.artifacts)
-        kept = self.td / "recovery"
-        kept.mkdir()
-        self.partial().rename(kept / self.partial().name)
-        complete.rename(kept / complete.name)
+        inputs = self.record("complete")["evidence"]["inputs"]
+        message = self.refusal()
+        named = {p: p.read_bytes() for p in self.named(message)}
+        kept = self.follow(message)
         run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID}, registry_root=self.td / "stores")
         self.assertTrue(self.execute("complete", resume=True).success)
         for step in self.steps()[1:]:
             self.assertTrue(self.execute(step.name).success, step.name)
         self.assertEqual(self.record("complete")["argv"][1], "complete-hybrid")
+        self.assertEqual(self.record("complete")["evidence"]["inputs"], inputs)
         self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
-        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|clump|overview")
+        self.assertEqual((self.live() / "data.bin").read_text(), f"{self.made()}|clump|overview")
         self.assertEqual(self.tree(kept / self.partial().name), uncertain)
+        self.assertEqual({p: (kept / p.name).read_bytes() for p in named}, named)
         self.assertEqual(self.tree(self.other), other)
+
+
+class TestAnInterruptedClumpAfterRhoIsRecoveredByHand(TestAnInterruptedInPlaceStepIsRecoveredByHand):
+    """As OGS-00011 runs them: Rho writes the staged Store in place, then Clumps is stopped part-way (#627 review).
+
+    Rho's record survives the stopped clump, so the route names it too: kept
+    in place, it would let the workflow skip Rho and run Clumps on the
+    missing Store.
+    """
+
+    RHO = True
+    LAST = "completion-rho"
+
+
+class TestAChangedStagedCompletionNamesItsStartRecord(TestAnInterruptedInPlaceStepIsRecoveredByHand):
+    """The same refusal before any post step ran: the completion's start record survives, and is named (#627 review).
+
+    Its verified receipt is the evidence of what made the staged Store, so
+    the route keeps it, moved aside with the rest, rather than leaving the
+    fresh start to replace it. `register` gives the same route.
+    """
+
+    def interrupt_the_clump(self) -> None:
+        self.assertTrue(self.execute("complete", resume=True).success)
+        with open(self.partial() / "data.bin", "a", encoding="utf-8") as handle:
+            handle.write("|changed")
+        self.assertIn("verified", json.loads(paths.completion_start_path(STORE_ID, root=self.artifacts).read_text()))
+
+    def test_the_refusal_names_every_surviving_record_of_the_completion_phase_and_no_build_record(self) -> None:
+        self.interrupt_the_clump()
+        self.assertEqual(self.named(self.refusal()), [
+            paths.record_path(STORE_ID, "complete", root=self.artifacts),
+            paths.completion_start_path(STORE_ID, root=self.artifacts)])
+
+    def test_the_next_run_refuses_before_registration_and_keeps_the_uncertain_bytes(self) -> None:
+        self.interrupt_the_clump()
+        self.assertIn("moves the staged Store aside", self.refusal())
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|changed")
+
+    def test_register_gives_the_same_route(self) -> None:
+        for how, pattern in (("after the last step", "its last evidenced step, left"),
+                             ("before a later step ran on it", "received other content than the step before it")):
+            with self.subTest(changed=how):
+                self.setUp()
+                if how == "after the last step":
+                    self.run_completion()
+                    with open(self.partial() / "data.bin", "a", encoding="utf-8") as handle:
+                        handle.write("|changed")
+                else:
+                    self.interrupt_the_clump()
+                    for step in self.steps()[1:]:
+                        self.assertTrue(self.execute(step.name).success, step.name)
+                with self.assertRaisesRegex(register.RegisterError, pattern) as refused:
+                    self.register_completion()
+                message = str(refused.exception)
+                self.assertIn("moves the staged Store aside", message)
+                records = paths.records_dir(STORE_ID, root=self.artifacts)
+                phase = {p for p in records.glob("*.json") if p.stem == "complete" or p.stem.startswith("completion-")}
+                self.assertEqual(set(self.named(message)), phase)
+                self.assertFalse(self.marker().exists())
 
 
 class TestTheProducerMustBeReviewedAndEvidenced(CompletionSequence):
@@ -2169,6 +2269,38 @@ class TestASupersededCompletionIsNeverReused(CompletionSequence):
         run.write_record_atomically({**failed, "success": 1}, overview)
         with self.assertRaisesRegex(ReleaseIdentityError, "does not say plainly whether it succeeded"):
             self.prepare()
+
+
+class TestThePreflightDropsTheRecordsItsRunRewrites(CompletionSequence):
+    """The entry point's preflight drops the records its run will write again, as `onstart` does (#627 review).
+
+    A record about to be rewritten cannot vouch for the bytes its rerun will
+    start from, so the staged Store is held to the last stage the run keeps.
+    """
+
+    CLUMPS = True
+    RHO = True
+
+    def prepare(self, *rerun: str) -> None:
+        run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID}, registry_root=self.td / "stores",
+                                rerun=[(str(self.artifacts), STORE_ID, record) for record in rerun])
+
+    def test_a_finished_clump_scheduled_again_is_refused_before_it_runs(self) -> None:
+        """As a touched LD Store, or a clump record Snakemake marked incomplete, schedules it again."""
+        self.run_completion()
+        self.prepare()
+        scheduled = ("completion-clump", "completion-overview", "completion-validate")
+        with self.assertRaisesRegex(ReleaseIdentityError, "not what step 'completion-rho', its last evidenced step"):
+            self.prepare(*scheduled)
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|rho|clump|overview")
+
+    def test_an_ordinary_continuation_and_a_completion_run_again_pass(self) -> None:
+        # The steps after Rho have not run yet: the run schedules them, and the staged Store is what Rho left.
+        self.assertTrue(self.execute("complete", resume=True).success)
+        self.assertTrue(self.execute("completion-rho").success)
+        self.prepare("completion-clump", "completion-overview", "completion-validate")
+        # A completion the run makes again (a verified retry, its record removed) is not held to its old record.
+        self.prepare("complete", "completion-rho", "completion-clump", "completion-overview", "completion-validate")
 
 
 class TestPreflightAndRecovery(CompletionSequence):

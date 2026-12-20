@@ -121,8 +121,15 @@ runs.
    part-way through writing the staged Store in place (`FAKE_INTERRUPT=clump`)
    is refused by the next run's preflight and by register, its bytes kept
    and other Stores untouched; the message names the manual route, and
-   following it (the staged Store and `records/complete.json` moved aside)
-   publishes under the same release id.
+   moving aside exactly what it names publishes under the same release id
+   from the same inputs. The route names every record of the completion
+   phase left (with Rho before Clumps, as OGS-00011 runs them, Rho's too)
+   and the start record when one is left (a staged Store changed before any
+   post step ran), and never a build record; `register` gives the same
+   route, for a changed Store and for a broken chain. The preflight drops
+   the records its run will write again (`rerun`), so a finished Clumps
+   scheduled again is refused before it runs, while an ordinary
+   continuation and a completion run again pass.
 7. **`register_release`, every stage**: a record without evidence; a
    receipt naming another rule, engine, planned or executed argv, inputs or
    input path, digest algorithm or a malformed digest; an unreviewed engine
@@ -166,7 +173,12 @@ runs.
     `complete` over that candidate is refused, its start record naming the
     panel it read, until it is moved aside. `TestTheWorkflowKeepsAnInterruptedClump`
     kills a Clumps job part-way; the next run refuses before any job, keeping
-    its bytes, and the manual route publishes.
+    its bytes, and the manual route publishes. `TestTheEntryPointKeepsAClumpAfterRho`
+    runs Rho then Clumps through `pixi run release`'s entry point, kills the
+    stack once Clumps' record is written and before Snakemake acknowledged it,
+    and retries with `--rerun-incomplete`: the preflight refuses before Clumps
+    runs again, and moving aside exactly what it names registers the same
+    pinned release id from the same inputs.
 13. **Input digests**: a file is named by its bytes; a directory by every
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.
