@@ -169,6 +169,9 @@ ENTRY_POINT_PID_ENV: str = "OGSTORES_ENTRY_POINT_PID"
 STAGED_REGISTRY_ROOT_ENV: str = "OGSTORES_STAGED_REGISTRY_ROOT"
 # The schedule the entry point's preflight checked, bound to its run (`preflighted_schedule`, #627).
 PREFLIGHTED_SCHEDULE_ENV: str = "OGSTORES_PREFLIGHTED_SCHEDULE"
+# Its longest value, about a thousand releases, well inside one environment string's limit;
+# a longer schedule is handed off as none, and `onstart` checks every release again.
+PREFLIGHTED_SCHEDULE_MAX: int = 65536
 
 
 def fault_boundary(name: str) -> None:
@@ -1301,7 +1304,10 @@ def refuse_unevidenced_outputs(
     Snakefile's `onstart`), passing the records its jobs will write again as
     `rerun` (`(root, store_id, record)`, as `job_record` names them): a step
     that runs again is not reused, so neither it nor what follows it is
-    held to its old record.
+    held to its old record. A gated producer the run would make again over
+    the staged Store it made, once its start record is gone, is refused
+    first (`release_identity.require_producer_receipt_kept`): Snakemake would
+    remove its record, the only receipt left.
     """
     passed = frozenset(forced)
     again = {(str(Path(root)), store_id, record) for root, store_id, record in rerun}
@@ -1310,26 +1316,51 @@ def refuse_unevidenced_outputs(
         if store_id in passed or not staged.is_dir():
             continue
         steps = plan(load_bundle(store_id, registry_root=registry_root), artifact_root=root)
+        rewritten = {step.name for step in steps if (str(Path(root)), store_id, step.name) in again}
         records = {
-            step.name: None if (str(Path(root)), store_id, step.name) in again
+            step.name: None if step.name in rewritten
             else read_record(paths.record_path(store_id, step.name, root=root))
             for step in steps
         }
+        # Before the records the run rewrites are dropped: a producer scheduled again must not
+        # take with it the only receipt of what made the staged Store (#627 review).
+        on_disk = {name: load_record(store_id, name, root=root) for name in rewritten}
+        start_left = _lstat_exists(paths.completion_start_path(store_id, root=root))
         for phase in dict.fromkeys(step.phase for step in steps):
-            release_identity.require_sequence_evidence(
-                [step for step in steps if step.phase == phase], records, staged,
-            )
+            phase_steps = [step for step in steps if step.phase == phase]
+            release_identity.require_producer_receipt_kept(
+                phase_steps, on_disk, rewritten, staged, start_left=start_left)
+            release_identity.require_sequence_evidence(phase_steps, records, staged)
 
 
-def preflighted_schedule(release_run: str, rerun: Iterable[tuple[Path | str, str, str | None]]) -> str:
-    """The `PREFLIGHTED_SCHEDULE_ENV` value: the records the preflight of run `release_run` checked (#627).
+def _schedule_digest(release_run: str, root: Path | str, store_id: str, records: Iterable[str | None]) -> str:
+    """One release's scheduled records under run `release_run`, as `preflighted_schedule` hands them off (#627)."""
+    jobs = sorted({record or "" for record in records})
+    return hashlib.sha256(json.dumps([str(release_run), str(Path(root)), store_id, jobs]).encode("utf-8")).hexdigest()
+
+
+def _records_by_release(rerun: Iterable[tuple[Path | str, str, str | None]]) -> dict[tuple[Path, str], list[str | None]]:
+    by_release: dict[tuple[Path, str], list[str | None]] = {}
+    for root, store_id, record in rerun:
+        by_release.setdefault((Path(root), store_id), []).append(record)
+    return by_release
+
+
+def preflighted_schedule(release_run: str, rerun: Iterable[tuple[Path | str, str, str | None]]) -> str | None:
+    """The `PREFLIGHTED_SCHEDULE_ENV` value: what the preflight of run `release_run` checked, release by release (#627).
 
     `rerun` is what `prepare_release_run` was given, `(root, store_id,
-    record)` as `job_record` names them. Only the same run with the same
-    records gives the same value.
+    record)` as `job_record` names them. Each scheduled release gives one
+    digest of its own records under this run, so `onstart` spares exactly
+    the releases whose jobs are those the preflight checked. None, and so no
+    hand-off and every release checked again, when the value would pass
+    `PREFLIGHTED_SCHEDULE_MAX`.
     """
-    jobs = sorted({(str(Path(root)), store_id, record or "") for root, store_id, record in rerun})
-    return hashlib.sha256(json.dumps([str(release_run), jobs]).encode("utf-8")).hexdigest()
+    value = ",".join(sorted(
+        _schedule_digest(release_run, root, store_id, records)
+        for (root, store_id), records in _records_by_release(rerun).items()
+    ))
+    return value if len(value) <= PREFLIGHTED_SCHEDULE_MAX else None
 
 
 def refuse_unevidenced_schedule(
@@ -1339,28 +1370,37 @@ def refuse_unevidenced_schedule(
     release_run: str | None,
     handoff: str | None,
     registry_root: Path | str | None = None,
-) -> bool:
+) -> list[str]:
     """The Snakefile's `onstart` check of the staged gated completions its jobs would reuse (#627).
 
     Snakemake plans the run again when it starts, so the schedule it runs
     can differ from the dry run the entry point's preflight checked: an LD
     Store touched in between schedules Clumps again over a Store it has
-    already clumped. `refuse_unevidenced_outputs` runs on the schedule the
-    run actually has (`scheduled`, `rerun`), as the preflight ran it,
-    unless `handoff` (`PREFLIGHTED_SCHEDULE_ENV`) shows that the preflight
-    of this same run (`release_run`) checked exactly these records. A
-    release the run forces is exempt, as in the preflight, when it holds
-    the run's snapshot (`forced_by_transaction`). A direct run, which has no
-    `release_run`, is always checked. Returns whether it checked; nothing is
-    deleted.
+    already clumped. `refuse_unevidenced_outputs` runs on each release whose
+    jobs in the schedule the run actually has (`scheduled`, `rerun`) are not
+    those `handoff` (`PREFLIGHTED_SCHEDULE_ENV`) shows the preflight of
+    this same run (`release_run`) checked, with the records it will write
+    again, as the preflight ran it; a release whose jobs are unchanged is not
+    read again, whatever another's jobs did. A release the run forces is
+    exempt, as in the preflight, when it holds the run's snapshot
+    (`forced_by_transaction`). A direct run, which has no `release_run`, and
+    a run with no hand-off check every release. Returns the ids of the
+    releases it checked; nothing is deleted.
     """
-    rerun = list(rerun)
-    if release_run and handoff is not None and handoff == preflighted_schedule(release_run, rerun):
-        return False
-    scheduled = list(scheduled)
+    by_release = _records_by_release(rerun)
+    spared = set(handoff.split(",")) if release_run and handoff else set()
+    changed = [
+        (root, store_id) for root, store_id in _scheduled_releases(scheduled)
+        if not release_run
+        or _schedule_digest(release_run, root, store_id, by_release.get((root, store_id), [])) not in spared
+    ]
+    if not changed:
+        return []
     refuse_unevidenced_outputs(
-        scheduled, forced=forced_by_transaction(release_run, scheduled), registry_root=registry_root, rerun=rerun)
-    return True
+        changed, forced=forced_by_transaction(release_run, changed), registry_root=registry_root,
+        rerun=[(root, store_id, record) for (root, store_id) in changed for record in by_release.get((root, store_id), [])],
+    )
+    return [store_id for _, store_id in changed]
 
 
 def prepare_release_run(
@@ -2690,6 +2730,7 @@ __all__ = [
     "PAUSE_AT_ENV",
     "PAUSE_FILE_ENV",
     "PREFLIGHTED_SCHEDULE_ENV",
+    "PREFLIGHTED_SCHEDULE_MAX",
     "MissingCommandError",
     "PublicationPendingError",
     "STORE_PRODUCING_STEPS",

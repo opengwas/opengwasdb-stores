@@ -3359,30 +3359,24 @@ class TestTheEntryPointKeepsAClumpAfterRho(WorkflowCompletion):
         self.assertEqual({p: p.read_bytes() for p in build}, build)
 
 
-class TestTheEntryPointRunsOnlyTheScheduleItChecked(WorkflowCompletion):
-    """Only the schedule the entry point's preflight checked is spared `onstart`'s evidence check (#627 review).
-
-    Snakemake plans its run again when it starts. Should that schedule differ
-    from the dry run the preflight checked (here an LD Store touched in
-    between, so Clumps runs again), `onstart` holds the staged Store to the
-    evidence of the schedule it actually runs before any job writes it. The
-    same schedule is not checked twice.
-    """
+class EntryPointRetry(WorkflowCompletion):
+    """Rho then Clumps through the entry point, whose retry can be paused just after its preflight (#627 review)."""
 
     CLUMPS = True
     RHO = True
     #: What `onstart` says when it checks a schedule the preflight did not.
     RECHECKED = "This run's schedule is not the one the entry point's preflight checked"
 
-    def release(self, *words: str, during: Callable[[], None] | None = None, **env: str) -> subprocess.CompletedProcess[str]:
+    def release(self, *words: str, during: Callable[[], None] | None = None, store_id: str = identity.STORE_ID,
+                **env: str) -> subprocess.CompletedProcess[str]:
         """Run the entry point; with `during`, call it while the run is paused just after its preflight."""
         run_env = {**self.env, release.SNAKEMAKE_DIRECTORY_ENV: str(self.workdir), **env}
         if during is None:
-            return run_release([identity.STORE_ID, *words], registry_root=self.td / "stores",
+            return run_release([store_id, *words], registry_root=self.td / "stores",
                                artifact_root=self.artifacts, env=run_env, new_session=True)
         pause = self.td / "paused"
         run_env.update({run.PAUSE_AT_ENV: "snapshots-taken", run.PAUSE_FILE_ENV: str(pause)})
-        argv = release_argv([identity.STORE_ID, *words], registry_root=self.td / "stores", artifact_root=self.artifacts)
+        argv = release_argv([store_id, *words], registry_root=self.td / "stores", artifact_root=self.artifacts)
         proc = subprocess.Popen(argv, cwd=REPO_ROOT, env=run_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, start_new_session=True)
         try:
@@ -3406,6 +3400,18 @@ class TestTheEntryPointRunsOnlyTheScheduleItChecked(WorkflowCompletion):
         staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
         self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
         return staged
+
+
+
+class TestTheEntryPointRunsOnlyTheScheduleItChecked(EntryPointRetry):
+    """Only the schedule the entry point's preflight checked is spared `onstart`'s evidence check (#627 review).
+
+    Snakemake plans its run again when it starts. Should that schedule differ
+    from the dry run the preflight checked (here an LD Store touched in
+    between, so Clumps runs again), `onstart` holds the staged Store to the
+    evidence of the schedule it actually runs before any job writes it. The
+    same schedule is not checked twice.
+    """
 
     def test_a_clump_scheduled_after_the_preflight_is_refused_before_it_writes(self) -> None:
         staged = self.fail_validation()
@@ -3437,6 +3443,90 @@ class TestTheEntryPointRunsOnlyTheScheduleItChecked(WorkflowCompletion):
         self.assertFalse(staged.exists())
         self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
         self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|rho|clump|overview")
+
+
+
+class TestARescheduledCompletionKeepsItsOnlyReceipt(EntryPointRetry):
+    """A finished gated `complete` scheduled again once a post step consumed its start record (#627 review).
+
+    A two-id Hybrid child (OGS-00043, completing OGS-00042's Store) reads a
+    dbSNP directory of its own; touching it schedules `complete` again. Its
+    success record is then the only evidence of what made the staged Store,
+    and Snakemake removes a job's output before the job runs, so the run is
+    refused before any job, by the release route's preflight and `onstart`
+    and by a direct run's `onstart`, with the Store's manual route; the
+    bytes and every record are kept.
+    """
+
+    CHILD = "OGS-00043"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.child_refs = identity.write_tree(self.td / "refs-child", {"grch38.bytes": b"ACGT", "dbsnp/table": b"rs1"})
+        self.child = identity.write_bundle(
+            self.td, completes=True, layout="hybrid", store_id=self.CHILD, derived_from=identity.STORE_ID,
+            complete_options={"ld-panel": str(self.panel), "ancestry": "EUR",
+                              "byte-genome": str(self.child_refs / "grch38.bytes"), "dbsnp": str(self.child_refs / "dbsnp")},
+            post={"rho": True, "clumps": True, "ld_stores": {"EUR": str(self.ld_store)}})
+
+    def release_child(self, *words: str, during: Callable[[], None] | None = None, **env: str) -> subprocess.CompletedProcess[str]:
+        return self.release(*words, during=during, store_id=self.CHILD, **env)
+
+    def touch_dbsnp(self) -> None:  # newer than the complete record, which the dry run had found current
+        os.utime(self.child_refs / "dbsnp")
+
+    def test_every_route_refuses_before_snakemake_removes_the_producer_record(self) -> None:
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        failed = self.release_child(FAKE_FAIL="validate")
+        self.assertNotEqual(failed.returncode, 0)
+        staged = paths.partial_store_path(self.CHILD, root=self.artifacts)
+        records = paths.records_dir(self.CHILD, root=self.artifacts)
+        complete = paths.record_path(self.CHILD, "complete", root=self.artifacts)
+        start = paths.completion_start_path(self.CHILD, root=self.artifacts)
+        kept = {p: p.read_bytes() for p in records.glob("*.json")}
+        self.assertEqual(sorted(p.name for p in kept), ["clump.json", "complete.json", "overview.json", "rho.json"],
+                         (failed.stdout + failed.stderr)[-3000:])
+        self.assertFalse(start.exists())  # Rho, the first gated post step, has removed it
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
+        registry = {p: p.read_bytes() for p in (self.td / "stores" / self.CHILD).iterdir()}
+
+        def assert_kept(result: subprocess.CompletedProcess[str]) -> str:
+            said = result.stdout + result.stderr
+            self.assertNotEqual(result.returncode, 0, said[-3000:])
+            self.assertEqual({p: p.read_bytes() for p in records.glob("*.json")}, kept)
+            self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
+            self.assertEqual({p: p.read_bytes() for p in (self.td / "stores" / self.CHILD).iterdir()}, registry)
+            self.assertFalse(paths.store_path(self.CHILD, root=self.artifacts).exists())
+            self.assertIn("would remove its record", said)
+            self.assertIn("Recovery is manual", said)
+            self.assertIn(str(complete), said)
+            return said
+
+        # The release route, touched after its preflight: `onstart` refuses.
+        assert_kept(self.release_child("--rerun-incomplete", during=self.touch_dbsnp))
+        # Touched before: the preflight refuses; and so does a direct run's `onstart`.
+        self.touch_dbsnp()
+        said = assert_kept(self.release_child("--rerun-incomplete"))
+        direct = subprocess.run(
+            [self.python, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+             "--config", f"registry_root={self.td / 'stores'}", f"artifact_root={self.artifacts}",
+             "--cores", "1", "--", self.CHILD],
+            cwd=self.workdir, env=self.env, capture_output=True, text=True, timeout=600)
+        assert_kept(direct)
+
+        # The operator moves aside, kept, exactly what the refusal names; the next run makes it again.
+        named = [p for p in [*records.glob("*.json"), start] if str(p) in said]
+        self.assertEqual(sorted(p.name for p in named), sorted(p.name for p in kept))
+        aside = self.td / "recovery"
+        aside.mkdir()
+        for path in [staged, *named]:
+            path.rename(aside / path.name)
+        recovered = self.release_child()
+        self.assertEqual(recovered.returncode, 0, (recovered.stdout + recovered.stderr)[-3000:])
+        self.assertEqual(run.read_record(complete)["argv"][1], "complete-hybrid")
+        self.assertEqual((paths.store_path(self.CHILD, root=self.artifacts) / "data.bin").read_text(),
+                         "built|completed|rho|clump|overview")
+        self.assertEqual({p.name: (aside / p.name).read_bytes() for p in named}, {p.name: kept[p] for p in named})
 
 
 if __name__ == "__main__":
