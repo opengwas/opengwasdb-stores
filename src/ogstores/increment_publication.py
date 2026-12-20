@@ -346,6 +346,11 @@ def _receipt(
         "manifest_sha256": work[manifest_file.name]["after"],
         "exclusions_sha256": work[sidecar.name]["after"],
     }
+    # A drop that changes the generated not-imputed declaration is recorded with the fold
+    # it explains, in the declaration and so in the register's lineage entry (#618).
+    declared = increment.not_imputed_change(b, change.number)
+    if declared is not None:
+        published[increment.NOT_IMPUTED_EVIDENCE_KEY] = declared
     entry = {
         **published,
         "increment": change.number,
@@ -454,6 +459,11 @@ def _prepare_under_lock(
             dest = folded / relative
             check_target(dest, folded)
             register.write_text_atomically(text, dest)
+        # Only a not-imputed table whose last name the increment drops (#618), in the same folded copy.
+        for relative in increment.fold_removals(b, number):
+            dest = folded / relative
+            check_target(dest, folded)
+            dest.unlink()
         with tempfile.TemporaryDirectory(prefix=".prepare-", dir=staged_work.parent) as work:
             work = Path(work) / "work"
             work.mkdir()

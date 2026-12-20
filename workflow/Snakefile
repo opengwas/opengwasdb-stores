@@ -63,9 +63,11 @@ from ogstores import (
 from ogstores.plan import (
     BUILD_PHASE,
     COMPLETION_PHASE,
+    NOT_IMPUTED_FLAG,
     OBSERVED_VIEW_CHECK_STEP,
     REGISTER_STEPS,
     completion_step_name,
+    path_options,
     plan,
     release_register,
 )
@@ -116,9 +118,22 @@ def get_steps(store_id: str, root: Path | str | None = None):
     """Derive the planned Step list for store_id without layout branching (ADR 0023).
 
     A gated completion's sequence is bound to its rule, so each of its steps
-    records the evidence `register` requires (#627).
+    records the evidence `register` requires (#627). A step that reads the
+    bundle's carried not-imputed table is planned only while the table is the
+    one build.yaml binds (#618): the table is a checked part of the bundle, not
+    a Snakemake input, so it is checked here, where every job of the release is
+    planned, dry runs included. Snakemake also plans the release's register job
+    from here, and a refusal there is never set aside for an output that exists.
     """
-    return release_identity.bind_evidence(plan(get_bundle(store_id), artifact_root=root or get_artifact_root()))
+    loaded = get_bundle(store_id)
+    root = root or get_artifact_root()
+    steps = plan(loaded, artifact_root=root)
+    if any(carried_not_imputed(loaded, root, step) for step in steps):
+        try:
+            resources.verify_not_imputed(loaded)
+        except resources.ReferenceResourceError as exc:
+            raise WorkflowError(str(exc))
+    return release_identity.bind_evidence(steps)
 
 
 def record(store_id: str, step: str, root: Path | str | None = None) -> str:
@@ -167,11 +182,16 @@ def step_input(wildcards) -> list:
     The first step of a completion phase takes its own build phase's `register`
     record, because it completes the Store that phase published (ADR 0037).
     A post step's record predecessor that is itself a post step's is `settled`.
+    Beside a record predecessor, the reference pins and a recipe's own
+    `--not-imputed` file are scheduled on (#618); the bundle's carried table
+    is not, as it is a checked part of the bundle.
     """
     steps = get_steps(wildcards.store_id, wildcards.root)
     names = [s.name for s in steps]
     idx = names.index(wildcards.step)
-    reference_inputs = [str(path) for path in steps[idx].reference_inputs]
+    loaded = get_bundle(wildcards.store_id)
+    staged_not_imputed = carried_not_imputed(loaded, wildcards.root, steps[idx])
+    reference_inputs = [str(path) for path in steps[idx].reference_inputs] + explicit_not_imputed(loaded, steps[idx])
     if idx > 0 and steps[idx - 1].phase == steps[idx].phase:
         previous = record(wildcards.store_id, names[idx - 1], wildcards.root)
         if names[idx - 1] in amendment.STORE_WRITING_STEPS:
@@ -181,10 +201,10 @@ def step_input(wildcards) -> list:
         previous = record(wildcards.store_id, REGISTER_STEPS[steps[idx - 1].phase], wildcards.root)
         return [previous, *reference_inputs]
 
-    parent = get_bundle(wildcards.store_id).derived_from
+    parent = loaded.derived_from
     if parent:
         return [record(parent, "register", wildcards.root), *reference_inputs]
-    inputs = [str(p) for p in steps[0].inputs]
+    inputs = [str(p) for p in steps[0].inputs if str(p) != staged_not_imputed]
     manifest_path = str(paths.build_manifest_path(wildcards.store_id, root=wildcards.root))
     if (
         manifest_path in inputs
@@ -219,10 +239,55 @@ def stage_regions_table(store_id: str, destination: Path) -> None:
         raise WorkflowError(str(exc))
 
 
+def carried_not_imputed(loaded: bundle.Bundle, root: Path | str, step) -> str | None:
+    """The staged not-imputed path `step` reads as the bundle's carried table, or None (#618).
+
+    The carried table is a checked part of its Release Bundle, not a Snakemake
+    input: the staged path is no rule's output, and the bundle's own
+    `sidecars/not_imputed.json` is not given to Snakemake either. So the input
+    set Snakemake records for a completion is the same whether the bundle
+    declares a table or not, and an accepted drop of its last name changes
+    nothing Snakemake compares. `get_steps` holds the table to build.yaml's
+    binding as the release is planned, and `check_staged_column_map` stages it
+    from the bound bytes again just before the step reads it; a gated
+    completion's evidence binds the staged copy's content.
+    """
+    staged = str(paths.not_imputed_path(loaded.store_id, root=root))
+    # Only the bundle's declaration makes that path the carried table: a recipe's
+    # own `complete.options.not-imputed` there stays an ordinary input.
+    if not bundle.declares_not_imputed(loaded) or staged not in {str(path) for path in step.inputs}:
+        return None
+    return staged
+
+
+def explicit_not_imputed(loaded: bundle.Bundle, step) -> list[str]:
+    """A recipe's own `--not-imputed` file, which a completion's scheduling inputs name; else none (#618).
+
+    A completion's record predecessor (its build phase's `register`, or a
+    two-id child's parent's) stands for the Store it reads, so its other inputs
+    are given to Snakemake here, as the reference pins are: a changed, newer
+    or deleted file is Snakemake's to schedule or refuse. The bundle's carried
+    table is not one: it is a checked part of the bundle (`carried_not_imputed`).
+    """
+    if bundle.declares_not_imputed(loaded):
+        return []
+    return [str(path) for path in path_options(step.argv, f"--{NOT_IMPUTED_FLAG}")]
+
+
 def check_staged_column_map(store_id: str, root: str, inputs) -> None:
-    """Refuse a step whose staged Column Map is not the bound one, naming it (#292)."""
+    """Refuse a step whose staged Column Map is not the bound one, naming it (#292); stage its carried table (#618).
+
+    The `step` rule's one check before the step runs, on the bundle's
+    authority. A step whose inputs name the staged not-imputed table gets the
+    bundle's bound bytes there afresh (`resources.stage_not_imputed_for_step`),
+    or is refused naming the table, before the step reads it. It is done here,
+    not in the rule: Snakemake records a rule's code, so a changed `step` body
+    would reschedule every release recorded before it.
+    """
+    loaded = get_bundle(store_id)
     try:
-        resources.verify_staged_column_map(get_bundle(store_id), root, inputs)
+        resources.verify_staged_column_map(loaded, root, inputs)
+        resources.stage_not_imputed_for_step(loaded, root, inputs)
     except resources.ReferenceResourceError as exc:
         raise WorkflowError(str(exc))
 

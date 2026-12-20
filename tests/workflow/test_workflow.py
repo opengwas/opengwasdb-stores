@@ -3185,6 +3185,87 @@ class TestTheWorkflowBindsTheSequence(WorkflowCompletion):
 
 
 
+class TestTheWorkflowStagesTheCarriedNotImputedTable(WorkflowCompletion):
+    """A bundle's bound `sidecars/not_imputed.json` reaches `complete-hybrid --not-imputed` through the real Snakefile (#618).
+
+    The `step` rule stages the bound bytes afresh under `work/` just before the
+    completion runs; a table that is not the bound one never starts it.
+    """
+
+    TABLE = b'{\n  "a1": "n column counts studies (fixture)"\n}\n'
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.b.root / "sidecars").mkdir()
+        self.carried = self.b.root / bundle.NOT_IMPUTED_SIDECAR
+        self.carried.write_bytes(self.TABLE)
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        build[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(self.TABLE).hexdigest()}
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+        self.staged = paths.not_imputed_path(identity.STORE_ID, root=self.artifacts)
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+
+    def test_the_completion_reads_the_bound_table_staged_afresh_and_publishes(self) -> None:
+        self.staged.parent.mkdir(parents=True, exist_ok=True)
+        self.staged.write_text('{"a9": "left by an earlier attempt"}\n')
+        completed = self.snakemake("completion-register")
+        self.assertEqual(completed.returncode, 0, completed.stderr[-3000:])
+        record = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        self.assertEqual(record["argv"][1], "complete-hybrid")
+        self.assertEqual(record["argv"][-2:], ["--not-imputed", str(self.staged)])
+        self.assertEqual(self.staged.read_bytes(), self.TABLE)
+        self.assertIn({"path": str(self.staged),
+                       "digest": {"algorithm": "ogstores-content-sha256-v1", "sha256": hashlib.sha256(self.TABLE).hexdigest()}},
+                      record["evidence"]["inputs"])
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_a_table_that_is_not_the_bound_one_never_starts_the_completion(self) -> None:
+        self.carried.write_text('{"a1": "edited after generation"}\n')
+        refused = self.snakemake("complete")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not the table build.yaml binds", refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts).exists())
+        self.assertFalse(paths.partial_store_path(identity.STORE_ID, root=self.artifacts).exists())
+        self.assertFalse(self.staged.exists())
+
+    def test_a_missing_table_is_refused_by_the_plan(self) -> None:
+        self.carried.unlink()
+        refused = self.snakemake("complete")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("does not carry", refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts).exists())
+
+
+class TestTheWorkflowKeepsAnExplicitNotImputedFile(WorkflowCompletion):
+    """A recipe's own `complete.options.not-imputed` at the staged path runs as its input through the real Snakefile (#618)."""
+
+    TABLE = b'{"a1": "explicit (fixture)"}\n'
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.staged = paths.not_imputed_path(identity.STORE_ID, root=self.artifacts)
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        build["complete"]["options"]["not-imputed"] = str(self.staged)
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+
+    def test_the_completion_reads_the_explicit_file_unchanged_and_publishes(self) -> None:
+        self.staged.parent.mkdir(parents=True, exist_ok=True)
+        self.staged.write_bytes(self.TABLE)
+        completed = self.snakemake("completion-register")
+        self.assertEqual(completed.returncode, 0, completed.stderr[-3000:])
+        record = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        self.assertEqual(record["argv"][record["argv"].index("--not-imputed") + 1], str(self.staged))
+        self.assertEqual(self.staged.read_bytes(), self.TABLE)
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_a_missing_explicit_file_never_starts_the_completion(self) -> None:
+        refused = self.snakemake("complete")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(str(self.staged), refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts).exists())
+
+
 class TestTheWorkflowKeepsAnInterruptedClump(WorkflowCompletion):
     """A Clumps step stopped part-way through writing the staged Store in place is recovered by hand (#627 review).
 

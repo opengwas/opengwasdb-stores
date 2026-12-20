@@ -246,6 +246,26 @@ def snakemake_directory(inv: Invocation | None = None) -> Path:
     return Path(os.environ.get(SNAKEMAKE_DIRECTORY_ENV) or paths.REPO_ROOT)
 
 
+def staged_history_options(inv: Invocation | None) -> list[str]:
+    """The options that keep a staged Snakemake's history in the staged checkout, whatever profile it inherits (#618).
+
+    Snakemake reads a profile's settings as defaults that its own command line
+    overrides, so a profile selected by `SNAKEMAKE_PROFILE` or a workflow
+    profile cannot move a staged run's working directory, or its database
+    backend's URL, away from the checkout `_stage_destinations` guards. The
+    URL given is the one the database backend would choose there by itself,
+    and the file backend does not read it, so the backend a profile selects is
+    kept. A run that is not staged is given nothing.
+    """
+    if inv is None or not inv.stage:
+        return []
+    directory = snakemake_directory(inv)
+    return [
+        "--directory", str(directory),
+        "--persistence-backend-db-url", f"sqlite:///{directory / '.snakemake' / 'metadata.db'}",
+    ]
+
+
 def _first_step_manifest_and_record(loaded: bundle.Bundle, root: Path) -> tuple[Path | None, Path]:
     """The build manifest a bundle's first planned step reads (None if it reads none), and its record."""
     first = plan_steps(loaded, artifact_root=root)[0]
@@ -381,7 +401,8 @@ def snakemake_argv(
     an operator cannot pass one (`UNSAFE_OPTIONS`). It follows the targets, since
     it takes every word up to the next option.
     """
-    argv = [sys.executable, "-m", "snakemake", "--snakefile", str(SNAKEFILE), "--cores", inv.cores]
+    argv = [sys.executable, "-m", "snakemake", "--snakefile", str(SNAKEFILE), "--cores", inv.cores,
+            *staged_history_options(inv)]
     if dry_run:
         argv.append("--dry-run")
     if inv.keep_going:
@@ -505,7 +526,8 @@ def _cleanup_metadata(inv: Invocation, files: Iterable[Path], *, root: Path) -> 
     files = [str(path) for path in files]
     if not files:
         return
-    argv = [sys.executable, "-m", "snakemake", "--snakefile", str(SNAKEFILE), "--cleanup-metadata", *files]
+    argv = [sys.executable, "-m", "snakemake", "--snakefile", str(SNAKEFILE), *staged_history_options(inv),
+            "--cleanup-metadata", *files]
     if inv.config:
         argv += ["--config", *(f"{key}={value}" for key, value in inv.config.items())]
     result = subprocess.run(argv, cwd=snakemake_directory(inv), env=snakemake_env(root), capture_output=True, text=True)
@@ -1520,4 +1542,5 @@ __all__ = [
     "settle",
     "snakemake_argv",
     "snakemake_directory",
+    "staged_history_options",
 ]

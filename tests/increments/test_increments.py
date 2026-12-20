@@ -108,6 +108,23 @@ def write_texts(root: Path, texts: dict[str, str]) -> None:
         path.write_text(text, encoding="utf-8")
 
 
+def read_rows(path: Path) -> list[dict[str, str]]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    return [dict(zip(header, line.split("\t"))) for line in lines[1:]]
+
+
+def carry_not_imputed(root: Path, named: dict[str, str]) -> bytes:
+    """The bundle at `root` carries a bound `sidecars/not_imputed.json`, as Manifest Generation writes it (#618)."""
+    data = bundle.render_not_imputed(named)
+    (root / "sidecars").mkdir(exist_ok=True)
+    (root / bundle.NOT_IMPUTED_SIDECAR).write_bytes(data)
+    build = yaml.safe_load((root / "build.yaml").read_text(encoding="utf-8"))
+    build[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(data).hexdigest()}
+    (root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+    return data
+
+
 def write_hybrid_bundle(registry: Path, *, store_id: str = STORE_ID, status: str = "validated",
                         layout: str = "hybrid", rows: list[dict[str, str]] | None = None,
                         columns: tuple[str, ...] | list[str] = COLUMNS) -> Path:
@@ -210,7 +227,10 @@ def materialise_work(bundle_root: Path, artifacts: Path) -> None:
 def publish(bundle_root: Path, number: int, artifacts: Path) -> None:
     """What the route does at publication, for the bundle and `work/` files (ADR 0045 §6)."""
     loaded = bundle.load(bundle_root.name, registry_root=bundle_root.parent)
+    removed = increment.fold_removals(loaded, number)
     write_texts(bundle_root, increment.fold(loaded, number))
+    for relative in removed:
+        (bundle_root / relative).unlink()
     materialise_work(bundle_root, artifacts)
     store_id = bundle_root.name
     directory = bundle_root / increment.INCREMENTS_DIRNAME / f"{number:04d}"
@@ -444,6 +464,132 @@ class TestTheFold(IncrementTestCase):
         self.assertEqual(self.errors(), [])
         publish(root, 2, self.artifacts)
         self.assertEqual(self.errors(), [])
+
+
+class TestTheFoldRebindsTheNotImputedTable(IncrementTestCase):
+    """An accepted drop of a named Analysis leaves the active not-imputed table in the same fold (ADR 0045 §2, #618).
+
+    The dropped row stays as an excluded audit row; the table names only
+    Analyses the folded release builds, rebound in build.yaml. Its last name
+    takes the table and binding with it. The predecessor's table is in the
+    increment's history (the archived bundle), not the active one.
+    """
+
+    R1, R2 = "n column counts studies (fixture 1)", "n column counts studies (fixture 2)"
+
+    def bundle_with(self, named: dict[str, str]) -> Path:
+        root = write_hybrid_bundle(self.registry, rows=[row("A1"), row("A2"), row("A3"),
+                                                         row("X1", excluded="no_build_eligible_rows")])
+        carry_not_imputed(root, named)
+        recipe = root / "build.yaml"
+        recipe.write_text("# A reviewed recipe's comment, kept by the fold.\n" + recipe.read_text(encoding="utf-8"))
+        self.assertEqual(self.errors(), [])
+        return root
+
+    def drop(self, root: Path, *ids: str) -> None:
+        accept(write_increment(root, rows=[], drops=[
+            {"analysis_id": a, "reason": "fixture", "defect": False} for a in ids]))
+
+    def recipe(self, root: Path) -> dict[str, Any]:
+        return yaml.safe_load((root / "build.yaml").read_text(encoding="utf-8"))
+
+    def test_a_drop_of_one_named_analysis_rebinds_the_rest(self) -> None:
+        root = self.bundle_with({"A1": self.R1, "A2": self.R2})
+        before = self.recipe(root)
+        self.drop(root, "A2")
+        texts = increment.fold(self.load(), 1)
+        self.assertEqual(increment.fold_removals(self.load(), 1), ())
+        kept = bundle.render_not_imputed({"A1": self.R1})
+        self.assertEqual(texts[bundle.NOT_IMPUTED_SIDECAR], kept.decode())
+        after = yaml.safe_load(texts["build.yaml"])
+        self.assertEqual(after, {**before, bundle.NOT_IMPUTED_KEY: {"sha256": hashlib.sha256(kept).hexdigest()}})
+        publish(root, 1, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        audit = {r["analysis_id"]: r for r in read_rows(root / "analyses.tsv")}
+        self.assertEqual(audit["A2"]["exclude_from_build"], "true")
+        self.assertEqual(self.load().not_imputed_path, root / bundle.NOT_IMPUTED_SIDECAR)
+
+    def test_the_last_named_drop_takes_the_table_and_its_binding(self) -> None:
+        root = self.bundle_with({"A2": self.R2})
+        before = self.recipe(root)
+        self.drop(root, "A2", "A3")
+        texts = increment.fold(self.load(), 1)
+        self.assertNotIn(bundle.NOT_IMPUTED_SIDECAR, texts)
+        self.assertEqual(increment.fold_removals(self.load(), 1), (bundle.NOT_IMPUTED_SIDECAR,))
+        expected = {k: v for k, v in before.items() if k != bundle.NOT_IMPUTED_KEY}
+        self.assertEqual(yaml.safe_load(texts["build.yaml"]), expected)
+        self.assertTrue(texts["build.yaml"].startswith("# A reviewed recipe's comment, kept by the fold.\n"))
+        publish(root, 1, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        self.assertFalse((root / bundle.NOT_IMPUTED_SIDECAR).exists())
+        self.assertNotIn(bundle.NOT_IMPUTED_KEY, self.recipe(root))
+        self.assertTrue((root / "increments" / "0001" / increment.INCREMENT_FILE).is_file())
+
+    def test_a_drop_of_an_unnamed_analysis_leaves_the_table_and_recipe_byte_for_byte(self) -> None:
+        root = self.bundle_with({"A1": self.R1})
+        self.drop(root, "A2")
+        texts = increment.fold(self.load(), 1)
+        self.assertNotIn("build.yaml", texts)
+        self.assertNotIn(bundle.NOT_IMPUTED_SIDECAR, texts)
+        self.assertEqual(increment.fold_removals(self.load(), 1), ())
+        self.assertIsNone(increment.not_imputed_change(self.load(), 1))
+
+    def test_the_fold_names_the_declaration_it_replaces_the_names_it_removes_and_what_it_leaves(self) -> None:
+        both = bundle.render_not_imputed({"A1": self.R1, "A2": self.R2})
+        rest = bundle.render_not_imputed({"A2": self.R2})
+        root = self.bundle_with({"A1": self.R1, "A2": self.R2})
+        self.drop(root, "A3", "A1")
+        self.assertEqual(increment.not_imputed_change(self.load(), 1), {
+            "sha256_before": hashlib.sha256(both).hexdigest(), "removed": ["A1"],
+            "sha256_after": hashlib.sha256(rest).hexdigest(),
+        })
+        publish(root, 1, self.artifacts)
+        self.drop_next(root, 2, "A2")
+        self.assertEqual(increment.not_imputed_change(self.load(), 2), {
+            "sha256_before": hashlib.sha256(rest).hexdigest(), "removed": ["A2"], "sha256_after": None,
+        })
+
+    def drop_next(self, root: Path, number: int, *ids: str) -> None:
+        accept(write_increment(root, number, rows=[], drops=[
+            {"analysis_id": a, "reason": "fixture", "defect": False} for a in ids]))
+
+    def test_published_not_imputed_evidence_must_explain_only_the_increment_s_own_drops(self) -> None:
+        root = self.bundle_with({"A2": self.R2})
+        before = hashlib.sha256(bundle.render_not_imputed({"A2": self.R2})).hexdigest()
+        self.drop(root, "A2")
+        publish(root, 1, self.artifacts)
+        directory = root / "increments" / "0001"
+        published = yaml.safe_load((directory / increment.INCREMENT_FILE).read_text())["published"]
+        good = {"sha256_before": before, "removed": ["A2"], "sha256_after": None}
+        edit_increment(directory, published={**published, "not_imputed": good})
+        self.assertEqual(self.errors(), [])
+        for bad, fragment in (
+            ({**good, "removed": ["A1"]}, "names A1, which the increment does not drop"),
+            ({**good, "removed": []}, "is not a non-empty list"),
+            ({**good, "sha256_before": "x"}, "`sha256_before` 'x' is not a sha256"),
+            ({**good, "sha256_after": before}, "a fold that changes no declaration records none"),
+            ({"sha256_before": before, "removed": ["A2"]}, "must be a mapping of exactly"),
+        ):
+            with self.subTest(fragment=fragment):
+                edit_increment(directory, published={**published, "not_imputed": bad})
+                self.assert_refused(fragment)
+                self.assertTrue(all("`published.not_imputed`" in e for e in self.errors()), self.errors())
+
+    def test_a_table_that_is_not_the_bound_one_does_not_fold(self) -> None:
+        root = self.bundle_with({"A1": self.R1, "A2": self.R2})
+        (root / bundle.NOT_IMPUTED_SIDECAR).write_text('{"A1": "edited", "A2": "edited"}\n')
+        self.drop(root, "A2")
+        for fold in (increment.fold, increment.fold_removals):
+            with self.assertRaisesRegex(increment.IncrementError, "build.yaml binds"):
+                fold(self.load(), 1)
+
+    def test_a_correction_still_refuses_before_any_table_is_read(self) -> None:
+        root = self.bundle_with({"A1": self.R1})
+        directory = write_increment(root, rows=[], drops=[{"analysis_id": "A1", "reason": "x", "defect": False}])
+        edit_increment(directory, corrections=[])
+        for fold in (increment.fold, increment.fold_removals):
+            with self.assertRaisesRegex(increment.IncrementError, "declares a correction"):
+                fold(self.load(), 1)
 
 
 class TestTheAmendmentCheck(IncrementTestCase):

@@ -66,6 +66,11 @@ PUBLISHED_KEYS: tuple[str, ...] = (
     "release_id", "source_release_id", "increment_release_id", "source_fingerprint", "published_at",
     "archive", "manifest_sha256", "exclusions_sha256",
 )
+#: The `published` key under which a publication records how its drops changed the bundle's
+#: generated not-imputed declaration (#618): ``{sha256_before, removed, sha256_after}``
+#: (:func:`not_imputed_change`). The register record's `increments` entry carries the same.
+NOT_IMPUTED_EVIDENCE_KEY: str = "not_imputed"
+NOT_IMPUTED_EVIDENCE_FIELDS: tuple[str, ...] = ("sha256_before", "removed", "sha256_after")
 #: The attested keys of `source-record.json`, as ADR 0109 §9 names them.
 SOURCE_RECORD_KEYS: tuple[str, ...] = (
     "rsid_conflict_policy", "source_assembly", "variant_reference_sha256", "reference_panel_sha256",
@@ -491,6 +496,11 @@ def _check_declaration(b: Bundle, inc: Increment) -> list[str]:
             for key in ("manifest_sha256", "exclusions_sha256"):
                 if not isinstance(published[key], str) or not _SHA256_RE.fullmatch(published[key]):
                     errors.append(f"{where}: `published.{key}` is not a sha256")
+            if NOT_IMPUTED_EVIDENCE_KEY in published:
+                errors += [
+                    f"{where}: `published.{NOT_IMPUTED_EVIDENCE_KEY}` {problem}"
+                    for problem in not_imputed_evidence_errors(published[NOT_IMPUTED_EVIDENCE_KEY], inc.drop_ids)
+                ]
     elif published not in (None, {}):
         errors.append(f"{where}: only a published increment carries a `published` block")
     return errors
@@ -1009,13 +1019,143 @@ def fold(b: Bundle, number: int) -> dict[str, str]:
     An increment with a `corrections` key refuses, whatever its value: only
     `ogstores.correction.rehearse` folds a correction, after validating it.
     """
+    inc = _ordinary(b, number)
+    texts = _fold(b, inc, frozenset())
+    rebound, _removed, _change = _fold_not_imputed(b, inc)
+    return texts | rebound
+
+
+def fold_removals(b: Bundle, number: int) -> tuple[str, ...]:
+    """The bundle files increment `number`'s fold removes, by path relative to the bundle (#618).
+
+    Pure, like :func:`fold`, and only ever ``bundle.NOT_IMPUTED_SIDECAR``: an
+    accepted drop of the last Analysis the bundle's not-imputed table names
+    leaves no table, so the fold removes it and its build.yaml binding
+    (:func:`fold` rewrites build.yaml). Empty for every other increment.
+    """
+    return _fold_not_imputed(b, _ordinary(b, number))[1]
+
+
+def not_imputed_change(b: Bundle, number: int) -> dict[str, Any] | None:
+    """How increment `number`'s fold changes the bundle's generated not-imputed declaration, or None (#618).
+
+    Pure, like :func:`fold`. ``sha256_before`` is the binding the fold replaces,
+    ``removed`` the named Analyses its drops take out of the table, in the
+    table's order, and ``sha256_after`` the binding it leaves: ``None`` when
+    the last name goes, with the table and its binding. None when the fold
+    changes neither file. Increment publication records it in the same
+    transaction as the fold (``published.not_imputed`` and the register
+    record's `increments` entry); it is the evidence through which a later
+    plan is compared with the original completion record (`amendment`).
+    """
+    return _fold_not_imputed(b, _ordinary(b, number))[2]
+
+
+def not_imputed_evidence_errors(value: Any, drop_ids: Sequence[str]) -> list[str]:
+    """Why `value` is not a publication's not-imputed evidence for an increment dropping `drop_ids` (#618)."""
+    if not isinstance(value, Mapping) or set(value) != set(NOT_IMPUTED_EVIDENCE_FIELDS):
+        return [f"must be a mapping of exactly {', '.join(NOT_IMPUTED_EVIDENCE_FIELDS)}, not {value!r}"]
+    errors: list[str] = []
+    before, removed, after = (value[key] for key in NOT_IMPUTED_EVIDENCE_FIELDS)
+    if not _is_sha256(before):
+        errors.append(f"`sha256_before` {before!r} is not a sha256")
+    if after is not None and not _is_sha256(after):
+        errors.append(f"`sha256_after` {after!r} is neither a sha256 nor null")
+    elif after == before:
+        errors.append("`sha256_after` is `sha256_before`: a fold that changes no declaration records none")
+    if (
+        not isinstance(removed, list) or not removed or not all(isinstance(a, str) and a for a in removed)
+        or len(set(removed)) != len(removed)
+    ):
+        errors.append(f"`removed` {removed!r} is not a non-empty list of distinct analysis ids")
+    elif undeclared := [a for a in removed if a not in drop_ids]:
+        errors.append(f"`removed` names {', '.join(undeclared)}, which the increment does not drop")
+    return errors
+
+
+def _ordinary(b: Bundle, number: int) -> Increment:
+    """Increment `number`, refused if it declares a correction: only `correction.rehearse` folds one."""
     inc = get(b, number)
     if inc.declares_correction:
         raise IncrementError(
             f"increment {directory_name(number)} declares a correction (`{CORRECTIONS_KEY}`); no route applies "
             "one yet (ADR 0045, 17 December amendment; #626), so it may only be rehearsed in memory"
         )
-    return _fold(b, inc, frozenset())
+    return inc
+
+
+def _fold_not_imputed(
+    b: Bundle, inc: Increment,
+) -> tuple[dict[str, str], tuple[str, ...], dict[str, Any] | None]:
+    """The not-imputed table and build.yaml an ordinary increment's drops fold into, what they remove, and how (#618).
+
+    The bundle's table names Analyses its completion leaves Observed-Only, and
+    the folded release builds a dropped Analysis no more (it stays an excluded
+    audit row). So a drop of a named Analysis takes its entry out of the
+    active table, rebound in build.yaml; the last entry's drop takes the table
+    and its binding. The table is held to its binding first. A drop of no named
+    Analysis, and a bundle that declares no table, change neither file. The
+    third value is :func:`not_imputed_change`'s evidence of the change.
+    """
+    dropped = {str(drop.get("analysis_id")) for drop in inc.drops}
+    if not dropped or not bundle_module.declares_not_imputed(b):
+        return {}, (), None
+    where = f"increment {directory_name(inc.number)}"
+    try:
+        named = bundle_module.bound_not_imputed(b) or {}
+    except ValueError as exc:
+        raise IncrementError(f"{where} cannot fold {bundle_module.NOT_IMPUTED_SIDECAR}: {exc}") from exc
+    kept = {analysis_id: reason for analysis_id, reason in named.items() if analysis_id not in dropped}
+    if kept == named:
+        return {}, (), None
+    data = bundle_module.render_not_imputed(kept) if kept else None
+    before = str(bundle_module.not_imputed_binding(b.build))
+    after = hashlib.sha256(data).hexdigest() if data is not None else None
+    recipe = _rebind_not_imputed(b.root / "build.yaml", before, after, where)
+    change = {"sha256_before": before, "removed": [a for a in named if a in dropped], "sha256_after": after}
+    if data is None:
+        return {"build.yaml": recipe}, (bundle_module.NOT_IMPUTED_SIDECAR,), change
+    return {"build.yaml": recipe, bundle_module.NOT_IMPUTED_SIDECAR: data.decode("utf-8")}, (), change
+
+
+def _rebind_not_imputed(path: Path, old: str, new: str | None, where: str) -> str:
+    """build.yaml's text with its ``not_imputed`` binding set to `new`, or removed; every other byte kept (#618).
+
+    The binding is the two lines Manifest Generation writes (``not_imputed:``
+    and an indented ``sha256: <old>``), edited in place, so a reviewed
+    recipe's comments and order are not re-rendered. Anything else refuses,
+    and the result must read as the old recipe with only that binding changed.
+    """
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    key = f"{bundle_module.NOT_IMPUTED_KEY}:"
+    at = [i for i, line in enumerate(lines) if line.rstrip("\r\n").rstrip() == key]
+    values = {f"sha256: {old}", f"sha256: '{old}'", f'sha256: "{old}"'}
+    if (
+        len(at) != 1 or at[0] + 1 >= len(lines) or lines[at[0] + 1].strip() not in values
+        or not lines[at[0] + 1][:1].isspace()
+        or (at[0] + 2 < len(lines) and lines[at[0] + 2][:1].isspace() and lines[at[0] + 2].strip())
+    ):
+        raise IncrementError(
+            f"{where} cannot rebind build.yaml's {bundle_module.NOT_IMPUTED_KEY}: it is not the two-line "
+            f"binding of sha256 {old} the generator writes"
+        )
+    i = at[0]
+    if new is None:
+        del lines[i:i + 2]
+    else:
+        indent = lines[i + 1][: len(lines[i + 1]) - len(lines[i + 1].lstrip())]
+        ending = lines[i + 1][len(lines[i + 1].rstrip("\r\n")):]
+        plain = yaml.safe_load(f"sha256: {new}") == {"sha256": new}
+        lines[i + 1] = f"{indent}sha256: {new if plain else repr(new)}{ending}"
+    result = "".join(lines)
+    before = yaml.safe_load(text)
+    expected = {k: v for k, v in before.items() if k != bundle_module.NOT_IMPUTED_KEY}
+    if new is not None:
+        expected[bundle_module.NOT_IMPUTED_KEY] = {"sha256": new}
+    if yaml.safe_load(result) != expected:
+        raise IncrementError(f"{where} cannot rebind build.yaml's {bundle_module.NOT_IMPUTED_KEY} in place")
+    return result
 
 
 def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]:
@@ -1161,6 +1301,8 @@ __all__ = [
     "INCREMENT_FILE",
     "Increment",
     "IncrementError",
+    "NOT_IMPUTED_EVIDENCE_FIELDS",
+    "NOT_IMPUTED_EVIDENCE_KEY",
     "PUBLISHED_KEYS",
     "SOURCE_RECORD_FILE",
     "SOURCE_RECORD_KEYS",
@@ -1171,8 +1313,11 @@ __all__ = [
     "directory_name",
     "eligibility_errors",
     "fold",
+    "fold_removals",
     "get",
     "load",
+    "not_imputed_change",
+    "not_imputed_evidence_errors",
     "open_increment",
     "removal_code",
     "removed_reason",

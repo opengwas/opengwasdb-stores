@@ -247,6 +247,11 @@ class ReleaseConfig:
     #: The completion recipe a reference-completed release declares (#340,
     #: ADR 0037), or ``None`` for a release that declares no completion block.
     completion: CompletionRecipe | None = None
+    #: The reviewed Analyses a Hybrid completion leaves Observed-Only, each with its
+    #: reason (``release_policy.not_imputed``, #618; opengwasdb's ``--not-imputed``
+    #: JSON object), or ``None``. Declared apart from the sample-size-column
+    #: exclusions: a column that is not a sample size never decides imputation.
+    not_imputed_path: Path | None = None
     #: ``resolver`` (#557): the resolver the release's records come from, or
     #: ``None`` for the pinned engine with the build's Variant Reference.
     resolver: DeclaredResolver | None = None
@@ -314,7 +319,7 @@ RELEASE_POLICY_OPTIONAL = (
     "store_composition", "trust_source_ancestry_without_af", "imputation_score_declarations",
     "maf_filter_exempt_genotyping_technologies", "maf_filter_exempt_analyses",
     "effect_placeholder_exclusions", "keep_unassigned_ancestry_as_warning",
-    "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions",
+    "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed",
 )
 RESOURCE_REQUIRED = ("resource_id", "kind", "location")
 RESOURCE_OPTIONAL = (
@@ -875,6 +880,9 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         ),
         sample_size_column_exclusions_path=_optional_path(
             policy, "sample_size_column_exclusions", _where(path, "release_policy"), repo_root
+        ),
+        not_imputed_path=_optional_path(
+            policy, "not_imputed", _where(path, "release_policy"), repo_root
         ),
         maf_threshold_overrides_path=_maf_threshold_overrides_path(
             policy, maf_threshold, _where(path, "release_policy"), repo_root

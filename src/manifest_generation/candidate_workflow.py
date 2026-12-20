@@ -66,9 +66,14 @@ import yaml
 from ogstores import engine
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
+    NOT_IMPUTED_KEY,
+    NOT_IMPUTED_SIDECAR,
+    read_not_imputed_table,
     SUPERPOPULATIONS,
     ColumnMapBinding,
     is_valid_column_map_file,
+    not_imputed_unbuilt,
+    render_not_imputed,
 )
 from manifest_generation import quality_checks
 from manifest_generation.completion import (
@@ -474,6 +479,11 @@ class CandidateConfiguration:
     #: ``analysis_id -> recorded reason``; each listed Analysis emits
     #: ``sample_size_column_exclusion_reason``, so a build stores no per-variant N for it.
     sample_size_column_exclusions: Mapping[str, str] = field(default_factory=dict)
+    #: ``analysis_id -> reason`` from ``release_policy.not_imputed`` (#618): the
+    #: Analyses a Hybrid completion leaves Observed-Only. Its own declaration, never
+    #: derived from ``sample_size_column_exclusions``; carried as
+    #: ``sidecars/not_imputed.json`` and bound in ``build.yaml``.
+    not_imputed: Mapping[str, str] = field(default_factory=dict)
     #: ``release_policy.store_composition.require_maf_filtered`` (issue #203): a
     #: shared Store admits only Analyses whose rows were MAF-filtered, so an
     #: included Analysis with no applied MAF floor is excluded as
@@ -581,6 +591,7 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
         sample_size_column_exclusions=read_sample_size_column_exclusions(
             base.sample_size_column_exclusions_path
         ),
+        not_imputed=read_not_imputed_declaration(base.not_imputed_path),
         require_maf_filtered=base.require_maf_filtered,
         indexed_subsets=base.indexed_subsets,
         indexed_subsets_opt_out=base.indexed_subsets_opt_out,
@@ -666,6 +677,39 @@ def read_sample_size_column_exclusions(path: Path | None) -> dict[str, str]:
     decision 6). Validation is the MAF exemption table's.
     """
     return _read_reviewed_analysis_table(path, "sample size column exclusion")
+
+
+def read_not_imputed_declaration(path: Path | None) -> dict[str, str]:
+    """The reviewed Analyses a Hybrid completion leaves Observed-Only, or ``{}`` (#618).
+
+    ``release_policy.not_imputed`` names a JSON object of ``analysis_id`` to reason,
+    the engine's ``complete-hybrid --not-imputed`` file contract, read by
+    :func:`ogstores.bundle.read_not_imputed_table`: a duplicate key, a blank id or
+    reason, or an empty object is refused.
+    """
+    if path is None:
+        return {}
+    try:
+        return read_not_imputed_table(path)
+    except ValueError as exc:
+        raise CandidateError(f"release_policy.not_imputed: {exc}") from exc
+
+
+def render_not_imputed_sidecar(config: "CandidateConfiguration", analyses_tsv: str) -> dict[str, str]:
+    """``{"not_imputed.json": text}`` for a release that declares ``not_imputed``, else ``{}`` (#618).
+
+    Every name must be an Analysis this release builds: a completion holds only
+    those, and a name for anything else records a reason for nothing.
+    """
+    if not config.not_imputed:
+        return {}
+    unbuilt = not_imputed_unbuilt(config.not_imputed, csv.DictReader(analyses_tsv.splitlines(), delimiter="\t"))
+    if unbuilt:
+        raise CandidateError(
+            f"release_policy.not_imputed names {', '.join(unbuilt)}, which this release does not build; "
+            "a completion holds only built Analyses, so remove the name or the exclusion"
+        )
+    return {Path(NOT_IMPUTED_SIDECAR).name: render_not_imputed(config.not_imputed).decode("utf-8")}
 
 
 def _read_reviewed_analysis_table(path: Path | None, what: str) -> dict[str, str]:
@@ -3075,10 +3119,13 @@ def build_candidate_tables(
     config: CandidateConfiguration,
     index_summary: Mapping[str, Any],
     acquisition_evidence: Mapping[str, str] | None = None,
+    parent_columns: Sequence[str] | None = None,
 ) -> CandidateTables:
     """Render every bundle table/sidecar in manifest order, deterministically.
 
     ``acquisition_evidence`` is carried as it is (:func:`acquisition_evidence`).
+    ``parent_columns``, an Increment's parent header, replaces the columns
+    this release would choose (:func:`increment_analyses_columns`).
 
     Nothing here depends on completion order or worker count: rows are indexed
     by the frozen inventory's order and every derived value is a pure function
@@ -3141,7 +3188,12 @@ def build_candidate_tables(
     ]
 
     return CandidateTables(
-        analyses_tsv=_render_tsv(analyses_columns(outcomes, analyses_rows), analyses_rows),
+        analyses_tsv=_render_tsv(
+            increment_analyses_columns(parent_columns, outcomes, analyses_rows)
+            if parent_columns is not None
+            else analyses_columns(outcomes, analyses_rows),
+            analyses_rows,
+        ),
         source_readiness_tsv=_render_tsv(SOURCE_READINESS_COLUMNS, readiness_rows),
         ancestry_tsv=_render_tsv(ANCESTRY_SIDECAR_COLUMNS, ancestry_rows),
         sd_estimation_tsv=_render_tsv(SD_ESTIMATION_SIDECAR_COLUMNS, sd_rows),
@@ -3163,6 +3215,23 @@ def build_candidate_tables(
         analysis_targets_tsv=_render_tsv(ANALYSIS_TARGETS_COLUMNS, targets) if targets else "",
         acquisition_evidence=dict(acquisition_evidence or {}),
     )
+
+
+def increment_analyses_columns(
+    parent: Sequence[str], outcomes: Sequence[AnalysisOutcome], rows: Sequence[Mapping[str, str]]
+) -> tuple[str, ...]:
+    """An Increment's ``analyses.tsv`` header: its parent's, exactly (ADR 0045 §2, #618).
+
+    An optional column the parent has and these rows leave blank is kept, blank;
+    one these rows need and the parent lacks is refused, never dropped.
+    """
+    missing = [column for column in analyses_columns(outcomes, rows) if column not in parent]
+    if missing:
+        raise CandidateError(
+            f"the Increment's Analyses need analyses.tsv column(s) {missing}, which the parent bundle's "
+            "analyses.tsv does not have; an Increment's columns are the bundle's (ADR 0045 §2)"
+        )
+    return tuple(parent)
 
 
 def analyses_columns(
@@ -3828,6 +3897,12 @@ def render_build_yaml(store_id: str, config: CandidateConfiguration) -> dict[str
     # no key at all; ``[]`` is a Dense/Hybrid release's reviewed opt-out.
     if config.indexed_subsets is not None:
         document["indexed_subsets"] = [dict(entry) for entry in config.indexed_subsets]
+    # The table a later Hybrid completion is given as --not-imputed (#618), bound by
+    # checksum so a table changed, dropped or added after generation is refused.
+    if config.not_imputed:
+        document[NOT_IMPUTED_KEY] = {
+            "sha256": hashlib.sha256(render_not_imputed(config.not_imputed)).hexdigest()
+        }
     # The Column Map the release reads through, by name and checksum (#292); a
     # carried map also names its file, which the emitter writes under column_maps/.
     binding = column_map_binding(config)
@@ -4211,6 +4286,9 @@ __all__ = [
     "map_candidate_trait_ontologies",
     "read_effect_placeholder_exclusions",
     "read_sample_size_column_exclusions",
+    "read_not_imputed_declaration",
+    "increment_analyses_columns",
+    "render_not_imputed_sidecar",
     "read_maf_filter_exempt_analyses",
     "read_resolution_receipt",
     "recompute_fingerprint_digest",

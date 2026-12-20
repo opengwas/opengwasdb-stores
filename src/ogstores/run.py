@@ -1315,7 +1315,8 @@ def refuse_unevidenced_outputs(
         staged = paths.partial_store_path(store_id, root=root)
         if store_id in passed or not staged.is_dir():
             continue
-        steps = plan(load_bundle(store_id, registry_root=registry_root), artifact_root=root)
+        loaded = load_bundle(store_id, registry_root=registry_root)
+        steps = plan(loaded, artifact_root=root)
         rewritten = {step.name for step in steps if (str(Path(root)), store_id, step.name) in again}
         records = {
             step.name: None if step.name in rewritten
@@ -1330,6 +1331,7 @@ def refuse_unevidenced_outputs(
             phase_steps = [step for step in steps if step.phase == phase]
             release_identity.require_producer_receipt_kept(
                 phase_steps, on_disk, rewritten, staged, start_left=start_left)
+            release_identity.require_bound_not_imputed(loaded, phase_steps, records, staged)
             release_identity.require_sequence_evidence(phase_steps, records, staged)
 
 

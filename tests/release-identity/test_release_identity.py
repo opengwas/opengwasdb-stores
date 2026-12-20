@@ -25,6 +25,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -40,7 +41,7 @@ from unittest.mock import patch
 import yaml
 
 from analysis_catalog import build as catalog_build
-from ogstores import bundle, engine, manifest, paths, register, release, release_identity, run
+from ogstores import bundle, engine, manifest, paths, register, release, release_identity, resources, run
 from ogstores import store_info as store_info_module
 from ogstores.plan import OBSERVED_VIEW_CHECK_STEP, plan
 from ogstores.release_identity import ReleaseIdentityError
@@ -2640,6 +2641,271 @@ class TestEveryMaterialInputIsBound(CompletionSequence):
             self.execute("complete")
         self.assertEqual((self.partial() / "data.bin").read_text(), "older output")
         self.assertFalse(paths.record_path(STORE_ID, "complete", root=self.artifacts).exists())
+
+
+# -- a carried not-imputed table (#618) -------------------------------------------------
+
+
+#: Why the owner left an Analysis uncompleted (14 Dec 2026): its `n` counts studies.
+STUDY_COUNTS = "n column counts studies (fixture)"
+
+
+def carry_not_imputed(b: bundle.Bundle, named: dict[str, str] | None = None, *, bind: Any = True,
+                      table: bytes | None = None) -> bundle.Bundle:
+    """`b` carrying `sidecars/not_imputed.json` as Manifest Generation writes it, bound in build.yaml (#618).
+
+    `bind` True binds the table's checksum, False binds nothing, anything else is written as the binding.
+    """
+    data = bundle.render_not_imputed(named or {"a1": STUDY_COUNTS}) if table is None else table
+    (b.root / "sidecars").mkdir(exist_ok=True)
+    (b.root / bundle.NOT_IMPUTED_SIDECAR).write_bytes(data)
+    build = yaml.safe_load((b.root / "build.yaml").read_text())
+    if bind is True:
+        build[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(data).hexdigest()}
+    elif bind is not False:
+        build[bundle.NOT_IMPUTED_KEY] = bind
+    (b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+    return bundle.load(b.store_id, registry_root=b.root.parent)
+
+
+class TestACarriedNotImputedTable(Fixture):
+    """A bundle's bound `sidecars/not_imputed.json` is a Hybrid completion's `--not-imputed`, staged under `work/`."""
+
+    def staged(self, store_id: str = STORE_ID) -> Path:
+        return paths.not_imputed_path(store_id, root=self.artifacts)
+
+    def test_the_completion_reads_the_staged_table_and_the_build_phase_is_unchanged(self) -> None:
+        panel = self.td / "ld-panel"
+        options = {"ld-panel": str(panel), "ancestry": "EUR"}
+        b = write_bundle(self.td, completes=True, layout="hybrid", complete_options=options)
+        without = plan(b, artifact_root=self.artifacts)
+        carried = carry_not_imputed(b)
+        self.assertEqual([e for e in bundle.check(carried) if "not_imputed" in e], [])
+        steps = plan(carried, artifact_root=self.artifacts)
+        self.assertEqual([s for s in steps if s.phase == "build"], [s for s in without if s.phase == "build"])
+        [complete] = [s for s in steps if s.name == "complete"]
+        [before] = [s for s in without if s.name == "complete"]
+        self.assertEqual(self.staged(), self.artifacts / STORE_ID / "work" / "not_imputed.json")
+        self.assertEqual(complete.argv, [*before.argv, "--not-imputed", str(self.staged())])
+        self.assertEqual(complete.inputs, [self.live(), panel, self.staged()])
+        self.assertEqual(complete.reference_inputs, ())
+        self.assertEqual(release_identity.bind_evidence([complete])[0].evidence_rule, RULE)
+        self.assertEqual([s for s in steps if s.name != "complete"], [s for s in without if s.name != "complete"])
+
+    def test_an_observed_only_release_carries_it_for_a_later_completion_and_plans_as_before(self) -> None:
+        b = write_bundle(self.td, completes=False, layout="hybrid")
+        without = plan(b, artifact_root=self.artifacts)
+        self.assertEqual(plan(carry_not_imputed(b), artifact_root=self.artifacts), without)
+
+    def test_a_two_id_child_reads_its_own_staged_table(self) -> None:
+        write_bundle(self.td, completes=False, layout="hybrid", store_id="OGS-00041")
+        panel = self.td / "ld-panel"
+        child = carry_not_imputed(write_bundle(self.td, completes=True, layout="hybrid", derived_from="OGS-00041",
+                                               complete_options={"ld-panel": str(panel), "ancestry": "EUR"}))
+        [complete] = [s for s in plan(child, artifact_root=self.artifacts) if s.name == "complete"]
+        self.assertEqual(complete.argv[-2:], ["--not-imputed", str(self.staged())])
+        self.assertEqual(complete.inputs, [paths.store_path("OGS-00041", root=self.artifacts), panel, self.staged()])
+
+    def test_a_table_and_its_binding_must_agree(self) -> None:
+        for name, carry, refusal in (
+            ("binding, no table", lambda b: self.drop_table(carry_not_imputed(b)), "does not carry"),
+            ("table, no binding", lambda b: carry_not_imputed(b, bind=False), "does not bind"),
+            ("malformed binding", lambda b: carry_not_imputed(b, bind={"sha256": "ABC"}), "64 lower-case hex"),
+            ("linked table", lambda b: self.link_table(b), "resolves outside the bundle|must be a regular file"),
+        ):
+            for completes in (True, False):
+                with self.subTest(name, completes=completes):
+                    b = carry(write_bundle(self.td, completes=completes, layout="hybrid",
+                                           complete_options={"ld-panel": "/data/ld", "ancestry": "EUR"}))
+                    self.assertTrue(any(re.search(refusal, error) for error in bundle.check(b)), bundle.check(b))
+                    if completes:
+                        with self.assertRaisesRegex(ValueError, refusal):
+                            plan(b, artifact_root=self.artifacts)
+                    shutil.rmtree(self.td / "stores" / STORE_ID)
+
+    def test_a_changed_table_fails_the_bundle_check(self) -> None:
+        b = write_bundle(self.td, completes=True, layout="hybrid")
+        bound = hashlib.sha256(bundle.render_not_imputed({"a1": STUDY_COUNTS})).hexdigest()
+        for table, refusal in ((b'{"a1": "edited"}\n', "but build.yaml binds"),
+                               (b'{"a2": "not built"}\n', "does not build"),
+                               (b'{"a1": " "}\n', "no reason")):
+            with self.subTest(table=table):
+                binding = {"sha256": hashlib.sha256(table).hexdigest()} if refusal != "but build.yaml binds" else {
+                    "sha256": bound}
+                errors = bundle.check(carry_not_imputed(b, table=table, bind=binding))
+                self.assertTrue(any(refusal in error for error in errors), errors)
+
+    def test_a_carried_table_is_not_also_a_recipe_option(self) -> None:
+        b = carry_not_imputed(write_bundle(self.td, completes=True, layout="hybrid", complete_options={
+            "ld-panel": "/data/ld", "ancestry": "EUR", "not-imputed": "/data/elsewhere.json"}))
+        with self.assertRaisesRegex(ValueError, "not-imputed.*sidecars/not_imputed.json"):
+            plan(b, artifact_root=self.artifacts)
+
+    def test_only_a_completion_that_takes_it_may_carry_one(self) -> None:
+        b = carry_not_imputed(write_bundle(self.td, completes=True, layout="dense"))
+        with self.assertRaisesRegex(ValueError, "complete-dense.*takes no --not-imputed"):
+            plan(b, artifact_root=self.artifacts)
+
+    def test_a_column_exclusion_alone_names_nothing(self) -> None:
+        """A sample-size-column exclusion never routes an Analysis to Observed-Only (#618)."""
+        b = write_bundle(self.td, completes=True, layout="hybrid")
+        header, row = b.analyses_path.read_text().splitlines()
+        b.analyses_path.write_text(f"{header}\tsample_size_column_exclusion_reason\n{row}\tn holds fractions\n")
+        [complete] = [s for s in plan(self.reload(b), artifact_root=self.artifacts) if s.name == "complete"]
+        self.assertNotIn("--not-imputed", complete.argv)
+
+    def test_staging_copies_only_the_bound_bytes_afresh_for_the_step_that_reads_them(self) -> None:
+        b = carry_not_imputed(write_bundle(self.td, completes=True, layout="hybrid"))
+        carried = (b.root / bundle.NOT_IMPUTED_SIDECAR).read_bytes()
+        self.assertIsNone(resources.stage_not_imputed_for_step(b, self.artifacts, [self.live()]))
+        self.assertFalse(self.staged().exists())
+        self.assertEqual(resources.stage_not_imputed_for_step(b, self.artifacts, [self.staged()]), self.staged())
+        self.assertEqual(self.staged().read_bytes(), carried)
+        # A copy left by an earlier attempt, or changed since, is replaced by the bound bytes.
+        self.staged().write_text('{"a9": "stale"}\n')
+        resources.stage_not_imputed_for_step(b, self.artifacts, [self.staged()])
+        self.assertEqual(self.staged().read_bytes(), carried)
+        # A table edited after generation is not the bound one: refused, and the staged copy is untouched.
+        (b.root / bundle.NOT_IMPUTED_SIDECAR).write_text('{"a1": "edited after generation"}\n')
+        with self.assertRaisesRegex(resources.ReferenceResourceError, "not the table build.yaml binds"):
+            resources.stage_not_imputed_for_step(b, self.artifacts, [self.staged()])
+        self.assertEqual(self.staged().read_bytes(), carried)
+        (b.root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        with self.assertRaisesRegex(resources.ReferenceResourceError, "does not carry"):
+            resources.stage_not_imputed_for_step(self.reload(b), self.artifacts, [self.staged()])
+        unbound = write_bundle(self.td, completes=True, layout="hybrid")
+        with self.assertRaisesRegex(resources.ReferenceResourceError, "carries no"):
+            resources.stage_not_imputed(unbound, self.staged())
+
+    def drop_table(self, b: bundle.Bundle) -> bundle.Bundle:
+        (b.root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        return self.reload(b)
+
+    def link_table(self, b: bundle.Bundle) -> bundle.Bundle:
+        carried = carry_not_imputed(b)
+        outside = self.td / "outside.json"
+        shutil.move(b.root / bundle.NOT_IMPUTED_SIDECAR, outside)
+        (b.root / bundle.NOT_IMPUTED_SIDECAR).symlink_to(outside)
+        return self.reload(carried)
+
+
+class TestACarriedNotImputedTableIsBound(CompletionSequence):
+    """The staged table a Hybrid completion reads is bound by its evidence; a changed copy is refused (#618)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.b = carry_not_imputed(self.b)
+        resources.stage_not_imputed(self.b, paths.not_imputed_path(STORE_ID, root=self.artifacts))
+
+    def test_the_completion_records_the_staged_table_and_a_changed_copy_is_refused(self) -> None:
+        staged = paths.not_imputed_path(STORE_ID, root=self.artifacts)
+        self.run_completion()
+        complete = self.record("complete")
+        self.assertEqual(complete["argv"][-2:], ["--not-imputed", str(staged)])
+        recorded = {item["path"]: item["digest"] for item in complete["evidence"]["inputs"]}
+        self.assertEqual(recorded[str(staged)]["sha256"], hashlib.sha256(staged.read_bytes()).hexdigest())
+        self.register_completion()
+
+    def test_a_staged_copy_changed_after_the_completion_is_refused(self) -> None:
+        self.run_completion()
+        paths.not_imputed_path(STORE_ID, root=self.artifacts).write_text('{"a1": "another reason"}\n')
+        self.assert_refused("step 'complete'.*inputs")
+
+    def regenerate(self) -> None:
+        """A regenerated declaration, internally consistent: the bundle's table and its binding both change."""
+        self.b = carry_not_imputed(self.b, {"a1": "another reason"})
+
+    def preflight(self) -> None:
+        run.refuse_unevidenced_schedule([(self.artifacts, STORE_ID)], [], release_run=None, handoff=None,
+                                        registry_root=self.td / "stores")
+
+    def test_a_regenerated_declaration_does_not_register_the_older_result(self) -> None:
+        """The staged copy still holds the decisions the producer used, and so does its evidence (#618)."""
+        self.run_completion()
+        staged = paths.not_imputed_path(STORE_ID, root=self.artifacts)
+        before = staged.read_bytes()
+        self.regenerate()
+        self.assertEqual(staged.read_bytes(), before)
+        self.assert_refused("not_imputed.json.*build.yaml binds")
+        with self.assertRaisesRegex(ValueError, "not_imputed.json.*build.yaml binds"):
+            self.preflight()
+
+    def test_a_declaration_removed_after_the_completion_does_not_register_it(self) -> None:
+        self.run_completion()
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        del build[bundle.NOT_IMPUTED_KEY]
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+        (self.b.root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        self.b = bundle.load(STORE_ID, registry_root=self.td / "stores")
+        # The plan no longer passes --not-imputed, so register's argv check refuses it first.
+        self.assert_refused("argv drifted")
+        # Preflight: the plan has no --not-imputed now, so the producer's argv is not the plan's.
+        with self.assertRaisesRegex(ValueError, "another argv than the plan's"):
+            self.preflight()
+
+    def test_a_missing_sidecar_after_the_completion_is_refused_before_anything_is_reused(self) -> None:
+        self.run_completion()
+        (self.b.root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        self.b = bundle.load(STORE_ID, registry_root=self.td / "stores")
+        for refused in (self.register_completion, self.preflight):
+            with self.assertRaisesRegex(ValueError, "which the bundle does not carry"):
+                refused()
+        self.assertTrue(self.partial().is_dir())
+        self.assertFalse(self.marker().exists())
+
+    def test_an_unchanged_declaration_still_registers_after_a_preflight(self) -> None:
+        self.run_completion()
+        self.preflight()
+        with patch.object(register, "complete_publication", return_value=None):
+            self.register_completion()
+
+    def test_an_interrupted_completion_does_not_resume_on_another_declaration(self) -> None:
+        """Restaged from the regenerated binding, as the step rule stages it, the input differs from the start."""
+        self.assertFalse(self.execute("complete", FAKE_INTERRUPT="complete-hybrid").success)
+        self.regenerate()
+        resources.stage_not_imputed(self.b, paths.not_imputed_path(STORE_ID, root=self.artifacts))
+        with self.assertRaisesRegex((run.ResumeRefusedError, ReleaseIdentityError), "not the content it started from"):
+            self.execute("complete")
+        self.assertTrue(paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).is_dir())
+
+
+class TestAnExplicitNotImputedFileAtTheStagedPath(CompletionSequence):
+    """A recipe's own `complete.options.not-imputed` at `work/not_imputed.json` is its input, not a carried table (#618).
+
+    The bundle declares no table, so nothing stages over the file, and preflight
+    and register hold it as any other input: by the producer's evidence.
+    """
+
+    TABLE = b'{"a1": "explicit"}\n'
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.staged = paths.not_imputed_path(STORE_ID, root=self.artifacts)
+        self.staged.parent.mkdir(parents=True, exist_ok=True)
+        self.staged.write_bytes(self.TABLE)
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        build["complete"]["options"]["not-imputed"] = str(self.staged)
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+        self.b = bundle.load(STORE_ID, registry_root=self.td / "stores")
+
+    def test_it_is_not_staged_over_and_the_completion_registers_with_it(self) -> None:
+        complete = next(step for step in self.steps() if step.name == "complete")
+        self.assertIsNone(resources.stage_not_imputed_for_step(self.b, self.artifacts, complete.inputs))
+        self.run_completion()
+        record = self.record("complete")
+        self.assertEqual(record["argv"][record["argv"].index("--not-imputed") + 1], str(self.staged))
+        recorded = {item["path"]: item["digest"] for item in record["evidence"]["inputs"]}
+        self.assertEqual(recorded[str(self.staged)]["sha256"], hashlib.sha256(self.TABLE).hexdigest())
+        self.assertEqual(self.staged.read_bytes(), self.TABLE)
+        run.refuse_unevidenced_schedule([(self.artifacts, STORE_ID)], [], release_run=None, handoff=None,
+                                        registry_root=self.td / "stores")
+        with patch.object(register, "complete_publication", return_value=None):
+            self.register_completion()
+
+    def test_a_changed_explicit_file_is_refused_as_any_input_is(self) -> None:
+        self.run_completion()
+        self.staged.write_bytes(b'{"a1": "changed"}\n')
+        self.assert_refused("step 'complete'.*inputs")
 
 
 # -- Dense resume: same argv is not same data -------------------------------------------

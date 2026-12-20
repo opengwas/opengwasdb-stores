@@ -448,10 +448,19 @@ release_policy:
   # not. The 8 MR-MEGA Analyses are refused by the resolver (owner: drop); the
   # 35 joint 2-df tests resolve with the effect-consistency check skipped.
   p_value_tests: resources/generators/gwas-catalog-eur-hybrid/p-value-tests.tsv
-  # opengwasdb ADR 0117 (decision 6): two sources whose `n` column holds fractions, not
-  # sample sizes. Their rows emit sample_size_column_exclusion_reason, so a Dense or
-  # Hybrid build stores no per-variant N for them (the OGS-00011 repair uses the same two).
+  # opengwasdb ADR 0117 (decision 6): sources whose `n` column is not a sample size. Two
+  # hold fractions (GCST004772, GCST006979; the OGS-00011 repair uses the same two), and
+  # fifteen hold a count of studies (GCST011071 to GCST011086, GCST011079 aside; the
+  # amendment of 14 Dec 2026, #618). Their rows emit sample_size_column_exclusion_reason,
+  # so a Dense or Hybrid build stores no per-variant N for them. This table decides the
+  # N column only: whether a completion imputes an Analysis is never inferred from it.
   sample_size_column_exclusions: resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv
+  # The owner's ruling of 14 Dec 2026 (#579; opengwasdb ADR 0116): the fifteen study-count
+  # Analyses are not completed at all. Declared here, apart from the column exclusions
+  # above (GCST004772 and GCST006979 stay eligible), as the engine's `--not-imputed` JSON
+  # object. The generator carries it as sidecars/not_imputed.json, bound in build.yaml, and
+  # a Hybrid completion phase is given its staged copy (#618). The build phase never reads it.
+  not_imputed: resources/generators/gwas-catalog-eur-hybrid/not-imputed.json
   # The 27 included Analyses with a +-2.2250738585072014e-308 placeholder
   # effect, excluded as effect_placeholder_rows until core refuses it (#285).
   effect_placeholder_exclusions: resources/generators/gwas-catalog-eur-hybrid/effect-placeholder-exclusions.tsv

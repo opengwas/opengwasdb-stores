@@ -33,7 +33,7 @@ stores/OGS-00042/
   analyses.tsv      one row per Analysis; opengwasdb owns the shared schema
   summary.yaml      generated review view derived only from analyses.tsv
   validation.yaml   evidence, written back by the register step
-  sidecars/         optional generated evidence (ancestry, SD, sparse regions)
+  sidecars/         optional generated evidence (ancestry, SD, sparse regions, not-imputed table)
   column_maps/      the Column Map a mapped Source Collection is read through
   increments/       Increment Bundles: membership changes under the same id (ADR 0045)
 ```
@@ -528,6 +528,7 @@ registry fact or an `opengwasdb` flag. It does not record *where* artifacts land
 | `indexed_subsets` | No | Optional named Indexed Variant Subset declarations (stores #209, epic #214). A list of `{name, resource_id, variant_list, reference_assembly, checksum?, options?}`. Dense and Hybrid only; a Ragged release rejects any declaration. Every declaration adds one `build-indexed-subset` Step before `overview` and `validate`. See "Indexed Variant Subset declarations". |
 | `release_revision` | No | A whole number of 2 or more, for a rebuild that must not claim a served `release_id` (#627). The release's Stores then take `<store_id>-r<N>` and `<store_id>-r<N>-completed` instead of `<store_id>` and `<store_id>-completed`; nothing else changes. `register` refuses a staged Store whose `release_id` the Store has already served and names the next free revision. Absent for a release's first Stores, whose identities are unchanged. |
 | `column_map` | When an Analysis reads through `opengwasdb.column-map` | The Column Map binding `{name, sha256, file}` (#292), with no `file` for a built-in map. Required exactly when an `analyses.tsv` row names `opengwasdb.column-map`, or leaves its reader blank under a recipe `source-reader-capability` of `opengwasdb.column-map`. See "Column Map binding". |
+| `not_imputed` | Exactly when the bundle carries `sidecars/not_imputed.json` | The not-imputed table binding `{sha256}` (#618): the lower-case hex sha256 of `sidecars/not_imputed.json`, the Analyses a Hybrid completion leaves Observed-Only (`release_policy.not_imputed`). A table without the binding, a binding without the table, or bytes that differ are refused. The completion is given the staged copy as `--not-imputed`. An accepted Increment drop of a named Analysis rebinds it, and the last name's drop removes it; the publication records the change (`published.not_imputed`). See [Not-imputed table](spec/store-release-workflow.md#not-imputed-table). |
 
 A Build Recipe must **not** declare an `artifacts` block: `bundle.check()`
 rejects it, because the artifact root is deployment configuration (issue #126).
@@ -1039,7 +1040,7 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
 | `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). |
-| `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. |
+| `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. When its fold changed the bundle's generated not-imputed declaration, `not_imputed: {sha256_before, removed, sha256_after}` too: the binding it replaced, the named Analyses its drops took out, and the binding it left (`null` once the last name went). The register record's `increments` entry carries the same; see [Not-imputed table](spec/store-release-workflow.md#not-imputed-table) (#618). |
 
 `content_sha256` is `ogstores.increment.content_sha256`: the sha256 of a
 path-sorted listing of `<sha256>  <relative path>` for every file of the

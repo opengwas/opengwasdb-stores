@@ -103,6 +103,7 @@ from manifest_generation.candidate_workflow import (
     read_analysis_metadata,
     read_resolution_receipt,
     render_build_yaml,
+    render_not_imputed_sidecar,
     render_column_maps,
     render_release_yaml,
     render_resolver_manifest,
@@ -398,6 +399,13 @@ def increment_selection(pipeline: Pipeline, rows: list, manifest: list) -> list:
     return [row for row in manifest if row.analysis_id in wanted]
 
 
+def parent_analyses_columns(pipeline: Pipeline) -> tuple[str, ...]:
+    """The header of the parent bundle's ``analyses.tsv``, which an Increment's must equal (ADR 0045 §2, #618)."""
+    b = bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root)
+    with b.analyses_path.open(encoding="utf-8") as handle:
+        return tuple(handle.readline().rstrip("\r\n").split("\t"))
+
+
 def stage_prepare(pipeline: Pipeline) -> tuple[list, dict]:
     rows = read_inventory(pipeline.inventory_path)
     ready_ids = [row.analysis_id for row in rows if row.ready]
@@ -616,6 +624,11 @@ def stage_render(
         acquisition_evidence=acquisition_evidence(
             pipeline.config.base, [row.analysis_id for row in rows if row.ready]
         ),
+        # An Increment's rows join the parent's table, so they take its header,
+        # an optional column the parent has blank where they have no value (#618).
+        parent_columns=(
+            parent_analyses_columns(pipeline) if pipeline.args.increment else None
+        ),
     )
     print(
         f"Release policy: {tables.included_rows} included, {tables.excluded_rows} excluded"
@@ -740,7 +753,8 @@ def stage_render(
             trait_ontology_mapping=trait_ontology_run.provenance(),
             completion=pipeline.config.completion,
         ),
-        sidecars=sidecars | dict(tables.acquisition_evidence),
+        sidecars=sidecars | dict(tables.acquisition_evidence)
+        | render_not_imputed_sidecar(pipeline.config, tables.analyses_tsv),
     )
     write_rendered(candidate, pipeline.rendered_path)
     print(f"Rendered: {pipeline.rendered_path}")
