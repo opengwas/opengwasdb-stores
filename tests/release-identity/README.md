@@ -148,6 +148,11 @@ runs.
    which then publishes nothing.
 
 `tests/post-additions` and `tests/publish-rewrite` hold the addition's
-identity check and the rewrite's archived-collision check. Each guard was
+identity check and the rewrite's archived-collision check. `TestAStagedAddition`
+publishes and recovers a staged Rho addition under the id serving served,
+and refuses one whose marker lacks the addition's evidence or whose staged
+content changed. `tests/increments/test_increment_publication.py` replays an
+interrupted staged Increment after serving archived its id, or archived a
+Store with no record yet: refused, with nothing moved. Each guard was
 proved by mutation (`resume-17/identity627-logs/fix1-mutations.log` and
 `resume-17/identity627-logs/paired/mutations.log` in the orchestrate run).

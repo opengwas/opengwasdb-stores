@@ -1095,6 +1095,52 @@ def written_by_run(marker: Mapping[str, Any], release_run: str | None) -> bool:
     return written.tzinfo is not None and written >= started
 
 
+def _marker_record(marker: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    try:
+        record = yaml.safe_load(marker.get(key) or "")
+    except yaml.YAMLError:
+        return {}
+    return record if isinstance(record, Mapping) else {}
+
+
+def _published_release_id(marker: Mapping[str, Any]) -> str:
+    """The `release_id` a marker's Validation Record publishes, or a refusal: no id, no publication."""
+    observed = _marker_record(marker, "validation_yaml").get("observed")
+    rid = observed.get("release_id") if isinstance(observed, Mapping) else None
+    if not isinstance(rid, str) or not rid:
+        raise release_identity.ReleaseIdentityError(
+            "the pending publication's Validation Record names no release_id, so whether the Store served it "
+            "is unknown"
+        )
+    return rid
+
+
+def same_id_addition(marker: Mapping[str, Any], b: bundle.Bundle) -> bool:
+    """Whether a marker publishes an in-place addition under the id of the release it adds to (ADR 0044, #627).
+
+    An addition keeps its release's `release_id`, so a staged copy of a
+    serving Store that gains a Rho Matrix publishes an id serving has served:
+    that is the release, not a collision. It is one only when the marker
+    says so throughout: its Validation Record's last `post_additions` entry,
+    written with the marker, names the id; the record it replaces published
+    that id (`bundle.record_release_ids`, read as `b`'s); the marker's verified identity is that id; and it is no
+    corrected rebuild. `verify_staged` has already held the staged Store to
+    that identity. Any other marker meets the collision check.
+    """
+    identity = marker.get("identity")
+    if not isinstance(identity, Mapping) or identity.get(release_identity.CORRECTION) or "increment" in marker:
+        return False
+    candidate = identity.get("release_id")
+    additions = _marker_record(marker, "validation_yaml").get("post_additions")
+    last = additions[-1] if isinstance(additions, list) and additions else None
+    previous = _marker_record(marker, "previous_validation")
+    if not (isinstance(candidate, str) and candidate and isinstance(last, Mapping)
+            and last.get("release_id") == candidate and last.get("added_at") == marker.get("written_at")
+            and previous.get("status") in bundle.VALIDATED_RECORD_STATUSES):
+        return False
+    return b.store_id == marker.get("store_id") and bundle.record_release_ids(b, previous)[0] == candidate
+
+
 def _dump_yaml(data: dict[str, Any]) -> str:
     return yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
 
@@ -1397,12 +1443,22 @@ def complete_publication(
     if verified is not None and "increment" not in marker:
         try:
             release_identity.verify_staged(marker.get("identity"), verified)
-            if staged_registry is not None and by != BY_OWN_RUN:
+            staged_bundle = None if staged_registry is None else bundle.load(store_id, registry_root=staged_registry)
+            if staged_bundle is not None and by != BY_OWN_RUN and not same_id_addition(marker, staged_bundle):
                 # Serving may have published the id since the marker was written.
                 release_identity.require_unclaimed(
-                    bundle.load(store_id, registry_root=staged_registry), resolved_root,
-                    marker["identity"]["release_id"], serving_only=True,
+                    staged_bundle, resolved_root, marker["identity"]["release_id"], serving_only=True,
                 )
+        except release_identity.ReleaseIdentityError as exc:
+            raise stuck(str(exc)) from exc
+    if "increment" in marker and by != BY_OWN_RUN:
+        # An Increment's replay too, with the id its verified record publishes
+        # (`increment_recovery.verify_recovery` bound it), before anything moves.
+        try:
+            release_identity.require_unclaimed(
+                bundle.load(store_id, registry_root=staged_registry), resolved_root,
+                _published_release_id(marker), serving_only=True,
+            )
         except release_identity.ReleaseIdentityError as exc:
             raise stuck(str(exc)) from exc
 
@@ -2107,6 +2163,7 @@ __all__ = [
     "build_register_record",
     "build_validation_record",
     "complete_publication",
+    "same_id_addition",
     "BY_OPERATOR",
     "BY_OWN_RUN",
     "BY_ROUTE",

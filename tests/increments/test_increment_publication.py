@@ -253,6 +253,45 @@ class TestIncrementPublication(unittest.TestCase):
         finally:
             lock.release(STORE_ID)
 
+    def test_a_replay_rechecks_what_serving_served_before_it_moves_anything(self) -> None:
+        """Serving may have published the candidate's id since the marker was written (#627).
+
+        Serving moves its predecessor into an archive before writing its
+        Validation Record, so it is caught both ways: an archive without a
+        record (history unknown) and one whose record names the id.
+        """
+        serving = Path(os.environ[paths.SERVING_ARTIFACT_ROOT_ENV])
+        archived = paths.replaced_dir(STORE_ID, "20261219T000000Z", serving)
+        for boundary in ("marker-written", "store-published"):
+            with self.subTest(boundary=boundary):
+                case = TestIncrementPublication()
+                case.setUp()
+                try:
+                    serving = Path(os.environ[paths.SERVING_ARTIFACT_ROOT_ENV])
+                    archived = paths.replaced_dir(STORE_ID, "20261219T000000Z", serving)
+                    case.crash(boundary)
+                    files = (case.validation, case.register, case.manifest, case.sidecar,
+                             paths.publication_marker(STORE_ID, case.root))
+                    before = {path: path.read_bytes() for path in files}
+                    stores = sorted(str(p.relative_to(case.root)) for p in case.root.rglob("manifest.json"))
+                    archived.mkdir(parents=True)
+                    with self.assertRaisesRegex(register.PublicationError, "no readable validation.yaml.*marker is kept"):
+                        case.recover()
+                    (archived / "validation.yaml").write_text(
+                        yaml.safe_dump({"status": "passed", "observed": {"release_id": "candidate"}}), encoding="utf-8")
+                    with self.assertRaisesRegex(register.PublicationError,
+                                                "as release candidate: .*already served.*marker is kept"):
+                        case.recover()
+                    self.assertEqual({path: path.read_bytes() for path in files}, before)
+                    self.assertEqual(sorted(str(p.relative_to(case.root)) for p in case.root.rglob("manifest.json")),
+                                     stores)
+                    (archived / "validation.yaml").write_text(
+                        yaml.safe_dump({"status": "passed", "observed": {"release_id": "elsewhere"}}), encoding="utf-8")
+                    self.assertIsNotNone(case.recover())
+                    self.assertEqual(case.info(["", "", str(case.parent)])["release_id"], "candidate")
+                finally:
+                    case.doCleanups()
+
     def test_crash_after_first_prepare_rename_reuses_only_verified_orphan(self) -> None:
         self.crash("increment-work-prepared")
         self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))

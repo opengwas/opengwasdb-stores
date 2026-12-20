@@ -991,7 +991,22 @@ again before it renames or records anything
 serving has published since the marker was written stops it, with the
 marker, the staged or renamed Store and the registry kept. The staged root's
 own history is not read again, so the Store already renamed into place
-there is not mistaken for a claim.
+there is not mistaken for a claim. Every staged recovery that is not the
+publishing call's own does this, an Increment's replay included: it checks
+the `release_id` its marker's Validation Record publishes, which
+`increment_recovery.verify_recovery` has bound to the prepared payload, before
+the bundle exchange or any Store moves. A serving archive without a readable
+record (serving moves its predecessor aside before it writes one) refuses as
+unknown history. One staged publication keeps an id serving has served: an
+in-place addition (ADR 0044), such as a Rho Matrix added to a staged copy of
+a serving Store, is the release it adds to. It is let through, initially and
+on recovery, only when its own marker says so throughout
+(`register.same_id_addition`): the Validation Record's last
+`post_additions` entry was written with the marker and names the id, the
+record it replaces published that id, the marker's verified identity is that
+id, and it is no correction. The staged Store must still match that identity
+(`verify_staged`), so changed content is refused, and a marker without that
+evidence meets the collision check.
 
 Either resolution also clears Snakemake's marks that the killed run's outputs (the release's records and derived manifest) are incomplete. Otherwise a restored record would stop every later run with `IncompleteFilesException`. A whole-host crash also leaves Snakemake's lock on the working directory. If a later run reports it, check that no other run is active, then run `snakemake --snakefile workflow/Snakefile --unlock`. That writes nothing under a release.
 
