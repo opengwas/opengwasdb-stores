@@ -37,8 +37,9 @@ changed data a fresh `release_id`. This module is the one owner of:
   completion, which then refuses, keeping any output. Equal digests say two
   snapshots are the same bytes, not that the bytes are right: that remains
   the validation's and opengwas/opengwasdb#596's.
-- **Lookup.** `resolve` finds the Store a pinned `(store_id, release_id)`
-  names, live or archived, and refuses rather than return another release.
+- **Lookup.** `read_pinned` gives the Store a pinned `(store_id, release_id)`
+  names, live or archived, under that Store's release lock for as long as it
+  is read, and refuses rather than give another release.
 
 Nothing here opens a Store: `store_info` is the engine reader (ADR 0023).
 Inputs that are not Stores are hashed here, byte for byte.
@@ -783,8 +784,8 @@ def read_pinned(bundle: Bundle, pinned: str, artifact_root: Path | str, *, runne
     No other Store and no other lock is held, so the lock order (an
     Increment's private lock before the release lock) is untouched. A
     publication pending under its marker, or a replaced Store waiting as
-    `.backup`, refuses too: a route that publishes without the lock (a direct
-    `snakemake` run) may be part-way. When the block ends, the Store must
+    `.backup`, refuses too: a publication may be part-way. (A Snakemake
+    register job holds the lock as it publishes, `release.held_for_registration`.) When the block ends, the Store must
     still be the directory resolved, with no publication pending; otherwise
     what was read may be another release's, and is refused. Nothing is
     written but the lock file, created if missing as a run creates it.

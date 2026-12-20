@@ -140,7 +140,12 @@ runs.
    another, refuses the read; the read refuses a run of that Store; readers
    share it; another Store is not held; an unresolved pin or a failing reader
    lets the Store go; a pending marker or `.backup` refuses; a Store moved
-   during the read by a route without the lock is refused when it ends.
+   during the read by a route without the lock is refused when it ends. A
+   register job run directly takes the lock exclusively, so a reader refuses
+   it and it refuses a reader; under the entry point it rests on the run's
+   lock, refusing when none is held, and never takes it a second time. The
+   Snakefile case holds a pinned read across a direct `completion-register`,
+   which then publishes nothing.
 
 `tests/post-additions` and `tests/publish-rewrite` hold the addition's
 identity check and the rewrite's archived-collision check. Each guard was

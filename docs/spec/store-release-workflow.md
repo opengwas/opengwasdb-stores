@@ -481,10 +481,15 @@ again (ADR 0045, amendment of 17 Dec 2026).
   and a reader holding it makes that run refuse with "in progress". It takes
   no other lock and no other Store's, so the lock order (an Increment's
   private lock before the release lock) is unchanged. A pending
-  `publication.json` or a `.backup` refuses the read, since a route that
-  publishes without the lock (a direct `snakemake` run) may be part-way; and
-  if the Store's directory is not the one resolved when the block ends, what
-  was read is refused. Only synthetic clients use it here; the API service's
+  `publication.json` or a `.backup` refuses the read, since a publication
+  may be part-way; and if the Store's directory is not the one resolved when
+  the block ends, what was read is refused. A Snakemake register job holds
+  the same lock exclusively while it publishes
+  (`release.held_for_registration`): run directly, it takes the lock itself,
+  so a pinned read refuses it as "in progress"; under the entry point, which
+  holds the lock for its whole run and passes it to Snakemake, the job
+  checks that the lock is held and does not take it again, which would
+  refuse itself. Only synthetic clients use it here; the API service's
   pinned lookup is downstream (ogdb-api#308).
 - **Interrupted publication.** Recovery is manual and confined to the
   interrupted Store (ADR 0045, amendment of 17 Dec 2026): `complete_publication`

@@ -1930,7 +1930,9 @@ class TestAPinnedReadHoldsItsRelease(Fixture):
     temporary roots: a lock held elsewhere refuses the read, the read refuses
     a publisher until it ends, no other Store is held, and an early failure
     lets the Store go. A Store moved meanwhile by a route that takes no lock
-    (a direct `snakemake` run) is refused at the end of the read.
+    is refused at the end of the read. A Snakemake register job takes the
+    same lock exclusively when run directly, and rests on the entry point's
+    lock under the entry point, never taking it twice.
     """
 
     def setUp(self) -> None:
@@ -2018,10 +2020,43 @@ class TestAPinnedReadHoldsItsRelease(Fixture):
                         self.fail("read during a publication")
                 shutil.rmtree(leftover) if leftover.is_dir() else leftover.unlink()
 
+    def test_a_direct_registration_takes_the_lock_readers_share(self) -> None:
+        """A register job outside the entry point holds the Store's lock exclusively while it publishes (#627)."""
+        with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+            with self.assertRaisesRegex(release.ReleaseInProgressError, "in progress"):
+                with release.held_for_registration(STORE_ID, self.artifacts, None):
+                    self.fail("registered while a reader held the Store")
+        with release.held_for_registration(STORE_ID, self.artifacts, None):
+            with self.assertRaisesRegex(ReleaseIdentityError, "holds its lock.*Nothing was read"):
+                with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+                    self.fail("read while a registration held the Store")
+            other = self.locks()
+            other.acquire("OGS-00043")
+        # Released when the job ends, failed or not.
+        with self.assertRaisesRegex(RuntimeError, "register failed"):
+            with release.held_for_registration(STORE_ID, self.artifacts, None):
+                raise RuntimeError("register failed")
+        self.assertEqual(pinned_path(self.reload(self.b), "OGS-00042", self.artifacts), self.live())
+
+    def test_under_the_entry_point_registration_rests_on_its_runs_lock(self) -> None:
+        """The entry point holds the lock for its Snakemake jobs; a job taking it again would refuse itself (#627)."""
+        stamp = "20261220T000000Z"
+        with self.assertRaisesRegex(register.RegisterError, f"run {stamp}.*holds no lock.*Nothing was registered"):
+            with release.held_for_registration(STORE_ID, self.artifacts, stamp):
+                self.fail("registered under a run that holds no lock")
+        entry_point = self.locks()
+        entry_point.acquire(STORE_ID)
+        with release.held_for_registration(STORE_ID, self.artifacts, stamp):
+            with self.assertRaisesRegex(ReleaseIdentityError, "holds its lock"):
+                with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+                    pass
+        self.assertTrue(entry_point.holds(STORE_ID))
+        self.assertIsNotNone(release.lock_holder(STORE_ID, self.artifacts))
+
     def test_a_store_moved_by_a_route_without_the_lock_is_refused_when_the_read_ends(self) -> None:
         with self.assertRaisesRegex(ReleaseIdentityError, "moved while it was read"):
             with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts) as store:
-                # A direct `snakemake` run publishes without the lock: the old release is set aside, another takes its path.
+                # A route that takes no lock: the old release is set aside, another takes its path.
                 store.rename(store.with_name("elsewhere"))
                 fake_store(self.live(), "OGS-00042-r2", "successor")
         self.assertEqual((self.live() / "data.bin").read_text(), "successor")

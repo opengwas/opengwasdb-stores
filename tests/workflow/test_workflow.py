@@ -120,6 +120,7 @@ from ogstores import (
     paths,
     register,
     release,
+    release_identity,
     resources,
     run,
 )
@@ -3119,7 +3120,15 @@ class TestTheWorkflowBindsTheSequence(identity.Fixture):
         self.assertIn("no record of starting the completion that made it", kept.stdout + kept.stderr)
         self.assertEqual((staged / "data.bin").read_text(), "built|completed")
         staged.rename(self.td / "stale-candidate")
-        retry = self.snakemake("completion-register", "--forcerun", complete)
+        # A direct register job takes the Store's lock: while a pinned read holds the release, it publishes nothing (#627).
+        with mock.patch.dict(os.environ, {"PATH": self.env["PATH"]}), \
+                release_identity.read_pinned(self.reload(self.b), "OGS-00042-r2", self.artifacts) as served:
+            held = self.snakemake("completion-register", "--forcerun", complete)
+            self.assertNotEqual(held.returncode, 0)
+            self.assertIn("in progress", held.stdout + held.stderr)
+            self.assertEqual((served / "data.bin").read_text(), "built")
+            self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        retry = self.snakemake("completion-register")
         self.assertEqual(retry.returncode, 0, retry.stderr[-3000:])
         retried = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
         self.assertIn({"path": str(self.panel), "digest": identity.tree_digest({"EUR/1/block.bin": b"panel-v2"})},

@@ -721,6 +721,35 @@ class _StagedReleaseLocks(ReleaseLocks):
 
 
 @contextmanager
+def held_for_registration(store_id: str, root: Path | str, release_run: str | None) -> Iterator[None]:
+    """A Snakemake register job's hold on its release's lock while it publishes (#627).
+
+    Publishing moves the Store a pinned read may hold (`held_shared`), so the
+    job holds the release's lock exclusively. Under the entry point
+    (`release_run`), the entry point already holds it for the whole run and
+    its Snakemake inherits it; the job taking it again would refuse itself.
+    There the lock must be held, by that run: one that is not refuses, and
+    nothing is registered. Run directly, the job takes the lock for itself,
+    tried and never waited for, so a reader or a run holding it refuses the
+    job, and lets it go when the job ends. Only this release's lock is taken.
+    """
+    if release_run:
+        if lock_holder(store_id, root) is None:
+            raise register.RegisterError(
+                f"Cannot register {store_id}: the job names the entry-point run {release_run}, but that run "
+                f"holds no lock on {store_id} ({paths.release_lock_path(store_id, root=root)}). Nothing was registered."
+            )
+        yield
+        return
+    locks = ReleaseLocks(root)
+    locks.acquire(store_id)
+    try:
+        yield
+    finally:
+        locks.release(store_id)
+
+
+@contextmanager
 def held_shared(store_id: str, root: Path | str) -> Iterator[None]:
     """Hold a release's lock shared, for a reader, until the block ends (#627).
 
@@ -1466,6 +1495,7 @@ __all__ = [
     "UsageError",
     "correction_pending",
     "finish_publication",
+    "held_for_registration",
     "held_shared",
     "held_by_live_runs",
     "lock_holder",
