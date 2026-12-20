@@ -1298,6 +1298,40 @@ class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
                 self.assertNotEqual(dry.returncode, 0)
                 self.assertIn(refusal, dry.stdout + dry.stderr)
 
+    def test_an_explicit_file_is_a_scheduling_input_of_either_completion(self) -> None:
+        """A recipe's own `--not-imputed` file: its own-Store completion's and a two-id child's (#618).
+
+        Changed content with a newer mtime schedules that completion and its
+        tail, and no other release. A deleted file is treated as Snakemake
+        treats any deleted input of a recorded job, a reference pin's included:
+        it schedules nothing by itself, and a run that schedules the
+        completion is refused naming it.
+        """
+        self.history(explicit=True, child=True)
+        self.case.publish()
+        self.assert_settled()
+        self.assertEqual(self.explicit().read_bytes(), bundle.render_not_imputed({"A2": "the recipe's own file"}))
+        for store_id in (STORE_ID, self.CHILD):
+            with self.subTest(completion=store_id):
+                explicit = self.explicit(store_id)
+                kept = explicit.read_bytes()
+                stat = explicit.stat()
+                explicit.write_bytes(bundle.render_not_imputed({"A1": "another decision"}))
+                later = paths.record_path(store_id, "complete", self.case.root).stat().st_mtime + 60
+                os.utime(explicit, (later, later))
+                scheduled = self.scheduled()
+                self.assertIn((store_id, "complete"), scheduled)
+                self.assertEqual({job for job, _ in scheduled}, {store_id})
+                explicit.unlink()
+                self.assertEqual(self.scheduled(), [])
+                dry = self.dry_run("--forcerun", str(paths.record_path(store_id, "complete", self.case.root)))
+                self.assertNotEqual(dry.returncode, 0)
+                self.assertIn("Missing input files", dry.stdout + dry.stderr)
+                self.assertIn(str(explicit), dry.stdout + dry.stderr)
+                explicit.write_bytes(kept)
+                os.utime(explicit, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                self.assertEqual(self.scheduled(), [])
+
     def publish_increment_main(self) -> None:
         """`publish-increment`'s recovery of the pending publication, as an operator restarts it."""
         case = self.case

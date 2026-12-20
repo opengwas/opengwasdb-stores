@@ -63,9 +63,11 @@ from ogstores import (
 from ogstores.plan import (
     BUILD_PHASE,
     COMPLETION_PHASE,
+    NOT_IMPUTED_FLAG,
     OBSERVED_VIEW_CHECK_STEP,
     REGISTER_STEPS,
     completion_step_name,
+    path_options,
     plan,
     release_register,
 )
@@ -180,15 +182,16 @@ def step_input(wildcards) -> list:
     The first step of a completion phase takes its own build phase's `register`
     record, because it completes the Store that phase published (ADR 0037).
     A post step's record predecessor that is itself a post step's is `settled`.
-    The bundle's carried not-imputed table is not scheduled on: it is a
-    checked part of the bundle (#618).
+    Beside a record predecessor, the reference pins and a recipe's own
+    `--not-imputed` file are scheduled on (#618); the bundle's carried table
+    is not, as it is a checked part of the bundle.
     """
     steps = get_steps(wildcards.store_id, wildcards.root)
     names = [s.name for s in steps]
     idx = names.index(wildcards.step)
     loaded = get_bundle(wildcards.store_id)
     staged_not_imputed = carried_not_imputed(loaded, wildcards.root, steps[idx])
-    reference_inputs = [str(path) for path in steps[idx].reference_inputs]
+    reference_inputs = [str(path) for path in steps[idx].reference_inputs] + explicit_not_imputed(loaded, steps[idx])
     if idx > 0 and steps[idx - 1].phase == steps[idx].phase:
         previous = record(wildcards.store_id, names[idx - 1], wildcards.root)
         if names[idx - 1] in amendment.STORE_WRITING_STEPS:
@@ -255,6 +258,20 @@ def carried_not_imputed(loaded: bundle.Bundle, root: Path | str, step) -> str | 
     if not bundle.declares_not_imputed(loaded) or staged not in {str(path) for path in step.inputs}:
         return None
     return staged
+
+
+def explicit_not_imputed(loaded: bundle.Bundle, step) -> list[str]:
+    """A recipe's own `--not-imputed` file, which a completion's scheduling inputs name; else none (#618).
+
+    A completion's record predecessor (its build phase's `register`, or a
+    two-id child's parent's) stands for the Store it reads, so its other inputs
+    are given to Snakemake here, as the reference pins are: a changed, newer
+    or deleted file is Snakemake's to schedule or refuse. The bundle's carried
+    table is not one: it is a checked part of the bundle (`carried_not_imputed`).
+    """
+    if bundle.declares_not_imputed(loaded):
+        return []
+    return [str(path) for path in path_options(step.argv, f"--{NOT_IMPUTED_FLAG}")]
 
 
 def check_staged_column_map(store_id: str, root: str, inputs) -> None:
