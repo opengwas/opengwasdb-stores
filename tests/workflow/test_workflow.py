@@ -72,6 +72,12 @@ Verifies the central contracts of ADR 0022, ADR 0023, and ADR 0024:
     alone (ADR 0040) and refusing a record that names another coverage.
     Each scenario is one test method, so a fixture is built once however the
     suite is sharded.
+19. The workflow binds a gated Hybrid completion's sequence (#627;
+    `TestTheWorkflowBindsTheSequence`, on the release-identity suite's
+    fixtures): under a fake engine and nothing patched, the runtime guard
+    refuses an install naming 6d105a51 and runs one naming the locked commit;
+    the `complete` record carries the panel's digest; a panel changed at the
+    same path refuses at `completion-register`, and a fresh retry publishes.
 """
 
 from __future__ import annotations
@@ -81,6 +87,7 @@ import contextlib
 import gzip
 import hashlib
 import importlib.resources
+import importlib.util
 import io
 import json
 import math
@@ -3004,6 +3011,121 @@ class TestWorkflowRecordedRegions(unittest.TestCase):
             (self.stores / parent_id / "analyses.tsv").read_text(encoding="utf-8"), encoding="utf-8"
         )
 
+
+
+# -- #627: the workflow binds a gated completion's sequence ----------------------------
+#
+# Its fixtures are the release-identity suite's (`tests/release-identity`); the
+# case lives here because it runs the real Snakefile, so on the release-stack
+# runner (`run_all_tests.RELEASE_STACK_SUITES`), not in that fast suite.
+
+
+def _identity_fixtures() -> Any:
+    path = REPO_ROOT / "tests" / "release-identity" / "test_release_identity.py"
+    spec = importlib.util.spec_from_file_location("release_identity_fixtures", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+identity = _identity_fixtures()
+
+
+class TestTheWorkflowBindsTheSequence(identity.Fixture):
+    """The real Snakefile (`get_steps`, `rule step`, `rule completion_register`) runs a Hybrid completion.
+
+    A fake engine runs every command; `info` is its own answer. Nothing is
+    patched: the runtime guard holds the fake to `pixi.lock` by its own
+    install metadata, as it holds the real engine, and the completion start
+    holds it to the review receipt. The recipe is a CPRA one, as the guard
+    requires of a 0.4.0 writer.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.python = sys.executable
+        self.panel = identity.write_tree(self.td / "ld-panel", identity.PANEL)
+        references = {"byte-genome": str(identity.write_tree(self.td / "refs", {"grch38.bytes": b"ACGT"}) / "grch38.bytes"),
+                      "dbsnp": str(identity.write_tree(self.td / "refs" / "dbsnp", {"table": b"rs1"}))}
+        self.b = identity.write_bundle(self.td, completes=True, layout="hybrid", revision=2, build_options=references,
+                              complete_options={"ld-panel": str(self.panel), "ancestry": "EUR", **references})
+        manifest_p = paths.build_manifest_path(identity.STORE_ID, root=self.artifacts)
+        manifest_p.parent.mkdir(parents=True, exist_ok=True)
+        manifest.materialise_build_manifest(self.b.root / "analyses.tsv", manifest_p,
+                                            manifest_p.with_name("analyses.exclusions.json"))
+        identity.fake_store(self.live(), "OGS-00042-r2", "built", dense="OGS-00042-r2",
+                   format_version="0.4.0", completion_state="observed_only")
+        identity.registered(self.b, observed={"release_id": "OGS-00042-r2", "completion_state": "observed_only"})
+        identity.write_records(self.b, self.artifacts, "build")
+        built = [paths.record_path(identity.STORE_ID, s.name, root=self.artifacts)
+                 for s in plan(self.b, artifact_root=self.artifacts) if s.phase == "build"]
+        identity.write_register(self.artifacts, "register", built)
+        # The build phase is current, and past: each record newer than what it was made from.
+        stamp = manifest_p.stat().st_mtime - 60
+        current = [*(Path(path) for path in references.values()), manifest_p, *built,
+                   paths.record_path(identity.STORE_ID, "register", root=self.artifacts)]
+        for offset, current_p in enumerate(current):
+            os.utime(current_p, (stamp + offset, stamp + offset))
+        prefix = self.td / "engine"
+        (prefix / "bin").mkdir(parents=True)
+        self.dist = prefix / "opengwasdb-0.0.0.dist-info"
+        self.dist.mkdir()
+        (self.dist / "METADATA").write_text("Name: opengwasdb\nVersion: 0.0.0\n")
+        fake = prefix / "bin" / "opengwasdb"
+        fake.write_text(f"#!{sys.executable}\n{identity.FAKE_ENGINE}", encoding="utf-8")
+        fake.chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{prefix / 'bin'}{os.pathsep}{os.environ['PATH']}", "PYTHONNOUSERSITE": "1"}
+        self.workdir = self.td / "snakemake"
+        self.workdir.mkdir()
+
+    def install(self, commit: str) -> None:
+        """The commit the fake's own install records, as pip records an engine installed from git."""
+        (self.dist / "direct_url.json").write_text(json.dumps(
+            {"url": "https://github.com/opengwas/opengwasdb", "vcs_info": {"vcs": "git", "commit_id": commit}}))
+
+    def snakemake(self, target: str, *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [self.python, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+             "--config", f"registry_root={self.td / 'stores'}", f"artifact_root={self.artifacts}",
+             "--cores", "1", "--rerun-triggers", "mtime", *extra, "--",
+             str(paths.record_path(identity.STORE_ID, target, root=self.artifacts))],
+            # Its own `.snakemake/` (locks, metadata), never the checkout's.
+            cwd=self.workdir, env=self.env, capture_output=True, text=True, timeout=600)
+
+    def test_a_changed_panel_is_refused_and_a_fresh_retry_publishes(self) -> None:
+        locked = engine.locked_commit(REPO_ROOT / "pixi.lock")
+        self.install(identity.UNREVIEWED["6d105a51"])
+        refused = self.snakemake("complete")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not the commit pixi.lock resolves", refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts).exists())
+
+        self.install(locked)
+        completed = self.snakemake("complete")
+        self.assertEqual(completed.returncode, 0, completed.stderr[-2000:])
+        record = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        self.assertEqual(record["argv"][1], "complete-hybrid")
+        self.assertEqual(record["evidence"]["engine_commit"], locked)
+        self.assertIn({"path": str(self.panel), "digest": identity.tree_digest(identity.PANEL)}, record["evidence"]["inputs"])
+
+        (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        before = (self.b.root / "validation.yaml").read_bytes()
+        failed = self.snakemake("completion-register")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertRegex(failed.stdout + failed.stderr, "step 'complete'.*inputs")
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+
+        # A fresh retry runs the completion again, on the panel as it is now.
+        retry = self.snakemake("completion-register", "--forcerun",
+                               str(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)))
+        self.assertEqual(retry.returncode, 0, retry.stderr[-3000:])
+        retried = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        self.assertIn({"path": str(self.panel), "digest": identity.tree_digest({"EUR/1/block.bin": b"panel-v2"})},
+                      retried["evidence"]["inputs"])
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
 
 
 if __name__ == "__main__":

@@ -108,15 +108,10 @@ runs.
     completes its own Store or is a two-id child's; a
     post step names each LD Store it is given, and only CPRA recipes are
     scheduled on them; a Dense completion's inputs are unchanged.
-12. **The workflow itself**: the real Snakefile runs the completion under a
-    fake engine and nothing patched. The runtime guard refuses it while its
-    install names 6d105a51, and accepts it once its install names the commit
-    `pixi.lock` resolves, as it would the real engine; the completion start
-    then holds it to the receipt. The record is `complete-hybrid`'s with the panel's digest; a panel
-    changed at the same path refuses at `completion_register`, keeping the
-    Validation Record and published Store; a forced rerun of `complete`
-    publishes from the new panel. It takes about 30 s: Snakemake starts a
-    process for each of the phase's jobs.
+12. **The workflow itself** runs in the `workflow` suite
+    (`tests/workflow/test_workflow.py`, `TestTheWorkflowBindsTheSequence`),
+    on these fixtures: the real Snakefile takes about 30 s, so it runs on
+    the release-stack runner, not here.
 13. **Input digests**: a file is named by its bytes; a directory by every
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.
