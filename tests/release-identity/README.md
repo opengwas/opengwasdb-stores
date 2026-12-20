@@ -81,21 +81,30 @@ runs.
    LD Store it reads, and fails when one changes while it runs. A missing
    LD panel never starts the completion. A fresh start reads each input
    once before its engine runs. Stopped after its engine exited (its
-   checkpoint gone, no step record), the start record holds the exit and
+   checkpoint gone, no step record), the output is reused only on the
+   verified receipt (`verified`) the step writes to its start record once
+   its checks pass after the exit, before its success record: the receipt
    survives the success record until the next gated step, Snakemake's
-   acknowledgement: with the success record removed as Snakemake removes a
-   failed job's output, the retry records the finished output without
-   running the engine again, and changed inputs refuse; without a recorded
-   exit it sets the output aside, kept, and starts again; another plan,
+   acknowledgement, and with the success record removed as Snakemake
+   removes a failed job's output, the retry records the receipt's output
+   without running the engine again or reading its inputs twice. An output
+   rejected because the panel was replaced while the engine ran
+   (`FAKE_REPLACE_PANEL`) gets no receipt, and once the panel is put back
+   the retry sets it aside, kept, and runs the engine again under the same
+   release id; so does a stop while verifying, before the receipt is
+   written, or an `exited` entry from before receipts. A staged Store
+   changed after verification, a receipt that does not bind its checks
+   (exit, checkpoint, engine, rule, argv, inputs, output), another plan,
    engine (even another reviewed one) or input content, or a staged Store
    no start record explains, is refused with everything kept. Stopped
    between committing its destination and removing its checkpoint (the fake
-   engine's `FAKE_STOP_BEFORE_CLEANUP`, `FAKE_STOP_MID_CLEANUP`), a verified
-   retry sets the destination aside and resumes the checkpoint, or, when the
-   cleanup had emptied it, sets that aside too and starts again under the
-   same release id; another plan, engine, input content or no start record
-   refuses before anything moves. A resume, from a checkpoint alone or from
-   both, reads its inputs once.
+   engine's `FAKE_STOP_BEFORE_CLEANUP`, `FAKE_STOP_PARTWAY_CLEANUP`, which
+   leaves `build_params.json` and a block but not `panel-read-version`, and
+   `FAKE_STOP_MID_CLEANUP`), a verified retry sets both aside, kept, and
+   starts again under the same release id; another plan, engine, input
+   content or no start record refuses before anything moves. A checkpoint
+   alone resumes as before, and one missing its attestation is refused by
+   the engine and kept. A retry reads its inputs once.
 7. **`register_release`, every stage**: a record without evidence; a
    receipt naming another rule, engine, planned or executed argv, inputs or
    input path, digest algorithm or a malformed digest; an unreviewed engine

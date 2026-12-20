@@ -259,12 +259,18 @@ elif command in ("complete-hybrid", "complete-hybrid-resume"):
         checkpoint.mkdir(parents=True, exist_ok=True)
         (checkpoint / "build_params.json").write_text(json.dumps(
             {"source": str(parent), "dest": str(dest), "release": release}))
+        # As the engine attests the panel it read, and keeps each finished block, in the checkpoint.
+        (checkpoint / "panel-read-version").write_text("1")
+        (checkpoint / "blocks").mkdir()
+        (checkpoint / "blocks" / "0.done").write_text("block 0")
     else:
         checkpoint = Path(args[0])
         params = json.loads((checkpoint / "build_params.json").read_text())
         parent, dest, release = Path(params["source"]), Path(params["dest"]), params["release"]
         if dest.exists():  # as the engine's staging guard
             sys.exit(f"error: Destination already exists: {dest}. Use overwrite=True.")
+        if not (checkpoint / "panel-read-version").is_file():  # as the engine's checkpoint check
+            sys.exit(f"error: {checkpoint} has no panel attestation; it cannot be resumed")
     if os.environ.get("FAKE_INTERRUPT") == command:  # the work is staged beside, not at, its destination
         staging = dest.parent / f".{dest.name}.staging"
         staging.mkdir(parents=True, exist_ok=True)
@@ -272,6 +278,10 @@ elif command in ("complete-hybrid", "complete-hybrid-resume"):
         sys.exit("fake engine: interrupted")
     source = json.loads((parent / "info.json").read_text())
     built = (parent / "data.bin").read_text()
+    if os.environ.get("FAKE_REPLACE_PANEL") == command:  # the panel is replaced after the start read it
+        panel = Path(args[args.index("--ld-panel") + 1])
+        (panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        built += "|panel-v2"
     for where, store_id in ((dest, source["store_id"]), (dest / "dense", source["store_id"] + "-dense")):
         where.mkdir(parents=True, exist_ok=True)
         (where / "info.json").write_text(json.dumps({
@@ -286,6 +296,10 @@ elif command in ("complete-hybrid", "complete-hybrid-resume"):
     if os.environ.get("FAKE_STOP_MID_CLEANUP") == command:
         (checkpoint / "build_params.json").unlink()
         sys.exit("fake engine: stopped while its checkpoint was being removed")
+    # Stopped while its recursive removal had reached the attestation, not yet the parameters or blocks.
+    if os.environ.get("FAKE_STOP_PARTWAY_CLEANUP") == command:
+        (checkpoint / "panel-read-version").unlink()
+        sys.exit("fake engine: stopped partway through removing its checkpoint")
     import shutil
     shutil.rmtree(checkpoint)
     print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.4.0"}))

@@ -1565,23 +1565,27 @@ def _record_completion_start(
         )
 
 
-def _record_completion_exit(store_id: str, root: Path, exited: Mapping[str, Any]) -> None:
-    """Add a gated completion's engine exit to its start record, durably, before its output is digested (#627).
+def _record_verified_completion(store_id: str, root: Path, verified: Mapping[str, Any]) -> None:
+    """Add a gated completion's verified receipt to its start record, durably, before its success record (#627).
 
-    The engine has exited 0 and, a 0.4.0 writer, removed its checkpoint once
-    its destination was written (`checkpoint_removed` says whether it did).
-    Digesting that output takes a full read; a process stopped meanwhile
-    leaves no step record and nothing to resume, and this is what lets the
-    retry record the output instead of running the engine again
-    (`_retry_after_engine_exit`). The start record outlives the step's
-    success record until the next gated step, which Snakemake starts only
-    once it has recorded this one: a failed job's output is removed by
-    Snakemake, and this evidence is what is left.
+    `verified` is written only once the step's own checks have passed after
+    its engine exited 0: the inputs read again as they were at the start,
+    and the output digested (`release_identity.producer_evidence`), whose
+    receipt it holds as `evidence`, beside the exit (`checkpoint_removed`
+    says whether the engine removed its checkpoint). An exit whose checks
+    were rejected, or stopped before they finished, gets no receipt, and the
+    retry does not reuse its output (`_retry_after_engine_exit`). The start
+    record, and with it the receipt, outlives the step's success record
+    until the next gated step, which Snakemake starts only once it has
+    recorded this one: a failed job's output is removed by Snakemake, and
+    the receipt is what is left. An `exited` entry an earlier version wrote
+    after the exit alone is dropped here, and never authorises reuse.
     """
     start = paths.completion_start_path(store_id, root=root)
     started = _started_completion(store_id, root)
     if started:
-        write_record_atomically({**started, "exited": dict(exited)}, start)
+        started.pop("exited", None)
+        write_record_atomically({**started, "verified": dict(verified)}, start)
 
 
 def _retry_after_engine_exit(
@@ -1594,11 +1598,22 @@ def _retry_after_engine_exit(
     (`_record_completion_start`) says what made the staged Store, and the
     retry must match it: the plan's argv, the engine now installed (one the
     review receipt names for the rule), and `inputs`, the content just read.
-    Then, when the engine's exit 0 was recorded (`_record_completion_exit`),
-    its output is the step's and is returned, so the caller records it
-    without running the engine again; when it was not, the output is
-    uncertain and is set aside beside it, kept, before a fresh start. Any
-    other state refuses, with the staged Store, the start record and every
+    Then:
+
+    - With no verified receipt (`_record_verified_completion`), the output
+      is not evidenced, whatever the engine's exit was: its checks were
+      rejected or never finished, or an earlier version recorded the exit
+      alone (`exited`). It is set aside beside it, kept, and None is
+      returned for a fresh start from the same plan, so under the same
+      `--release-id`.
+    - With one, the receipt must say the engine exited 0 having removed its
+      checkpoint, name the engine that started it, and bind the checks the
+      retry repeats: the rule, engine, plan, argv and the inputs just read
+      (no second read). The staged Store is then digested, and must be the
+      output the receipt verified. The receipt, with that evidence, is
+      returned, and the caller records it without running the engine again.
+
+    Anything else refuses, with the staged Store, the start record and every
     record kept: nothing is deleted or overwritten.
     """
     partial = paths.partial_store_path(store_id, root=root)
@@ -1612,20 +1627,32 @@ def _retry_after_engine_exit(
         )
 
     started = _require_started_as_now(step, store_id, root, current, inputs, use=use, refuse=refuse)
+    if "verified" not in started:
+        aside = partial.with_name(f"{partial.name}.set-aside-{utc_stamp()}")
+        _assert_real_directory(partial, "partial store")
+        partial.rename(aside)
+        fsync_dir(partial.parent)
+        return None
     started_by = started.get("opengwasdb_rev")
-    exited = started.get("exited")
-    if exited is not None:
-        if not (
-            isinstance(exited, Mapping) and exited.get("exit_code") == 0 and exited.get("checkpoint_removed") is True
-            and exited.get("opengwasdb_rev") == started_by and isinstance(exited.get("argv"), list)
-        ):
-            raise refuse(f"its start record's engine exit does not say plainly that it finished: {exited!r}")
-        return dict(exited)
-    aside = partial.with_name(f"{partial.name}.set-aside-{utc_stamp()}")
-    _assert_real_directory(partial, "partial store")
-    partial.rename(aside)
-    fsync_dir(partial.parent)
-    return None
+    verified = started["verified"]
+    if not (
+        isinstance(verified, Mapping) and verified.get("exit_code") == 0 and verified.get("checkpoint_removed") is True
+        and verified.get("opengwasdb_rev") == started_by and isinstance(verified.get("argv"), list)
+        and isinstance(verified.get("evidence"), Mapping)
+    ):
+        raise refuse(f"its start record's verified receipt does not say plainly that its engine finished and its "
+                     f"checks passed: {verified!r}")
+    recorded = verified["evidence"]
+    try:
+        now = release_identity.producer_evidence(step, verified["argv"], str(started_by), inputs, partial, reread=False)
+    except release_identity.ReleaseIdentityError as exc:
+        raise refuse(f"its output cannot be digested against its verified receipt ({exc})") from exc
+    if set(recorded) != set(now) or any(recorded[key] != now[key] for key in now if key != "output"):
+        raise refuse("its verified receipt does not bind the rule, engine, plan, argv and inputs this retry checks")
+    if recorded["output"] != now["output"]:
+        raise refuse(f"it is not the output its receipt verified: it reads {now['output']!r}, the receipt "
+                     f"names {recorded['output']!r}")
+    return {**verified, "evidence": now}
 
 
 def _require_started_as_now(
@@ -1658,33 +1685,25 @@ def _require_started_as_now(
     return started
 
 
-def _checkpoint_readable(checkpoint: Path) -> bool:
-    """Whether a checkpoint still holds the parameters its resume reads; the engine checks the rest (ADR 0023)."""
-    params = checkpoint / "build_params.json"
-    if checkpoint.is_symlink() or not checkpoint.is_dir() or params.is_symlink():
-        return False
-    try:
-        return isinstance(json.loads(params.read_text(encoding="utf-8")), dict)
-    except (OSError, ValueError):
-        return False
-
-
 def _retry_over_committed_destination(
     step: Step, store_id: str, root: Path, current: str, inputs: list[dict[str, Any]],
 ) -> None:
     """Clear the way for a gated completion stopped between committing its destination and removing its checkpoint (#627).
 
     The engine renames its destination into place, then removes its
-    checkpoint, so a stop between the two leaves both: a resume's staging
-    would refuse the destination, and a fresh start the checkpoint. The
-    retry must match the start record first (`_require_started_as_now`);
-    otherwise it refuses with both kept in place. Then the destination,
-    whose bytes nothing has evidenced, is set aside beside it, kept. A
-    checkpoint whose parameters still read is left to be resumed by
-    `resume_argv_for_completion`, which holds it to the same record; one
-    the engine's cleanup has already emptied is set aside too, and the
-    completion starts again from the same plan, so under the same
-    `--release-id`. Nothing is deleted or overwritten.
+    checkpoint recursively, so a stop between the two leaves both, the
+    checkpoint whole or in part: a resume's staging would refuse the
+    destination, and a fresh start the checkpoint. Nothing stores reads says
+    whether what is left of the checkpoint is intact; its engine owns that
+    (ADR 0023), and refuses one its removal has reached in part, which a
+    resume would meet on every retry. The retry must match the start record
+    first (`_require_started_as_now`); otherwise it refuses with both kept in
+    place. Then the destination, whose bytes nothing has evidenced, and the
+    checkpoint are both set aside beside them, kept, and the completion
+    starts again from the same plan, so under the same `--release-id`. A
+    checkpoint with no destination beside it is an ordinary interruption,
+    resumed by `resume_argv_for_completion`. Nothing is deleted or
+    overwritten.
     """
     partial = paths.partial_store_path(store_id, root=root)
     checkpoint = paths.completion_checkpoint_path(store_id, root=root)
@@ -1699,10 +1718,10 @@ def _retry_over_committed_destination(
     _require_started_as_now(step, store_id, root, current, inputs,
                             use=f"retry {store_id}'s completion over {partial} and {checkpoint}", refuse=refuse)
     _assert_real_directory(partial, "partial store")
+    _assert_real_directory(checkpoint, "completion checkpoint")
     stamp = utc_stamp()
     partial.rename(partial.with_name(f"{partial.name}.set-aside-{stamp}"))
-    if not _checkpoint_readable(checkpoint):
-        checkpoint.rename(checkpoint.with_name(f"{checkpoint.name}.set-aside-{stamp}"))
+    checkpoint.rename(checkpoint.with_name(f"{checkpoint.name}.set-aside-{stamp}"))
     fsync_dir(partial.parent)
 
 
@@ -1899,16 +1918,8 @@ def execute_step(
             _remove_path_if_exists(paths.completion_start_path(store_id, root=resolved_root))
 
     if finished is not None:
-        # The engine exited 0 and its exit is on record: its output is recorded now, not made again.
-        try:
-            receipt = release_identity.producer_evidence(
-                step, finished["argv"], finished["opengwasdb_rev"], started_inputs or [], partial_store_p, reread=False,
-            )
-        except release_identity.ReleaseIdentityError as exc:
-            raise ResumeRefusedError(
-                f"Step {step.name!r} for {store_id}: the staged Store {partial_store_p} its engine finished cannot "
-                f"be evidenced ({exc}). Nothing was run, moved or deleted; it is kept for its operator."
-            ) from exc
+        # Its output was verified, and still is: it is recorded now, not made again.
+        receipt = finished["evidence"]
         recorded = StepResult(
             step=step.name,
             store_id=store_id,
@@ -1926,7 +1937,7 @@ def execute_step(
             opengwasdb_executable=str(finished.get("opengwasdb_executable") or UNAVAILABLE),
             stdout=str(finished.get("stdout") or ""),
             stderr=str(finished.get("stderr") or "")
-            + f"\n[ogstores] recorded on retry at {utc_timestamp()}: the engine had exited 0 (#627)",
+            + f"\n[ogstores] recorded on retry at {utc_timestamp()}: its verified receipt still holds (#627)",
             record_path=str(record_p),
             evidence=receipt,
         )
@@ -2232,21 +2243,8 @@ def execute_step(
             stderr_captured = (stderr_captured or "") + f"\n{err_msg}"
             proc_error = FileNotFoundError(err_msg)
 
-    # A gated completion's engine exit is on record before its output is digested (#627).
-    if success and rule is not None and is_producing and step.name == "complete":
-        _record_completion_exit(store_id, resolved_root, {
-            "exit_code": exit_code,
-            "checkpoint_removed": not _lstat_exists(paths.completion_checkpoint_path(store_id, root=resolved_root)),
-            "argv": list(executed_argv),
-            "start_time": start_time_iso,
-            "end_time": end_time_iso,
-            "elapsed_seconds": elapsed_seconds,
-            "opengwasdb_rev": ogdb_rev,
-            "opengwasdb_version": ogdb_ver,
-            "opengwasdb_executable": ogdb_exe,
-            "stdout": stdout_captured or "",
-            "stderr": stderr_captured or "",
-        })
+    # Whether its engine removed its checkpoint, read as it exited (#627).
+    checkpoint_removed = not _lstat_exists(paths.completion_checkpoint_path(store_id, root=resolved_root))
 
     # A gated sequence's step records what it did, taken from its own run (#627).
     evidence: dict[str, Any] | None = None
@@ -2264,6 +2262,24 @@ def execute_step(
             success = False
             exit_code = 1
             stderr_captured = (stderr_captured or "") + f"\nEvidence error: {exc}"
+
+    # Only output its checks verified after the exit is reusable: the receipt is durable before
+    # the success record, and a rejected or unfinished check writes none (#627).
+    if success and evidence is not None and received is None and is_producing and step.name == "complete":
+        _record_verified_completion(store_id, resolved_root, {
+            "exit_code": exit_code,
+            "checkpoint_removed": checkpoint_removed,
+            "argv": list(executed_argv),
+            "start_time": start_time_iso,
+            "end_time": end_time_iso,
+            "elapsed_seconds": elapsed_seconds,
+            "opengwasdb_rev": ogdb_rev,
+            "opengwasdb_version": ogdb_ver,
+            "opengwasdb_executable": ogdb_exe,
+            "stdout": stdout_captured or "",
+            "stderr": stderr_captured or "",
+            "evidence": evidence,
+        })
 
     if success and increment and increment_outputs is not None:
         try:
@@ -2320,7 +2336,7 @@ def execute_step(
     write_record_atomically(result.to_dict(), record_p)
 
     # A finished completion, fresh or resumed, has no checkpoint left to resume. A gated
-    # one's start record, which holds its exit, stays until Snakemake has recorded the
+    # one's start record, which holds its verified receipt, stays until Snakemake has recorded the
     # job: a worker that dies first makes Snakemake remove the success record, and the
     # retry needs that evidence (#627). The next gated step removes it. Any other goes now.
     if (success and rule is None and step.name == "complete"

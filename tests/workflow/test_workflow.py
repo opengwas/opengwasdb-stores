@@ -77,7 +77,10 @@ Verifies the central contracts of ADR 0022, ADR 0023, and ADR 0024:
     fixtures): under a fake engine and nothing patched, the runtime guard
     refuses an install naming 6d105a51 and runs one naming the locked commit;
     the `complete` record carries the panel's digest; a panel changed at the
-    same path refuses at `completion-register`, and a fresh retry publishes.
+    same path refuses at `completion-register`, and a fresh retry publishes;
+    and an output rejected because the panel was replaced while the engine
+    ran is set aside, never adopted, when the panel is put back, the retry
+    running the engine again under the same release id.
 """
 
 from __future__ import annotations
@@ -3075,14 +3078,14 @@ class TestTheWorkflowBindsTheSequence(identity.Fixture):
         (self.dist / "direct_url.json").write_text(json.dumps(
             {"url": "https://github.com/opengwas/opengwasdb", "vcs_info": {"vcs": "git", "commit_id": commit}}))
 
-    def snakemake(self, target: str, *extra: str) -> subprocess.CompletedProcess[str]:
+    def snakemake(self, target: str, *extra: str, **env: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [self.python, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
              "--config", f"registry_root={self.td / 'stores'}", f"artifact_root={self.artifacts}",
              "--cores", "1", "--rerun-triggers", "mtime", *extra, "--",
              str(paths.record_path(identity.STORE_ID, target, root=self.artifacts))],
             # Its own `.snakemake/` (locks, metadata), never the checkout's.
-            cwd=self.workdir, env=self.env, capture_output=True, text=True, timeout=600)
+            cwd=self.workdir, env={**self.env, **env}, capture_output=True, text=True, timeout=600)
 
     def test_a_changed_panel_is_refused_and_a_fresh_retry_publishes(self) -> None:
         locked = engine.locked_commit(REPO_ROOT / "pixi.lock")
@@ -3134,6 +3137,36 @@ class TestTheWorkflowBindsTheSequence(identity.Fixture):
         retried = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
         self.assertIn({"path": str(self.panel), "digest": identity.tree_digest({"EUR/1/block.bin": b"panel-v2"})},
                       retried["evidence"]["inputs"])
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
+
+    def test_an_output_rejected_for_a_replaced_panel_is_not_adopted_once_the_panel_is_restored(self) -> None:
+        """The panel is replaced after the start read it; the engine reads the replacement (#627 review)."""
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        complete = paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
+        start = paths.completion_start_path(identity.STORE_ID, root=self.artifacts)
+        rejected = self.snakemake("complete", FAKE_REPLACE_PANEL="complete-hybrid")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("changed while the step ran", rejected.stdout + rejected.stderr)
+        # Snakemake removed the failed job's record; the start record holds no receipt.
+        self.assertFalse(complete.exists())
+        self.assertNotIn("verified", json.loads(start.read_text()))
+        self.assertEqual((staged / "data.bin").read_text(), "built|panel-v2|completed")
+
+        identity.write_tree(self.panel, identity.PANEL)
+        before = (self.b.root / "validation.yaml").read_bytes()
+        retry = self.snakemake("completion-register")
+        self.assertEqual(retry.returncode, 0, retry.stderr[-3000:])
+        record = run.read_record(complete)
+        self.assertEqual(record["argv"][1], "complete-hybrid")
+        self.assertEqual(record["argv"][record["argv"].index("--release-id") + 1], "OGS-00042-r2-completed")
+        self.assertNotIn("recorded on retry", record["stderr"])
+        self.assertIn({"path": str(self.panel), "digest": identity.tree_digest(identity.PANEL)},
+                      record["evidence"]["inputs"])
+        (aside,) = staged.parent.glob(f"{staged.name}.set-aside-*")
+        self.assertEqual((aside / "data.bin").read_text(), "built|panel-v2|completed")
+        self.assertNotEqual((self.b.root / "validation.yaml").read_bytes(), before)
         self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
         self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
 
