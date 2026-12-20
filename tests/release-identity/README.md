@@ -106,7 +106,23 @@ runs.
    it; another plan, engine, input
    content or no start record refuses before anything moves. A checkpoint
    alone resumes as before, and one missing its attestation is refused by
-   the engine and kept. A retry reads its inputs once.
+   the engine and kept. A retry reads its inputs once. The start record
+   holds the unfinished attempt however much of it is left: stopped before
+   its engine launched, once a retry set the staged Store and checkpoint
+   aside, or once it set an unverified output aside, the next ordinary
+   retry finds neither path and is still refused for a replaced panel,
+   another plan or another engine, with the start record and every
+   set-aside copy kept; with the panel put back it runs under the same
+   release id and publishes. A receipt that does not say plainly its engine
+   finished, or an unreadable start record, refuses too. Moving the start
+   record aside, a forced run's preflight, or (for a finished attempt, its
+   receipt verified) moving its output aside starts afresh on the changed
+   panel. A Clumps step killed
+   part-way through writing the staged Store in place (`FAKE_INTERRUPT=clump`)
+   is refused by the next run's preflight and by register, its bytes kept
+   and other Stores untouched; the message names the manual route, and
+   following it (the staged Store and `records/complete.json` moved aside)
+   publishes under the same release id.
 7. **`register_release`, every stage**: a record without evidence; a
    receipt naming another rule, engine, planned or executed argv, inputs or
    input path, digest algorithm or a malformed digest; an unreviewed engine
@@ -148,7 +164,9 @@ runs.
     the release-stack runner, not here. A direct `snakemake` run refuses a
     stale candidate before any job consumes it, and a forced rerun of
     `complete` over that candidate is refused, its start record naming the
-    panel it read, until it is moved aside.
+    panel it read, until it is moved aside. `TestTheWorkflowKeepsAnInterruptedClump`
+    kills a Clumps job part-way; the next run refuses before any job, keeping
+    its bytes, and the manual route publishes.
 13. **Input digests**: a file is named by its bytes; a directory by every
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.

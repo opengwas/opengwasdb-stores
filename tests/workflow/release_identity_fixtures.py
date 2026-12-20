@@ -307,6 +307,9 @@ elif command == "clump":
     ld_store = Path(args[args.index("--ld-store") + 1].split("=", 1)[1])
     if os.environ.get("FAKE_TOUCH_INPUT"):
         (ld_store / "ld.bin").write_text("LD")
+    if os.environ.get("FAKE_INTERRUPT") == command:  # killed part-way through writing the Store in place
+        append(args[0], "|clu")
+        sys.exit("fake engine: interrupted")
     append(args[0], "|clump")
 elif command == "regenerate-overview":
     append(args[0], "|overview")

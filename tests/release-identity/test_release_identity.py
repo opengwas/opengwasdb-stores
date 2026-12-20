@@ -989,6 +989,9 @@ elif command == "clump":
     ld_store = Path(args[args.index("--ld-store") + 1].split("=", 1)[1])
     if os.environ.get("FAKE_TOUCH_INPUT"):
         (ld_store / "ld.bin").write_text("LD")
+    if os.environ.get("FAKE_INTERRUPT") == command:  # killed part-way through writing the Store in place
+        append(args[0], "|clu")
+        sys.exit("fake engine: interrupted")
     append(args[0], "|clump")
 elif command == "regenerate-overview":
     append(args[0], "|overview")
@@ -1797,6 +1800,229 @@ class TestACompletionStoppedBeforeItsCheckpointWent(CompletionSequence):
                                  "complete-hybrid-resume" if how == "FAKE_INTERRUPT" else "complete-hybrid")
                 self.assertEqual(at_launch, [1])
                 self.assertIn(str(self.panel), reads[0])
+
+
+class TestAnUnfinishedAttemptIsHeldToItsStartRecord(CompletionSequence):
+    """An unfinished gated Hybrid attempt is held to its start record however much of it is left (#627 review).
+
+    The start record lasts until Snakemake has recorded the step, whatever
+    happened to the staged Store and checkpoint: a retry stopped before its
+    engine launched, or once it had set them aside, leaves neither, and the
+    next ordinary retry is still held to the plan, the reviewed engine and
+    the input content the record names before anything replaces it. Changed
+    inputs refuse, keeping the record and every set-aside copy; restored, the
+    same attempt continues under the same release id. A deliberate change
+    starts afresh only by the existing explicit routes: the operator moves
+    the start record aside, or a forced run's preflight discards it.
+    """
+
+    def start(self) -> Path:
+        return paths.completion_start_path(STORE_ID, root=self.artifacts)
+
+    def asides(self) -> list[Path]:
+        stage = self.partial().parent
+        return sorted(stage.glob(f"{self.partial().name}.set-aside-*")) + sorted(
+            stage.glob(".store.opengwasdb.partial.checkpoint.set-aside-*"))
+
+    def stop_before_launch(self) -> None:
+        def stop(name: str) -> None:
+            if name == "complete-started":
+                raise Interrupted(name)
+
+        with patch.object(run, "fault_boundary", side_effect=stop), self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+
+    def stop_after_both_moves(self) -> None:
+        """Stopped once a retry has set the destination and the checkpoint aside, before its engine launched."""
+        self.assertFalse(self.execute("complete", resume=True, FAKE_STOP_BEFORE_CLEANUP="complete-hybrid").success)
+        # Snakemake removes a failed job's record.
+        paths.record_path(STORE_ID, "complete", root=self.artifacts).unlink()
+        moved = run._retry_over_committed_destination
+
+        def then_stop(*args: Any, **kwargs: Any) -> None:
+            moved(*args, **kwargs)
+            raise Interrupted("after both moves")
+
+        with patch.object(run, "_retry_over_committed_destination", side_effect=then_stop), \
+                self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+
+    def stop_after_setting_unverified_output_aside(self) -> None:
+        """Stopped once a retry has set an unverified output aside, before its engine launched."""
+        with patch.object(release_identity, "producer_evidence", side_effect=Interrupted("verifying")), \
+                self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+        retried = run._retry_after_engine_exit
+
+        def then_stop(*args: Any, **kwargs: Any) -> Any:
+            self.assertIsNone(retried(*args, **kwargs))
+            raise Interrupted("after setting it aside")
+
+        with patch.object(run, "_retry_after_engine_exit", side_effect=then_stop), self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+
+    STOPS = ("stop_before_launch", "stop_after_both_moves", "stop_after_setting_unverified_output_aside")
+
+    def stopped(self, how: str) -> tuple[bytes, list[Path]]:
+        getattr(self, how)()
+        self.assertFalse(self.partial().exists())
+        self.assertFalse(paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).exists())
+        self.assertFalse(paths.record_path(STORE_ID, "complete", root=self.artifacts).exists())
+        return self.start().read_bytes(), self.asides()
+
+    def test_changed_inputs_refuse_however_little_of_the_attempt_is_left(self) -> None:
+        for how in self.STOPS:
+            with self.subTest(stopped=how):
+                self.setUp()
+                started, asides = self.stopped(how)
+                (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+                with self.assertRaisesRegex(run.ResumeRefusedError, "not the content it started from") as refused:
+                    self.execute("complete", resume=True)
+                self.assertNotIn("force", str(refused.exception))
+                self.assertIn(str(self.start()), str(refused.exception))
+                self.assertEqual(self.start().read_bytes(), started)
+                self.assertEqual(self.asides(), asides)
+                self.assertFalse(self.partial().exists())
+                self.assertFalse(paths.record_path(STORE_ID, "complete", root=self.artifacts).exists())
+
+    def test_another_plan_or_engine_refuses_however_little_of_the_attempt_is_left(self) -> None:
+        for change, pattern in (("plan", "another plan"), ("engine", f"opengwasdb {UNKNOWN} started it"),
+                                ("unreadable", "no record of starting the completion"),
+                                ("unfinished receipt", "not the content it started from")):
+            with self.subTest(change=change):
+                self.setUp()
+                self.stop_after_both_moves()
+                started = json.loads(self.start().read_text())
+                if change == "plan":
+                    started["planned_argv"] = [*started["planned_argv"], "--max-components", "100"]
+                elif change == "engine":
+                    started["opengwasdb_rev"] = UNKNOWN
+                elif change == "unfinished receipt":
+                    # A receipt that does not say plainly its engine finished, as an exit that left its checkpoint.
+                    started["verified"] = {"exit_code": 0, "checkpoint_removed": False, "argv": started["planned_argv"],
+                                           "opengwasdb_rev": started["opengwasdb_rev"], "evidence": {}}
+                    (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+                if change == "unreadable":
+                    self.start().write_text("{")
+                else:
+                    run.write_record_atomically(started, self.start())
+                kept = self.start().read_bytes()
+                with self.assertRaisesRegex(run.ResumeRefusedError, pattern):
+                    self.execute("complete", resume=True)
+                self.assertEqual(self.start().read_bytes(), kept)
+
+    def test_restored_inputs_continue_the_same_attempt_under_its_release_id(self) -> None:
+        for how in self.STOPS:
+            with self.subTest(stopped=how):
+                self.setUp()
+                started, asides = self.stopped(how)
+                recorded = json.loads(started)["inputs"]
+                (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+                with self.assertRaises(run.ResumeRefusedError):
+                    self.execute("complete", resume=True)
+                write_tree(self.panel, PANEL)
+                self.assertTrue(self.execute("complete", resume=True).success)
+                complete = self.record("complete")
+                self.assertEqual(complete["argv"][1], "complete-hybrid")
+                self.assertEqual(complete["argv"][complete["argv"].index("--release-id") + 1],
+                                 "OGS-00042-r2-completed")
+                self.assertEqual(complete["evidence"]["inputs"], recorded)
+                self.assertEqual(self.asides(), asides)
+                for step in self.steps()[1:]:
+                    self.assertTrue(self.execute(step.name).success, step.name)
+                with patch.object(register, "complete_publication", return_value=None):
+                    self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_a_deliberate_change_starts_afresh_only_by_an_explicit_reset(self) -> None:
+        for reset in ("moved aside", "forced", "finished output moved aside"):
+            with self.subTest(reset=reset):
+                self.setUp()
+                if reset == "finished output moved aside":
+                    # A finished attempt: its receipt verified its output, which its operator moves aside.
+                    self.assertTrue(self.execute("complete", resume=True).success)
+                    self.assertIn("verified", json.loads(self.start().read_text()))
+                    paths.record_path(STORE_ID, "complete", root=self.artifacts).unlink()
+                    self.partial().rename(self.td / "candidate")
+                else:
+                    self.stop_after_both_moves()
+                (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+                if reset == "moved aside":
+                    kept = self.start().with_name(self.start().name + ".set-aside")
+                    self.start().rename(kept)
+                elif reset == "forced":
+                    run.prepare_release_run([(self.artifacts, STORE_ID)], forced=frozenset({STORE_ID}),
+                                            completing={STORE_ID}, registry_root=self.td / "stores")
+                self.assertTrue(self.execute("complete", resume=True).success)
+                inputs = self.record("complete")["evidence"]["inputs"]
+                self.assertIn({"path": str(self.panel), "digest": tree_digest({"EUR/1/block.bin": b"panel-v2"})},
+                              inputs)
+
+
+class TestAnInterruptedInPlaceStepIsRecoveredByHand(CompletionSequence):
+    """A post step stopped part-way through writing the staged Store in place is not continued (#627 review).
+
+    The Clumps step writes the staged Store in place, so a stopped one leaves
+    bytes no evidence describes: they are neither what the completion left
+    nor what a finished clump would. Nothing restores them, and no copy is
+    kept before each post step. The next run refuses before any step or
+    registration reads them, and keeps them; recovery is manual (ADR 0045,
+    amendment of 17 Dec 2026): the operator moves the staged Store and the
+    completion's record aside, kept, and the completion is made again from
+    its plan under the same release id. Other Stores are not touched.
+    """
+
+    CLUMPS = True
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.other = paths.store_path("OGS-00043", root=self.artifacts)
+        fake_store(self.other, "OGS-00043-r1", "other", store_id="OGS-00043")
+
+    def tree(self, root: Path) -> dict[str, bytes]:
+        return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+    def interrupt_the_clump(self) -> None:
+        self.assertTrue(self.execute("complete", resume=True).success)
+        self.assertFalse(self.execute("completion-clump", FAKE_INTERRUPT="clump").success)
+        # Snakemake removes a failed job's record.
+        paths.record_path(STORE_ID, "completion-clump", root=self.artifacts).unlink()
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed|clu")
+
+    def test_the_next_run_refuses_before_registration_and_keeps_the_uncertain_bytes(self) -> None:
+        other = self.tree(self.other)
+        self.interrupt_the_clump()
+        uncertain = self.tree(self.partial())
+        with self.assertRaisesRegex(ReleaseIdentityError, "not what step 'complete', its last evidenced step, "
+                                                          "left") as refused:
+            run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID},
+                                    registry_root=self.td / "stores")
+        message = str(refused.exception)
+        self.assertNotIn("force", message)
+        for route in (str(self.partial()), "moves the staged Store aside",
+                      str(paths.record_path(STORE_ID, "complete", root=self.artifacts)), "same release id"):
+            self.assertIn(route, message)
+        self.assert_refused("completion-clump", live="built")
+        self.assertEqual(self.tree(self.partial()), uncertain)
+        self.assertEqual(self.tree(self.other), other)
+
+    def test_the_manual_route_makes_the_completion_again_under_its_release_id(self) -> None:
+        other = self.tree(self.other)
+        self.interrupt_the_clump()
+        uncertain = self.tree(self.partial())
+        complete = paths.record_path(STORE_ID, "complete", root=self.artifacts)
+        kept = self.td / "recovery"
+        kept.mkdir()
+        self.partial().rename(kept / self.partial().name)
+        complete.rename(kept / complete.name)
+        run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID}, registry_root=self.td / "stores")
+        self.assertTrue(self.execute("complete", resume=True).success)
+        for step in self.steps()[1:]:
+            self.assertTrue(self.execute(step.name).success, step.name)
+        self.assertEqual(self.record("complete")["argv"][1], "complete-hybrid")
+        self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|clump|overview")
+        self.assertEqual(self.tree(kept / self.partial().name), uncertain)
+        self.assertEqual(self.tree(self.other), other)
 
 
 class TestTheProducerMustBeReviewedAndEvidenced(CompletionSequence):

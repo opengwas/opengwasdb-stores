@@ -708,6 +708,7 @@ def require_sequence_evidence(
         )
 
     expected: Any = None
+    left_by = sequence[0].name
     for index, step in enumerate(sequence):
         record = records.get(step.name)
         if record is None:
@@ -740,6 +741,7 @@ def require_sequence_evidence(
             if evidence.get("inputs") != input_evidence(own_inputs(step, store), runner=runner):
                 raise refuse(step, "does not name exactly the plan's inputs at their content now")
             expected = evidence.get("resulting")
+        left_by = step.name
         if not (isinstance(expected, Mapping) and expected.get("algorithm") == STORE_DIGEST_ALGORITHM
                 and isinstance(expected.get("sha256"), str) and _SHA256.match(expected["sha256"])):
             raise refuse(step, f"names no content digest of the form {STORE_DIGEST_ALGORITHM}")
@@ -747,10 +749,17 @@ def require_sequence_evidence(
         return None
     now = store_digest(staged, runner=runner)
     if now != dict(expected):
+        # A post step writes the staged Store in place: one stopped part-way leaves bytes no
+        # evidence describes, so nothing continues from them, and nothing restores them (#627).
+        producer = paths.record_path(staged.parent.name, sequence[0].name, root=staged.parent.parent)
         raise ReleaseIdentityError(
-            f"Cannot accept the staged Store {staged}: its content now ({now['sha256']}) is not what its last "
-            f"evidenced step left ({expected['sha256']}). Nothing was reused, deleted or published; the staged "
-            "Store is kept."
+            f"Cannot accept the staged Store {staged}: its content now ({now['sha256']}) is not what step "
+            f"{left_by!r}, its last evidenced step, left ({expected['sha256']}). A step that writes it in place "
+            "was stopped part-way, or it was changed since, and no step continues from bytes nothing evidences. "
+            "Nothing was reused, deleted or published; the staged Store is kept. Recovery is manual (ADR 0045, "
+            "amendment of 17 Dec 2026): its operator moves the staged Store aside, kept, and the record of the "
+            f"step that made it, {producer}, with it; the next run then makes the completion again from its "
+            "plan, under the same release id."
         )
     return now
 

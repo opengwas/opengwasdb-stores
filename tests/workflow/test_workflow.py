@@ -3026,7 +3026,7 @@ class TestWorkflowRecordedRegions(unittest.TestCase):
 import release_identity_fixtures as identity  # noqa: E402
 
 
-class TestTheWorkflowBindsTheSequence(identity.Fixture):
+class WorkflowCompletion(identity.Fixture):
     """The real Snakefile (`get_steps`, `rule step`, `rule completion_register`) runs a Hybrid completion.
 
     A fake engine runs every command; `info` is its own answer. Nothing is
@@ -3036,14 +3036,19 @@ class TestTheWorkflowBindsTheSequence(identity.Fixture):
     requires of a 0.4.0 writer.
     """
 
+    #: Whether the recipe also clumps against an LD Store, a post step that writes the Store in place.
+    CLUMPS = False
+
     def setUp(self) -> None:
         super().setUp()
         self.python = sys.executable
         self.panel = identity.write_tree(self.td / "ld-panel", identity.PANEL)
         references = {"byte-genome": str(identity.write_tree(self.td / "refs", {"grch38.bytes": b"ACGT"}) / "grch38.bytes"),
                       "dbsnp": str(identity.write_tree(self.td / "refs" / "dbsnp", {"table": b"rs1"}))}
+        self.ld_store = identity.write_tree(self.td / "ld" / "EUR.store", identity.LD_STORE)
         self.b = identity.write_bundle(self.td, completes=True, layout="hybrid", revision=2, build_options=references,
-                              complete_options={"ld-panel": str(self.panel), "ancestry": "EUR", **references})
+                              complete_options={"ld-panel": str(self.panel), "ancestry": "EUR", **references},
+                              post={"clumps": True, "ld_stores": {"EUR": str(self.ld_store)}} if self.CLUMPS else None)
         manifest_p = paths.build_manifest_path(identity.STORE_ID, root=self.artifacts)
         manifest_p.parent.mkdir(parents=True, exist_ok=True)
         manifest.materialise_build_manifest(self.b.root / "analyses.tsv", manifest_p,
@@ -3086,6 +3091,11 @@ class TestTheWorkflowBindsTheSequence(identity.Fixture):
              str(paths.record_path(identity.STORE_ID, target, root=self.artifacts))],
             # Its own `.snakemake/` (locks, metadata), never the checkout's.
             cwd=self.workdir, env={**self.env, **env}, capture_output=True, text=True, timeout=600)
+
+
+
+class TestTheWorkflowBindsTheSequence(WorkflowCompletion):
+    """A gated completion's sequence is held to its evidence through the real Snakefile (#627)."""
 
     def test_a_changed_panel_is_refused_and_a_fresh_retry_publishes(self) -> None:
         locked = engine.locked_commit(REPO_ROOT / "pixi.lock")
@@ -3169,6 +3179,52 @@ class TestTheWorkflowBindsTheSequence(identity.Fixture):
         self.assertNotEqual((self.b.root / "validation.yaml").read_bytes(), before)
         self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
         self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
+
+
+
+class TestTheWorkflowKeepsAnInterruptedClump(WorkflowCompletion):
+    """A Clumps step stopped part-way through writing the staged Store in place is recovered by hand (#627 review).
+
+    Nothing restores its bytes or copies them first. The next run refuses
+    before any job reads them, and keeps them; the operator's manual route
+    (ADR 0045, amendment of 17 Dec 2026) makes the completion again under
+    the same release id.
+    """
+
+    CLUMPS = True
+
+    def test_the_next_run_refuses_and_the_manual_route_publishes_under_the_same_release_id(self) -> None:
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
+        complete = paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)
+        clump = paths.record_path(identity.STORE_ID, "completion-clump", root=self.artifacts)
+        stopped = self.snakemake("completion-register", FAKE_INTERRUPT="clump")
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertTrue(complete.is_file())
+        self.assertFalse(clump.exists())
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|clu")
+
+        before = (self.b.root / "validation.yaml").read_bytes()
+        refused = self.snakemake("completion-register")
+        self.assertNotEqual(refused.returncode, 0)
+        said = refused.stdout + refused.stderr
+        self.assertIn("not what step 'complete', its last evidenced step, left", said)
+        self.assertIn(f"moves the staged Store aside, kept, and the record of the step that made it, {complete}", said)
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|clu")
+        self.assertFalse(clump.exists())
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+
+        kept = self.td / "recovery"
+        kept.mkdir()
+        staged.rename(kept / staged.name)
+        complete.rename(kept / complete.name)
+        recovered = self.snakemake("completion-register")
+        self.assertEqual(recovered.returncode, 0, recovered.stderr[-3000:])
+        self.assertEqual(run.read_record(complete)["argv"][1], "complete-hybrid")
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|clump|overview")
+        self.assertEqual((kept / staged.name / "data.bin").read_text(), "built|completed|clu")
 
 
 if __name__ == "__main__":

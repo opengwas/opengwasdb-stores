@@ -1601,6 +1601,16 @@ def _set_aside(path: Path, stamp: str) -> None:
     path.rename(aside)
 
 
+def _finished(started: Mapping[str, Any]) -> bool:
+    """Whether a start record's verified receipt says plainly that its engine exited 0, its checkpoint gone, and its checks passed (#627)."""
+    verified = started.get("verified")
+    return (
+        isinstance(verified, Mapping) and verified.get("exit_code") == 0 and verified.get("checkpoint_removed") is True
+        and verified.get("opengwasdb_rev") == started.get("opengwasdb_rev") and isinstance(verified.get("argv"), list)
+        and isinstance(verified.get("evidence"), Mapping)
+    )
+
+
 def _retry_after_engine_exit(
     step: Step, store_id: str, root: Path, current: str, inputs: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
@@ -1647,11 +1657,7 @@ def _retry_after_engine_exit(
         return None
     started_by = started.get("opengwasdb_rev")
     verified = started["verified"]
-    if not (
-        isinstance(verified, Mapping) and verified.get("exit_code") == 0 and verified.get("checkpoint_removed") is True
-        and verified.get("opengwasdb_rev") == started_by and isinstance(verified.get("argv"), list)
-        and isinstance(verified.get("evidence"), Mapping)
-    ):
+    if not _finished(started):
         raise refuse(f"its start record's verified receipt does not say plainly that its engine finished and its "
                      f"checks passed: {verified!r}")
     recorded = verified["evidence"]
@@ -1740,6 +1746,39 @@ def _retry_over_committed_destination(
     fsync_dir(checkpoint.parent)
     _set_aside(partial, stamp)
     fsync_dir(partial.parent)
+
+
+def _require_unfinished_attempt_as_now(
+    step: Step, store_id: str, root: Path, current: str, inputs: list[dict[str, Any]],
+) -> None:
+    """Hold a gated completion that finds no checkpoint to its start record, if its attempt is unfinished (#627 review).
+
+    The start record of an unfinished attempt is the evidence of what that
+    attempt is, however much of its work is left: a run stopped before its
+    engine launched, or a retry stopped once it had set its staged Store, or
+    that and its checkpoint, aside, leaves the record and neither path. The
+    retry must then match it (`_require_started_as_now`) before the fresh
+    start replaces it, so the release id it pins is never claimed by other
+    inputs, plan or engine. A mismatch refuses with the record and every
+    set-aside copy kept. An attempt whose receipt says plainly that it
+    finished (`_finished`) is over: no retry sets its verified output aside,
+    so with none left its operator moved it, and the start is fresh, as it
+    is with no start record. A record that cannot be read refuses.
+    """
+    start = paths.completion_start_path(store_id, root=root)
+    if not _lstat_exists(start) or _finished(_started_completion(store_id, root)):
+        return
+
+    def refuse(why: str) -> ResumeRefusedError:
+        return ResumeRefusedError(
+            f"Step {step.name!r} for {store_id} finds the start record {start} of a completion that has not "
+            f"finished, and no staged Store or checkpoint left of it, but {why}. Nothing was run, moved or "
+            "deleted; the start record is kept. Put back what it records to continue that attempt under its "
+            "release id. To start afresh deliberately, its operator moves the start record aside, kept."
+        )
+
+    _require_started_as_now(step, store_id, root, current, inputs,
+                            use=f"start {store_id}'s completion over the start record {start}", refuse=refuse)
 
 
 TEMP_VARIABLES = ("TMPDIR", "TMP", "TEMP")
@@ -1924,6 +1963,11 @@ def execute_step(
         # Or stopped between committing its destination and removing its checkpoint.
         elif step.name == "complete" and _lstat_exists(partial_store_p) and _lstat_exists(checkpoint_p):
             _retry_over_committed_destination(step, store_id, resolved_root, starting, started_inputs)
+        # Or left neither (stopped before its engine launched, or once a retry set both aside): its
+        # start record still holds it, before anything replaces that record. A checkpoint alone
+        # is held to it by `resume_argv_for_completion`.
+        elif step.name == "complete" and not _lstat_exists(checkpoint_p):
+            _require_unfinished_attempt_as_now(step, store_id, resolved_root, starting, started_inputs)
     elif rule is not None:
         received = release_identity.store_digest(partial_store_p)
         started_inputs = release_identity.input_evidence(
