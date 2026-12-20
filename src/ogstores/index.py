@@ -52,10 +52,6 @@ from ogstores.plan import BUILD_PHASE, plan
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 
-# The completion states a Store can be published in, the only values the
-# register-written `observed.completion_state` may take (#307, ADR 0037).
-PUBLISHED_COMPLETION_STATES: tuple[str, ...] = ("observed_only", "reference_completed")
-
 # An observed flag's cell: `true`, `false`, or empty when the record does not say (#502).
 FLAG_CELLS: dict[bool | None, str] = {True: "true", False: "false", None: ""}
 
@@ -106,7 +102,6 @@ def render_stores_row(
     store_id = bundle_obj.store_id
     label = bundle_obj.label or ""
     layout = bundle_obj.layout or ""
-    declared_completion_state = bundle_obj.completion_state or ""
     status = bundle_obj.status or ""
     derived_from = bundle_obj.derived_from or ""
     # A Trial Store Release never reaches users, so the master list has to say
@@ -170,45 +165,8 @@ def render_stores_row(
     # The published Store's completion state (#307), from the record `register`
     # wrote at publication. Never from build.yaml's declaration, which under
     # single-id completion reads `reference_completed` while the Observed-Only
-    # Store is what is published.
-    if "completion_state" in obs:
-        recorded_completion_state = obs["completion_state"]
-        if recorded_completion_state not in PUBLISHED_COMPLETION_STATES:
-            raise ValueError(
-                f"{store_id}: validation.yaml records observed.completion_state "
-                f"{recorded_completion_state!r}, not one of the documented states "
-                f"{sorted(PUBLISHED_COMPLETION_STATES)}"
-            )
-        # The record and the declaration differ only while a release that
-        # completes its own Store sits between its two publications (ADR 0037).
-        # Anything else -- a two-id child whose record claims an Observed-Only
-        # Store, say -- contradicts the bundle, so it is refused rather than
-        # rendered as a pending completion.
-        if recorded_completion_state != declared_completion_state and not (
-            bundle.is_completion_pending(bundle_obj, recorded_completion_state)
-        ):
-            raise ValueError(
-                f"{store_id}: validation.yaml records observed.completion_state "
-                f"{recorded_completion_state!r} but the bundle declares "
-                f"{declared_completion_state!r}, and only a release that completes "
-                "its own Store can have an Observed-Only Store published under its id"
-            )
-        completion_state = str(recorded_completion_state)
-    elif bundle_obj.completes_own_store and isinstance(obs, dict) and obs:
-        # A record that records a publication but predates #307 wrote no
-        # `completion_state`. ADR 0037's one amendment lets an accepted
-        # `observed_only` bundle gain a `complete` block, so such a bundle can
-        # declare `reference_completed` while its published Store is still the
-        # Observed-Only one. No `register` on `dev` ever wrote a field-less
-        # record for a completed single-id Store: #304 and #307 land together.
-        # Reporting the declaration would claim a completed Store that does not
-        # exist, so the record's own publication is what the row says.
-        completion_state = "observed_only"
-    else:
-        # Two-id children and Observed-Only releases published before #307: the
-        # declaration is the state their Store was published in, so those rows
-        # render byte for byte as they did.
-        completion_state = declared_completion_state
+    # Store is what is published. The Analysis Catalog reads the same rule.
+    completion_state = bundle.published_completion_state(bundle_obj)
 
     format_version = obs.get("format_version")
     format_version_str = str(format_version) if format_version else ""

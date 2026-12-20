@@ -113,11 +113,13 @@ REREGISTERED: tuple[str, ...] = (
     "OGS-00007",
 )
 # Built from source at format 0.4.0, Observed-Only, by #566's stage 1 in the
-# Artifact Root that #602 made the repository's own (/data/opengwasdb/stores-0.4.0).
-# A fresh root holds no earlier release of the id, so the first registration
-# there replaced nothing and its record carries no `replaced` block. OGS-00006
-# was in REREGISTERED until #602: its 0.3.0 record named the 26 Nov 2026 archive.
-FRESH_040_BUILDS: tuple[str, ...] = ("OGS-00006",)
+# Artifact Root that #602 made the repository's own (/data/opengwasdb/stores-0.4.0),
+# then Reference-Completed there by #601: the completion phase replaced the
+# Observed-Only Store of the same id (ADR 0037), so the record names that
+# release's archive under the new root. OGS-00006 was in REREGISTERED until
+# #602 (its 0.3.0 record named the 26 Nov 2026 archive), then a fresh 0.4.0
+# build that replaced nothing until its completion was published on 10 Dec 2026.
+COMPLETED_040: tuple[str, ...] = ("OGS-00006",)
 # Empty since the forced rebuild of 18 Nov 2026 replaced OGS-00004's migrated
 # record with `register`'s own output (#232).
 MIGRATED: tuple[str, ...] = ()
@@ -348,26 +350,27 @@ GOLDEN_OBSERVED: dict[str, dict[str, object]] = {
     # Rebuilt from source at format 0.4.0 by #566's stage 1 (3 Dec 2026, opengwasdb
     # 0.33.0, 2ae3490e) in the new Artifact Root, Observed-Only: the same 1,400
     # Analyses, 11,491,840 variants and 55,288,391 associations as the 0.3.0
-    # Observed-Only build, 1,386,578,294 bytes, build and validate 2,370.674 s.
-    # No Top Hits, Clumps or completion yet: Reference Completion is #601, so
-    # has_clumps and the locus counts are null, not the 0.3.0 release's values.
+    # Observed-Only build. Reference-Completed there by #601 at opengwasdb 0.36.1
+    # (9 Dec 2026, published 10 Dec) against the EUR composite panel (OGL-00007):
+    # 17,608,129 variants, 73,551,582 associations, 2,280,413,349 bytes, and
+    # Clumps with 3,700 loci at 5e-8. No Rho or Top Hits: its recipe plans neither.
     "OGS-00006": {
         "format_version": "0.4.0",
         "n_analyses": 1400,
-        "n_variants": 11491840,
-        "n_associations": 55288391,
+        "n_variants": 17608129,
+        "n_associations": 73551582,
         "association_coverage": "signals_only",
         "reference_assembly": None,
-        "store_bytes": 1386578294,
+        "store_bytes": 2280413349,
         "has_hm3": False,
         "has_rho": None,
         "n_top_hits": None,
-        "has_clumps": None,
-        "n_loci_5e8": None,
-        "n_unclumped_5e8": None,
-        "build_elapsed_s": 2370.674,
+        "has_clumps": True,
+        "n_loci_5e8": 3700,
+        "n_unclumped_5e8": 6204,
+        "build_elapsed_s": 19008.717,
         "validate_status": "passed_with_warnings",
-        "completion_state": "observed_only",
+        "completion_state": "reference_completed",
     },
     # Rebuilt by a forced run on 25 Nov 2026 at opengwasdb 69c2945 (0.17.0), the
     # first forced 0.3.0 release of any Store (#514): `register` wrote this
@@ -511,7 +514,7 @@ class TestCommittedValidationRecords(unittest.TestCase):
         and OGS-00005 as the #232 forced rebuilds recorded them, and OGS-00006 as
         #566's fresh 0.4.0 Observed-Only build in the new Artifact Root recorded it.
         """
-        self.assertEqual(set(GOLDEN_OBSERVED), set(REREGISTERED) | set(FRESH_040_BUILDS))
+        self.assertEqual(set(GOLDEN_OBSERVED), set(REREGISTERED) | set(COMPLETED_040))
         for store_id, expected in GOLDEN_OBSERVED.items():
             self.assertEqual(
                 self.load(store_id)["observed"],
@@ -532,18 +535,21 @@ class TestCommittedValidationRecords(unittest.TestCase):
             )
             self.assertTrue(replaced.get("replaced_at"), f"{store_id} must record when it replaced it")
 
-    def test_fresh_040_builds_replaced_nothing(self) -> None:
-        """A release first registered in the new Artifact Root replaced nothing there (#602).
+    def test_040_completions_replaced_their_own_observed_only_release(self) -> None:
+        """A 0.4.0 completion replaced the Observed-Only release of its id in the new root (#601, ADR 0037).
 
-        The rule above cannot apply to it: its record must not claim an archive,
-        and it must be the 0.4.0 Observed-Only build that the root switch serves.
+        Its record names that release's archive under /data/opengwasdb/stores-0.4.0,
+        not the previous root, and describes the completed Store.
         """
-        self.assertFalse(set(FRESH_040_BUILDS) & set(REREGISTERED))
-        for store_id in FRESH_040_BUILDS:
+        self.assertFalse(set(COMPLETED_040) & set(REREGISTERED))
+        for store_id in COMPLETED_040:
             record = self.load(store_id)
-            self.assertNotIn("replaced", record, f"{store_id} was built fresh in the new root; it replaced nothing")
+            archive = str((record.get("replaced") or {}).get("archive", ""))
+            self.assertRegex(
+                archive, rf"^/data/opengwasdb/stores-0\.4\.0/{store_id}/replaced/[0-9]{{8}}T[0-9]{{6}}Z$", store_id
+            )
             self.assertEqual(record["observed"]["format_version"], "0.4.0", store_id)
-            self.assertEqual(record["observed"]["completion_state"], "observed_only", store_id)
+            self.assertEqual(record["observed"]["completion_state"], "reference_completed", store_id)
 
     def test_recorded_format_versions_are_ones_opengwasdb_stamps(self) -> None:
         """Every committed record's format_version is MAJOR.MINOR.PATCH or null, never a two-part name."""

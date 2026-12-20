@@ -1,36 +1,38 @@
 status: passed_with_warnings
-validated_at: '2026-12-03T08:31:20.547989Z'
+validated_at: '2026-12-09T00:44:55.602230Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+  version: opengwasdb@1ac4cc764c64072b536df70ecd8444f58873cdf8
 build_environment:
-  opengwasdb_version: 0.33.0
-  opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+  opengwasdb_version: 0.36.0
+  opengwasdb_commit: 1ac4cc764c64072b536df70ecd8444f58873cdf8
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
-    opengwasdb_version: 0.33.0
+  - opengwasdb_commit: 1ac4cc764c64072b536df70ecd8444f58873cdf8
+    opengwasdb_version: 0.36.0
     steps:
-    - build
-    - validate
+    - complete
+    - completion-clump
+    - completion-validate
+    - completion-observed-view-check
 observed:
   format_version: 0.4.0
   n_analyses: 971
-  n_variants: 1283165
-  n_associations: 6391106
+  n_variants: 2304211
+  n_associations: 7767659
   association_coverage: signals_only
   reference_assembly: null
-  store_bytes: 169246350
+  store_bytes: 288602084
   has_hm3: false
   has_rho: null
   n_top_hits: null
-  has_clumps: null
-  n_loci_5e8: null
-  n_unclumped_5e8: null
-  build_elapsed_s: 326.684
+  has_clumps: true
+  n_loci_5e8: 469
+  n_unclumped_5e8: 634
+  build_elapsed_s: 720.479
   validate_status: passed_with_warnings
-  completion_state: observed_only
+  completion_state: reference_completed
 checks:
   store: passed_with_warnings
 warnings:
@@ -1976,7 +1978,7 @@ warnings:
   overlap the reference, fewer than 500'
 - 'analysis ''GCST90204063'' stores EAF whose orientation is unverified: only 77 variants
   overlap the reference, fewer than 500'
-- built with opengwasdb 0.33.0 (2ae3490e0d3662e0adf169f4effd0b3fae1abf50), but its
+- built with opengwasdb 0.36.0 (1ac4cc764c64072b536df70ecd8444f58873cdf8), but its
   Analyses were resolved with opengwasdb 0.1.0 (1ecfd1e7945d4258e5b0585ae9381be5ecbe9373);
   regenerate the candidate under this engine if the resolver changed between them
 errors: []
@@ -2002,3 +2004,6 @@ acceptance:
     build_report: sidecars/build_report.tsv
   warnings:
   - store has 6653533 associations but filter summary records 6653535
+replaced:
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00026/replaced/20261209T004455Z
+  replaced_at: '2026-12-09T00:44:55.602230Z'

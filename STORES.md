@@ -11,25 +11,25 @@ Generated master list of Store Releases in this registry.
 | `OGS-00003` | r13-pilot-20 | true | dense | observed_only | built | 0.3.0 | 10 | 0 | 21,327,043 | - | - | passed |
 | `OGS-00004` | eur-hybrid-pilot-10 | true | hybrid | observed_only | built | 0.2.2 | 9 | 1 | 23,726,262 | - | - | passed |
 | `OGS-00005` | eur-hybrid-quant-pilot-10 | true | hybrid | observed_only | validated | 0.2.2 | 10 | 0 | 18,483,436 | - | - | passed_with_warnings |
-| `OGS-00006` | 2023-chen-full-european | false | ragged | observed_only (completion pending) | validated | 0.4.0 | 1,400 | 0 | 11,491,840 | 55,288,391 | - | passed_with_warnings |
+| `OGS-00006` | 2023-chen-full-european | false | ragged | reference_completed | validated | 0.4.0 | 1,400 | 0 | 17,608,129 | 73,551,582 | true | passed_with_warnings |
 | `OGS-00007` | 2018-sun-pilot-10 | true | ragged | observed_only | built | 0.3.0 | 10 | 0 | 159,816 | 189,448 | - | passed |
 | `OGS-00008` | ukb-b-pilot-10 | true | dense | observed_only | candidate | - | 10 | 0 | - | - | - | - |
-| `OGS-00009` | ukb-b-full | false | dense | observed_only (completion pending) | validated | 0.4.0 | 2,514 | 0 | 9,846,080 | - | - | passed |
+| `OGS-00009` | ukb-b-full | false | dense | reference_completed | validated | 0.4.0 | 2,514 | 0 | 20,931,948 | - | true | passed |
 | `OGS-00011` | eur-hybrid-full | false | hybrid | observed_only (completion pending) | validated | 0.4.0 | 3,317 | 1,645 | 47,154,717 | - | - | passed_with_warnings |
-| `OGS-00012` | mvp-phs002453-eur | false | dense | observed_only (completion pending) | validated | 0.4.0 | 1,669 | 0 | 19,102,517 | - | - | passed |
-| `OGS-00013` | mvp-phs002453-afr | false | dense | observed_only (completion pending) | validated | 0.4.0 | 1,368 | 0 | 35,408,666 | - | - | passed |
-| `OGS-00014` | mvp-phs002453-amr | false | dense | observed_only (completion pending) | validated | 0.4.0 | 1,053 | 0 | 26,480,114 | - | - | passed |
-| `OGS-00015` | mvp-phs002453-eas | false | dense | observed_only (completion pending) | validated | 0.4.0 | 241 | 0 | 8,722,878 | - | - | passed |
-| `OGS-00016` | mvp-phs002453-meta-observed-only | false | dense | observed_only | validated | 0.4.0 | 1,691 | 0 | 26,537,156 | - | - | passed |
-| `OGS-00017` | r13-full | false | dense | observed_only (completion pending) | validated | 0.4.0 | 2,754 | 0 | 21,327,043 | - | - | passed |
+| `OGS-00012` | mvp-phs002453-eur | false | dense | reference_completed | validated | 0.4.0 | 1,669 | 0 | 25,835,069 | - | true | passed |
+| `OGS-00013` | mvp-phs002453-afr | false | dense | reference_completed | validated | 0.4.0 | 1,368 | 0 | 37,507,531 | - | true | passed |
+| `OGS-00014` | mvp-phs002453-amr | false | dense | reference_completed | validated | 0.4.0 | 1,053 | 0 | 27,668,927 | - | true | passed |
+| `OGS-00015` | mvp-phs002453-eas | false | dense | reference_completed | validated | 0.4.0 | 241 | 0 | 10,137,666 | - | true | passed |
+| `OGS-00016` | mvp-phs002453-meta-observed-only | false | dense | observed_only | validated | 0.4.0 | 1,691 | 0 | 26,537,156 | - | true | passed |
+| `OGS-00017` | r13-full | false | dense | reference_completed | validated | 0.4.0 | 2,754 | 0 | 29,559,386 | - | true | passed |
 | `OGS-00022` | eur-hybrid-pilot-10-completed | true | hybrid | reference_completed | withdrawn | - | 9 | 1 | - | - | - | passed |
 | `OGS-00023` | eur-hybrid-quant-pilot-10-completed | true | hybrid | reference_completed | withdrawn | - | 10 | 0 | - | - | - | passed |
-| `OGS-00024` | 2023-chen-full-african | false | ragged | observed_only (completion pending) | validated | 0.4.0 | 1,034 | 0 | 6,755,355 | 30,640,279 | - | passed_with_warnings |
-| `OGS-00025` | 2023-chen-full-east-asian | false | ragged | observed_only (completion pending) | validated | 0.4.0 | 1,038 | 0 | 1,129,442 | 7,086,100 | - | passed_with_warnings |
-| `OGS-00026` | 2023-chen-full-south-asian | false | ragged | observed_only (completion pending) | validated | 0.4.0 | 971 | 0 | 1,283,165 | 6,391,106 | - | passed_with_warnings |
-| `OGS-00027` | eqtlgen-full | false | ragged | observed_only | validated | 0.4.0 | 19,250 | 0 | 8,924,994 | 127,040,133 | - | passed |
-| `OGS-00032` | eas-hybrid-full | false | hybrid | observed_only (completion pending) | validated | 0.4.0 | 369 | 340 | 17,876,975 | - | - | passed_with_warnings |
-| `OGS-00033` | afr-hybrid-full | false | hybrid | observed_only (completion pending) | validated | 0.4.0 | 193 | 165 | 34,437,070 | - | - | passed_with_warnings |
+| `OGS-00024` | 2023-chen-full-african | false | ragged | reference_completed | validated | 0.4.0 | 1,034 | 0 | 10,346,303 | 44,614,888 | true | passed_with_warnings |
+| `OGS-00025` | 2023-chen-full-east-asian | false | ragged | reference_completed | validated | 0.4.0 | 1,038 | 0 | 1,934,267 | 8,108,901 | true | passed_with_warnings |
+| `OGS-00026` | 2023-chen-full-south-asian | false | ragged | reference_completed | validated | 0.4.0 | 971 | 0 | 2,304,211 | 7,767,659 | true | passed_with_warnings |
+| `OGS-00027` | eqtlgen-full | false | ragged | observed_only | validated | 0.4.0 | 19,250 | 0 | 8,924,994 | 127,040,133 | true | passed |
+| `OGS-00032` | eas-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 369 | 340 | 17,877,081 | - | true | passed_with_warnings |
+| `OGS-00033` | afr-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 193 | 165 | 34,437,523 | - | true | passed_with_warnings |
 
 ## Derived membership summaries
 
@@ -79,11 +79,11 @@ Generated from the LD Store Registry's records in `stores/ld/` (docs/spec/ld-sto
 
 | LD ID | Label | Kind | Status | Ancestry | n | k | Format | Variants | Bytes | Licence |
 |:---|:---|:---|:---|:---|---:|---:|:---|---:|---:|:---|
-| `OGL-00001` | hgdp1kgp-v2-EUR-k10 (one Store, 0.3.0) | genotype_store | served | EUR | 665 | 10 | 0.3.0 | 8,897,322 | 1,532,406,467 | to confirm |
-| `OGL-00002` | hgdp1kgp-v2-AFR-k10 (one Store, 0.3.0) | genotype_store | served | AFR | 608 | 10 | 0.3.0 | 15,003,992 | 2,574,153,384 | to confirm |
-| `OGL-00003` | hgdp1kgp-v2-AMR-k10 (one Store, 0.3.0) | genotype_store | served | AMR | 341 | 10 | 0.3.0 | 7,826,850 | 1,347,522,346 | to confirm |
-| `OGL-00004` | hgdp1kgp-v2-EAS-k10 (one Store, 0.3.0) | genotype_store | served | EAS | 724 | 10 | 0.3.0 | 8,119,585 | 1,399,096,503 | to confirm |
-| `OGL-00005` | hgdp1kgp-v2-SAS-k10 (one Store, 0.3.0) | genotype_store | served | SAS | 672 | 10 | 0.3.0 | 9,200,944 | 1,581,811,874 | to confirm |
+| `OGL-00001` | hgdp1kgp-v2-EUR-k10 | genotype_store | served | EUR | 665 | 10 | 0.3.0 | 8,897,322 | 1,532,406,467 | to confirm |
+| `OGL-00002` | hgdp1kgp-v2-AFR-k10 | genotype_store | served | AFR | 608 | 10 | 0.3.0 | 15,003,992 | 2,574,153,384 | to confirm |
+| `OGL-00003` | hgdp1kgp-v2-AMR-k10 | genotype_store | served | AMR | 341 | 10 | 0.3.0 | 7,826,850 | 1,347,522,346 | to confirm |
+| `OGL-00004` | hgdp1kgp-v2-EAS-k10 | genotype_store | served | EAS | 724 | 10 | 0.3.0 | 8,119,585 | 1,399,096,503 | to confirm |
+| `OGL-00005` | hgdp1kgp-v2-SAS-k10 | genotype_store | served | SAS | 672 | 10 | 0.3.0 | 9,200,944 | 1,581,811,874 | to confirm |
 | `OGL-00006` | panukb-EUR-X-k15-cpra | ld_store | served | EUR | 420,542 | 15 | 0.3.0 | 23,910,306 | 642,585,639,441 | CC BY 4.0 |
 | `OGL-00007` | panukb-hgdp1kgp-cpra-eur-ld-f22266a1 | ld_panel | available | EUR | - | - | - | 20,842,455 | 904,675,679,897 | to confirm |
 | `OGL-00008` | hgdp1kgp-v2-cpra-afr-ld-00c20e1c | ld_panel | available | AFR | 608 | - | - | 10,283,793 | 35,489,851,131 | to confirm |

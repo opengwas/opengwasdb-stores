@@ -304,11 +304,11 @@ class TestBundleContract(unittest.TestCase):
         build_environment = loaded.validation["build_environment"]
         record_check()
         # 0.20.0, and a 0.23.0 validator for the Clumps added in place (#532),
-        # until #602. The stage-1 build adds nothing in place, so its validator is
-        # the build's engine.
+        # until #602. The stage-1 build is 0.33.0's; its Clumps were added in
+        # place at 0.36.1 (#601, 9 Dec 2026), which validated it.
         self.assertEqual(build_environment["opengwasdb_version"], "0.33.0")
         record_check()
-        self.assertEqual(loaded.validation["validator"]["version"], f"opengwasdb@{self.AT_STAGE1_040}")
+        self.assertEqual(self.validator_engine_version(loaded.validation), "0.36.1")
         observed = loaded.validation["observed"]
         record_check()
         # 8,925,496 variants and 127,045,069 associations at 0.3.0.
@@ -381,41 +381,52 @@ class TestBundleContract(unittest.TestCase):
     AT_0_26_0 = "964ac1b28a3096553559d4a8565d877a884470e9"
     #: engine 0.23.0, the lock of #531's and #532's in-place additions.
     AT_0_23_0 = "e97f07b51094e4635db571f72407fcdb7f8d56e7"
-    #: engine 0.33.0, which built #566's stage-1 0.4.0 Observed-Only Stores that the
-    #: Artifact Root switch of #602 serves.
-    AT_STAGE1_040 = "2ae3490e0d3662e0adf169f4effd0b3fae1abf50"
     MVP_RECORD_RUNTIME = {
-        # The records of OGS-00012, -13, -14, -15 and -16 are #566's stage-1
-        # 0.4.0 Observed-Only builds, validated at engine 0.33.0. Until #602 they
-        # were the in-place Rho and Clumps additions' (#531, #532) at engine
-        # 0.23.0, over Stores `publish-rewrite` converted to 0.3.0 (#525).
-        "OGS-00012": AT_STAGE1_040,
-        "OGS-00013": AT_STAGE1_040,
-        "OGS-00014": AT_STAGE1_040,
-        "OGS-00015": AT_STAGE1_040,
-        "OGS-00016": AT_STAGE1_040,
+        # The engine version that validated each record, as its own `engines`
+        # list names it (a commit is not restated: the lock is the one place it
+        # is written while it is locked, #253). Until #602 the records were the
+        # in-place Rho and Clumps additions' (#531, #532) at 0.23.0; #566's stage
+        # 1 rebuilt them Observed-Only at 0.33.0; #601 completed OGS-00013 and -15
+        # at 0.36.0 (9 Dec 2026), -14 at 0.36.1 (9 Dec, published 10 Dec), and -12 at 0.39.0 with
+        # fit-200 EUR completion (11 Dec). OGS-00016 stays Observed-Only (owner,
+        # 7 Dec): its Rho, Clumps and hm3 were added in place at 0.36.1 (9 Dec).
+        "OGS-00012": "0.39.0",
+        "OGS-00013": "0.36.0",
+        "OGS-00014": "0.36.1",
+        "OGS-00015": "0.36.0",
+        "OGS-00016": "0.36.1",
     }
+
+    @staticmethod
+    def validator_engine_version(validation: dict) -> str:
+        """The version of the engine that validated a record, by the record's own `engines` list."""
+        commit = validation["validator"]["version"].removeprefix("opengwasdb@")
+        versions = {
+            engine["opengwasdb_commit"]: engine["opengwasdb_version"]
+            for engine in validation["build_environment"]["engines"]
+        }
+        return versions[commit]
 
     def test_ogs_00032_record_is_the_forced_rebuild_and_completion_at_the_lock(self) -> None:
         """#532 rebuilt OGS-00032 without its ten mis-scaled Analyses; #566 rebuilt that membership at 0.4.0.
 
         Until #602 the record was #532's completion at engine 0.26.0 (Rho,
-        Clumps, 11,953 loci). It is now the stage-1 0.4.0 Observed-Only build at
-        engine 0.33.0, with the same exclusions and no Rho, Clumps or loci yet
-        (Reference Completion is #601).
+        Clumps, 11,953 loci). #566's stage 1 rebuilt it Observed-Only at 0.33.0,
+        with the same exclusions, and #601 completed it at 0.36.1 (9 Dec 2026,
+        published 10 Dec) against the EAS panel (OGL-00009): Rho, Clumps, 11,963 loci.
         """
         loaded = bundle.load("OGS-00032", registry_root=REPO_ROOT / "stores")
         validation = loaded.validation
         record_check()
-        self.assertEqual(validation["validator"]["version"], f"opengwasdb@{self.AT_STAGE1_040}")
+        self.assertEqual(self.validator_engine_version(validation), "0.36.1")
         observed = validation["observed"]
         record_check()
         self.assertEqual(
             (observed["n_analyses"], observed["completion_state"], observed["has_rho"], observed["has_clumps"]),
-            (369, "observed_only", None, None),
+            (369, "reference_completed", True, True),
         )
         record_check()
-        self.assertEqual((observed["format_version"], observed["n_loci_5e8"]), ("0.4.0", None))
+        self.assertEqual((observed["format_version"], observed["n_loci_5e8"]), ("0.4.0", 11963))
         with (REPO_ROOT / "stores" / "OGS-00032" / "analyses.tsv").open(newline="", encoding="utf-8") as handle:
             excluded = {
                 row["analysis_id"]
@@ -429,21 +440,22 @@ class TestBundleContract(unittest.TestCase):
         """#532 rebuilt OGS-00033 without GCST90278111; #566 rebuilt that membership at 0.4.0.
 
         Until #602 the record was #532's completion at engine 0.26.0 (Rho,
-        Clumps, 3,677 loci). It is now the stage-1 0.4.0 Observed-Only build at
-        engine 0.33.0, with the same exclusion and no Rho, Clumps or loci yet.
+        Clumps, 3,677 loci). #566's stage 1 rebuilt it Observed-Only at 0.33.0,
+        with the same exclusion, and #601 completed it at 0.36.1 (9 Dec 2026,
+        published 10 Dec) against the AFR panel (OGL-00008): Rho, Clumps, 3,680 loci.
         """
         loaded = bundle.load("OGS-00033", registry_root=REPO_ROOT / "stores")
         validation = loaded.validation
         record_check()
-        self.assertEqual(validation["validator"]["version"], f"opengwasdb@{self.AT_STAGE1_040}")
+        self.assertEqual(self.validator_engine_version(validation), "0.36.1")
         observed = validation["observed"]
         record_check()
         self.assertEqual(
             (observed["n_analyses"], observed["completion_state"], observed["has_rho"], observed["has_clumps"]),
-            (193, "observed_only", None, None),
+            (193, "reference_completed", True, True),
         )
         record_check()
-        self.assertEqual((observed["format_version"], observed["n_loci_5e8"]), ("0.4.0", None))
+        self.assertEqual((observed["format_version"], observed["n_loci_5e8"]), ("0.4.0", 3680))
         with (REPO_ROOT / "stores" / "OGS-00033" / "analyses.tsv").open(newline="", encoding="utf-8") as handle:
             excluded = {
                 row["analysis_id"]
@@ -469,11 +481,9 @@ class TestBundleContract(unittest.TestCase):
         # without the float16 rounding (opengwasdb#355), so it passes clean (#566).
         self.assertEqual(validation["status"], "passed", store_id)
         record_check()
-        self.assertEqual(
-            validation["validator"],
-            {"name": "opengwasdb validate", "version": f"opengwasdb@{self.MVP_RECORD_RUNTIME[store_id]}"},
-            store_id,
-        )
+        self.assertEqual(validation["validator"]["name"], "opengwasdb validate", store_id)
+        record_check()
+        self.assertEqual(self.validator_engine_version(validation), self.MVP_RECORD_RUNTIME[store_id], store_id)
         record_check()
         self.assertEqual(validation["observed"]["n_analyses"], n_analyses, store_id)
         record_check()

@@ -1,36 +1,38 @@
 status: passed_with_warnings
-validated_at: '2026-12-03T09:39:15.841713Z'
+validated_at: '2026-12-10T10:02:11.510328Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+  version: opengwasdb@9ec724dd63bc03f8fae0897b9aa4e65b066a292b
 build_environment:
-  opengwasdb_version: 0.33.0
-  opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
+  opengwasdb_version: 0.36.1
+  opengwasdb_commit: 9ec724dd63bc03f8fae0897b9aa4e65b066a292b
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: 2ae3490e0d3662e0adf169f4effd0b3fae1abf50
-    opengwasdb_version: 0.33.0
+  - opengwasdb_commit: 9ec724dd63bc03f8fae0897b9aa4e65b066a292b
+    opengwasdb_version: 0.36.1
     steps:
-    - build
-    - validate
+    - complete
+    - completion-clump
+    - completion-validate
+    - completion-observed-view-check
 observed:
   format_version: 0.4.0
   n_analyses: 1400
-  n_variants: 11491840
-  n_associations: 55288391
+  n_variants: 17608129
+  n_associations: 73551582
   association_coverage: signals_only
   reference_assembly: null
-  store_bytes: 1386578294
+  store_bytes: 2280413349
   has_hm3: false
   has_rho: null
   n_top_hits: null
-  has_clumps: null
-  n_loci_5e8: null
-  n_unclumped_5e8: null
-  build_elapsed_s: 2370.674
+  has_clumps: true
+  n_loci_5e8: 3700
+  n_unclumped_5e8: 6204
+  build_elapsed_s: 19008.717
   validate_status: passed_with_warnings
-  completion_state: observed_only
+  completion_state: reference_completed
 checks:
   store: passed_with_warnings
 warnings:
@@ -2829,3 +2831,6 @@ warnings:
 - 'analysis ''GCST90201020'' stores EAF whose orientation is unverified: only 86 variants
   overlap the reference, fewer than 500'
 errors: []
+replaced:
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00006/replaced/20261210T100211Z
+  replaced_at: '2026-12-10T10:02:11.510328Z'

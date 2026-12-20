@@ -75,6 +75,14 @@ def _text(value: Any) -> str | None:
     return None
 
 
+def _name(value: Any) -> str | None:
+    # The Data API names an LD resource by its label: in /api/ld/stores, in requests, in every
+    # result (ogdb-api#195). A note belongs in `notes`, not in a name (stores#611).
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", value):
+        return f"{value!r} is not a bare name: letters, digits, '.', '_' and '-' only"
+    return None
+
+
 def _one_of(allowed: tuple[str, ...]) -> Check:
     def check(value: Any) -> str | None:
         return None if value in allowed else f"{value!r} is not one of {', '.join(allowed)}"
@@ -198,7 +206,7 @@ def sha256_error(value: Any) -> str | None:
 FIELDS: tuple[Field, ...] = (
     Field("ld_id", PERSON, True, _ld_id),
     Field("kind", WRITER, True, _one_of(KINDS)),
-    Field("label", PERSON, True, _text),
+    Field("label", PERSON, True, _name),
     Field("status", PERSON, True, _one_of(STATUSES)),
     Field("licence", PERSON, True, _text),
     # Who may read it, in the Store Releases' vocabulary (`release.yaml`'s `access_posture`; #552).
