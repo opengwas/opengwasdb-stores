@@ -28,6 +28,7 @@ import hashlib
 import json
 import re
 from collections.abc import Collection, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -225,13 +226,13 @@ def scan(b: Bundle) -> tuple[list[Increment], list[str]]:
         if entry.is_symlink() or not entry.is_dir() or not _DIRECTORY_RE.fullmatch(entry.name):
             problems.append(f"{INCREMENTS_DIRNAME}/{entry.name} is not a four-digit increment directory")
             continue
-        document = _read_declaration(entry / INCREMENT_FILE)
+        try:
+            document = _read_declaration(entry / INCREMENT_FILE)
+        except IncrementError as exc:
+            problems.append(f"{INCREMENTS_DIRNAME}/{entry.name}/{exc}")
+            continue
         if document is None:
             problems.append(f"{INCREMENTS_DIRNAME}/{entry.name} has no {INCREMENT_FILE}")
-            continue
-        errors = [v for k, v in document.items() if k.startswith("__") and k.endswith("__")]
-        if errors:
-            problems.append(f"{INCREMENTS_DIRNAME}/{entry.name}/{INCREMENT_FILE} cannot be read: {errors[0]}")
             continue
         found.append(Increment(int(entry.name), entry, document))
     return found, problems
@@ -240,15 +241,25 @@ def scan(b: Bundle) -> tuple[list[Increment], list[str]]:
 class _DeclarationLoader(yaml.SafeLoader):
     """Refuse a repeated key in a declared correction before PyYAML keeps only the last (#626).
 
-    Only the `corrections` key and its entries are held to this; every other
-    key of `increment.yaml` is read as `bundle._read_yaml` always reads it.
+    Only the `corrections` key and its entries are held to this, as YAML merges
+    (`<<`) expand them: a key repeated in a merged mapping, or written both
+    there and directly, refuses too. Every other key of `increment.yaml` is
+    read as `bundle._read_yaml` always reads it.
     """
 
-    _STR = "tag:yaml.org,2002:str"
+    _STR, _MERGE = "tag:yaml.org,2002:str", "tag:yaml.org,2002:merge"
+
+    def _expanded(self, node: yaml.MappingNode) -> list[tuple[yaml.Node, yaml.Node]]:
+        """`node`'s keys and values with its merges expanded, on a copy: every one kept, none collapsed."""
+        if not any(key.tag == self._MERGE for key, _ in node.value):
+            return node.value
+        merged = deepcopy(node)
+        self.flatten_mapping(merged)
+        return merged.value
 
     def construct_document(self, node: yaml.Node) -> Any:
         if isinstance(node, yaml.MappingNode):
-            named = [(k, v) for k, v in node.value if k.tag == self._STR and k.value == CORRECTIONS_KEY]
+            named = [(k, v) for k, v in self._expanded(node) if k.tag == self._STR and k.value == CORRECTIONS_KEY]
             if len(named) > 1:
                 raise yaml.constructor.ConstructorError(
                     None, None, f"{INCREMENT_FILE} holds the key {CORRECTIONS_KEY!r} twice", named[1][0].start_mark)
@@ -258,7 +269,7 @@ class _DeclarationLoader(yaml.SafeLoader):
                     if not isinstance(entry, yaml.MappingNode):
                         continue
                     seen: set[str] = set()
-                    for key, _ in entry.value:
+                    for key, _ in self._expanded(entry):
                         if key.tag != self._STR:
                             continue
                         if key.value in seen:
@@ -269,7 +280,16 @@ class _DeclarationLoader(yaml.SafeLoader):
 
 
 def _read_declaration(path: Path) -> dict[str, Any] | None:
-    return bundle_module._read_yaml(path, loader=_DeclarationLoader)
+    """`increment.yaml` read strictly, or None when it is absent; raises `IncrementError` when unreadable.
+
+    The one read of a declaration, for `scan` and the digest alike: neither
+    takes a read failure for a declaration.
+    """
+    document = bundle_module._read_yaml(path, loader=_DeclarationLoader)
+    errors = [v for k, v in (document or {}).items() if isinstance(k, str) and k.startswith("__") and k.endswith("__")]
+    if errors:
+        raise IncrementError(f"{INCREMENT_FILE} cannot be read: {errors[0]}")
+    return document
 
 
 def load(b: Bundle) -> list[Increment]:
@@ -333,7 +353,7 @@ def content_sha256(directory: Path | str) -> str:
 
     A sorted listing of ``<sha256>  <relative path>`` for every file except
     ``increment.yaml``, plus ``<sha256>  increment.yaml#declaration`` for the
-    declaration's canonical digest. A symbolic link refuses.
+    declaration's canonical digest. A symbolic link or an unreadable declaration refuses.
     """
     root = Path(directory)
     lines: list[str] = []
@@ -344,7 +364,10 @@ def content_sha256(directory: Path | str) -> str:
         if not path.is_file() or relative == INCREMENT_FILE:
             continue
         lines.append(f"{resources.sha256_file(path)}  {relative}")
-    document = _read_declaration(root / INCREMENT_FILE) or {}
+    try:
+        document = _read_declaration(root / INCREMENT_FILE) or {}
+    except IncrementError as exc:
+        raise IncrementError(f"{root}: {exc}") from None
     lines.append(f"{declaration_sha256(document)}  {INCREMENT_FILE}#declaration")
     lines.sort(key=lambda line: line.split("  ", 1)[1])
     return hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest()

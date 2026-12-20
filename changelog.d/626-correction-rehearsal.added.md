@@ -21,7 +21,9 @@
   it never replaces or supersedes anything. Its ordinary new add stays free once a later,
   verified ordinary publication admits that id. `emit --increment --from` now refuses a
   rendered `increment.yaml` with a `corrections` key, and writes nothing. A key repeated in a
-  correction declaration refuses before YAML keeps only the last. The folded outcome counts
+  correction declaration refuses before YAML keeps only the last, also when a YAML merge (`<<`)
+  repeats it, and `increment.content_sha256` refuses a declaration it cannot read rather than
+  digest the failure. The folded outcome counts
   each table once, so a 3,317-row check takes about 0.03 s rather than about 1 s. The contract is
   `docs/spec/increment-correction-rehearsal.md`. `bundle-check`, the amendment check, the increment route and `increment.fold` now
   refuse any increment with a `corrections` key, whatever its value. Nothing is written and

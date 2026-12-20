@@ -335,6 +335,77 @@ class TestTheDeclaration(CorrectionTestCase):
                 self.refused(fragment)
                 self.assertTrue(any(fragment in e for e in increment.check(self.load())))
 
+    def test_a_key_repeated_through_a_yaml_merge_refuses_the_digest_and_the_rehearsal(self) -> None:
+        # Each edit collapses, in plain YAML, to the declaration the owner accepted: only the strict read tells.
+        outcome, entry = "  outcome: imputation_corrected\n", "- analysis_id: A1\n  outcome: imputation_corrected\n"
+        listed = "[{analysis_id: A1, outcome: imputation_corrected, reason: 'A1: reviewed fix'}]"
+        block = "corrections:\n" + entry + "  reason: 'A1: reviewed fix'\n"
+        for name, repeat, fragment in (
+            ("in a merged entry", lambda t: t.replace(
+                outcome, "  <<: {outcome: defect_removal, outcome: imputation_corrected}\n"), "'outcome' twice"),
+            ("merged under an entry's own", lambda t: t.replace(
+                outcome, "  <<: {outcome: defect_removal}\n" + outcome), "'outcome' twice"),
+            ("across an entry's merge list", lambda t: t.replace(
+                outcome, "  <<: [{outcome: imputation_corrected}, {outcome: defect_removal}]\n"), "'outcome' twice"),
+            ("merged under the root's own", lambda t: t.replace(
+                "corrections:\n", "<<: {corrections: null}\ncorrections:\n"), "'corrections' twice"),
+            ("in a merged root", lambda t: t.replace(
+                block, f"<<: {{corrections: null, corrections: {listed}}}\n"), "'corrections' twice"),
+            ("in a nested merge", lambda t: t.replace(
+                block, f"<<: {{<<: {{corrections: null}}, corrections: {listed}}}\n"), "'corrections' twice"),
+        ):
+            with self.subTest(name):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                accept(directory)
+                path = directory / increment.INCREMENT_FILE
+                text = path.read_text()
+                path.write_text(repeat(text))
+                self.assertNotEqual(path.read_text(), text)
+                with self.assertRaises(increment.IncrementError) as caught:
+                    increment.content_sha256(directory)
+                self.assertIn(fragment, str(caught.exception))
+                self.refused(fragment)
+
+    def test_the_digest_refuses_an_unreadable_declaration_rather_than_hash_its_error(self) -> None:
+        for name, text, fragment in (
+            ("a repeated key", None, "'outcome' twice"),
+            ("broken YAML", "corrections: [\n", "cannot be read"),
+            ("not a mapping", "- corrections\n", "expected a YAML mapping"),
+        ):
+            with self.subTest(name):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                path = directory / increment.INCREMENT_FILE
+                path.write_text(text if text is not None else path.read_text().replace(
+                    "  outcome: imputation_corrected\n",
+                    "  outcome: defect_removal\n  outcome: imputation_corrected\n"))
+                with self.assertRaises(increment.IncrementError) as caught:
+                    increment.content_sha256(directory)
+                self.assertIn(fragment, str(caught.exception))
+
+    def test_an_unambiguous_merge_keeps_the_accepted_digest_and_folds(self) -> None:
+        directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+        accept(directory)
+        path = directory / increment.INCREMENT_FILE
+        # The digest this accepted fixture has carried since before the strict read (e9784acd).
+        accepted = "558a9fa0b709781c6a938420b6be797aa3e99d75e88ef2792b39992ac7d9651c"
+        self.assertEqual(increment.content_sha256(directory), accepted)
+        text = path.read_text()
+        for name, merged in (
+            ("an entry's merged reason", text.replace("  reason: 'A1: reviewed fix'\n",
+                                                      "  <<: {reason: 'A1: reviewed fix'}\n")),
+            ("a merged root", text.replace(
+                "corrections:\n- analysis_id: A1\n  outcome: imputation_corrected\n  reason: 'A1: reviewed fix'\n",
+                "<<: {corrections: [{analysis_id: A1, outcome: imputation_corrected, reason: 'A1: reviewed fix'}]}\n")),
+            ("an ordinary key merged under its own", text.replace(
+                "reason: fixture increment\n",
+                "<<: {reason: first, store_id: elsewhere}\nreason: fixture increment\n")),
+        ):
+            with self.subTest(name):
+                self.assertNotEqual(merged, text)
+                path.write_text(merged)
+                self.assertEqual(increment.content_sha256(directory), accepted)
+                self.assertEqual(ids(correction.rehearse(self.load(), 1)["analyses.tsv"]), ["A2", "X1", "A3", "A1"])
+
     def test_an_ordinary_declaration_keeps_yaml_s_usual_reading(self) -> None:
         directory = write_increment(self.root, rows=[row("N1")])
         path = directory / increment.INCREMENT_FILE

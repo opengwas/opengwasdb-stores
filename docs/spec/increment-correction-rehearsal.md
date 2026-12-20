@@ -31,7 +31,11 @@ from [CONTEXT.md](../../CONTEXT.md).
   - `outcome` is `imputation_corrected` or `study_count_n_excluded`.
   - Each id is declared once.
   - A key written twice, `corrections` itself or one inside an entry, refuses as the file is
-    read, before YAML keeps only the last. Every other key is read as before.
+    read, before YAML keeps only the last. A YAML merge (`<<`) counts: a key repeated inside a
+    merged mapping, or both merged and written directly, refuses too. Every other key is read
+    as before, merges included.
+  - `increment.content_sha256` reads the declaration the same way. It refuses a declaration it
+    cannot read, rather than digest the failure.
 - **Nothing else in the increment.** An increment that declares a correction carries only
   its declared replacements: no ordinary add, no undeclared replace and no drop.
 - **The study-count outcome.**
