@@ -15,6 +15,7 @@ from __future__ import annotations
 import csv
 import functools
 import hashlib
+import io
 import json
 import re
 import tomllib
@@ -1897,7 +1898,15 @@ def read_sidecar_rows(path: Path) -> tuple[list[str], list[list[str]]]:
     increment's tables through it too (ADR 0045).
     """
     with path.open(newline="", encoding="utf-8") as fh:
-        rows = list(csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+        return _sidecar_rows(list(csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE)))
+
+
+def read_sidecar_text(text: str) -> tuple[list[str], list[list[str]]]:
+    """`read_sidecar_rows` of a table held in memory, at the same physical records."""
+    return _sidecar_rows(list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", quoting=csv.QUOTE_NONE)))
+
+
+def _sidecar_rows(rows: list[list[str]]) -> tuple[list[str], list[list[str]]]:
     if not rows:
         raise ValueError("is empty; it needs at least a header")
     header, body = rows[0], rows[1:]
