@@ -37,7 +37,7 @@ from unittest.mock import patch
 
 import yaml
 
-from ogstores import bundle, manifest, paths, register, run
+from ogstores import bundle, manifest, paths, register, release_identity, run
 from ogstores import store_info as store_info_module
 from ogstores.bundle import Bundle
 from ogstores.plan import OBSERVED_VIEW_CHECK_STEP, Step, plan
@@ -52,6 +52,98 @@ from ogstores.register import (
     normalize_executed_argv_for_staging,
     register_release,
 )
+
+
+# `opengwasdb info <store> --format json [--fingerprint]` as an engine that honoured
+# its record's `--release-id` answers it (#627): the Store id is the directory's,
+# the release_id the one its Store-producing record ran with, and the fingerprint, like the engine's, covers file sizes and
+# not bytes. A Store keeps the id it was first reported with, in its own `~release_id`
+# file (`ENGINE_STUB_FILE`, named to sort after a Store's own files), as the engine reads it from inside the Store wherever it is moved; a Store
+# published before the records a fixture writes names its own (`built_as`). No engine runs; it reads only records, never a Store file. The
+# kill-at-boundary children install it too (`KILL_REGISTER_SCRIPT`).
+ENGINE_INFO_SOURCE = """
+def engine_info(argv):
+    import hashlib, json, subprocess
+    from pathlib import Path
+    if list(argv[1:2]) != ["info"]:
+        return subprocess.CompletedProcess(argv, 2, "", "not stubbed")
+    store = Path(argv[2])
+    component = store.name == "dense"
+    store = store.parent if component else store
+    if not store.is_dir():
+        return subprocess.CompletedProcess(argv, 2, "", f"{store}: no Store")
+    records = store.parent / "records"
+
+    def ran(name):
+        try:
+            record = json.loads((records / name).read_text())
+        except (OSError, ValueError):
+            return None
+        for argv_ in (record.get("argv") or [], record.get("planned_argv") or []):
+            ids = [argv_[i + 1] for i, token in enumerate(argv_[:-1]) if token == "--release-id"]
+            if ids:
+                return ids[-1]
+        return None
+
+    # A staged Store is the completion's once the build phase registered; the
+    # published one is, once the completion phase registered. A derived
+    # release's build phase runs `complete`.
+    completed = (records / ("register.json" if store.name.endswith(".partial") else "completion-register.json")).exists()
+    release_id = (completed and ran("complete.json")) or ran("build.json") or ran("complete.json")
+    # A Store keeps the id it was first reported with wherever it moves, as the
+    # engine reads it from inside the Store: the stub writes it there.
+    own = store / "~release_id"
+    if own.is_file():
+        release_id = own.read_text().strip()
+    elif release_id is not None:
+        own.write_text(release_id)
+    if completed and ran("complete.json"):
+        payload_provenance = {"source_release_id": ran("build.json")}
+    else:
+        payload_provenance = {}
+    payload = {"store_id": store.parent.name + ("-dense" if component else ""), "release_id": release_id,
+               "provenance": payload_provenance}
+    if "--fingerprint" in argv:
+        sizes = sorted((str(p.relative_to(store)), p.stat().st_size) for p in store.rglob("*") if p.is_file())
+        payload["fingerprint"] = {"algorithm": "stub", "sha256": hashlib.sha256(repr(sizes).encode()).hexdigest()}
+    if "--content-digest" in argv:  # the locked engine's digest of every byte (#627)
+        files = sorted((str(p.relative_to(store)), p.read_bytes()) for p in store.rglob("*") if p.is_file())
+        payload["content_digest"] = {"algorithm": "opengwasdb-store-content-sha256-v1",
+                                     "sha256": hashlib.sha256(repr(files).encode()).hexdigest()}
+    return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
+"""
+exec(ENGINE_INFO_SOURCE)
+ENGINE_STUB_FILE = "~release_id"
+
+
+def setUpModule() -> None:
+    patcher = patch.object(store_info_module, "_default_runner", engine_info)  # noqa: F821 (from ENGINE_INFO_SOURCE)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+def built_as(store: Path, release_id: str) -> None:
+    """Name the id a published Store was built with, which the records of a later build no longer name."""
+    (store / ENGINE_STUB_FILE).write_text(release_id, encoding="utf-8")
+
+
+def with_format(version: str) -> Callable[[Any], subprocess.CompletedProcess[str]]:
+    """The engine stand-in, also reporting `format_version`."""
+    def info(argv: Any) -> subprocess.CompletedProcess[str]:
+        answer = engine_info(argv)  # noqa: F821
+        return subprocess.CompletedProcess(argv, 0, json.dumps({**json.loads(answer.stdout), "format_version": version}), "")
+    return info
+
+
+def reporting(release_id: str) -> Callable[[Any], subprocess.CompletedProcess[str]]:
+    """The engine stand-in, reporting `release_id` for a staged Store whose records it cannot tell apart."""
+    def info(argv: Any) -> subprocess.CompletedProcess[str]:
+        answer = engine_info(argv)  # noqa: F821
+        payload = json.loads(answer.stdout) if answer.returncode == 0 else None
+        if payload is None or not str(argv[2]).endswith(".partial"):
+            return answer
+        return subprocess.CompletedProcess(argv, 0, json.dumps({**payload, "release_id": release_id}), "")
+    return info
 
 
 def observed_view_verdict(*, passed: bool) -> str:
@@ -77,8 +169,13 @@ def create_test_bundle_and_records(
     build_options: dict[str, Any] | None = None,
     coverage: str = "gwas",
     indexed_subsets: list[dict[str, Any]] | None = None,
+    release_revision: int | None = None,
 ) -> tuple[Bundle, Path, Path]:
-    """Helper to create a test bundle with staged artifact directories and valid execution records."""
+    """Helper to create a test bundle with staged artifact directories and valid execution records.
+
+    `release_revision` gives the release fresh release_ids: a staged Store that
+    replaces a validated release publishes under one, never the served one (#627).
+    """
     stores_root = temp_dir / "stores"
     artifact_root = temp_dir / "artifacts"
     store_bundle_dir = stores_root / store_id
@@ -127,6 +224,8 @@ def create_test_bundle_and_records(
         bld_dict[block_key]["variant_reference"] = variant_reference
     if indexed_subsets is not None:
         bld_dict["indexed_subsets"] = indexed_subsets
+    if release_revision is not None:
+        bld_dict["release_revision"] = release_revision
 
     with open(store_bundle_dir / "release.yaml", "w", encoding="utf-8") as f:
         yaml.safe_dump(rel_dict, f)
@@ -261,7 +360,8 @@ class TestStagedRegistration(unittest.TestCase):
     def test_registration_refuses_an_aliased_store_or_validation_record_and_can_retry(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         live, live_registry, serving = create_test_bundle_and_records(tmp / "serving-checkout")
-        staged, registry, stage = create_test_bundle_and_records(tmp / "staged-checkout")
+        # Serving serves OGS-00042, so the staged rebuild takes the next release_id (#627).
+        staged, registry, stage = create_test_bundle_and_records(tmp / "staged-checkout", release_revision=2)
         live_validation = live.root / "validation.yaml"
         live_validation.write_text("status: passed\nobserved: {format_version: '0.3.0'}\n")
         live_before = {p: p.read_bytes() for p in serving.rglob("*") if p.is_file()}
@@ -306,7 +406,8 @@ class TestRegisterExecutionAndSafety(unittest.TestCase):
 
     def test_validation_yaml_written_only_by_register_atomic_safety(self) -> None:
         """validation.yaml is written atomically only on register success; failed run leaves previous intact."""
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00042")
+        # The previous record served OGS-00042, so this build takes a fresh release_id (#627).
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00042", release_revision=2)
         val_yaml_p = b.root / "validation.yaml"
 
         # Pre-populate an existing validation.yaml
@@ -882,10 +983,12 @@ class TestStoreFacts(unittest.TestCase):
         write_store_files(paths.partial_store_path("OGS-00067", root=artifact_root), {"manifest.json": b"{}"})
         set_build_stdout("OGS-00067", artifact_root, {"n_analyses": 2})
         calls: list[list[str]] = []
+        reported = with_format("0.2.3")
 
         def info(argv: Any) -> subprocess.CompletedProcess[str]:
-            calls.append(list(argv))
-            return subprocess.CompletedProcess(argv, 0, '{"format_version": "0.2.3"}', "")
+            if "--fingerprint" not in argv:  # the identity check's own read (#627) is not this one
+                calls.append(list(argv))
+            return reported(argv)
 
         with patch.object(store_info_module, "_default_runner", info):
             val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
@@ -900,10 +1003,7 @@ class TestStoreFacts(unittest.TestCase):
         write_store_files(paths.partial_store_path("OGS-00068", root=artifact_root), {"manifest.json": b"{}"})
         set_build_stdout("OGS-00068", artifact_root, {"format_version": "0.2.0"})
 
-        def info(argv: Any) -> subprocess.CompletedProcess[str]:
-            return subprocess.CompletedProcess(argv, 0, '{"format_version": "0.2.3"}', "")
-
-        with patch.object(store_info_module, "_default_runner", info):
+        with patch.object(store_info_module, "_default_runner", with_format("0.2.3")):
             val_data = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
 
         self.assertEqual(val_data["observed"]["format_version"], "0.2.0")
@@ -914,6 +1014,9 @@ class TestStoreFacts(unittest.TestCase):
         set_build_stdout("OGS-00069", artifact_root, {"n_analyses": 2})
 
         def info(argv: Any) -> subprocess.CompletedProcess[str]:
+            # The format read fails; the identity read (#627) has its fingerprint.
+            if "--fingerprint" in argv:
+                return engine_info(argv)  # noqa: F821
             return subprocess.CompletedProcess(argv, 2, "", "no such store")
 
         with patch.object(store_info_module, "_default_runner", info):
@@ -1044,7 +1147,7 @@ class TestRegisterRecordsOnlyThisRun(unittest.TestCase):
 
     def test_stale_findings_are_not_carried_into_the_new_record(self) -> None:
         """Only the new run's verdict, warning and errors appear; the previous record's are gone."""
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00052")
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00052", release_revision=2)
         b, _stale = self.write_stale_record(b)
         set_validate_output(
             b.store_id,
@@ -1065,7 +1168,7 @@ class TestRegisterRecordsOnlyThisRun(unittest.TestCase):
 
     def test_a_clean_validate_records_no_findings(self) -> None:
         """No warning from validate means `passed` with empty findings, not fabricated checks."""
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00053")
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, "OGS-00053", release_revision=2)
         b, _stale = self.write_stale_record(b)
 
         written = register_release(b, registry_root=stores_root, artifact_root=artifact_root)
@@ -1480,11 +1583,12 @@ class TestForcedRegistration(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def published(self, store_id: str) -> tuple[Bundle, Path, Path, bytes]:
-        """A bundle whose release is published, with a new build staged beside it."""
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, store_id)
+        """A bundle whose release is published, with a new build staged beside it under a fresh release_id (#627)."""
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td, store_id, release_revision=2)
         store_p = paths.store_path(store_id, root=artifact_root)
         store_p.mkdir()
         (store_p / "version.txt").write_text("old", encoding="utf-8")
+        built_as(store_p, store_id)
         (paths.partial_store_path(store_id, root=artifact_root) / "version.txt").write_text("new", encoding="utf-8")
         old_record = yaml.safe_dump({"status": "passed", "validator": {"name": register.VALIDATOR_NAME}})
         (b.root / "validation.yaml").write_text(old_record, encoding="utf-8")
@@ -1520,9 +1624,10 @@ class TestForcedRegistration(unittest.TestCase):
         self.assertFalse((paths.store_dir(b.store_id, root=artifact_root) / "replaced").exists())
 
 
-KILL_REGISTER_SCRIPT = """
+KILL_REGISTER_SCRIPT = ENGINE_INFO_SOURCE + """
 import sys
-from ogstores import bundle, register
+from ogstores import bundle, register, store_info
+store_info._default_runner = engine_info
 stores_root, artifact_root, store_id, force, phase = sys.argv[1:6]
 b = bundle.load(store_id, registry_root=stores_root)
 register.register_release(b, registry_root=stores_root, artifact_root=artifact_root, force=force == "1", phase=phase)
@@ -1580,10 +1685,12 @@ class TestPublicationTransaction(unittest.TestCase):
             partial_p.mkdir()
             (partial_p / "version.txt").write_text("new", encoding="utf-8")
             return bundle.load(store_id, registry_root=stores_root), stores_root, artifact_root, (b.root / "validation.yaml").read_bytes()
-        b, stores_root, artifact_root = create_test_bundle_and_records(self.td / store_id, store_id)
+        # The forced rebuild changes the content, so it takes a fresh release_id (#627).
+        b, stores_root, artifact_root = create_test_bundle_and_records(self.td / store_id, store_id, release_revision=2)
         store_p = paths.store_path(store_id, root=artifact_root)
         store_p.mkdir()
         (store_p / "version.txt").write_text("old", encoding="utf-8")
+        built_as(store_p, store_id)
         (paths.partial_store_path(store_id, root=artifact_root) / "version.txt").write_text("new", encoding="utf-8")
         old_record = yaml.safe_dump({"status": "passed", "validator": {"name": register.VALIDATOR_NAME}})
         (b.root / "validation.yaml").write_text(old_record, encoding="utf-8")
@@ -1645,11 +1752,13 @@ class TestPublicationTransaction(unittest.TestCase):
         ).returncode
 
     def test_a_kill_after_the_marker_is_completed_by_the_next_run(self) -> None:
-        """At every boundary from the marker on, a SIGKILL-like exit is finished by complete_publication.
+        """At every boundary from the marker on, a SIGKILL-like exit is finished by its operator's recovery.
 
         A forced replacement, which archives the old Store, and a completion
         phase's, which deletes it (#309), are each killed at every boundary
-        they cross. The run after the one that finishes finds nothing to do.
+        they cross. Both are corrected rebuilds (`release_revision`), so their
+        operator finishes them (`BY_OPERATOR`, #627). The recovery after the
+        one that finishes finds nothing to do.
         """
         self.assertLessEqual(self.ARCHIVE_ONLY | self.DELETE_ONLY, set(register.PUBLICATION_BOUNDARIES))
         for boundary in register.PUBLICATION_BOUNDARIES[1:]:
@@ -1668,12 +1777,13 @@ class TestPublicationTransaction(unittest.TestCase):
                     if boundary == "old-store-deleting":
                         # Killed mid-deletion: the old Store is half gone.
                         (half_deleted,) = (paths.store_dir(b.store_id, root=artifact_root) / "replaced").glob("*/*")
-                        self.assertEqual(sorted(p.name for p in half_deleted.iterdir()), ["z"])
+                        left = sorted(p.name for p in half_deleted.iterdir() if p.name != ENGINE_STUB_FILE)
+                        self.assertEqual(left, ["z"])
 
-                    register.complete_publication(b.store_id, artifact_root)
+                    register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR)
 
                     self.assert_replaced(b, artifact_root, old_record, completion)
-                    self.assertIsNone(register.complete_publication(b.store_id, artifact_root))
+                    self.assertIsNone(register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR))
 
     def test_a_raise_at_any_boundary_is_completed(self) -> None:
         """An exception at every boundary from the marker on leaves a state complete_publication finishes."""
@@ -1700,7 +1810,7 @@ class TestPublicationTransaction(unittest.TestCase):
                             )
                     self.assertTrue(paths.publication_marker(b.store_id, root=artifact_root).exists())
 
-                    register.complete_publication(b.store_id, artifact_root)
+                    register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR)
 
                     self.assert_replaced(b, artifact_root, old_record, completion)
 
@@ -1709,7 +1819,7 @@ class TestPublicationTransaction(unittest.TestCase):
         b, stores_root, artifact_root, old_record = self.staged_replacement("OGS-00300")
         self.assertEqual(self.kill_register_at("publication-started", b, stores_root, artifact_root), 137)
 
-        self.assertIsNone(register.complete_publication(b.store_id, artifact_root))
+        self.assertIsNone(register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR))
         self.assertEqual((paths.store_path(b.store_id, root=artifact_root) / "version.txt").read_text(), "old")
         self.assertEqual((b.root / "validation.yaml").read_bytes(), old_record)
         self.assertFalse(paths.replaced_dir(b.store_id, self.STAMP, root=artifact_root).exists())
@@ -1752,7 +1862,7 @@ class TestPublicationTransaction(unittest.TestCase):
 
                 marker = paths.publication_marker(b.store_id, root=artifact_root)
                 self.assertTrue(marker.exists())
-                register.complete_publication(b.store_id, artifact_root, finalize=False)
+                register.complete_publication(b.store_id, artifact_root, finalize=False, by=register.BY_OWN_RUN)
                 self.assertTrue(marker.exists(), "completing again without finalize keeps the marker")
                 register.remove_publication_marker(b.store_id, artifact_root)
                 self.assert_replaced(b, artifact_root, old_record, completion)
@@ -1776,7 +1886,7 @@ class TestPublicationTransaction(unittest.TestCase):
 
         # The marker still stands, so this is the entry point's pass after the
         # register job, made again on a publication that is already written.
-        register.complete_publication(b.store_id, artifact_root, finalize=False)
+        register.complete_publication(b.store_id, artifact_root, finalize=False, by=register.BY_OWN_RUN)
 
         for p, (mtime, payload) in before.items():
             self.assertEqual(p.read_bytes(), payload, f"{p.name} holds different bytes")
@@ -1788,7 +1898,7 @@ class TestPublicationTransaction(unittest.TestCase):
         shutil.rmtree(paths.partial_store_path(b.store_id, root=artifact_root))
 
         with self.assertRaises(register.PublicationError):
-            register.complete_publication(b.store_id, artifact_root)
+            register.complete_publication(b.store_id, artifact_root, by=register.BY_OPERATOR)
         self.assertTrue(paths.publication_marker(b.store_id, root=artifact_root).exists())
         self.assertTrue(paths.backup_store_path(b.store_id, root=artifact_root).exists())
 
@@ -2085,7 +2195,10 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
             },
         )
 
-        written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
+        # A Hybrid completion publishes only on its sequence's recorded evidence,
+        # which these records do not carry; `tests/release-identity` holds that check.
+        with patch.object(release_identity, "require_sequence_evidence", return_value=None):
+            written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
 
         self.assertEqual(
             written["observed"]["rsid_conflicts"],
@@ -2106,7 +2219,10 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
             {"n_variants": 1000, "n_analyses": 2, "format_version": "0.2.0"},
         )
 
-        written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
+        # A Hybrid completion publishes only on its sequence's recorded evidence,
+        # which these records do not carry; `tests/release-identity` holds that check.
+        with patch.object(release_identity, "require_sequence_evidence", return_value=None):
+            written = self.register_completion(self.HYBRID_STORE_ID, stores_root, artifact_root)
 
         self.assertNotIn("rsid_conflicts", written["observed"])
         self.assertNotIn(
@@ -2126,17 +2242,24 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
         self.assertFalse(register.forced_completion(run_stamp, b.store_id, artifact_root), "nothing is published")
         self.publish_build_phase(b, stores_root, artifact_root)
         self.assertFalse(register.forced_completion(run_stamp, b.store_id, artifact_root), "an unforced build phase")
+        built_as(paths.store_path(b.store_id, root=artifact_root), b.store_id)
 
-        # A forced run of the published release: its build phase replaces the Store.
+        # A forced run of the published release: its build phase replaces the Store,
+        # under a fresh release_id since its content changes (#627).
+        create_test_bundle_and_records(
+            self.td, b.store_id, completion_state="reference_completed", command="complete-dense",
+            options={"ld-panel": "/data/ld", "ancestry": "EUR"}, release_revision=2,
+        )
         partial = paths.partial_store_path(b.store_id, root=artifact_root)
         (partial / "version.txt").write_text("observed again", encoding="utf-8")
         paths.force_snapshot_path(b.store_id, run_stamp, root=artifact_root).mkdir()
-        register_release(
-            bundle.load(b.store_id, registry_root=stores_root),
-            registry_root=stores_root,
-            artifact_root=artifact_root,
-            force=True,
-        )
+        with patch.object(store_info_module, "_default_runner", reporting(f"{b.store_id}-r2")):
+            register_release(
+                bundle.load(b.store_id, registry_root=stores_root),
+                registry_root=stores_root,
+                artifact_root=artifact_root,
+                force=True,
+            )
 
         self.assertTrue(register.forced_completion(run_stamp, b.store_id, artifact_root))
         self.assertFalse(register.forced_completion(earlier_stamp, b.store_id, artifact_root), "another run")
@@ -2363,6 +2486,8 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
         self.publish_build_phase(b, stores_root, artifact_root)
         taken = paths.replaced_dir(b.store_id, self.STAMP, root=artifact_root)
         taken.mkdir(parents=True)
+        # An archive names what it served, or no publication proceeds (#627).
+        (taken / "validation.yaml").write_text(yaml.safe_dump({"status": "passed", "observed": {"release_id": "earlier"}}))
 
         with patch.object(run, "utc_stamp", return_value=self.STAMP):
             register_release(
@@ -2372,7 +2497,7 @@ class TestCompletionPhaseRegistration(unittest.TestCase):
                 phase="completion",
             )
 
-        self.assertEqual(sorted(p.name for p in taken.iterdir()), [])
+        self.assertEqual(sorted(p.name for p in taken.iterdir()), ["validation.yaml"])
         archive = paths.replaced_dir(b.store_id, f"{self.STAMP}-2", root=artifact_root)
         self.assertEqual(sorted(p.name for p in archive.iterdir()), ["records", "validation.yaml"])
 

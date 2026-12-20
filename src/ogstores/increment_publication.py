@@ -13,7 +13,7 @@ from typing import Any
 import yaml
 
 from ogstores import (
-    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, manifest, paths, register, run,
+    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, manifest, paths, register, release_identity, run,
     staged_publication,
 )
 from ogstores.increment_recovery import (
@@ -185,6 +185,11 @@ def _check_splice(
         or any(key not in last or last[key] != report.get(key) for key in ("increment_release_id", "added", "dropped"))
     ):
         raise IncrementPublicationRefused("staged release identity, format, or membership differs from the splice report")
+    try:  # nor any release_id the Store served before, archived ones included (#627);
+        # the live parent is the one this route's engine identified above
+        release_identity.require_unclaimed(b, root, new["release_id"], live=old)
+    except release_identity.ReleaseIdentityError as exc:
+        raise IncrementPublicationRefused(str(exc)) from exc
     if formats == ("0.4.0", "0.4.0"):
         _verify_cpra(change, old, new, last)
     if errors := amendment.increment_changes(b, change.number, root, splice_report=report):
@@ -534,7 +539,7 @@ def publish_increment(
         _prepare_under_lock(
             b, number, root, registry, accepted_content_sha256, expected_splice, expected_records,
         )
-        published = register.complete_publication(store_id, root, staged_registry=registry)
+        published = register.complete_publication(store_id, root, staged_registry=registry, by=register.BY_OWN_RUN)
         if published is None:
             raise IncrementPublicationRefused("the prepared Increment publication marker disappeared")
         return published

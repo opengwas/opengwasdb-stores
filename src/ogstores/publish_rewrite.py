@@ -65,7 +65,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
-from ogstores import bundle, engine, paths, register, run, runtime, staged_publication
+from ogstores import bundle, engine, paths, register, release_identity, run, runtime, staged_publication
 from ogstores.plan import BUILD_PHASE, COMPLETION_PHASE, REGISTER_STEPS, Step, plan
 from ogstores.store_info import store_info
 from ogstores.store_size import store_size_on_disk
@@ -317,9 +317,9 @@ def read_evidence(prefix: Path | str) -> RewriteEvidence:
     )
 
 
-def _info(path: Path, what: str) -> dict[str, Any]:
+def _info(path: Path, what: str, fingerprint: bool = False) -> dict[str, Any]:
     try:
-        return store_info(path)
+        return store_info(path, fingerprint=fingerprint)
     except (OSError, ValueError) as exc:
         raise RewritePublicationRefused(f"`opengwasdb info` cannot read the {what} at {path}: {exc}") from exc
 
@@ -435,7 +435,9 @@ def _refuse_unpublishable(
         )
     # Each `info` starts the engine (about 2 s), so the two are asked side by side.
     with ThreadPoolExecutor(max_workers=2) as pool:
-        published, candidate = pool.map(_info, (store_p, staged), ("published Store", "staged release"))
+        published, candidate = pool.map(
+            _info, (store_p, staged), ("published Store", "staged release"), (False, True),
+        )
     candidate_format = _field(candidate, "format_version", "staged release")
     if candidate_format != REWRITE_TARGET_FORMAT:
         raise RewritePublicationRefused(
@@ -458,6 +460,13 @@ def _refuse_unpublishable(
             f"the staged release's release_id is {candidate['release_id']!r}, the published "
             "Store's; a rewrite is a new release"
         )
+    # Nor any release_id the Store served before, archived ones included (#627).
+    if release_identity.identity_of(candidate) is None:
+        raise RewritePublicationRefused(f"`opengwasdb info` reports no fingerprint for the staged release {staged}")
+    try:
+        release_identity.require_unclaimed(b, root, candidate["release_id"])
+    except release_identity.ReleaseIdentityError as exc:
+        raise RewritePublicationRefused(str(exc)) from exc
     return published, candidate, identity
 
 
@@ -582,6 +591,7 @@ def _observed(
     *,
     format_version: str,
     completion_state: str,
+    release_id: str,
     store_bytes: int,
     status: str,
     convert_legacy: bool,
@@ -612,6 +622,8 @@ def _observed(
             "keeps its source's state"
         )
     observed["completion_state"] = completion_state
+    # The rewrite is a new release under its own release_id, as `info` reports it (#627).
+    observed["release_id"] = release_id
     observed["store_bytes"] = store_bytes
     observed["validate_status"] = status
     before = carried.get("build_elapsed_s")
@@ -705,7 +717,7 @@ def _assemble(
     inputs = [str(path) for path in p.replaced_register["inputs"]]
     if str(rewrite_p) not in inputs:
         inputs.append(str(rewrite_p))
-    return staged_publication.republication(
+    validation, marker = staged_publication.republication(
         b=p.bundle,
         root=root,
         phase=p.phase,
@@ -721,6 +733,7 @@ def _assemble(
             previous.get("observed"),
             format_version=p.candidate["format_version"],
             completion_state=_field(p.candidate, "completion_state", "staged release"),
+            release_id=_field(p.candidate, "release_id", "staged release"),
             store_bytes=store_size_on_disk(paths.partial_store_path(store_id, root=root)),
             status=status,
             convert_legacy=p.evidence.convert_legacy,
@@ -729,6 +742,9 @@ def _assemble(
         inputs=inputs,
         blocks={"rewrite": rewrite},
     )
+    # Recovery publishes the staged release only while it is this one (#627).
+    marker["identity"] = release_identity.identity_of(p.candidate)
+    return validation, marker
 
 
 def _prepare(

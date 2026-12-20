@@ -68,9 +68,10 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Iterator
 
 from ogstores import (
     amendment,
@@ -79,6 +80,7 @@ from ogstores import (
     paths,
     post_additions,
     register,
+    release_identity,
     resources,
     run,
     runtime,
@@ -128,7 +130,7 @@ UNSAFE_OPTIONS: frozenset[str] = frozenset({
 })
 ALLOWED_OPTIONS: str = (
     "release ids or `all`, --config key=value ..., --cores N, --dry-run, "
-    "--keep-going, --rerun-incomplete, --resolve-snapshot restore|delete, --stage"
+    "--keep-going, --recover-publication, --rerun-incomplete, --resolve-snapshot restore|delete, --stage"
 )
 SNAPSHOT_RESOLUTIONS: frozenset[str] = frozenset({"restore", "delete"})
 
@@ -152,6 +154,7 @@ class Invocation:
     keep_going: bool = False
     rerun_incomplete: bool = False
     resolve_snapshot: str | None = None
+    recover_publication: bool = False
     stage: bool = False
     staged_store_ids: frozenset[str] | None = None
 
@@ -169,6 +172,8 @@ def parse_invocation(argv: Iterable[str]) -> Invocation:
             inv.stage = True
         elif word in ("-k", "--keep-going"):
             inv.keep_going = True
+        elif word == "--recover-publication":
+            inv.recover_publication = True
         elif word in ("--rerun-incomplete", "--ri"):
             inv.rerun_incomplete = True
         elif word in ("-c", "--cores"):
@@ -219,6 +224,12 @@ def parse_invocation(argv: Iterable[str]) -> Invocation:
         i += 1
     if inv.resolve_snapshot is not None and (len(inv.targets) != 1 or inv.targets[0] == "all" or inv.dry_run):
         raise UsageError("--resolve-snapshot needs exactly one release id, and no --dry-run")
+    if inv.recover_publication and (
+        len(inv.targets) != 1 or inv.targets[0] == "all" or inv.dry_run or inv.resolve_snapshot is not None
+    ):
+        raise UsageError(
+            "--recover-publication needs exactly one release id, and no --dry-run or --resolve-snapshot"
+        )
     return inv
 
 
@@ -553,7 +564,7 @@ def publication_outputs(marker: dict, store_id: str, root: Path) -> list[Path]:
     return outputs
 
 
-def finish_publication(inv: Invocation, store_id: str, root: Path | str) -> bool:
+def finish_publication(inv: Invocation, store_id: str, root: Path | str, *, by: str = register.BY_ROUTE) -> bool:
     """Finish a release's pending publication, removing its marker last (#195).
 
     `complete_publication` brings the Store and archive into line and rewrites
@@ -562,11 +573,12 @@ def finish_publication(inv: Invocation, store_id: str, root: Path | str) -> bool
     names is cleared (`publication_outputs`), and only then is
     `publication.json` removed. A crash anywhere in here leaves the marker, so
     the next run repeats this function, cleanup included. Returns whether a
-    publication was pending.
+    publication was pending. `by` is `complete_publication`'s admission: on
+    the way, a corrected rebuild's is refused (#627).
     """
     marker = register.complete_publication(
         store_id, root, finalize=False,
-        staged_registry=Path(inv.config["registry_root"]) if inv.stage else None,
+        staged_registry=Path(inv.config["registry_root"]) if inv.stage else None, by=by,
     )
     if marker is None:
         return False
@@ -574,6 +586,31 @@ def finish_publication(inv: Invocation, store_id: str, root: Path | str) -> bool
     run.fault_boundary("metadata-cleaned")
     register.remove_publication_marker(store_id, root)
     return True
+
+
+def correction_pending(store_id: str, root: Path | str) -> bool:
+    """Whether the Store's pending publication is an interrupted corrected rebuild's (#627).
+
+    ADR 0045's amendment of 17 Dec 2026 makes its recovery manual and
+    confined to that Store: only `recover_publication` finishes it.
+    """
+    return release_identity.interrupted_correction(register.load_publication_marker(store_id, root))
+
+
+def _awaiting_operator(store_id: str) -> str:
+    return f"release: {register.awaiting_operator(store_id)}."
+
+
+def recover_publication(inv: Invocation, store_id: str, root: Path | str) -> str:
+    """Finish one Store's pending publication on its operator's word (#627).
+
+    The publication is verified as every recovery is (`finish_publication`):
+    a staged Store that is not the one the marker bound is refused and the
+    marker kept. No other Store is touched, and nothing is rolled back.
+    """
+    if not finish_publication(inv, store_id, root, by=register.BY_OPERATOR):
+        raise run.PublicationPendingError(f"{store_id} has no pending publication to recover")
+    return f"release: completed the interrupted publication of {store_id}"
 
 
 class ReleaseInProgressError(RuntimeError):
@@ -683,6 +720,60 @@ class _StagedReleaseLocks(ReleaseLocks):
         return super().fds() + self._increments.fds()
 
 
+@contextmanager
+def held_for_registration(store_id: str, root: Path | str, release_run: str | None) -> Iterator[None]:
+    """A Snakemake register job's hold on its release's lock while it publishes (#627).
+
+    Publishing moves the Store a pinned read may hold (`held_shared`), so the
+    job holds the release's lock exclusively. Under the entry point
+    (`release_run`), the entry point already holds it for the whole run and
+    its Snakemake inherits it; the job taking it again would refuse itself.
+    There the lock must be held, by that run: one that is not refuses, and
+    nothing is registered. Run directly, the job takes the lock for itself,
+    tried and never waited for, so a reader or a run holding it refuses the
+    job, and lets it go when the job ends. Only this release's lock is taken.
+    """
+    if release_run:
+        if lock_holder(store_id, root) is None:
+            raise register.RegisterError(
+                f"Cannot register {store_id}: the job names the entry-point run {release_run}, but that run "
+                f"holds no lock on {store_id} ({paths.release_lock_path(store_id, root=root)}). Nothing was registered."
+            )
+        yield
+        return
+    locks = ReleaseLocks(root)
+    locks.acquire(store_id)
+    try:
+        yield
+    finally:
+        locks.release(store_id)
+
+
+@contextmanager
+def held_shared(store_id: str, root: Path | str) -> Iterator[None]:
+    """Hold a release's lock shared, for a reader, until the block ends (#627).
+
+    Every run, publication, Increment, rewrite and recovery of the release
+    takes this lock exclusively (`ReleaseLocks`), so none of them can start
+    while it is held, and readers share it. It is tried, never waited for,
+    like every release lock: one held exclusively raises
+    `ReleaseInProgressError`, naming its holder. Only this release's lock is
+    taken, so no lock order is involved. The file is created if it is missing,
+    as a run creates it, and never written.
+    """
+    lock_p = paths.release_lock_path(store_id, root=root)
+    lock_p.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock_p, os.O_RDONLY | os.O_CREAT, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ReleaseInProgressError(f"a run of {store_id} holds its lock ({_holder(fd)})") from None
+        yield
+    finally:
+        os.close(fd)
+
+
 def lock_holder(store_id: str, root: Path | str) -> str | None:
     """Who holds a release's lock, or None; it reads, never creates or writes."""
     lock_p = paths.release_lock_path(store_id, root=root)
@@ -736,7 +827,9 @@ def recover_releases(inv: Invocation, registry_root: Path, root: Path, locks: Re
         if not held_before and not locks.try_acquire(store_id):
             continue
         try:
-            if finish_publication(inv, store_id, root):
+            if correction_pending(store_id, root):
+                messages.append(_awaiting_operator(store_id))
+            elif finish_publication(inv, store_id, root):
                 messages.append(f"release: completed the interrupted publication of {store_id}")
             elif paths.backup_store_path(store_id, root=root).is_dir():
                 run._recover_pending_backup(store_id, root)
@@ -751,11 +844,19 @@ def settle(inv: Invocation, scheduled: list[tuple[str, str]], snapshots: list[Pa
     """Finish every publication the run left, then resolve its snapshots.
 
     A failed run's restored records get Snakemake's incomplete marks cleared,
-    as `--resolve-snapshot` does, so the next run is not stopped by them.
+    as `--resolve-snapshot` does, so the next run is not stopped by them. A
+    failed run's interrupted correction is left, marker and snapshot, for its
+    operator (`recover_publication`).
     """
+    held: set[tuple[str, str]] = set()
     for root, store_id in scheduled:
-        if finish_publication(inv, store_id, root):
+        if not succeeded and correction_pending(store_id, root):
+            held.add((str(Path(root)), store_id))
+            print(_awaiting_operator(store_id), file=sys.stderr)
+        # The preflight refused every scheduled release's pending marker, so what is left is this run's.
+        elif finish_publication(inv, store_id, root, by=register.BY_OWN_RUN if succeeded else register.BY_ROUTE):
             print(f"release: finished the publication of {store_id}")
+    snapshots = [s for s in snapshots if (str(s.parent.parent), s.parent.name) not in held]
     restored = [s for s in snapshots if s.exists()] if not succeeded else []
     run.settle_force_snapshots(snapshots, succeeded=succeeded)
     for snapshot in restored:
@@ -1244,11 +1345,18 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
                 forced=run.forced_releases(force, inv.targets),
                 stamp=stamp,
                 completing=run.completing_own_stores(records, registry_root=registry_root),
+                registry_root=registry_root,
+                # A job the run will repeat cannot vouch for what it rewrites (#627).
+                rerun=records,
             )
             run.fault_boundary("snapshots-taken")
             # The hand-off spares the Snakefile's `onstart` check from probing
             # the same runtime's subcommands again; it still checks the pin.
             child_env = {runtime.VERIFIED_RUNTIME_ENV: identity.handoff()}
+            # Only the releases whose jobs it just checked are spared `onstart`'s evidence check (#627).
+            preflighted = run.preflighted_schedule(stamp, records)
+            if preflighted is not None:
+                child_env[run.PREFLIGHTED_SCHEDULE_ENV] = preflighted
             if inv.stage:
                 child_env[run.STAGED_REGISTRY_ROOT_ENV] = str(registry_root)
             returncode, interrupted = _run_snakemake(
@@ -1354,6 +1462,9 @@ def main(argv: Iterable[str]) -> int:
     if inv.resolve_snapshot is not None and force:
         print("release: --resolve-snapshot takes no --config force", file=sys.stderr)
         return 2
+    if inv.recover_publication and force:
+        print("release: --recover-publication takes no --config force", file=sys.stderr)
+        return 2
 
     locks = _StagedReleaseLocks(root) if inv.stage else ReleaseLocks(root)
     try:
@@ -1362,6 +1473,10 @@ def main(argv: Iterable[str]) -> int:
         if inv.resolve_snapshot is not None:
             locks.acquire(inv.targets[0])
             print(resolve_snapshot(inv, inv.targets[0], root, inv.resolve_snapshot))
+            return 0
+        if inv.recover_publication:
+            locks.acquire(inv.targets[0])
+            print(recover_publication(inv, inv.targets[0], root))
             return 0
         return _run(inv, registry_root, root, force, locks)
     except GUARD_ERRORS as exc:
@@ -1384,12 +1499,16 @@ __all__ = [
     "UNSAFE_OPTIONS",
     "SNAPSHOT_RESOLUTIONS",
     "UsageError",
+    "correction_pending",
     "finish_publication",
+    "held_for_registration",
+    "held_shared",
     "held_by_live_runs",
     "lock_holder",
     "main",
     "parse_invocation",
     "post_additions_of",
+    "recover_publication",
     "recover_releases",
     "registered_ids",
     "release_outputs",

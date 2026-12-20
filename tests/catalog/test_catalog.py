@@ -471,6 +471,17 @@ class StoreFactsTest(TempDirCase):
             [("OGS-00001", 987654, 1, 0, '{"5e-06":31,"5e-08":4}'), ("OGS-00002", None, None, None, None)],
         )
 
+    def test_each_store_row_names_the_release_its_record_served(self) -> None:
+        """A pinned catalog version names each Store's release, so a reader can refuse another one (#627)."""
+        write_bundle(self.registry, "OGS-00001", observed_extra={"release_id": "OGS-00001-r2"})
+        # Recorded before #627: an Observed-Only release served its Store id.
+        write_bundle(self.registry, "OGS-00002")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT store_id, release_id FROM stores ORDER BY store_id"),
+            [("OGS-00001", "OGS-00001-r2"), ("OGS-00002", "OGS-00002")],
+        )
+
     def test_the_flag_columns_hold_only_0_1_or_null(self) -> None:
         connection = sqlite3.connect(":memory:")
         try:

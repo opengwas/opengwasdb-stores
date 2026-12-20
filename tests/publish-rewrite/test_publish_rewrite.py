@@ -66,7 +66,11 @@ if sys.argv[2:] == ["--help"]:
     sys.exit(0 if command in ("info", "validate") else 2)
 store = Path(sys.argv[2])
 if command == "info":
-    print((store / "stub-info.json").read_text().strip())
+    info = json.loads((store / "stub-info.json").read_text())
+    if "--fingerprint" in sys.argv:  # the engine's: file sizes and metadata, not bytes (#627)
+        info["fingerprint"] = {{"algorithm": "stub", "sha256": str(sorted(
+            (str(p.relative_to(store)), p.stat().st_size) for p in store.rglob("*") if p.is_file()))}}
+    print(json.dumps(info))
     sys.exit(0)
 if command == "validate":
     payload = (store / "stub-validate.json").read_text().strip()
@@ -508,6 +512,20 @@ class TestRefusals(PublishRewriteCase):
         fx.write_info(fx.staged, {**info(NEW_RELEASE, "0.3.0"), "completion_state": "observed_only"})
 
         self.assertRefusedUnchanged("'reference_completed'", "'observed_only'")
+
+    def test_a_release_id_an_archived_release_served_is_refused(self) -> None:
+        """A rewrite takes a release_id the Store never served, archived ones included (#627)."""
+        fx = self.fx
+        fx.stage(INDEL_WARNING)
+        archived = paths.replaced_dir(STORE_ID, "20261201T000000Z", root=fx.root)
+        archived.mkdir(parents=True)
+        (archived / "validation.yaml").write_text(yaml.safe_dump(
+            {"status": "passed", "observed": {"release_id": NEW_RELEASE}}))
+        before = fx.snapshot()
+        with self.assertRaisesRegex(RewritePublicationRefused, f"as release {NEW_RELEASE}: .*already served"):
+            fx.publish()
+        self.assertEqual(fx.snapshot(), before)
+        self.assertFalse(paths.publication_marker(STORE_ID, root=fx.root).exists())
 
     def test_a_staged_release_that_is_not_0_3_0_is_refused(self) -> None:
         self.fx.stage(format_version="0.2.3")

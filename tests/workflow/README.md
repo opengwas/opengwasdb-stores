@@ -152,6 +152,19 @@ Test suite for Phase A `workflow/Snakefile` orchestration (Issues #115, #116), g
      **one** test method, so a fixture is built once however the suite is
      sharded.
 
+19. **The workflow binds a gated Hybrid completion's sequence (#627;
+    `TestTheWorkflowBindsTheSequence`)**: the real Snakefile runs a Hybrid
+    completion under the release-identity suite's fake engine, with nothing
+    patched. The runtime guard refuses an install naming 6d105a51 and accepts
+    the locked commit; the `complete` record carries the LD panel's digest; a
+    panel changed at the same path refuses at `completion-register`, leaving
+    the Validation Record and live Store alone; and a fresh retry publishes
+    `OGS-00042-r2-completed`. Its fixtures are the minimum of
+    `tests/release-identity/test_release_identity.py`'s, copied beside it in
+    `release_identity_fixtures.py` and imported as a sibling module, never by
+    file path; it lives here, moved from that suite, because a real Snakemake run belongs on the release-stack
+    runner.
+
 ## Running the suite
 
 ```sh

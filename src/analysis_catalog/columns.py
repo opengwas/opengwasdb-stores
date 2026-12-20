@@ -38,6 +38,9 @@ STORE_COLUMNS: dict[str, str] = {
     "accepted_at": "TEXT",
     "validated_at": "TEXT",
     "notes": "TEXT",
+    # The release_id the Validation Record served (#627), so a reader pinned to
+    # this catalog version can refuse a Store that now holds another release.
+    "release_id": "TEXT",
 }
 
 # The Release Manifest columns the catalog carries, in table order, after `id`,

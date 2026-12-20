@@ -82,7 +82,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from ogstores import paths
+from ogstores import paths, release_identity
 from ogstores.bundle import (
     CLUMP_LD_STORE_FLAGS,
     INDEXED_SUBSETS_KEY,
@@ -124,6 +124,11 @@ class Step:
     `reference_inputs` is the subset of `inputs` supplied by the recipe's
     CPRA reference pins and LD Store mappings. The workflow schedules them
     alongside the records that stand for produced artifacts.
+
+    `evidence_rule` is None as `plan` returns a Step. The release workflow
+    binds a gated completion's sequence to its rule
+    (`release_identity.bind_evidence`), and `run.execute_step` then records
+    the evidence acceptance requires (#627).
     """
 
     name: str
@@ -133,6 +138,7 @@ class Step:
     phase: str = BUILD_PHASE
     published_store_arg: int | None = None
     reference_inputs: tuple[Path, ...] = ()
+    evidence_rule: str | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +198,13 @@ class CommandSpec:
     rho_cmd: str | None = None
     overview_cmd: str | None = None
     check_options: tuple[str, ...] = ()
+    #: Options whose declared path the command reads as material input: the
+    #: path is one of the step's `inputs`, so a gated completion binds its
+    #: content (#627). Each is passed at most once, and a `complete` block
+    #: must declare those `required_path_options` also names. Unlike
+    #: `reference_inputs` they are not scheduled on.
+    path_options: tuple[str, ...] = ()
+    required_path_options: tuple[str, ...] = ()
 
 
 #: The Ragged SSF builder (see its `CommandSpec` below). It is the only command
@@ -260,6 +273,10 @@ COMMANDS: dict[str, CommandSpec] = {
         identity=False,
         rho_cmd="build-dense-rho",
         overview_cmd="regenerate-overview",
+        # The LD panel root its Dense Component is completed from, and the
+        # Analyses it leaves Observed-Only (opengwasdb #579), when declared (#627).
+        path_options=("ld-panel", "not-imputed"),
+        required_path_options=("ld-panel",),
     ),
     # The Ragged Observed-View Check rebuilds the regions completion retained
     # from the same LD panel, and is refused without it. Neither command needs
@@ -363,7 +380,7 @@ POST_DEFAULTS: dict[str, Any] = {
 # `records/` after the swap: a later run then finds every record and does
 # nothing, and a failed completion leaves the build phase's records as they
 # were. Its first step keeps the name `complete`, so `register` still
-# accepts a `complete-dense-resume` substitution for it.
+# accepts a resume substitution (`complete-dense-resume`, `complete-hybrid-resume`) for it.
 COMPLETION_STEP_PREFIX: str = "completion-"
 #: The post keys a release that completes its own Store plans in its completion phase only.
 COMPLETION_PHASE_POST_KEYS: frozenset[str] = frozenset(
@@ -373,10 +390,24 @@ REGISTER_STEPS: dict[str, str] = {
     BUILD_PHASE: "register",
     COMPLETION_PHASE: f"{COMPLETION_STEP_PREFIX}register",
 }
+
+
+def _refuse_release_id_option(bundle: Bundle, options: Mapping[str, Any], block: str) -> None:
+    """`--release-id` is `release_identity`'s alone: an option that set it would pass a second (#627)."""
+    overridden = reserved_options(options, ("release-id",))
+    if overridden:
+        raise ValueError(
+            f"Bundle {bundle.store_id}: build.{block}.options must not set {overridden}; the release_id "
+            f"is allocated by the registry (declare `{release_identity.REVISION_KEY}` for a fresh one)"
+        )
+
+
 # The completed Store keeps the Store identity it inherits from its source,
 # the id, and takes a release identity of its own (opengwasdb ADR 0011),
-# following the Hybrid Dense Component's `<store-id>-dense`.
-COMPLETED_RELEASE_SUFFIX: str = "-completed"
+# following the Hybrid Dense Component's `<store-id>-dense`. Every
+# `--release-id` comes from `release_identity`, which owns the identities
+# and the collision check (#627).
+COMPLETED_RELEASE_SUFFIX: str = release_identity.COMPLETED_RELEASE_SUFFIX
 # Only the layouts the Observed-View Check can compare complete their own
 # Store; any other would keep needing a two-id child (ADR 0037).
 SINGLE_ID_COMPLETION_LAYOUTS: frozenset[str] = frozenset({"dense", "hybrid", "ragged"})
@@ -501,6 +532,37 @@ def _besd_prefix(bundle: Bundle) -> Path:
     return Path(prefix)
 
 
+def path_options(argv: Sequence[str], flag: str) -> list[Path]:
+    """The paths a rendered argv passes `flag` (`--flag PATH` or `--flag=PATH`), in order."""
+    found: list[Path] = []
+    for i, token in enumerate(argv):
+        name, inline, value = token.partition("=")
+        if name != flag:
+            continue
+        if not inline:
+            value = argv[i + 1] if i + 1 < len(argv) else ""
+        if not value or value.startswith("--"):
+            raise ValueError(f"{argv[1]} requires a path for {flag}")
+        found.append(Path(value))
+    return found
+
+
+def _declared_path_options(bundle: Bundle, command: str, spec: CommandSpec, rendered: Sequence[str]) -> list[Path]:
+    """The path the rendered `complete` options pass each of its command's `path_options`, or a refusal."""
+    found = []
+    for option in spec.path_options:
+        declared = path_options(["opengwasdb", command, *rendered], f"--{option}")
+        required = option in spec.required_path_options
+        if len(declared) > 1 or (required and not declared):
+            raise ValueError(
+                f"{bundle.store_id}: {command} reads the path its `--{option}` names, and the `complete` block "
+                f"declares {len(declared) or 'no'} `{option}` path{'s' if declared else ''} in its options; "
+                f"it must declare {'exactly' if required else 'at most'} one (#627)"
+            )
+        found.extend(declared)
+    return found
+
+
 def _resolve(token: str, bundle: Bundle, root: Path) -> list[Path]:
     """Resolve one positional/input token to concrete paths."""
     if token == "analyses":
@@ -613,9 +675,10 @@ def _post_steps(
             "(ANCESTRY: LD Store path): the LD Store an ancestry is clumped against is "
             "never defaulted (#526)"
         )
-    if not track_ld_inputs:
-        # Keep the dependency graph of pre-CPRA recipes intact.
-        ld_store_inputs = []
+    # Every LD Store a step is given is one of its inputs, so a gated
+    # completion binds its content (#627); only CPRA recipes schedule on them,
+    # which keeps the dependency graph of pre-CPRA recipes intact.
+    ld_store_references = ld_store_inputs if track_ld_inputs else []
 
     top_hits_declared = declared_top_hits(post)
     if top_hits_declared:
@@ -649,7 +712,7 @@ def _post_steps(
         )
 
     if clumps_declared:
-        clump_references = tuple(ld_store_inputs)
+        clump_references = tuple(ld_store_references)
         steps.append(
             Step(
                 name="clump",
@@ -657,7 +720,7 @@ def _post_steps(
                     "opengwasdb", CLUMP_COMMAND, str(store_p), *ld_store_argv,
                     *(["--unassigned-ancestry", post["unassigned_ancestry"]] if post.get("unassigned_ancestry") else []),
                 ],
-                inputs=[store_p, *clump_references],
+                inputs=[store_p, *ld_store_inputs],
                 outputs=[store_p],
                 reference_inputs=clump_references,
             )
@@ -680,7 +743,7 @@ def _post_steps(
     if post.get("validate"):
         # `--format json` is the machine-readable verdict `register` records
         # (opengwasdb#175); the text form would leave it searching prose (#195).
-        validation_references = (*(Path(path) for path in reference_pins.values()), *ld_store_inputs)
+        validation_references = (*(Path(path) for path in reference_pins.values()), *ld_store_references)
         steps.append(
             Step(
                 name="validate",
@@ -695,7 +758,7 @@ def _post_steps(
                     # `clumps.reclump` runs only given the LD Stores (spec §20.0).
                     *ld_store_argv,
                 ],
-                inputs=[store_p, *validation_references],
+                inputs=[store_p, *(Path(path) for path in reference_pins.values()), *ld_store_inputs],
                 outputs=[],
                 reference_inputs=validation_references,
             )
@@ -1048,7 +1111,8 @@ def plan(
         argv.extend(str(p) for p in _resolve(token, bundle, root))
     if spec.identity:
         argv.extend(["--store-id", bundle.store_id])
-    argv.extend(["--release-id", bundle.store_id])
+    argv.extend(["--release-id", release_identity.release_id(bundle, completed=False)])
+    _refuse_release_id_option(bundle, options, spec.phase)
     if spec.analyses_flag:
         argv.extend(["--analyses", str(paths.build_manifest_path(bundle.store_id, root=root))])
     if command in RAGGED_BUILD_COMMANDS:
@@ -1058,13 +1122,16 @@ def plan(
             ["--" + ADMISSION_RECORD_FLAG, str(paths.admission_record_path(bundle.store_id, root=root))]
         )
     argv.extend(regions_args)
-    argv.extend(render_options(options))
+    rendered = render_options(options)
+    argv.extend(rendered)
     column_map_args, column_map_inputs = _column_map_arguments(bundle, spec, command, root)
     argv.extend(column_map_args)
 
     inputs: list[Path] = []
     for token in spec.inputs:
         inputs.extend(_resolve(token, bundle, root))
+    # A two-id child's completion reads its LD panel and exclusions as one completing its own Store does (#627).
+    inputs.extend(_declared_path_options(bundle, command, spec, rendered))
     inputs.extend(column_map_inputs)
     inputs.extend(regions_inputs)
     inputs.extend(reference_inputs)
@@ -1200,9 +1267,12 @@ def _completion_phase(bundle: Bundle, root: Path) -> list[Step]:
         if token == "parent_store":
             published_store_arg = len(argv)
         argv.extend(str(p) for p in _resolve(token, bundle, root))
-    argv.extend(["--release-id", f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}"])
-    argv.extend(render_options(options))
+    argv.extend(["--release-id", release_identity.release_id(bundle, completed=True)])
+    _refuse_release_id_option(bundle, options, "complete")
+    rendered = render_options(options)
+    argv.extend(rendered)
     inputs = [p for token in spec.inputs for p in _resolve(token, bundle, root)]
+    inputs.extend(_declared_path_options(bundle, command, spec, rendered))
     inputs.extend(reference_inputs)
     complete = Step(
         name=spec.phase,

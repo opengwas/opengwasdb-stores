@@ -466,7 +466,8 @@ class TestPlanDense(unittest.TestCase):
             Step(
                 name="clump",
                 argv=["opengwasdb", "clump", str(store_p), *pairs],
-                inputs=[store_p],
+                # Each LD Store is an input (#627); a pre-CPRA recipe still schedules on none.
+                inputs=[store_p, Path("/ld/AFR"), Path("/ld/EUR")],
                 outputs=[store_p],
             ),
         )
@@ -1709,8 +1710,13 @@ class TestPlanReferenceCompleted(unittest.TestCase):
                 "8",
             ],
         )
+        # The LD panel `--ld-panel` names is a material input, as for a Store completing its own (#627).
         self.assertEqual(
-            complete_step.inputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00004/store.opengwasdb")]
+            complete_step.inputs,
+            [
+                Path("/data/opengwasdb/stores-0.4.0/OGS-00004/store.opengwasdb"),
+                Path("/data/opengwasdb/reference/hgdp1kgp-hg38/panel"),
+            ],
         )
         self.assertEqual(
             complete_step.outputs, [Path("/data/opengwasdb/stores-0.4.0/OGS-00040/store.opengwasdb")]
@@ -1825,7 +1831,8 @@ class TestPlanReferenceCompleted(unittest.TestCase):
                     "store_id": "OGS-00060",
                     "layout": layout,
                     "completion_state": "reference_completed",
-                    "complete": {"command": cmd, "options": {}},
+                    # `complete-hybrid` is planned only with the LD panel it reads (#627).
+                    "complete": {"command": cmd, "options": {"ld-panel": "/data/ld"} if layout == "hybrid" else {}},
                     "post": {
                         "top_hits": True,
                         "rho": False,
@@ -1853,7 +1860,7 @@ class TestPlanReferenceCompleted(unittest.TestCase):
                 "store_id": "OGS-00060",
                 "layout": "hybrid",
                 "completion_state": "reference_completed",
-                "complete": {"command": "complete-hybrid", "options": {}},
+                "complete": {"command": "complete-hybrid", "options": {"ld-panel": "/data/ld"}},
                 "post": {"top_hits": False, "rho": True, "overview": False, "validate": True},
             },
             analyses_path=Path("stores/OGS-00060/analyses.tsv"),
@@ -2228,7 +2235,8 @@ class TestPlanCPRAReferences(unittest.TestCase):
             "--release-id", "OGS-00011-completed", *self.REFERENCES,
             "--ld-panel", "/fixture/ld/panel", "--ancestry", "EUR", "--n-workers", "3",
         ])
-        self.assertEqual(steps["complete"].inputs, [self.STORE, *refs])
+        # The LD panel it completes from is an input, bound by content (#627).
+        self.assertEqual(steps["complete"].inputs, [self.STORE, Path("/fixture/ld/panel"), *refs])
         # Clumps run once, on the completed Store; the build phase stays what the
         # Observed-Only Store was published with (ADR 0037, #606).
         record_check()
@@ -2268,7 +2276,7 @@ class TestPlanCPRAReferences(unittest.TestCase):
             "--release-id", "OGS-00011", *self.REFERENCES,
             "--ld-panel", "/fixture/ld/panel", "--ancestry", "EUR", "--n-workers", "3",
         ])
-        self.assertEqual(complete.inputs, [parent, *refs])
+        self.assertEqual(complete.inputs, [parent, Path("/fixture/ld/panel"), *refs])
         self.assertEqual(clump.argv, ["opengwasdb", "clump", str(self.STORE), *self.LD_STORES, "--unassigned-ancestry", "EUR"])
         self.assertEqual(validate.argv, [
             "opengwasdb", "validate", str(self.STORE), "--format", "json",
