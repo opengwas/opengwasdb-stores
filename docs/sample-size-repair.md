@@ -11,18 +11,25 @@ change to this page approves none of it.
 
 ## Applies to
 
-| Store | Layout | Manifest | Opt-outs |
-|---|---|---|---|
-| OGS-00011 | Hybrid | `stores/OGS-00011/analyses.tsv` as the build used it, or the one `release-eur-hybrid-full.yaml` regenerates | `sample_size_column_exclusion_reason` for GCST004772 and GCST006979, the fraction sources, and for the fifteen study-count sources GCST011071 to GCST011086 except GCST011079 (`sample-size-column-exclusions.tsv`) |
-| OGS-00032, OGS-00033 | Hybrid | each Store's `analyses.tsv` | none yet; ADR 0117's survey found no N below 1 in either |
+The command can repair any 0.4.0 Observed-Only Dense or Hybrid release that carries no N.
+That says which Stores it *could* be pointed at, not which ones are to be repaired. The
+owner's rulings of 12 Dec 2026 on opengwas/opengwasdb-stores#619 set the current routes,
+and they replace the original three-Store repair plan. Only OGS-00011 is repaired in place.
 
-A Reference-Completed release is refused: repair the Observed-Only release, then complete
+| Store | Can the command take it? | Current route |
+|---|---|---|
+| OGS-00011 (EUR Hybrid) | Yes, as its Observed-Only release. Manifest: `stores/OGS-00011/analyses.tsv` as the build used it, or the one `release-eur-hybrid-full.yaml` regenerates. Opt-outs: `sample_size_column_exclusion_reason` for the fraction sources GCST004772 and GCST006979, and for the fifteen study-count sources GCST011071 to GCST011086 except GCST011079 (`sample-size-column-exclusions.tsv`). | **First, and only if it passes its proof and is approved** (#619). Prove before writing (`--prove-only`); #588's dry run was on a hardlinked copy limited to about 10 flagged Analyses. If the staged correction fails the agreed proof, the smallest safe alternative is documented and approved before it runs. Write into a staged copy only, and validate it again with the released engine. It is re-completed after opengwas/opengwasdb#587. Nothing is published without the owner's approval. Never resume the stale checkpoint of the stopped unweighted completion. |
+| OGS-00032 (EAS), OGS-00033 (AFR) Hybrids | No. Both were Reference-Completed in place on 9 Dec 2026, so no 0.4.0 Observed-Only release exists, and the repair refuses a completed one. ADR 0117's survey found no N below 1 in either. | **Rebuilt, not repaired**, after OGS-00011's repair has run (#628). Each Store is rebuilt Observed-Only from its pinned sources with N-aware `build-hybrid` (opengwas/opengwasdb#586), then re-completed after opengwasdb#587. Never patch the completed copies. Never promote the earlier old-rule staged builds (`45ea0397` reused completed release IDs): they are historical comparison evidence only. |
+
+A Reference-Completed release is refused: repair its Observed-Only release, then complete
 it again. A release that already carries N is refused too.
 
 ## The command
 
 Run it from the pinned environment (`pixi run`), never from a checkout of opengwasdb:
-`pixi.lock` names the engine commit, and the repair stamps it.
+`pixi.lock` names the engine commit, and the repair stamps it. The current route runs it
+for OGS-00011 only (above). The placeholder `OGS-000NN` keeps the form general, and a
+release the command can take is still not approved for it.
 
 ```bash
 # 1. Prove, write nothing. Reads, matches, proves and judges every Analysis.
