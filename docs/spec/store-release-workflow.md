@@ -427,7 +427,15 @@ again (ADR 0045, amendment of 17 Dec 2026).
   and recovery reads it again, since the fingerprint does not see a
   same-size byte change. The release preflight holds a staged Store to the
   stages that have succeeded, whatever any register record lists; with
-  nothing staged there is nothing to reuse. An engine without the digest
+  nothing staged there is nothing to reuse. A step record succeeded only
+  with `success: true` and exit code 0, and failed with `success: false`;
+  one that says neither plainly (`success: 1`, a boolean or missing exit
+  code) refuses at register and at the preflight
+  (`release_identity.record_succeeded`). The producer's engine is checked
+  before its evidence, so a completion record from before the evidence
+  existed, such as OGS-00011's under engine `45ea0397`, is refused for that
+  engine, its argv matching the plan's notwithstanding, and its output is
+  kept. An engine without the digest
   cannot evidence a Hybrid completion, which then refuses. Equal digests say that two snapshots hold the same bytes,
   not that the bytes are right: that is the validation's, and
   opengwas/opengwasdb#596's. Observed-Only builds, Dense completions,

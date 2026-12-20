@@ -901,6 +901,54 @@ class TestAcceptanceChecksEveryStage(CompletionSequence):
         self.assert_refused("step 'completion-overview'.*received", live="BUILT-AGAIN")
 
 
+class TestASupersededCompletionIsNeverReused(CompletionSequence):
+    """The OGS-00011 case (opengwasdb#579 run review): a successful completion record and its
+    staged output, written under the superseded reference-N rule by engine 45ea0397, before
+    anything recorded evidence. Its argv is the plan's, so the command alone looks reusable."""
+
+    def superseded(self, **record: Any) -> None:
+        write_records(self.b, self.artifacts, "completion", producer=OLD, validator=NEWER)
+        fake_store(self.partial(), "OGS-00042-r2-completed", "built|completed-under-45ea0397",
+                   dense="OGS-00042-r2-completed", provenance={"source_release_id": "OGS-00042-r2"})
+        for name in [s.name for s in self.steps()]:
+            self.rewrite(name, lambda r: r.update(record))
+
+    def prepare(self) -> None:
+        run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID},
+                                registry_root=self.td / "stores")
+
+    def test_it_is_refused_at_the_preflight_and_at_register_and_kept(self) -> None:
+        self.superseded()
+        with self.assertRaisesRegex(ReleaseIdentityError, f"opengwasdb {OLD} is not an engine reviewed"):
+            self.prepare()
+        self.assert_refused(f"opengwasdb {OLD} is not an engine reviewed")
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed-under-45ea0397")
+
+    def test_a_record_that_does_not_say_plainly_that_it_succeeded_is_no_way_round(self) -> None:
+        for malformed in ({"success": 1}, {"success": "true"}, {"exit_code": False}, {"exit_code": None}):
+            with self.subTest(malformed=malformed):
+                self.setUp()
+                self.superseded(**malformed)
+                with self.assertRaisesRegex(ReleaseIdentityError, "does not say plainly whether it succeeded"):
+                    self.prepare()
+                self.assert_refused("does not say plainly whether it succeeded")
+
+    def test_a_malformed_record_of_a_reviewed_run_is_refused_too(self) -> None:
+        self.run_completion()
+        self.rewrite("completion-overview", lambda r: r.__setitem__("success", 1))
+        self.assert_refused("step 'completion-overview'.*does not say plainly whether it succeeded")
+
+    def test_a_failed_record_leaves_the_retry_to_run_it_again(self) -> None:
+        self.execute("complete")
+        failed = {"step": "completion-overview", "success": False, "exit_code": 1}
+        overview = paths.record_path(STORE_ID, "completion-overview", root=self.artifacts)
+        run.write_record_atomically(failed, overview)
+        self.prepare()  # `complete` is reused; the step that failed runs again
+        run.write_record_atomically({**failed, "success": 1}, overview)
+        with self.assertRaisesRegex(ReleaseIdentityError, "does not say plainly whether it succeeded"):
+            self.prepare()
+
+
 class TestPreflightAndRecovery(CompletionSequence):
     """A staged completion is reused or published only while it is still the evidenced one."""
 

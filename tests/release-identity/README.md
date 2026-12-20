@@ -62,21 +62,28 @@ runs.
    path (here and in the preflight); a same-size
    substitution the fingerprint cannot see; bytes changed between two steps;
    and stale later records from before a retry all refuse.
-8. **`prepare_release_run` and `complete_publication`**: a staged Store that
+8. **The superseded completion (the OGS-00011 case)**: a successful
+   `complete` record of engine 45ea0397, with no evidence, and its staged
+   output are refused at the preflight and at register, naming the engine,
+   and kept; a newer validator changes nothing. A record that does not say
+   plainly whether it succeeded (`success: 1`, a boolean or missing exit
+   code) refuses there too, for a reviewed run's later step as well; a
+   record that says it failed leaves the retry to run that step again.
+9. **`prepare_release_run` and `complete_publication`**: a staged Store that
    is no longer the evidenced one refuses before reuse, whatever a register
    record lists; an evidenced one, a forced rebuild, a published completion
    and an Observed-Only release pass; recovery refuses a same-size byte
    substitution and keeps the marker.
-9. **Dense resume**: with the digest, unchanged inputs resume and changed
+10. **Dense resume**: with the digest, unchanged inputs resume and changed
    ones refuse without suggesting force; under today's engine a Dense
    completion resumes, and so does a start record from before #627; a Store
    input read at the start must still be read.
-10. **Planned inputs**: a Hybrid completion names the LD panel its
+11. **Planned inputs**: a Hybrid completion names the LD panel its
     `--ld-panel` passes, either spelling, and is not planned without one,
     and a declared `--not-imputed` file, passed at most once; a
     post step names each LD Store it is given, and only CPRA recipes are
     scheduled on them; a Dense completion's inputs are unchanged.
-11. **The workflow itself**: the real Snakefile runs the completion under a
+12. **The workflow itself**: the real Snakefile runs the completion under a
     fake engine and nothing patched. The runtime guard refuses it while its
     install names 6d105a51, and accepts it once its install names the commit
     `pixi.lock` resolves, as it would the real engine; the completion start
@@ -85,10 +92,10 @@ runs.
     Validation Record and published Store; a forced rerun of `complete`
     publishes from the new panel. It takes about 30 s: Snakemake starts a
     process for each of the phase's jobs.
-12. **Input digests**: a file is named by its bytes; a directory by every
+13. **Input digests**: a file is named by its bytes; a directory by every
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.
-13. **Pinned lookup from the catalogue**: the Analysis Catalog is built, its
+14. **Pinned lookup from the catalogue**: the Analysis Catalog is built, its
    `stores.release_id` read, and `release_identity.resolve` follows it through
    a cutover, an unpublished retry, an in-place addition (live and archived)
    and an ambiguous pin. A refused publication leaves other Stores' rows.

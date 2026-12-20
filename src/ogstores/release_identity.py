@@ -572,6 +572,22 @@ def producer_evidence(
     }
 
 
+def record_succeeded(record: Any) -> bool | None:
+    """Whether a step record says it succeeded: True, False, or None when it does not say so plainly.
+
+    Success is `success: true` with exit code 0, and failure `success: false`;
+    anything else (`success: 1`, a missing or boolean exit code beside
+    `success: true`, a record that is not a mapping) says neither, and is
+    never read as either.
+    """
+    if not isinstance(record, Mapping) or not isinstance(record.get("success"), bool):
+        return None
+    if record["success"] is False:
+        return False
+    exit_code = record.get("exit_code")
+    return True if type(exit_code) is int and exit_code == 0 else None
+
+
 def require_sequence_evidence(
     steps: Sequence[Any], records: Mapping[str, Mapping[str, Any] | None], staged: Path,
     *, runner: Runner | None = None,
@@ -585,9 +601,12 @@ def require_sequence_evidence(
     one before it left, and the last left the staged Store's bytes now.
     A later step also read its own inputs (an LD Store, a reference) at the
     content they hold now. Nothing is read from a record's command name. The
-    stages up to the first
-    without a successful record are checked: `register` has already required
-    them all; a retry's preflight checks those it would reuse. Returns the
+    stages up to the first without a record, or whose record says it failed,
+    are checked: `register` has already required them all; a retry's
+    preflight checks those it would reuse. A record that does not say plainly
+    whether it succeeded (`record_succeeded`) refuses, and the producer's
+    engine is named before its evidence, so a record from before the evidence
+    existed is refused for the engine that wrote it. Returns the
     staged Store's digest, or None when the phase is not gated or its
     producer has not succeeded.
     """
@@ -605,13 +624,22 @@ def require_sequence_evidence(
     expected: Any = None
     for index, step in enumerate(sequence):
         record = records.get(step.name)
-        if not (isinstance(record, Mapping) and record.get("success") is True and record.get("exit_code") == 0):
+        if record is None:
             break
+        ended = record_succeeded(record)
+        if ended is None:
+            raise refuse(step, f"has a record that does not say plainly whether it succeeded (success "
+                               f"{record.get('success')!r}, exit code {record.get('exit_code')!r})"
+                         if isinstance(record, Mapping) else "has a record that is not a mapping")
+        if not ended:
+            break
+        if index == 0:
+            # Named first: a record from before the evidence existed is refused for its engine.
+            require_reviewed_producer(step.evidence_rule, record.get("opengwasdb_rev"), use=f"accept {step.name}'s output")
         evidence = record.get("evidence")
         if not isinstance(evidence, Mapping):
             raise refuse(step, "has no evidence of the content it received and left")
         if index == 0:
-            require_reviewed_producer(step.evidence_rule, record.get("opengwasdb_rev"), use=f"accept {step.name}'s output")
             if evidence.get("rule") != step.evidence_rule or evidence.get("engine_commit") != record.get("opengwasdb_rev"):
                 raise refuse(step, f"names rule {evidence.get('rule')!r} by {evidence.get('engine_commit')!r}, not "
                                    f"{step.evidence_rule} by the engine its record ran")
@@ -715,6 +743,7 @@ __all__ = [
     "next_revision",
     "phase_release_id",
     "producer_evidence",
+    "record_succeeded",
     "release_id",
     "release_id_args",
     "require_reviewed_producer",

@@ -1802,7 +1802,14 @@ def register_release(
     # 1. Load and verify each planned step's record and check argv drift
     for step in planned_steps:
         rec = required_record(step)
-        if not rec.get("success") or rec.get("exit_code") != 0:
+        ended = release_identity.record_succeeded(rec)
+        if ended is None:
+            raise StepFailedError(
+                f"Cannot register release {store_id}: the record of step {step.name!r} does not say plainly "
+                f"whether it succeeded (success {rec.get('success')!r}, exit code {rec.get('exit_code')!r}); "
+                "only `success: true` with exit code 0 is a success (#627)"
+            )
+        if not ended:
             raise StepFailedError(
                 f"Cannot register release {store_id}: step {step.name!r} failed with "
                 f"exit code {rec.get('exit_code')}"
