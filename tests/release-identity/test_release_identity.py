@@ -927,6 +927,8 @@ elif command in ("complete-hybrid", "complete-hybrid-resume"):
         parent, dest = Path(args[0]), Path(args[1])
         release = args[args.index("--release-id") + 1]
         checkpoint = dest.parent / f".{dest.name}.checkpoint"
+        if dest.exists() and "--overwrite" not in args:  # as the engine's `require_fresh_destination`
+            sys.exit(f"error: Destination already exists: {dest}. Use overwrite=True.")
         if checkpoint.exists() and "--overwrite" not in args:
             sys.exit(f"error: {checkpoint} exists; resume it with complete-hybrid-resume {checkpoint}")
         checkpoint.mkdir(parents=True, exist_ok=True)
@@ -1043,10 +1045,10 @@ class CompletionSequence(Fixture):
         bound = release_identity.bind_evidence(plan(self.b, artifact_root=self.artifacts))
         return [step for step in bound if step.phase == "completion"]
 
-    def execute(self, name: str, **env: str) -> Any:
+    def execute(self, name: str, *, resume: bool = False, **env: str) -> Any:
         step = next(s for s in self.steps() if s.name == name)
         return run.execute_step(step, bundle=self.reload(self.b), artifact_root=self.artifacts,
-                                env={**self.env, **env}, check=False)
+                                env={**self.env, **env}, check=False, resume=resume)
 
     def run_completion(self, *, after_complete: Any = None) -> None:
         for step in self.steps():
@@ -1282,6 +1284,178 @@ class TestAnInterruptedHybridCompletionResumes(CompletionSequence):
         # And under the engine that started it, the review refuses it before anything is read.
         self.engine_commit = OLD
         self.assert_not_resumed("not an engine reviewed")
+
+
+class TestACompletionStoppedAfterItsEngineExited(CompletionSequence):
+    """A Hybrid completion stopped after its engine exited is retried on durable evidence only (#627).
+
+    The engine has written its destination and removed its checkpoint, so a
+    fresh `complete-hybrid` would be refused there and nothing is left to
+    resume. Its start record (plan, engine, input content) outlives the
+    engine until the step's success record is durable, and gains the
+    engine's exit when it exits. A retry as the workflow runs it (`resume`)
+    then records that output, without running the engine again, when the
+    exit was recorded; sets the output aside and starts again when it was
+    not; and refuses, keeping everything, when the plan, engine or input
+    content differs, or no start record explains the staged Store. Nothing
+    is deleted or overwritten.
+    """
+
+    def start(self) -> Path:
+        return paths.completion_start_path(STORE_ID, root=self.artifacts)
+
+    def complete_record(self) -> Path:
+        return paths.record_path(STORE_ID, "complete", root=self.artifacts)
+
+    def assert_stopped(self) -> None:
+        self.assertFalse(self.complete_record().exists())
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed")
+        self.assertFalse(paths.completion_checkpoint_path(STORE_ID, root=self.artifacts).exists())
+        self.assertTrue(self.start().is_file())
+
+    def stop_while_digesting(self) -> None:
+        with patch.object(release_identity, "producer_evidence", side_effect=Interrupted("digesting")), \
+                self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+        self.assert_stopped()
+
+    def stop_before_the_exit_is_recorded(self) -> None:
+        with patch.object(run, "_record_completion_exit", side_effect=Interrupted("exited")), \
+                self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+        self.assert_stopped()
+        self.assertNotIn("exited", json.loads(self.start().read_text()))
+
+    def assert_refused(self, pattern: str) -> None:  # type: ignore[override]
+        with self.assertRaisesRegex(run.ResumeRefusedError, pattern) as refused:
+            self.execute("complete", resume=True)
+        self.assertNotIn("force", str(refused.exception))
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed")
+        self.assertTrue(self.start().is_file())
+        self.assertFalse(self.complete_record().exists())
+        self.assertEqual(list(self.partial().parent.glob(f"{self.partial().name}.*")), [])
+
+    def test_the_engines_exit_is_durable_before_its_output_is_digested(self) -> None:
+        self.stop_while_digesting()
+        exited = json.loads(self.start().read_text())["exited"]
+        self.assertEqual((exited["exit_code"], exited["checkpoint_removed"]), (0, True))
+        self.assertEqual(exited["argv"][1], "complete-hybrid")
+        self.assertEqual(exited["opengwasdb_rev"], REVIEWED_RULE_ENGINE)
+
+    def test_the_start_record_outlives_the_engine_until_the_success_record_is_durable(self) -> None:
+        written = run.write_record_atomically
+
+        def stop_at_the_complete_record(record: Any, path: Path) -> None:
+            if Path(path) == self.complete_record():
+                raise Interrupted("recording")
+            written(record, path)
+
+        with patch.object(run, "write_record_atomically", side_effect=stop_at_the_complete_record), \
+                self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+        self.assert_stopped()
+        self.execute("complete", resume=True, FAKE_FAIL="complete-hybrid")
+        self.assertTrue(self.record("complete")["success"])
+        self.assertFalse(self.start().exists())
+
+    def test_a_start_record_left_beside_its_success_record_goes_with_the_next_step(self) -> None:
+        removed = run._remove_path_if_exists
+
+        def stop_at_the_start_record(path: Path) -> None:
+            if Path(path) == self.start():
+                raise Interrupted("removing")
+            removed(path)
+
+        with patch.object(run, "_remove_path_if_exists", side_effect=stop_at_the_start_record), \
+                self.assertRaises(Interrupted):
+            self.execute("complete", resume=True)
+        self.assertTrue(self.record("complete")["success"] and self.start().is_file())
+        self.assertTrue(self.execute(self.steps()[1].name).success)
+        self.assertFalse(self.start().exists())
+
+    def test_a_retry_records_the_finished_output_without_running_the_engine_again(self) -> None:
+        self.stop_while_digesting()
+        # The engine would fail if it ran again (`FAKE_FAIL`), and would refuse the destination anyway.
+        self.assertTrue(self.execute("complete", resume=True, FAKE_FAIL="complete-hybrid").success)
+        record = self.record("complete")
+        self.assertEqual(record["argv"][1], "complete-hybrid")
+        self.assertEqual(record["evidence"]["output"], sha("built|completed"))
+        self.assertEqual(record["evidence"]["engine_commit"], REVIEWED_RULE_ENGINE)
+        self.assertIn({"path": str(self.panel), "digest": tree_digest(PANEL)}, record["evidence"]["inputs"])
+        self.assertFalse(self.start().exists())
+        for step in self.steps()[1:]:
+            self.assertTrue(self.execute(step.name).success, step.name)
+        with patch.object(register, "complete_publication", return_value=None):
+            self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_changed_inputs_after_the_exit_refuse_and_keep_the_output(self) -> None:
+        self.stop_while_digesting()
+        (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        self.assert_refused("not the content it started from")
+
+    def test_another_plan_or_engine_after_the_exit_refuses(self) -> None:
+        for change in ("plan", "engine"):
+            with self.subTest(change=change):
+                self.setUp()
+                self.stop_while_digesting()
+                started = json.loads(self.start().read_text())
+                if change == "plan":
+                    started["planned_argv"] = [*started["planned_argv"], "--max-components", "100"]
+                else:
+                    started["opengwasdb_rev"] = started["exited"]["opengwasdb_rev"] = UNKNOWN
+                run.write_record_atomically(started, self.start())
+                self.assert_refused("another plan" if change == "plan" else f"opengwasdb {UNKNOWN}")
+
+    def test_another_reviewed_engine_than_the_one_that_started_it_refuses(self) -> None:
+        # Were the receipt to name two engines for the rule, one completion is still written by one.
+        self.stop_while_digesting()
+        with patch.object(release_identity, "reviewed_producers", return_value={RULE: frozenset({
+                REVIEWED_RULE_ENGINE, NEWER})}):
+            self.engine_commit = NEWER
+            self.assert_refused(f"opengwasdb {REVIEWED_RULE_ENGINE} started it, not opengwasdb {NEWER}")
+
+    def test_without_a_recorded_exit_a_matching_retry_sets_the_output_aside_and_starts_again(self) -> None:
+        self.stop_before_the_exit_is_recorded()
+        self.assertTrue(self.execute("complete", resume=True).success)
+        self.assertEqual(self.record("complete")["evidence"]["output"], sha("built|completed"))
+        (aside,) = self.partial().parent.glob(f"{self.partial().name}.set-aside-*")
+        self.assertEqual((aside / "data.bin").read_text(), "built|completed")
+        self.assertFalse(self.start().exists())
+
+    def test_without_a_recorded_exit_changed_inputs_refuse_and_keep_the_output_in_place(self) -> None:
+        self.stop_before_the_exit_is_recorded()
+        (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        self.assert_refused("not the content it started from")
+
+    def test_a_staged_store_no_start_record_explains_is_kept(self) -> None:
+        # A finished completion's start record is gone; running it again over its output is refused.
+        self.assertTrue(self.execute("complete", resume=True).success)
+        self.complete_record().unlink()
+        self.assertFalse(self.start().exists())
+        with self.assertRaisesRegex(run.ResumeRefusedError, "no record of starting") as refused:
+            self.execute("complete", resume=True)
+        self.assertNotIn("force", str(refused.exception))
+        self.assertEqual((self.partial() / "data.bin").read_text(), "built|completed")
+
+    def test_a_fresh_start_reads_its_inputs_once_before_the_engine_runs(self) -> None:
+        reads: list[list[str]] = []
+        at_launch: list[int] = []
+        evidence, supervised = release_identity.input_evidence, run._supervised_command
+
+        def counted(inputs: Any, **kwargs: Any) -> Any:
+            inputs = list(inputs)
+            reads.append([str(p) for p in inputs])
+            return evidence(inputs, **kwargs)
+
+        def launched(*args: Any) -> Any:
+            at_launch.append(len(reads))
+            return supervised(*args)
+
+        with patch.object(release_identity, "input_evidence", side_effect=counted), \
+                patch.object(run, "_supervised_command", side_effect=launched):
+            self.assertTrue(self.execute("complete", resume=True).success)
+        self.assertEqual(at_launch, [1])
+        self.assertIn(str(self.panel), reads[0])
 
 
 class TestTheProducerMustBeReviewedAndEvidenced(CompletionSequence):

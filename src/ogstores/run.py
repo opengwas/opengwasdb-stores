@@ -1280,6 +1280,7 @@ def refuse_unevidenced_outputs(
     scheduled: Iterable[tuple[Path | str, str]],
     forced: Iterable[str] = frozenset(),
     registry_root: Path | str | None = None,
+    rerun: Iterable[tuple[Path | str, str, str | None]] = (),
 ) -> None:
     """Refuse a run that would reuse a staged gated completion that is not still the evidenced one (#627).
 
@@ -1290,14 +1291,25 @@ def refuse_unevidenced_outputs(
     any register record says. A release with nothing staged has nothing to
     reuse; a forced release rebuilds it under the start gate. Nothing is
     deleted.
+
+    A direct `snakemake` run checks the same before its first job (the
+    Snakefile's `onstart`), passing the records its jobs will write again as
+    `rerun` (`(root, store_id, record)`, as `job_record` names them): a step
+    that runs again is not reused, so neither it nor what follows it is
+    held to its old record.
     """
     passed = frozenset(forced)
+    again = {(str(Path(root)), store_id, record) for root, store_id, record in rerun}
     for root, store_id in _scheduled_releases(scheduled):
         staged = paths.partial_store_path(store_id, root=root)
         if store_id in passed or not staged.is_dir():
             continue
         steps = plan(load_bundle(store_id, registry_root=registry_root), artifact_root=root)
-        records = {step.name: read_record(paths.record_path(store_id, step.name, root=root)) for step in steps}
+        records = {
+            step.name: None if (str(Path(root)), store_id, step.name) in again
+            else read_record(paths.record_path(store_id, step.name, root=root))
+            for step in steps
+        }
         for phase in dict.fromkeys(step.phase for step in steps):
             release_identity.require_sequence_evidence(
                 [step for step in steps if step.phase == phase], records, staged,
@@ -1527,13 +1539,16 @@ def _finish_build_phase_publication(step: Step, store_id: str, root: Path, relea
 
 
 def _record_completion_start(
-    step: Step, executed_argv: list[str], store_id: str, root: Path, engine_commit: str
+    step: Step, executed_argv: list[str], store_id: str, root: Path, engine_commit: str,
+    inputs: list[dict[str, Any]] | None = None,
 ) -> None:
     """Record the plan, engine and inputs a fresh `complete-dense` or `complete-hybrid` starts from, before it can checkpoint.
 
     An interrupted completion is then resumed only from that plan, by the
     engine that started it (#305), on the input content it could read at the
-    start (#627, `release_identity.require_same_inputs`). A resumed
+    start (#627, `release_identity.require_same_inputs`). A gated start has
+    just read every input strictly, so passes that reading (`inputs`) rather
+    than reading the parent Store and references again. A resumed
     completion, and any other step, records nothing.
     """
     if step.name == "complete" and executed_argv[1:2] in ([COMPLETE_DENSE], [COMPLETE_HYBRID]):
@@ -1542,10 +1557,85 @@ def _record_completion_start(
                 "planned_argv": list(step.argv),
                 "checkpoint": str(paths.completion_checkpoint_path(store_id, root=root)),
                 "opengwasdb_rev": engine_commit,
-                "inputs": release_identity.input_evidence(step.inputs, strict=False),
+                "inputs": inputs if inputs is not None else release_identity.input_evidence(step.inputs, strict=False),
             },
             paths.completion_start_path(store_id, root=root),
         )
+
+
+def _record_completion_exit(store_id: str, root: Path, exited: Mapping[str, Any]) -> None:
+    """Add a gated completion's engine exit to its start record, durably, before its output is digested (#627).
+
+    The engine has exited 0 and, a 0.4.0 writer, removed its checkpoint once
+    its destination was written (`checkpoint_removed` says whether it did).
+    Digesting that output takes a full read; a process stopped meanwhile
+    leaves no step record and nothing to resume, and this is what lets the
+    retry record the output instead of running the engine again
+    (`_retry_after_engine_exit`). The start record is removed only once the
+    step's success record is durable.
+    """
+    start = paths.completion_start_path(store_id, root=root)
+    started = _started_completion(store_id, root)
+    if started:
+        write_record_atomically({**started, "exited": dict(exited)}, start)
+
+
+def _retry_after_engine_exit(
+    step: Step, store_id: str, root: Path, current: str, inputs: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Decide a gated completion's retry over a staged Store it left with no checkpoint and no record (#627).
+
+    Its engine has gone past its checkpoint, so nothing is left to resume and
+    a fresh start would meet its destination. Only the start record
+    (`_record_completion_start`) says what made the staged Store, and the
+    retry must match it: the plan's argv, the engine now installed (one the
+    review receipt names for the rule), and `inputs`, the content just read.
+    Then, when the engine's exit 0 was recorded (`_record_completion_exit`),
+    its output is the step's and is returned, so the caller records it
+    without running the engine again; when it was not, the output is
+    uncertain and is set aside beside it, kept, before a fresh start. Any
+    other state refuses, with the staged Store, the start record and every
+    record kept: nothing is deleted or overwritten.
+    """
+    partial = paths.partial_store_path(store_id, root=root)
+    start = paths.completion_start_path(store_id, root=root)
+    use = f"retry {store_id}'s completion over the staged Store {partial} it left"
+
+    def refuse(why: str) -> ResumeRefusedError:
+        return ResumeRefusedError(
+            f"Step {step.name!r} for {store_id} finds the staged Store {partial} with no checkpoint and no record "
+            f"of its step: {why}. Nothing was run, moved or deleted; the staged Store is kept for its operator, "
+            "who may move it aside to start the completion again."
+        )
+
+    started = _started_completion(store_id, root)
+    if not started:
+        raise refuse(f"this workflow has no record of starting the completion that made it ({start})")
+    if started.get("planned_argv") != list(step.argv):
+        planned = started.get("planned_argv")
+        change = argv_change(planned, list(step.argv)) if isinstance(planned, list) else "no plan recorded"
+        raise refuse(f"it was started from another plan: {change}")
+    started_by = started.get("opengwasdb_rev")
+    if started_by != current:
+        raise refuse(f"opengwasdb {started_by} started it, not opengwasdb {current}, the engine installed")
+    try:
+        release_identity.require_reviewed_producer(step.evidence_rule, str(started_by), use=use)
+        release_identity.require_same_inputs(started, step.inputs, use=use, now=inputs)
+    except release_identity.ReleaseIdentityError as exc:
+        raise refuse(str(exc)) from exc
+    exited = started.get("exited")
+    if exited is not None:
+        if not (
+            isinstance(exited, Mapping) and exited.get("exit_code") == 0 and exited.get("checkpoint_removed") is True
+            and exited.get("opengwasdb_rev") == started_by and isinstance(exited.get("argv"), list)
+        ):
+            raise refuse(f"its start record's engine exit does not say plainly that it finished: {exited!r}")
+        return dict(exited)
+    aside = partial.with_name(f"{partial.name}.set-aside-{utc_stamp()}")
+    _assert_real_directory(partial, "partial store")
+    partial.rename(aside)
+    fsync_dir(partial.parent)
+    return None
 
 
 TEMP_VARIABLES = ("TMPDIR", "TMP", "TEMP")
@@ -1717,19 +1807,60 @@ def execute_step(
     rule = step.evidence_rule if not increment else None
     started_inputs: list[dict[str, Any]] | None = None
     received: dict[str, str] | None = None
+    finished: dict[str, Any] | None = None
     if rule is not None and is_producing:
         starter = required_engine.executable if required_engine is not None else step.argv[0]
-        release_identity.require_reviewed_producer(
-            rule,
-            get_opengwasdb_revision(executable=get_opengwasdb_executable(starter, env=env), env=env),
-            use=f"start {store_id}'s {step.argv[1]}",
-        )
+        starting = get_opengwasdb_revision(executable=get_opengwasdb_executable(starter, env=env), env=env)
+        release_identity.require_reviewed_producer(rule, starting, use=f"start {store_id}'s {step.argv[1]}")
         started_inputs = release_identity.input_evidence(step.inputs)
+        # Its engine may have finished, and removed its checkpoint, before this process recorded it.
+        checkpoint_p = paths.completion_checkpoint_path(store_id, root=resolved_root)
+        if resume and step.name == "complete" and _lstat_exists(partial_store_p) and not _lstat_exists(checkpoint_p):
+            finished = _retry_after_engine_exit(step, store_id, resolved_root, starting, started_inputs)
     elif rule is not None:
         received = release_identity.store_digest(partial_store_p)
         started_inputs = release_identity.input_evidence(
             release_identity.own_inputs(step, paths.store_path(store_id, root=resolved_root))
         )
+        # A stop between `complete`'s success record and its start record's removal leaves the latter.
+        if release_identity.record_succeeded(read_record(paths.record_path(store_id, "complete", root=resolved_root))):
+            _remove_path_if_exists(paths.completion_start_path(store_id, root=resolved_root))
+
+    if finished is not None:
+        # The engine exited 0 and its exit is on record: its output is recorded now, not made again.
+        try:
+            receipt = release_identity.producer_evidence(
+                step, finished["argv"], finished["opengwasdb_rev"], started_inputs or [], partial_store_p, reread=False,
+            )
+        except release_identity.ReleaseIdentityError as exc:
+            raise ResumeRefusedError(
+                f"Step {step.name!r} for {store_id}: the staged Store {partial_store_p} its engine finished cannot "
+                f"be evidenced ({exc}). Nothing was run, moved or deleted; it is kept for its operator."
+            ) from exc
+        recorded = StepResult(
+            step=step.name,
+            store_id=store_id,
+            exit_code=0,
+            success=True,
+            start_time=str(finished.get("start_time") or ""),
+            end_time=str(finished.get("end_time") or ""),
+            elapsed_seconds=float(finished.get("elapsed_seconds") or 0.0),
+            argv=list(finished["argv"]),
+            planned_argv=list(step.argv),
+            inputs=[str(p) for p in step.inputs],
+            outputs=[str(p) for p in step.outputs],
+            opengwasdb_rev=str(finished["opengwasdb_rev"]),
+            opengwasdb_version=str(finished.get("opengwasdb_version") or UNAVAILABLE),
+            opengwasdb_executable=str(finished.get("opengwasdb_executable") or UNAVAILABLE),
+            stdout=str(finished.get("stdout") or ""),
+            stderr=str(finished.get("stderr") or "")
+            + f"\n[ogstores] recorded on retry at {utc_timestamp()}: the engine had exited 0 (#627)",
+            record_path=str(record_p),
+            evidence=receipt,
+        )
+        write_record_atomically(recorded.to_dict(), record_p)
+        _remove_path_if_exists(paths.completion_start_path(store_id, root=resolved_root))
+        return recorded
 
     # 4. Clean up stale partial store before starting a fresh build (unless explicit resume)
     if is_producing and _lstat_exists(partial_store_p) and not resume:
@@ -1851,7 +1982,7 @@ def execute_step(
         write_record_atomically(skip_result.to_dict(), record_p)
         return skip_result
 
-    _record_completion_start(step, executed_argv, store_id, resolved_root, ogdb_rev)
+    _record_completion_start(step, executed_argv, store_id, resolved_root, ogdb_rev, inputs=started_inputs)
 
     # A test-only pause or crash point: the step's record is gone and its
     # command has not started, so a run stopped here is mid-step (#195).
@@ -2028,6 +2159,22 @@ def execute_step(
             stderr_captured = (stderr_captured or "") + f"\n{err_msg}"
             proc_error = FileNotFoundError(err_msg)
 
+    # A gated completion's engine exit is on record before its output is digested (#627).
+    if success and rule is not None and is_producing and step.name == "complete":
+        _record_completion_exit(store_id, resolved_root, {
+            "exit_code": exit_code,
+            "checkpoint_removed": not _lstat_exists(paths.completion_checkpoint_path(store_id, root=resolved_root)),
+            "argv": list(executed_argv),
+            "start_time": start_time_iso,
+            "end_time": end_time_iso,
+            "elapsed_seconds": elapsed_seconds,
+            "opengwasdb_rev": ogdb_rev,
+            "opengwasdb_version": ogdb_ver,
+            "opengwasdb_executable": ogdb_exe,
+            "stdout": stdout_captured or "",
+            "stderr": stderr_captured or "",
+        })
+
     # A gated sequence's step records what it did, taken from its own run (#627).
     evidence: dict[str, Any] | None = None
     if success and rule is not None:
@@ -2074,10 +2221,6 @@ def execute_step(
             stderr_captured = (stderr_captured or "") + f"\nPublication error: {exc}"
             publication_error = exc
 
-    # A finished completion, fresh or resumed, has no checkpoint left to resume.
-    if success and step.name == "complete" and executed_argv[1:2] in ([c] for pair in RESUMES.items() for c in pair):
-        _remove_path_if_exists(paths.completion_start_path(store_id, root=resolved_root))
-
     # 9. Construct StepResult and atomically write record
     result = StepResult(
         step=step.name,
@@ -2102,6 +2245,11 @@ def execute_step(
     )
 
     write_record_atomically(result.to_dict(), record_p)
+
+    # A finished completion, fresh or resumed, has no checkpoint left to resume. Its
+    # start record goes only once the success record is durable (#627).
+    if success and step.name == "complete" and executed_argv[1:2] in ([c] for pair in RESUMES.items() for c in pair):
+        _remove_path_if_exists(paths.completion_start_path(store_id, root=resolved_root))
 
     # 10. Re-raise interruption, missing command, publication error, or StepExecutionError
     if interrupted:

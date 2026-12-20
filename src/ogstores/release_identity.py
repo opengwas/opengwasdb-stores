@@ -584,18 +584,23 @@ def input_evidence(
     return evidence
 
 
-def require_same_inputs(started: Mapping[str, Any], inputs: Iterable[Path | str], *, use: str, runner: Runner | None = None) -> None:
+def require_same_inputs(
+    started: Mapping[str, Any], inputs: Iterable[Path | str], *, use: str, runner: Runner | None = None,
+    now: list[dict[str, Any]] | None = None,
+) -> None:
     """Refuse to `use` a checkpoint unless its inputs are, as far as they were read, the content it started from.
 
     A start record from before #627 names no inputs and is judged by its plan
     and engine alone, as it was. Otherwise each input is read now as it was
     at the start (`input_evidence(strict=False)`), and any difference, an
-    input no longer read included, refuses; the checkpoint is kept.
+    input no longer read included, refuses; the checkpoint is kept. A caller
+    that has just read them all (`now`) passes that reading instead.
     """
     recorded = started.get("inputs")
     if recorded is None and "inputs" not in started:
         return
-    now = input_evidence(inputs, strict=False, runner=runner)
+    if now is None:
+        now = input_evidence(inputs, strict=False, runner=runner)
     if now != recorded:
         changed = [e["path"] for e in now if not isinstance(recorded, list) or e not in recorded]
         raise ReleaseIdentityError(
@@ -627,15 +632,17 @@ def later_step_evidence(
 
 def producer_evidence(
     step: Any, executed_argv: Sequence[str], engine_commit: str, started: list[dict[str, Any]], staged: Path,
-    *, runner: Runner | None = None,
+    *, runner: Runner | None = None, reread: bool = True,
 ) -> dict[str, Any]:
     """A gated Store-producing step's receipt, taken after it succeeded: rule, engine, argv, inputs, output.
 
     `started` is its inputs' evidence from before it ran; they must read
-    the same now, or the step's output is not evidence of those inputs.
+    the same now, or the step's output is not evidence of those inputs. A
+    retry that records an output its engine had already finished
+    (`run.execute_step`) has just read them as `started`, so passes
+    `reread=False`.
     """
-    now = input_evidence(step.inputs, runner=runner)
-    if now != started:
+    if reread and input_evidence(step.inputs, runner=runner) != started:
         raise ReleaseIdentityError(
             f"the inputs of {step.name} changed while the step ran; its output is kept, and is not accepted"
         )

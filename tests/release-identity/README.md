@@ -79,7 +79,14 @@ runs.
    Store; an input changed during the run fails the step, keeping its output;
    a later step does not start on a Store it cannot digest, or without an
    LD Store it reads, and fails when one changes while it runs. A missing
-   LD panel never starts the completion.
+   LD panel never starts the completion. A fresh start reads each input
+   once before its engine runs. Stopped after its engine exited (its
+   checkpoint gone, no step record), the start record holds the exit and
+   survives until the success record is durable: the retry records the
+   finished output without running the engine again; without a recorded
+   exit it sets the output aside, kept, and starts again; another plan,
+   engine (even another reviewed one) or input content, or a staged Store
+   no start record explains, is refused with everything kept.
 7. **`register_release`, every stage**: a record without evidence; a
    receipt naming another rule, engine, planned or executed argv, inputs or
    input path, digest algorithm or a malformed digest; an unreviewed engine
@@ -118,7 +125,9 @@ runs.
 12. **The workflow itself** runs in the `workflow` suite
     (`tests/workflow/test_workflow.py`, `TestTheWorkflowBindsTheSequence`),
     on these fixtures: the real Snakefile takes about 30 s, so it runs on
-    the release-stack runner, not here.
+    the release-stack runner, not here. A direct `snakemake` run refuses a
+    stale candidate before any job consumes it, and a forced rerun of
+    `complete` over that candidate is refused until it is moved aside.
 13. **Input digests**: a file is named by its bytes; a directory by every
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.

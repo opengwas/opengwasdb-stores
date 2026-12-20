@@ -252,6 +252,8 @@ elif command in ("complete-hybrid", "complete-hybrid-resume"):
         parent, dest = Path(args[0]), Path(args[1])
         release = args[args.index("--release-id") + 1]
         checkpoint = dest.parent / f".{dest.name}.checkpoint"
+        if dest.exists() and "--overwrite" not in args:  # as the engine's `require_fresh_destination`
+            sys.exit(f"error: Destination already exists: {dest}. Use overwrite=True.")
         if checkpoint.exists() and "--overwrite" not in args:
             sys.exit(f"error: {checkpoint} exists; resume it with complete-hybrid-resume {checkpoint}")
         checkpoint.mkdir(parents=True, exist_ok=True)

@@ -306,6 +306,15 @@ onstart:
         forced=run.forced_by_transaction(config.get("release_run"), scheduled),
         completing=run.completing_own_stores(scheduled_records, registry_root=REGISTRY_ROOT),
     )
+    # Defence in depth for a direct `snakemake` run (#627): a staged gated
+    # completion that a scheduled job would consume is held to the evidence of
+    # each stage it reuses, as the entry point's preflight holds it, before any
+    # job reads or writes it. Under the entry point that preflight has just run.
+    if not config.get("release_run"):
+        try:
+            run.refuse_unevidenced_outputs(scheduled, registry_root=REGISTRY_ROOT, rerun=scheduled_records)
+        except ValueError as exc:
+            raise WorkflowError(str(exc))
     # Defence in depth for a direct `snakemake` run (#218): the resolved
     # runtime must be the tracked pin, provide every capability the scheduled
     # steps name, and be able to complete each parent a scheduled completion

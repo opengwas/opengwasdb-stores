@@ -3101,15 +3101,25 @@ class TestTheWorkflowBindsTheSequence(identity.Fixture):
 
         (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
         before = (self.b.root / "validation.yaml").read_bytes()
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
         failed = self.snakemake("completion-register")
         self.assertNotEqual(failed.returncode, 0)
         self.assertRegex(failed.stdout + failed.stderr, "step 'complete'.*inputs")
         self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
         self.assertEqual((self.live() / "data.bin").read_text(), "built")
+        # Refused before any job consumed the stale candidate: the direct run checks what it would reuse.
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed")
+        self.assertFalse(paths.record_path(identity.STORE_ID, "completion-overview", root=self.artifacts).exists())
 
-        # A fresh retry runs the completion again, on the panel as it is now.
-        retry = self.snakemake("completion-register", "--forcerun",
-                               str(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)))
+        # Running the completion again over that candidate is refused, and keeps it;
+        # once its operator has moved it aside, a fresh retry runs on the panel as it is now.
+        complete = str(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        kept = self.snakemake("completion-register", "--forcerun", complete)
+        self.assertNotEqual(kept.returncode, 0)
+        self.assertIn("no record of starting the completion that made it", kept.stdout + kept.stderr)
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed")
+        staged.rename(self.td / "stale-candidate")
+        retry = self.snakemake("completion-register", "--forcerun", complete)
         self.assertEqual(retry.returncode, 0, retry.stderr[-3000:])
         retried = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
         self.assertIn({"path": str(self.panel), "digest": identity.tree_digest({"EUR/1/block.bin": b"panel-v2"})},
