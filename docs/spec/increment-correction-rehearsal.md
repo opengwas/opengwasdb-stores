@@ -36,7 +36,8 @@ from [CONTEXT.md](../../CONTEXT.md).
     any form SafeLoader constructs as the plain key (`!!value`, `? !!str {=: outcome}`), refuses
     too. Every other key is read as before, merges included.
   - `increment.content_sha256` reads the declaration the same way. It refuses a declaration it
-    cannot read, rather than digest the failure.
+    cannot read, rather than digest the failure, and an increment with no `increment.yaml`, as
+    the rehearsal and acceptance already do.
 - **Nothing else in the increment.** An increment that declares a correction carries only
   its declared replacements: no ordinary add, no undeclared replace and no drop.
 - **The study-count outcome.**

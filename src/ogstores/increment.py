@@ -359,7 +359,7 @@ def content_sha256(directory: Path | str) -> str:
 
     A sorted listing of ``<sha256>  <relative path>`` for every file except
     ``increment.yaml``, plus ``<sha256>  increment.yaml#declaration`` for the
-    declaration's canonical digest. A symbolic link or an unreadable declaration refuses.
+    declaration's canonical digest. A symbolic link, or a declaration that is absent or unreadable, refuses.
     """
     root = Path(directory)
     lines: list[str] = []
@@ -371,9 +371,11 @@ def content_sha256(directory: Path | str) -> str:
             continue
         lines.append(f"{resources.sha256_file(path)}  {relative}")
     try:
-        document = _read_declaration(root / INCREMENT_FILE) or {}
+        document = _read_declaration(root / INCREMENT_FILE)
     except IncrementError as exc:
         raise IncrementError(f"{root}: {exc}") from None
+    if document is None:
+        raise IncrementError(f"{root} has no {INCREMENT_FILE}; the digest covers the declaration too")
     lines.append(f"{declaration_sha256(document)}  {INCREMENT_FILE}#declaration")
     lines.sort(key=lambda line: line.split("  ", 1)[1])
     return hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest()

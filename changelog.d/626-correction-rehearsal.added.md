@@ -23,7 +23,8 @@
   rendered `increment.yaml` with a `corrections` key, and writes nothing. A key repeated in a
   correction declaration refuses before YAML keeps only the last, also when a YAML merge (`<<`)
   or a key SafeLoader constructs as the plain key repeats it, and `increment.content_sha256`
-  refuses a declaration it cannot read rather than digest the failure. The folded outcome counts
+  refuses a declaration it cannot read, or an increment without one, rather than digest the
+  failure. The folded outcome counts
   each table once, so a 3,317-row check takes about 0.03 s rather than about 1 s. The contract is
   `docs/spec/increment-correction-rehearsal.md`. `bundle-check`, the amendment check, the increment route and `increment.fold` now
   refuse any increment with a `corrections` key, whatever its value. Nothing is written and

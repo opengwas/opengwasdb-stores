@@ -440,6 +440,15 @@ class TestTheDeclaration(CorrectionTestCase):
                     increment.content_sha256(directory)
                 self.assertIn(fragment, str(caught.exception))
 
+    def test_the_digest_refuses_an_increment_without_its_declaration(self) -> None:
+        # A staging copy fingerprinted before increment.yaml arrives is not the increment the owner reviews.
+        directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / increment.INCREMENT_FILE).unlink()
+        with self.assertRaises(increment.IncrementError) as caught:
+            increment.content_sha256(directory)
+        self.assertIn("has no increment.yaml", str(caught.exception))
+        self.refused("has no increment.yaml")
+
     def test_an_unambiguous_merge_keeps_the_accepted_digest_and_folds(self) -> None:
         directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
         accept(directory)

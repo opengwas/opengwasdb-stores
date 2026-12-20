@@ -84,9 +84,9 @@ case, the generator's own reviewed-input reader and header owner
   are each refused by name. A repeated key, in an entry or `corrections` itself, refuses even
   after acceptance. So does one a YAML merge, a `!!value` tag or a key SafeLoader constructs
   from a tagged node repeats, at either level, by the digest and the rehearsal alike. The
-  digest refuses an unreadable declaration. An unambiguous merge keeps the accepted digest and
-  folds, and so does a single constructed key. An unhashable key still refuses by name. An
-  ordinary declaration's repeated key reads as before.
+  digest refuses an unreadable or absent declaration. An unambiguous merge keeps the accepted
+  digest and folds, and so does a single constructed key. An unhashable key still refuses by
+  name. An ordinary declaration's repeated key reads as before.
 - **The emit.** `emit --increment --from` refuses a rendered `corrections` key, null or a real
   declaration, and writes nothing (`test_increments.py`).
 - **The right to replace.**
