@@ -3117,7 +3117,8 @@ class TestTheWorkflowBindsTheSequence(identity.Fixture):
         complete = str(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
         kept = self.snakemake("completion-register", "--forcerun", complete)
         self.assertNotEqual(kept.returncode, 0)
-        self.assertIn("no record of starting the completion that made it", kept.stdout + kept.stderr)
+        # Its start record, kept until Snakemake acknowledged it, holds the panel it read before (#627).
+        self.assertRegex(kept.stdout + kept.stderr, r"not the content it started from \(.*ld-panel")
         self.assertEqual((staged / "data.bin").read_text(), "built|completed")
         staged.rename(self.td / "stale-candidate")
         # A direct register job takes the Store's lock: while a pinned read holds the release, it publishes nothing (#627).

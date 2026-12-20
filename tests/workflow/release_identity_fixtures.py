@@ -257,15 +257,18 @@ elif command in ("complete-hybrid", "complete-hybrid-resume"):
         if checkpoint.exists() and "--overwrite" not in args:
             sys.exit(f"error: {checkpoint} exists; resume it with complete-hybrid-resume {checkpoint}")
         checkpoint.mkdir(parents=True, exist_ok=True)
-        (checkpoint / "params.json").write_text(json.dumps(
+        (checkpoint / "build_params.json").write_text(json.dumps(
             {"source": str(parent), "dest": str(dest), "release": release}))
     else:
         checkpoint = Path(args[0])
-        params = json.loads((checkpoint / "params.json").read_text())
+        params = json.loads((checkpoint / "build_params.json").read_text())
         parent, dest, release = Path(params["source"]), Path(params["dest"]), params["release"]
-    if os.environ.get("FAKE_INTERRUPT") == command:
-        dest.mkdir(parents=True, exist_ok=True)
-        (dest / "data.bin").write_text("half")
+        if dest.exists():  # as the engine's staging guard
+            sys.exit(f"error: Destination already exists: {dest}. Use overwrite=True.")
+    if os.environ.get("FAKE_INTERRUPT") == command:  # the work is staged beside, not at, its destination
+        staging = dest.parent / f".{dest.name}.staging"
+        staging.mkdir(parents=True, exist_ok=True)
+        (staging / "data.bin").write_text("half")
         sys.exit("fake engine: interrupted")
     source = json.loads((parent / "info.json").read_text())
     built = (parent / "data.bin").read_text()
@@ -277,6 +280,12 @@ elif command in ("complete-hybrid", "complete-hybrid-resume"):
         (where / "data.bin").write_text(built + "|completed")
     if os.environ.get("FAKE_TOUCH_INPUT"):
         (parent / "data.bin").write_text(built.upper())
+    # Stopped after the destination is committed, as the engine commits it before removing its checkpoint.
+    if os.environ.get("FAKE_STOP_BEFORE_CLEANUP") == command:
+        sys.exit("fake engine: stopped before its checkpoint was removed")
+    if os.environ.get("FAKE_STOP_MID_CLEANUP") == command:
+        (checkpoint / "build_params.json").unlink()
+        sys.exit("fake engine: stopped while its checkpoint was being removed")
     import shutil
     shutil.rmtree(checkpoint)
     print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.4.0"}))

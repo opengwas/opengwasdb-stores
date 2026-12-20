@@ -82,11 +82,20 @@ runs.
    LD panel never starts the completion. A fresh start reads each input
    once before its engine runs. Stopped after its engine exited (its
    checkpoint gone, no step record), the start record holds the exit and
-   survives until the success record is durable: the retry records the
-   finished output without running the engine again; without a recorded
+   survives the success record until the next gated step, Snakemake's
+   acknowledgement: with the success record removed as Snakemake removes a
+   failed job's output, the retry records the finished output without
+   running the engine again, and changed inputs refuse; without a recorded
    exit it sets the output aside, kept, and starts again; another plan,
    engine (even another reviewed one) or input content, or a staged Store
-   no start record explains, is refused with everything kept.
+   no start record explains, is refused with everything kept. Stopped
+   between committing its destination and removing its checkpoint (the fake
+   engine's `FAKE_STOP_BEFORE_CLEANUP`, `FAKE_STOP_MID_CLEANUP`), a verified
+   retry sets the destination aside and resumes the checkpoint, or, when the
+   cleanup had emptied it, sets that aside too and starts again under the
+   same release id; another plan, engine, input content or no start record
+   refuses before anything moves. A resume, from a checkpoint alone or from
+   both, reads its inputs once.
 7. **`register_release`, every stage**: a record without evidence; a
    receipt naming another rule, engine, planned or executed argv, inputs or
    input path, digest algorithm or a malformed digest; an unreviewed engine
@@ -127,7 +136,8 @@ runs.
     on these fixtures: the real Snakefile takes about 30 s, so it runs on
     the release-stack runner, not here. A direct `snakemake` run refuses a
     stale candidate before any job consumes it, and a forced rerun of
-    `complete` over that candidate is refused until it is moved aside.
+    `complete` over that candidate is refused, its start record naming the
+    panel it read, until it is moved aside.
 13. **Input digests**: a file is named by its bytes; a directory by every
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.
