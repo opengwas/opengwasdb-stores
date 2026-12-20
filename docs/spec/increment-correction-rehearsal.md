@@ -64,6 +64,11 @@ from [CONTEXT.md](../../CONTEXT.md).
   - A declaration supersedes an earlier row only through its actual replacement row, and
     only when that row is the same underlying Analysis as the predecessor's retained
     evidence.
+  - A withdrawn correction is kept as history. Its declaration is still checked. The ids it
+    declares and its rows carry are spared only the collision check, so a later increment,
+    even a correction of the same id, can still be rehearsed. It is never rehearsed itself,
+    and it replaces and supersedes nothing. An undeclared row of it whose id the bundle
+    holds still refuses.
 - **The same bytes throughout.**
   - The bundle is read again from its files, so eligibility, the checks and the fold all
     judge the same bytes.

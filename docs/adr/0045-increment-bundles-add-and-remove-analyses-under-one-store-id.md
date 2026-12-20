@@ -788,6 +788,13 @@ work and the real reviewed inputs.
   the next correction. A superseded row and its evidence stay in their own
   `increments/<nnnn>/`. Where the predecessor is the bundle's own row, its immutable original
   is the publication stage's.
+- **A withdrawn correction is history.** §3 opens increment n+1 once n is withdrawn, and keeps
+  n. A withdrawn correction's declaration is still held to its exact shape. The ids it names
+  and its rows actually carry are spared only §2's refusal of an id the bundle holds, so it can
+  be kept beside a later increment, a later correction of the same id included. It is never
+  rehearsed, confers no right to replace and supersedes nothing. Its other rows are judged as
+  any withdrawn increment's are: an undeclared row with a held id still refuses, and a
+  withdrawn mixture is not refused as a mixture, since withdrawal is its remedy.
 - **The fold.** `increment.fold(b, n)` keeps its signature and refuses any increment with a
   `corrections` key, whatever its value: null, empty, a mapping or a list. Only
   `ogstores.correction.rehearse` reaches the private fold with the validated ids, and only

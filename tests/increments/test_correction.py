@@ -501,6 +501,93 @@ class TestRepeatedCorrection(CorrectionTestCase):
                 self.refused(fragment, 2)
 
 
+class TestAWithdrawnCorrection(CorrectionTestCase):
+    """A withdrawn correction is audited history: it never blocks the next increment, and never acts.
+
+    ADR 0045 §3 opens increment n+1 once n is withdrawn, and keeps n. Only the
+    ids its well-formed declaration names and its rows actually carry are
+    spared §2's collision check, so it can be kept. It confers no right to
+    replace and supersedes nothing.
+    """
+
+    def withdraw_first(self, rows: list[dict[str, str]] | None = None,
+                       corrections: Any = None) -> Path:
+        first = write_correction(self.root, rows=rows or [row("A1")],
+                                 corrections=corrections or [imputation("A1")], qc_result="not_applicable")
+        if rows is None and corrections is None:
+            correction.rehearse(self.load(), 1)  # it was rehearsable, and is withdrawn all the same
+        edit_increment(first, status="withdrawn")
+        return first
+
+    def test_an_unrelated_correction_rehearses_after_a_withdrawn_one(self) -> None:
+        first = self.withdraw_first()
+        evidence = files(first)
+        write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+
+        folded = correction.rehearse(self.load(), 2)
+
+        self.assertEqual(ids(folded["analyses.tsv"]), ["A1", "A2", "X1", "A3"])
+        # The withdrawn replacement of A1 supersedes nothing: A1 keeps the bundle's own evidence.
+        a1 = [r for r in table(folded["sidecars/quality_checks.tsv"]) if r["analysis_id"] == "A1"]
+        held = table((self.root / "sidecars/quality_checks.tsv").read_text())
+        bundled = [r for r in held if r["analysis_id"] == "A1"]
+        self.assertEqual(a1, bundled)
+        self.assertNotIn("A1", ids(folded["sidecars/exclusions.tsv"]))
+        self.assertEqual(files(first), evidence)
+        self.assertEqual(correction.contract_errors(self.load()), [])
+
+    def test_the_same_id_is_corrected_again_after_its_withdrawn_correction(self) -> None:
+        self.withdraw_first()
+        write_correction(self.root, 2, rows=[row("A1")], corrections=[imputation("A1")])
+
+        folded = correction.rehearse(self.load(), 2)
+
+        self.assertEqual(ids(folded["analyses.tsv"]), ["A2", "X1", "A3", "A1"])
+        ancestry = [r["assigned_ancestry"] for r in table(folded["sidecars/ancestry.tsv"]) if r["analysis_id"] == "A1"]
+        self.assertEqual(ancestry, ["EUR unmeasured"])  # increment 0002's evidence, never the withdrawn 0001's
+
+    def test_only_its_declared_and_carried_ids_are_spared_the_collision_check(self) -> None:
+        for rows, corrections, refused in (
+            ([row("A1"), row("A2")], [imputation("A1")], "'A2' is already in the bundle"),
+            ([row("A1")], [imputation("A2")], "'A1' is already in the bundle"),
+        ):
+            with self.subTest(refused=refused):
+                shutil.rmtree(self.root)
+                self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS)
+                self.withdraw_first(rows, corrections)
+                write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+                self.refused(refused, 2)
+
+    def test_a_withdrawn_mixture_is_history_not_a_live_refusal(self) -> None:
+        # Withdrawal is the remedy for a refused mixture; its new id is as free as an ordinary withdrawn add's.
+        self.withdraw_first([row("A1"), row("N1")], [imputation("A1")])
+        write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+        self.assertEqual(ids(correction.rehearse(self.load(), 2)["analyses.tsv"]), ["A1", "A2", "X1", "A3"])
+
+    def test_its_declaration_is_still_held_to_its_exact_shape(self) -> None:
+        first = self.withdraw_first()
+        edit_increment(first, corrections=[{**imputation("A1"), "outcome": "defect_removal"}])
+        write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+        self.refused("increment 0001: correction 'A1': a defect_removal", 2)
+
+    def test_it_is_never_rehearsed_and_every_route_still_refuses_it(self) -> None:
+        self.withdraw_first()
+        self.refused("only an open increment", 1)
+        write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+        errors = increment.check(self.load())
+        for fragment in ("increment 0001 declares a correction", "increment 0001: analysis_id 'A1' is already",
+                         "increment 0002 declares a correction", "increment 0002: analysis_id 'A3' is already"):
+            self.assertTrue(any(fragment in e for e in errors), (fragment, errors))
+        with self.assertRaisesRegex(increment.IncrementError, "declares a correction"):
+            increment.fold(self.load(), 2)
+
+    def test_an_ordinary_add_after_it_is_still_held_to_section_2(self) -> None:
+        self.withdraw_first()
+        write_increment(self.root, 2, rows=[row("A1")])
+        errors = correction.contract_errors(self.load())
+        self.assertTrue(any("increment 0002: analysis_id 'A1' is already in the bundle" in e for e in errors), errors)
+
+
 class TestStudyCountN(CorrectionTestCase):
     """OGS-00011's study-count case: the ID is kept and its N excluded with its independently reviewed reason."""
 

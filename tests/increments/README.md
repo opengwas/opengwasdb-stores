@@ -104,6 +104,14 @@ case, the generator's own reviewed-input reader and header owner
     without carrying it supersedes nothing, so its predecessor's evidence is still checked.
   - Each id keeps one entry in the folded manifest and sidecars.
   - A malformed or null historical declaration refuses before it can supersede.
+- **A withdrawn correction.**
+  - After a withdrawn 0001, an unrelated 0002 rehearses, and so does a 0002 correcting the
+    same id. The withdrawn rows supersede nothing and stay in their own directory.
+  - Only its declared, carried ids are spared the collision check. An undeclared held id
+    still refuses, and so does a malformed withdrawn declaration.
+  - A withdrawn mixture is history: its new id does not block a later rehearsal.
+  - It is never rehearsed. `increment.check` and `increment.fold` still refuse, and a later
+    ordinary add of a held id is still refused by §2.
 - **The study-count case**, on a bundle regenerated through the generator's header owner, with
   the fraction exclusions #618 already reviewed:
   - the reason must equal the independently reviewed one, in the row and in the declaration;

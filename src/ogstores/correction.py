@@ -137,24 +137,33 @@ class _Checked:
 
 
 def _check(b: Bundle) -> _Checked:
-    """Every declaration, history included, then the contract with the well-formed ones, then history."""
+    """Every declaration, history included, then the contract with the well-formed ones, then history.
+
+    A withdrawn increment's well-formed declaration is audited history: the
+    ids it names and its rows actually carry are spared only §2's collision
+    check (`withdrawn`), so a later increment can be opened (ADR 0045 §3).
+    It is never rehearsed, replaces nothing and supersedes nothing.
+    """
     increments, problems = increment.scan(b)
     if problems:
         return _Checked(problems, None, {})
     errors: list[str] = []
     declared: dict[int, list[Correction]] = {}
+    withdrawn: dict[int, frozenset[str]] = {}
     for inc in increments:
         if inc.declares_correction:
             found, malformed = declarations(inc)
             errors += malformed
-            if found and inc.status != "withdrawn":
+            if found and inc.status == "withdrawn":
+                withdrawn[inc.number] = frozenset(c.analysis_id for c in found) & frozenset(_row_ids(inc))
+            elif found:
                 declared[inc.number] = found
     by_number = {inc.number: inc for inc in increments}
     for number in declared:
         errors += _mixture_errors(by_number[number], declared[number])
     replacing, identity = _replacements(increments, declared)
     errors += identity
-    contract = increment._contract(b, corrections=replacing)
+    contract = increment._contract(b, corrections=replacing, withdrawn=withdrawn)
     errors += contract.errors
     errors += _history_errors(b, increments, replacing)
     return _Checked(errors, contract, declared)

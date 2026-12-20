@@ -822,14 +822,17 @@ class _Contract:
     admitted: frozenset[str]
 
 
-def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None) -> _Contract:
+def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
+              withdrawn: Mapping[int, frozenset[str]] | None = None) -> _Contract:
     """The contract, with the corrections `ogstores.correction` validated, or none (`check`).
 
     `corrections` maps a number to the ids that increment's validated
     declaration replaces. Only those ids are spared §2's refusal of an id
     already held, and a published increment's row a later published
     correction replaced is not looked for. With `None`, any `corrections`
-    key refuses.
+    key refuses. `withdrawn` maps a withdrawn increment's number to the ids
+    its well-formed declaration names and its rows carry: they are spared
+    §2's refusal and nothing else, so the withdrawn history is kept.
     """
     increments, errors = scan(b)
     if not increments and not errors:
@@ -881,6 +884,8 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None) ->
             for a in _safe_ids(other)
         }
         replacing = (corrections or {}).get(inc.number, frozenset())
+        if inc.status == "withdrawn":
+            replacing = (withdrawn or {}).get(inc.number, frozenset())
         row_errors, ids, added = _check_rows(b, inc, header, others - replacing, admitted)
         errors += row_errors
         errors += _check_drops(inc, ids, admitted)
