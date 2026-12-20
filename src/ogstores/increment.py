@@ -28,7 +28,6 @@ import hashlib
 import json
 import re
 from collections.abc import Collection, Mapping, Sequence
-from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -252,10 +251,13 @@ class _DeclarationLoader(yaml.SafeLoader):
     _STR = "tag:yaml.org,2002:str"
 
     def _expanded(self, node: yaml.MappingNode) -> list[tuple[yaml.Node, yaml.Node]]:
-        """`node`'s keys and values as SafeLoader will construct them, on a copy: every one kept, none collapsed."""
-        merged = deepcopy(node)
-        self.flatten_mapping(merged)
-        return merged.value
+        """`node`'s keys and values exactly as SafeLoader will construct them: every one kept, none collapsed.
+
+        This is SafeLoader's own normalisation, done early: construction runs
+        `flatten_mapping` on these very nodes, and a second run changes nothing.
+        """
+        self.flatten_mapping(node)
+        return node.value
 
     def construct_document(self, node: yaml.Node) -> Any:
         if isinstance(node, yaml.MappingNode):
