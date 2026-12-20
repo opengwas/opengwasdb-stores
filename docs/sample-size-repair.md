@@ -13,7 +13,7 @@ change to this page approves none of it.
 
 | Store | Layout | Manifest | Opt-outs |
 |---|---|---|---|
-| OGS-00011 | Hybrid | `stores/OGS-00011/analyses.tsv` as the build used it, or the one `release-eur-hybrid-full.yaml` regenerates | `sample_size_column_exclusion_reason` for GCST004772 and GCST006979 (`sample-size-column-exclusions.tsv`) |
+| OGS-00011 | Hybrid | `stores/OGS-00011/analyses.tsv` as the build used it, or the one `release-eur-hybrid-full.yaml` regenerates | `sample_size_column_exclusion_reason` for GCST004772 and GCST006979, the fraction sources, and for the fifteen study-count sources GCST011071 to GCST011086 except GCST011079 (`sample-size-column-exclusions.tsv`) |
 | OGS-00032, OGS-00033 | Hybrid | each Store's `analyses.tsv` | none yet; ADR 0117's survey found no N below 1 in either |
 
 A Reference-Completed release is refused: repair the Observed-Only release, then complete
@@ -48,7 +48,10 @@ pixi run opengwasdb repair-sample-sizes \
 - Spill and temporary files go under `/data/opengwasdb/work` (`TMPDIR`), never `/tmp`.
 - The manifest must name exactly the release's Analyses. A manifest regenerated from
   `release-eur-hybrid-full.yaml` carries `sample_size_column_exclusion_reason` for the two
-  fraction sources; one that does not will stop the repair at their first row below 1.
+  fraction sources and the fifteen study-count sources. One that misses a fraction source
+  stops the repair at its first row below 1. One that misses a study-count source stops it
+  at that Analysis, whose largest N is under 1% of its `sample_size` (ADR 0117 decision 6,
+  amended 14 Dec 2026).
 
 ## Evidence to record
 

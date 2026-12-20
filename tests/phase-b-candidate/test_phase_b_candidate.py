@@ -1362,17 +1362,31 @@ class CandidateWorkflowTests(unittest.TestCase):
         document["release_policy"]["sample_size_column_exclusions"] = path
         self.fixture.config_path.write_text(yaml.safe_dump(document))
 
-    def test_committed_sample_size_column_exclusions_name_the_two_fraction_sources(self) -> None:
-        # ADR 0117 survey: the same two Analyses the OGS-00011 repair declares.
+    def test_committed_sample_size_column_exclusions_name_the_fraction_and_study_count_sources(self) -> None:
+        # ADR 0117 survey: the two fraction sources the OGS-00011 repair declares, and
+        # (#618; ADR 0117 decision 6 as amended 14 Dec 2026) the fifteen whose `n` counts
+        # studies: GCST011071 to GCST011086, GCST011079 aside. Each keeps its own reason.
         self._set_sample_size_exclusions(
             "resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv"
         )
         config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        study_counts = [
+            "GCST011071", "GCST011072", "GCST011073", "GCST011074", "GCST011075",
+            "GCST011076", "GCST011077", "GCST011078", "GCST011080", "GCST011081",
+            "GCST011082", "GCST011083", "GCST011084", "GCST011085", "GCST011086",
+        ]
         self.assertEqual(
             dict(config.sample_size_column_exclusions),
             {
                 "GCST004772": "n column holds values from 2.2e-9 to 0.999999, not a sample size (ADR 0117 survey)",
                 "GCST006979": "n column holds values from 0 to 1, not a sample size (ADR 0117 survey)",
+                **{
+                    analysis_id: (
+                        "n column holds a count of studies, not a sample size "
+                        "(opengwasdb ADR 0117 decision 6, amended 14 Dec 2026)"
+                    )
+                    for analysis_id in study_counts
+                },
             },
         )
         release = yaml.safe_load(
