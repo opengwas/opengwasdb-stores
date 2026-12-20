@@ -366,6 +366,31 @@ class TestTheDeclaration(CorrectionTestCase):
                 self.assertIn(fragment, str(caught.exception))
                 self.refused(fragment)
 
+    def test_a_key_yaml_reads_through_its_tag_is_counted_as_written_without_a_merge(self) -> None:
+        # SafeLoader reads a `!!value` key as the plain string key, merge or not: the strict read counts it so.
+        outcome = "  outcome: imputation_corrected\n"
+        block = "corrections:\n- analysis_id: A1\n" + outcome + "  reason: 'A1: reviewed fix'\n"
+        for name, repeat, fragment in (
+            ("in an entry", lambda t: t.replace(outcome, "  !!value outcome: defect_removal\n" + outcome),
+             "'outcome' twice"),
+            ("in an entry a root merge brings", lambda t: t.replace(block, (
+                "<<: {corrections: [{!!value outcome: defect_removal, analysis_id: A1,"
+                " outcome: imputation_corrected, reason: 'A1: reviewed fix'}]}\n")), "'outcome' twice"),
+            ("at the root", lambda t: t.replace("corrections:\n", "!!value corrections: null\ncorrections:\n"),
+             "'corrections' twice"),
+        ):
+            with self.subTest(name):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                accept(directory)
+                path = directory / increment.INCREMENT_FILE
+                text = path.read_text()
+                path.write_text(repeat(text))
+                self.assertNotEqual(path.read_text(), text)
+                with self.assertRaises(increment.IncrementError) as caught:
+                    increment.content_sha256(directory)
+                self.assertIn(fragment, str(caught.exception))
+                self.refused(fragment)
+
     def test_the_digest_refuses_an_unreadable_declaration_rather_than_hash_its_error(self) -> None:
         for name, text, fragment in (
             ("a repeated key", None, "'outcome' twice"),
@@ -399,6 +424,11 @@ class TestTheDeclaration(CorrectionTestCase):
             ("an ordinary key merged under its own", text.replace(
                 "reason: fixture increment\n",
                 "<<: {reason: first, store_id: elsewhere}\nreason: fixture increment\n")),
+            ("an entry's tagged key", text.replace("  outcome: imputation_corrected\n",
+                                                   "  !!value outcome: imputation_corrected\n")),
+            ("a tagged root", text.replace("corrections:\n", "!!value corrections:\n")),
+            ("an ordinary key tagged under its own", text.replace(
+                "reason: fixture increment\n", "!!value reason: first\nreason: fixture increment\n")),
         ):
             with self.subTest(name):
                 self.assertNotEqual(merged, text)

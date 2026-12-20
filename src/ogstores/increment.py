@@ -241,18 +241,18 @@ def scan(b: Bundle) -> tuple[list[Increment], list[str]]:
 class _DeclarationLoader(yaml.SafeLoader):
     """Refuse a repeated key in a declared correction before PyYAML keeps only the last (#626).
 
-    Only the `corrections` key and its entries are held to this, as YAML merges
-    (`<<`) expand them: a key repeated in a merged mapping, or written both
-    there and directly, refuses too. Every other key of `increment.yaml` is
-    read as `bundle._read_yaml` always reads it.
+    Only the `corrections` key and its entries are held to this, with their
+    keys as SafeLoader reads them: merges (`<<`) expanded and every key
+    normalised, so a key repeated in a merged mapping, written both there and
+    directly, or written under a tag SafeLoader reads as the plain key, refuses
+    too. Every other key of `increment.yaml` is read as `bundle._read_yaml`
+    always reads it.
     """
 
-    _STR, _MERGE = "tag:yaml.org,2002:str", "tag:yaml.org,2002:merge"
+    _STR = "tag:yaml.org,2002:str"
 
     def _expanded(self, node: yaml.MappingNode) -> list[tuple[yaml.Node, yaml.Node]]:
-        """`node`'s keys and values with its merges expanded, on a copy: every one kept, none collapsed."""
-        if not any(key.tag == self._MERGE for key, _ in node.value):
-            return node.value
+        """`node`'s keys and values as SafeLoader will construct them, on a copy: every one kept, none collapsed."""
         merged = deepcopy(node)
         self.flatten_mapping(merged)
         return merged.value

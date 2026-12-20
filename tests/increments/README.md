@@ -82,8 +82,8 @@ case, the generator's own reviewed-input reader and header owner
 - **The declaration.** Each entry is exactly `{analysis_id, outcome, reason}`. A list outcome,
   an unknown key, an integer id, a missing or blank reason, a duplicate and an unknown outcome
   are each refused by name. A repeated key, in an entry or `corrections` itself, refuses even
-  after acceptance. So does one a YAML merge repeats, at either level, by the digest and the
-  rehearsal alike. The digest refuses an unreadable declaration. An unambiguous merge keeps the
+  after acceptance. So does one a YAML merge or a `!!value` tag repeats, at either level, by the
+  digest and the rehearsal alike. The digest refuses an unreadable declaration. An unambiguous merge keeps the
   accepted digest and folds. An ordinary declaration's repeated key reads as before.
 - **The emit.** `emit --increment --from` refuses a rendered `corrections` key, null or a real
   declaration, and writes nothing (`test_increments.py`).
