@@ -50,7 +50,8 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -770,8 +771,66 @@ def _addition_predecessors(bundle: Bundle, root: Path | str) -> set[Path]:
     }
 
 
-def resolve(bundle: Bundle, pinned: str, artifact_root: Path | str, *, runner: Runner | None = None) -> Path:
-    """The Store a pinned `(store_id, release_id)` names: the live one, or an archived one.
+@contextmanager
+def read_pinned(bundle: Bundle, pinned: str, artifact_root: Path | str, *, runner: Runner | None = None) -> Iterator[Path]:
+    """The Store a pinned `(store_id, release_id)` names, held still until the block ends (#627).
+
+    The only way this package hands out a Store for a pin: the path is valid
+    for the block and no longer. Throughout, the Store's own release lock is
+    held shared (`release.held_shared`), so no run, publication, Increment,
+    rewrite or recovery of that Store, each of which takes it exclusively,
+    can move it; one already holding it refuses the read, which never waits.
+    No other Store and no other lock is held, so the lock order (an
+    Increment's private lock before the release lock) is untouched. A
+    publication pending under its marker, or a replaced Store waiting as
+    `.backup`, refuses too: a route that publishes without the lock (a direct
+    `snakemake` run) may be part-way. When the block ends, the Store must
+    still be the directory resolved, with no publication pending; otherwise
+    what was read may be another release's, and is refused. Nothing is
+    written but the lock file, created if missing as a run creates it.
+    """
+    from ogstores import release  # the lock's owner imports this module
+
+    store_id = bundle.store_id
+    try:
+        with release.held_shared(store_id, artifact_root):
+            _require_no_publication(store_id, artifact_root, pinned)
+            store = _resolve(bundle, pinned, artifact_root, runner=runner)
+            before = os.stat(store)
+            yield store
+            try:
+                after = os.stat(store)
+            except OSError:
+                after = None
+            if after is None or (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino):
+                raise ReleaseIdentityError(
+                    f"{store_id} release {pinned} moved while it was read: {store} is no longer the Store "
+                    "resolved for the pin, so what was read may be another release's. Discard it and read again."
+                )
+            _require_no_publication(store_id, artifact_root, pinned)
+    except release.ReleaseInProgressError as exc:
+        raise ReleaseIdentityError(
+            f"{store_id} release {pinned} cannot be read now: {exc}, so the release may be moving. "
+            "Nothing was read; read it again once that run has finished."
+        ) from None
+    except OSError as exc:
+        raise ReleaseIdentityError(
+            f"{store_id} release {pinned} cannot be held still ({exc}), so it is not read."
+        ) from exc
+
+
+def _require_no_publication(store_id: str, artifact_root: Path | str, pinned: str) -> None:
+    for leftover in (paths.publication_marker(store_id, root=artifact_root),
+                     paths.backup_store_path(store_id, root=artifact_root)):
+        if os.path.lexists(leftover):
+            raise ReleaseIdentityError(
+                f"{store_id} release {pinned} is not read: a publication of {store_id} is pending ({leftover}), "
+                "so which release its paths hold is not settled. Nothing was read."
+            )
+
+
+def _resolve(bundle: Bundle, pinned: str, artifact_root: Path | str, *, runner: Runner | None = None) -> Path:
+    """The Store a pinned `(store_id, release_id)` names: the live one, or an archived one; only under `read_pinned`.
 
     Each candidate is identified by `info`, never by where it lies. The live
     Store wins when it reports the pin; an archive an in-place addition
@@ -838,7 +897,7 @@ __all__ = [
     "require_same_inputs",
     "require_sequence_evidence",
     "require_unclaimed",
-    "resolve",
+    "read_pinned",
     "revision",
     "served",
     "serving_history",

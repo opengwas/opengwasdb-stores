@@ -468,15 +468,29 @@ again (ADR 0045, amendment of 17 Dec 2026).
   differently now, an input no longer read included. Under today's engine,
   then, a Dense resume checks its other inputs and resumes as before. A
   start record written before #627 names no inputs and is judged as before.
-- **Lookup.** `release_identity.resolve` returns the live or archived Store a
-  pinned `(store_id, release_id)` names, as `info` reports it. The live Store
-  wins; an archive an in-place addition replaced gives way to its later
-  state; none, or two unrelated Stores, refuse.
+- **Lookup.** `release_identity.read_pinned` is a context manager: within
+  its block it gives the live or archived Store a pinned `(store_id,
+  release_id)` names, as `info` reports it, and the path is valid for that
+  block only. The live Store wins; an archive an in-place addition replaced
+  gives way to its later state; none, or two unrelated Stores, refuse. For
+  the whole block it holds that Store's existing release lock
+  (`paths.release_lock_path`) shared (`release.held_shared`), so no run,
+  publication, Increment, rewrite or recovery of that Store, each of which
+  takes it exclusively, can start; readers share it. Like every release
+  lock it is tried, never waited for: a run holding it refuses the read,
+  and a reader holding it makes that run refuse with "in progress". It takes
+  no other lock and no other Store's, so the lock order (an Increment's
+  private lock before the release lock) is unchanged. A pending
+  `publication.json` or a `.backup` refuses the read, since a route that
+  publishes without the lock (a direct `snakemake` run) may be part-way; and
+  if the Store's directory is not the one resolved when the block ends, what
+  was read is refused. Only synthetic clients use it here; the API service's
+  pinned lookup is downstream (ogdb-api#308).
 - **Interrupted publication.** Recovery is manual and confined to the
   interrupted Store (ADR 0045, amendment of 17 Dec 2026): `complete_publication`
   for that Store id, which never touches another Store's files or the
-  catalogue. While the replaced Store waits as `.backup`, a pin of the
-  release it served does not resolve, and fails clearly; once recovered, it
+  catalogue. While the replaced Store waits as `.backup` under its marker, a
+  pin of the release it served is not read, and fails clearly; once recovered, it
   resolves to the archived Store. Another Store published meanwhile keeps its
   catalogue row, and the catalogue is rebuilt forward from the registry as
   it then stands: no version is rewound or removed.

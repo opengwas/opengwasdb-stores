@@ -168,7 +168,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   contradicts its bundle, or is not a documented state, refuses the Store.
   `release_id` is the release the Validation Record served, so a reader pinned
   to a catalog version can tell its release from a later one and refuse rather
-  than read it (`ogstores.release_identity.resolve`, #627). `ogstores.bundle.registered_release_id` reads it, inside the catalog's import surface: `observed.release_id`, else the record's
+  than read it (`ogstores.release_identity.read_pinned`, which holds that Store still while it is read, #627). `ogstores.bundle.registered_release_id` reads it, inside the catalog's import surface: `observed.release_id`, else the record's
   rewrite, Increment or addition id; a record from before #627 that states
   none has it implied by `observed.completion_state` (`<id>-completed` for a
   release that completed its own Store, `<id>` otherwise). Readers outside

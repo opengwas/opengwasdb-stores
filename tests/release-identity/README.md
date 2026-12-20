@@ -132,9 +132,15 @@ runs.
     path and byte, unambiguously; links, special files and unreadable
     directories refuse; a Store digest not in the engine's form refuses.
 14. **Pinned lookup from the catalogue**: the Analysis Catalog is built, its
-   `stores.release_id` read, and `release_identity.resolve` follows it through
-   a cutover, an unpublished retry, an in-place addition (live and archived)
-   and an ambiguous pin. A refused publication leaves other Stores' rows.
+   `stores.release_id` read, and `release_identity.read_pinned` follows it
+   through a cutover, an unpublished retry, an in-place addition (live and
+   archived) and an ambiguous pin. A refused publication leaves other Stores'
+   rows. With real `flock`s on temporary roots, the read holds its Store's
+   release lock shared until it ends: a run holding it, in this process or
+   another, refuses the read; the read refuses a run of that Store; readers
+   share it; another Store is not held; an unresolved pin or a failing reader
+   lets the Store go; a pending marker or `.backup` refuses; a Store moved
+   during the read by a route without the lock is refused when it ends.
 
 `tests/post-additions` and `tests/publish-rewrite` hold the addition's
 identity check and the rewrite's archived-collision check. Each guard was

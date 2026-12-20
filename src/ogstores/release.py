@@ -68,9 +68,10 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Iterator
 
 from ogstores import (
     amendment,
@@ -717,6 +718,31 @@ class _StagedReleaseLocks(ReleaseLocks):
     def fds(self) -> tuple[int, ...]:
         # Snakemake must continue to hold both leases if its entry point dies.
         return super().fds() + self._increments.fds()
+
+
+@contextmanager
+def held_shared(store_id: str, root: Path | str) -> Iterator[None]:
+    """Hold a release's lock shared, for a reader, until the block ends (#627).
+
+    Every run, publication, Increment, rewrite and recovery of the release
+    takes this lock exclusively (`ReleaseLocks`), so none of them can start
+    while it is held, and readers share it. It is tried, never waited for,
+    like every release lock: one held exclusively raises
+    `ReleaseInProgressError`, naming its holder. Only this release's lock is
+    taken, so no lock order is involved. The file is created if it is missing,
+    as a run creates it, and never written.
+    """
+    lock_p = paths.release_lock_path(store_id, root=root)
+    lock_p.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock_p, os.O_RDONLY | os.O_CREAT, 0o644)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ReleaseInProgressError(f"a run of {store_id} holds its lock ({_holder(fd)})") from None
+        yield
+    finally:
+        os.close(fd)
 
 
 def lock_holder(store_id: str, root: Path | str) -> str | None:
@@ -1440,6 +1466,7 @@ __all__ = [
     "UsageError",
     "correction_pending",
     "finish_publication",
+    "held_shared",
     "held_by_live_runs",
     "lock_holder",
     "main",

@@ -15,7 +15,7 @@ and then answers in its contract's form. The completion sequence runs through
 Seams: `plan`, `register_release` and `complete_publication` (publication
 and its recovery), `run.prepare_release_run`, `run.execute_step` and
 `run.resume_argv_for_completion` (start, retry and resume), and the Analysis
-Catalog's store rows read through `release_identity.resolve` (a pinned lookup).
+Catalog's store rows read through `release_identity.read_pinned` (a pinned lookup).
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from contextlib import redirect_stderr
@@ -213,6 +214,12 @@ def served_record(release_id: str, **blocks: Any) -> dict[str, Any]:
 
 def release_ids(steps: list[Any]) -> dict[str, list[str]]:
     return {s.name: release_identity.release_id_args(s.argv) for s in steps if "--release-id" in s.argv}
+
+
+def pinned_path(b: bundle.Bundle, pin: str, artifact_root: Path) -> Path:
+    """Where a pinned read found its release; the path is only for asserting, once the read has ended."""
+    with release_identity.read_pinned(b, pin, artifact_root) as store:
+        return store
 
 
 class Fixture(unittest.TestCase):
@@ -664,8 +671,8 @@ class TestRecoveryAfterTheRename(Fixture):
 
     def test_meanwhile_the_old_pin_fails_clearly_and_the_other_store_is_served(self) -> None:
         self.assertEqual(self.meanwhile[1], {"OGS-00042": "OGS-00042", "OGS-00043": "OGS-00043-r2"})
-        with self.assertRaisesRegex(ReleaseIdentityError, "does not resolve"):
-            release_identity.resolve(self.reload(self.b), self.meanwhile[1][STORE_ID], self.artifacts)
+        with self.assertRaisesRegex(ReleaseIdentityError, "publication .* is pending"):
+            pinned_path(self.reload(self.b), self.meanwhile[1][STORE_ID], self.artifacts)
 
     def test_recovery_reverifies_the_live_store_and_publishes_it(self) -> None:
         register.complete_publication(STORE_ID, self.artifacts, by=register.BY_OPERATOR)
@@ -678,8 +685,8 @@ class TestRecoveryAfterTheRename(Fixture):
         # The catalogue moves forward from the other Store's update; nothing is rewound or removed.
         self.assertNotIn(version, (self.first[0], self.meanwhile[0]))
         self.assertTrue({Path(self.first[0]).name, Path(self.meanwhile[0]).name} <= set(self.versions()))
-        self.assertEqual(release_identity.resolve(b, rows[STORE_ID], self.artifacts), self.live())
-        old = release_identity.resolve(b, self.first[1][STORE_ID], self.artifacts)
+        self.assertEqual(pinned_path(b, rows[STORE_ID], self.artifacts), self.live())
+        old = pinned_path(b, self.first[1][STORE_ID], self.artifacts)
         self.assertEqual((old / "data.bin").read_text(), "old")
 
     def invocation(self) -> Any:
@@ -744,9 +751,9 @@ class TestRecoveryAfterTheRename(Fixture):
                 self.assertTrue(self.marker().is_file())
                 self.assertFalse(paths.record_path(STORE_ID, "register", root=self.artifacts).exists())
                 self.assertEqual(self.catalogue()[1], self.meanwhile[1])
-                if reports != "OGS-00042":  # a substitute naming the old id is what `info` says it is
-                    with self.assertRaisesRegex(ReleaseIdentityError, "does not resolve"):
-                        release_identity.resolve(self.reload(self.b), "OGS-00042", self.artifacts)
+                # While the marker stands, the old pin reads nothing, whatever the substitute says it is.
+                with self.assertRaisesRegex(ReleaseIdentityError, "publication .* is pending"):
+                    pinned_path(self.reload(self.b), "OGS-00042", self.artifacts)
 
 
 class TestAStagedCorrectionWaitsForItsOperator(Fixture):
@@ -1914,6 +1921,112 @@ class TestInputDigests(Fixture):
 # -- the pinned lookup, from the Analysis Catalog ----------------------------------------
 
 
+class TestAPinnedReadHoldsItsRelease(Fixture):
+    """A pinned read holds its Store still, with the Store's own release lock, until the reader is done (#627).
+
+    The lock is the one every run, publication, Increment, rewrite and
+    recovery of that Store takes exclusively (`paths.release_lock_path`); the
+    reader takes it shared and never waits. These are real `flock`s on
+    temporary roots: a lock held elsewhere refuses the read, the read refuses
+    a publisher until it ends, no other Store is held, and an early failure
+    lets the Store go. A Store moved meanwhile by a route that takes no lock
+    (a direct `snakemake` run) is refused at the end of the read.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.b = write_bundle(self.td, completes=False)
+        registered(self.b, observed={"release_id": "OGS-00042"})
+        fake_store(self.live(), "OGS-00042", "served")
+
+    def locks(self) -> Any:
+        locks = release.ReleaseLocks(self.artifacts)
+        self.addCleanup(locks.release_all)
+        return locks
+
+    def test_the_read_holds_its_store_until_it_ends(self) -> None:
+        with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts) as store:
+            self.assertEqual((store / "data.bin").read_text(), "served")
+            with self.assertRaisesRegex(release.ReleaseInProgressError, "in progress"):
+                self.locks().acquire(STORE_ID)
+            # Readers share it; another Store is not held.
+            with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+                pass
+            other = self.locks()
+            other.acquire("OGS-00043")
+            other.release("OGS-00043")
+        self.locks().acquire(STORE_ID)
+
+    def test_a_run_holding_the_store_refuses_the_read(self) -> None:
+        holder = self.locks()
+        holder.acquire(STORE_ID)
+        with self.assertRaisesRegex(ReleaseIdentityError, "holds its lock.*Nothing was read"):
+            with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+                self.fail("read while a run held the Store")
+        holder.release(STORE_ID)
+        self.assertEqual(pinned_path(self.reload(self.b), "OGS-00042", self.artifacts), self.live())
+
+    def test_a_run_in_another_process_refuses_the_read_and_is_refused_by_it(self) -> None:
+        held = self.td / "held"
+        script = (
+            "import sys, time\nfrom pathlib import Path\nfrom ogstores import release\n"
+            "locks = release.ReleaseLocks(Path(sys.argv[1])); locks.acquire(sys.argv[2])\n"
+            "Path(sys.argv[3]).write_text('held')\ntime.sleep(30)\n"
+        )
+        holder = subprocess.Popen([sys.executable, "-c", script, str(self.artifacts), STORE_ID, str(held)])
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        for _ in range(200):
+            if held.exists():
+                break
+            holder.poll()
+            self.assertIsNone(holder.returncode)
+            time.sleep(0.05)
+        with self.assertRaisesRegex(ReleaseIdentityError, f"pid {holder.pid}"):
+            with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+                pass
+        holder.kill()
+        holder.wait()
+        with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+            probe = subprocess.run([sys.executable, "-c", script, str(self.artifacts), STORE_ID, str(held) + "2"],
+                                   capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(probe.returncode, 0)
+        self.assertIn("in progress", probe.stderr)
+
+    def test_an_early_failure_lets_the_store_go(self) -> None:
+        with self.assertRaisesRegex(ReleaseIdentityError, "does not resolve"):
+            with release_identity.read_pinned(self.reload(self.b), "OGS-00042-r9", self.artifacts):
+                self.fail("an unresolved pin was read")
+        locks = self.locks()
+        locks.acquire(STORE_ID)
+        locks.release_all()
+        with self.assertRaisesRegex(RuntimeError, "the reader failed"):
+            with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+                raise RuntimeError("the reader failed")
+        locks = self.locks()
+        locks.acquire(STORE_ID)
+
+    def test_a_publication_in_flight_refuses_the_read(self) -> None:
+        for leftover in (self.marker(), paths.backup_store_path(STORE_ID, root=self.artifacts)):
+            with self.subTest(leftover=leftover.name):
+                if leftover.suffix == ".json":
+                    leftover.write_text("{}")
+                else:
+                    fake_store(leftover, "OGS-00042", "old")
+                with self.assertRaisesRegex(ReleaseIdentityError, "is pending"):
+                    with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts):
+                        self.fail("read during a publication")
+                shutil.rmtree(leftover) if leftover.is_dir() else leftover.unlink()
+
+    def test_a_store_moved_by_a_route_without_the_lock_is_refused_when_the_read_ends(self) -> None:
+        with self.assertRaisesRegex(ReleaseIdentityError, "moved while it was read"):
+            with release_identity.read_pinned(self.reload(self.b), "OGS-00042", self.artifacts) as store:
+                # A direct `snakemake` run publishes without the lock: the old release is set aside, another takes its path.
+                store.rename(store.with_name("elsewhere"))
+                fake_store(self.live(), "OGS-00042-r2", "successor")
+        self.assertEqual((self.live() / "data.bin").read_text(), "successor")
+
+
 class TestPinnedLookupFromTheCatalog(Fixture):
     """A reader pins the catalogue's `(store_id, release_id)` and reads that release or nothing."""
 
@@ -1942,23 +2055,23 @@ class TestPinnedLookupFromTheCatalog(Fixture):
         b = self.served("OGS-00042-r2")
         new_pin = self.catalog_pin()
         self.assertEqual((old_pin, new_pin), ("OGS-00042", "OGS-00042-r2"))
-        self.assertEqual(release_identity.resolve(b, new_pin, self.artifacts), self.live())
-        self.assertEqual(release_identity.resolve(b, old_pin, self.artifacts), old / "store.opengwasdb")
+        self.assertEqual(pinned_path(b, new_pin, self.artifacts), self.live())
+        self.assertEqual(pinned_path(b, old_pin, self.artifacts), old / "store.opengwasdb")
 
     def test_a_retry_that_has_not_published_leaves_the_pin_on_the_live_release(self) -> None:
         b = self.served("OGS-00042")
         fake_store(self.live(), "OGS-00042", "old")
         fake_store(self.partial(), "OGS-00042-r2", "staged")
-        self.assertEqual(release_identity.resolve(b, self.catalog_pin(), self.artifacts), self.live())
+        self.assertEqual(pinned_path(b, self.catalog_pin(), self.artifacts), self.live())
         with self.assertRaisesRegex(ReleaseIdentityError, "does not resolve"):
-            release_identity.resolve(b, "OGS-00042-r2", self.artifacts)
+            pinned_path(b, "OGS-00042-r2", self.artifacts)
 
     def test_an_in_place_addition_keeps_its_pin_on_the_live_state(self) -> None:
         earlier = archive(self.artifacts, "20261216T000000Z", served_record("OGS-00042"),
                           store=("OGS-00042", "before-addition"))
         b = self.served("OGS-00042", post_additions=[{"release_id": "OGS-00042", "replaced_archive": str(earlier)}])
         fake_store(self.live(), "OGS-00042", "after-addition")
-        self.assertEqual(release_identity.resolve(b, self.catalog_pin(), self.artifacts), self.live())
+        self.assertEqual(pinned_path(b, self.catalog_pin(), self.artifacts), self.live())
 
     def test_an_archived_addition_resolves_to_its_later_state(self) -> None:
         earlier = archive(self.artifacts, "20261216T000000Z", served_record("OGS-00042"),
@@ -1968,7 +2081,7 @@ class TestPinnedLookupFromTheCatalog(Fixture):
             store=("OGS-00042", "after-addition"))
         b = self.served("OGS-00042-r2")
         fake_store(self.live(), "OGS-00042-r2", "new")
-        self.assertEqual(release_identity.resolve(b, "OGS-00042", self.artifacts), later / "store.opengwasdb")
+        self.assertEqual(pinned_path(b, "OGS-00042", self.artifacts), later / "store.opengwasdb")
 
     def test_two_unrelated_stores_reporting_one_pin_refuse(self) -> None:
         for stamp in ("20261216T000000Z", "20261217T000000Z"):
@@ -1976,7 +2089,7 @@ class TestPinnedLookupFromTheCatalog(Fixture):
         b = self.served("OGS-00042-r2")
         fake_store(self.live(), "OGS-00042-r2", "new")
         with self.assertRaisesRegex(ReleaseIdentityError, "ambiguous"):
-            release_identity.resolve(b, "OGS-00042", self.artifacts)
+            pinned_path(b, "OGS-00042", self.artifacts)
 
     def test_a_refused_publication_leaves_the_catalogue_rows_of_other_stores(self) -> None:
         other = write_bundle(self.td, completes=False, store_id="OGS-00043")
