@@ -53,6 +53,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import yaml
@@ -73,6 +74,13 @@ _REVISION = re.compile(r"^(?P<store>OGS-\d{5})-r(?P<n>[0-9]+)(?:" + re.escape(CO
 
 #: The command that resumes an interrupted `complete-dense` from its checkpoint.
 RESUMED_COMPLETION: str = "complete-dense-resume"
+#: `{completion command: the command that resumes it from its checkpoint}`: a
+#: resumed completion takes every parameter from its checkpoint, which its start
+#: record held to the planned argv (`run.resume_argv_for_completion`).
+RESUMED_COMPLETIONS: Mapping[str, str] = MappingProxyType({
+    "complete-dense": RESUMED_COMPLETION,
+    "complete-hybrid": "complete-hybrid-resume",
+})
 #: The completion rule #587 rules (opengwasdb ADR 0116 decision 2, as amended 14 Dec 2026):
 #: an Analysis that keeps per-variant N has as its reference N the largest N it stores;
 #: any other Analysis keeps its recorded `sample_size`.
@@ -192,7 +200,8 @@ def verify_candidate(
     argv = list(record.get("argv") or [])
     # A resumed completion takes every parameter from its checkpoint, which its
     # start record held to the planned argv (`run.resume_argv_for_completion`).
-    ran = release_id_args(record.get("planned_argv") or [] if argv[1:2] == [RESUMED_COMPLETION] else argv)
+    resumed = argv[1:2] and argv[1] in RESUMED_COMPLETIONS.values()
+    ran = release_id_args(record.get("planned_argv") or [] if resumed else argv)
     if ran != [planned]:
         raise ReleaseIdentityError(
             f"Cannot publish {where}: its Store-producing record ran with --release-id {ran}, not exactly "

@@ -380,7 +380,7 @@ POST_DEFAULTS: dict[str, Any] = {
 # `records/` after the swap: a later run then finds every record and does
 # nothing, and a failed completion leaves the build phase's records as they
 # were. Its first step keeps the name `complete`, so `register` still
-# accepts a `complete-dense-resume` substitution for it.
+# accepts a resume substitution (`complete-dense-resume`, `complete-hybrid-resume`) for it.
 COMPLETION_STEP_PREFIX: str = "completion-"
 #: The post keys a release that completes its own Store plans in its completion phase only.
 COMPLETION_PHASE_POST_KEYS: frozenset[str] = frozenset(

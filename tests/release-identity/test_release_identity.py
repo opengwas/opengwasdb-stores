@@ -772,7 +772,8 @@ from pathlib import Path
 
 command, args = (sys.argv[1] if len(sys.argv) > 1 else "--help"), sys.argv[2:]
 if command in ("--help", "-h") or "--help" in args:
-    print("Commands: info complete-hybrid clump regenerate-overview validate check-observed-view")
+    print("Commands: info complete-hybrid complete-hybrid-resume clump regenerate-overview validate "
+          "check-observed-view")
     sys.exit(0)
 def append(path, text):
     with open(Path(path) / "data.bin", "a", encoding="utf-8") as handle:
@@ -790,9 +791,26 @@ if command == "info":  # as `info_stub` answers
     if "--content-digest" in args:
         payload["content_digest"] = {"algorithm": "%s", "sha256": hashlib.sha256(data).hexdigest()}
     print(json.dumps(payload))
-elif command == "complete-hybrid":
-    parent, dest = Path(args[0]), Path(args[1])
-    release = args[args.index("--release-id") + 1]
+elif command in ("complete-hybrid", "complete-hybrid-resume"):
+    # As a 0.4.0 writer: a checkpoint beside the destination, which a fresh start refuses
+    # and `complete-hybrid-resume` takes every parameter from; removed once it is done.
+    if command == "complete-hybrid":
+        parent, dest = Path(args[0]), Path(args[1])
+        release = args[args.index("--release-id") + 1]
+        checkpoint = dest.parent / f".{dest.name}.checkpoint"
+        if checkpoint.exists() and "--overwrite" not in args:
+            sys.exit(f"error: {checkpoint} exists; resume it with complete-hybrid-resume {checkpoint}")
+        checkpoint.mkdir(parents=True, exist_ok=True)
+        (checkpoint / "params.json").write_text(json.dumps(
+            {"source": str(parent), "dest": str(dest), "release": release}))
+    else:
+        checkpoint = Path(args[0])
+        params = json.loads((checkpoint / "params.json").read_text())
+        parent, dest, release = Path(params["source"]), Path(params["dest"]), params["release"]
+    if os.environ.get("FAKE_INTERRUPT") == command:
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "data.bin").write_text("half")
+        sys.exit("fake engine: interrupted")
     source = json.loads((parent / "info.json").read_text())
     built = (parent / "data.bin").read_text()
     for where, store_id in ((dest, source["store_id"]), (dest / "dense", source["store_id"] + "-dense")):
@@ -803,7 +821,9 @@ elif command == "complete-hybrid":
         (where / "data.bin").write_text(built + "|completed")
     if os.environ.get("FAKE_TOUCH_INPUT"):
         (parent / "data.bin").write_text(built.upper())
-    print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.3.0"}))
+    import shutil
+    shutil.rmtree(checkpoint)
+    print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.4.0"}))
 elif command == "clump":
     ld_store = Path(args[args.index("--ld-store") + 1].split("=", 1)[1])
     if os.environ.get("FAKE_TOUCH_INPUT"):
@@ -884,6 +904,7 @@ class CompletionSequence(Fixture):
         self.engine_commit = REVIEWED_RULE_ENGINE
         for patcher in (
             patch.object(run, "get_opengwasdb_revision", side_effect=lambda **_: self.engine_commit),
+            patch.object(engine, "executable_commit", side_effect=lambda *_: self.engine_commit),
             patch.object(run, "get_opengwasdb_version", return_value="0.35.0"),
         ):
             patcher.start()
@@ -1044,6 +1065,94 @@ class TestACompatibleCompletionIsAccepted(CompletionSequence):
         run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID}, registry_root=self.td / "stores")
         self.run_completion()
         self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
+
+
+class TestAnInterruptedHybridCompletionResumes(CompletionSequence):
+    """An interrupted 0.4.0 Hybrid completion resumes from its checkpoint, only as it was started (#627).
+
+    The engine refuses a fresh `complete-hybrid` while the checkpoint
+    beside its destination stands, so a compatible retry is
+    `complete-hybrid-resume`: by the reviewed engine that started it, from
+    the plan, and so the release identity, it started from, on the input
+    content it started from. Anything else refuses and keeps the checkpoint;
+    no refusal offers `force`.
+    """
+
+    def interrupt(self) -> None:
+        self.assertFalse(self.execute("complete", FAKE_INTERRUPT="complete-hybrid").success)
+        self.assertTrue(self.checkpoint().is_dir())
+        self.assertTrue(paths.completion_start_path(STORE_ID, root=self.artifacts).is_file())
+        # The next, unforced run keeps both (`prepare_release_run`).
+        run.prepare_release_run([(self.artifacts, STORE_ID)], completing={STORE_ID},
+                                registry_root=self.td / "stores")
+        self.assertTrue(self.checkpoint().is_dir())
+
+    def checkpoint(self) -> Path:
+        return paths.completion_checkpoint_path(STORE_ID, root=self.artifacts)
+
+    def assert_not_resumed(self, pattern: str, **env: str) -> None:
+        with self.assertRaisesRegex((run.ResumeRefusedError, ReleaseIdentityError), pattern) as refused:
+            self.execute("complete", **env)
+        self.assertNotIn("force", str(refused.exception))
+        self.assertTrue(self.checkpoint().is_dir())
+        self.assertTrue(paths.completion_start_path(STORE_ID, root=self.artifacts).is_file())
+
+    def test_a_compatible_checkpoint_resumes_and_publishes(self) -> None:
+        self.interrupt()
+        self.run_completion()
+        complete = self.record("complete")
+        self.assertEqual(complete["argv"][1:3], ["complete-hybrid-resume", str(self.checkpoint())])
+        self.assertEqual(complete["planned_argv"][1], "complete-hybrid")
+        self.assertEqual(complete["evidence"]["engine_commit"], REVIEWED_RULE_ENGINE)
+        self.assertEqual(complete["evidence"]["output"], sha("built|completed"))
+        self.assertFalse(self.checkpoint().exists())
+        self.assertFalse(paths.completion_start_path(STORE_ID, root=self.artifacts).exists())
+        with patch.object(register, "complete_publication", return_value=None):
+            self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_a_resumed_completion_takes_a_newer_validator(self) -> None:
+        self.interrupt()
+        self.execute("complete")
+        self.engine_commit = NEWER
+        for step in self.steps()[1:]:
+            self.execute(step.name)
+        self.assertEqual(self.register_completion()["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_changed_inputs_refuse(self) -> None:
+        self.interrupt()
+        (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        self.assert_not_resumed("not the content it started from")
+
+    def test_another_plan_refuses(self) -> None:
+        self.interrupt()
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        build["complete"]["options"]["max-components"] = 100
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build))
+        self.b = self.reload(self.b)
+        self.assert_not_resumed("started from another plan")
+
+    def test_a_checkpoint_without_its_start_record_refuses(self) -> None:
+        self.interrupt()
+        paths.completion_start_path(STORE_ID, root=self.artifacts).unlink()
+        with self.assertRaisesRegex(run.ResumeRefusedError, "no record of starting it") as refused:
+            self.execute("complete")
+        self.assertNotIn("force", str(refused.exception))
+        self.assertTrue(self.checkpoint().is_dir())
+
+    def test_a_checkpoint_the_superseded_engine_started_refuses(self) -> None:
+        self.engine_commit = OLD
+        with self.assertRaisesRegex(ReleaseIdentityError, "not an engine reviewed"):
+            self.execute("complete")
+        # One it started outside this guard, under today's engine: not the engine that started it.
+        self.engine_commit = REVIEWED_RULE_ENGINE
+        self.interrupt()
+        start = paths.completion_start_path(STORE_ID, root=self.artifacts)
+        started = json.loads(start.read_text())
+        run.write_record_atomically({**started, "opengwasdb_rev": OLD}, start)
+        self.assert_not_resumed(f"which opengwasdb {OLD} started")
+        # And under the engine that started it, the review refuses it before anything is read.
+        self.engine_commit = OLD
+        self.assert_not_resumed("not an engine reviewed")
 
 
 class TestTheProducerMustBeReviewedAndEvidenced(CompletionSequence):

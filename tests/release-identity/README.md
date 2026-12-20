@@ -95,7 +95,13 @@ runs.
 10. **Dense resume**: with the digest, unchanged inputs resume and changed
    ones refuse without suggesting force; under today's engine a Dense
    completion resumes, and so does a start record from before #627; a Store
-   input read at the start must still be read.
+   input read at the start must still be read. **Hybrid resume**: the stub
+   engine checkpoints as a 0.4.0 writer and refuses a fresh start while its
+   checkpoint stands; an interrupted completion resumes with
+   `complete-hybrid-resume` through `run.execute_step`, publishes, and takes
+   a newer validator after it. Changed inputs, another plan, a missing start
+   record, and 45ea0397 (as the starter or as the engine now) refuse, keep
+   the checkpoint and never mention force.
 11. **Planned inputs**: a Hybrid completion names the LD panel its
     `--ld-panel` passes, either spelling, and is not planned without one,
     and a declared `--not-imputed` file, passed at most once, whether it

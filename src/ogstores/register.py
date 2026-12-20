@@ -8,7 +8,8 @@ Responsibilities:
    on drift, naming the exact difference.
    - Staging normalization applies: executed argv contains `store.opengwasdb.partial` where
      planned argv contains `store.opengwasdb`.
-   - Legitimate divergence: `complete-dense-resume` substituted for a planned `complete-dense`
+   - Legitimate divergence: `complete-dense-resume` substituted for a planned `complete-dense`,
+     or `complete-hybrid-resume` for a planned `complete-hybrid` (#627)
      is accepted and recorded as `resumed: true` in `validation.yaml`.
 3. Harvests observed measurements from step records:
    `format_version`, `n_variants`, `n_analyses`, `n_associations`,
@@ -231,7 +232,7 @@ def check_argv_drift(
     store_id: str,
     artifact_root: Path | str = paths.DEFAULT_ARTIFACT_ROOT,
 ) -> tuple[bool, bool]:
-    """Compare planned argv against executed argv, allowing complete-dense-resume substitution.
+    """Compare planned argv against executed argv, allowing a completion's resume substitution.
 
     Returns:
         tuple[is_match, is_resumed]
@@ -241,13 +242,14 @@ def check_argv_drift(
     planned_argv = list(planned_step.argv)
     executed_argv = list(executed_record.get("argv") or [])
 
-    # Legitimate divergence check: complete-dense-resume for planned complete-dense
+    # Legitimate divergence check: a completion's resume command for the planned
+    # command (complete-dense-resume, or complete-hybrid-resume, #627)
     if (
         planned_step.name == "complete"
         and len(planned_argv) > 1
-        and planned_argv[1] == "complete-dense"
+        and planned_argv[1] in release_identity.RESUMED_COMPLETIONS
         and len(executed_argv) > 1
-        and executed_argv[1] == "complete-dense-resume"
+        and executed_argv[1] == release_identity.RESUMED_COMPLETIONS[planned_argv[1]]
     ):
         return True, True
 

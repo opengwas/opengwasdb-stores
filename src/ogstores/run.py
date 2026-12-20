@@ -20,9 +20,10 @@ Staged release transaction lifecycle (ADR 0022, ADR 0023):
   completion-phase step of a release that completes its own Store (ADR 0037) names
   the published Store and the staged one with the same token; the argument its Step
   marks as the published Store (`published_store_arg`) is left as it is.
-* Completion resume (#305): before a fresh `complete-dense` starts, its planned argv
-  is recorded (`paths.completion_start_path`). An interrupted one leaves its checkpoint
-  beside the staged Store; the next `complete` runs `complete-dense-resume` from it
+* Completion resume (#305, #627): before a fresh `complete-dense` or `complete-hybrid`
+  starts, its planned argv is recorded (`paths.completion_start_path`). An interrupted
+  one leaves its checkpoint beside the staged Store; the next `complete` runs
+  `complete-dense-resume` or `complete-hybrid-resume` from it
   (`resume_argv_for_completion`) when that record holds the argv planned now, and
   refuses, naming the difference, when it does not or there is none.
 * Rejection of invalid paths: Non-canonical equivalent tokens, embedded substrings,
@@ -535,7 +536,12 @@ def argv_change(before: list[str], now: list[str]) -> str:
 
 
 COMPLETE_DENSE: str = "complete-dense"
-# `complete-dense-resume` takes the checkpoint and, besides it, only how many
+COMPLETE_HYBRID: str = "complete-hybrid"
+#: The engine command that resumes each checkpointing completion: a 0.4.0
+#: `complete-hybrid` checkpoints beside its destination as `complete-dense`
+#: does, and refuses a fresh start while that checkpoint stands (#627).
+RESUMES: Mapping[str, str] = release_identity.RESUMED_COMPLETIONS
+# A resume command takes the checkpoint and, besides it, only how many
 # workers to run (opengwasdb CLI). A planned `--n-workers` is passed on, so a
 # resumed completion runs as the plan asked; it sets how the work runs, not
 # what it computes.
@@ -622,7 +628,7 @@ def resume_argv_for_completion(
     artifact_root: Path | str,
     env: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Resume an interrupted `complete-dense` from its checkpoint, or return its argv unchanged (#305).
+    """Resume an interrupted `complete-dense` or 0.4.0 `complete-hybrid` from its checkpoint, or return its argv (#305, #627).
 
     `complete-dense` keeps a checkpoint beside the staged Store it writes
     (`paths.completion_checkpoint_path`) and refuses to start while one
@@ -642,37 +648,59 @@ def resume_argv_for_completion(
     record written before the engine was recorded (#410) resumes only when
     every step record of the step's phase names one engine and that engine is
     the one installed (`_require_phase_engine`).
+
+    A 0.4.0 `complete-hybrid` checkpoints beside its destination in the same
+    place, and is resumed the same way with `complete-hybrid-resume` (#627):
+    from the plan, and so the `--release-id`, it started from, by the engine
+    that started it, which a gated rule also holds to the review receipt, on
+    the input content it started from. Its start record must name its engine,
+    and no refusal of it offers `force`, which would rebuild a release whose
+    identity is pinned.
     """
     checkpoint = paths.completion_checkpoint_path(store_id, root=artifact_root)
-    if step.name != "complete" or executed_argv[1:2] != [COMPLETE_DENSE] or not _lstat_exists(checkpoint):
+    command = executed_argv[1] if len(executed_argv) > 1 else None
+    if step.name != "complete" or command not in RESUMES or not _lstat_exists(checkpoint):
         return executed_argv
+    # A Hybrid completion's identity is held by `release_identity` (#627): its
+    # checkpoint is the operator's to resolve, never discarded by `force`.
+    dense = command == COMPLETE_DENSE
+    discard = " `--config force=1` discards it and rebuilds the release." if dense else (
+        " The checkpoint is kept for its operator."
+    )
     started = _started_completion_argv(store_id, artifact_root)
     if started is None:
         raise ResumeRefusedError(
             f"Step {step.name!r} for {store_id} finds the checkpoint {checkpoint}, but this workflow has no "
             f"record of starting it ({paths.completion_start_path(store_id, root=artifact_root)}): it was "
-            "made outside this workflow, or by an older one. Nothing was resumed. `--config force=1` "
-            "discards it and rebuilds the release."
+            f"made outside this workflow, or by an older one. Nothing was resumed.{discard}"
         )
     if started != list(step.argv):
         raise ResumeRefusedError(
             f"Step {step.name!r} for {store_id} would resume the checkpoint {checkpoint}, but it was started "
-            f"from another plan: {argv_change(started, list(step.argv))}. Nothing was resumed. "
-            "`--config force=1` discards it and rebuilds the release."
+            f"from another plan: {argv_change(started, list(step.argv))}. Nothing was resumed.{discard}"
         )
     started_record = _started_completion(store_id, artifact_root)
     current = engine.executable_commit(get_opengwasdb_executable(executed_argv[0], env=env), env)
     started_by = started_record.get("opengwasdb_rev")
-    if "opengwasdb_rev" not in started_record:
+    if "opengwasdb_rev" not in started_record and dense:
         _require_phase_engine(step, store_id, artifact_root, checkpoint, current)
     elif started_by != current:
         written = f"opengwasdb {started_by}" if started_by else "an engine its start record does not name"
         raise ResumeRefusedError(
             f"Step {step.name!r} for {store_id} would resume the checkpoint {checkpoint}, which "
             f"{written} started, under opengwasdb {current}. One completion is written by one engine. "
-            "Nothing was resumed. Install the engine that started it, or `--config force=1` discards "
-            "the checkpoint and rebuilds the release."
+            "Nothing was resumed. "
+            + ("Install the engine that started it, or `--config force=1` discards "
+               "the checkpoint and rebuilds the release." if dense else "The checkpoint is kept for its operator.")
         )
+    if step.evidence_rule is not None:
+        # The engine that started a gated completion is held to the review as the one starting it now.
+        try:
+            release_identity.require_reviewed_producer(
+                step.evidence_rule, str(started_by), use=f"resume {store_id}'s {command} from {checkpoint}",
+            )
+        except release_identity.ReleaseIdentityError as exc:
+            raise ResumeRefusedError(str(exc)) from exc
     # Same argv is not same data: the inputs must be the content it started from (#627).
     try:
         release_identity.require_same_inputs(
@@ -680,7 +708,7 @@ def resume_argv_for_completion(
         )
     except release_identity.ReleaseIdentityError as exc:
         raise ResumeRefusedError(str(exc)) from exc
-    resume = [executed_argv[0], "complete-dense-resume", str(checkpoint)]
+    resume = [executed_argv[0], RESUMES[command], str(checkpoint)]
     for i, token in enumerate(executed_argv):
         name = token.split("=", 1)[0]
         if name in _RESUME_PASSES_ON:
@@ -1500,14 +1528,14 @@ def _finish_build_phase_publication(step: Step, store_id: str, root: Path) -> No
 def _record_completion_start(
     step: Step, executed_argv: list[str], store_id: str, root: Path, engine_commit: str
 ) -> None:
-    """Record the plan, engine and inputs a fresh `complete-dense` starts from, before it can write a checkpoint.
+    """Record the plan, engine and inputs a fresh `complete-dense` or `complete-hybrid` starts from, before it can checkpoint.
 
     An interrupted completion is then resumed only from that plan, by the
     engine that started it (#305), on the input content it could read at the
     start (#627, `release_identity.require_same_inputs`). A resumed
     completion, and any other step, records nothing.
     """
-    if step.name == "complete" and executed_argv[1:2] == [COMPLETE_DENSE]:
+    if step.name == "complete" and executed_argv[1:2] in ([COMPLETE_DENSE], [COMPLETE_HYBRID]):
         write_record_atomically(
             {
                 "planned_argv": list(step.argv),
@@ -2043,7 +2071,7 @@ def execute_step(
             publication_error = exc
 
     # A finished completion, fresh or resumed, has no checkpoint left to resume.
-    if success and step.name == "complete" and executed_argv[1:2] in ([COMPLETE_DENSE], ["complete-dense-resume"]):
+    if success and step.name == "complete" and executed_argv[1:2] in ([c] for pair in RESUMES.items() for c in pair):
         _remove_path_if_exists(paths.completion_start_path(store_id, root=resolved_root))
 
     # 9. Construct StepResult and atomically write record
