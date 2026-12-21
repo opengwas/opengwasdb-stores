@@ -189,12 +189,20 @@ def _registered_release_id(bundle: release_bundle.Bundle) -> str:
     record = bundle.validation or {}
     observed = _mapping(record.get("observed"))
     rewrite = _mapping(record.get("rewrite"))
-    increments = [entry for entry in record.get("increments") or [] if isinstance(entry, Mapping)]
-    additions = [entry for entry in record.get("post_additions") or [] if isinstance(entry, Mapping)]
+    # Newest first. Increments (`published_at`) and post-publication additions
+    # (`added_at`) each append in order and carry a UTC ISO time, so sorting both
+    # kinds together by time (list position breaking ties or undated entries)
+    # puts the current physical release first.
+    dated: list[tuple[str, int, object]] = []
+    for key, stamp in (("increments", "published_at"), ("post_additions", "added_at")):
+        for position, entry in enumerate(record.get(key) or []):
+            if isinstance(entry, Mapping):
+                when = entry.get(stamp)
+                dated.append((when if isinstance(when, str) else "", position, entry.get("release_id")))
+    dated.sort(key=lambda item: (item[0], item[1]), reverse=True)
     candidates = [
-        observed.get("release_id"), rewrite.get("release_id"),
-        *(entry.get("release_id") for entry in reversed(increments)),
-        *(entry.get("release_id") for entry in reversed(additions)),
+        *(release_id for _, _, release_id in dated),
+        rewrite.get("release_id"), observed.get("release_id"),
     ]
     for release_id in candidates:
         if isinstance(release_id, str) and release_id:
