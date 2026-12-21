@@ -163,11 +163,11 @@ def compute_version(
     for store_id in ids:
         _feed_tree(digest, store_id, registry / store_id)
         if store_root is not None:
-            _feed_file(
-                digest,
-                f"store-analyses/{store_id}",
-                paths.store_path(store_id, root=store_root) / "analyses.tsv",
-            )
+            store = paths.store_path(store_id, root=store_root)
+            _feed_file(digest, f"store-analyses/{store_id}", store / "analyses.tsv")
+            # The table is used only when this physical release is the one the
+            # Validation Record served, so its identity is an input too (#616).
+            _feed_file(digest, f"store-manifest/{store_id}", store / "manifest.json")
     return digest.hexdigest()[:16]
 
 

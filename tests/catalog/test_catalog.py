@@ -30,6 +30,7 @@ from typing import Any
 import yaml
 
 from analysis_catalog import build as catalog_build
+from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
 from analysis_catalog.errors import CatalogError
@@ -166,6 +167,7 @@ def write_store_analyses(
         writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+    (path.parent / "manifest.json").write_text(json.dumps({"release_id": store_id}), encoding="utf-8")
     return path
 
 
@@ -275,6 +277,35 @@ class BuiltAnalysisColumnsTest(TempDirCase):
                              "observed_maf_floor, n_loci_5e8, n_unclumped_5e8 FROM analyses"),
             [(0.02, 9, None, None, None)],
         )
+
+    def test_each_admitted_stores_table_is_read_once_not_once_per_analysis(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2")])
+        write_bundle(self.registry, "OGS-00002", rows=[analysis_row("B1")])
+        write_bundle(self.registry, "OGS-00003", status="candidate", validation=False)
+        for store_id in ("OGS-00001", "OGS-00002", "OGS-00003"):
+            write_store_analyses(self.root, store_id, [{"analysis_id": "unused", "n_loci_5e8": "1"}])
+        real = catalog_policy._read_store_analyses
+
+        with mock.patch("analysis_catalog.policy._read_store_analyses", wraps=real) as read:
+            self.build()
+
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(
+            sorted(call.args[0] for call in read.call_args_list),
+            [paths.store_path(store_id, root=self.root) / "analyses.tsv" for store_id in ("OGS-00001", "OGS-00002")],
+        )
+
+    def test_another_physical_releases_table_is_not_a_source_for_this_registered_release(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        path = write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "n_loci_5e8": "999"},
+        ])
+        (path.parent / "manifest.json").write_text(json.dumps({"release_id": "OGS-00001-later"}), encoding="utf-8")
+
+        self.build()
+
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(None,)])
+        self.assertEqual(query(self.root, "SELECT decision FROM selection"), [("listed",)])
 
     def test_a_malformed_built_store_value_refuses_the_whole_store(self) -> None:
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])

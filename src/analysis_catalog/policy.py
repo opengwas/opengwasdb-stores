@@ -9,6 +9,7 @@ rules apply in the order of `POLICY`, and each decision carries its reason, so
 from __future__ import annotations
 
 import csv
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -165,7 +166,9 @@ def _admit(
             )
     try:
         store = _store_row(bundle, observed)
-        store_analyses = _read_store_analyses(store_analyses_path)
+        store_analyses = _read_store_analyses(
+            store_analyses_path, release_bundle.registered_release_id(bundle),
+        )
     except RefusedRow as exc:
         return Decision(store_id, REFUSED, str(exc))
     rows = (
@@ -175,7 +178,7 @@ def _admit(
     return Decision(store_id, decision, reason, store=store, analyses=rows)
 
 
-def _read_store_analyses(path: Path) -> dict[str, dict[str, Any]]:
+def _read_store_analyses(path: Path, release_id: str | None) -> dict[str, dict[str, Any]]:
     """Read the five #616 measurements once for one built Store, keyed by analysis_id.
 
     A Store that predates the table, or a table that predates a column, has no
@@ -185,6 +188,19 @@ def _read_store_analyses(path: Path) -> dict[str, dict[str, Any]]:
     """
     if not path.is_file():
         return {}
+    manifest_path = path.with_name("manifest.json")
+    if release_id is not None and manifest_path.is_file():
+        try:
+            physical_release_id = json.loads(manifest_path.read_text(encoding="utf-8")).get("release_id")
+        except (json.JSONDecodeError, AttributeError) as exc:
+            raise RefusedRow("Store manifest.json is not an object with a release_id") from exc
+        if not isinstance(physical_release_id, str) or not physical_release_id:
+            raise RefusedRow("Store manifest.json has no release_id")
+        # The path can already hold a later publication. Its measurements are
+        # absent for the registered release this Catalog row represents, not
+        # values to relabel under the earlier release_id (#627, #616).
+        if physical_release_id != release_id:
+            return {}
     measurements: dict[str, dict[str, Any]] = {}
     with path.open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle, delimiter="\t"):

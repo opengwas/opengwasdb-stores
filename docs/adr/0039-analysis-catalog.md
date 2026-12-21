@@ -288,7 +288,9 @@ supersedes its statement that no per-Analysis built-Store facts are carried.
 
 Absent tables, columns, rows and cells remain `NULL`; in particular an
 Observed-Only Store has no completion floor, and older Stores may have no
-clump counts. The Store Root is deployment configuration. An output-only
-`--artifact-root` override does not redirect these reads, while an isolated
-stage reads its own staged Stores. Each built table is hashed into the Catalog
-version, so changed measurements cannot leave a stale cached version.
+clump counts. A path that now holds another physical `release_id` supplies no
+values to the earlier registered release. The Store Root is deployment
+configuration. An output-only `--artifact-root` override does not redirect
+these reads, while an isolated stage reads its own staged Stores. Each built
+table and its release identity are hashed into the Catalog version, so changed
+measurements cannot leave a stale cached version.

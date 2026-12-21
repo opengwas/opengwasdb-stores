@@ -222,8 +222,11 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   locus and unclumped-signal counts. An Observed-Only Store has no completion
   measurements, and older Stores may lack `observed_maf_floor` or either clump
   count column. A missing Store table, column, row or empty cell is `NULL`,
-  never `0`, `''`, or a value substituted from the Release Manifest. A present
-  malformed value refuses the whole Store under decision rule 9.
+  never `0`, `''`, or a value substituted from the Release Manifest. When the
+  Store path now holds another `release_id`, its measurements are likewise
+  absent for this registered release: the Catalog never relabels a later
+  physical release's values under the earlier one (#627). A present malformed
+  value refuses the whole Store under decision rule 9.
   `analysis_label` falls back to `source_label`, and `label_from_source` is `1`
   on a row where it did (the manifest had no `analysis_label`), `0` otherwise.
   Build internals
@@ -367,8 +370,9 @@ the file is laid out to need few of them:
     version and, when the install records one (`direct_url.json`), its commit;
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
   - every file of every registered Release Bundle directory, and every
-    registered Store's built `analyses.tsv` under the Store Root, read in
-    fixed-size chunks. The table's path is a pure function of the Store id;
+    registered Store's built `analyses.tsv` and identifying `manifest.json`
+    under the Store Root, read in fixed-size chunks. Their paths are pure
+    functions of the Store id;
     the Store Root itself is not hashed, so identical input bytes at another
     deployment path have the same version (#616).
 
