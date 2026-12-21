@@ -21,7 +21,7 @@ import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import ld_registry
@@ -33,6 +33,7 @@ from ogstores import paths
 
 from analysis_catalog import BUILDER_VERSION, summary
 from analysis_catalog.policy import POLICY
+from analysis_catalog.store_snapshot import StoreSnapshot
 
 KEEP_VERSIONS = 5
 PARTIAL_SUFFIX = ".partial"
@@ -125,7 +126,12 @@ def _feed_tree(digest: "hashlib._Hash", prefix: str, root: Path) -> None:
         _feed_file(digest, f"{prefix}/{path.relative_to(root)}", path)
 
 
-def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
+def compute_version(
+    registry: Path,
+    store_ids: Iterable[str],
+    *,
+    store_snapshots: Mapping[str, StoreSnapshot] | None = None,
+) -> str:
     """Hash of everything a decision depends on, and the builder that reads it.
 
     Decisions are a pure function of: the registered store ids; every file of
@@ -135,7 +141,9 @@ def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
     `partition_membership`) and of `ld_registry` (what a row's values are);
     every file of the LD Store Registry's records (`<registry>/ld/`, #537) and
     every `ld_panel` declaration the panel rows come from; the installed
-    opengwasdb, whose reader parses the manifest; and the summary template, which shapes `summary.html`. They are not
+    opengwasdb, whose reader parses the manifest; the pinned bytes of each
+    built Store's metadata snapshots when supplied (#616); and the
+    summary template, which shapes `summary.html`. They are not
     hashed themselves, so no manifest row is read to know the version. The build
     time and the registry commit are left out.
     """
@@ -158,6 +166,14 @@ def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
         _feed_file(digest, f"ld_panel/{declaration.parent.name}", declaration)
     for store_id in ids:
         _feed_tree(digest, store_id, registry / store_id)
+        if store_snapshots is not None:
+            snapshot = store_snapshots[store_id]
+            _feed(digest, f"store-analyses/{store_id}", snapshot.analyses)
+            # The table is used only when this physical release is the one the
+            # Validation Record served, so its identity is an input too (#616).
+            _feed(digest, f"store-manifest/{store_id}", snapshot.manifest)
+            if snapshot.error is not None:
+                _feed(digest, f"store-snapshot-error/{store_id}", snapshot.error.encode("utf-8"))
     return digest.hexdigest()[:16]
 
 

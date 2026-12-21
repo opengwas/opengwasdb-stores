@@ -10,7 +10,7 @@ OpenGWASDB's former Analysis Catalogue model is superseded by this registry boun
 _Avoid_: catalogue, service catalogue (for this registry: it records releases, it does not list Analyses)
 
 **Analysis Catalog**:
-The cross-Store listing of every Analysis of every served Store Release, naming each one `<store_id>:<analysis_id>` so that an identifier always resolves in exactly one Store. It is generated from Release Bundles and never opens a Store, and it holds the serving decisions the registry does not make: which Store Releases are listed, kept as placeholder rows, excluded or refused, and why, with each Store's Store Layout, Association Coverage, completion state and Access Posture. How it is stored, versioned and published is recorded in ADR 0039. Its ancestry breakdown is Assigned Ancestry, with `META` for an unassigned Analysis whose Source Ancestry Label is exactly `META`.
+The cross-Store listing of every Analysis of every served Store Release, naming each one `<store_id>:<analysis_id>` so that an identifier always resolves in exactly one Store. It is generated from Release Bundles and the small per-Analysis `analyses.tsv` of each built Store Release, never from a Store's association payload, and it holds the serving decisions the registry does not make: which Store Releases are listed, kept as placeholder rows, excluded or refused, and why, with each Store's Store Layout, Association Coverage, completion state and Access Posture. How it is stored, versioned and published is recorded in ADR 0039. Its ancestry breakdown is Assigned Ancestry, with `META` for an unassigned Analysis whose Source Ancestry Label is exactly `META`.
 _Avoid_: store registry, service catalogue, Analysis Catalogue (OpenGWASDB's former model)
 
 **Analysis Type**:
