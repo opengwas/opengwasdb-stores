@@ -168,7 +168,7 @@ def _admit(
             )
     try:
         store = _store_row(bundle, observed)
-        store_analyses = _parse_store_analyses(snapshot, release_bundle.registered_release_id(bundle))
+        store_analyses = _parse_store_analyses(snapshot, _registered_release_id(bundle))
     except RefusedRow as exc:
         return Decision(store_id, REFUSED, str(exc))
     rows = (
@@ -176,6 +176,32 @@ def _admit(
         for row in admitted
     )
     return Decision(store_id, decision, reason, store=store, analyses=rows)
+
+
+def _registered_release_id(bundle: release_bundle.Bundle) -> str:
+    """The release a main-branch Validation Record served, for the physical-table check.
+
+    Newer records state it directly; post-publication additions and Increments
+    supersede the original observation. Older records imply the first identity
+    from the published completion state. This is only the reader #616 needs,
+    not #627's additional Catalog stores.release_id column.
+    """
+    record = bundle.validation or {}
+    observed = _mapping(record.get("observed"))
+    rewrite = _mapping(record.get("rewrite"))
+    increments = [entry for entry in record.get("increments") or [] if isinstance(entry, Mapping)]
+    additions = [entry for entry in record.get("post_additions") or [] if isinstance(entry, Mapping)]
+    candidates = [
+        observed.get("release_id"), rewrite.get("release_id"),
+        *(entry.get("release_id") for entry in reversed(increments)),
+        *(entry.get("release_id") for entry in reversed(additions)),
+    ]
+    for release_id in candidates:
+        if isinstance(release_id, str) and release_id:
+            return release_id
+    if observed.get("completion_state") == "reference_completed" and bundle.completes_own_store:
+        return f"{bundle.store_id}-completed"
+    return bundle.store_id
 
 
 def _parse_store_analyses(snapshot: StoreSnapshot, release_id: str | None) -> dict[str, dict[str, Any]]:

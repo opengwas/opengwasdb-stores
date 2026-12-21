@@ -411,8 +411,7 @@ class InterruptedStoreReplacementTest(TempDirCase):
             if name == "store-set-aside":
                 raise OSError("held at store-set-aside")
 
-        with mock.patch("ogstores.release_identity.verify_staged"), \
-                mock.patch.object(run, "fault_boundary", side_effect=hold):
+        with mock.patch.object(run, "fault_boundary", side_effect=hold):
             with self.assertRaisesRegex(OSError, "held at store-set-aside"):
                 register.complete_publication(self.store_id, self.root)
         self.assertFalse(paths.store_path(self.store_id, root=self.root).exists())
