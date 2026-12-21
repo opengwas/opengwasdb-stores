@@ -3,8 +3,8 @@
 `build_catalog` is the one entry point. It reads every registered bundle through
 the Release Bundle contract, decides each one under the serving policy, and
 publishes a version under `<artifact-root>/catalog/` unless that version is
-already there. Its only Store read is the small per-Analysis `analyses.tsv`,
-never association data (ADRs 0023 and 0039, as amended by #616).
+already there. Its only Store reads are one pinned metadata snapshot per
+Store, never association data (ADRs 0023 and 0039, as amended by #616).
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from ogstores import paths
 from analysis_catalog import database, publish, report, summary
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import Decision, decide
+from analysis_catalog.store_snapshot import StoreSnapshot, read_store_snapshots
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,10 @@ def build_catalog(
     ld_rows = ld_resource_rows(registry)
     # The version is a function of the inputs alone, so a rebuild that finds it
     # returns before reading any manifest row.
-    version = publish.compute_version(registry, store_ids, store_root=store_root)
+    # One pinned snapshot feeds both the version and the rows. A publication
+    # replacing the Store between those phases cannot mix two releases (#616).
+    store_snapshots = read_store_snapshots(store_ids, store_root)
+    version = publish.compute_version(registry, store_ids, store_snapshots=store_snapshots)
     final = publish.versions_dir(artifact_root) / version
     if final.is_dir():
         try:
@@ -103,7 +107,7 @@ def build_catalog(
         decisions = _write_version(
             partial, registry, store_ids, ld_rows, version=version, built_at=built_at, registry_commit=commit,
             previous=(publish.versions_dir(artifact_root) / previous, previous) if previous else None,
-            store_root=store_root,
+            store_snapshots=store_snapshots,
         )
         renderer(partial)
         # The database is written with `synchronous = OFF`, so flush it and every
@@ -143,7 +147,7 @@ def _write_version(
     built_at: str,
     registry_commit: str | None,
     previous: tuple[Path, str] | None,
-    store_root: Path,
+    store_snapshots: Mapping[str, StoreSnapshot],
 ) -> tuple[Decision, ...]:
     path = directory / database.DATABASE
     decisions = database.write_database(
@@ -152,7 +156,7 @@ def _write_version(
             decide(
                 release_bundle.load(store_id, registry_root=registry),
                 registry,
-                paths.store_path(store_id, root=store_root) / "analyses.tsv",
+                store_snapshots[store_id],
             )
             for store_id in store_ids
         ),

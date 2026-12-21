@@ -281,8 +281,11 @@ membership and Analytical Metadata. Five measurements that only Store Release
 Build produces are now carried from the built Store Release's own
 `analyses.tsv`: `completion_observed_maf_floor`,
 `completion_n_below_floor_total`, `observed_maf_floor`, `n_loci_5e8` and
-`n_unclumped_5e8`. The builder reads that one small table per Store Release,
-joins it by `analysis_id`, and opens no association payload. This is the
+`n_unclumped_5e8`. The builder pins each Store directory and reads that one
+small table and its identity into memory once, joining the table by
+`analysis_id`; the same bytes feed the version and rows, and an inconsistent
+snapshot is retried once before that Store is refused. It opens no association
+payload. This is the
 sidecar-of-OpenGWASDB-output route the Consequences section reserved, and
 supersedes its statement that no per-Analysis built-Store facts are carried.
 

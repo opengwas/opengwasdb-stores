@@ -127,8 +127,9 @@ and `tests/catalog/test_catalog.py` checks this table and ADR 0039's list agains
 
 One SQLite file, `catalog.sqlite`, built in one transaction into a fresh file,
 one Store at a time: a Store's rows are inserted as its decision is made, and a
-Store refused on a value in its rows is rolled back whole. Memory is set by the
-largest single Store's manifest.
+Store refused on a value in its rows is rolled back whole. Manifest-row memory
+is set by the largest single Store's manifest, plus the built Stores' small
+metadata snapshots; no association payload is loaded.
 The columns and their types are `src/analysis_catalog/columns.py`.
 
 - **`ld_resources`**: exactly the rows of `ld-resources.tsv`: one per record of
@@ -214,19 +215,28 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   Five further columns come from the built Store Release's own
   `<store-root>/<store_id>/store.opengwasdb/analyses.tsv`, read once per Store
   Release and joined to the admitted Release Manifest rows by `analysis_id`
-  (#616): `completion_observed_maf_floor` (`REAL`) is the observed MAF floor
-  used by reference completion and `completion_n_below_floor_total` (`INTEGER`)
-  its number of observations below that floor; `observed_maf_floor` (`REAL`) is
-  the floor of an Observed-Only build that reports one;
-  `n_loci_5e8` and `n_unclumped_5e8` (`INTEGER`) are that Analysis's clumped
-  locus and unclumped-signal counts. An Observed-Only Store has no completion
+  (#616). `completion_observed_maf_floor` (`REAL`) is the smallest MAF among an
+  Analysis's observed associations with a usable frequency, as read or derived
+  by its reference completion. `completion_n_below_floor_total` (`INTEGER`)
+  counts distinct completion targets skipped below that floor, excluding cells
+  filled by crossover observations; it is not a count of observations.
+  `observed_maf_floor` (`REAL`) is that same observed-frequency minimum recorded
+  by an Observed-Only build. `n_loci_5e8` (`INTEGER`) is the Analysis's number
+  of clumped loci in its observed 5e-8 Top-Hit tier, and `n_unclumped_5e8`
+  (`INTEGER`) is the tier's number of rows left absent or ambiguous by clumping;
+  both are NULL for an Analysis that was not clumped. An Observed-Only Store has no completion
   measurements, and older Stores may lack `observed_maf_floor` or either clump
   count column. A missing Store table, column, row or empty cell is `NULL`,
   never `0`, `''`, or a value substituted from the Release Manifest. When the
   Store path now holds another `release_id`, its measurements are likewise
   absent for this registered release: the Catalog never relabels a later
   physical release's values under the earlier one (#627). A present malformed
-  value refuses the whole Store under decision rule 9.
+  value refuses the whole Store under decision rule 9. For each Store the
+  builder pins its directory once and reads `manifest.json` and `analyses.tsv`
+  into one in-memory snapshot; hashing, the identity check and parsing all use
+  those same bytes. A concurrently changed or unreadable snapshot is retried
+  once, then refuses that Store with a clear reason rather than mixing release
+  generations.
   `analysis_label` falls back to `source_label`, and `label_from_source` is `1`
   on a row where it did (the manifest had no `analysis_label`), `0` otherwise.
   Build internals
@@ -369,10 +379,10 @@ the file is laid out to need few of them:
   - the installed opengwasdb, whose reader parses the manifest: its distribution
     version and, when the install records one (`direct_url.json`), its commit;
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
-  - every file of every registered Release Bundle directory, and every
-    registered Store's built `analyses.tsv` and identifying `manifest.json`
-    under the Store Root, read in fixed-size chunks. Their paths are pure
-    functions of the Store id;
+  - every file of every registered Release Bundle directory, read in fixed-size
+    chunks, and the bytes of every registered Store's pinned metadata snapshot
+    (its built `analyses.tsv` and identifying `manifest.json`). The snapshot
+    paths are pure functions of the Store id;
     the Store Root itself is not hashed, so identical input bytes at another
     deployment path have the same version (#616).
 

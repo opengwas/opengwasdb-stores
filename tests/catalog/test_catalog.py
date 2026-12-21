@@ -284,15 +284,14 @@ class BuiltAnalysisColumnsTest(TempDirCase):
         write_bundle(self.registry, "OGS-00003", status="candidate", validation=False)
         for store_id in ("OGS-00001", "OGS-00002", "OGS-00003"):
             write_store_analyses(self.root, store_id, [{"analysis_id": "unused", "n_loci_5e8": "1"}])
-        real = catalog_policy._read_store_analyses
+        real = catalog_policy._parse_store_analyses
 
-        with mock.patch("analysis_catalog.policy._read_store_analyses", wraps=real) as read:
+        with mock.patch("analysis_catalog.policy._parse_store_analyses", wraps=real) as read:
             self.build()
 
         self.assertEqual(read.call_count, 2)
         self.assertEqual(
-            sorted(call.args[0] for call in read.call_args_list),
-            [paths.store_path(store_id, root=self.root) / "analyses.tsv" for store_id in ("OGS-00001", "OGS-00002")],
+            sorted(call.args[1] for call in read.call_args_list), ["OGS-00001", "OGS-00002"],
         )
 
     def test_another_physical_releases_table_is_not_a_source_for_this_registered_release(self) -> None:
@@ -306,6 +305,61 @@ class BuiltAnalysisColumnsTest(TempDirCase):
 
         self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(None,)])
         self.assertEqual(query(self.root, "SELECT decision FROM selection"), [("listed",)])
+
+    def test_a_store_replaced_between_identity_and_table_reads_cannot_mix_releases(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        table = write_store_analyses(
+            self.root, "OGS-00001", [{"analysis_id": "A1", "n_loci_5e8": "3"}],
+            columns=("n_loci_5e8",),
+        )
+        store = table.parent
+        replacement = self.tmp / "replacement"
+        shutil.copytree(store, replacement)
+        (replacement / "analyses.tsv").write_text("analysis_id\tn_loci_5e8\nA1\t9\n", encoding="utf-8")
+        real_loads = catalog_policy.json.loads
+        swapped = False
+
+        def replace_after_identity(payload):
+            nonlocal swapped
+            if not swapped:
+                store.rename(self.tmp / "replaced")
+                replacement.rename(store)
+                swapped = True
+            return real_loads(payload)
+
+        with mock.patch("analysis_catalog.policy.json.loads", side_effect=replace_after_identity):
+            self.build()
+
+        self.assertTrue(swapped)
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(3,)])
+
+    def test_source_tables_are_opened_once_across_versioning_and_parsing(self) -> None:
+        from analysis_catalog import store_snapshot
+
+        for store_id, analysis_id in (("OGS-00001", "A1"), ("OGS-00002", "B1")):
+            write_bundle(self.registry, store_id, rows=[analysis_row(analysis_id)])
+            write_store_analyses(
+                self.root, store_id, [{"analysis_id": analysis_id, "n_loci_5e8": "3"}],
+                columns=("n_loci_5e8",),
+            )
+        real = store_snapshot._read_at
+        opened: list[str] = []
+
+        def record_open(directory_fd: int, name: str) -> bytes | None:
+            if name == "analyses.tsv":
+                opened.append(name)
+            return real(directory_fd, name)
+
+        with mock.patch("analysis_catalog.store_snapshot._read_at", side_effect=record_open):
+            self.build()
+
+        self.assertEqual(len(opened), 2, "one analyses.tsv open per Store across the whole fresh build")
+
+    def test_the_completion_count_is_defined_as_distinct_targets_not_observations(self) -> None:
+        specification = " ".join(SPEC.read_text(encoding="utf-8").split())
+        self.assertIn("distinct completion targets skipped below", specification)
+        self.assertIn("excluding cells filled by crossover observations", specification)
+        self.assertNotIn("its number of observations below that floor", specification)
 
     def test_a_malformed_built_store_value_refuses_the_whole_store(self) -> None:
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
@@ -1130,7 +1184,7 @@ class ScaleTest(TempDirCase):
         first = self.build()
         with mock.patch.object(catalog_build, "decide", side_effect=AssertionError("decided")), \
                 mock.patch("opengwasdb.model.analyses.read_analyses", side_effect=AssertionError("read")), \
-                mock.patch("analysis_catalog.policy._read_store_analyses", side_effect=AssertionError("Store read")), \
+                mock.patch("analysis_catalog.policy._parse_store_analyses", side_effect=AssertionError("Store parsed")), \
                 mock.patch("ogstores.bundle.load", side_effect=AssertionError("loaded")):
             again = self.build()
         self.assertFalse(again.published)
@@ -1162,9 +1216,9 @@ class ScaleTest(TempDirCase):
         seen_at_decision: list[list[int]] = []
         real = catalog_build.decide
 
-        def spy(bundle, registry, store_analyses_path):
+        def spy(bundle, registry, snapshot):
             seen_at_decision.append(list(consumed))
-            decision = real(bundle, registry, store_analyses_path)
+            decision = real(bundle, registry, snapshot)
             rows = decision.analyses
             consumed.append(0)
 
@@ -1224,7 +1278,11 @@ class VersionInputsTest(TempDirCase):
         first = self.build()
         with mock.patch.object(catalog_publish, "CHUNK_SIZE", 7):
             self.assertEqual(
-                catalog_publish.compute_version(self.registry, ["OGS-00001"], store_root=self.root), first.version
+                catalog_publish.compute_version(
+                    self.registry, ["OGS-00001"],
+                    store_snapshots=catalog_build.read_store_snapshots(["OGS-00001"], self.root),
+                ),
+                first.version,
             )
 
     def test_a_built_stores_analysis_measurements_are_version_inputs(self) -> None:

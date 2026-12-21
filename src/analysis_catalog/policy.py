@@ -9,6 +9,7 @@ rules apply in the order of `POLICY`, and each decision carries its reason, so
 from __future__ import annotations
 
 import csv
+import io
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from typing import Any
 from ogstores import bundle as release_bundle
 
 from analysis_catalog.columns import ANALYSIS_COLUMNS, MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS
+from analysis_catalog.store_snapshot import StoreSnapshot
 
 LISTED = "listed"
 PLACEHOLDER = "placeholder"
@@ -94,7 +96,7 @@ class Decision:
     analyses: Iterable[tuple] = ()
 
 
-def decide(bundle: release_bundle.Bundle, registry: Path, store_analyses_path: Path) -> Decision:
+def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapshot) -> Decision:
     """Apply `RULES` to one Release Bundle and its built Store's per-Analysis table."""
     store_id = bundle.store_id
     # `check()` first: `Bundle.trial` raises on a malformed `trial`.
@@ -118,10 +120,10 @@ def decide(bundle: release_bundle.Bundle, registry: Path, store_analyses_path: P
     if status in RETIRED_STATUSES:
         return _admit(
             bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed",
-            store_analyses_path,
+            snapshot,
         )
     return _admit(
-        bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", store_analyses_path,
+        bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", snapshot,
     )
 
 
@@ -135,7 +137,7 @@ def _admit(
     result: release_bundle.CheckResult,
     decision: str,
     reason: str,
-    store_analyses_path: Path,
+    snapshot: StoreSnapshot,
 ) -> Decision:
     """Read a Store's rows as `decision` (listed or placeholder), or refuse it.
 
@@ -166,9 +168,7 @@ def _admit(
             )
     try:
         store = _store_row(bundle, observed)
-        store_analyses = _read_store_analyses(
-            store_analyses_path, release_bundle.registered_release_id(bundle),
-        )
+        store_analyses = _parse_store_analyses(snapshot, release_bundle.registered_release_id(bundle))
     except RefusedRow as exc:
         return Decision(store_id, REFUSED, str(exc))
     rows = (
@@ -178,20 +178,21 @@ def _admit(
     return Decision(store_id, decision, reason, store=store, analyses=rows)
 
 
-def _read_store_analyses(path: Path, release_id: str | None) -> dict[str, dict[str, Any]]:
-    """Read the five #616 measurements once for one built Store, keyed by analysis_id.
+def _parse_store_analyses(snapshot: StoreSnapshot, release_id: str | None) -> dict[str, dict[str, Any]]:
+    """Parse the five #616 measurements from the versioned Store snapshot.
 
     A Store that predates the table, or a table that predates a column, has no
     values to carry. Every present cell goes through the same `_typed` rule as a
     Release Manifest cell; a malformed value refuses the Store rather than
     becoming a plausible-looking null.
     """
-    if not path.is_file():
+    if snapshot.error is not None:
+        raise RefusedRow(snapshot.error)
+    if snapshot.analyses is None:
         return {}
-    manifest_path = path.with_name("manifest.json")
-    if release_id is not None and manifest_path.is_file():
+    if release_id is not None and snapshot.manifest is not None:
         try:
-            physical_release_id = json.loads(manifest_path.read_text(encoding="utf-8")).get("release_id")
+            physical_release_id = json.loads(snapshot.manifest).get("release_id")
         except (json.JSONDecodeError, AttributeError) as exc:
             raise RefusedRow("Store manifest.json is not an object with a release_id") from exc
         if not isinstance(physical_release_id, str) or not physical_release_id:
@@ -202,17 +203,20 @@ def _read_store_analyses(path: Path, release_id: str | None) -> dict[str, dict[s
         if physical_release_id != release_id:
             return {}
     measurements: dict[str, dict[str, Any]] = {}
-    with path.open(encoding="utf-8", newline="") as handle:
-        for row in csv.DictReader(handle, delimiter="\t"):
-            analysis_id = (row.get("analysis_id") or "").strip()
-            if not analysis_id:
-                raise RefusedRow("Store analyses.tsv has a row without an analysis_id")
-            if analysis_id in measurements:
-                raise RefusedRow(f"Store analyses.tsv has duplicate analysis_id {analysis_id!r}")
-            measurements[analysis_id] = {
-                column: _typed(analysis_id, column, kind, row.get(column), source="Store analyses.tsv")
-                for column, kind in STORE_ANALYSIS_COLUMNS.items()
-            }
+    try:
+        text = snapshot.analyses.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RefusedRow("Store analyses.tsv is not UTF-8") from exc
+    for row in csv.DictReader(io.StringIO(text, newline=""), delimiter="\t"):
+        analysis_id = (row.get("analysis_id") or "").strip()
+        if not analysis_id:
+            raise RefusedRow("Store analyses.tsv has a row without an analysis_id")
+        if analysis_id in measurements:
+            raise RefusedRow(f"Store analyses.tsv has duplicate analysis_id {analysis_id!r}")
+        measurements[analysis_id] = {
+            column: _typed(analysis_id, column, kind, row.get(column), source="Store analyses.tsv")
+            for column, kind in STORE_ANALYSIS_COLUMNS.items()
+        }
     return measurements
 
 
