@@ -125,7 +125,9 @@ def _feed_tree(digest: "hashlib._Hash", prefix: str, root: Path) -> None:
         _feed_file(digest, f"{prefix}/{path.relative_to(root)}", path)
 
 
-def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
+def compute_version(
+    registry: Path, store_ids: Iterable[str], *, store_root: Path | str | None = None
+) -> str:
     """Hash of everything a decision depends on, and the builder that reads it.
 
     Decisions are a pure function of: the registered store ids; every file of
@@ -135,7 +137,9 @@ def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
     `partition_membership`) and of `ld_registry` (what a row's values are);
     every file of the LD Store Registry's records (`<registry>/ld/`, #537) and
     every `ld_panel` declaration the panel rows come from; the installed
-    opengwasdb, whose reader parses the manifest; and the summary template, which shapes `summary.html`. They are not
+    opengwasdb, whose reader parses the manifest; each built Store's
+    per-Analysis analyses.tsv when `store_root` is supplied (#616); and the
+    summary template, which shapes `summary.html`. They are not
     hashed themselves, so no manifest row is read to know the version. The build
     time and the registry commit are left out.
     """
@@ -158,6 +162,12 @@ def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
         _feed_file(digest, f"ld_panel/{declaration.parent.name}", declaration)
     for store_id in ids:
         _feed_tree(digest, store_id, registry / store_id)
+        if store_root is not None:
+            _feed_file(
+                digest,
+                f"store-analyses/{store_id}",
+                paths.store_path(store_id, root=store_root) / "analyses.tsv",
+            )
     return digest.hexdigest()[:16]
 
 

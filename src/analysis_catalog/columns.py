@@ -74,6 +74,17 @@ MANIFEST_COLUMNS: dict[str, str] = {
     "first_author": "TEXT",
 }
 
+# Per-Analysis measurements written by Store Release Build into the built Store's
+# own analyses.tsv, not the Release Bundle's manifest (#616). A missing Store,
+# column or cell is NULL; it is never replaced by a Release Manifest value.
+STORE_ANALYSIS_COLUMNS: dict[str, str] = {
+    "completion_observed_maf_floor": "REAL",
+    "completion_n_below_floor_total": "INTEGER",
+    "observed_maf_floor": "REAL",
+    "n_loci_5e8": "INTEGER",
+    "n_unclumped_5e8": "INTEGER",
+}
+
 # Derived once at build time from the manifest columns (`policy.outcome_type`,
 # `policy.trait_class`); the counts group by them.
 DERIVED_COLUMNS: dict[str, str] = {
@@ -92,6 +103,7 @@ ANALYSIS_COLUMNS: dict[str, str] = {
     # 1 for an Analysis of a listed Store, 0 for a placeholder row.
     "listed": "INTEGER NOT NULL CHECK (listed IN (0, 1))",
     **MANIFEST_COLUMNS,
+    **STORE_ANALYSIS_COLUMNS,
     **DERIVED_COLUMNS,
 }
 

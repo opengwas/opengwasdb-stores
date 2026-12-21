@@ -8,6 +8,7 @@ rules apply in the order of `POLICY`, and each decision carries its reason, so
 
 from __future__ import annotations
 
+import csv
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -18,7 +19,7 @@ from typing import Any
 
 from ogstores import bundle as release_bundle
 
-from analysis_catalog.columns import ANALYSIS_COLUMNS, MANIFEST_COLUMNS, STORE_COLUMNS
+from analysis_catalog.columns import ANALYSIS_COLUMNS, MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS
 
 LISTED = "listed"
 PLACEHOLDER = "placeholder"
@@ -56,8 +57,7 @@ RULES: tuple[Rule, ...] = (
     Rule("Release Status is validated, superseded or withdrawn, and observed.n_analyses is "
          "missing or not an integer", REFUSED),
     Rule("the admitted Release Manifest count differs from observed.n_analyses", REFUSED),
-    Rule("a manifest or Validation Record value cannot be stored exactly, or check() tolerates ':' "
-         "in an analysis_id under #319", REFUSED),
+    Rule("an input value cannot be stored exactly, or check() tolerates ':' in an analysis_id under #319", REFUSED),
     Rule("Release Status is superseded or withdrawn", PLACEHOLDER),
     Rule("Release Status is validated", LISTED),
 )
@@ -93,8 +93,8 @@ class Decision:
     analyses: Iterable[tuple] = ()
 
 
-def decide(bundle: release_bundle.Bundle, registry: Path) -> Decision:
-    """Apply the serving policy (`RULES`, in order) to one registered Release Bundle."""
+def decide(bundle: release_bundle.Bundle, registry: Path, store_analyses_path: Path) -> Decision:
+    """Apply `RULES` to one Release Bundle and its built Store's per-Analysis table."""
     store_id = bundle.store_id
     # `check()` first: `Bundle.trial` raises on a malformed `trial`.
     result = release_bundle.check(bundle, registry_root=registry)
@@ -116,9 +116,12 @@ def decide(bundle: release_bundle.Bundle, registry: Path) -> Decision:
         return Decision(store_id, REFUSED, f"Access Posture is {posture}; a listed Store is public or controlled")
     if status in RETIRED_STATUSES:
         return _admit(
-            bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed"
+            bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed",
+            store_analyses_path,
         )
-    return _admit(bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}")
+    return _admit(
+        bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", store_analyses_path,
+    )
 
 
 def _was_validated(bundle: release_bundle.Bundle) -> bool:
@@ -127,7 +130,11 @@ def _was_validated(bundle: release_bundle.Bundle) -> bool:
 
 
 def _admit(
-    bundle: release_bundle.Bundle, result: release_bundle.CheckResult, decision: str, reason: str
+    bundle: release_bundle.Bundle,
+    result: release_bundle.CheckResult,
+    decision: str,
+    reason: str,
+    store_analyses_path: Path,
 ) -> Decision:
     """Read a Store's rows as `decision` (listed or placeholder), or refuse it.
 
@@ -158,10 +165,39 @@ def _admit(
             )
     try:
         store = _store_row(bundle, observed)
+        store_analyses = _read_store_analyses(store_analyses_path)
     except RefusedRow as exc:
         return Decision(store_id, REFUSED, str(exc))
-    rows = (_analysis_row(bundle, row, decision == LISTED) for row in admitted)
+    rows = (
+        _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}))
+        for row in admitted
+    )
     return Decision(store_id, decision, reason, store=store, analyses=rows)
+
+
+def _read_store_analyses(path: Path) -> dict[str, dict[str, Any]]:
+    """Read the five #616 measurements once for one built Store, keyed by analysis_id.
+
+    A Store that predates the table, or a table that predates a column, has no
+    values to carry. Every present cell goes through the same `_typed` rule as a
+    Release Manifest cell; a malformed value refuses the Store rather than
+    becoming a plausible-looking null.
+    """
+    if not path.is_file():
+        return {}
+    measurements: dict[str, dict[str, Any]] = {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle, delimiter="\t"):
+            analysis_id = (row.get("analysis_id") or "").strip()
+            if not analysis_id:
+                raise RefusedRow("Store analyses.tsv has a row without an analysis_id")
+            if analysis_id in measurements:
+                raise RefusedRow(f"Store analyses.tsv has duplicate analysis_id {analysis_id!r}")
+            measurements[analysis_id] = {
+                column: _typed(analysis_id, column, kind, row.get(column), source="Store analyses.tsv")
+                for column, kind in STORE_ANALYSIS_COLUMNS.items()
+            }
+    return measurements
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -276,12 +312,18 @@ def trait_class(context: str | None, tissue: str | None, trait_chr: str | None) 
     return "molecular" if any(value is not None for value in (context, tissue, trait_chr)) else "phenotype"
 
 
-def _analysis_row(bundle: release_bundle.Bundle, row: Mapping[str, str], listed: bool) -> tuple:
+def _analysis_row(
+    bundle: release_bundle.Bundle,
+    row: Mapping[str, str],
+    listed: bool,
+    store_measurements: Mapping[str, Any],
+) -> tuple:
     analysis_id = (row.get("analysis_id") or "").strip()
     values = {
         column: _typed(analysis_id, column, kind, row.get(column))
         for column, kind in MANIFEST_COLUMNS.items()
     }
+    values.update({column: store_measurements.get(column) for column in STORE_ANALYSIS_COLUMNS})
     from_source = values["analysis_label"] is None and values["source_label"] is not None
     if from_source:
         values["analysis_label"] = values["source_label"]
@@ -299,8 +341,10 @@ def _analysis_row(bundle: release_bundle.Bundle, row: Mapping[str, str], listed:
     return tuple(values[column] for column in ANALYSIS_COLUMNS)
 
 
-def _typed(analysis_id: str, column: str, kind: str, cell: str | None) -> Any:
-    """A manifest cell as its column's type; empty or absent is NULL, never 0 or ''."""
+def _typed(
+    analysis_id: str, column: str, kind: str, cell: str | None, *, source: str = "analyses.tsv"
+) -> Any:
+    """A table cell as its column's type; empty or absent is NULL, never 0 or ''."""
     if cell is None or not cell.strip():
         return None
     text = cell.strip()
@@ -308,7 +352,7 @@ def _typed(analysis_id: str, column: str, kind: str, cell: str | None) -> Any:
         return text
     if text == "NaN" and column in NAN_IS_ABSENT:
         return None
-    where = f"analyses.tsv row {analysis_id!r}: {column} {text!r}"
+    where = f"{source} row {analysis_id!r}: {column} {text!r}"
     try:
         number = Decimal(text)
     except InvalidOperation:

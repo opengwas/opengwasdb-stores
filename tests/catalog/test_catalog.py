@@ -145,6 +145,30 @@ def write_manifest(root: Path, rows: list[dict[str, str]]) -> None:
     (root / "analyses.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+BUILT_ANALYSIS_COLUMNS = (
+    "completion_observed_maf_floor", "completion_n_below_floor_total", "observed_maf_floor",
+    "n_loci_5e8", "n_unclumped_5e8",
+)
+
+
+def write_store_analyses(
+    artifact_root: Path,
+    store_id: str,
+    rows: list[dict[str, str]],
+    *,
+    columns: tuple[str, ...] = BUILT_ANALYSIS_COLUMNS,
+) -> Path:
+    """Write the per-Analysis measurements of a fixture's built Store Release."""
+    path = paths.store_path(store_id, root=artifact_root) / "analyses.tsv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = ["analysis_id", *columns]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
 def query(artifact_root: Path, sql: str, *args: Any) -> list[tuple]:
     connection = sqlite3.connect(artifact_root / "catalog" / "current" / "catalog.sqlite")
     try:
@@ -189,6 +213,82 @@ class TempDirCase(unittest.TestCase):
 
     def current(self) -> str:
         return os.readlink(self.root / "catalog" / "current")
+
+
+class BuiltAnalysisColumnsTest(TempDirCase):
+    """The five 0.4.0 measurements come from each built Store's own analyses.tsv (#616)."""
+
+    def test_a_store_with_all_five_columns_carries_their_typed_values(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "completion_observed_maf_floor": "0.0125",
+             "completion_n_below_floor_total": "17", "observed_maf_floor": "0.025",
+             "n_loci_5e8": "3", "n_unclumped_5e8": "4"},
+            {"analysis_id": "A2", "completion_observed_maf_floor": "0.05",
+             "completion_n_below_floor_total": "0", "observed_maf_floor": "0.1",
+             "n_loci_5e8": "0", "n_unclumped_5e8": "2"},
+        ])
+
+        self.build()
+
+        columns = ", ".join(BUILT_ANALYSIS_COLUMNS)
+        self.assertEqual(
+            query(self.root, f"SELECT {columns} FROM analyses ORDER BY analysis_id"),
+            [(0.0125, 17, 0.025, 3, 4), (0.05, 0, 0.1, 0, 2)],
+        )
+        self.assertEqual(
+            query(self.root, f"SELECT {', '.join(f'typeof({c})' for c in BUILT_ANALYSIS_COLUMNS)} "
+                             "FROM analyses WHERE analysis_id = 'A1'"),
+            [("real", "integer", "real", "integer", "integer")],
+        )
+
+    def test_an_observed_only_store_has_no_completion_floor_and_empty_cells_are_null(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "completion_observed_maf_floor": "",
+             "completion_n_below_floor_total": "", "observed_maf_floor": "0.005",
+             "n_loci_5e8": "7", "n_unclumped_5e8": "8"},
+        ])
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT completion_observed_maf_floor, completion_n_below_floor_total, "
+                             "observed_maf_floor, n_loci_5e8, n_unclumped_5e8 FROM analyses"),
+            [(None, None, 0.005, 7, 8)],
+        )
+
+    def test_a_store_without_clump_count_columns_keeps_them_null(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(
+            self.root,
+            "OGS-00001",
+            [{"analysis_id": "A1", "completion_observed_maf_floor": "0.02",
+              "completion_n_below_floor_total": "9", "observed_maf_floor": ""}],
+            columns=BUILT_ANALYSIS_COLUMNS[:3],
+        )
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT completion_observed_maf_floor, completion_n_below_floor_total, "
+                             "observed_maf_floor, n_loci_5e8, n_unclumped_5e8 FROM analyses"),
+            [(0.02, 9, None, None, None)],
+        )
+
+    def test_a_malformed_built_store_value_refuses_the_whole_store(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "n_loci_5e8": "not-a-count"},
+        ])
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT decision, reason FROM selection"),
+            [("refused", "Store analyses.tsv row 'A1': n_loci_5e8 'not-a-count' is not an integer")],
+        )
+        self.assertEqual(query(self.root, "SELECT COUNT(*) FROM analyses"), [(0,)])
 
 
 class ServingPolicyTest(unittest.TestCase):
@@ -999,6 +1099,7 @@ class ScaleTest(TempDirCase):
         first = self.build()
         with mock.patch.object(catalog_build, "decide", side_effect=AssertionError("decided")), \
                 mock.patch("opengwasdb.model.analyses.read_analyses", side_effect=AssertionError("read")), \
+                mock.patch("analysis_catalog.policy._read_store_analyses", side_effect=AssertionError("Store read")), \
                 mock.patch("ogstores.bundle.load", side_effect=AssertionError("loaded")):
             again = self.build()
         self.assertFalse(again.published)
@@ -1030,9 +1131,9 @@ class ScaleTest(TempDirCase):
         seen_at_decision: list[list[int]] = []
         real = catalog_build.decide
 
-        def spy(bundle, registry):
+        def spy(bundle, registry, store_analyses_path):
             seen_at_decision.append(list(consumed))
-            decision = real(bundle, registry)
+            decision = real(bundle, registry, store_analyses_path)
             rows = decision.analyses
             consumed.append(0)
 
@@ -1091,7 +1192,22 @@ class VersionInputsTest(TempDirCase):
     def test_the_version_does_not_depend_on_the_hashing_chunk_size(self) -> None:
         first = self.build()
         with mock.patch.object(catalog_publish, "CHUNK_SIZE", 7):
-            self.assertEqual(catalog_publish.compute_version(self.registry, ["OGS-00001"]), first.version)
+            self.assertEqual(
+                catalog_publish.compute_version(self.registry, ["OGS-00001"], store_root=self.root), first.version
+            )
+
+    def test_a_built_stores_analysis_measurements_are_version_inputs(self) -> None:
+        path = write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "n_loci_5e8": "3"},
+            {"analysis_id": "A2", "n_loci_5e8": "4"},
+        ], columns=("n_loci_5e8",))
+        first = self.build()
+        path.write_text(path.read_text(encoding="utf-8").replace("A1\t3", "A1\t5"), encoding="utf-8")
+        second = self.build()
+        self.assertNotEqual(second.version, first.version)
+        self.assertEqual(
+            query(self.root, "SELECT n_loci_5e8 FROM analyses WHERE analysis_id = 'A1'"), [(5,)]
+        )
 
     def test_a_published_version_is_fsynced_before_the_rename_and_its_parents_after(self) -> None:
         real = os.fsync
@@ -1304,13 +1420,15 @@ class SummaryRenderTest(TempDirCase):
         self.assertEqual(calls, [])
 
 
-class NeverOpensAStoreTest(TempDirCase):
-    def test_an_unreadable_store_directory_does_not_stop_the_build(self) -> None:
+class StoreAssociationDataTest(TempDirCase):
+    def test_unreadable_association_payload_does_not_stop_the_build(self) -> None:
+        """Only the Store's small analyses.tsv is read, never its association data (#616)."""
         write_bundle(self.registry, "OGS-00001")
-        store = self.root / "OGS-00001"
-        (store / "store.opengwasdb").mkdir(parents=True)
-        (store / "store.opengwasdb" / "data").write_text("x")
-        store.chmod(0)
+        store = paths.store_path("OGS-00001", root=self.root)
+        store.mkdir(parents=True)
+        data = store / "data"
+        data.write_text("x")
+        data.chmod(0)
         self.build()
         self.assertEqual(query(self.root, "SELECT COUNT(*) FROM analyses"), [(2,)])
 
