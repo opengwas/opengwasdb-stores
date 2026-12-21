@@ -35,7 +35,7 @@ from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY, RULES
-from ogstores import paths
+from ogstores import paths, register, run
 
 SPEC = paths.REPO_ROOT / "docs" / "spec" / "analysis-catalog.md"
 ADR = paths.REPO_ROOT / "docs" / "adr" / "0039-analysis-catalog.md"
@@ -374,6 +374,80 @@ class BuiltAnalysisColumnsTest(TempDirCase):
             [("refused", "Store analyses.tsv row 'A1': n_loci_5e8 'not-a-count' is not an integer")],
         )
         self.assertEqual(query(self.root, "SELECT COUNT(*) FROM analyses"), [(0,)])
+
+
+class InterruptedStoreReplacementTest(TempDirCase):
+    """The real register transaction's store-set-aside gap is not absence (#616)."""
+
+    store_id = "OGS-00001"
+
+    def setUp(self) -> None:
+        super().setUp()
+        write_bundle(self.registry, self.store_id, rows=[analysis_row("A1")])
+        table = write_store_analyses(
+            self.root, self.store_id, [{"analysis_id": "A1", "n_loci_5e8": "3"}],
+            columns=("n_loci_5e8",),
+        )
+        partial = paths.partial_store_path(self.store_id, root=self.root)
+        shutil.copytree(table.parent, partial)
+        (partial / "analyses.tsv").write_text("analysis_id\tn_loci_5e8\nA1\t9\n", encoding="utf-8")
+
+    def interrupt_at_store_set_aside(self) -> None:
+        validation_path = self.registry / self.store_id / "validation.yaml"
+        marker = register.build_publication_marker(
+            store_id=self.store_id,
+            archive=paths.replaced_dir(self.store_id, "20261221T230000Z", root=self.root),
+            snapshot=None,
+            replaced_store=register.ARCHIVE_REPLACED_STORE,
+            validation_yaml=validation_path,
+            previous_validation=validation_path.read_text(encoding="utf-8"),
+            validation_record=yaml.safe_load(validation_path.read_text(encoding="utf-8")),
+            register_record={"step": "register"},
+            written_at="2026-12-21T23:00:00Z",
+        )
+        register.begin_publication(marker, self.root)
+
+        def hold(name: str) -> None:
+            if name == "store-set-aside":
+                raise OSError("held at store-set-aside")
+
+        with mock.patch("ogstores.release_identity.verify_staged"), \
+                mock.patch.object(run, "fault_boundary", side_effect=hold):
+            with self.assertRaisesRegex(OSError, "held at store-set-aside"):
+                register.complete_publication(self.store_id, self.root)
+        self.assertFalse(paths.store_path(self.store_id, root=self.root).exists())
+        self.assertTrue(paths.backup_store_path(self.store_id, root=self.root).is_dir())
+        self.assertTrue(paths.publication_marker(self.store_id, root=self.root).is_file())
+
+    def assert_measurements_refused(self) -> None:
+        result = self.build()
+        decision = result.decisions[0]
+        self.assertEqual(decision.decision, "refused")
+        self.assertIn("live Store is missing", decision.reason)
+        self.assertIn("after one retry", decision.reason)
+        self.assertEqual(query(self.root, "SELECT COUNT(*) FROM analyses"), [(0,)])
+
+    def test_store_set_aside_before_build_is_an_explicit_refusal(self) -> None:
+        self.interrupt_at_store_set_aside()
+        self.assert_measurements_refused()
+
+    def test_store_set_aside_after_manifest_read_is_an_explicit_refusal(self) -> None:
+        from analysis_catalog import store_snapshot
+
+        real = store_snapshot._read_at
+        interrupted = False
+
+        def interrupt_after_manifest(directory_fd: int, name: str) -> bytes | None:
+            nonlocal interrupted
+            payload = real(directory_fd, name)
+            if name == "manifest.json" and not interrupted:
+                interrupted = True
+                self.interrupt_at_store_set_aside()
+            return payload
+
+        with mock.patch("analysis_catalog.store_snapshot._read_at", side_effect=interrupt_after_manifest):
+            self.assert_measurements_refused()
+        self.assertTrue(interrupted)
 
 
 class ServingPolicyTest(unittest.TestCase):

@@ -235,8 +235,13 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   builder pins its directory once and reads `manifest.json` and `analyses.tsv`
   into one in-memory snapshot; hashing, the identity check and parsing all use
   those same bytes. A concurrently changed or unreadable snapshot is retried
-  once, then refuses that Store with a clear reason rather than mixing release
-  generations.
+  once, then refuses that Store with `cannot read a consistent metadata
+  snapshot ... after one retry` rather than mixing release generations. A
+  missing live Store is unstable, not absence, when `publication.json` or its
+  `.backup` exists, or when an earlier read in this build detected a change;
+  this covers registration's `store-set-aside` gap. A genuinely absent Store
+  with no pending marker, backup or detected change still has NULL
+  measurements.
   `analysis_label` falls back to `source_label`, and `label_from_source` is `1`
   on a row where it did (the manifest had no `analysis_label`), `0` otherwise.
   Build internals

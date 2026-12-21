@@ -3,4 +3,5 @@
   Store's `analyses.tsv` once, preserves missing or inapplicable values as
   `NULL`, refuses malformed measurements, and hashes one pinned, single-read
   snapshot of each Store's metadata into the Catalog version, so concurrent
-  replacement cannot mix releases or hide changed measurements in a cache.
+  replacement cannot mix releases, turn an interrupted publication into NULLs,
+  or hide changed measurements in a cache.

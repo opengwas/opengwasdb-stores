@@ -54,11 +54,17 @@ def _read_at(directory_fd: int, name: str) -> bytes | None:
     return b"".join(chunks)
 
 
-def _read_once(store_id: str, store_root: Path) -> StoreSnapshot:
+def _read_once(store_id: str, store_root: Path, *, changed: bool = False) -> StoreSnapshot:
     store = paths.store_path(store_id, root=store_root)
     try:
         directory_fd = os.open(store, os.O_RDONLY | os.O_DIRECTORY)
     except FileNotFoundError:
+        pending = paths.publication_marker(store_id, root=store_root)
+        backup = paths.backup_store_path(store_id, root=store_root)
+        if changed or os.path.lexists(pending) or os.path.lexists(backup):
+            raise _ChangedSnapshot(
+                "live Store is missing while publication is pending or a snapshot change was already detected"
+            )
         return StoreSnapshot(None, None)
     try:
         before = os.fstat(directory_fd)
@@ -78,11 +84,13 @@ def read_store_snapshot(store_id: str, store_root: Path | str) -> StoreSnapshot:
     """Capture one Store, retrying an inconsistent read once before refusing it."""
     root = Path(store_root)
     error: BaseException | None = None
+    changed = False
     for _attempt in range(2):
         try:
-            return _read_once(store_id, root)
+            return _read_once(store_id, root, changed=changed)
         except (OSError, _ChangedSnapshot) as exc:
             error = exc
+            changed = True
     message = (
         f"Store {store_id}: cannot read a consistent metadata snapshot at "
         f"{paths.store_path(store_id, root=root)} after one retry: {error}"

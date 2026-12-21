@@ -284,8 +284,9 @@ Build produces are now carried from the built Store Release's own
 `n_unclumped_5e8`. The builder pins each Store directory and reads that one
 small table and its identity into memory once, joining the table by
 `analysis_id`; the same bytes feed the version and rows, and an inconsistent
-snapshot is retried once before that Store is refused. It opens no association
-payload. This is the
+snapshot is retried once before that Store is refused. A live Store missing
+between publication's two renames is part of that unstable path, never
+ordinary absence. The builder opens no association payload. This is the
 sidecar-of-OpenGWASDB-output route the Consequences section reserved, and
 supersedes its statement that no per-Analysis built-Store facts are carried.
 
