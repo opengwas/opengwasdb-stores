@@ -451,10 +451,18 @@ release_policy:
   # opengwasdb ADR 0117 (decision 6): sources whose `n` column is not a sample size. Two
   # hold fractions (GCST004772, GCST006979; the OGS-00011 repair uses the same two), and
   # fifteen hold a count of studies (GCST011071 to GCST011086, GCST011079 aside; the
-  # amendment of 14 Dec 2026, #618). Their rows emit sample_size_column_exclusion_reason,
+  # amendment of 14 Dec 2026, #618), and GCST90854190 has `n` 1 on every row, a placeholder
+  # (owner ruling 24 Dec 2026, opengwasdb#579): 18 in all. Their rows emit sample_size_column_exclusion_reason,
   # so a Dense or Hybrid build stores no per-variant N for them. This table decides the
   # N column only: whether a completion imputes an Analysis is never inferred from it.
   sample_size_column_exclusions: resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv
+  # Owner ruling 24 Dec 2026 (opengwasdb#579): three Hamilton et al. (PMID 36716318) UK Biobank
+  # HES Analyses whose metadata `sample_size` of 431,365 is the cohort, not the study; their
+  # source `n` column is constant at 555, 2,628 and 1,314, which becomes the Analysis's
+  # `sample_size` (n_cases and n_controls stay the metadata's). The repair's 1% refusal of a
+  # constant N far from `sample_size` (opengwasdb#599) is then met. An Analysis here may not
+  # also be in sample_size_column_exclusions.
+  sample_size_overrides: resources/generators/gwas-catalog-eur-hybrid/sample-size-overrides.tsv
   # The owner's ruling of 14 Dec 2026 (#579; opengwasdb ADR 0116): the fifteen study-count
   # Analyses are not completed at all. Declared here, apart from the column exclusions
   # above (GCST004772 and GCST006979 stay eligible), as the engine's `--not-imputed` JSON

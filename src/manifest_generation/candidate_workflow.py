@@ -110,6 +110,7 @@ from manifest_generation.p_value_tests import (
     ReviewedValue,
     declared_p_value_test,
     read_maf_threshold_overrides,
+    read_sample_size_overrides,
     read_p_value_tests,
 )
 from manifest_generation.release_config import DeclaredResolver, ReleaseConfig, load_release_config
@@ -525,6 +526,11 @@ class CandidateConfiguration:
     #: ``analysis_id -> (maf_threshold, reason)``, each replacing the default floor.
     maf_threshold_overrides_path: Path | None = None
     maf_threshold_overrides: Mapping[str, ReviewedValue] = field(default_factory=dict)
+    #: ``release_policy.sample_size_overrides`` and its rows (opengwasdb#579):
+    #: ``analysis_id -> (sample_size, reason)``. The value is the Analysis's emitted
+    #: ``sample_size`` in place of the study metadata's.
+    sample_size_overrides_path: Path | None = None
+    sample_size_overrides: Mapping[str, ReviewedValue] = field(default_factory=dict)
 
 
 #: The Ancestry Assignment Method of an Analysis whose source has no allele
@@ -550,7 +556,7 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
     capability and blocks, and the reviewed per-Analysis listings' contents.
     """
     base = load_release_config(path, repo_root)
-    return CandidateConfiguration(
+    config = CandidateConfiguration(
         base=base,
         label=base.label,
         access_posture=base.access_posture,
@@ -615,7 +621,25 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
         maf_threshold_overrides=_reviewed(
             read_maf_threshold_overrides, base.maf_threshold_overrides_path
         ),
+        sample_size_overrides_path=base.sample_size_overrides_path,
+        sample_size_overrides=_reviewed(
+            read_sample_size_overrides, base.sample_size_overrides_path
+        ),
     )
+    _refuse_override_with_column_exclusion(config)
+    return config
+
+
+def _refuse_override_with_column_exclusion(config: "CandidateConfiguration") -> None:
+    """An Analysis whose ``sample_size`` is overridden to its N column's constant has a
+    usable N column, so one that is also excluded as no sample size contradicts itself."""
+    both = sorted(set(config.sample_size_overrides) & set(config.sample_size_column_exclusions))
+    if both:
+        raise CandidateError(
+            f"{', '.join(both)}: release_policy.sample_size_overrides and "
+            "release_policy.sample_size_column_exclusions both list it; an override says the "
+            "n column is the sample size and an exclusion says it is not"
+        )
 
 
 def _reviewed(
@@ -1217,6 +1241,12 @@ class ResolverRow:
         return {name: getattr(self, name) for name in RESOLVER_MANIFEST_COLUMNS}
 
 
+def _sample_size_of(analysis_id: str, metadata_value: str, config: "CandidateConfiguration") -> str:
+    """The Analysis's ``sample_size``: its reviewed override, else the study metadata's."""
+    override = config.sample_size_overrides.get(analysis_id)
+    return override.value if override is not None else metadata_value
+
+
 def derive_resolver_manifest(
     rows: Sequence[SourceInventoryRow],
     config: CandidateConfiguration,
@@ -1231,6 +1261,12 @@ def derive_resolver_manifest(
     reconstructed from an accession -- and the total N comes from the resolved
     metadata. ``data_file`` is used verbatim; nothing here opens it.
     """
+    unknown = sorted(set(config.sample_size_overrides) - {row.analysis_id for row in rows})
+    if unknown:
+        raise CandidateError(
+            f"{', '.join(unknown)}: release_policy.sample_size_overrides lists an Analysis "
+            "the release does not include"
+        )
     declarations = read_imputation_score_declarations(
         config.imputation_score_declarations,
         (row.analysis_id for row in rows),
@@ -1251,7 +1287,7 @@ def derive_resolver_manifest(
         if not row.sha256.strip():
             raise CandidateError(f"{row.analysis_id}: ready row has no sha256")
         resolved = metadata.get(row.analysis_id)
-        sample_size = resolved.sample_size if resolved else ""
+        sample_size = _sample_size_of(row.analysis_id, resolved.sample_size if resolved else "", config)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
         manifest.append(
             ResolverRow(
@@ -2482,6 +2518,12 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
                 analysis_id: {"maf_threshold": found.value, "reason": found.reason}
                 for analysis_id, found in config.maf_threshold_overrides.items()
             }
+    # opengwasdb#579: each reviewed sample_size, with its recorded reason.
+    if config.sample_size_overrides_path is not None:
+        contract["sample_size_overrides"] = {
+            analysis_id: {"sample_size": found.value, "reason": found.reason}
+            for analysis_id, found in config.sample_size_overrides.items()
+        }
     # opengwasdb#371: the reviewed p-value tests, which decide whether the
     # resolver refuses, checks or skips an Analysis. Absent: all wald_1df.
     if config.p_value_tests_path is not None:
@@ -2890,7 +2932,7 @@ def _decide(
     # The phenotype-SD handling is the scale's: a non-quantitative scale has no SD
     # to estimate, and is emitted as ``binary_trait``.
     non_quantitative_scale = stored_effect_scale in NON_QUANTITATIVE_EFFECT_SCALES
-    sample_size = resolved.sample_size
+    sample_size = _sample_size_of(row.analysis_id, resolved.sample_size, config)
     n_cases = resolved.n_cases if case_control else ""
     n_controls = resolved.n_controls if case_control else ""
     emitted_info = info_score_emission(declaration, record)

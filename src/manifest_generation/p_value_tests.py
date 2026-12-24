@@ -42,6 +42,7 @@ __all__ = [
     "declared_p_value_test",
     "read_maf_threshold_overrides",
     "read_p_value_tests",
+    "read_sample_size_overrides",
 ]
 
 #: The values the engine accepts (opengwasdb ``PValueTest``).
@@ -50,6 +51,7 @@ P_VALUE_TESTS: tuple[str, ...] = ("wald_1df", "joint_2df", "mr_mega")
 UNLISTED_P_VALUE_TEST = "wald_1df"
 P_VALUE_TEST_COLUMNS: tuple[str, ...] = ("analysis_id", "p_value_test", "reason")
 MAF_THRESHOLD_OVERRIDE_COLUMNS: tuple[str, ...] = ("analysis_id", "maf_threshold", "reason")
+SAMPLE_SIZE_OVERRIDE_COLUMNS: tuple[str, ...] = ("analysis_id", "sample_size", "reason")
 
 #: A Source Trait Label that names a test other than a 1-df Wald test: "(2df test)",
 #: "(2df)", "2-df", "(MR-MEGA)".
@@ -78,6 +80,11 @@ def read_maf_threshold_overrides(path: Path | None) -> dict[str, ReviewedValue]:
     return _read(path, MAF_THRESHOLD_OVERRIDE_COLUMNS, "MAF threshold override", _maf_threshold)
 
 
+def read_sample_size_overrides(path: Path | None) -> dict[str, ReviewedValue]:
+    """``analysis_id -> (sample_size, reason)``, or ``{}`` when the release names no table."""
+    return _read(path, SAMPLE_SIZE_OVERRIDE_COLUMNS, "sample size override", _sample_size)
+
+
 def declared_p_value_test(
     analysis_id: str, source_label: str, declared: dict[str, ReviewedValue] | None
 ) -> str:
@@ -101,6 +108,12 @@ def declared_p_value_test(
 def _p_value_test(raw: str) -> str:
     if raw not in P_VALUE_TESTS:
         raise ValueError(f"p_value_test must be one of {', '.join(P_VALUE_TESTS)}, not {raw!r}")
+    return raw
+
+
+def _sample_size(raw: str) -> str:
+    if not re.fullmatch(r"[1-9][0-9]*", raw):
+        raise ValueError(f"sample_size must be a positive whole number, not {raw!r}")
     return raw
 
 
