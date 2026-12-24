@@ -3,11 +3,12 @@
   "reviews": [
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
-      "engine_commit": "13d21ff49fc0b5f370c8e4158c95580d9446a634",
-      "reviewed": "opengwas/opengwasdb commit 13d21ff49fc0b5f370c8e4158c95580d9446a634 merges the paired content digest into opengwas/opengwasdb#579's integration branch orch/579-per-variant-n for opengwas/opengwasdb-stores#627. The digest is `opengwasdb info --content-digest`, with algorithm opengwasdb-store-content-sha256-v1. The merge's tree, 257e57e911ebdd94550df6fd307f9977ab155edb, is the tree of 63d3f8b9514953b68ac750cb23bf0f73e715d098, the commit accepted below. The branch already carries the reference-N policy of opengwas/opengwasdb#587, which is ADR 0116 decision 2 as amended on 14 December 2026. Under it, an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component. Any other Analysis keeps its recorded `sample_size`. The release records each completed Analysis's reference N as `completion_reference_n`.",
+      "engine_commit": "6a6f4845e05626618f764d03e78133b3e8d5a015",
+      "reviewed": "opengwas/opengwasdb v0.40.0 (6a6f4845e05626618f764d03e78133b3e8d5a015, merged by opengwas/opengwasdb#589) is the release of opengwas/opengwasdb#579's integration branch, and a descendant of 13d21ff49fc0b5f370c8e4158c95580d9446a634, the engine accepted on 18 December 2026 for opengwas/opengwasdb-stores#627. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. v0.40.0's changelog fragments for opengwas/opengwasdb#587 state the same rule; the changes since 13d21ff4 to the completion code are the speed and checkpoint work of opengwas/opengwasdb#599 (checkpoint format 10).",
       "evidence": [
         "Accepted for the registry after the independent spec and standards reviews, with the limits recorded at https://github.com/opengwas/opengwasdb-stores/issues/627#issuecomment-7826143054. The acceptance was of 63d3f8b9. The reviewers flagged one of those limits: an extra refusal outside the registry layouts.",
-        "Detached checks: 314 of opengwasdb's tests ran detached against 13d21ff49fc0b5f370c8e4158c95580d9446a634, the merge itself."
+        "The lock (pixi.lock) moved to v0.40.0 for opengwas/opengwasdb-stores#618 when opengwas/opengwasdb#579 merged. That the rule is still applied was checked by a worker from the release's changelog fragments, not by a new independent review of the completion code; the owner confirms or replaces this receipt before a Store is completed under it.",
+        "Earlier detached checks, of 13d21ff49fc0b5f370c8e4158c95580d9446a634: 314 of opengwasdb's tests ran detached against that merge."
       ],
       "recorded": "2026-12-18"
     }
