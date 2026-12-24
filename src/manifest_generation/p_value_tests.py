@@ -152,6 +152,6 @@ def _read(
             try:
                 value = check(raw)
             except ValueError as exc:
-                raise ReviewedTableError(f"{path}:{number}: {exc}") from exc
+                raise ReviewedTableError(f"{path}:{number}: {analysis_id}: {exc}") from exc
             found[analysis_id] = ReviewedValue(value, reason)
     return found

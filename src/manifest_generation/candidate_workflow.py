@@ -1261,12 +1261,17 @@ def derive_resolver_manifest(
     reconstructed from an accession -- and the total N comes from the resolved
     metadata. ``data_file`` is used verbatim; nothing here opens it.
     """
-    unknown = sorted(set(config.sample_size_overrides) - {row.analysis_id for row in rows})
-    if unknown:
-        raise CandidateError(
-            f"{', '.join(unknown)}: release_policy.sample_size_overrides lists an Analysis "
-            "the release does not include"
-        )
+    built = {row.analysis_id for row in rows if row.ready}
+    for table, listed in (
+        ("sample_size_overrides", config.sample_size_overrides),
+        ("sample_size_column_exclusions", config.sample_size_column_exclusions),
+    ):
+        unknown = sorted(set(listed) - built)
+        if unknown:
+            raise CandidateError(
+                f"{', '.join(unknown)}: release_policy.{table} lists an Analysis "
+                "the release does not include (absent from the inventory, or not ready)"
+            )
     declarations = read_imputation_score_declarations(
         config.imputation_score_declarations,
         (row.analysis_id for row in rows),

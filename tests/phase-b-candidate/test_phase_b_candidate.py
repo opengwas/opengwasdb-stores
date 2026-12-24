@@ -1736,11 +1736,30 @@ class CandidateWorkflowTests(unittest.TestCase):
                 with self.assertRaises(CandidateError) as caught:
                     load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
                 self.assertIn(expected, str(caught.exception))
+                if "non-empty" not in expected:
+                    self.assertIn("GCST90000001", str(caught.exception))
         self._override_sample_size("GCST99999999\t5\tnot in the release\n")
         with self.assertRaises(CandidateError) as caught:
             self._derived()
         self.assertIn("GCST99999999", str(caught.exception))
         self.assertIn("does not include", str(caught.exception))
+        # An Analysis the inventory lists but the release skips (not ready) is just as unbuilt.
+        self._override_sample_size("GCST90000010\t5\tskipped by the release\n")
+        with self.assertRaises(CandidateError) as caught:
+            self._derived()
+        self.assertIn("GCST90000010", str(caught.exception))
+        self.assertIn("does not include", str(caught.exception))
+        self._override_sample_size("")
+        for listed in ("GCST99999999", "GCST90000010"):
+            self._set_policy_table(
+                "sample_size_column_exclusions", "sample-size-column-exclusions.tsv",
+                "analysis_id\treason\n", f"{listed}\tplaceholder (fixture)\n",
+            )
+            with self.subTest(exclusion=listed), self.assertRaises(CandidateError) as caught:
+                self._derived()
+            self.assertIn(listed, str(caught.exception))
+            self.assertIn("sample_size_column_exclusions", str(caught.exception))
+            self.assertIn("does not include", str(caught.exception))
 
     def test_a_sample_size_override_and_a_column_exclusion_for_one_analysis_is_refused(self) -> None:
         self._set_policy_table(
