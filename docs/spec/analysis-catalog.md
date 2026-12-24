@@ -240,7 +240,16 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   Store path now holds another `release_id`, its measurements are likewise
   absent for this registered release: the Catalog never relabels a later
   physical release's values under the earlier one (#627). A present malformed
-  value refuses the whole Store under decision rule 9. For each Store the
+  value refuses the whole Store under decision rule 9.
+  `sample_size_scope` is a Release Manifest column that the build decides. The
+  generator emits `analysis_level` for every row, and the engine marks an
+  Analysis `variant_level` when it stores that Analysis's per-variant N
+  (opengwasdb ADR 0117). So when the registered release's own table has the
+  column, its cell replaces the manifest's, and an empty cell is `NULL`. A
+  value other than `analysis_level` or `variant_level` refuses the Store. A
+  table without the column, or a path that now holds another release, leaves
+  the manifest's value (#618). Before this, the catalogue listed all 3,317
+  OGS-00011 Analyses as `analysis_level`, against 955 `variant_level` on disk. For each Store the
   builder pins its directory once and reads `manifest.json` and `analyses.tsv`
   into one in-memory snapshot; hashing, the identity check and parsing all use
   those same bytes. A concurrently changed or unreadable snapshot is retried
