@@ -139,10 +139,12 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
         review_seconds = time.monotonic() - started
         agreement = correction_review.bundle_agreement(
             b, reviewed.candidate, unrecorded=acceptance.unrecorded_exclusions, physical_rows=physical_rows(staged))
-        problems, deviations = agreement.errors, agreement.deviations
+        bound, lineage_deviations = correction_review.registered_parent(
+            reviewed.infos["parent"], bundle.registered_release_id(b))
+        problems, deviations = [*bound, *agreement.errors], [*lineage_deviations, *agreement.deviations]
         if problems:
             raise correction_review.CorrectionReviewRefused(
-                f"the Release Bundle {b.root} does not describe the candidate: " + "; ".join(problems))
+                f"the candidate is not bound to the registry: " + "; ".join(problems))
         release_identity.require_unclaimed(b, root, acceptance.candidate.release_id, runner=runner)
     except (correction_review.CorrectionReviewRefused, release_identity.ReleaseIdentityError, OSError) as exc:
         raise CorrectionPublicationRefused(f"Refused to publish {staged} over {store_id}: {exc}. Nothing was written.") from exc

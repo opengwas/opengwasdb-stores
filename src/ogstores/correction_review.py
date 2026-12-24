@@ -730,6 +730,49 @@ def _unrecorded_problems(deviation: UnrecordedExclusion, row: Mapping[str, str] 
     return problems
 
 
+def registered_parent(parent: Mapping[str, Any], registered: str | None) -> tuple[list[str], list[str]]:
+    """Whether the live parent is the release the registry's Validation Record names, or descends from it in place.
+
+    Returns (errors, deviations). The parent is bound when it is the registered
+    release. It is also bound when its engine lineage, read back from the last
+    entry, reaches the registered id through steps that keep every Analysis:
+    nothing added or dropped, and the same count. Such a parent was changed
+    after registration without a new record, like OGS-00011's 13 Dec repair of
+    per-variant N. It is named as a deviation, with each step's tool, reason
+    and source fingerprint. Anything else refuses: an unregistered history
+    is never read as the registered one.
+    """
+    reported = parent.get("release_id")
+    if registered is None:
+        return [f"the registry's Validation Record names no published release, so the live Store {reported!r} "
+                "cannot be bound to it"], []
+    if reported == registered:
+        return [], []
+    lineage = (parent.get("provenance") or {}).get("lineage")
+    steps: list[str] = []
+    current = reported
+    for entry in reversed(lineage if isinstance(lineage, list) else []):
+        if not isinstance(entry, Mapping):
+            break
+        before, after = entry.get("n_analyses_before"), entry.get("n_analyses_after")
+        if entry.get("added") or entry.get("dropped") or before is None or before != after:
+            return [f"the live Store {reported!r} descends from {entry.get('source_release_id')!r} through "
+                    f"{entry.get('tool')!r}, which changed its Analyses, before reaching the registered "
+                    f"release {registered!r}"], []
+        fingerprint = entry.get("source_fingerprint") or {}
+        steps.append(f"{current} was made from {entry.get('source_release_id')} by {entry.get('tool')} "
+                     f"({entry.get('reason')!r}; source fingerprint {fingerprint.get('n_files')} files "
+                     f"{str(fingerprint.get('sha256'))[:16]}…), at {entry.get('at')}")
+        current = entry.get("source_release_id")
+        if current == registered:
+            return [], [f"the registry's Validation Record names {registered}, but the live Store is "
+                        f"{reported}, changed in place after registration without a new record: "
+                        + "; ".join(steps)
+                        + ". The archive keeps the live Store and the record it replaces together"]
+    return [f"the live Store {reported!r} is not the registered release {registered!r}, and its engine lineage "
+            "does not reach it"], []
+
+
 def bundle_errors(b: Bundle, candidate: Mapping[str, Any]) -> list[str]:
     """`bundle_agreement`'s refusals with no deviation accepted."""
     return bundle_agreement(b, candidate).errors
@@ -754,6 +797,6 @@ def judge_findings(findings: Sequence[Mapping[str, Any]], accepted: Sequence[str
 
 __all__ = [
     "ACCEPTANCE_SCHEMA", "Acceptance", "Agreement", "COPIED_COLUMNS", "DECIDED_COLUMN", "CorrectionReviewRefused", "File", "Link", "PhysicalRows", "Release",
-    "Review", "SAMPLE_SIZE_EXCLUSION_COLUMN", "UnrecordedExclusion", "bundle_agreement", "bundle_errors", "stores_n", "check_map", "drop_ids", "expected_map",
+    "Review", "SAMPLE_SIZE_EXCLUSION_COLUMN", "UnrecordedExclusion", "bundle_agreement", "bundle_errors", "registered_parent", "stores_n", "check_map", "drop_ids", "expected_map",
     "judge_findings", "load_acceptance", "manifest_ids", "map_ids", "review",
 ]

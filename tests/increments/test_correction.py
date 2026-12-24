@@ -1244,5 +1244,43 @@ class TestTheBundleAgreesWithThePhysicalRelease(CorrectionTestCase):
         self.assertIn("regenerate the bundle from its reviewed inputs", " ".join(errors))
 
 
+class TestTheLiveParentIsBoundToTheRegistry(unittest.TestCase):
+    """The live parent is the registered release, or its in-place descendant, named (#619: OGS-00011's 13 Dec repair)."""
+
+    def repair(self, **changes: Any) -> dict[str, Any]:
+        return {"tool": "opengwasdb repair-sample-sizes", "reason": "per-variant N written into 955 Analyses",
+                "source_release_id": "OGS-00042", "source_fingerprint": _fp("8"), "added": [], "dropped": [],
+                "n_analyses_before": 5, "n_analyses_after": 5, "at": "2026-12-13T14:32:25Z", **changes}
+
+    def parent(self, *lineage: dict[str, Any]) -> dict[str, Any]:
+        return {"release_id": "OGS-00042-n", "provenance": {"lineage": list(lineage)}}
+
+    def test_the_registered_release_itself_is_bound(self) -> None:
+        self.assertEqual(correction_review.registered_parent({"release_id": "OGS-00042"}, "OGS-00042"), ([], []))
+
+    def test_an_in_place_repair_of_the_registered_release_is_a_named_deviation(self) -> None:
+        errors, deviations = correction_review.registered_parent(self.parent(self.repair()), "OGS-00042")
+        self.assertEqual(errors, [])
+        self.assertEqual(len(deviations), 1)
+        self.assertIn("names OGS-00042, but the live Store is OGS-00042-n, changed in place after registration",
+                      deviations[0])
+        self.assertIn("by opengwasdb repair-sample-sizes ('per-variant N written into 955 Analyses'", deviations[0])
+
+    def test_a_step_that_changed_analyses_refuses(self) -> None:
+        errors, _ = correction_review.registered_parent(self.parent(self.repair(dropped=["A1"])), "OGS-00042")
+        self.assertIn("which changed its Analyses", errors[0])
+        errors, _ = correction_review.registered_parent(self.parent(self.repair(n_analyses_before=4)), "OGS-00042")
+        self.assertIn("which changed its Analyses", errors[0])
+
+    def test_a_lineage_that_does_not_reach_the_registered_release_refuses(self) -> None:
+        errors, _ = correction_review.registered_parent(self.parent(self.repair(source_release_id="OTHER")),
+                                                        "OGS-00042")
+        self.assertIn("does not reach it", errors[0])
+        errors, _ = correction_review.registered_parent(self.parent(), "OGS-00042")
+        self.assertIn("does not reach it", errors[0])
+        errors, _ = correction_review.registered_parent(self.parent(self.repair()), None)
+        self.assertIn("names no published release", errors[0])
+
+
 if __name__ == "__main__":
     unittest.main()
