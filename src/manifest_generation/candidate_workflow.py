@@ -1242,9 +1242,6 @@ class ResolverRow:
         return {name: getattr(self, name) for name in RESOLVER_MANIFEST_COLUMNS}
 
 
-_INTEGER = re.compile(r"[0-9]+")
-
-
 def _case_counts_of(
     analysis_id: str, metadata: Any, tier: Any, config: "CandidateConfiguration"
 ) -> tuple[str, str]:
@@ -1253,18 +1250,74 @@ def _case_counts_of(
     override = config.case_count_overrides.get(analysis_id)
     if override is None:
         return (metadata.sample_size if metadata else ""), (metadata.n_cases if metadata else "")
-    controls = (metadata.n_controls if metadata else "").strip()
+    controls = _whole_count((metadata.n_controls if metadata else ""))
     if tier.sample_size_kind != "case_control":
         raise CandidateError(
             f"{analysis_id}: release_policy.case_count_overrides names an Analysis whose method "
             "tier is not case-control, so it has no case count"
         )
-    if not _INTEGER.fullmatch(controls):
+    if controls is None:
         raise CandidateError(
             f"{analysis_id}: release_policy.case_count_overrides needs a whole-number n_controls "
-            f"to derive sample_size, not {controls!r}"
+            f"to derive sample_size, not {(metadata.n_controls if metadata else '')!r}"
         )
-    return str(int(override.value) + int(controls)), override.value
+    return str(int(override.value) + controls), override.value
+
+
+def _whole_count(cell: str) -> int | None:
+    """A recorded count read exactly (``4000`` and ``4000.0`` alike), or ``None`` if it is not a
+    non-negative whole number. The cell itself is never rewritten."""
+    try:
+        number = Decimal(cell.strip())
+    except InvalidOperation:
+        return None
+    if not number.is_finite() or number < 0 or number != number.to_integral_value():
+        return None
+    return int(number)
+
+
+def source_keyed_policy(
+    rows: Sequence[SourceInventoryRow],
+    config: "CandidateConfiguration",
+    metadata: Mapping[str, AnalysisMetadata],
+    *,
+    refuse_unknown: bool = True,
+) -> "CandidateConfiguration":
+    """``config`` with its reviewed ``analysis_id`` tables re-keyed from registry ids to source ids.
+
+    The reviewed tables name an Analysis by the id the Store reports (``analyses.tsv``'s
+    ``analysis_id``, which a connector may declare apart from the source's, #288). Resolution
+    and the resolver manifest are keyed by the source id, so each table is resolved
+    against the ready Analyses' registry ids here, once, before anything reads it. A
+    case-count override or column exclusion naming no ready Analysis's registry id is refused.
+    """
+    by_registry = {
+        (metadata[row.analysis_id].store_analysis_id if row.analysis_id in metadata else "")
+        or row.analysis_id: row.analysis_id
+        for row in rows
+        if row.ready
+    }
+    for table, listed in (
+        ("case_count_overrides", config.case_count_overrides),
+        ("sample_size_column_exclusions", config.sample_size_column_exclusions),
+    ):
+        unknown = sorted(set(listed) - set(by_registry))
+        if unknown and refuse_unknown:
+            raise CandidateError(
+                f"{', '.join(unknown)}: release_policy.{table} lists an Analysis the release does not "
+                "include (no ready Analysis is registered under that id)"
+            )
+
+    def rekey(table: Mapping[str, Any]) -> dict[str, Any]:
+        return {by_registry[key]: value for key, value in table.items() if key in by_registry}
+
+    return replace(
+        config,
+        case_count_overrides=rekey(config.case_count_overrides),
+        sample_size_column_exclusions=rekey(config.sample_size_column_exclusions),
+        maf_threshold_overrides=rekey(config.maf_threshold_overrides),
+        p_value_tests=rekey(config.p_value_tests),
+    )
 
 
 def derive_resolver_manifest(
@@ -1281,17 +1334,7 @@ def derive_resolver_manifest(
     reconstructed from an accession -- and the total N comes from the resolved
     metadata. ``data_file`` is used verbatim; nothing here opens it.
     """
-    built = {row.analysis_id for row in rows if row.ready}
-    for table, listed in (
-        ("case_count_overrides", config.case_count_overrides),
-        ("sample_size_column_exclusions", config.sample_size_column_exclusions),
-    ):
-        unknown = sorted(set(listed) - built)
-        if unknown:
-            raise CandidateError(
-                f"{', '.join(unknown)}: release_policy.{table} lists an Analysis "
-                "the release does not include (absent from the inventory, or not ready)"
-            )
+    config = source_keyed_policy(rows, config, metadata)
     declarations = read_imputation_score_declarations(
         config.imputation_score_declarations,
         (row.analysis_id for row in rows),
@@ -2875,6 +2918,9 @@ def apply_release_policy(
             "without them no Analysis can show an applied MAF floor, and every one "
             "would be excluded as not_maf_filtered"
         )
+    # derive_resolver_manifest has refused unknown ids on the whole inventory; an
+    # Increment's roster is narrower than the tables, which also name its parent's Analyses.
+    config = source_keyed_policy(rows, config, metadata, refuse_unknown=False)
     declaration_by_id = {row.analysis_id: row for row in manifest_rows}
     outcomes: list[AnalysisOutcome] = []
     for row in rows:
@@ -3205,8 +3251,12 @@ def build_candidate_tables(
             duplicate_membership[analysis_id] = label
 
     outcome_by_id = {outcome.analysis_id: outcome for outcome in outcomes}
+    emitted_config = source_keyed_policy(
+        [outcome.row for outcome in outcomes], config,
+        {outcome.analysis_id: outcome.metadata for outcome in outcomes}, refuse_unknown=False,
+    )
     analyses_rows = [
-        _analyses_row(index, outcome, config) for index, outcome in enumerate(outcomes)
+        _analyses_row(index, outcome, emitted_config) for index, outcome in enumerate(outcomes)
     ]
 
     readiness_rows: list[dict[str, str]] = []

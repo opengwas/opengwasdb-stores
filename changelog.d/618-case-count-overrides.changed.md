@@ -13,3 +13,8 @@
   column exclusions and keeps its metadata `sample_size` of 429. A receipt written before this
   change is stale: re-run `resolve` (every record is reused except the three whose
   `sample_size` changed).
+  The reviewed policy tables (`p_value_tests`, `maf_threshold_overrides`, `sample_size_column_exclusions`,
+  `case_count_overrides`) name an Analysis by its registry (Store) `analysis_id`, which a connector may
+  declare apart from the source's; the generator resolves each to the source id before resolution, so a
+  row never lands on a different Analysis. `n_controls` is read exactly, so `4000.0` counts as 4000 and
+  its recorded spelling is kept.

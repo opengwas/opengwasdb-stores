@@ -1773,6 +1773,86 @@ class CandidateWorkflowTests(unittest.TestCase):
                 self.assertIn(listed, str(caught.exception))
                 self.assertIn(expected, str(caught.exception))
 
+    def _derived_with_registry_ids(self, ids: dict[str, str]) -> dict[str, ResolverRow]:
+        """The manifest where each source id in ``ids`` is registered under the given id."""
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(self.fixture.inventory_path)
+        metadata = read_analysis_metadata(
+            self.fixture.provenance_path, (row.analysis_id for row in rows if row.ready)
+        )
+        metadata = {
+            key: replace(found, store_analysis_id=ids.get(key, found.store_analysis_id))
+            for key, found in metadata.items()
+        }
+        return {row.analysis_id: row for row in derive_resolver_manifest(rows, config, metadata)}
+
+    def test_reviewed_policy_is_keyed_by_the_registry_id_not_the_source_id(self) -> None:
+        """Source GCST90000004 is registered as GCST90000005; source GCST90000005 under a namespaced id."""
+        registry = {"GCST90000004": "GCST90000005", "GCST90000005": "ns:GCST90000005"}
+        self._set_maf_threshold(0.005)
+        self._override_maf("GCST90000005\t0.1\tlow-frequency rows (fixture)\n")
+        self._declare_p_value_tests("GCST90000005\tmr_mega\tMR-MEGA (fixture)\n")
+        self._override_case_count("GCST90000005\t555\tcase count (fixture)\n", exclude="GCST90000005")
+        by_source = self._derived_with_registry_ids(registry)
+        # The registry id GCST90000005 is source GCST90000004's, so that is the Analysis changed.
+        self.assertEqual(by_source["GCST90000004"].sample_size, "4555")
+        self.assertEqual(by_source["GCST90000004"].maf_threshold, "0.1")
+        self.assertEqual(by_source["GCST90000004"].p_value_test, "mr_mega")
+        self.assertEqual(by_source["GCST90000005"].sample_size, "9000")
+        self.assertEqual(by_source["GCST90000005"].maf_threshold, "0.005")
+        self.assertEqual(by_source["GCST90000005"].p_value_test, "wald_1df")
+        # The namespaced Analysis is reachable only by its registry id.
+        self._override_case_count("ns:GCST90000005\t100\tcase count (fixture)\n", exclude="ns:GCST90000005")
+        self.assertEqual(self._derived_with_registry_ids(registry)["GCST90000005"].sample_size, "4600")
+        # A source id that is no longer anyone's registry id is not in the release.
+        self._override_case_count("GCST90000004\t100\tcase count (fixture)\n", exclude="GCST90000004")
+        with self.assertRaises(CandidateError) as caught:
+            self._derived_with_registry_ids(registry)
+        self.assertIn("GCST90000004", str(caught.exception))
+        self.assertIn("does not include", str(caught.exception))
+
+    def test_the_emitted_row_of_a_registered_under_another_id_analysis_carries_its_policy(self) -> None:
+        """The exclusion reason and p-value test follow the Analysis the registry id names, at emit."""
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        rows = [row for row in read_inventory(self.fixture.inventory_path) if row.analysis_id == "GCST90000004"]
+        metadata = read_analysis_metadata(self.fixture.provenance_path, ["GCST90000004"])
+        metadata = {"GCST90000004": replace(metadata["GCST90000004"], store_analysis_id="GCST90000005")}
+        self._override_case_count("GCST90000005\t555\tcase count (fixture)\n", exclude="GCST90000005")
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        outcomes = apply_release_policy(
+            rows, config, metadata, {"GCST90000004": _synthetic_resolver_record()},
+        )
+        self.assertEqual(
+            (outcomes[0].sample_size, outcomes[0].n_cases, outcomes[0].store_analysis_id),
+            ("4555", "555", "GCST90000005"),
+        )
+
+    def test_a_case_count_override_accepts_a_whole_decimal_n_controls_and_keeps_its_spelling(self) -> None:
+        self._override_case_count("GCST90000004\t555\tcase count (fixture)\n")
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(self.fixture.inventory_path)
+        metadata = read_analysis_metadata(
+            self.fixture.provenance_path, (row.analysis_id for row in rows if row.ready)
+        )
+        for spelling, expected in (("4000.0", "4555"), (" 4000 ", "4555"), ("4e3", "4555")):
+            with self.subTest(n_controls=spelling):
+                changed = dict(metadata, GCST90000004=replace(metadata["GCST90000004"], n_controls=spelling))
+                manifest = {r.analysis_id: r for r in derive_resolver_manifest(rows, config, changed)}
+                self.assertEqual(manifest["GCST90000004"].sample_size, expected)
+        selected = [row for row in rows if row.analysis_id == "GCST90000004"]
+        changed = {"GCST90000004": replace(metadata["GCST90000004"], n_controls="4000.0")}
+        outcome = apply_release_policy(
+            selected, config, changed, {"GCST90000004": _synthetic_resolver_record()},
+        )[0]
+        self.assertEqual((outcome.n_controls, outcome.n_cases, outcome.sample_size), ("4000.0", "555", "4555"))
+        for bad in ("4000.5", "abc", "", "-4000", "inf", "nan"):
+            with self.subTest(n_controls=bad):
+                changed = dict(metadata, GCST90000004=replace(metadata["GCST90000004"], n_controls=bad))
+                with self.assertRaises(CandidateError) as caught:
+                    derive_resolver_manifest(rows, config, changed)
+                self.assertIn("GCST90000004", str(caught.exception))
+                self.assertIn("whole-number n_controls", str(caught.exception))
+
     def test_a_case_count_override_without_its_column_exclusion_is_refused(self) -> None:
         self._override_case_count("GCST90000004\t555\tr\n", exclude="GCST90000005")
         with self.assertRaises(CandidateError) as caught:
