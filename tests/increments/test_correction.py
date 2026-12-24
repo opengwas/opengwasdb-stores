@@ -1152,8 +1152,15 @@ class TestThePhysicalReview(unittest.TestCase):
     def test_validation_warnings_are_accepted_only_by_their_exact_message(self) -> None:
         carried, refused = correction_review.judge_findings(
             [{"severity": "warning", "rule": "r", "message": "w"}, {"severity": "warning", "rule": "r", "message": "w"},
-             {"severity": "skip", "rule": "s", "message": "x"}], ["w"])
+             {"severity": "skip", "rule": "s", "message": "x"}], ["w"], ["s"])
         self.assertEqual((carried, refused), (["w"], ["r: w"]))
+
+    def test_a_skipped_check_is_accepted_only_by_its_rule(self) -> None:
+        findings = [{"severity": "skip", "rule": "completion.recorded_total", "message": "not run"},
+                    {"severity": "skip", "rule": "maps.ld", "message": "not run"}]
+        self.assertEqual(correction_review.judge_findings(findings, [], ["completion.recorded_total"]),
+                         ([], ["maps.ld (skipped): not run"]))
+        self.assertEqual(len(correction_review.judge_findings(findings, [])[1]), 2)
 
 
 class TestTheBundleAgreesWithThePhysicalRelease(CorrectionTestCase):

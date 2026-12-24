@@ -1005,7 +1005,7 @@ Under the release's run lock, `publish_correction` then works in this order:
 
 1. It refuses leftovers as every staged publication does: a `.partial`, a marker, a `.backup`, a records snapshot, or a completion checkpoint or start record. It also refuses a staged path that is not beside the Store, proof files that changed, a review or bundle refusal, a `release_id` the Store has served, and a runtime that does not match the replaced phase's. A refusal writes nothing.
 2. It snapshots `records/`, renames the candidate to `.partial`, and writes the `correction` step record.
-3. It runs the replaced phase's planned `validate` step on `.partial`, and refuses any error and any warning the owner did not accept.
+3. It runs the replaced phase's planned `validate` step on `.partial`. It refuses any error, any warning the owner did not accept by its exact message, and any skipped check the owner did not accept by its rule.
 4. It publishes through `register.complete_publication`. The Validation Record carries a `correction` block with the acceptance, the review summary, the deviations and the carried warnings. The marker carries the candidate's `release_id`, fingerprint and content digest, marked as a correction.
 
 The old release is archived under `replaced/<UTC>/` as any republication's is.

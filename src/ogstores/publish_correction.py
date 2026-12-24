@@ -200,7 +200,8 @@ def _correction_record(p: _Publication) -> dict[str, Any]:
     return {**result.to_dict(), "correction": p.acceptance.record()}
 
 
-def _judge(record: Mapping[str, Any] | None, accepted: tuple[str, ...]) -> tuple[str, list[str], list[str]]:
+def _judge(record: Mapping[str, Any] | None, accepted: tuple[str, ...],
+           accepted_skips: tuple[str, ...] = ()) -> tuple[str, list[str], list[str]]:
     """This run's verdict and warnings, and the warnings it carried as accepted; refuses anything else."""
     if record is None or record.get("exit_code") != 0 or record.get("success") is not True:
         try:
@@ -214,10 +215,10 @@ def _judge(record: Mapping[str, Any] | None, accepted: tuple[str, ...]) -> tuple
             if errors else f"the validate step failed: {str((record or {}).get('stderr') or '')[-2000:]}")
     status, warnings, _errors = register.validate_verdict(dict(record))
     findings = json.loads(str(record.get("stdout"))).get(register.VALIDATE_FINDINGS_KEY) or []
-    carried, refused = correction_review.judge_findings(findings, accepted)
+    carried, refused = correction_review.judge_findings(findings, accepted, accepted_skips)
     if refused:
         raise register.RegisterError(
-            f"the staged correction has {len(refused)} warning(s) the acceptance record does not accept: "
+            f"the staged correction has {len(refused)} finding(s) the acceptance record does not accept: "
             + "; ".join(refused[:10]))
     return status, warnings, carried
 
@@ -315,7 +316,8 @@ def publish_correction(
         run.write_record_atomically(_correction_record(p), paths.record_path(store_id, CORRECTION_STEP, root=root))
         run.execute_step(p.validate_step, store_id, artifact_root=root, check=False)
         validate_record = run.load_record(store_id, p.validate_step.name, root=root)
-        status, warnings, carried = _judge(validate_record, p.acceptance.accepted_warnings)
+        status, warnings, carried = _judge(validate_record, p.acceptance.accepted_warnings,
+                                           p.acceptance.accepted_skips)
         validation, marker = _assemble(p, validate_record or {}, status, warnings, carried, snapshot)
         published["validation"] = validation
         return marker

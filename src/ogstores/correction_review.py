@@ -771,13 +771,24 @@ def bundle_errors(b: Bundle, candidate: Mapping[str, Any]) -> list[str]:
     return bundle_agreement(b, candidate).errors
 
 
-def judge_findings(findings: Sequence[Mapping[str, Any]], accepted: Sequence[str]) -> tuple[list[str], list[str]]:
-    """The warnings accepted, each by its exact message once per accepted copy, and those that are not."""
+def judge_findings(findings: Sequence[Mapping[str, Any]], accepted: Sequence[str],
+                   accepted_skips: Sequence[str] = ()) -> tuple[list[str], list[str]]:
+    """The warnings accepted, each by its exact message once per accepted copy, and the findings that are not.
+
+    A skipped check is accepted only by its rule (`accepted_skips`): the owner
+    accepted, for instance, `completion.recorded_total` going unjudged, not any
+    other check going unrun.
+    """
     available = list(accepted)
     carried: list[str] = []
     refused: list[str] = []
     for item in findings:
-        if item.get("severity") != "warning":
+        severity = item.get("severity")
+        if severity == "skip":
+            if item.get("rule") not in accepted_skips:
+                refused.append(f"{item.get('rule')} (skipped): {item.get('message')}")
+            continue
+        if severity != "warning":
             continue
         message = str(item.get("message"))
         if message in available:
