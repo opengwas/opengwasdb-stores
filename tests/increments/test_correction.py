@@ -1237,6 +1237,14 @@ class TestTheBundleAgreesWithThePhysicalRelease(CorrectionTestCase):
                                       "analyses.tsv: the release decides sample_size_scope, and the Analysis "
                                       "Catalog takes the release's (#618)"])
 
+    def test_a_sidecar_out_of_step_with_analyses_tsv_is_refused_by_the_contract(self) -> None:
+        sidecar = self.root / "sidecars" / "quality_checks.tsv"
+        self.assertTrue(sidecar.is_file(), "the fixture bundle carries a Quality Check sidecar")
+        lines = sidecar.read_text().splitlines(keepends=True)
+        sidecar.write_text("".join(lines[:-1]))
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertTrue(any(e.startswith("bundle-check: ") for e in errors), errors)
+
     def test_a_bundle_without_the_column_is_regenerated(self) -> None:
         shutil.rmtree(self.root)
         self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS)

@@ -161,23 +161,22 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
 
 
 def physical_rows(staged: Path) -> dict[str, dict[str, str]]:
-    """The staged release's own `analyses.tsv` rows by Analysis id, from one pinned read.
+    """The staged release's own `analyses.tsv` rows by Analysis id, read once.
 
-    The engine reports no per-Analysis sample size or scope; the Analysis
-    Catalog's snapshot reader is the one that already binds rows to the
-    physical release (#616). The engine quotes cells as CSV, so they are read
-    as CSV. An id on two rows is refused.
+    The engine reports no per-Analysis sample size or scope, so this one table
+    is read from the release itself, which the run holds under its release
+    lock. The engine quotes cells as CSV, so they are read as CSV. An id on
+    two rows is refused.
     """
     import csv
     import io
 
-    from analysis_catalog.store_snapshot import read_snapshot_at
-
-    snapshot = read_snapshot_at(staged)
-    if snapshot.error is not None or snapshot.analyses is None:
-        raise correction_review.CorrectionReviewRefused(snapshot.error or f"{staged} holds no analyses.tsv")
+    try:
+        text = (staged / "analyses.tsv").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise correction_review.CorrectionReviewRefused(f"cannot read {staged}/analyses.tsv: {exc}") from exc
     rows: dict[str, dict[str, str]] = {}
-    for row in csv.DictReader(io.StringIO(snapshot.analyses.decode("utf-8"), newline=""), delimiter="\t"):
+    for row in csv.DictReader(io.StringIO(text, newline=""), delimiter="\t"):
         analysis_id = row.get("analysis_id") or ""
         if analysis_id in rows:
             raise correction_review.CorrectionReviewRefused(f"{staged}/analyses.tsv holds {analysis_id!r} twice")

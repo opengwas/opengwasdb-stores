@@ -35,11 +35,10 @@ records, apart from an owner-accepted `UnrecordedExclusion`, returned as a
 named deviation; the exclusion and quality sidecars agree. `judge_findings` accepts a
 validation warning only by its exact accepted message.
 
-It reads no Store file itself, and writes nothing. The one physical fact
-the engine does not report, an unrecorded deviation's `sample_size`, is
-read by the caller through the Analysis Catalog's pinned snapshot reader
-(`analysis_catalog.store_snapshot.read_snapshot_at`), the reader that already
-binds Catalog rows to the physical release (#616), for those Analyses only.
+It reads no Store file itself, and writes nothing. The physical facts the
+engine does not report, each Analysis's `sample_size` and scope, come from
+the release's own `analyses.tsv`, which the caller reads once
+(`publish_correction.physical_rows`).
 """
 
 from __future__ import annotations
@@ -652,26 +651,20 @@ def bundle_agreement(b: Bundle, candidate: Mapping[str, Any], *,
                           for p in problems]
             else:
                 deviations.append(deviation.describe())
-    for relative, one_each in ((EXCLUSIONS_SIDECAR, False), ("sidecars/quality_checks.tsv", True)):
-        path = b.root / relative
-        if not path.is_file():
-            continue
+    # The contract (`bundle.check`) holds the sidecars to analyses.tsv row by row, so with the
+    # active rows equal to the physical map they describe the physical release too.
+    found += [f"bundle-check: {e}" for e in bundle_module.check(b)]
+    path = b.root / EXCLUSIONS_SIDECAR
+    if path.is_file():
         try:
             sheader, sbody = bundle_module.read_sidecar_rows(path)
         except ValueError as exc:
-            found.append(f"{relative}: {exc}")
-            continue
-        if "analysis_id" not in sheader:
-            continue
-        ids = Counter(r[sheader.index("analysis_id")] for r in sbody)
-        if not one_each:
-            clash = sorted(set(ids) & set(physical))
-            if clash:
-                found.append(f"{relative} excludes {len(clash)} physical Analyses: {clash[:10]}")
+            found.append(f"{EXCLUSIONS_SIDECAR}: {exc}")
         else:
-            absent = sorted(a for a in physical if ids.get(a, 0) != 1)
-            if absent:
-                found.append(f"{relative} has no single row for {len(absent)} physical Analyses: {absent[:10]}")
+            if "analysis_id" in sheader:
+                clash = sorted({r[sheader.index("analysis_id")] for r in sbody} & set(physical))
+                if clash:
+                    found.append(f"{EXCLUSIONS_SIDECAR} excludes {len(clash)} physical Analyses: {clash[:10]}")
     if physical_rows is not None:
         found += _row_errors(rows, physical, physical_rows, notes)
     return Agreement(found, deviations, notes)

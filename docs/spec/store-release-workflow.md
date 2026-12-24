@@ -987,7 +987,7 @@ A refusal names the count, the missing and extra ids and the first index differe
 `correction_review.bundle_agreement` then holds the registry's Release Bundle to the physical release by id:
 
 - every active `analyses.tsv` row is a physical Analysis, and every physical Analysis has one active row;
-- `exclusions.tsv` names no physical Analysis, and `quality_checks.tsv` has one row for each;
+- the bundle passes its contract, `bundle.check`, which holds its sidecars to `analyses.tsv` row by row, and `exclusions.tsv` names no physical Analysis;
 - each reviewed opt-out of per-variant N (`sample_size_column_exclusion_reason`) is the one the release records in `provenance.sample_size.excluded`, byte for byte.
 
 The one exception is an `unrecorded_exclusions` entry. It is accepted only when all of these hold:
@@ -995,7 +995,9 @@ The one exception is an `unrecorded_exclusions` entry. It is accepted only when 
 - the bundle row carries its reason and reviewed `sample_size`;
 - the release records no opt-out for it;
 - the release stores no per-variant N for it: the Analysis is in neither `provenance.sample_size.analyses` nor `sample_size_repair.flagged`;
-- the release's own row keeps that `sample_size`. This is read once through the Analysis Catalog's pinned snapshot reader, the only physical fact here that `info` does not report.
+- the release's own row keeps that `sample_size`.
+
+The release's own `analyses.tsv` is read once for the facts `info` does not report. Given it, each active row's `sample_size_kind`, `sample_size`, `n_cases` and `n_controls` must equal the release's. The build decides `sample_size_scope`, so a difference there is reported in the Validation Record's `correction.reconciled`, counted by value. The Analysis Catalog takes the release's value (#618).
 
 It is returned as a named deviation in the Validation Record's `correction.deviations`, never passed silently.
 
