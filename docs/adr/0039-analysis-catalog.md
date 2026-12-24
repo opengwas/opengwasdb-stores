@@ -74,7 +74,7 @@ decides:
 6. Release Status is validated, and Access Posture is neither public nor controlled — refused
 7. Release Status is validated, superseded or withdrawn, and observed.n_analyses is missing or not an integer — refused
 8. the admitted Release Manifest count differs from observed.n_analyses — refused
-9. a manifest or Validation Record value cannot be stored exactly, or check() tolerates ':' in an analysis_id under #319 — refused
+9. an input value cannot be stored exactly, or check() tolerates ':' in an analysis_id under #319 — refused
 10. Release Status is superseded or withdrawn — placeholder
 11. Release Status is validated — listed
 
@@ -273,3 +273,28 @@ hashes every bundle file, so an Increment Bundle that is emitted or accepted
 but not published gives a new version whose membership is unchanged.
 Membership changes only when the increment route folds the increment into
 `analyses.tsv`.
+
+## Amendment, 18 Dec 2026: the five Store-built Analysis measurements (#616)
+
+The Inputs decision's Release Manifest authority remains unchanged for
+membership and Analytical Metadata. Five measurements that only Store Release
+Build produces are now carried from the built Store Release's own
+`analyses.tsv`: `completion_observed_maf_floor`,
+`completion_n_below_floor_total`, `observed_maf_floor`, `n_loci_5e8` and
+`n_unclumped_5e8`. The builder pins each Store directory and reads that one
+small table and its identity into memory once, joining the table by
+`analysis_id`; the same bytes feed the version and rows, and an inconsistent
+snapshot is retried once before that Store is refused. A live Store missing
+between publication's two renames is part of that unstable path, never
+ordinary absence. The builder opens no association payload. This is the
+sidecar-of-OpenGWASDB-output route the Consequences section reserved, and
+supersedes its statement that no per-Analysis built-Store facts are carried.
+
+Absent tables, columns, rows and cells remain `NULL`; in particular an
+Observed-Only Store has no completion floor, and older Stores may have no
+clump counts. A path that now holds another physical `release_id` supplies no
+values to the earlier registered release. The Store Root is deployment
+configuration. An output-only `--artifact-root` override does not redirect
+these reads, while an isolated stage reads its own staged Stores. Each built
+table and its release identity are hashed into the Catalog version, so changed
+measurements cannot leave a stale cached version.

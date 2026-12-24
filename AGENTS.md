@@ -5,6 +5,14 @@ Read [CONTRIBUTING.md](./CONTRIBUTING.md) before making changes. Work targets
 changes a source (`src/`, `workflow/`, `tools/`, `resources/`, `stores/`) adds a
 `changelog.d/` fragment or carries the `no-changelog` label.
 
+## Performance is the product
+
+This pipeline exists to build large GWAS Stores fast: **correct but slow is a defect.**
+Every step uses all its workers, and never re-reads a Store per Analysis: read each plane
+or file once, in bands, and record derived values for later steps. Vectorise. Give each
+step a budget and measure it at real scale; small fixtures prove logic, not speed. See
+[opengwasdb's rule](https://github.com/opengwas/opengwasdb/blob/main/CONTRIBUTING.md#performance-is-the-product).
+
 ## Merging
 
 A ruleset protects `main`: a pull request, and green `pixi test + docs smoke

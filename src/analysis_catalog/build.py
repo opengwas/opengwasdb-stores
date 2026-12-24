@@ -3,7 +3,8 @@
 `build_catalog` is the one entry point. It reads every registered bundle through
 the Release Bundle contract, decides each one under the serving policy, and
 publishes a version under `<artifact-root>/catalog/` unless that version is
-already there. It never opens a Store (ADR 0023).
+already there. Its only Store reads are one pinned metadata snapshot per
+Store, never association data (ADRs 0023 and 0039, as amended by #616).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from ogstores import paths
 from analysis_catalog import database, publish, report, summary
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import Decision, decide
+from analysis_catalog.store_snapshot import StoreSnapshot, read_store_snapshots
 
 
 @dataclass(frozen=True)
@@ -45,12 +47,17 @@ def build_catalog(
     staged: bool = False,
     built_at: str | None = None,
     renderer: Callable[[Path], None] = summary.render,
+    store_root: Path | str | None = None,
 ) -> BuildResult:
     """Publish the catalog version for `registry` under `artifact_root`.
 
     `renderer` writes `summary.html` into the version directory once its other
     files are there. It raises to refuse the build: the version is not promoted
     and `current` stays where it was.
+
+    `store_root` locates the built Stores' per-Analysis tables and defaults to
+    the output root for direct fixture builds. The CLI supplies the deployment
+    Store Root independently of an output-only override (#616).
 
     With `staged=True`, both paths are checked against the serving deployment
     and the built-in renderer uses scratch space inside the partial version.
@@ -62,6 +69,10 @@ def build_catalog(
         paths.require_no_serving_aliases((publish.catalog_dir(artifact_root), registry))
     else:
         registry, artifact_root = Path(registry), Path(artifact_root)
+    # Tests and direct callers keep their fixture Stores beside the output. The
+    # CLI passes the deployment's Store Root explicitly when publishing into a
+    # scratch Artifact Root, so output placement cannot hide the source values.
+    store_root = artifact_root if store_root is None else Path(store_root)
     if renderer is summary.render:
         summary.quarto_path()
         if staged:
@@ -71,7 +82,10 @@ def build_catalog(
     ld_rows = ld_resource_rows(registry)
     # The version is a function of the inputs alone, so a rebuild that finds it
     # returns before reading any manifest row.
-    version = publish.compute_version(registry, store_ids)
+    # One pinned snapshot feeds both the version and the rows. A publication
+    # replacing the Store between those phases cannot mix two releases (#616).
+    store_snapshots = read_store_snapshots(store_ids, store_root)
+    version = publish.compute_version(registry, store_ids, store_snapshots=store_snapshots)
     final = publish.versions_dir(artifact_root) / version
     if final.is_dir():
         try:
@@ -93,6 +107,7 @@ def build_catalog(
         decisions = _write_version(
             partial, registry, store_ids, ld_rows, version=version, built_at=built_at, registry_commit=commit,
             previous=(publish.versions_dir(artifact_root) / previous, previous) if previous else None,
+            store_snapshots=store_snapshots,
         )
         renderer(partial)
         # The database is written with `synchronous = OFF`, so flush it and every
@@ -132,11 +147,19 @@ def _write_version(
     built_at: str,
     registry_commit: str | None,
     previous: tuple[Path, str] | None,
+    store_snapshots: Mapping[str, StoreSnapshot],
 ) -> tuple[Decision, ...]:
     path = directory / database.DATABASE
     decisions = database.write_database(
         path,
-        (decide(release_bundle.load(store_id, registry_root=registry), registry) for store_id in store_ids),
+        (
+            decide(
+                release_bundle.load(store_id, registry_root=registry),
+                registry,
+                store_snapshots[store_id],
+            )
+            for store_id in store_ids
+        ),
         version=version, built_at=built_at, registry_commit=registry_commit, ld_rows=ld_rows,
     )
     change = None
