@@ -215,9 +215,9 @@ class ReleaseConfig:
     #: The reviewed per-Analysis MAF floors that replace ``defaults.maf_threshold``
     #: (``release_policy.maf_threshold_overrides``, opengwasdb#371), or ``None``.
     maf_threshold_overrides_path: Path | None
-    #: The reviewed per-Analysis ``sample_size`` that replaces the study metadata's
-    #: (``release_policy.sample_size_overrides``, opengwasdb#579), or ``None``.
-    sample_size_overrides_path: Path | None
+    #: The reviewed per-Analysis ``n_cases`` that replaces the study metadata's
+    #: (``release_policy.case_count_overrides``, opengwasdb#579), or ``None``.
+    case_count_overrides_path: Path | None
     quality_check_overrides: Mapping[str, Any]
     reference_resources: Mapping[str, ReferenceResource]
     ancestry_reference_resource_id: str
@@ -322,7 +322,7 @@ RELEASE_POLICY_OPTIONAL = (
     "store_composition", "trust_source_ancestry_without_af", "imputation_score_declarations",
     "maf_filter_exempt_genotyping_technologies", "maf_filter_exempt_analyses",
     "effect_placeholder_exclusions", "keep_unassigned_ancestry_as_warning",
-    "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed", "sample_size_overrides",
+    "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed", "case_count_overrides",
 )
 RESOURCE_REQUIRED = ("resource_id", "kind", "location")
 RESOURCE_OPTIONAL = (
@@ -887,8 +887,8 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         not_imputed_path=_optional_path(
             policy, "not_imputed", _where(path, "release_policy"), repo_root
         ),
-        sample_size_overrides_path=_optional_path(
-            policy, "sample_size_overrides", _where(path, "release_policy"), repo_root
+        case_count_overrides_path=_optional_path(
+            policy, "case_count_overrides", _where(path, "release_policy"), repo_root
         ),
         maf_threshold_overrides_path=_maf_threshold_overrides_path(
             policy, maf_threshold, _where(path, "release_policy"), repo_root

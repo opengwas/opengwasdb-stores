@@ -1392,6 +1392,13 @@ class CandidateWorkflowTests(unittest.TestCase):
                     "n column is 1 on every row, a placeholder, not a sample size; sample_size 429 "
                     "is the study metadata's (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)"
                 ),
+                **{
+                    analysis_id: (
+                        "the source's n column is the case count (n_cases), not the sample size "
+                        "(owner, 24 Dec 2026)"
+                    )
+                    for analysis_id in ("GCST90281162", "GCST90281170", "GCST90281177")
+                },
             },
         )
         release = yaml.safe_load(
@@ -1689,110 +1696,113 @@ class CandidateWorkflowTests(unittest.TestCase):
             "analysis_id\tmaf_threshold\treason\n", rows,
         )
 
-    def _override_sample_size(self, rows: str) -> Path:
+    def _override_case_count(self, rows: str, *, exclude: str = "GCST90000004 GCST90000005") -> Path:
+        """Write the case-count table; its Analyses are also column-excluded, as the release requires."""
+        self._set_policy_table(
+            "sample_size_column_exclusions", "sample-size-column-exclusions.tsv",
+            "analysis_id\treason\n",
+            "".join(f"{a}\tthe n column is the case count (fixture)\n" for a in exclude.split()),
+        )
         return self._set_policy_table(
-            "sample_size_overrides", "sample-size-overrides.tsv",
-            "analysis_id\tsample_size\treason\n", rows,
+            "case_count_overrides", "case-count-overrides.tsv", "analysis_id\tn_cases\treason\n", rows,
         )
 
-    def test_a_sample_size_override_replaces_the_metadata_in_manifest_and_analyses_tsv(self) -> None:
-        listed = "GCST90000001"
+    def test_a_case_count_override_sets_n_cases_and_derives_sample_size(self) -> None:
+        listed = "GCST90000004"  # case-control, n_controls 4000, metadata n_cases 4000
         before = {a: r.sample_size for a, r in self._derived().items()}
-        self._override_sample_size(f"{listed}\t555\tconstant n column (fixture)\n")
+        self._override_case_count(f"{listed}\t555\tn is the case count (fixture)\n")
         after = {a: r.sample_size for a, r in self._derived().items()}
-        self.assertEqual(after[listed], "555")
-        self.assertNotEqual(before[listed], "555")
+        self.assertEqual(after[listed], "4555")
         self.assertEqual({a: v for a, v in after.items() if a != listed},
                          {a: v for a, v in before.items() if a != listed})
         result = _run_cli(self.fixture)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         rows = {r["analysis_id"]: r for r in _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")}
-        self.assertEqual(rows[listed]["sample_size"], "555")
-        for analysis_id, row in rows.items():
-            if analysis_id != listed and row["sample_size"]:
-                self.assertEqual(row["sample_size"], before[analysis_id])
+        self.assertEqual(
+            (rows[listed]["n_cases"], rows[listed]["n_controls"], rows[listed]["sample_size"]),
+            ("555", "4000", "4555"),
+        )
+        self.assertIn("column", rows[listed]["sample_size_column_exclusion_reason"])
+        other = rows["GCST90000005"]
+        self.assertEqual((other["n_cases"], other["sample_size"]), ("4500", before["GCST90000005"]))
 
-    def test_a_sample_size_override_is_in_the_resolution_contract_with_its_reason(self) -> None:
-        self._override_sample_size("GCST90000001\t555\tconstant n column (fixture)\n")
+    def test_a_case_count_override_is_in_the_resolution_contract_with_its_reason(self) -> None:
+        self._override_case_count("GCST90000004\t555\tn is the case count (fixture)\n")
         result = _run_cli(self.fixture)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         run_root = self.fixture.work_root / STORE_ID / "resolver"
         contract = read_resolution_receipt(run_root / RECEIPT_FILENAME)["contract"]
         self.assertEqual(
-            contract["sample_size_overrides"],
-            {"GCST90000001": {"sample_size": "555", "reason": "constant n column (fixture)"}},
+            contract["case_count_overrides"],
+            {"GCST90000004": {"n_cases": "555", "reason": "n is the case count (fixture)"}},
         )
 
-    def test_a_sample_size_override_is_refused_when_it_cannot_stand(self) -> None:
+    def test_a_case_count_override_is_refused_when_it_cannot_stand(self) -> None:
         for rows, expected in (
-            ("GCST90000001\t0\tr\n", "sample_size must be a positive whole number"),
-            ("GCST90000001\t-5\tr\n", "sample_size must be a positive whole number"),
-            ("GCST90000001\t12.5\tr\n", "sample_size must be a positive whole number"),
-            ("GCST90000001\tlots\tr\n", "sample_size must be a positive whole number"),
-            ("GCST90000001\t5\t\n", "must be non-empty"),
+            ("GCST90000004\t0\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\t-5\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\t12.5\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\tlots\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\t5\t\n", "must be non-empty"),
         ):
             with self.subTest(rows=rows):
-                self._override_sample_size(rows)
+                self._override_case_count(rows)
                 with self.assertRaises(CandidateError) as caught:
                     load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
                 self.assertIn(expected, str(caught.exception))
                 if "non-empty" not in expected:
-                    self.assertIn("GCST90000001", str(caught.exception))
-        self._override_sample_size("GCST99999999\t5\tnot in the release\n")
-        with self.assertRaises(CandidateError) as caught:
-            self._derived()
-        self.assertIn("GCST99999999", str(caught.exception))
-        self.assertIn("does not include", str(caught.exception))
-        # An Analysis the inventory lists but the release skips (not ready) is just as unbuilt.
-        self._override_sample_size("GCST90000010\t5\tskipped by the release\n")
-        with self.assertRaises(CandidateError) as caught:
-            self._derived()
-        self.assertIn("GCST90000010", str(caught.exception))
-        self.assertIn("does not include", str(caught.exception))
-        self._override_sample_size("")
+                    self.assertIn("GCST90000004", str(caught.exception))
+        # An Analysis the release does not build: unknown, or listed but not ready.
         for listed in ("GCST99999999", "GCST90000010"):
-            self._set_policy_table(
-                "sample_size_column_exclusions", "sample-size-column-exclusions.tsv",
-                "analysis_id\treason\n", f"{listed}\tplaceholder (fixture)\n",
-            )
-            with self.subTest(exclusion=listed), self.assertRaises(CandidateError) as caught:
-                self._derived()
-            self.assertIn(listed, str(caught.exception))
-            self.assertIn("sample_size_column_exclusions", str(caught.exception))
-            self.assertIn("does not include", str(caught.exception))
+            with self.subTest(unbuilt=listed):
+                self._override_case_count(f"{listed}\t5\tnot built\n", exclude=listed)
+                with self.assertRaises(CandidateError) as caught:
+                    self._derived()
+                self.assertIn(listed, str(caught.exception))
+                self.assertIn("does not include", str(caught.exception))
 
-    def test_a_sample_size_override_and_a_column_exclusion_for_one_analysis_is_refused(self) -> None:
-        self._set_policy_table(
-            "sample_size_column_exclusions", "sample-size-column-exclusions.tsv",
-            "analysis_id\treason\n", "GCST90000001\tplaceholder (fixture)\n",
-        )
-        self._override_sample_size("GCST90000001\t555\tr\n")
+    def test_a_case_count_override_needs_a_case_control_analysis_with_a_whole_number_n_controls(self) -> None:
+        for listed, expected in (
+            ("GCST90000001", "not case-control"),       # quantitative
+            ("GCST90000009", "whole-number n_controls"),  # case-control, counts blank
+        ):
+            with self.subTest(listed=listed):
+                self._override_case_count(f"{listed}\t555\tr\n", exclude=listed)
+                with self.assertRaises(CandidateError) as caught:
+                    self._derived()
+                self.assertIn(listed, str(caught.exception))
+                self.assertIn(expected, str(caught.exception))
+
+    def test_a_case_count_override_without_its_column_exclusion_is_refused(self) -> None:
+        self._override_case_count("GCST90000004\t555\tr\n", exclude="GCST90000005")
         with self.assertRaises(CandidateError) as caught:
             load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
-        self.assertIn("GCST90000001", str(caught.exception))
-        self.assertIn("both list it", str(caught.exception))
+        self.assertIn("GCST90000004", str(caught.exception))
+        self.assertIn("must list it too", str(caught.exception))
 
-    def test_committed_sample_size_overrides_are_the_owners_ruling_of_24_dec(self) -> None:
+    def test_committed_case_count_overrides_are_the_owners_ruling_of_24_dec(self) -> None:
+        root = "resources/generators/gwas-catalog-eur-hybrid/"
         document = yaml.safe_load(self.fixture.config_path.read_text())
-        document["release_policy"]["sample_size_overrides"] = (
-            "resources/generators/gwas-catalog-eur-hybrid/sample-size-overrides.tsv"
-        )
+        document["release_policy"]["case_count_overrides"] = root + "case-count-overrides.tsv"
+        document["release_policy"]["sample_size_column_exclusions"] = root + "sample-size-column-exclusions.tsv"
         self.fixture.config_path.write_text(yaml.safe_dump(document))
         config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
-        self.assertEqual(
-            {key: found.value for key, found in config.sample_size_overrides.items()},
-            {"GCST90281162": "555", "GCST90281170": "2628", "GCST90281177": "1314"},
-        )
-        for found in config.sample_size_overrides.values():
-            self.assertIn("owner ruling 24 Dec 2026, opengwas/opengwasdb#579", found.reason)
-        release = yaml.safe_load(
-            (REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml").read_text()
-        )["release_policy"]
-        self.assertEqual(release["sample_size_overrides"],
-                         "resources/generators/gwas-catalog-eur-hybrid/sample-size-overrides.tsv")
-        self.assertFalse(set(config.sample_size_overrides) & set(
-            read_sample_size_column_exclusions(
-                REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv")))
+        ruled = {"GCST90281162": "555", "GCST90281170": "2628", "GCST90281177": "1314"}
+        self.assertEqual({k: f.value for k, f in config.case_count_overrides.items()}, ruled)
+        for found in config.case_count_overrides.values():
+            self.assertEqual(
+                found.reason,
+                "the source's n column is the case count; metadata n_cases differs (owner, 24 Dec 2026)",
+            )
+        for analysis_id in ruled:
+            self.assertEqual(
+                config.sample_size_column_exclusions[analysis_id],
+                "the source's n column is the case count (n_cases), not the sample size (owner, 24 Dec 2026)",
+            )
+        release = yaml.safe_load((REPO_ROOT / root / "release-eur-hybrid-full.yaml").read_text())["release_policy"]
+        self.assertEqual(release["case_count_overrides"], root + "case-count-overrides.tsv")
+        self.assertNotIn("sample_size_overrides", release)
+        self.assertEqual(len(config.sample_size_column_exclusions), 21)
 
     def _derived(self) -> dict[str, ResolverRow]:
         config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)

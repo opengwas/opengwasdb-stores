@@ -1,4 +1,0 @@
-analysis_id	sample_size	reason
-GCST90281162	555	the source's constant n column is the Analysis's N, not the metadata's 431,365 (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)
-GCST90281170	2628	the source's constant n column is the Analysis's N, not the metadata's 431,365 (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)
-GCST90281177	1314	the source's constant n column is the Analysis's N, not the metadata's 431,365 (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)

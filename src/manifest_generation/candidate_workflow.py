@@ -52,6 +52,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import statistics
 import subprocess
 import time
@@ -110,7 +111,7 @@ from manifest_generation.p_value_tests import (
     ReviewedValue,
     declared_p_value_test,
     read_maf_threshold_overrides,
-    read_sample_size_overrides,
+    read_case_count_overrides,
     read_p_value_tests,
 )
 from manifest_generation.release_config import DeclaredResolver, ReleaseConfig, load_release_config
@@ -526,11 +527,11 @@ class CandidateConfiguration:
     #: ``analysis_id -> (maf_threshold, reason)``, each replacing the default floor.
     maf_threshold_overrides_path: Path | None = None
     maf_threshold_overrides: Mapping[str, ReviewedValue] = field(default_factory=dict)
-    #: ``release_policy.sample_size_overrides`` and its rows (opengwasdb#579):
-    #: ``analysis_id -> (sample_size, reason)``. The value is the Analysis's emitted
-    #: ``sample_size`` in place of the study metadata's.
-    sample_size_overrides_path: Path | None = None
-    sample_size_overrides: Mapping[str, ReviewedValue] = field(default_factory=dict)
+    #: ``release_policy.case_count_overrides`` and its rows (opengwasdb#579):
+    #: ``analysis_id -> (n_cases, reason)``. The value is the Analysis's emitted ``n_cases``
+    #: in place of the study metadata's, and its ``sample_size`` is ``n_cases + n_controls``.
+    case_count_overrides_path: Path | None = None
+    case_count_overrides: Mapping[str, ReviewedValue] = field(default_factory=dict)
 
 
 #: The Ancestry Assignment Method of an Analysis whose source has no allele
@@ -621,24 +622,24 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
         maf_threshold_overrides=_reviewed(
             read_maf_threshold_overrides, base.maf_threshold_overrides_path
         ),
-        sample_size_overrides_path=base.sample_size_overrides_path,
-        sample_size_overrides=_reviewed(
-            read_sample_size_overrides, base.sample_size_overrides_path
+        case_count_overrides_path=base.case_count_overrides_path,
+        case_count_overrides=_reviewed(
+            read_case_count_overrides, base.case_count_overrides_path
         ),
     )
-    _refuse_override_with_column_exclusion(config)
+    _require_exclusion_for_case_count_override(config)
     return config
 
 
-def _refuse_override_with_column_exclusion(config: "CandidateConfiguration") -> None:
-    """An Analysis whose ``sample_size`` is overridden to its N column's constant has a
-    usable N column, so one that is also excluded as no sample size contradicts itself."""
-    both = sorted(set(config.sample_size_overrides) & set(config.sample_size_column_exclusions))
-    if both:
+def _require_exclusion_for_case_count_override(config: "CandidateConfiguration") -> None:
+    """A source whose ``n`` column is the case count has no per-variant sample size, so
+    its ``n`` column must be excluded: it may not also be read as N."""
+    missing = sorted(set(config.case_count_overrides) - set(config.sample_size_column_exclusions))
+    if missing:
         raise CandidateError(
-            f"{', '.join(both)}: release_policy.sample_size_overrides and "
-            "release_policy.sample_size_column_exclusions both list it; an override says the "
-            "n column is the sample size and an exclusion says it is not"
+            f"{', '.join(missing)}: release_policy.case_count_overrides says the source's n column "
+            "is the case count, so release_policy.sample_size_column_exclusions must list it too; "
+            "otherwise the n column would be stored as the per-variant sample size"
         )
 
 
@@ -1241,10 +1242,29 @@ class ResolverRow:
         return {name: getattr(self, name) for name in RESOLVER_MANIFEST_COLUMNS}
 
 
-def _sample_size_of(analysis_id: str, metadata_value: str, config: "CandidateConfiguration") -> str:
-    """The Analysis's ``sample_size``: its reviewed override, else the study metadata's."""
-    override = config.sample_size_overrides.get(analysis_id)
-    return override.value if override is not None else metadata_value
+_INTEGER = re.compile(r"[0-9]+")
+
+
+def _case_counts_of(
+    analysis_id: str, metadata: Any, tier: Any, config: "CandidateConfiguration"
+) -> tuple[str, str]:
+    """The Analysis's ``(sample_size, n_cases)``: its reviewed case count with
+    ``n_cases + n_controls``, else the study metadata's."""
+    override = config.case_count_overrides.get(analysis_id)
+    if override is None:
+        return (metadata.sample_size if metadata else ""), (metadata.n_cases if metadata else "")
+    controls = (metadata.n_controls if metadata else "").strip()
+    if tier.sample_size_kind != "case_control":
+        raise CandidateError(
+            f"{analysis_id}: release_policy.case_count_overrides names an Analysis whose method "
+            "tier is not case-control, so it has no case count"
+        )
+    if not _INTEGER.fullmatch(controls):
+        raise CandidateError(
+            f"{analysis_id}: release_policy.case_count_overrides needs a whole-number n_controls "
+            f"to derive sample_size, not {controls!r}"
+        )
+    return str(int(override.value) + int(controls)), override.value
 
 
 def derive_resolver_manifest(
@@ -1263,7 +1283,7 @@ def derive_resolver_manifest(
     """
     built = {row.analysis_id for row in rows if row.ready}
     for table, listed in (
-        ("sample_size_overrides", config.sample_size_overrides),
+        ("case_count_overrides", config.case_count_overrides),
         ("sample_size_column_exclusions", config.sample_size_column_exclusions),
     ):
         unknown = sorted(set(listed) - built)
@@ -1292,7 +1312,7 @@ def derive_resolver_manifest(
         if not row.sha256.strip():
             raise CandidateError(f"{row.analysis_id}: ready row has no sha256")
         resolved = metadata.get(row.analysis_id)
-        sample_size = _sample_size_of(row.analysis_id, resolved.sample_size if resolved else "", config)
+        sample_size, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
         manifest.append(
             ResolverRow(
@@ -2523,11 +2543,11 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
                 analysis_id: {"maf_threshold": found.value, "reason": found.reason}
                 for analysis_id, found in config.maf_threshold_overrides.items()
             }
-    # opengwasdb#579: each reviewed sample_size, with its recorded reason.
-    if config.sample_size_overrides_path is not None:
-        contract["sample_size_overrides"] = {
-            analysis_id: {"sample_size": found.value, "reason": found.reason}
-            for analysis_id, found in config.sample_size_overrides.items()
+    # opengwasdb#579: each reviewed case count, with its recorded reason.
+    if config.case_count_overrides_path is not None:
+        contract["case_count_overrides"] = {
+            analysis_id: {"n_cases": found.value, "reason": found.reason}
+            for analysis_id, found in config.case_count_overrides.items()
         }
     # opengwasdb#371: the reviewed p-value tests, which decide whether the
     # resolver refuses, checks or skips an Analysis. Absent: all wald_1df.
@@ -2937,8 +2957,8 @@ def _decide(
     # The phenotype-SD handling is the scale's: a non-quantitative scale has no SD
     # to estimate, and is emitted as ``binary_trait``.
     non_quantitative_scale = stored_effect_scale in NON_QUANTITATIVE_EFFECT_SCALES
-    sample_size = _sample_size_of(row.analysis_id, resolved.sample_size, config)
-    n_cases = resolved.n_cases if case_control else ""
+    sample_size, override_cases = _case_counts_of(row.analysis_id, resolved, tier, config)
+    n_cases = override_cases if case_control else ""
     n_controls = resolved.n_controls if case_control else ""
     emitted_info = info_score_emission(declaration, record)
     emitted_maf = maf_threshold_emission(declaration, record)

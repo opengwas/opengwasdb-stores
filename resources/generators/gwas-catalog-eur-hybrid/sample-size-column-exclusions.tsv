@@ -17,3 +17,6 @@ GCST011084	n column holds a count of studies, not a sample size (opengwasdb ADR 
 GCST011085	n column holds a count of studies, not a sample size (opengwasdb ADR 0117 decision 6, amended 14 Dec 2026)
 GCST011086	n column holds a count of studies, not a sample size (opengwasdb ADR 0117 decision 6, amended 14 Dec 2026)
 GCST90854190	n column is 1 on every row, a placeholder, not a sample size; sample_size 429 is the study metadata's (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)
+GCST90281162	the source's n column is the case count (n_cases), not the sample size (owner, 24 Dec 2026)
+GCST90281170	the source's n column is the case count (n_cases), not the sample size (owner, 24 Dec 2026)
+GCST90281177	the source's n column is the case count (n_cases), not the sample size (owner, 24 Dec 2026)
