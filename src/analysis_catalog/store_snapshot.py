@@ -98,6 +98,34 @@ def read_store_snapshot(store_id: str, store_root: Path | str) -> StoreSnapshot:
     return StoreSnapshot(None, None, message)
 
 
+def read_snapshot_at(store: Path | str) -> StoreSnapshot:
+    """Capture the Store Release at `store` itself, such as a staged correction (#626), retrying once.
+
+    The same pinned, single read as `read_store_snapshot`, for a release that
+    is not yet at its canonical path. A missing directory is refused.
+    """
+    path = Path(store)
+    error: BaseException | None = None
+    for _attempt in range(2):
+        try:
+            directory_fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError as exc:
+            return StoreSnapshot(None, None, f"cannot open the Store Release at {path}: {exc}")
+        try:
+            before = os.fstat(directory_fd)
+            manifest = _read_at(directory_fd, "manifest.json")
+            analyses = _read_at(directory_fd, "analyses.tsv")
+            after = os.fstat(directory_fd)
+            if (before.st_mtime_ns, before.st_ctime_ns) == (after.st_mtime_ns, after.st_ctime_ns):
+                return StoreSnapshot(manifest, analyses)
+            error = _ChangedSnapshot("the Store metadata directory changed while it was read")
+        except (OSError, _ChangedSnapshot) as exc:
+            error = exc
+        finally:
+            os.close(directory_fd)
+    return StoreSnapshot(None, None, f"cannot read a consistent metadata snapshot at {path} after one retry: {error}")
+
+
 def read_store_snapshots(store_ids: list[str], store_root: Path | str) -> dict[str, StoreSnapshot]:
     """Capture every registered Store before computing the Catalog version."""
     return {store_id: read_store_snapshot(store_id, store_root) for store_id in store_ids}

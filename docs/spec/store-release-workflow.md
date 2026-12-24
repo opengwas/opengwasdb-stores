@@ -800,10 +800,23 @@ through `staged_publication`. Its `current()` is the one check, shared with the
 Snakefile, that a release it published is up to date. See Safety, *Adding
 missing post steps to a published Store*.
 
+### `publish_correction.py` and `correction_review.py`
+
+Publishes a same-ID correction the owner accepted, staged beside the published
+Store (#626, #619, ADR 0045's amendment of 17 Dec 2026), run by
+`pixi run publish-correction`. `correction_review` reads every release in the
+correction's lineage once through `opengwasdb info --fingerprint
+--analysis-map`, the candidate with `--content-digest`, and holds each
+Analysis map to the one its source, drop list and Increment manifest give.
+It then holds the Release Bundle to the physical release by id. The route
+validates the candidate and publishes it through `staged_publication`. It
+never imports the in-memory rehearsal, `correction.py`. See Safety,
+*Publishing an accepted same-ID correction*.
+
 ### `staged_publication.py`
 
-The publication lifecycle `publish_rewrite.py` and `post_additions.py` share
-(#533, #528): snapshot `records/`, stage the candidate at `.partial`, run the
+The publication lifecycle `publish_rewrite.py`, `post_additions.py` and
+`publish_correction.py` share (#533, #528, #626): snapshot `records/`, stage the candidate at `.partial`, run the
 mode's work, write `publication.json`, finish it. Its rollback undoes the
 staging, keeps the mode's evidence in `work/` and restores `records/`, shielded
 from Ctrl-C and SIGTERM. `Interrupted` names the state an interruption left.
@@ -950,6 +963,57 @@ pixi run publish-rewrite OGS-00015 \
 5. writes `publication.json` with `replaced_store: archive` and the snapshot (`register.begin_publication`, through `staged_publication.republication`, from the builders `register_release` uses), and calls `complete_publication`. Steps 3 to 5, and the rollback in step 4, are `staged_publication.publish`, which `post_additions.py` shares. From the marker on, nothing is undone: a failure leaves it for the next call to finish. Its seven steps above archive the old Store, its records and its Validation Record under `replaced/<UTC>/`.
 
 The register record written is the publishing phase's: `completion-register` when `records/completion-register.json` exists, `register` otherwise. Its `inputs` are the replaced record's with `records/rewrite-release.json` added, so the amendment check above still finds the Store-writing steps that made the data. It carries the Validation Record's `rewrite` block. A killed run (SIGKILL, host crash) before the marker leaves the snapshot and the `.partial` release; the next call refuses and names the remedy, `--resolve-snapshot restore` and moving `.partial` back to the staged path.
+
+**Publishing an accepted same-ID correction** (#626, #619, [ADR 0045](../adr/0045-increment-bundles-add-and-remove-analyses-under-one-store-id.md), amendment of 17 Dec 2026). A correction replaces Analyses inside a published Store under their own ids, through one or more `opengwasdb splice-release` links from the Store's completed release. The owner accepts the result, a release staged beside the Store, and one command publishes it:
+
+```sh
+pixi run publish-correction OGS-00011 \
+    --staged /data/opengwasdb/stores-0.4.0/OGS-00011/store.opengwasdb.correction \
+    --acceptance <reviewed>/correction-acceptance.yaml
+```
+
+The acceptance record (`ogstores-correction-acceptance-v1`, read strictly by `correction_review.load_acceptance`) names the owner's approval (who, when, where), the reason, and every release by `release_id` and fingerprint. That means the live parent, the intermediate completion, each link's source and Increment, and the candidate with its content digest. It also lists each link's Increment manifest and drop list by path and sha256, the proof files by sha256, the validator warnings and skips the owner accepted by exact message or rule, and the erratum text. `unrecorded_exclusions` names any reviewed opt-out of per-variant N that the release keeps in its data but does not record (below).
+
+One command, `opengwasdb info <release> --format json --fingerprint --analysis-map`, with `--content-digest` for the candidate only, reads each release once, in parallel (`store_info`). It returns the release's identity, provenance and lineage, its fingerprint, and its Analysis map: every Analysis id at its physical `analysis_index`. The engine refuses a map whose count disagrees with the manifest's own counts, so a truncated map never reaches the review. `correction_review.review` never checks a map against itself. Each map is held to the one expected from inputs the engine did not produce:
+
+- the intermediate's map equals the live parent's, and its `provenance.source_release_id` is the parent;
+- each link's Increment map equals its accepted manifest's ids, in `analysis_index` order;
+- each link's output, the candidate last, equals its source's map with the drop list's ids removed and the Increment's appended. A drop the source does not hold, or an added id the source keeps without dropping it, is refused;
+- each output's last `provenance.lineage` entry names that link's source and Increment, by id and fingerprint, its dropped and added ids, and the count after;
+- the candidate keeps the Store id and the parent's `format_version`, has a fresh `release_id`, and its digest is the accepted one.
+
+A refusal names the count, the missing and extra ids and the first index differences. On OGS-00011's 3,317-Analysis candidate the reads take about 190 s, of which 186 s is the candidate's digest of 193 GB. The other releases take 3 to 8 s each.
+
+`correction_review.bundle_agreement` then holds the registry's Release Bundle to the physical release by id:
+
+- every active `analyses.tsv` row is a physical Analysis, and every physical Analysis has one active row;
+- `exclusions.tsv` names no physical Analysis, and `quality_checks.tsv` has one row for each;
+- each reviewed opt-out of per-variant N (`sample_size_column_exclusion_reason`) is the one the release records in `provenance.sample_size.excluded`, byte for byte.
+
+The one exception is an `unrecorded_exclusions` entry. It is accepted only when all of these hold:
+
+- the bundle row carries its reason and reviewed `sample_size`;
+- the release records no opt-out for it;
+- the release stores no per-variant N for it: the Analysis is in neither `provenance.sample_size.analyses` nor `sample_size_repair.flagged`;
+- the release's own row keeps that `sample_size`. This is read once through the Analysis Catalog's pinned snapshot reader, the only physical fact here that `info` does not report.
+
+It is returned as a named deviation in the Validation Record's `correction.deviations`, never passed silently.
+
+Under the release's run lock, `publish_correction` then works in this order:
+
+1. It refuses leftovers as every staged publication does: a `.partial`, a marker, a `.backup`, a records snapshot, or a completion checkpoint or start record. It also refuses a staged path that is not beside the Store, proof files that changed, a review or bundle refusal, a `release_id` the Store has served, and a runtime that does not match the replaced phase's. A refusal writes nothing.
+2. It snapshots `records/`, renames the candidate to `.partial`, and writes the `correction` step record.
+3. It runs the replaced phase's planned `validate` step on `.partial`, and refuses any error and any warning the owner did not accept.
+4. It publishes through `register.complete_publication`. The Validation Record carries a `correction` block with the acceptance, the review summary, the deviations and the carried warnings. The marker carries the candidate's `release_id`, fingerprint and content digest, marked as a correction.
+
+The old release is archived under `replaced/<UTC>/` as any republication's is.
+
+Recovery is manual and confined to the Store (ADR 0045's amendment). The catalogue is never rewound, and a pinned old `release_id` resolves to the archive or refuses.
+
+- **Before the marker**, a killed run leaves the old Store serving, with the snapshot and the `.partial` beside it. The next run refuses and names the resolution: `pixi run release OGS-00011 --resolve-snapshot restore`, then move `.partial` back to the staged name.
+- **After the marker**, only `pixi run release OGS-00011 --recover-publication` finishes the publication. Recovery re-reads the content digest before it moves anything.
+
+Nothing is written into the catalogue by this route; `pixi run catalog` rebuilds it after publication.
 
 **Adding missing post steps to a published Store** (#528, [ADR 0044](../adr/0044-missing-post-steps-are-added-to-a-published-store-in-place.md)). A recipe that gains `post.rho`, `post.clumps` (with `post.ld_stores`) or a standalone `post.top_hits` after its Store was published gains them with one command, with no `--config force=1` and no rebuild:
 

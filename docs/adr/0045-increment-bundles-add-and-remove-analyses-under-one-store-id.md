@@ -822,6 +822,11 @@ work and the real reviewed inputs.
   - #626's publication stage, after #627: acceptance bound to the parent and intermediate
     fingerprints, the proof scope and the accepted warnings; the splice report's `replaced`
     set in `increment_changes`; the immutable predecessor, the erratum and the Validation
-    Record; manual recovery.
+    Record; manual recovery. *Implemented (#619):* `pixi run publish-correction` publishes an
+    accepted, staged correction against an acceptance record that binds each of these. It
+    reviews every Analysis map through `opengwasdb info --analysis-map` against the source,
+    drop list and Increment manifest, and archives the predecessor. Recovery stays manual. The
+    splice report's `replaced` set is not read: the route publishes no Increment Bundle, so
+    `increment_changes` is untouched.
   - opengwasdb#596: the observation, cell and completion checks.
   - #618: the real reviewed inputs and the 15 IDs.

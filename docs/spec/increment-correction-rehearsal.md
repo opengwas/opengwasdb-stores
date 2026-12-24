@@ -23,6 +23,10 @@ from [CONTEXT.md](../../CONTEXT.md).
   also covers `increment.fold`, and `emit --increment --from`, which refuses a rendered
   `increment.yaml` with the key and writes nothing. No publication module imports
   `ogstores.correction`.
+- **How a correction is published.** Not through an Increment Bundle. The owner accepts a
+  release staged beside the Store, and `pixi run publish-correction` reviews it physically
+  through the engine's Analysis map and publishes it (#626, #619). See the release
+  workflow's *Publishing an accepted same-ID correction*.
 
 ## The declaration
 

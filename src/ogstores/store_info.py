@@ -19,9 +19,15 @@ Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
 #: The flag that asks `info` for a digest of every byte of the Store (#627): the
-#: opt-in `opengwasdb-store-content-sha256-v1` paired with it in the engine (#579).
-#: The engine pinned today does not offer it, so a caller that needs it fails closed.
+#: opt-in `opengwasdb-store-content-sha256-v1` paired with it in the engine (#579,
+#: released in v0.40.0). An engine without it refuses the flag, so a caller fails closed.
 CONTENT_DIGEST_FLAG: str = "--content-digest"
+
+#: The flag that asks `info` for each Analysis's `analysis_id` and `analysis_index`, in
+#: physical order (`analysis_map`, opengwasdb v0.40.0, #596). The engine refuses a table
+#: whose indices are not exactly 0..n-1, whose ids are blank or repeated, or whose row count
+#: disagrees with the count the manifest records apart from it (#626).
+ANALYSIS_MAP_FLAG: str = "--analysis-map"
 
 
 def store_info(
@@ -30,6 +36,7 @@ def store_info(
     *,
     fingerprint: bool = False,
     content_digest: bool = False,
+    analysis_map: bool = False,
 ) -> dict[str, Any]:
     """Read manifest-level facts through ``opengwasdb info --format json``.
 
@@ -38,13 +45,17 @@ def store_info(
     only parses its JSON. It reads no Store file or directory itself.
     `fingerprint` adds the release's content fingerprint (ADR 0112 §9: file
     sizes and metadata, not plane bytes); `content_digest` asks for a digest
-    of every byte (`CONTENT_DIGEST_FLAG`).
+    of every byte (`CONTENT_DIGEST_FLAG`); `analysis_map` the physical
+    Analysis map (`ANALYSIS_MAP_FLAG`). All three come from one command, so
+    with the digest they describe one guarded observation of the release.
     """
     argv = ["opengwasdb", "info", str(store_path), "--format", "json"]
     if fingerprint:
         argv.append("--fingerprint")
     if content_digest:
         argv.append(CONTENT_DIGEST_FLAG)
+    if analysis_map:
+        argv.append(ANALYSIS_MAP_FLAG)
     return run_engine_json(argv, runner=runner)
 
 
@@ -93,4 +104,4 @@ def _default_runner(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(list(argv), capture_output=True, text=True, check=False)
 
 
-__all__ = ["CONTENT_DIGEST_FLAG", "Runner", "run_engine", "run_engine_json", "store_info"]
+__all__ = ["ANALYSIS_MAP_FLAG", "CONTENT_DIGEST_FLAG", "Runner", "run_engine", "run_engine_json", "store_info"]

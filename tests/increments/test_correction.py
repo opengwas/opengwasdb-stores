@@ -34,7 +34,7 @@ from typing import Any
 from unittest import mock
 
 from manifest_generation import candidate_workflow, check_bundles
-from ogstores import amendment, bundle, correction, increment, manifest
+from ogstores import amendment, bundle, correction, correction_review, increment, manifest
 from test_increments import (
     COLUMNS, STORE_ID, accept, code_of, edit_increment, materialise_work, row, write_hybrid_bundle,
     write_increment, write_texts,
@@ -286,7 +286,9 @@ class TestOrdinaryEntryPointsRefuseEveryDeclaration(CorrectionTestCase):
 
     def test_no_publication_module_imports_or_folds_the_rehearsal(self) -> None:
         modules = ("amendment", "increment_plan", "increment_execution", "increment_publication",
-                   "increment_recovery", "publish_increment", "register", "release", "run")
+                   "increment_recovery", "publish_increment", "register", "release", "run",
+                   # #626's publication route reviews the physical release, never the in-memory rehearsal.
+                   "correction_review", "publish_correction")
         probe = "import sys\n" + "".join(f"import ogstores.{m}\n" for m in modules) + (
             "print('ogstores.correction' in sys.modules)"
         )
@@ -918,6 +920,328 @@ class TestStudyCountN(CorrectionTestCase):
         self.rewrite(rows=[row("A2")], corrections=[study_count("A2")], columns=COLUMNS)
         message = self.refused(f"has no {REASON_COLUMN} column", reviewed_sample_size_exclusions=self.reviewed)
         self.assertIn("regenerate the bundle from its reviewed inputs", message)
+
+
+# -- #626's physical review: the engine's map, identities and lineage (correction_review) -----------------
+
+
+def _fp(tag: str, n: int = 10) -> dict[str, Any]:
+    return {"algorithm": "opengwasdb-release-fingerprint-v1", "n_files": n, "sha256": (tag * 64)[:64]}
+
+
+def _info(release_id: str, ids: list[str], tag: str, *, store_id: str = "OGS-00042", source: str | None = None,
+          lineage: list[dict[str, Any]] | None = None, digest: str | None = None,
+          completion_state: str = "reference_completed", excluded: list[dict[str, str]] | None = None,
+          stored_n: list[str] = ()) -> dict[str, Any]:
+    """What `opengwasdb info --format json --fingerprint --analysis-map [--content-digest]` prints (v0.40.0)."""
+    provenance: dict[str, Any] = {
+        "sample_size": {"analyses": [{"analysis_id": a, "column": "n"} for a in stored_n], "excluded": excluded or []},
+        "sample_size_repair": {"flagged": []},
+    }
+    if source is not None:
+        provenance["source_release_id"] = source
+    if lineage is not None:
+        provenance["lineage"] = lineage
+    info = {"store_id": store_id, "release_id": release_id, "format_version": "0.4.0",
+            "completion_state": completion_state, "n_analyses": len(ids), "fingerprint": _fp(tag),
+            "analysis_map": [{"analysis_id": a, "analysis_index": i} for i, a in enumerate(ids)],
+            "provenance": provenance}
+    if digest is not None:
+        info["content_digest"] = {"algorithm": "opengwasdb-store-content-sha256-v1", "sha256": digest * 64}
+    return info
+
+
+def _splice_entry(source: str, source_tag: str, increment: str, increment_tag: str, drops: list[str],
+                  added: list[str], after: int) -> dict[str, Any]:
+    return {"tool": "opengwasdb splice-release", "source_release_id": source, "source_fingerprint": _fp(source_tag),
+            "increment_release_id": increment, "increment_fingerprint": _fp(increment_tag),
+            "dropped": list(drops), "added": list(added), "n_analyses_after": after}
+
+
+class TestThePhysicalReview(unittest.TestCase):
+    """The engine's Analysis map, checked against expectations it did not produce (#596's map review, #626)."""
+
+    PARENT = ["A1", "A2", "A3", "A4", "A5"]
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.dir = Path(temporary.name)
+        self.live, self.mid, self.inc1, self.out1, self.inc2, self.staged = (
+            self.dir / n for n in ("live", "mid", "inc1", "out1", "inc2", "staged"))
+        self.answers: dict[Path, dict[str, Any]] = {}
+        self.calls: list[list[str]] = []
+        # Link 0 replaces A2 and A4; link 1 replaces A1.
+        out1 = ["A1", "A3", "A5", "A2", "A4"]
+        cand = ["A3", "A5", "A2", "A4", "A1"]
+        self.answers = {
+            self.live: _info("P", self.PARENT, "1", completion_state="observed_only"),
+            self.mid: _info("P-completed", self.PARENT, "2", source="P"),
+            self.inc1: _info("I1", ["A2", "A4"], "3"),
+            self.out1: _info("O1", out1, "4", source="P",
+                             lineage=[_splice_entry("P-completed", "2", "I1", "3", ["A2", "A4"], ["A2", "A4"], 5)]),
+            self.inc2: _info("I2", ["A1"], "5"),
+            self.staged: _info("C", cand, "6", source="P", digest="d", lineage=[
+                _splice_entry("P-completed", "2", "I1", "3", ["A2", "A4"], ["A2", "A4"], 5),
+                _splice_entry("O1", "4", "I2", "5", ["A1"], ["A1"], 5)]),
+        }
+        self.manifest1 = self.write("m1.tsv", "analysis_id\tanalysis_index\tsample_size\nA4\t1\t9\nA2\t0\t9\n")
+        self.manifest2 = self.write("m2.tsv", "analysis_id\tanalysis_index\nA1\t0\n")
+        self.drops1 = self.write("d1.txt", "A2,A4\n")
+        self.drops2 = self.write("d2.txt", "A1\n")
+        self.acceptance = self.dir / "acceptance.yaml"
+        self.document = self.accepted()
+        self.save()
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.dir / name
+        path.write_text(text)
+        return path
+
+    def sha(self, path: Path) -> str:
+        import hashlib
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def release(self, path: Path | None = None, *, of: Path) -> dict[str, Any]:
+        info = self.answers[of]
+        return {**({"path": str(path)} if path else {}), "release_id": info["release_id"], "fingerprint": info["fingerprint"]}
+
+    def accepted(self) -> dict[str, Any]:
+        proof = self.write("splice.out", "{}")
+        return {
+            "schema": correction_review.ACCEPTANCE_SCHEMA, "store_id": "OGS-00042", "reason": "reviewed",
+            "approved": {"by": "owner", "at": "2026-12-24", "where": "https://example.invalid/619"},
+            "parent": self.release(of=self.live),
+            "intermediate": self.release(self.mid, of=self.mid),
+            "links": [
+                {"source": self.release(self.mid, of=self.mid), "increment": self.release(self.inc1, of=self.inc1),
+                 "manifest": {"path": str(self.manifest1), "sha256": self.sha(self.manifest1)},
+                 "drops": {"path": str(self.drops1), "sha256": self.sha(self.drops1)},
+                 "output": self.release(self.out1, of=self.out1)},
+                {"source": self.release(self.out1, of=self.out1), "increment": self.release(self.inc2, of=self.inc2),
+                 "manifest": {"path": str(self.manifest2), "sha256": self.sha(self.manifest2)},
+                 "drops": {"path": str(self.drops2), "sha256": self.sha(self.drops2)},
+                 "output": self.release(of=self.staged)},
+            ],
+            "candidate": {**self.release(of=self.staged), "content_digest": self.answers[self.staged]["content_digest"]},
+            "proof": [{"path": str(proof), "sha256": self.sha(proof)}],
+            "accepted_warnings": ["w"], "accepted_skips": ["completion.recorded_total"], "erratum": "e",
+        }
+
+    def save(self) -> None:
+        import yaml
+        self.acceptance.write_text(yaml.safe_dump(self.document, sort_keys=False))
+
+    def runner(self, argv: Any) -> subprocess.CompletedProcess[str]:
+        import json
+        argv = list(argv)
+        self.calls.append(argv)
+        self.assertEqual(argv[:2], ["opengwasdb", "info"])
+        self.assertIn("--analysis-map", argv)
+        self.assertIn("--fingerprint", argv)
+        info = dict(self.answers[Path(argv[2])])
+        if "--content-digest" not in argv:
+            info.pop("content_digest", None)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(info), "")
+
+    def review(self) -> correction_review.Review:
+        return correction_review.review(correction_review.load_acceptance(self.acceptance), live=self.live,
+                                        staged=self.staged, runner=self.runner)
+
+    def refused(self, fragment: str) -> str:
+        with self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+            self.review()
+        self.assertIn(fragment, str(caught.exception))
+        return str(caught.exception)
+
+    def test_an_accepted_chain_passes_and_binds_the_candidate_digest(self) -> None:
+        reviewed = self.review()
+        self.assertEqual(reviewed.map, ["A3", "A5", "A2", "A4", "A1"])
+        self.assertEqual(reviewed.identity["content_digest"]["sha256"], "d" * 64)
+        digests = [c for c in self.calls if "--content-digest" in c]
+        self.assertEqual([c[2] for c in digests], [str(self.staged)], "only the candidate is digested, once")
+        self.assertEqual(len(self.calls), len(set(c[2] for c in self.calls)), "each release is read once")
+
+    def test_a_truncated_candidate_map_is_refused_even_when_its_own_count_agrees(self) -> None:
+        cut = _info("C", ["A3", "A5", "A2", "A4"], "6", digest="d",
+                    lineage=self.answers[self.staged]["provenance"]["lineage"])
+        cut["provenance"]["lineage"][-1] = {**cut["provenance"]["lineage"][-1]}
+        self.answers[self.staged] = cut
+        self.refused("is not the one expected: it holds 4 Analyses, not the 5 expected; missing ['A1']")
+
+    def test_a_permuted_candidate_is_refused_by_index(self) -> None:
+        self.answers[self.staged]["analysis_map"] = [
+            {"analysis_id": a, "analysis_index": i} for i, a in enumerate(["A5", "A3", "A2", "A4", "A1"])]
+        self.refused("first index differences 0: 'A5' not 'A3'")
+
+    def test_a_dropped_id_kept_in_place_of_its_replacement_is_refused(self) -> None:
+        self.answers[self.staged]["analysis_map"] = [
+            {"analysis_id": a, "analysis_index": i} for i, a in enumerate(["A1", "A3", "A5", "A2", "A4"])]
+        self.refused("is not the one expected")
+
+    def test_the_increment_map_is_held_to_its_manifest(self) -> None:
+        self.answers[self.inc1]["analysis_map"] = [
+            {"analysis_id": a, "analysis_index": i} for i, a in enumerate(["A4", "A2"])]
+        self.refused("link 0 Increment's Analysis map is not the one expected")
+
+    def test_the_intermediate_keeps_the_parent_axis_and_completes_the_parent(self) -> None:
+        self.answers[self.mid]["analysis_map"].reverse()
+        for i, entry in enumerate(self.answers[self.mid]["analysis_map"]):
+            entry["analysis_index"] = i
+        self.refused("the intermediate's Analysis map is not the one expected")
+        self.setUp()
+        self.answers[self.mid]["provenance"]["source_release_id"] = "OTHER"
+        self.refused("the intermediate completes 'OTHER', not the live Store 'P'")
+
+    def test_another_live_store_digest_or_fingerprint_is_refused(self) -> None:
+        self.answers[self.live]["release_id"] = "P2"
+        self.refused("the live Store is release 'P2', not the accepted 'P'")
+        self.setUp()
+        self.answers[self.staged]["content_digest"]["sha256"] = "e" * 64
+        self.refused("the candidate's content digest is")
+        self.setUp()
+        self.answers[self.out1]["fingerprint"] = _fp("9")
+        self.refused("the link 0 output's fingerprint is")
+
+    def test_links_must_join_where_the_last_one_ended(self) -> None:
+        self.document["links"][1]["source"] = self.release(self.mid, of=self.mid)
+        self.save()
+        self.refused("link 1 starts from 'P-completed', not where the last ended ('O1')")
+
+    def test_the_engine_lineage_must_record_the_accepted_link(self) -> None:
+        self.answers[self.staged]["provenance"]["lineage"][-1]["dropped"] = ["A3"]
+        self.refused("the candidate's last lineage entry drops other ids than the accepted drop list")
+
+    def test_an_input_file_that_is_not_the_accepted_one_is_refused(self) -> None:
+        self.manifest1.write_text("analysis_id\tanalysis_index\nA2\t0\nA4\t1\n")
+        self.refused("is not the file accepted")
+
+    def test_expected_map_refuses_an_unknown_drop_and_an_undeclared_replace(self) -> None:
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "which the source does not hold"):
+            correction_review.expected_map(["A1", "A2"], ["Z"], [])
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "a replace is a drop and an add"):
+            correction_review.expected_map(["A1", "A2"], [], ["A1"])
+
+    def test_a_map_out_of_order_or_naming_an_id_twice_is_no_map(self) -> None:
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "not .analysis_id, analysis_index: 0"):
+            correction_review.map_ids({"analysis_map": [{"analysis_id": "A", "analysis_index": 1}]}, "x")
+        twice = {"analysis_map": [{"analysis_id": "A", "analysis_index": 0}, {"analysis_id": "A", "analysis_index": 1}]}
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "more than once"):
+            correction_review.map_ids(twice, "x")
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "gives no Analysis map"):
+            correction_review.map_ids({}, "x")
+
+    def test_the_acceptance_record_is_read_strictly(self) -> None:
+        self.document["surprise"] = 1
+        self.save()
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, r"unknown keys \['surprise'\]"):
+            correction_review.load_acceptance(self.acceptance)
+
+    def test_store_info_asks_the_engine_for_the_map_in_the_same_call(self) -> None:
+        from ogstores.store_info import store_info
+        seen: list[list[str]] = []
+
+        def runner(argv: Any) -> subprocess.CompletedProcess[str]:
+            seen.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "{}", "")
+
+        store_info("/s", runner, fingerprint=True, content_digest=True, analysis_map=True)
+        self.assertEqual(seen, [["opengwasdb", "info", "/s", "--format", "json", "--fingerprint",
+                                 "--content-digest", "--analysis-map"]])
+
+    def test_validation_warnings_are_accepted_only_by_their_exact_message(self) -> None:
+        carried, refused = correction_review.judge_findings(
+            [{"severity": "warning", "rule": "r", "message": "w"}, {"severity": "warning", "rule": "r", "message": "w"},
+             {"severity": "skip", "rule": "s", "message": "x"}], ["w"])
+        self.assertEqual((carried, refused), (["w"], ["r: w"]))
+
+
+class TestTheBundleAgreesWithThePhysicalRelease(CorrectionTestCase):
+    """The Release Bundle describes the physical candidate by id, with any unrecorded opt-out named (#619 ruling)."""
+
+    PLACEHOLDER = "n column is 1 on every row, a placeholder, not a sample size"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reviewed = {"A2": STUDY_COUNT_REASON, "A3": self.PLACEHOLDER}
+        shutil.rmtree(self.root)
+        rows = [regenerated("A1", self.reviewed), regenerated("A2", self.reviewed),
+                regenerated("X1", self.reviewed, excluded="no_build_eligible_rows"),
+                regenerated("A3", self.reviewed)]
+        self.root = write_hybrid_bundle(self.registry, rows=rows, columns=regenerated_columns(rows))
+        self.sizes = {r["analysis_id"]: r["sample_size"] for r in rows}
+        self.physical = {r["analysis_id"]: dict(r) for r in rows if r["analysis_id"] != "X1"}
+        self.candidate = _info("C", ["A1", "A2", "A3"], "6",
+                               excluded=[{"analysis_id": "A2", "reason": STUDY_COUNT_REASON}])
+        self.deviation = correction_review.UnrecordedExclusion("A3", self.sizes["A3"], self.PLACEHOLDER)
+
+    def agreement(self, **options: Any) -> tuple[list[str], list[str]]:
+        options.setdefault("physical_rows", self.physical)
+        found = correction_review.bundle_agreement(self.load(), self.candidate, **options)
+        self.notes = found.notes
+        return found.errors, found.deviations
+
+    def test_an_unrecorded_reviewed_opt_out_is_refused_unless_accepted(self) -> None:
+        errors, deviations = self.agreement()
+        self.assertEqual(deviations, [])
+        self.assertTrue(any(e.startswith("A3's opt-out of per-variant N is") for e in errors), errors)
+
+    def test_an_accepted_unrecorded_opt_out_is_a_named_deviation_not_a_silent_pass(self) -> None:
+        errors, deviations = self.agreement(unrecorded=[self.deviation])
+        self.assertEqual(errors, [])
+        self.assertEqual(len(deviations), 1)
+        self.assertIn("A3: the reviewed opt-out of per-variant N", deviations[0])
+        self.assertIn("is not recorded in this release", deviations[0])
+        self.assertIn("The next correction of the Store that touches it records it", deviations[0])
+
+    def test_it_is_refused_when_the_release_stores_n_for_the_analysis(self) -> None:
+        self.candidate["provenance"]["sample_size"]["analyses"] = [{"analysis_id": "A3", "column": "n"}]
+        errors, deviations = self.agreement(unrecorded=[self.deviation])
+        self.assertEqual(deviations, [])
+        self.assertIn("A3 is accepted as an unrecorded opt-out of per-variant N, but the release stores per-variant "
+                      "N for it", errors)
+        self.candidate["provenance"]["sample_size"]["analyses"] = []
+        self.candidate["provenance"]["sample_size_repair"]["flagged"] = ["A3"]
+        self.assertIn("stores per-variant N", " ".join(self.agreement(unrecorded=[self.deviation])[0]))
+
+    def test_it_is_refused_when_the_physical_sample_size_differs(self) -> None:
+        self.physical["A3"]["sample_size"] = "1"
+        errors, deviations = self.agreement(unrecorded=[self.deviation])
+        self.assertEqual(deviations, [])
+        self.assertIn(f"the release's own row has sample_size '1', not the reviewed {self.sizes['A3']}", " ".join(errors))
+        self.physical["A3"]["sample_size"] = self.sizes["A3"]
+        errors, _ = self.agreement(unrecorded=[correction_review.UnrecordedExclusion("A3", "7", self.PLACEHOLDER)])
+        self.assertIn("analyses.tsv's sample_size is", " ".join(errors))
+
+    def test_it_is_refused_when_the_release_records_it_after_all(self) -> None:
+        self.candidate["provenance"]["sample_size"]["excluded"].append({"analysis_id": "A3", "reason": self.PLACEHOLDER})
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertIn("it is no deviation", " ".join(errors))
+
+    def test_active_rows_and_physical_analyses_agree_by_id(self) -> None:
+        self.candidate["analysis_map"].append({"analysis_id": "Z9", "analysis_index": 3})
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertIn("1 physical Analyses have no active row in analyses.tsv: ['Z9']", errors)
+
+    def test_a_copied_column_that_is_not_the_releases_is_refused(self) -> None:
+        self.physical["A1"]["n_cases"] = "17"
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertTrue(any(e.startswith("1 Analyses' n_cases in analyses.tsv is not the release's") for e in errors),
+                        errors)
+
+    def test_the_scope_the_release_decided_is_reported_not_refused(self) -> None:
+        self.physical["A1"]["sample_size_scope"] = "variant_level"
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertEqual(errors, [])
+        self.assertEqual(self.notes, ["1 Analyses are variant_level in the release and analysis_level in "
+                                      "analyses.tsv: the release decides sample_size_scope, and the Analysis "
+                                      "Catalog takes the release's (#618)"])
+
+    def test_a_bundle_without_the_column_is_regenerated(self) -> None:
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS)
+        errors = correction_review.bundle_errors(self.load(), self.candidate)
+        self.assertIn("regenerate the bundle from its reviewed inputs", " ".join(errors))
 
 
 if __name__ == "__main__":

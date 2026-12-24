@@ -318,6 +318,12 @@ release-dry = { cmd = "python3 workflow/release.py --dry-run" }
 #
 #   pixi run publish-rewrite OGS-00015 --staged <store dir>/store.opengwasdb.0.3.0 --evidence <prefix>
 publish-rewrite = { cmd = "python3 -m ogstores.publish_rewrite" }
+# Publish a same-ID correction the owner accepted (#626; ADR 0045, amendment of 17 Dec 2026): the
+# candidate staged beside the published Store, held to the acceptance record by the engine's
+# Analysis map, fingerprint and content digest, then validated and published through the
+# publication transaction. It publishes a release, so it needs the owner's gate.
+#   pixi run publish-correction OGS-00011 --staged <store dir>/store.opengwasdb.correction --acceptance <yaml>
+publish-correction = { cmd = "python3 -m ogstores.publish_correction" }
 # Publish an accepted Increment on explicit staged deployment roots (ADR 0045 §6).
 # The engine is the pinned one (ADR 0112), and the Store's `info` format must be the
 # active `runtime.REQUIRED_FORMAT_VERSION` (0.3.0 until the transition is coordinated).

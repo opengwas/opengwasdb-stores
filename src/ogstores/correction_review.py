@@ -1,0 +1,759 @@
+"""The physical review of a same-ID correction before it is published (#626; ADR 0045, 17 Dec 2026).
+
+`ogstores.correction` rehearses a correction's bundle in memory. This module
+checks the physical release a correction would publish, through the engine
+only (ADR 0023): `opengwasdb info --format json --fingerprint --analysis-map`,
+with `--content-digest` on the candidate, so the candidate's identity, its
+byte digest and its Analysis map come from one guarded read (#596, #627).
+
+The owner accepts a correction in an acceptance record (`load_acceptance`):
+the registered parent being replaced, the unregistered intermediate completion
+used as a proof input, each splice link from that intermediate to the
+candidate (its source, Increment, Increment manifest, drop list and output),
+the candidate, the proof evidence, the reason, the accepted warnings and
+skips, and the Release Erratum. `review` holds the live Store, the
+intermediate, every link and the candidate to that record:
+
+- every release named is the release_id and fingerprint accepted, and the
+  candidate's content digest is the one accepted;
+- the intermediate completes the parent: its recorded source is the parent's
+  release_id and it keeps the parent's Analysis axis by id and index;
+- each link starts where the previous one ended;
+- each output's map is the one expected from the link's inputs established
+  independently of that output: the source's map, the drop list and the
+  Increment manifest, the kept ids in source order and the Increment's after
+  them (ADR 0112 §2). The map is never compared with itself or with a count
+  read from the same table: a truncated copy yields a plausible partial map
+  (#596's engine map review);
+- each output's last lineage entry records that same link: source, Increment,
+  the ids dropped and added.
+
+`bundle_agreement` then holds the Release Bundle to the physical release by
+id: every active row is a physical Analysis and every physical Analysis an
+active row; the reviewed opt-outs of per-variant N are the ones the release
+records, apart from an owner-accepted `UnrecordedExclusion`, returned as a
+named deviation; the exclusion and quality sidecars agree. `judge_findings` accepts a
+validation warning only by its exact accepted message.
+
+It reads no Store file itself, and writes nothing. The one physical fact
+the engine does not report, an unrecorded deviation's `sample_size`, is
+read by the caller through the Analysis Catalog's pinned snapshot reader
+(`analysis_catalog.store_snapshot.read_snapshot_at`), the reader that already
+binds Catalog rows to the physical release (#616), for those Analyses only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from ogstores import bundle as bundle_module
+from ogstores.bundle import EXCLUSIONS_SIDECAR, Bundle
+from ogstores.release_identity import STORE_DIGEST_ALGORITHM
+from ogstores.store_info import Runner, store_info
+
+#: The `analyses.tsv` column that carries a reviewed opt-out of per-variant N (opengwasdb ADR 0117, #618).
+SAMPLE_SIZE_EXCLUSION_COLUMN: str = "sample_size_column_exclusion_reason"
+#: The acceptance record's schema name.
+ACCEPTANCE_SCHEMA: str = "ogstores-correction-acceptance-v1"
+_ACCEPTANCE_KEYS: frozenset[str] = frozenset({
+    "schema", "store_id", "reason", "approved", "parent", "intermediate", "links", "candidate",
+    "proof", "accepted_warnings", "accepted_skips", "erratum",
+})
+#: Optional: reviewed opt-outs of per-variant N the release does not record (`UnrecordedExclusion`).
+_UNRECORDED_KEY: str = "unrecorded_exclusions"
+_UNRECORDED_KEYS: frozenset[str] = frozenset({"analysis_id", "sample_size", "reason"})
+_RELEASE_KEYS: frozenset[str] = frozenset({"release_id", "fingerprint"})
+_LINK_KEYS: frozenset[str] = frozenset({"source", "increment", "manifest", "drops", "output"})
+_FILE_KEYS: frozenset[str] = frozenset({"path", "sha256"})
+_FINGERPRINT_KEYS: frozenset[str] = frozenset({"algorithm", "n_files", "sha256"})
+
+
+class CorrectionReviewRefused(ValueError):
+    """The physical release, its lineage or its bundle is not the correction the owner accepted."""
+
+
+@dataclass(frozen=True)
+class Release:
+    """A release as `info --fingerprint` names it, and where it is read when it is not the live Store."""
+
+    release_id: str
+    fingerprint: Mapping[str, Any]
+    path: Path | None = None
+
+    def identity(self) -> dict[str, Any]:
+        return {"release_id": self.release_id, "fingerprint": dict(self.fingerprint)}
+
+
+@dataclass(frozen=True)
+class File:
+    """An input file named by the acceptance record and the sha256 of its bytes."""
+
+    path: Path
+    sha256: str
+
+    def read_bytes(self) -> bytes:
+        data = self.path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != self.sha256:
+            raise CorrectionReviewRefused(f"{self.path} is not the file accepted (sha256 {self.sha256})")
+        return data
+
+
+@dataclass(frozen=True)
+class Link:
+    """One splice: `source` minus `drops`, plus the Increment `increment`, is `output`."""
+
+    source: Release
+    increment: Release
+    manifest: File
+    drops: File
+    output: Release
+
+
+@dataclass(frozen=True)
+class UnrecordedExclusion:
+    """A reviewed opt-out of per-variant N that the release holds in its data but does not record.
+
+    The release stores no per-variant N for the Analysis and keeps the reviewed
+    `sample_size`, so the decision holds in the data; only the release's
+    provenance record of the opt-out is missing. The owner accepts it as a named
+    deviation, and the next correction of the Store that touches the Analysis
+    records it (orchestrator ruling of 24 Dec 2026 on GCST90854190, #619).
+    """
+
+    analysis_id: str
+    sample_size: str
+    reason: str
+
+    def describe(self) -> str:
+        return (f"{self.analysis_id}: the reviewed opt-out of per-variant N ({self.reason!r}) is not recorded in this "
+                f"release; the release stores no per-variant N for it and its sample_size is {self.sample_size}, as "
+                "reviewed. The next correction of the Store that touches it records it")
+
+
+@dataclass(frozen=True)
+class Acceptance:
+    """The owner's acceptance of one correction (module docstring)."""
+
+    path: Path
+    sha256: str
+    store_id: str
+    reason: str
+    approved: Mapping[str, Any]
+    parent: Release
+    intermediate: Release
+    links: tuple[Link, ...]
+    candidate: Release
+    content_digest: Mapping[str, str]
+    proof: tuple[File, ...]
+    accepted_warnings: tuple[str, ...]
+    accepted_skips: tuple[str, ...]
+    erratum: str
+    unrecorded_exclusions: tuple[UnrecordedExclusion, ...] = ()
+
+    def record(self) -> dict[str, Any]:
+        """What a Validation Record keeps of the acceptance: everything it bound, by value."""
+        def release(r: Release) -> dict[str, Any]:
+            return {**r.identity(), **({} if r.path is None else {"path": str(r.path)})}
+
+        def file(f: File) -> dict[str, str]:
+            return {"path": str(f.path), "sha256": f.sha256}
+
+        return {
+            "acceptance": {"path": str(self.path), "sha256": self.sha256},
+            "reason": self.reason,
+            "approved": dict(self.approved),
+            "parent": release(self.parent),
+            "intermediate": release(self.intermediate),
+            "links": [
+                {"source": release(link.source), "increment": release(link.increment),
+                 "manifest": file(link.manifest), "drops": file(link.drops), "output": release(link.output)}
+                for link in self.links
+            ],
+            "candidate": {**release(self.candidate), "content_digest": dict(self.content_digest)},
+            "proof": [file(f) for f in self.proof],
+            "accepted_warnings": list(self.accepted_warnings),
+            "accepted_skips": list(self.accepted_skips),
+            "erratum": self.erratum,
+            _UNRECORDED_KEY: [
+                {"analysis_id": u.analysis_id, "sample_size": u.sample_size, "reason": u.reason}
+                for u in self.unrecorded_exclusions
+            ],
+        }
+
+
+def _refuse(where: str, problem: str) -> CorrectionReviewRefused:
+    return CorrectionReviewRefused(f"{where}: {problem}")
+
+
+def _keys(value: Any, keys: frozenset[str], where: str, *, optional: frozenset[str] = frozenset()) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise _refuse(where, f"must be a mapping, not {value!r}")
+    unknown = sorted(map(str, set(value) - keys - optional))
+    missing = sorted(keys - set(value))
+    if unknown or missing:
+        raise _refuse(where, f"unknown keys {unknown}, missing keys {missing}")
+    return value
+
+
+def _text(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise _refuse(where, f"must be a non-empty string, not {value!r}")
+    return value
+
+
+def _sha256(value: Any, where: str) -> str:
+    text = _text(value, where)
+    if len(text) != 64 or any(c not in "0123456789abcdef" for c in text):
+        raise _refuse(where, f"must be 64 lower-case hex digits, not {value!r}")
+    return text
+
+
+def _fingerprint(value: Any, where: str) -> dict[str, Any]:
+    fp = _keys(value, _FINGERPRINT_KEYS, where)
+    if not isinstance(fp["n_files"], int) or isinstance(fp["n_files"], bool) or fp["n_files"] < 1:
+        raise _refuse(f"{where}.n_files", f"must be a positive file count, not {fp['n_files']!r}")
+    return {"algorithm": _text(fp["algorithm"], f"{where}.algorithm"), "n_files": fp["n_files"],
+            "sha256": _sha256(fp["sha256"], f"{where}.sha256")}
+
+
+def _release(value: Any, where: str, *, path: str = "forbidden") -> Release:
+    """`path` is 'forbidden' (the live Store's), 'required' or 'optional'."""
+    optional = frozenset() if path == "forbidden" else frozenset({"path"})
+    keys = _RELEASE_KEYS | (frozenset({"path"}) if path == "required" else frozenset())
+    r = _keys(value, keys, where, optional=optional)
+    at = Path(_text(r["path"], f"{where}.path")) if "path" in r else None
+    if at is not None and not at.is_absolute():
+        raise _refuse(f"{where}.path", f"must be absolute, not {at}")
+    return Release(_text(r["release_id"], f"{where}.release_id"), _fingerprint(r["fingerprint"], f"{where}.fingerprint"), at)
+
+
+def _file(value: Any, where: str) -> File:
+    f = _keys(value, _FILE_KEYS, where)
+    at = Path(_text(f["path"], f"{where}.path"))
+    if not at.is_absolute():
+        raise _refuse(f"{where}.path", f"must be absolute, not {at}")
+    return File(at, _sha256(f["sha256"], f"{where}.sha256"))
+
+
+def _strings(value: Any, where: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise _refuse(where, f"must be a list of non-empty strings, not {value!r}")
+    return tuple(value)
+
+
+def load_acceptance(path: Path | str) -> Acceptance:
+    """The acceptance record at `path`, read strictly: every key named, every value of its kind."""
+    path = Path(path)
+    data = path.read_bytes()
+    where = str(path)
+    try:
+        document = yaml.safe_load(data.decode("utf-8"))
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise _refuse(where, f"is not YAML: {exc}") from exc
+    doc = _keys(document, _ACCEPTANCE_KEYS, where, optional=frozenset({_UNRECORDED_KEY}))
+    if doc["schema"] != ACCEPTANCE_SCHEMA:
+        raise _refuse(f"{where}.schema", f"must be {ACCEPTANCE_SCHEMA!r}, not {doc['schema']!r}")
+    approved = _keys(doc["approved"], frozenset({"by", "at", "where"}), f"{where}.approved")
+    for key in ("by", "at", "where"):
+        _text(approved[key], f"{where}.approved.{key}")
+    links = doc["links"]
+    if not isinstance(links, list) or not links:
+        raise _refuse(f"{where}.links", "must be a non-empty list of splice links")
+    parsed: list[Link] = []
+    for i, item in enumerate(links):
+        at = f"{where}.links[{i}]"
+        link = _keys(item, _LINK_KEYS, at)
+        parsed.append(Link(
+            source=_release(link["source"], f"{at}.source", path="required"),
+            increment=_release(link["increment"], f"{at}.increment", path="required"),
+            manifest=_file(link["manifest"], f"{at}.manifest"),
+            drops=_file(link["drops"], f"{at}.drops"),
+            output=_release(link["output"], f"{at}.output", path="optional"),
+        ))
+    candidate_doc = _keys(doc["candidate"], _RELEASE_KEYS | frozenset({"content_digest"}), f"{where}.candidate")
+    digest = _keys(candidate_doc["content_digest"], frozenset({"algorithm", "sha256"}), f"{where}.candidate.content_digest")
+    if digest["algorithm"] != STORE_DIGEST_ALGORITHM:
+        raise _refuse(f"{where}.candidate.content_digest.algorithm", f"must be {STORE_DIGEST_ALGORITHM!r}")
+    proof = doc["proof"]
+    if not isinstance(proof, list) or not proof:
+        raise _refuse(f"{where}.proof", "must list the proof evidence, each {path, sha256}")
+    return Acceptance(
+        path=path.resolve(),
+        sha256=hashlib.sha256(data).hexdigest(),
+        store_id=_text(doc["store_id"], f"{where}.store_id"),
+        reason=_text(doc["reason"], f"{where}.reason"),
+        approved=dict(approved),
+        parent=_release(doc["parent"], f"{where}.parent"),
+        intermediate=_release(doc["intermediate"], f"{where}.intermediate", path="required"),
+        links=tuple(parsed),
+        candidate=_release({k: candidate_doc[k] for k in _RELEASE_KEYS}, f"{where}.candidate"),
+        content_digest={"algorithm": digest["algorithm"],
+                        "sha256": _sha256(digest["sha256"], f"{where}.candidate.content_digest.sha256")},
+        proof=tuple(_file(f, f"{where}.proof[{i}]") for i, f in enumerate(proof)),
+        accepted_warnings=_strings(doc["accepted_warnings"], f"{where}.accepted_warnings"),
+        accepted_skips=_strings(doc["accepted_skips"], f"{where}.accepted_skips"),
+        erratum=_text(doc["erratum"], f"{where}.erratum"),
+        unrecorded_exclusions=_unrecorded(doc.get(_UNRECORDED_KEY, []), f"{where}.{_UNRECORDED_KEY}"),
+    )
+
+
+def _unrecorded(value: Any, where: str) -> tuple[UnrecordedExclusion, ...]:
+    if not isinstance(value, list):
+        raise _refuse(where, f"must be a list of {{{', '.join(sorted(_UNRECORDED_KEYS))}}}, not {value!r}")
+    found: list[UnrecordedExclusion] = []
+    for i, item in enumerate(value):
+        entry = _keys(item, _UNRECORDED_KEYS, f"{where}[{i}]")
+        size = entry["sample_size"]
+        if isinstance(size, bool) or not isinstance(size, (int, str)) or not str(size).strip():
+            raise _refuse(f"{where}[{i}].sample_size", f"must be the reviewed sample size, not {size!r}")
+        found.append(UnrecordedExclusion(_text(entry["analysis_id"], f"{where}[{i}].analysis_id"), str(size),
+                                         _text(entry["reason"], f"{where}[{i}].reason")))
+    if len({u.analysis_id for u in found}) != len(found):
+        raise _refuse(where, "names an Analysis twice")
+    return tuple(found)
+
+
+def map_ids(info: Mapping[str, Any], what: str) -> list[str]:
+    """The ids of `info`'s `analysis_map`, in physical order, or a refusal naming why it is no map.
+
+    The engine already refuses a table it cannot number; this holds its answer
+    to the contract: a non-empty list whose entries are each
+    `{analysis_id, analysis_index}`, the index its position, no id twice.
+    """
+    entries = info.get("analysis_map")
+    if not isinstance(entries, list) or not entries:
+        raise CorrectionReviewRefused(f"`opengwasdb info --analysis-map` gives no Analysis map for the {what}")
+    ids: list[str] = []
+    for position, entry in enumerate(entries):
+        if (not isinstance(entry, Mapping) or set(entry) != {"analysis_id", "analysis_index"}
+                or entry["analysis_index"] != position or isinstance(entry["analysis_index"], bool)
+                or not isinstance(entry["analysis_id"], str) or not entry["analysis_id"]):
+            raise CorrectionReviewRefused(
+                f"the {what}'s Analysis map entry {position} is {entry!r}, not "
+                f"{{analysis_id, analysis_index: {position}}}"
+            )
+        ids.append(entry["analysis_id"])
+    repeated = sorted(a for a, n in Counter(ids).items() if n > 1)
+    if repeated:
+        raise CorrectionReviewRefused(f"the {what}'s Analysis map names {repeated} more than once")
+    return ids
+
+
+def manifest_ids(manifest: File) -> list[str]:
+    """An Increment manifest's `analysis_id`s in `analysis_index` order: its rows, read strictly."""
+    data = manifest.read_bytes()
+    try:
+        header, body = bundle_module.read_sidecar_text(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise CorrectionReviewRefused(f"the Increment manifest {manifest.path} is not a strict TSV: {exc}") from exc
+    for column in ("analysis_id", "analysis_index"):
+        if header.count(column) != 1:
+            raise CorrectionReviewRefused(f"the Increment manifest {manifest.path} names {column} {header.count(column)} times")
+    at_id, at_index = header.index("analysis_id"), header.index("analysis_index")
+    by_index: dict[int, str] = {}
+    for row in body:
+        try:
+            index = int(row[at_index])
+        except ValueError:
+            raise CorrectionReviewRefused(
+                f"the Increment manifest {manifest.path} has analysis_index {row[at_index]!r}") from None
+        if index in by_index or not row[at_id]:
+            raise CorrectionReviewRefused(f"the Increment manifest {manifest.path} repeats index {index} or has a blank id")
+        by_index[index] = row[at_id]
+    if sorted(by_index) != list(range(len(by_index))) or not by_index:
+        raise CorrectionReviewRefused(f"the Increment manifest {manifest.path} does not number its rows 0..n-1")
+    ids = [by_index[i] for i in range(len(by_index))]
+    if len(set(ids)) != len(ids):
+        raise CorrectionReviewRefused(f"the Increment manifest {manifest.path} names an id twice")
+    return ids
+
+
+def drop_ids(drops: File) -> list[str]:
+    """The ids a drop list names: comma- or line-separated, each once."""
+    try:
+        text = drops.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CorrectionReviewRefused(f"the drop list {drops.path} is not UTF-8: {exc}") from exc
+    ids = [part.strip() for line in text.splitlines() for part in line.split(",") if part.strip()]
+    if not ids or len(set(ids)) != len(ids):
+        raise CorrectionReviewRefused(f"the drop list {drops.path} names no id, or an id twice")
+    return ids
+
+
+def expected_map(source: Sequence[str], drops: Sequence[str], added: Sequence[str]) -> list[str]:
+    """The physical order a splice gives: the source's kept ids in order, then the Increment's (ADR 0112 §2).
+
+    A drop the source does not hold, or an added id the output would also
+    keep from the source, refuses: the second is a replace no drop declared.
+    """
+    held = set(source)
+    missing = [a for a in drops if a not in held]
+    if missing:
+        raise CorrectionReviewRefused(f"the drop list names {missing[:10]}, which the source does not hold")
+    dropped = set(drops)
+    kept = [a for a in source if a not in dropped]
+    collide = sorted(set(kept) & set(added))
+    if collide:
+        raise CorrectionReviewRefused(
+            f"the Increment adds {collide[:10]}, which the source keeps: a replace is a drop and an add")
+    return [*kept, *added]
+
+
+def check_map(observed: Sequence[str], expected: Sequence[str], what: str) -> None:
+    """Every id at its expected physical index, and nothing else; names the first differences."""
+    if list(observed) == list(expected):
+        return
+    problems: list[str] = []
+    if len(observed) != len(expected):
+        problems.append(f"it holds {len(observed)} Analyses, not the {len(expected)} expected")
+    missing = sorted(set(expected) - set(observed))
+    extra = sorted(set(observed) - set(expected))
+    if missing:
+        problems.append(f"missing {missing[:10]}{' and more' if len(missing) > 10 else ''}")
+    if extra:
+        problems.append(f"unexpected {extra[:10]}{' and more' if len(extra) > 10 else ''}")
+    moved = [(i, o, e) for i, (o, e) in enumerate(zip(observed, expected)) if o != e]
+    if moved:
+        problems.append("first index differences " + ", ".join(
+            f"{i}: {o!r} not {e!r}" for i, o, e in moved[:5]))
+    raise CorrectionReviewRefused(f"the {what}'s Analysis map is not the one expected: " + "; ".join(problems))
+
+
+def _identity_errors(info: Mapping[str, Any], accepted: Release, what: str) -> list[str]:
+    found: list[str] = []
+    if info.get("release_id") != accepted.release_id:
+        found.append(f"the {what} is release {info.get('release_id')!r}, not the accepted {accepted.release_id!r}")
+    if dict(info.get("fingerprint") or {}) != dict(accepted.fingerprint):
+        found.append(f"the {what}'s fingerprint is {info.get('fingerprint')!r}, not the accepted "
+                     f"{dict(accepted.fingerprint)!r}")
+    return found
+
+
+def _lineage_errors(output: Mapping[str, Any], link: Link, drops: Sequence[str], added: Sequence[str],
+                    expected: Sequence[str], what: str) -> list[str]:
+    """The output's last lineage entry records this link, as the engine wrote it."""
+    lineage = (output.get("provenance") or {}).get("lineage")
+    if not isinstance(lineage, list) or not lineage or not isinstance(lineage[-1], Mapping):
+        return [f"the {what} records no splice lineage"]
+    last = lineage[-1]
+    checks = {
+        "source_release_id": link.source.release_id,
+        "source_fingerprint": dict(link.source.fingerprint),
+        "increment_release_id": link.increment.release_id,
+        "increment_fingerprint": dict(link.increment.fingerprint),
+        "n_analyses_after": len(expected),
+    }
+    found = [f"the {what}'s last lineage entry records {key} {last.get(key)!r}, not {value!r}"
+             for key, value in checks.items() if last.get(key) != value]
+    if sorted(last.get("dropped") or []) != sorted(drops):
+        found.append(f"the {what}'s last lineage entry drops other ids than the accepted drop list")
+    if list(last.get("added") or []) != list(added):
+        found.append(f"the {what}'s last lineage entry adds other ids than the accepted Increment manifest")
+    return found
+
+
+@dataclass(frozen=True)
+class Review:
+    """What `review` verified: the candidate's identity and digest, and the expected physical map."""
+
+    candidate: dict[str, Any]
+    identity: dict[str, Any]
+    map: list[str]
+    infos: dict[str, dict[str, Any]]
+
+
+def _info(path: Path, what: str, runner: Runner | None, *, digest: bool = False) -> dict[str, Any]:
+    try:
+        return store_info(path, runner, fingerprint=True, content_digest=digest, analysis_map=True)
+    except (OSError, ValueError) as exc:
+        raise CorrectionReviewRefused(f"`opengwasdb info` cannot read the {what} at {path}: {exc}") from exc
+
+
+def review(acceptance: Acceptance, *, live: Path, staged: Path, runner: Runner | None = None) -> Review:
+    """Hold the live Store, the intermediate, every link and the staged candidate to `acceptance`.
+
+    Each release is read once, the candidate with its content digest, side by
+    side. Raises `CorrectionReviewRefused` naming every disagreement found.
+    """
+    reads: dict[str, tuple[Path, bool]] = {"parent": (live, False), "intermediate": (acceptance.intermediate.path, False)}
+    for i, link in enumerate(acceptance.links):
+        reads[f"link {i} source"] = (link.source.path, False)
+        reads[f"link {i} increment"] = (link.increment.path, False)
+        if link.output.path is not None and i < len(acceptance.links) - 1:
+            reads[f"link {i} output"] = (link.output.path, False)
+    reads["candidate"] = (staged, True)
+    # One read per release path: a link's source is often the intermediate or the last link's output.
+    by_path: dict[Path, tuple[str, bool]] = {}
+    for what, (path, digest) in reads.items():
+        named, digested = by_path.get(path, (what, False))
+        by_path[path] = (named, digested or digest)
+    with ThreadPoolExecutor(max_workers=min(8, len(by_path))) as pool:
+        futures = {path: pool.submit(_info, path, what, runner, digest=digest) for path, (what, digest) in by_path.items()}
+        read = {path: future.result() for path, future in futures.items()}
+    infos = {what: read[path] for what, (path, _digest) in reads.items()}
+
+    found: list[str] = []
+    parent, intermediate, candidate = infos["parent"], infos["intermediate"], infos["candidate"]
+    found += _identity_errors(parent, acceptance.parent, "live Store")
+    found += _identity_errors(intermediate, acceptance.intermediate, "intermediate")
+    for what in ("live Store", "intermediate", "candidate"):
+        info = {"live Store": parent, "intermediate": intermediate, "candidate": candidate}[what]
+        if info.get("store_id") != acceptance.store_id:
+            found.append(f"the {what} is Store {info.get('store_id')!r}, not {acceptance.store_id}")
+    if (intermediate.get("provenance") or {}).get("source_release_id") != acceptance.parent.release_id:
+        found.append(f"the intermediate completes {(intermediate.get('provenance') or {}).get('source_release_id')!r}, "
+                     f"not the live Store {acceptance.parent.release_id!r}")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    check_map(map_ids(intermediate, "intermediate"), map_ids(parent, "live Store"), "intermediate")
+
+    previous = acceptance.intermediate
+    expected: list[str] = []
+    for i, link in enumerate(acceptance.links):
+        last = i == len(acceptance.links) - 1
+        source = infos[f"link {i} source"]
+        if link.source.identity() != previous.identity():
+            found.append(f"link {i} starts from {link.source.release_id!r}, not where the last ended "
+                         f"({previous.release_id!r})")
+        found += _identity_errors(source, link.source, f"link {i} source")
+        found += _identity_errors(infos[f"link {i} increment"], link.increment, f"link {i} Increment")
+        if found:
+            raise CorrectionReviewRefused("; ".join(found))
+        added = manifest_ids(link.manifest)
+        check_map(map_ids(infos[f"link {i} increment"], f"link {i} Increment"), added, f"link {i} Increment")
+        drops = drop_ids(link.drops)
+        expected = expected_map(map_ids(source, f"link {i} source"), drops, added)
+        output = candidate if last else infos.get(f"link {i} output")
+        what = "candidate" if last else f"link {i} output"
+        if output is None:
+            raise CorrectionReviewRefused(f"link {i} names no output path to read")
+        found += _identity_errors(output, link.output, what)
+        found += _lineage_errors(output, link, drops, added, expected, what)
+        if found:
+            raise CorrectionReviewRefused("; ".join(found))
+        check_map(map_ids(output, what), expected, what)
+        previous = link.output
+
+    if acceptance.links[-1].output.identity() != acceptance.candidate.identity():
+        found.append("the last link's output is not the accepted candidate")
+    found += _identity_errors(candidate, acceptance.candidate, "candidate")
+    if dict(candidate.get("content_digest") or {}) != dict(acceptance.content_digest):
+        found.append(f"the candidate's content digest is {candidate.get('content_digest')!r}, not the accepted "
+                     f"{dict(acceptance.content_digest)!r}")
+    if candidate.get("format_version") != parent.get("format_version"):
+        found.append(f"the candidate is format {candidate.get('format_version')!r}, not the live Store's "
+                     f"{parent.get('format_version')!r}: a correction keeps its format")
+    if candidate.get("release_id") in {parent.get("release_id"), intermediate.get("release_id")}:
+        found.append("the candidate reuses the release_id of its parent or intermediate; a correction is a fresh release")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    identity = {**acceptance.candidate.identity(), "content_digest": dict(acceptance.content_digest)}
+    return Review(candidate=candidate, identity=identity, map=expected, infos=infos)
+
+
+def _excluded(row: Mapping[str, str]) -> bool:
+    return (row.get("exclude_from_build") or "").strip().lower() in {"true", "1", "yes"}
+
+
+#: The release's own `analyses.tsv` rows by Analysis id, read once (`publish_correction.physical_rows`).
+PhysicalRows = Mapping[str, Mapping[str, str]]
+
+#: Columns the bundle declares and the build copies unchanged: a difference means the bundle
+#: does not describe the release.
+COPIED_COLUMNS: tuple[str, ...] = ("sample_size_kind", "sample_size", "n_cases", "n_controls")
+
+#: The column the build decides (opengwasdb ADR 0117): the generator emits `analysis_level`,
+#: the engine marks `variant_level` where it stores per-variant N. The Analysis Catalog takes the
+#: release's (#618), so a difference is reported, not refused.
+DECIDED_COLUMN = "sample_size_scope"
+
+
+@dataclass(frozen=True)
+class Agreement:
+    """What `bundle_agreement` found: refusals, owner-accepted deviations, and reconciled facts."""
+
+    errors: list[str]
+    deviations: list[str]
+    notes: list[str]
+
+
+def stores_n(candidate: Mapping[str, Any], analysis_id: str) -> bool:
+    """Whether the release records per-variant N for `analysis_id`: its N column was stored or repaired into it."""
+    provenance = candidate.get("provenance") or {}
+    stored = ((provenance.get("sample_size") or {}).get("analyses")) or []
+    flagged = ((provenance.get("sample_size_repair") or {}).get("flagged")) or []
+    return any(isinstance(e, Mapping) and e.get("analysis_id") == analysis_id for e in stored) or analysis_id in flagged
+
+
+def bundle_agreement(b: Bundle, candidate: Mapping[str, Any], *,
+                     unrecorded: Sequence[UnrecordedExclusion] = (),
+                     physical_rows: PhysicalRows | None = None) -> Agreement:
+    """Why `b`'s Release Bundle does not describe the physical candidate, by Analysis id, and the deviations accepted.
+
+    Given the release's own rows, each active bundle row's `COPIED_COLUMNS`
+    must equal the release's. A `DECIDED_COLUMN` difference is a note, counted
+    by value pair.
+
+    A reviewed opt-out of per-variant N the bundle carries must be the one the
+    release records, except an `UnrecordedExclusion` the owner accepted: the
+    bundle row carries its reason and reviewed `sample_size`, the release
+    records no opt-out and stores no per-variant N for it, and the release's
+    own row keeps that `sample_size` (`physical_rows`). It is returned as a
+    named deviation, never passed silently.
+    """
+    found: list[str] = []
+    deviations: list[str] = []
+    notes: list[str] = []
+    try:
+        header, body = bundle_module.read_sidecar_rows(b.analyses_path)
+    except (OSError, ValueError) as exc:
+        return Agreement([f"{b.analyses_path}: {exc}"], [], [])
+    rows = [dict(zip(header, r)) for r in body]
+    active = [r["analysis_id"] for r in rows if not _excluded(r)]
+    physical = map_ids(candidate, "candidate")
+    repeated = sorted(a for a, n in Counter(active).items() if n > 1)
+    if repeated:
+        found.append(f"analyses.tsv has more than one active row for {repeated[:10]}")
+    missing, extra = sorted(set(physical) - set(active)), sorted(set(active) - set(physical))
+    if missing:
+        found.append(f"{len(missing)} physical Analyses have no active row in analyses.tsv: {missing[:10]}")
+    if extra:
+        found.append(f"{len(extra)} active rows of analyses.tsv are not in the physical release: {extra[:10]}")
+    recorded = ((candidate.get("provenance") or {}).get("sample_size") or {}).get("excluded")
+    physical_reasons = {e.get("analysis_id"): e.get("reason") for e in recorded or [] if isinstance(e, Mapping)}
+    accepted = {u.analysis_id: u for u in unrecorded}
+    if SAMPLE_SIZE_EXCLUSION_COLUMN not in header:
+        found.append(f"analyses.tsv has no {SAMPLE_SIZE_EXCLUSION_COLUMN} column, but the release records "
+                     f"{len(physical_reasons)} reviewed opt-outs of per-variant N: regenerate the bundle from its "
+                     "reviewed inputs (release_policy.sample_size_column_exclusions)")
+    else:
+        by_id = {r["analysis_id"]: r for r in rows if not _excluded(r)}
+        bundle_reasons = {a: r[SAMPLE_SIZE_EXCLUSION_COLUMN] for a, r in by_id.items() if r.get(SAMPLE_SIZE_EXCLUSION_COLUMN)}
+        for analysis_id in sorted(set(bundle_reasons) | set(physical_reasons) | set(accepted)):
+            bundle_reason, physical_reason = bundle_reasons.get(analysis_id), physical_reasons.get(analysis_id)
+            deviation = accepted.get(analysis_id)
+            if deviation is None:
+                if bundle_reason != physical_reason:
+                    found.append(f"{analysis_id}'s opt-out of per-variant N is {bundle_reason!r} in analyses.tsv and "
+                                 f"{physical_reason!r} in the release")
+                continue
+            problems = _unrecorded_problems(deviation, by_id.get(analysis_id), physical_reason, candidate,
+                                            physical, physical_rows)
+            if problems:
+                found += [f"{analysis_id} is accepted as an unrecorded opt-out of per-variant N, but {p}"
+                          for p in problems]
+            else:
+                deviations.append(deviation.describe())
+    for relative, one_each in ((EXCLUSIONS_SIDECAR, False), ("sidecars/quality_checks.tsv", True)):
+        path = b.root / relative
+        if not path.is_file():
+            continue
+        try:
+            sheader, sbody = bundle_module.read_sidecar_rows(path)
+        except ValueError as exc:
+            found.append(f"{relative}: {exc}")
+            continue
+        if "analysis_id" not in sheader:
+            continue
+        ids = Counter(r[sheader.index("analysis_id")] for r in sbody)
+        if not one_each:
+            clash = sorted(set(ids) & set(physical))
+            if clash:
+                found.append(f"{relative} excludes {len(clash)} physical Analyses: {clash[:10]}")
+        else:
+            absent = sorted(a for a in physical if ids.get(a, 0) != 1)
+            if absent:
+                found.append(f"{relative} has no single row for {len(absent)} physical Analyses: {absent[:10]}")
+    if physical_rows is not None:
+        found += _row_errors(rows, physical, physical_rows, notes)
+    return Agreement(found, deviations, notes)
+
+
+def _row_errors(rows: Sequence[Mapping[str, str]], physical: Sequence[str], physical_rows: PhysicalRows,
+                notes: list[str]) -> list[str]:
+    """The bundle's copied columns against the release's own rows; the decided column's differences go to `notes`."""
+    found: list[str] = []
+    if sorted(physical_rows) != sorted(physical):
+        found.append("the release's analyses.tsv does not hold the Analyses its Analysis map names")
+        return found
+    by_id = {r["analysis_id"]: r for r in rows if not _excluded(r)}
+    differ: dict[str, list[str]] = {}
+    decided: Counter[tuple[str, str]] = Counter()
+    for analysis_id in physical:
+        ours, theirs = by_id.get(analysis_id), physical_rows[analysis_id]
+        if ours is None:
+            continue
+        for column in COPIED_COLUMNS:
+            if column in ours and column in theirs and (ours[column] or "") != (theirs[column] or ""):
+                differ.setdefault(column, []).append(f"{analysis_id} {ours[column]!r} != {theirs[column]!r}")
+        if DECIDED_COLUMN in ours and DECIDED_COLUMN in theirs and ours[DECIDED_COLUMN] != theirs[DECIDED_COLUMN]:
+            decided[(ours[DECIDED_COLUMN], theirs[DECIDED_COLUMN])] += 1
+    for column, cases in differ.items():
+        found.append(f"{len(cases)} Analyses' {column} in analyses.tsv is not the release's: {cases[:5]}")
+    for (ours, theirs), n in sorted(decided.items()):
+        notes.append(f"{n} Analyses are {theirs} in the release and {ours} in analyses.tsv: the release decides "
+                     f"{DECIDED_COLUMN}, and the Analysis Catalog takes the release's (#618)")
+    return found
+
+
+def _unrecorded_problems(deviation: UnrecordedExclusion, row: Mapping[str, str] | None, physical_reason: str | None,
+                         candidate: Mapping[str, Any], physical: Sequence[str],
+                         physical_rows: PhysicalRows | None) -> list[str]:
+    """Why an accepted unrecorded opt-out is not the deviation the ruling allows; empty when it is."""
+    problems: list[str] = []
+    if row is None:
+        return ["analyses.tsv has no active row for it"]
+    if row.get(SAMPLE_SIZE_EXCLUSION_COLUMN) != deviation.reason:
+        problems.append(f"analyses.tsv carries the reason {row.get(SAMPLE_SIZE_EXCLUSION_COLUMN)!r}, not the accepted one")
+    if row.get("sample_size") != deviation.sample_size:
+        problems.append(f"analyses.tsv's sample_size is {row.get('sample_size')!r}, not the reviewed {deviation.sample_size}")
+    if physical_reason is not None:
+        problems.append(f"the release records it ({physical_reason!r}): it is no deviation")
+    if deviation.analysis_id not in physical:
+        problems.append("the release does not hold it")
+    elif stores_n(candidate, deviation.analysis_id):
+        problems.append("the release stores per-variant N for it")
+    if physical_rows is None:
+        problems.append("its physical sample_size was not read")
+    else:
+        size = (physical_rows.get(deviation.analysis_id) or {}).get("sample_size")
+        if size != deviation.sample_size:
+            problems.append(f"the release's own row has sample_size {size!r}, not the reviewed {deviation.sample_size}")
+    return problems
+
+
+def bundle_errors(b: Bundle, candidate: Mapping[str, Any]) -> list[str]:
+    """`bundle_agreement`'s refusals with no deviation accepted."""
+    return bundle_agreement(b, candidate).errors
+
+
+def judge_findings(findings: Sequence[Mapping[str, Any]], accepted: Sequence[str]) -> tuple[list[str], list[str]]:
+    """The warnings accepted, each by its exact message once per accepted copy, and those that are not."""
+    available = list(accepted)
+    carried: list[str] = []
+    refused: list[str] = []
+    for item in findings:
+        if item.get("severity") != "warning":
+            continue
+        message = str(item.get("message"))
+        if message in available:
+            available.remove(message)
+            carried.append(message)
+        else:
+            refused.append(f"{item.get('rule')}: {message}")
+    return carried, refused
+
+
+__all__ = [
+    "ACCEPTANCE_SCHEMA", "Acceptance", "Agreement", "COPIED_COLUMNS", "DECIDED_COLUMN", "CorrectionReviewRefused", "File", "Link", "PhysicalRows", "Release",
+    "Review", "SAMPLE_SIZE_EXCLUSION_COLUMN", "UnrecordedExclusion", "bundle_agreement", "bundle_errors", "stores_n", "check_map", "drop_ids", "expected_map",
+    "judge_findings", "load_acceptance", "manifest_ids", "map_ids", "review",
+]

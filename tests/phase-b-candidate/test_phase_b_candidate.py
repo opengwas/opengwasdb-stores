@@ -1366,7 +1366,8 @@ class CandidateWorkflowTests(unittest.TestCase):
     def test_committed_sample_size_column_exclusions_name_the_fraction_and_study_count_sources(self) -> None:
         # ADR 0117 survey: the two fraction sources the OGS-00011 repair declares, and
         # (#618; ADR 0117 decision 6 as amended 14 Dec 2026) the fifteen whose `n` counts
-        # studies: GCST011071 to GCST011086, GCST011079 aside. Each keeps its own reason.
+        # studies: GCST011071 to GCST011086, GCST011079 aside. Each keeps its own reason, the one
+        # the corrected release 536bf512 records in manifest.json (#619 ruling, 24 Dec 2026).
         self._set_sample_size_exclusions(
             "resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv"
         )
@@ -1376,18 +1377,29 @@ class CandidateWorkflowTests(unittest.TestCase):
             "GCST011076", "GCST011077", "GCST011078", "GCST011080", "GCST011081",
             "GCST011082", "GCST011083", "GCST011084", "GCST011085", "GCST011086",
         ]
+        self.assertEqual(sorted(a for a in config.sample_size_column_exclusions if a.startswith("GCST0110")),
+                         study_counts)
         self.assertEqual(
             dict(config.sample_size_column_exclusions),
             {
                 "GCST004772": "n column holds values from 2.2e-9 to 0.999999, not a sample size (ADR 0117 survey)",
                 "GCST006979": "n column holds values from 0 to 1, not a sample size (ADR 0117 survey)",
-                **{
-                    analysis_id: (
-                        "n column holds a count of studies, not a sample size "
-                        "(opengwasdb ADR 0117 decision 6, amended 14 Dec 2026)"
-                    )
-                    for analysis_id in study_counts
-                },
+                # The texts OGS-00011's corrected release records, byte for byte (#619 ruling, 24 Dec 2026).
+                'GCST011071': 'n column holds values up to 52 against a sample_size of 1705528, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011072': 'n column holds values up to 49 against a sample_size of 1173913, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011073': 'n column holds values up to 35 against a sample_size of 1683768, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011074': 'n column holds values up to 34 against a sample_size of 1348701, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011075': 'n column holds values up to 14 against a sample_size of 1388342, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011076': 'n column holds values up to 18 against a sample_size of 714592, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011077': 'n column holds values up to 17 against a sample_size of 1162073, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011078': 'n column holds values up to 13 against a sample_size of 1059456, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011080': 'n column holds values up to 12 against a sample_size of 16645, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011081': 'n column holds values up to 21 against a sample_size of 1887658, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011082': 'n column holds values up to 32 against a sample_size of 1728437, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011083': 'n column holds values up to 20 against a sample_size of 1557411, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011084': 'n column holds values up to 35 against a sample_size of 1308854, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011085': 'n column holds values up to 17 against a sample_size of 14499, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011086': 'n column holds values up to 20 against a sample_size of 21271, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
                 "GCST90854190": (
                     "n column is 1 on every row, a placeholder, not a sample size; sample_size 429 "
                     "is the study metadata's (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)"

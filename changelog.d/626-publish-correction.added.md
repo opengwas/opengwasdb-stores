@@ -1,0 +1,19 @@
+- **An accepted same-ID correction is published through the registry, after a physical review through the engine (#626, #619, ADR 0045's 17 December amendment).** `pixi run publish-correction <ID> --staged <store dir>/store.opengwasdb.correction --acceptance <yaml>` publishes a release that `opengwasdb splice-release` links built from the Store's completed release, once the owner accepts it.
+  - The acceptance record (`ogstores-correction-acceptance-v1`) binds the following, and is read strictly:
+    - the owner's approval and the reason;
+    - the live parent, the intermediate, each link's source and Increment, and the candidate, by `release_id` and fingerprint;
+    - the candidate's content digest;
+    - each link's Increment manifest and drop list, and the proof files, by sha256;
+    - the accepted warnings and skips, and the erratum.
+  - One `opengwasdb info --fingerprint --analysis-map` call per release, with `--content-digest` for the candidate only, gives each identity and Analysis map. The calls run in parallel and read each path once.
+  - Each map is checked against inputs the engine did not produce, never against itself:
+    - the intermediate against the parent;
+    - each Increment against its manifest;
+    - each link's output against its source minus the drop list plus the Increment, index by index;
+    - each output's last lineage entry against the accepted link.
+  - The Release Bundle must describe the physical release by id. That covers its active rows, its sidecars, and its reviewed opt-outs of per-variant N, byte for byte against `provenance.sample_size.excluded`.
+  - An opt-out the owner accepted as unrecorded is a named deviation, not a silent pass. It is accepted only when the release stores no per-variant N for that Analysis and its own row keeps the reviewed `sample_size`.
+  - The route then validates the candidate with the replaced phase's planned `validate` and refuses any warning not accepted. It publishes through the publication transaction, with the predecessor archived and the digest bound to the marker. Recovery is manual: `release --resolve-snapshot` before the marker, `release --recover-publication` after.
+  - On OGS-00011's 3,317-Analysis candidate the review takes about 190 s, 186 s of it the 193 GB digest.
+- `store_info` takes `analysis_map=True` (`--analysis-map`, opengwasdb v0.40.0).
+- OGS-00011's fifteen study-count reasons in `sample-size-column-exclusions.tsv` (GCST011071–86, except GCST011079) now carry, byte for byte, the per-Analysis texts the corrected release `536bf512` records. Every reason the release records equals the table's. The table's reason for GCST90854190 is reviewed but not recorded in that release, and the next correction of OGS-00011 that touches it records it.

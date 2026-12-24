@@ -236,6 +236,37 @@ class SampleSizeScopeTest(TempDirCase):
         )
 
 
+    def test_the_built_release_decides_the_scope_not_the_manifest(self) -> None:
+        # #618's 955: the generator emits `analysis_level` for every row, and the build
+        # stores per-variant N, `variant_level`, where the source carries it.
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "sample_size_scope": "variant_level"},
+            {"analysis_id": "A2", "sample_size_scope": "analysis_level"},
+            {"analysis_id": "A3", "sample_size_scope": ""},
+        ], columns=("sample_size_scope",))
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, sample_size_scope FROM analyses ORDER BY id"),
+            [("A1", "variant_level"), ("A2", "analysis_level"), ("A3", None)],
+        )
+
+    def test_a_scope_the_engine_does_not_define_refuses_the_store(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "sample_size_scope": "per_cohort"}],
+                             columns=("sample_size_scope",))
+        self.build()
+        self.assertEqual(query(self.root, "SELECT decision FROM selection"), [("refused",)])
+
+    def test_another_physical_release_leaves_the_manifest_scope(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        path = write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "sample_size_scope": "variant_level"}],
+                                    columns=("sample_size_scope",))
+        (path.parent / "manifest.json").write_text(json.dumps({"release_id": "OGS-00001-later"}), encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, "SELECT sample_size_scope FROM analyses"), [("analysis_level",)])
+
+
 class BuiltAnalysisColumnsTest(TempDirCase):
     """The five 0.4.0 measurements come from each built Store's own analyses.tsv (#616)."""
 

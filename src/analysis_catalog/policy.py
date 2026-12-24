@@ -21,7 +21,9 @@ from typing import Any
 
 from ogstores import bundle as release_bundle
 
-from analysis_catalog.columns import ANALYSIS_COLUMNS, MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS
+from analysis_catalog.columns import (
+    ANALYSIS_COLUMNS, MANIFEST_COLUMNS, PHYSICAL_MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS,
+)
 from analysis_catalog.store_snapshot import StoreSnapshot
 
 LISTED = "listed"
@@ -251,6 +253,13 @@ def _parse_store_analyses(snapshot: StoreSnapshot, release_id: str | None) -> di
             column: _typed(analysis_id, column, kind, row.get(column), source="Store analyses.tsv")
             for column, kind in STORE_ANALYSIS_COLUMNS.items()
         }
+        for column, allowed in PHYSICAL_MANIFEST_COLUMNS.items():
+            if column not in row:
+                continue
+            cell = (row.get(column) or "").strip()
+            if cell and cell not in allowed:
+                raise RefusedRow(f"Store analyses.tsv gives {analysis_id} {column} {cell!r}, not one of {sorted(allowed)}")
+            measurements[analysis_id][column] = cell or None
     return measurements
 
 
@@ -379,6 +388,9 @@ def _analysis_row(
         for column, kind in MANIFEST_COLUMNS.items()
     }
     values.update({column: store_measurements.get(column) for column in STORE_ANALYSIS_COLUMNS})
+    # The built release decides these; its table overrides the manifest when it has the column (#618).
+    values.update({column: store_measurements[column] for column in PHYSICAL_MANIFEST_COLUMNS
+                   if column in store_measurements})
     from_source = values["analysis_label"] is None and values["source_label"] is not None
     if from_source:
         values["analysis_label"] = values["source_label"]
