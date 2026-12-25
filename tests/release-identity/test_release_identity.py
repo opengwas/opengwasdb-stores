@@ -1286,7 +1286,9 @@ class TestTheReviewedProducer(unittest.TestCase):
     def test_the_receipt_names_one_reviewed_engine_and_it_is_the_locked_one(self) -> None:
         self.assertEqual(release_identity.INTENDED_RULES, {"complete-hybrid": RULE})
         self.assertEqual(release_identity.REVIEW_RECEIPT, RECEIPT)
-        self.assertEqual(release_identity.reviewed_producers(), {RULE: frozenset({REVIEWED_RULE_ENGINE})})
+        reviewed = frozenset(r["engine_commit"] for r in json.loads(RECEIPT.read_text(encoding="utf-8"))["reviews"])
+        self.assertIn(REVIEWED_RULE_ENGINE, reviewed)
+        self.assertEqual(release_identity.reviewed_producers(), {RULE: reviewed})
         # Today's lock names the reviewed engine. A pin move to an unreviewed engine fails
         # here and refuses every Hybrid completion, until its own review is recorded.
         self.assertEqual(engine.locked_commit(RECEIPT.parents[2] / "pixi.lock"), REVIEWED_RULE_ENGINE)

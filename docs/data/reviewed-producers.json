@@ -3,6 +3,17 @@
   "reviews": [
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
+      "engine_commit": "44931240dbf8ff257fc2dfef589e7b7701666ed4",
+      "reviewed": "opengwas/opengwasdb v0.42.0 (44931240dbf8ff257fc2dfef589e7b7701666ed4, merged by opengwas/opengwasdb#605) descends from v0.40.0 (6a6f4845e05626618f764d03e78133b3e8d5a015), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.40.0 are the readers' text and float parsing and an exact LD-matrix read (opengwas/opengwasdb#603, v0.41.1), the Genotype Store file times (ogquery 0.23, opengwas/ogquery#63), and Rho and Indexed Variant Subsets on every usable CPU (opengwas/opengwasdb#605, v0.42.0).",
+      "evidence": [
+        "Checked by comparing the code, not by a new independent review of the completion code: completion/precision.py, completion/r2_score.py, model/sample_size.py and model/analyses.py are byte-identical between 6a6f4845e05626618f764d03e78133b3e8d5a015 and 44931240dbf8ff257fc2dfef589e7b7701666ed4. The only completion file changed is completion/ld_panel.py, which now parses each LD-matrix cell as Python's float does (https://github.com/opengwas/opengwasdb/pull/603); that can change a block's kept components in a future completion, not how its reference N is chosen.",
+        "The owner (Gibran Hemani) confirmed this receipt on 25 December 2026, on that evidence, for https://github.com/opengwas/opengwasdb-stores/issues/627.",
+        "opengwas/opengwasdb v0.42.0 passed its CI and the release's full suite (https://github.com/opengwas/opengwasdb/pull/605)."
+      ],
+      "recorded": "2026-12-25"
+    },
+    {
+      "rule": "opengwasdb.completion.reference-n.largest-stored-n",
       "engine_commit": "6a6f4845e05626618f764d03e78133b3e8d5a015",
       "reviewed": "opengwas/opengwasdb v0.40.0 (6a6f4845e05626618f764d03e78133b3e8d5a015, merged by opengwas/opengwasdb#589) is the release of opengwas/opengwasdb#579's integration branch, and a descendant of 13d21ff49fc0b5f370c8e4158c95580d9446a634, the engine accepted on 18 December 2026 for opengwas/opengwasdb-stores#627. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. v0.40.0's changelog fragments for opengwas/opengwasdb#587 state the same rule; the changes since 13d21ff4 to the completion code are the speed and checkpoint work of opengwas/opengwasdb#599 (checkpoint format 10).",
       "evidence": [
