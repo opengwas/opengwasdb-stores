@@ -12,8 +12,10 @@ Four seams, and only these:
    per-chromosome conversion ledger in the Store;
 3. a CPRA-native panel's declaration names its digest, its Byte Genome digest
    and its source Stores by OGL id and engine digest; the index refuses one
-   whose source is not a record of that digest, or of another genome;
-4. the real records and declarations: OGL-00001 to OGL-00010.
+   whose source is not a record of that digest, or of another genome. A source
+   that is a published LD release (`panukb_matrix`) has no record, so it names
+   its URL in place of an id, and the release must be the panel's ancestry's;
+4. the real records and declarations: OGL-00001 to OGL-00011, OGL-00013 and OGL-00014.
 
 No test opens a Store or a panel directory: writes take a stub `ld info`, and
 the real records' digests are literals read from the Stores on 7 December 2026
@@ -196,6 +198,10 @@ class TestAConvertedImport(TempCase):
         self.assertIn("provenance.source_description.frequency.bases", {e.field for e in errors})
 
 
+#: Pan-UKB's published EUR matrix, as a panel read from it directly names it (opengwasdb ADR 0121).
+RELEASE = {"kind": "panukb_matrix", "id": "UKBB.EUR.ldadj", "digest": "7" * 64, "url": "https://example.org/UKBB.EUR.ldadj."}
+
+
 def cpra_panel_declaration(sources: list[dict[str, Any]], sequence: str = GENOME) -> dict[str, Any]:
     return {
         "resource_id": "cpra-eur-ld-0123abcd",
@@ -274,6 +280,30 @@ class TestACpraPanelsLineage(TempCase):
             self.rows(cpra_panel_declaration([{**self.source, "kind": "ld_store"}]))
         self.assertIn("genotype_store", str(caught.exception))
 
+    def test_a_published_release_is_a_source_beside_a_record(self) -> None:
+        listed = {row["ld_id"] for row in self.rows(cpra_panel_declaration([RELEASE, self.source]))}
+        self.assertEqual(listed, {"OGL-00049", "OGL-00050"})
+
+    def test_a_record_beside_a_release_is_still_checked(self) -> None:
+        with self.assertRaises(panels.PanelError) as caught:
+            self.rows(cpra_panel_declaration([RELEASE, {**self.source, "digest": "f" * 64}]))
+        self.assertIn("sources[1]", str(caught.exception))
+
+    def test_a_malformed_release_source_is_refused_naming_it(self) -> None:
+        cases = {
+            "another ancestry's release": ({**RELEASE, "id": "UKBB.AFR.ldadj"}, "UKBB.EUR.ldadj"),
+            "an id beside its URL": ({**RELEASE, "ld_id": "OGL-00049"}, "kind, id, digest, url"),
+            "no URL": ({k: v for k, v in RELEASE.items() if k != "url"}, "kind, id, digest, url"),
+            "a local path": ({**RELEASE, "url": "/data/x"}, "sources[0].url"),
+            "a short digest": ({**RELEASE, "digest": "abc"}, "sources[0].digest"),
+            "a kind that is neither": ({**RELEASE, "kind": "other_matrix"}, "sources[0]"),
+            "a kind that is no name": ({**RELEASE, "kind": ["panukb_matrix"]}, "sources[0]"),
+        }
+        for name, (source, said) in cases.items():
+            with self.subTest(name), self.assertRaises(panels.PanelError) as caught:
+                self.rows(cpra_panel_declaration([source, self.source]))
+            self.assertIn(said, str(caught.exception))
+
     def test_a_malformed_cpra_panel_section_is_refused_naming_the_field(self) -> None:
         for field, bad in (("digest", "short"), ("sequence_digest", None), ("sources", [])):
             with self.subTest(field=field):
@@ -326,7 +356,13 @@ PANELS = {
                   "9b18a84eb72ef79299c4cf21c613c1dbf3b6286a0f95d855299bfca27cee824f", ["OGL-00004"]),
     "OGL-00010": ("hgdp1kgp-v2-cpra-sas-ld-4a26006f", "SAS",
                   "4a26006feb1f3ef92e1ddc2e03f5150feb84f44fe4d566f5e68f34bef09de579", ["OGL-00005"]),
+    "OGL-00013": ("panukb-hgdp1kgp-afr-ld", "AFR",
+                  "2e41215d8be5e50fb8837bdcdffbfeba7aba23236727fe55b7ce64f005d48519", ["UKBB.AFR.ldadj", "OGL-00002"]),
+    "OGL-00014": ("panukb-hgdp1kgp-eas-ld", "EAS",
+                  "e9b43e1fa11f3ca1dd967e7e5059b299ea34c3206e97923b907f570bcbe18a9b", ["UKBB.EAS.ldadj", "OGL-00004"]),
 }
+#: The panels kept in a directory named by their id (ADR 0042, amended 25 December 2026); the earlier ones keep their names.
+KEPT_BY_ID = ("OGL-00013", "OGL-00014")
 
 
 class TestTheRealReferences(unittest.TestCase):
@@ -386,10 +422,12 @@ class TestTheRealReferences(unittest.TestCase):
                                  (resource_id, [ancestry], "ld_panel"))
                 section = document["cpra_panel"]
                 self.assertEqual((section["digest"], section["sequence_digest"]), (digest, GENOME))
-                self.assertEqual([s["ld_id"] for s in section["sources"]], sources)
+                self.assertEqual([s.get("ld_id", s["id"]) for s in section["sources"]], sources)
                 for source in section["sources"]:
-                    self.assertEqual(source["digest"], self.records[source["ld_id"]]["engine_provenance_sha256"])
-                self.assertEqual(document["location"], f"/data/opengwasdb/reference/{resource_id}/panel")
+                    if "ld_id" in source:
+                        self.assertEqual(source["digest"], self.records[source["ld_id"]]["engine_provenance_sha256"])
+                home = ld_id if ld_id in KEPT_BY_ID else resource_id
+                self.assertEqual(document["location"], f"/data/opengwasdb/reference/{home}/panel")
                 self.assertEqual(document["ancestry_dir"], ancestry)
 
     def test_the_index_accepts_the_real_lineage(self) -> None:

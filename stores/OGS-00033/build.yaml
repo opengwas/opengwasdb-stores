@@ -14,9 +14,12 @@ build:
 complete:
   command: complete-hybrid
   options:
-    ld-panel: /data/opengwasdb/reference/hgdp1kgp-v2-cpra-afr-ld-00c20e1c/panel
-    ld-panel-id: OGL-00008
+    ld-panel: /data/opengwasdb/reference/OGL-00013/panel
+    ld-panel-id: OGL-00013
     ancestry: AFR
+    # 500 keeps nearly all the uncapped accuracy (r2 0.829 against 0.835 on held-out
+    # associations; 0.759 at 200) for about four fifths of its CPU time (owner, 25 Dec 2026, #628).
+    max-components: 500
     n-workers: 24
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
@@ -26,13 +29,13 @@ post:
   rho: true
   clumps: true
   ld_stores:
-    AFR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR-k10-genotype-0.3.0-c09582c3/hgdp1kgp-v2-AFR-k10.store
-    AMR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-AMR-k10-genotype-0.3.0-423676f0/hgdp1kgp-v2-AMR-k10.store
-    EUR: /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+    AFR: /data/opengwasdb/ld-stores/OGL-00002/hgdp1kgp-v2-AFR-k10.store
+    AMR: /data/opengwasdb/ld-stores/OGL-00003/hgdp1kgp-v2-AMR-k10.store
+    EUR: /data/opengwasdb/ld-stores/OGL-00006/panukb-EUR-X-k15-cpra.store
   ld_stores_y:
-    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+    EUR: /data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store
   ld_stores_mt:
-    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+    EUR: /data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store
   unassigned_ancestry: EUR
 indexed_subsets:
 - name: hm3

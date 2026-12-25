@@ -91,3 +91,5 @@ Generated from the LD Store Registry's records in `stores/ld/` (docs/spec/ld-sto
 | `OGL-00010` | hgdp1kgp-v2-cpra-sas-ld-4a26006f | ld_panel | available | SAS | 672 | - | - | 7,229,197 | 22,686,509,842 | to confirm |
 | `OGL-00011` | hgdp1kgp-v2-cpra-amr-ld-d31c36b5 | ld_panel | available | AMR | 341 | - | - | 5,987,412 | 10,722,143,782 | to confirm |
 | `OGL-00012` | hgdp1kgp-hg38-eur-calibration | ld_panel | available | EUR | 771 | - | - | 9,783,946 | 37,123,596,583 | to confirm |
+| `OGL-00013` | panukb-hgdp1kgp-afr-ld | ld_panel | available | AFR | - | - | - | 17,705,685 | 231,118,710,662 | to confirm |
+| `OGL-00014` | panukb-hgdp1kgp-eas-ld | ld_panel | available | EAS | - | - | - | 8,130,094 | 51,994,701,601 | to confirm |
