@@ -2532,16 +2532,27 @@ class TestPlanPriorityCompletions(unittest.TestCase):
                 )
 
     def test_the_committed_recipes_complete_on_their_ancestrys_cpra_panel(self) -> None:
-        """The committed priority recipes complete on the CPRA panels (#601, #606; owner, 7 Dec 2026)."""
-        expected = {"OGS-00013": "AFR", "OGS-00024": "AFR", "OGS-00025": "EAS", "OGS-00026": "SAS", "OGS-00032": "EAS", "OGS-00033": "AFR"}
-        for store_id, ancestry in expected.items():
+        """The committed priority recipes complete on the CPRA panels (#601, #606; owner, 7 Dec 2026), and the EAS
+        and AFR Hybrids on the Pan-UKB ones at 500 components a block (#628; owner, 25 Dec 2026)."""
+        reference = "/data/opengwasdb/reference"
+        afr, eas, sas = (f"{reference}/hgdp1kgp-v2-cpra-{name}/panel" for name in ("afr-ld-00c20e1c", "eas-ld-9b18a84e", "sas-ld-4a26006f"))
+        expected = {
+            "OGS-00013": ("AFR", afr, "OGL-00008", None),
+            "OGS-00024": ("AFR", afr, "OGL-00008", None),
+            "OGS-00025": ("EAS", eas, "OGL-00009", None),
+            "OGS-00026": ("SAS", sas, "OGL-00010", None),
+            "OGS-00032": ("EAS", f"{reference}/OGL-00014/panel", "OGL-00014", 500),
+            "OGS-00033": ("AFR", f"{reference}/OGL-00013/panel", "OGL-00013", 500),
+        }
+        for store_id, completion in expected.items():
             with self.subTest(store_id):
                 committed = load(store_id)
                 record_check()
                 self.assertEqual(committed.build["completion_state"], "reference_completed")
                 options = committed.build["complete"]["options"]
-                self.assertEqual(options["ancestry"], ancestry)
-                self.assertIn("-cpra-", options["ld-panel"])
+                self.assertEqual(
+                    (options["ancestry"], options["ld-panel"], options["ld-panel-id"], options.get("max-components")), completion
+                )
                 record_check()
                 self.assertEqual({s.phase for s in plan(committed)}, {"build", "completion"})
 

@@ -37,6 +37,10 @@ PANEL_PROVENANCE = "genotypes"
 CPRA_PANEL = "cpra_panel"
 #: Each `cpra_panel.sources` entry: the source Store's record, kind, panel id and engine digest (ADR 0106 §4).
 SOURCE_FIELDS = ("ld_id", "kind", "id", "digest")
+#: A source that is a published LD release, read directly by the engine (opengwasdb ADR 0121): its kind, and the id
+#: the panel's manifest gives that ancestry's release. It is no Store and has no record, so its entry names its URL.
+RELEASE_IDS = {"panukb_matrix": "UKBB.{ancestry}.ldadj"}
+RELEASE_FIELDS = ("kind", "id", "digest", "url")
 #: Why a panel declaration has no rows (#576): a panel the registry no longer lists says so, and why, in place
 #: of its `ld_ids`. A declaration with neither is refused, so a forgotten id is never a missing row.
 UNLISTED = "unlisted"
@@ -77,17 +81,43 @@ def _check_keys(where: Path, field: str, mapping: Mapping[str, Any], ancestries:
         raise PanelError(f"{where}: {field} {' and '.join(problems)}")
 
 
+def _check_release(where: Path, name: str, entry: Mapping[str, Any], ancestry: str) -> None:
+    """A published release's entry: its fields, its https URL, and the panel's own ancestry's release."""
+    if set(entry) != set(RELEASE_FIELDS):
+        raise PanelError(f"{where}: {name} is a published release ({entry['kind']}): it holds exactly "
+                         f"{', '.join(RELEASE_FIELDS)}")
+    expected = RELEASE_IDS[entry["kind"]].format(ancestry=ancestry)
+    if entry["id"] != expected:
+        raise PanelError(f"{where}: {name}.id: {entry['id']!r} is not the {ancestry} release, {expected!r}")
+    if not isinstance(entry["url"], str) or not entry["url"].startswith("https://"):
+        raise PanelError(f"{where}: {name}.url: {entry['url']!r} is not an https URL")
+
+
+def _check_store(where: Path, name: str, entry: Mapping[str, Any]) -> None:
+    """A source Store's entry, for shape: `lineage_errors` holds it to its record."""
+    if set(entry) != set(SOURCE_FIELDS):
+        raise PanelError(f"{where}: {name} holds exactly {', '.join(SOURCE_FIELDS)}")
+    if not is_valid_ld_id(entry["ld_id"]):
+        raise PanelError(f"{where}: {name}.ld_id: {entry['ld_id']!r} does not match 'OGL-\\d{{5}}' (ADR 0042)")
+    if entry["kind"] not in KINDS:
+        raise PanelError(f"{where}: {name}.kind: {entry['kind']!r} is not one of {', '.join((*KINDS, *RELEASE_IDS))}")
+    if not isinstance(entry["id"], str) or not entry["id"].strip():
+        raise PanelError(f"{where}: {name}.id must be the source Store's panel id")
+
+
 def _cpra_panel(where: Path, document: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """The declaration's `cpra_panel` section, checked for shape; None when it declares none (an older panel).
 
     A CPRA-native panel (`opengwasdb ld panel`, #428, #539) is one ancestry's: its digest is
-    `opengwasdb ld-panel-digest`'s of that ancestry's directory. Its sources are named by their records."""
+    `opengwasdb ld-panel-digest`'s of that ancestry's directory. Its sources are named by their records, or are
+    published releases, which have none."""
     section = document.get(CPRA_PANEL)
     if section is None:
         return None
     if not isinstance(section, Mapping):
         raise PanelError(f"{where}: {CPRA_PANEL} must be a mapping, got {type(section).__name__}")
-    if len(_ancestries(where, document)) != 1:
+    ancestries = _ancestries(where, document)
+    if len(ancestries) != 1:
         raise PanelError(f"{where}: a {CPRA_PANEL} declares one ancestry: its digest is one ancestry's panel")
     for field in ("digest", "sequence_digest"):
         problem = sha256_error(section.get(field))
@@ -95,18 +125,16 @@ def _cpra_panel(where: Path, document: Mapping[str, Any]) -> Mapping[str, Any] |
             raise PanelError(f"{where}: {CPRA_PANEL}.{field}: {problem}")
     sources = section.get("sources")
     if not isinstance(sources, list) or not sources:
-        raise PanelError(f"{where}: {CPRA_PANEL}.sources must list the panel's source Stores, each its "
-                         f"{', '.join(SOURCE_FIELDS)}")
+        raise PanelError(f"{where}: {CPRA_PANEL}.sources must list the panel's sources, each a Store's "
+                         f"{', '.join(SOURCE_FIELDS)} or a published release's {', '.join(RELEASE_FIELDS)}")
     for number, entry in enumerate(sources):
         name = f"{CPRA_PANEL}.sources[{number}]"
-        if not isinstance(entry, Mapping) or set(entry) != set(SOURCE_FIELDS):
-            raise PanelError(f"{where}: {name} holds exactly {', '.join(SOURCE_FIELDS)}")
-        if not is_valid_ld_id(entry["ld_id"]):
-            raise PanelError(f"{where}: {name}.ld_id: {entry['ld_id']!r} does not match 'OGL-\\d{{5}}' (ADR 0042)")
-        if entry["kind"] not in KINDS:
-            raise PanelError(f"{where}: {name}.kind: {entry['kind']!r} is not one of {', '.join(KINDS)}")
-        if not isinstance(entry["id"], str) or not entry["id"].strip():
-            raise PanelError(f"{where}: {name}.id must be the source Store's panel id")
+        if not isinstance(entry, Mapping):
+            raise PanelError(f"{where}: {name} must be a mapping, got {type(entry).__name__}")
+        if entry.get("kind") in tuple(RELEASE_IDS):
+            _check_release(where, name, entry, ancestries[0])
+        else:
+            _check_store(where, name, entry)
         problem = sha256_error(entry["digest"])
         if problem:
             raise PanelError(f"{where}: {name}.digest: {problem}")
@@ -255,7 +283,8 @@ def lineage_errors(resources_root: Path | str, records: list[Mapping[str, Any]])
 
     Each source must be a record of the kind, panel id, ancestry and engine digest (`engine_provenance_sha256`,
     ADR 0106 §4: the digest the panel's own manifest names it by) the declaration gives, on the panel's Byte
-    Genome. A source named by the registry's `provenance_sha256` is another digest, and is refused."""
+    Genome. A source named by the registry's `provenance_sha256` is another digest, and is refused. A published
+    release has no record to hold it to: its digest is the one the panel's manifest records."""
     directory = Path(resources_root)
     _require_resources_root(directory)
     by_id = {str(r.get("ld_id")): r for r in records}
@@ -266,6 +295,8 @@ def lineage_errors(resources_root: Path | str, records: list[Mapping[str, Any]])
             continue
         (ancestry,) = _ancestries(where, document)
         for number, source in enumerate(section["sources"]):
+            if source["kind"] in RELEASE_IDS:
+                continue
             name = f"{where}: {CPRA_PANEL}.sources[{number}] ({source['ld_id']})"
             found = by_id.get(source["ld_id"])
             if found is None:
