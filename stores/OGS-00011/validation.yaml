@@ -1,50 +1,42 @@
 status: passed_with_warnings
-validated_at: '2026-12-08T07:36:43.371199Z'
+validated_at: '2026-12-25T10:02:51.381010Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@bd4796b37cfe83598f78637ff08d1376b1e757ae
+  version: opengwasdb@6a6f4845e05626618f764d03e78133b3e8d5a015
 build_environment:
-  opengwasdb_version: 0.34.2
-  opengwasdb_commit: bd4796b37cfe83598f78637ff08d1376b1e757ae
+  opengwasdb_version: 0.40.0
+  opengwasdb_commit: unavailable
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: bd4796b37cfe83598f78637ff08d1376b1e757ae
-    opengwasdb_version: 0.34.2
+  - opengwasdb_commit: 6a6f4845e05626618f764d03e78133b3e8d5a015
+    opengwasdb_version: 0.40.0
     steps:
-    - build
-    - overview
-    - validate
+    - correction
+    - completion-validate
 observed:
   format_version: 0.4.0
   n_analyses: 3317
-  n_variants: 47154717
+  n_variants: 49918834
   n_associations: null
   association_coverage: gwas
-  reference_assembly: null
-  store_bytes: 133440198248
-  has_hm3: false
+  reference_assembly: GRCh38
+  store_bytes: 206185865389
+  has_hm3: null
   has_rho: null
-  n_top_hits: null
   has_clumps: null
   n_loci_5e8: null
   n_unclumped_5e8: null
-  build_elapsed_s: 142245.969
+  n_top_hits: null
+  build_elapsed_s: 2156.978
   validate_status: passed_with_warnings
-  completion_state: observed_only
-  variant_reference: provided
-  rsid_conflicts:
-    policy: refuse
-    n_keys: null
-    n_variants: null
+  completion_state: reference_completed
+  release_id: 536bf512-6b62-4ff9-9378-3e32cdb613eb
 checks:
   store: passed_with_warnings
 warnings:
 - 'analysis ''GCST90271757'' stores EAF whose orientation is unverified: only 345
   variants overlap the reference, fewer than 500'
-- built with opengwasdb 0.34.2 (bd4796b37cfe83598f78637ff08d1376b1e757ae), but its
-  Analyses were resolved with opengwasdb 0.14.1 (1230629a2c0958851f8ed5e1bcc8db9472b7516a);
-  regenerate the candidate under this engine if the resolver changed between them
 errors: []
 acceptance:
   recorded_at: '2026-12-05T01:45:40Z'
@@ -1152,3 +1144,175 @@ acceptance:
     GCST90624704+GCST90624705'
   - 149 Analysis/Analyses had no MAF floor applied and were excluded from this shared
     Store as not_maf_filtered (#203); see sidecars/exclusions.tsv
+replaced:
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00011/replaced/20261225T092654Z
+  replaced_at: '2026-12-25T10:02:51.381010Z'
+correction:
+  acceptance:
+    path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/publish-619/correction-acceptance.yaml
+    sha256: 37c3a3e4d5b751cdf2c22442e0c8ac559b007644c8f7e4d123fcf0766d3770d2
+  reason: 'Per-variant N corrected (opengwasdb#579): the 435 Analyses whose largest
+    stored N differs from sample_size re-completed at their largest N, the 15 study-count
+    Analyses GCST011071-86 (not 79) Observed-Only with their reviewed reasons, and
+    the 3 Hamilton Analyses GCST90281162/70/77 rebuilt with n_cases from the source''s
+    n column (owner, 14 and 24 Dec 2026)'
+  approved:
+    by: Gibran Hemani (owner)
+    at: '2026-12-24'
+    where: https://github.com/opengwas/opengwasdb-stores/issues/619 (owner comment
+      of 24 Dec 2026)
+  registered:
+    release_id: OGS-00011
+    fingerprint:
+      algorithm: opengwasdb-release-fingerprint-v1
+      n_files: 3140
+      sha256: d8a15e5590402a490be7417e68ac9d82a76d0124b1d9d74fa21a09c511acd7cd
+  parent:
+    release_id: OGS-00011-n-20261213T143225Z
+    fingerprint:
+      algorithm: opengwasdb-release-fingerprint-v1
+      n_files: 3391
+      sha256: 9c26b2a8935cb837d6e936dd8d47799e1d168a4a053a4d876b4b7df10fa10da1
+  intermediate:
+    release_id: OGS-00011-completed
+    fingerprint:
+      algorithm: opengwasdb-release-fingerprint-v1
+      n_files: 5992
+      sha256: 741269938708b04a3a0495ef166a5db970e931d173461a6cd9bf94e533fb62de
+    path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/source.opengwasdb
+  links:
+  - source:
+      release_id: OGS-00011-completed
+      fingerprint:
+        algorithm: opengwasdb-release-fingerprint-v1
+        n_files: 5992
+        sha256: 741269938708b04a3a0495ef166a5db970e931d173461a6cd9bf94e533fb62de
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/source.opengwasdb
+    increment:
+      release_id: OGS-00011-587-increment-completed
+      fingerprint:
+        algorithm: opengwasdb-release-fingerprint-v1
+        n_files: 1616
+        sha256: a696ad925aa4531cd71547eb18d7c9270c5e6939c15fe9c40b6790ed1ad36c0b
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/increment.opengwasdb
+    manifest:
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/increment.analyses.tsv
+      sha256: 384092a2c9c2dfc9fe267c70ea8c0b0d0c6ab659624f4b3a827693811d30aae3
+    drops:
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/drop.txt
+      sha256: cc6edcf699b9ad626c857eaf2a69c8fc399ef51d0d3502b8216579a2d45730f2
+    output:
+      release_id: 5c058bf0-6826-469b-a03b-8b1906904103
+      fingerprint:
+        algorithm: opengwasdb-release-fingerprint-v1
+        n_files: 32482
+        sha256: 7fd6de6057cbc6dc1d5d67fb5f43862b9a3aed0c643acb080f7b1d8b9ea17796
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/resplice-v040/spliced.opengwasdb
+    report:
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/resplice-v040/logs/splice.out
+      sha256: bf3cddf57b83dcd72ffba6f4f748005393c1a543051270ffe50cbf8b19b0894e
+  - source:
+      release_id: 5c058bf0-6826-469b-a03b-8b1906904103
+      fingerprint:
+        algorithm: opengwasdb-release-fingerprint-v1
+        n_files: 32482
+        sha256: 7fd6de6057cbc6dc1d5d67fb5f43862b9a3aed0c643acb080f7b1d8b9ea17796
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/hamilton3/source.opengwasdb
+    increment:
+      release_id: OGS-00011-hamilton3-increment-completed
+      fingerprint:
+        algorithm: opengwasdb-release-fingerprint-v1
+        n_files: 1162
+        sha256: c37b10948d3933ddabe3f1db8a6d7905cca7fc52b4602a9b4db8e33a0a3a8827
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/hamilton3/increment.opengwasdb
+    manifest:
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/hamilton3/increment.analyses.tsv
+      sha256: 40a951f7d3f6804e1d3659299529c76e021dd3048a93099128430adedf1aa8dc
+    drops:
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/hamilton3/drop.txt
+      sha256: 1a8b0f55ac8c5d8901254ede5551cb4c69f5f66b6e788834a27676c47f82044c
+    output:
+      release_id: 536bf512-6b62-4ff9-9378-3e32cdb613eb
+      fingerprint:
+        algorithm: opengwasdb-release-fingerprint-v1
+        n_files: 32482
+        sha256: 789d61f0d7d1d59ce6f7c492d90c2b0726350ad68e2afd5e9be8aeefbce40d9a
+    report:
+      path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/hamilton3/logs/splice.out
+      sha256: 373c02fa855f99bc51e606184ccb9e0550ebbba5b7dbb06598c122f9c83ae117
+  candidate:
+    release_id: 536bf512-6b62-4ff9-9378-3e32cdb613eb
+    fingerprint:
+      algorithm: opengwasdb-release-fingerprint-v1
+      n_files: 32482
+      sha256: 789d61f0d7d1d59ce6f7c492d90c2b0726350ad68e2afd5e9be8aeefbce40d9a
+    content_digest:
+      algorithm: opengwasdb-store-content-sha256-v1
+      sha256: e1e47eb7e804481ed81cca5764f9db9f3fa0b5a4336756fd85d74bd40fe5af02
+  proof:
+  - path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/resplice-v040/logs/splice.out
+    sha256: bf3cddf57b83dcd72ffba6f4f748005393c1a543051270ffe50cbf8b19b0894e
+  - path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/resplice-v040/logs/validate.out
+    sha256: 245d9886b1bdf08abbc89338036b93ecb4e1470231941c4062549fde5775bbd9
+  - path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/hamilton3/logs/splice.out
+    sha256: 373c02fa855f99bc51e606184ccb9e0550ebbba5b7dbb06598c122f9c83ae117
+  - path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/hamilton3/logs/validate.out
+    sha256: 245d9886b1bdf08abbc89338036b93ecb4e1470231941c4062549fde5775bbd9
+  - path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/hamilton3/source-record.json
+    sha256: 4e9678eae60b958c57fcfeb5d5d670d75f56fa3cc2b05107d990e8c269281837
+  - path: /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/source-record.json
+    sha256: 66475789575303a81731ab8be182af39c9c493efc40b484c140b7fee1fa1b19d
+  accepted_warnings:
+  - 'analysis ''GCST90271757'' stores EAF whose orientation is unverified: only 345
+    variants overlap the reference, fewer than 500'
+  accepted_skips:
+  - completion.recorded_total
+  erratum: "Release Erratum (opengwasdb#579, stores#619): OGS-00011 release OGS-00011-n-20261213T143225Z,\
+    \ Observed-Only with per-variant N written into 955 Analyses, is replaced by the\
+    \ corrected completed release 536bf512-6b62-4ff9-9378-3e32cdb613eb. 435 Analyses\
+    \ were re-completed at their largest stored N; GCST011071-GCST011086 except GCST011079\
+    \ store no per-variant N (their n column counts studies) and are Observed-Only;\
+    \ GCST90281162, GCST90281170 and GCST90281177 carry n_cases 555, 2,628 and 1,314\
+    \ from their source's n column, which is the case count, with sample_size = n_cases\
+    \ + n_controls and no per-variant N. Analysis IDs are kept; the predecessor is\
+    \ archived under replaced/. The Validation Record it replaces described the 8\
+    \ Dec 2026 build OGS-00011 (3,140 files, fingerprint d8a15e55\u2026), which the\
+    \ 13 Dec in-place repair of per-variant N (opengwasdb repair-sample-sizes) replaced\
+    \ without a new record; the archive keeps that record beside the repaired Store,\
+    \ and the engine's lineage links them. GCST90854190's reviewed exclusion of its\
+    \ placeholder n column (owner, 24 Dec 2026) holds in the data (no per-variant\
+    \ N, sample_size 429) but is not recorded in this release's provenance; the next\
+    \ correction of OGS-00011 that touches it records it."
+  unrecorded_exclusions:
+  - analysis_id: GCST90854190
+    sample_size: '429'
+    reason: n column is 1 on every row, a placeholder, not a sample size; sample_size
+      429 is the study metadata's (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)
+  record: /data/opengwasdb/stores-0.4.0/OGS-00011/records/correction.json
+  staged: /data/opengwasdb/stores-0.4.0/OGS-00011/store.opengwasdb.correction
+  release_id: 536bf512-6b62-4ff9-9378-3e32cdb613eb
+  replaced_release_id: OGS-00011-n-20261213T143225Z
+  carried_warnings:
+  - 'analysis ''GCST90271757'' stores EAF whose orientation is unverified: only 345
+    variants overlap the reference, fewer than 500'
+  deviations:
+  - 'the registry''s Validation Record names OGS-00011, but the live Store is OGS-00011-n-20261213T143225Z
+    (3391 files, fingerprint 9c26b2a8935cb837d6e936dd8d47799e1d168a4a053a4d876b4b7df10fa10da1),
+    changed in place after registration without a new record: OGS-00011-n-20261213T143225Z
+    was made from OGS-00011 (3140 files, fingerprint d8a15e5590402a490be7417e68ac9d82a76d0124b1d9d74fa21a09c511acd7cd)
+    by opengwasdb repair-sample-sizes (''per-variant N written into 955 Analyses''),
+    at 2026-12-13T14:32:25.469371+00:00. The registered record states no fingerprint;
+    the acceptance binds OGS-00011''s, which the engine''s lineage carries. The archive
+    keeps the live Store and the record it replaces together'
+  - 'GCST90854190: the reviewed opt-out of per-variant N ("n column is 1 on every
+    row, a placeholder, not a sample size; sample_size 429 is the study metadata''s
+    (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)") is not recorded in this
+    release; the release stores no per-variant N for it and its sample_size is 429,
+    as reviewed. The next correction of the Store that touches it records it'
+  reconciled:
+  - '940 Analyses are variant_level in the release and analysis_level in analyses.tsv:
+    the release decides sample_size_scope, and the Analysis Catalog takes the release''s
+    (#618)'
+  producer: correction
+  manifest_sha256: bb47862a10f40f0c589c3e9b8e8b5c5698855d3f1e6b69487a9e691085fb2972
+  exclusions_sha256: ef3aaf4379ac6df4c2828a43aea4ef4e40bd98b391b40d8f45bb8ca8ff265704
