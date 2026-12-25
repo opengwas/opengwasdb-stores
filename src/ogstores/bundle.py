@@ -51,6 +51,22 @@ VALID_STATUSES: frozenset[str] = frozenset({
     "withdrawn",
 })
 
+# What each Release Status means, in lifecycle order, for a reader who sees one on a Store
+# (og-dev-hub's Stores page reads it). docs/spec/store-release-workflow.md, "Status
+# lifecycle and transitions" and "The Release Status a Validation Record gives", is the
+# rule, with analysis_catalog.policy's for which releases are served; these are their
+# words for a reader. A GWAS Store has no "served" or "published" status: whether the
+# Data API serves it follows from these, and "published" is an Increment Bundle's. tests/bundle/test_status_meanings.py keeps the
+# keys equal to VALID_STATUSES.
+RELEASE_STATUS_MEANINGS: dict[str, str] = {
+    "candidate": "Proposed by Manifest Generation and still under evaluation; not yet accepted as the input to a build.",
+    "accepted": "Accepted by a person as the frozen input to a build; not built yet.",
+    "built": "Built by opengwasdb, but not served yet: the Analysis Catalog lists only validated releases. Moving it to validated is a reviewed step, so a built release may already have passed validation.",
+    "validated": "Built, passed opengwasdb validate (any warnings stay in its Validation Record), and moved to validated in review. The Analysis Catalog lists it, so the Data API serves it, unless it is a Trial release or embargoed.",
+    "superseded": "Replaced by a newer Store Release, which it names; the Analysis Catalog resolves its old identifiers to that successor.",
+    "withdrawn": "Retracted, for good: a withdrawn release is never built again.",
+}
+
 LEGAL_STATUS_TRANSITIONS: dict[str, frozenset[str]] = {
     "candidate": frozenset({"candidate", "accepted", "withdrawn", "superseded"}),
     "accepted": frozenset({"accepted", "built", "withdrawn", "superseded"}),
