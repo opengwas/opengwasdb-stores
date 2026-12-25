@@ -33,7 +33,7 @@ stores/OGS-00042/
   analyses.tsv      one row per Analysis; opengwasdb owns the shared schema
   summary.yaml      generated review view derived only from analyses.tsv
   validation.yaml   evidence, written back by the register step
-  sidecars/         optional generated evidence (ancestry, SD, sparse regions)
+  sidecars/         optional generated evidence (ancestry, SD, sparse regions, not-imputed table)
   column_maps/      the Column Map a mapped Source Collection is read through
   increments/       Increment Bundles: membership changes under the same id (ADR 0045)
 ```
@@ -47,6 +47,15 @@ release of the same Store (ADR 0037, opengwasdb ADR 0011). A two-id
 Reference-Completed child (ADR 0007) is the exception: its id is the
 `release_id`, and the `store_id` is its parent's. There is no Store Family tier:
 the `OGS-` id is the only identifier (ADR 0028).
+
+A served `release_id` names one content for good (ADR 0045, amendment of
+17 Dec 2026). A rebuild whose content may change declares
+`release_revision: N` in `build.yaml`, and its Stores take `<id>-rN` and, once
+completed, `<id>-rN-completed`; the Store and Analysis IDs are kept.
+`ogstores.release_identity` is the one place these identities are allocated,
+and `register` refuses a staged Store whose `release_id` the Store has served,
+in its registered Validation Record or an archived one, whatever its content
+(#627; the rules are in the Store Release workflow spec).
 
 Large Release Artifacts live outside this repository, at a path that is a pure
 function of the identifier:
@@ -517,7 +526,9 @@ registry fact or an `opengwasdb` flag. It does not record *where* artifacts land
 | `build.options` / `complete.options` | No | `opengwasdb` flag names passed through verbatim. For a 0.4.0 Store, each writer declares one `byte-genome` and one `dbsnp` path. In a same-ID recipe the paths agree across phases. See [CPRA reference inputs](spec/store-release-workflow.md#cpra-reference-inputs). |
 | `post` | Yes | Post-processing choices include `top_hits`, `rho`, `clumps`, `overview`, and `validate`. `post.clumps: true` plans `opengwasdb clump` after `rho` and needs `post.ld_stores`, an explicit mapping from Assigned Ancestry to LD Store path (#526). Optional `post.ld_stores_y` and `post.ld_stores_mt` map only ancestries present in `post.ld_stores` (#572). `rho` and `clumps` default off and `validate` defaults on (`plan.POST_DEFAULTS`). `top_hits` and `overview` are always explicit because they vary per release. |
 | `indexed_subsets` | No | Optional named Indexed Variant Subset declarations (stores #209, epic #214). A list of `{name, resource_id, variant_list, reference_assembly, checksum?, options?}`. Dense and Hybrid only; a Ragged release rejects any declaration. Every declaration adds one `build-indexed-subset` Step before `overview` and `validate`. See "Indexed Variant Subset declarations". |
+| `release_revision` | No | A whole number of 2 or more, for a rebuild that must not claim a served `release_id` (#627). The release's Stores then take `<store_id>-r<N>` and `<store_id>-r<N>-completed` instead of `<store_id>` and `<store_id>-completed`; nothing else changes. `register` refuses a staged Store whose `release_id` the Store has already served and names the next free revision. Absent for a release's first Stores, whose identities are unchanged. |
 | `column_map` | When an Analysis reads through `opengwasdb.column-map` | The Column Map binding `{name, sha256, file}` (#292), with no `file` for a built-in map. Required exactly when an `analyses.tsv` row names `opengwasdb.column-map`, or leaves its reader blank under a recipe `source-reader-capability` of `opengwasdb.column-map`. See "Column Map binding". |
+| `not_imputed` | Exactly when the bundle carries `sidecars/not_imputed.json` | The not-imputed table binding `{sha256}` (#618): the lower-case hex sha256 of `sidecars/not_imputed.json`, the Analyses a Hybrid completion leaves Observed-Only (`release_policy.not_imputed`). A table without the binding, a binding without the table, or bytes that differ are refused. The completion is given the staged copy as `--not-imputed`. An accepted Increment drop of a named Analysis rebinds it, and the last name's drop removes it; the publication records the change (`published.not_imputed`). See [Not-imputed table](spec/store-release-workflow.md#not-imputed-table). |
 
 A Build Recipe must **not** declare an `artifacts` block: `bundle.check()`
 rejects it, because the artifact root is deployment configuration (issue #126).
@@ -894,6 +905,7 @@ workflow specification's "The Release Status a Validation Record gives"). A `can
 | `observed.n_top_hits` | No | The Store's top-hit counts, a mapping from threshold to count, or `null`. `null` when `post.top_hits` is false, because the Store has no Top-Hit Index. No step prints the counts today, so every record carries `null` until opengwas/opengwasdb#488's `opengwasdb info --json` reports them; register and the backfill then fill it (#502). |
 | `observed.build_elapsed_s` | Yes | Summed step elapsed seconds, or `null` when it was not recorded. For a release that completes its own Store it is the steps of both phases that ran (ADR 0037); a step the recipe gained after the build published (a `post.*` step, ADR 0044) has no build record and adds nothing (#532). |
 | `observed.validate_status` | Yes | The validate verdict the release-level `status` is derived from. |
+| `observed.release_id` | No | The `release_id` of the Store this publication published, as `opengwasdb info` reports it (#627). `register` records it only once `info` agrees with the plan and the record's one `--release-id`; a rewrite records the id `info` reports for the staged release, and an in-place addition (ADR 0044) the published Store's, which its staged copy must report. Absent in records written before #627: `ogstores.bundle.record_release_ids` then reads `rewrite.release_id`, the last Increment's and the last addition's `release_id` first, and implies it from `observed.completion_state` only when none is recorded: `<id>-completed` for a completed release that completes its own Store, `<id>` otherwise. |
 | `observed.completion_state` | No | The completion state of the Store this publication published (#307, [ADR 0037](adr/0037-reference-completion-replaces-its-store.md)): `observed_only` for a build phase, which for a release that completes its own Store is the Observed-Only Store users can query while completion runs, and `reference_completed` for a completion phase or a two-id child. It follows the phase published, never `build.yaml`'s declaration, and is read from the plan and the bundle rather than from the Store (ADR 0023). A rewrite's publication (`publish-rewrite`, ADR 0043) has no plan phase of its own, so it records the state `opengwasdb info` reports for the staged release, through the same command-line seam that reports its format, and `backfill-observed` fills a missing one the same way (#525). Absent in records written before #307; the master list then reports the bundle's declared state, which for an Observed-Only Store and for a two-id child is the state that record's Store was published in. |
 | `observed.variant_reference` | No | Variant-reference provenance (issue #148): `provided` when the artifact already existed (a skipped `variant-reference` pre-stage, or a build option naming an existing panel with no declared pre-stage, as OGS-00004/OGS-00005 do), `extracted` when the workflow ran `extract-variant-reference`, and absent when the release uses no variant reference. Acquisition provenance only: neither value proves orientation or replaces the engine Variant Reference marker v1 declaration (stores #472). |
 | `observed.rsid_conflicts` | No | What a Hybrid build's rsid harvest compared across its sources (issue #225, opengwas/opengwasdb#306): `policy`, the `on-rsid-conflict` policy it built under (`refuse` or `drop`); `n_keys`, how many routing keys its sources named differently; and `n_variants`, how many stored variants that left with no rsid under `drop`. The counts are `0` when the harvest disputed nothing and `null` when it compared no names across sources, so absence is never recorded as zero. From opengwasdb v0.6.0 only a reference that named its own rsids gave `null`, and since opengwas/opengwasdb#258 none does: every single-pass build runs the harvest, so `null` is on a record written before #258 only (the counts a build reports under a named reference are the harvest's, `0` when it disputed nothing). A `--reference-panel` build harvests names too, reports counts and accepts `drop` (opengwas/opengwasdb#379); a record written before then by such a build keeps its `null`s. A release that completes its own Store carries them from its build phase, whose builder reports them and whose `complete-hybrid` reports none (issue #225, [ADR 0037](adr/0037-reference-completion-replaces-its-store.md)). Absent when no build record carries the block, as one from a runtime without the policy does. The build's `sample` of disputed keys is not a measurement and stays in its step record (`records/build.json`). |
@@ -1004,7 +1016,8 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
   resolves and renders exactly the roster's Analyses (an `analysis_id` or
   `accession` column; each a ready inventory row the bundle has never held);
 - `python3 -m manifest_generation.emit <id> --increment --from <dir> --selection <roster.tsv>`
-  emits one rendered elsewhere, reconciled to the roster;
+  emits one rendered elsewhere, reconciled to the roster. A rendered `increment.yaml` with a
+  `corrections` key refuses, and nothing is written (#626);
 - `python3 -m manifest_generation.emit <id> --increment --drop ID=REASON --reason …`
   writes a drop-only one.
 
@@ -1026,7 +1039,8 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `erratum` | When a drop has `defect: true` | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005). |
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
-| `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. |
+| `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). |
+| `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. When its fold changed the bundle's generated not-imputed declaration, `not_imputed: {sha256_before, removed, sha256_after}` too: the binding it replaced, the named Analyses its drops took out, and the binding it left (`null` once the last name went). The register record's `increments` entry carries the same; see [Not-imputed table](spec/store-release-workflow.md#not-imputed-table) (#618). |
 
 `content_sha256` is `ogstores.increment.content_sha256`: the sha256 of a
 path-sorted listing of `<sha256>  <relative path>` for every file of the
@@ -1058,6 +1072,11 @@ through `opengwasdb info --format json --fingerprint` and checks its identity
 against the Validation Record. The effective source assembly for every
 Analysis must match the GRCh38 reference assembly. Build and Completion
 Step Records must name the same Byte Genome and derived dbSNP paths.
+
+A Store published by a same-ID correction (ADR 0045's amendment) has no
+`records/complete.json`, so the command refuses it (`no step record with an
+argv at …/records/complete.json`). Its first Increment's `source-record.json`
+is written by hand to this table and attested by the owner (#619).
 
 | Additional 0.4.0 key | From |
 |---|---|
@@ -1092,6 +1111,18 @@ admitted; the acceptance bound to its ids and bytes; an attested
 `source-record.json` from `accepted` on; and, once published, its rows folded
 into `analyses.tsv` in its order, after every earlier increment's rows, and its
 drops excluded.
+
+ADR 0045's amendment of 17 December 2026 (#625) records the conditions under which a future correction may keep its Store and Analysis IDs. Until #626 and #627 implement them, an increment with a `corrections` key fails the contract, whatever the key's value, and the checks above are otherwise unchanged. #627 adds one check here: the staged release's `release_id` is one the Store has never served, archived releases included.
+
+`ogstores.correction.rehearse(bundle, n, reviewed_sample_size_exclusions=…)` checks a declared correction and folds it in memory only, through the same fold. It never writes. Its contract is [docs/spec/increment-correction-rehearsal.md](spec/increment-correction-rehearsal.md). It reports every refusal at once:
+
+- **The declaration.** Each entry has exactly its three keys, and no id is coerced. Earlier increments' declarations are held to the same shape. An increment that declares a correction carries only its declared replacements, with no add or drop.
+- **The replacement row.** It replaces only an admitted Analysis, once, and is not excluded. It keeps the source, the Trait, the selection and the headline sample size. For `study_count_n_excluded`, its `sample_size_column_exclusion_reason` and the declaration's `reason` both equal the reviewed reason the generator reads (`release_policy.sample_size_column_exclusions`), looked up by `source_analysis_id`, else `analysis_id`. It never replaces a reason the row already carries. A bundle without that column must be regenerated from its reviewed inputs first.
+- **The sidecars.** They name only the increment's own rows, once each in a one-row-per-Analysis sidecar. They carry no exclusion for the replacement, a row in every sidecar the predecessor had one in, and the same target identity.
+- **Earlier increments.** Every published increment's active rows still match its own sidecar evidence. A declaration supersedes an earlier row only when its increment carries the actual replacement row, and the same underlying Analysis as the predecessor's retained evidence.
+- **The folded outcome.** Exactly one active row per retained and corrected id, no exclusion row for an active id, one row per Analysis in a one-row sidecar and, given the reviewed mapping, only reviewed opt-outs of per-variant N. The rehearsal reads the bundle again from its files, so eligibility is judged on the bytes it folds.
+
+The fold moves the replacement after the kept rows, renumbers `analysis_index`, and swaps exactly that Analysis's sidecar rows.
 
 ### The Validation Record of an incremented release
 

@@ -215,6 +215,31 @@ The columns:
   you'll see `<1e-300` rather than a silently wrong `0`.
 - `association_status` — `observed`, `imputed`, or `missing` (ADR-0013). See
   [Observed vs completed](#observed-versus-reference-completed).
+- `n`/`n_basis` — present where the release keeps a sample size per variant
+  (a Dense or Hybrid release from opengwasdb ADR 0117; a Ragged release with an
+  `n` plane writes `n` alone). `n_basis` says where `n` came from:
+  `stored` (the release holds that row's own N), `analysis_level` (the Analysis
+  has one sample size, `sample_size` in `analyses.tsv`, and every row carries it),
+  or `fallback` (a `variant_level` Analysis with no N stored for that row, which
+  carries the Analysis's `sample_size`). Use `n` with `n_basis`: an imputation
+  or meta-analysis that wants each row's own N reads only the `stored` rows.
+  Below is the contract bundle's `hybrid_observed` fixture, not a real Store
+  (its Analyses `a`–`d` are test data):
+
+  ```bash
+  ogdb query-analysis "$FIXTURE" b | cols analysis_id,rsid,position,z,se,n,n_basis,association_status | head -3
+  ```
+  ```
+  analysis_id  rsid    position  z         se         n     n_basis  association_status
+  b            rs10000 600001    0.652344  0.019962   9000  stored   observed
+  b            rs10001 601002    1.32324   0.0250351  9100  stored   observed
+  ```
+
+  The fixture's `b` also has `fallback` rows, which carry the Analysis's
+  `sample_size` (`n` 10000, `n_basis` `fallback`, e.g. `1:605006:G:T`).
+
+  The same row with `--format json` has `"n": 9000, "n_basis": "stored"`. `n` is an
+  integer when the value is whole, and `null` where there is none.
 
 Two things are *not* on by default:
 
@@ -477,7 +502,7 @@ ogdb query-analysis "$EQ/ragged__eqtlgen-cis-pilot__pilot-10-completed" "ENSG000
 both the default TSV and `--format json`. In the TSV it is always the last
 column, but which number that is depends on the query: `--variant-info` adds
 `rsid` as the third column, and a store with per-association sample sizes adds
-`n` just before `association_status`. So filter on the last column, not a
+`n` and `n_basis` just before `association_status`. So filter on the last column, not a
 numbered one (`awk -F'\t' '$NF=="observed"'`), or use
 `jq '[.[] | select(.association_status == "observed")]'` on the JSON form, or
 query the `observed_only` release instead. Filter on the status, never on

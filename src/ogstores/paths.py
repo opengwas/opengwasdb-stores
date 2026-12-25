@@ -15,6 +15,8 @@ with no registry lookup.
         work/analyses.exclusions.json   audit sidecar naming the dropped rows
         work/sparse_regions.tsv a region-filtered bundle's recorded regions,
                                 staged for the build that records them (#459)
+        work/not_imputed.json   a bundle's carried not-imputed table, staged for
+                                the Hybrid completion it is given to (#618)
         records/<step>.json     one per executed step
         tmp/                    a step's temporary files (TMPDIR), removed by the step
         store.opengwasdb        the Store Release
@@ -157,6 +159,22 @@ def require_unlinked_stage_path(path: Path, root: Path) -> None:
 
 def serving_paths_configured() -> bool:
     return any(name in os.environ for name in (SERVING_ARTIFACT_ROOT_ENV, SERVING_REGISTRY_ROOT_ENV))
+
+
+def serving_roots() -> tuple[Path, Path] | None:
+    """The serving deployment's Artifact Root and registry a staged operation names (#567), or None.
+
+    None when no serving path is configured: the operation is the serving
+    deployment's own. Configured, both must be absolute, resolve, and be
+    existing directories, or `StageIsolationError` says which is not.
+    """
+    if not serving_paths_configured():
+        return None
+    resolved = tuple(_resolve_stage_path(location) for location in _serving_paths())
+    for location in resolved:
+        if not location.is_dir():
+            raise StageIsolationError(f"{location} must be an existing directory")
+    return resolved[0], resolved[1]
 
 
 def _absolute_stage_path(location: str, value: Path | str | None) -> Path:
@@ -397,6 +415,16 @@ def column_map_path(store_id: str, file: str, root: Path | str = DEFAULT_ARTIFAC
     return work_dir(store_id, root=root) / "column_maps" / file
 
 
+def not_imputed_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
+    """A bundle's carried not-imputed table, staged for its completion: `<root>/<store_id>/work/not_imputed.json`.
+
+    Copied from the bundle's `sidecars/not_imputed.json` once its bytes match the
+    Build Recipe's binding (`resources.stage_not_imputed`), so a Hybrid completion's
+    `--not-imputed` names the same path from any checkout (#618).
+    """
+    return work_dir(store_id, root=root) / "not_imputed.json"
+
+
 def regions_table_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
     """A bundle's recorded regions, staged for the release: `<root>/<store_id>/work/sparse_regions.tsv`.
 
@@ -566,6 +594,7 @@ __all__ = [
     "record_path",
     "records_dir",
     "regions_table_path",
+    "not_imputed_path",
     "increment_locks_root",
     "release_lock_path",
     "release_root",

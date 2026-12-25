@@ -38,6 +38,9 @@ STORE_COLUMNS: dict[str, str] = {
     "accepted_at": "TEXT",
     "validated_at": "TEXT",
     "notes": "TEXT",
+    # The release_id the Validation Record served (#627), so a reader pinned to
+    # this catalog version can refuse a Store that now holds another release.
+    "release_id": "TEXT",
 }
 
 # The Release Manifest columns the catalog carries, in table order, after `id`,
@@ -83,6 +86,15 @@ STORE_ANALYSIS_COLUMNS: dict[str, str] = {
     "observed_maf_floor": "REAL",
     "n_loci_5e8": "INTEGER",
     "n_unclumped_5e8": "INTEGER",
+}
+
+# Release Manifest columns the built release decides, so its own analyses.tsv
+# overrides the manifest's cell when that table is the registered release (#618):
+# the generator emits `analysis_level` for every row, and the engine marks
+# `variant_level` the Analyses whose per-variant N it stored (opengwasdb ADR 0117).
+# A Store table without the column leaves the manifest's value; an empty cell is NULL.
+PHYSICAL_MANIFEST_COLUMNS: dict[str, frozenset[str]] = {
+    "sample_size_scope": frozenset({"analysis_level", "variant_level"}),
 }
 
 # Derived once at build time from the manifest columns (`policy.outcome_type`,

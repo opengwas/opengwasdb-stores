@@ -8,7 +8,8 @@ Responsibilities:
    on drift, naming the exact difference.
    - Staging normalization applies: executed argv contains `store.opengwasdb.partial` where
      planned argv contains `store.opengwasdb`.
-   - Legitimate divergence: `complete-dense-resume` substituted for a planned `complete-dense`
+   - Legitimate divergence: `complete-dense-resume` substituted for a planned `complete-dense`,
+     or `complete-hybrid-resume` for a planned `complete-hybrid` (#627)
      is accepted and recorded as `resumed: true` in `validation.yaml`.
 3. Harvests observed measurements from step records:
    `format_version`, `n_variants`, `n_analyses`, `n_associations`,
@@ -39,6 +40,7 @@ See docs/spec/store-release-workflow.md and ADRs 0022, 0023.
 from __future__ import annotations
 
 import copy
+import datetime
 import json
 import os
 import platform
@@ -48,11 +50,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 import yaml
 
-from ogstores import bundle, engine, paths, run
+from ogstores import bundle, engine, paths, release_identity, run
 from ogstores.audit_indexed_subsets import DEFAULT_SUBSET_NAME
 from ogstores.bundle import Bundle, indexed_subset_step_name
 from ogstores.plan import (
@@ -110,6 +112,12 @@ OBSERVED_FIELDS: tuple[str, ...] = (
     # written before #307 do not carry it and are not migrated; the master list
     # reports their bundle's declared state instead.
     "completion_state",
+    # The `release_id` of the Store this publication published: the identity
+    # `release_identity` allocated and `plan` passed as `--release-id`, which
+    # the argv drift check holds the executed step to. A later publication
+    # may never claim it for other content (#627). Records written before
+    # #627 do not carry it; `release_identity.served` implies theirs.
+    "release_id",
 )
 BUILD_ENVIRONMENT_FIELDS: tuple[str, ...] = (
     "opengwasdb_version",
@@ -182,6 +190,10 @@ class PublicationError(RegisterError):
     pass
 
 
+class CorrectionPendingError(PublicationError):
+    """A corrected rebuild's interrupted publication, met by a route that may not finish it (#627)."""
+
+
 def normalize_executed_argv_for_staging(
     argv: list[str],
     store_id: str,
@@ -225,7 +237,7 @@ def check_argv_drift(
     store_id: str,
     artifact_root: Path | str = paths.DEFAULT_ARTIFACT_ROOT,
 ) -> tuple[bool, bool]:
-    """Compare planned argv against executed argv, allowing complete-dense-resume substitution.
+    """Compare planned argv against executed argv, allowing a completion's resume substitution.
 
     Returns:
         tuple[is_match, is_resumed]
@@ -235,13 +247,14 @@ def check_argv_drift(
     planned_argv = list(planned_step.argv)
     executed_argv = list(executed_record.get("argv") or [])
 
-    # Legitimate divergence check: complete-dense-resume for planned complete-dense
+    # Legitimate divergence check: a completion's resume command for the planned
+    # command (complete-dense-resume, or complete-hybrid-resume, #627)
     if (
         planned_step.name == "complete"
         and len(planned_argv) > 1
-        and planned_argv[1] == "complete-dense"
+        and planned_argv[1] in release_identity.RESUMED_COMPLETIONS
         and len(executed_argv) > 1
-        and executed_argv[1] == "complete-dense-resume"
+        and executed_argv[1] == release_identity.RESUMED_COMPLETIONS[planned_argv[1]]
     ):
         return True, True
 
@@ -963,6 +976,9 @@ def harvest_observed_measurements(
         "build_elapsed_s": round(total_elapsed, 3),
         "validate_status": validate_status,
         "completion_state": published_completion_state(bundle_obj, phase),
+        # The id `opengwasdb info` reports for the Store, set by `register_release`
+        # once it has verified it against the plan (#627).
+        "release_id": None,
     }
 
     # Variant-reference provenance (issue #148). A declared pre-stage records
@@ -1042,6 +1058,88 @@ _MARKER_KEYS: frozenset[str] = frozenset({
 ARCHIVE_REPLACED_STORE = "archive"
 DELETE_REPLACED_STORE = "delete"
 
+# Who finishes a pending publication: `complete_publication`'s `by` (#627). A
+# corrected rebuild's interrupted publication waits for its operator (ADR 0045,
+# amendment of 17 Dec 2026), so this is the one admission every caller passes.
+#: A run or command that meets a marker on its way: it finishes an ordinary one, never a correction's.
+BY_ROUTE = "route"
+#: `release <ID> --recover-publication`: that Store's operator, explicitly, for that Store only.
+BY_OPERATOR = "operator"
+#: The publication's own commit, by the call or entry-point run that wrote the marker.
+BY_OWN_RUN = "own-run"
+_ADMISSIONS: frozenset[str] = frozenset({BY_ROUTE, BY_OPERATOR, BY_OWN_RUN})
+
+
+def awaiting_operator(store_id: str) -> str:
+    """Why a corrected rebuild's interrupted publication is left, and the one command that finishes it."""
+    return (
+        f"the interrupted publication of {store_id} is a corrected rebuild's; it is left as it is "
+        f"for its operator (ADR 0045, amendment of 17 Dec 2026). Check the staged Store, then run "
+        f"`pixi run release {store_id} --recover-publication` to finish it"
+    )
+
+
+def written_by_run(marker: Mapping[str, Any], release_run: str | None) -> bool:
+    """Whether the entry-point run stamped `release_run` wrote `marker`: one written before it started did not.
+
+    The entry point recovers or refuses every marker it finds before its jobs
+    run, so under it a marker no older than the run is the run's own.
+    """
+    if not release_run or not run._STAMP_PATTERN.match(str(release_run)):
+        return False
+    started = datetime.datetime.strptime(release_run, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
+    try:
+        written = datetime.datetime.fromisoformat(str(marker.get("written_at")).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return written.tzinfo is not None and written >= started
+
+
+def _marker_record(marker: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    try:
+        record = yaml.safe_load(marker.get(key) or "")
+    except yaml.YAMLError:
+        return {}
+    return record if isinstance(record, Mapping) else {}
+
+
+def _published_release_id(marker: Mapping[str, Any]) -> str:
+    """The `release_id` a marker's Validation Record publishes, or a refusal: no id, no publication."""
+    observed = _marker_record(marker, "validation_yaml").get("observed")
+    rid = observed.get("release_id") if isinstance(observed, Mapping) else None
+    if not isinstance(rid, str) or not rid:
+        raise release_identity.ReleaseIdentityError(
+            "the pending publication's Validation Record names no release_id, so whether the Store served it "
+            "is unknown"
+        )
+    return rid
+
+
+def same_id_addition(marker: Mapping[str, Any], b: bundle.Bundle) -> bool:
+    """Whether a marker publishes an in-place addition under the id of the release it adds to (ADR 0044, #627).
+
+    An addition keeps its release's `release_id`, so a staged copy of a
+    serving Store that gains a Rho Matrix publishes an id serving has served:
+    that is the release, not a collision. It is one only when the marker
+    says so throughout: its Validation Record's last `post_additions` entry,
+    written with the marker, names the id; the record it replaces published
+    that id (`bundle.record_release_ids`, read as `b`'s); the marker's verified identity is that id; and it is no
+    corrected rebuild. `verify_staged` has already held the staged Store to
+    that identity. Any other marker meets the collision check.
+    """
+    identity = marker.get("identity")
+    if not isinstance(identity, Mapping) or identity.get(release_identity.CORRECTION) or "increment" in marker:
+        return False
+    candidate = identity.get("release_id")
+    additions = _marker_record(marker, "validation_yaml").get("post_additions")
+    last = additions[-1] if isinstance(additions, list) and additions else None
+    previous = _marker_record(marker, "previous_validation")
+    if not (isinstance(candidate, str) and candidate and isinstance(last, Mapping)
+            and last.get("release_id") == candidate and last.get("added_at") == marker.get("written_at")
+            and previous.get("status") in bundle.VALIDATED_RECORD_STATUSES):
+        return False
+    return b.store_id == marker.get("store_id") and bundle.record_release_ids(b, previous)[0] == candidate
+
 
 def _dump_yaml(data: dict[str, Any]) -> str:
     return yaml.safe_dump(data, sort_keys=False, default_flow_style=False)
@@ -1100,6 +1198,29 @@ def _delete_tree(path: Path) -> None:
     path.rmdir()
 
 
+def _correction_marker(marker: dict[str, Any], store_id: str, root: Path) -> bool:
+    """Whether a marker's correction keys are a same-ID correction's (#619).
+
+    It is marked a correction, archives the Store it replaces, and stages its
+    `work/` files in the Store's own `work/`.
+    """
+    identity, work = marker.get("identity"), marker.get(CORRECTION_WORK)
+    if not (isinstance(identity, dict) and identity.get(release_identity.CORRECTION) is True):
+        return False
+    # A correction replaces a published Store, which it archives with its `work/` files.
+    if not isinstance(marker.get("archive"), str):
+        return False
+    sealed = marker.get(release_identity.SEALED)
+    if not (sealed is False or release_identity.is_marker_spec(sealed)) or not isinstance(work, dict):
+        return False
+    staged, files = work.get("staged"), work.get("files")
+    if not isinstance(staged, str) or Path(staged).parent.resolve() != paths.work_dir(store_id, root=Path(root)).resolve():
+        return False
+    return isinstance(files, dict) and bool(files) and all(
+        name in CORRECTION_WORK_FILES and isinstance(f, dict) and set(f) == {"before", "after"}
+        for name, f in files.items())
+
+
 def load_publication_marker(store_id: str, root: Path) -> dict[str, Any] | None:
     marker_p = paths.publication_marker(store_id, root=root)
     if not _exists(marker_p):
@@ -1110,11 +1231,17 @@ def load_publication_marker(store_id: str, root: Path) -> dict[str, Any] | None:
         raise PublicationError(f"Cannot read the pending publication {marker_p}: {exc}") from exc
     # Recognise the current marker, the Increment extension, and the marker before #309, which
     # has no `replaced_store`. A crash may have left the older one, and it
-    # meant what it still means: a replaced Store is archived.
+    # meant what it still means: a replaced Store is archived. `identity` is
+    # #627's; a marker without it publishes no staged Store (`complete_publication`).
+    # A same-ID correction's adds its seal and the `work/` files it refreshes (#619).
     if (
         not isinstance(marker, dict)
-        or set(marker) not in (_MARKER_KEYS, _MARKER_KEYS | {"increment"}, _MARKER_KEYS - {"replaced_store"})
+        or set(marker) - {"identity"} not in (
+            _MARKER_KEYS, _MARKER_KEYS | {"increment"}, _MARKER_KEYS - {"replaced_store"},
+            _MARKER_KEYS | _CORRECTION_MARKER_KEYS,
+        )
         or marker.get("store_id") != store_id
+        or (CORRECTION_WORK in marker and not _correction_marker(marker, store_id, root))
     ):
         raise PublicationError(f"{marker_p} is not a publication marker for {store_id}")
     if "replaced_store" not in marker:
@@ -1143,7 +1270,7 @@ def publication_register_step(marker: Mapping[str, Any]) -> str:
 
 
 def finish_build_phase_publication(
-    store_id: str, root: Path | str, *, staged_registry: Path | None = None,
+    store_id: str, root: Path | str, *, staged_registry: Path | None = None, release_run: str | None = None,
 ) -> bool:
     """Finish the build phase's deferred publication before the completion phase stages (ADR 0037).
 
@@ -1160,7 +1287,10 @@ def finish_build_phase_publication(
     Snakemake runs no job over an output it still marks incomplete. So
     finishing the publication here, marker last, is what the entry point's
     settlement would do. A pending publication of any other phase is not this
-    function's to finish and is refused. Returns whether one was finished.
+    function's to finish and is refused. A corrected rebuild's is finished
+    only when the entry-point run `release_run` wrote it (`written_by_run`);
+    one left by an earlier run waits for its operator. Returns whether one
+    was finished.
     """
     resolved_root = Path(root)
     marker = load_publication_marker(store_id, resolved_root)
@@ -1172,7 +1302,8 @@ def finish_build_phase_publication(
             f"{paths.publication_marker(store_id, root=resolved_root)} has not finished; "
             "`pixi run release` completes it first"
         )
-    complete_publication(store_id, resolved_root, staged_registry=staged_registry)
+    by = BY_OWN_RUN if written_by_run(marker, release_run) else BY_ROUTE
+    complete_publication(store_id, resolved_root, staged_registry=staged_registry, by=by)
     return True
 
 
@@ -1235,7 +1366,8 @@ def remove_publication_marker(store_id: str, root: Path | str) -> None:
 
 
 def complete_publication(
-    store_id: str, root: Path | str, *, finalize: bool = True, staged_registry: Path | None = None
+    store_id: str, root: Path | str, *, finalize: bool = True, staged_registry: Path | None = None,
+    by: str = BY_ROUTE, sealed: release_identity.Seal | None = None,
 ) -> dict[str, Any] | None:
     """Finish a pending publication from wherever it stopped (#195).
 
@@ -1243,7 +1375,9 @@ def complete_publication(
     record and assembled the Validation Record, and then calls this function.
     The entry point calls it again for any marker a crash left behind. Each
     step checks what is already done, so the function is idempotent, and the
-    marker is removed last, only when everything below agrees:
+    marker is removed last, only when everything below agrees. Before any
+    step, the staged Store, or the live one when a crash left it renamed into
+    place, must be the one the marker verified (#627):
 
     1. The staged Store is published. For a replacement, the old Store is first
        set aside as `.backup`. After the swap a forced run renames it into the
@@ -1269,7 +1403,27 @@ def complete_publication(
     A state that fits no step, such as neither a Store nor a staged Store, is
     raised as `PublicationError` and the marker is kept. Returns the marker, or
     None when nothing was pending.
+
+    `by` is the one admission (#627; ADR 0045, amendment of 17 Dec 2026): a
+    corrected rebuild's marker is finished only `BY_OPERATOR` or `BY_OWN_RUN`,
+    and any route that meets one on its way (`BY_ROUTE`) is refused with
+    `CorrectionPendingError` before anything changes. A staged recovery
+    (`staged_registry`, not `BY_OWN_RUN`) also reads the serving deployment's
+    history again before it renames or records anything, and refuses an id
+    serving has claimed meanwhile; its own Store, renamed into place in the
+    staged root, is no claim.
+
+    `sealed` is a route's own seal of the staged Store it has just digested
+    under its run lock (`release_identity.Seal`, #619 review). Only its own run
+    (`BY_OWN_RUN`) passes one: the engine's identity is read again and the seal
+    checked in place of a second content digest. Every other admission reads
+    the digest again. A marker that names a sealed Store (`SEALED`) has its
+    files' owner write bit given back once it is published. A correction's
+    marker that names refreshed `work/` files (`CORRECTION_WORK`) has them put
+    in place before the records are written (`_apply_correction_work`).
     """
+    if by not in _ADMISSIONS:
+        raise ValueError(f"unknown admission {by!r}; expected one of {sorted(_ADMISSIONS)}")
     resolved_root = Path(root)
     if staged_registry is not None:
         marker_path = paths.publication_marker(store_id, root=resolved_root)
@@ -1278,6 +1432,11 @@ def complete_publication(
     marker = load_publication_marker(store_id, resolved_root)
     if marker is None:
         return None
+    if release_identity.interrupted_correction(marker) and by == BY_ROUTE:
+        raise CorrectionPendingError(
+            f"Cannot complete the publication of {store_id} ({paths.publication_marker(store_id, root=resolved_root)}) "
+            f"on the way: {awaiting_operator(store_id)}. Nothing was changed."
+        )
     if staged_registry is not None:
         # A shared file can appear after register checked the tree and wrote the marker.
         paths.require_stage_release_writes(store_id, resolved_root, staged_registry)
@@ -1309,6 +1468,40 @@ def complete_publication(
             f"Cannot complete the publication of {store_id} ({marker_p}): {state}. "
             "Nothing was changed; the marker is kept for an operator."
         )
+
+    # A staged Store is published only while it is the one the marker verified
+    # (#627); once a crash has left it renamed into place, the live Store is
+    # verified in its stead, before anything is moved or recorded. An old Store
+    # still in place with nothing staged fits no step and is refused either way.
+    # An Increment's recovery verifies its own (`increment_recovery`).
+    verified = partial_p if _exists(partial_p) else store_p if _exists(store_p) else None
+    if verified is not None and "increment" not in marker:
+        try:
+            if sealed is not None and by == BY_OWN_RUN:
+                release_identity.verify_sealed(marker.get("identity"), verified, sealed)
+            else:
+                release_identity.verify_staged(marker.get("identity"), verified)
+            staged_bundle = None if staged_registry is None else bundle.load(store_id, registry_root=staged_registry)
+            if staged_bundle is not None and by != BY_OWN_RUN and not same_id_addition(marker, staged_bundle):
+                # Serving may have published the id since the marker was written.
+                release_identity.require_unclaimed(
+                    staged_bundle, resolved_root, marker["identity"]["release_id"], serving_only=True,
+                )
+        except release_identity.ReleaseIdentityError as exc:
+            raise stuck(str(exc)) from exc
+    if CORRECTION_WORK in marker:
+        # Both `work/` files must be replayable before either Store moves (#619 review 2).
+        _require_correction_work_replayable(marker[CORRECTION_WORK], store_id, resolved_root, stuck)
+    if "increment" in marker and by != BY_OWN_RUN:
+        # An Increment's replay too, with the id its verified record publishes
+        # (`increment_recovery.verify_recovery` bound it), before anything moves.
+        try:
+            release_identity.require_unclaimed(
+                bundle.load(store_id, registry_root=staged_registry), resolved_root,
+                _published_release_id(marker), serving_only=True,
+            )
+        except release_identity.ReleaseIdentityError as exc:
+            raise stuck(str(exc)) from exc
 
     if marker["archive"] is None:
         # A first publication: no Store is replaced.
@@ -1385,6 +1578,11 @@ def complete_publication(
             write_text_atomically(marker["previous_validation"], archive / "validation.yaml")
             run.fault_boundary("old-record-archived")
 
+    seal_spec = marker.get(release_identity.SEALED)
+    if seal_spec and _exists(store_p):
+        release_identity.unseal(store_p, sealed if sealed is not None and by == BY_OWN_RUN else seal_spec)
+    if CORRECTION_WORK in marker:
+        _apply_correction_work(marker[CORRECTION_WORK], store_id, resolved_root, Path(marker["archive"]), stuck)
     if "increment" in marker:
         increment_recovery.apply_bundle_and_work(
             marker, store_id, resolved_root, staged_registry, exchange_pending=increment_exchange_pending,
@@ -1399,6 +1597,79 @@ def complete_publication(
     if finalize:
         remove_publication_marker(store_id, resolved_root)
     return marker
+
+
+#: The marker key of a correction's refreshed `work/` files (#619 review): where the new files wait,
+#: and each file's sha256 before and after.
+CORRECTION_WORK: str = "correction_work"
+# The derived `work/` files a correction refreshes: the build manifest and its exclusion audit.
+CORRECTION_WORK_FILES: frozenset[str] = frozenset({"analyses.tsv", "analyses.exclusions.json"})
+_CORRECTION_MARKER_KEYS: frozenset[str] = frozenset({release_identity.SEALED, CORRECTION_WORK})
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _require_correction_work_replayable(work: Mapping[str, Any], store_id: str, root: Path,
+                                        stuck: Callable[[str], PublicationError]) -> None:
+    """Refuse, before anything moves, a correction whose `work/` files a replay could not finish.
+
+    Each live file must be the one the correction replaces, with its staged
+    replacement present and intact, or the replacement itself (done). Any
+    other state, such as a live file that is neither or a staging directory a
+    crash lost, is refused with both Stores where they are.
+    """
+    staged = Path(str(work.get("staged")))
+    files = work.get("files")
+    if not isinstance(files, Mapping) or not files:
+        raise stuck(f"the marker's {CORRECTION_WORK} names no work files")
+    work_dir = paths.work_dir(store_id, root=root)
+    for name, hashes in files.items():
+        live = work_dir / str(name)
+        current = _sha256(live) if live.is_file() else None
+        if current == hashes.get("after"):
+            continue
+        if current != hashes.get("before"):
+            raise stuck(f"{live} is neither the file the correction replaces nor its replacement (sha256 {current})")
+        new = staged / live.name
+        if not new.is_file() or _sha256(new) != hashes.get("after"):
+            raise stuck(f"the staged replacement {new} is missing or not the file the marker recorded")
+
+
+def _apply_correction_work(work: Mapping[str, Any], store_id: str, root: Path, archive: Path,
+                           stuck: Callable[[str], PublicationError]) -> None:
+    """Put a correction's refreshed derived manifest and exclusion audit in place, from wherever a crash stopped.
+
+    Each live file is the one before (it is copied into the archive's `work/`,
+    then replaced from the staged new file), the one after (done), or neither,
+    which fits no step and is refused. The staged files are removed once both
+    live files are the new ones.
+    """
+    staged = Path(str(work.get("staged")))
+    files = work.get("files")
+    if not isinstance(files, Mapping) or not files:
+        raise stuck(f"the marker's {CORRECTION_WORK} names no work files")
+    work_dir = paths.work_dir(store_id, root=root)
+    for name, hashes in files.items():
+        live = work_dir / str(name)
+        current = _sha256(live) if live.is_file() else None
+        if current == hashes.get("after"):
+            continue
+        if current != hashes.get("before"):
+            raise stuck(f"{live} is neither the file the correction replaces nor its replacement (sha256 {current})")
+        kept = archive / "work" / live.name
+        if not _exists(kept):
+            write_text_atomically(live.read_text(encoding="utf-8"), kept)
+        new = staged / live.name
+        if not new.is_file() or _sha256(new) != hashes.get("after"):
+            raise stuck(f"the staged replacement {new} is missing or not the file the marker recorded")
+        write_text_atomically(new.read_text(encoding="utf-8"), live)
+        run.fault_boundary("correction-work-written")
+    if _exists(staged):
+        shutil.rmtree(staged)
 
 
 def unused_archive_stamp(store_id: str, root: Path) -> str:
@@ -1574,9 +1845,16 @@ def build_publication_marker(
     validation_record: Mapping[str, Any],
     register_record: Mapping[str, Any],
     written_at: str,
+    identity: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """`publication.json`: the whole outcome `complete_publication` carries out (#195)."""
+    """`publication.json`: the whole outcome `complete_publication` carries out (#195).
+
+    `identity` is the staged Store's verified `release_id` and fingerprint
+    (#627); recovery publishes the staged Store only while it still reports
+    them.
+    """
     return {
+        "identity": dict(identity) if identity is not None else None,
         "store_id": store_id,
         "archive": str(archive) if archive else None,
         "snapshot": str(snapshot) if snapshot else None,
@@ -1615,6 +1893,50 @@ def _verified_steps(store_id: str, phase: str, root: Path) -> frozenset[str] | N
     if not isinstance(inputs, list) or not inputs:
         return None
     return frozenset(Path(str(item)).stem for item in inputs)
+
+
+def verify_publishable(
+    b: Bundle,
+    phase: str,
+    planned_steps: list[Step],
+    step_records: Mapping[str, Mapping[str, Any]],
+    root: Path,
+    staged: Path | None,
+) -> dict[str, Any]:
+    """The verified identity of the phase's Store, or the reason it may not be registered (#627).
+
+    The Store-producing record ran with the planned `--release-id`, and the
+    engine reports that id, the Store id, the Dense Component and the
+    completion lineage (`release_identity.verify_candidate`). A `staged`
+    Store, about to be published, also needs an id the Store has never
+    served (`require_unclaimed`) and, when a gated completion made it, the
+    evidence of each stage of its sequence, whose digest then binds the
+    publication marker (`require_sequence_evidence`). A corrected rebuild
+    (`release_identity.corrects`) binds the engine's digest of its every byte
+    to the marker whatever made it, so recovery reads it again.
+    """
+    store = staged if staged is not None else paths.store_path(b.store_id, root=root)
+    producing = [s for s in planned_steps if run.is_store_producing_step(s)]
+    if len(producing) != 1:
+        raise RegisterError(f"Cannot register {b.store_id}: its {phase} phase has no one Store-producing step")
+    record = step_records[producing[0].name]
+    try:
+        identity = release_identity.verify_candidate(b, phase, store, record)
+        if staged is not None:
+            release_identity.require_bound_not_imputed(b, planned_steps, step_records, staged)
+            digest = release_identity.require_sequence_evidence(planned_steps, step_records, staged)
+            if digest is None and release_identity.corrects(b):
+                # A corrected rebuild binds its exact bytes too: recovery must
+                # not take a same-size change the fingerprint cannot see.
+                digest = release_identity.store_digest(staged)
+            if digest is not None:
+                identity["content_digest"] = digest
+            if release_identity.corrects(b):
+                identity[release_identity.CORRECTION] = True
+            release_identity.require_unclaimed(b, root, identity["release_id"])
+    except release_identity.ReleaseIdentityError as exc:
+        raise RegisterError(str(exc)) from exc
+    return identity
 
 
 def register_release(
@@ -1740,7 +2062,14 @@ def register_release(
     # 1. Load and verify each planned step's record and check argv drift
     for step in planned_steps:
         rec = required_record(step)
-        if not rec.get("success") or rec.get("exit_code") != 0:
+        ended = release_identity.record_succeeded(rec)
+        if ended is None:
+            raise StepFailedError(
+                f"Cannot register release {store_id}: the record of step {step.name!r} does not say plainly "
+                f"whether it succeeded (success {rec.get('success')!r}, exit code {rec.get('exit_code')!r}); "
+                "only `success: true` with exit code 0 is a success (#627)"
+            )
+        if not ended:
             raise StepFailedError(
                 f"Cannot register release {store_id}: step {step.name!r} failed with "
                 f"exit code {rec.get('exit_code')}"
@@ -1806,6 +2135,15 @@ def register_release(
     # published, so that replacement is no rebuild and takes no `force`.
     if replacing and not force and phase == BUILD_PHASE:
         raise run.StoreExistsError(f"Target store already exists at {target_p}. Set force=True to replace.")
+    # The Store's identity agrees with its plan and record wherever there is
+    # a Store; before anything is replaced, a staged one also has its producer
+    # evidenced and claims no release_id the Store has served (#627).
+    identity: dict[str, Any] | None = None
+    if staged or target_p.is_dir():
+        identity = verify_publishable(
+            b, phase, planned_steps, step_records, resolved_root, partial_p if staged else None,
+        )
+        observed["release_id"] = identity["release_id"]
 
     archive: Path | None = None
     snapshot: Path | None = None
@@ -1905,9 +2243,11 @@ def register_release(
             validation_record=validation_data,
             register_record=register_result,
             written_at=now_iso,
+            identity=identity,
         )
         begin_publication(marker, resolved_root)
-        complete_publication(store_id, resolved_root, finalize=finalize, staged_registry=staged_registry)
+        complete_publication(store_id, resolved_root, finalize=finalize, staged_registry=staged_registry,
+                             by=BY_OWN_RUN)
         return validation_data
 
     # Nothing staged: write the record beside whatever is (or is not) published.
@@ -1943,6 +2283,13 @@ __all__ = [
     "build_register_record",
     "build_validation_record",
     "complete_publication",
+    "same_id_addition",
+    "BY_OPERATOR",
+    "BY_OWN_RUN",
+    "BY_ROUTE",
+    "CorrectionPendingError",
+    "awaiting_operator",
+    "written_by_run",
     "engines_of",
     "load_publication_marker",
     "phase_validate_step",

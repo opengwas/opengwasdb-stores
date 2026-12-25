@@ -77,6 +77,7 @@ from opengwasdb.variants.reference import REFERENCE_FIRST_MARKER
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 from ogstores import _pdeath_supervisor, bundle, paths, plan, release, run
+from ogstores import store_info as store_info_module
 from ogstores.bundle import Bundle
 from ogstores.plan import Step
 from ogstores.run import (
@@ -1647,6 +1648,23 @@ class TestCompletingAPublishedObservedOnlyStore(unittest.TestCase):
         record_check()
 
 
+def content_digest_engine(argv: Any) -> subprocess.CompletedProcess[str]:
+    """`opengwasdb info <store> --format json --content-digest`, in the form of the engine paired with #627.
+
+    Synthetic: the engine this repository pins gives no digest. With it, a
+    start record names a Store input's content and a resume compares it.
+    """
+    import hashlib
+
+    store = Path(argv[2])
+    if argv[1] != "info" or "--content-digest" not in argv or not store.is_dir():
+        return subprocess.CompletedProcess(argv, 2, "", "not stubbed")
+    files = sorted((str(p.relative_to(store)), p.read_bytes()) for p in store.rglob("*") if p.is_file())
+    digest = hashlib.sha256(repr(files).encode()).hexdigest()
+    return subprocess.CompletedProcess(argv, 0, json.dumps(
+        {"content_digest": {"algorithm": "opengwasdb-store-content-sha256-v1", "sha256": digest}}), "")
+
+
 class TestResumingAnInterruptedCompletion(unittest.TestCase):
     """`complete` resumes the checkpoint an interrupted `complete-dense` left, only from the plan that made it (#305).
 
@@ -1661,6 +1679,9 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
     def setUp(self) -> None:
         self.test_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.test_dir.name)
+        engine_digest = patch.object(store_info_module, "_default_runner", content_digest_engine)
+        engine_digest.start()
+        self.addCleanup(engine_digest.stop)
         self.store = paths.store_path(self.STORE_ID, root=self.root)
         self.store.mkdir(parents=True)
         self.checkpoint = paths.store_dir(self.STORE_ID, root=self.root) / ".store.opengwasdb.partial.checkpoint"
@@ -1726,6 +1747,19 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint), "--n-workers", "4"])
         record_check()
+
+    def test_without_a_content_digest_a_checkpoint_is_resumed_as_before(self) -> None:
+        """Today's engine cannot name a Store input's content: its start says so, and the Dense flow resumes (#627)."""
+        def todays_engine(argv: Any) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(argv, 2, "", "No such option: --content-digest")
+
+        step = self.complete("--min-cor", "0.5")
+        with patch.object(store_info_module, "_default_runner", todays_engine):
+            self.interrupted(started_by=step)
+            started = json.loads(paths.completion_start_path(self.STORE_ID, root=self.root).read_text())
+            self.assertEqual(started["inputs"], [{"path": str(self.store), "digest": None}])
+            execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
+        self.assertEqual(self.called()[:2], ["complete-dense-resume", str(self.checkpoint)])
 
     def test_a_checkpoint_started_from_another_plan_is_refused_naming_the_difference(self) -> None:
         self.interrupted(started_by=self.complete("--min-cor", "0.0"))

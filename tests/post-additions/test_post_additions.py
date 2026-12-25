@@ -86,7 +86,11 @@ if (store / f"stub-fail-{{command}}").exists():
     print(f"{{command}} failed on purpose", file=sys.stderr)
     sys.exit(1)
 if command == "info":
-    print((store / "stub-info.json").read_text().strip())
+    info = json.loads((store / "stub-info.json").read_text())
+    if "--fingerprint" in sys.argv:  # the engine's: file sizes and metadata, not bytes (#627)
+        info["fingerprint"] = {{"algorithm": "stub", "sha256": str(sorted(
+            (str(p.relative_to(store)), p.stat().st_size) for p in store.rglob("*") if p.is_file()))}}
+    print(json.dumps(info))
 elif command == "validate":
     payload = (store / "stub-validate.json").read_text().strip()
     print(payload)
@@ -309,6 +313,36 @@ class TestAdding(PostAdditionsCase):
 
         self.assertEqual([s.name for s in self.fx.assess().steps], ["overview", "validate"])
 
+    def test_an_in_place_addition_keeps_and_records_its_release_id(self) -> None:
+        """An in-place addition is no new release (ADR 0044): `info`'s release_id is recorded, not reallocated (#627)."""
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.edit_recipe(lambda doc: doc["post"].update({"rho": False, "clumps": False}))
+        paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
+
+        self.add()
+
+        observed = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))["observed"]
+        self.assertEqual(observed["release_id"], RELEASE_ID)
+
+    def test_a_staged_copy_reporting_another_release_is_not_published(self) -> None:
+        """The copy an addition publishes is the release it adds to, as `info` reports it (#627)."""
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.edit_recipe(lambda doc: doc["post"].update({"rho": False, "clumps": False}))
+        paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
+        before = self.fx.state()
+        real = post_additions.store_info
+
+        def substituted(path: Any, runner: Any = None, **flags: Any) -> dict[str, Any]:
+            info = real(path, runner, **flags)
+            return {**info, "release_id": "rel-2"} if flags.get("fingerprint") else info
+
+        with mock.patch.object(post_additions, "store_info", substituted):
+            with self.assertRaisesRegex(post_additions.PostAdditionRefused, "reports release 'rel-2'.*'rel-1'"):
+                self.add()
+        self.assert_untouched(before)
+
     def test_a_declared_indexed_subset_the_store_lacks_is_added(self) -> None:
         """An Indexed Variant Subset is re-runnable in place, like Rho and Clumps (#607; OGS-00016's HM3)."""
         self.fx.edit_recipe(lambda doc: (
@@ -431,6 +465,111 @@ class TestRewrittenStores(PostAdditionsCase):
 
         self.assertEqual([s.name for s in self.fx.assess().steps], ["rho", "clump", "overview", "validate"])
 
+
+
+class TestAStagedAddition(PostAdditionsCase):
+    """A staged copy of a serving Store gains a Rho Matrix under the id it already has (ADR 0044, #627).
+
+    Serving has served that id, and a staged publication is held to serving's
+    history (`release_identity.require_unclaimed`). An addition keeps the
+    release it adds to, so its own verified marker, and nothing else, lets
+    that id through: when it is published, and when it is recovered.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.ld_store.mkdir(parents=True)
+        record = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))
+        record["observed"]["release_id"] = RELEASE_ID
+        self.fx.validation_yaml.write_text(yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
+        serving = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
+        self.addCleanup(shutil.rmtree, serving, ignore_errors=True)
+        (serving / "stores" / STORE_ID).mkdir(parents=True)
+        shutil.copy2(self.fx.validation_yaml, serving / "stores" / STORE_ID / "validation.yaml")
+        shutil.copytree(self.fx.store, paths.store_path(STORE_ID, root=serving / "artifacts"))
+        patcher = mock.patch.dict(os.environ, {paths.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
+                                               paths.SERVING_REGISTRY_ROOT_ENV: str(serving / "stores")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.marker = paths.publication_marker(STORE_ID, root=self.fx.root)
+        self.staged = paths.partial_store_path(STORE_ID, root=self.fx.root)
+
+    def finish(self, by: str) -> Any:
+        """What the entry point's `finish_publication` does with a staged root, its metadata aside."""
+        return register.complete_publication(STORE_ID, self.fx.root, staged_registry=self.fx.registry, by=by)
+
+    def add_staged(self, finish: Any) -> dict[str, Any] | None:
+        assessment = self.fx.assess()
+        assert assessment is not None
+        return post_additions.add_post_steps(assessment, registry_root=self.fx.registry, finish=finish)
+
+    def interrupted(self) -> None:
+        def stop() -> None:
+            raise KeyboardInterrupt
+        with self.assertRaises(staged_publication.Interrupted):
+            self.add_staged(stop)
+        self.assertTrue(self.marker.exists())
+
+    def assert_published(self) -> None:
+        self.assertFalse(self.marker.exists())
+        observed = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))["observed"]
+        self.assertEqual((observed["release_id"], observed["has_rho"]), (RELEASE_ID, True))
+        self.assertTrue((self.fx.store / "rho").is_file())
+
+    def test_it_is_published_under_the_id_it_keeps(self) -> None:
+        self.add_staged(lambda: self.finish(register.BY_ROUTE))
+        self.assert_published()
+
+    def test_an_interrupted_one_is_recovered_by_its_operator(self) -> None:
+        self.interrupted()
+        self.assertIsNotNone(self.finish(register.BY_OPERATOR))
+        self.assert_published()
+
+    def test_an_interrupted_one_is_recovered_on_the_way(self) -> None:
+        self.interrupted()
+        self.assertIsNotNone(self.finish(register.BY_ROUTE))
+        self.assert_published()
+
+    def test_without_its_addition_evidence_the_id_is_a_collision(self) -> None:
+        def no_entry(marker: dict[str, Any]) -> None:
+            record = yaml.safe_load(marker["validation_yaml"])
+            del record["post_additions"]
+            marker["validation_yaml"] = yaml.safe_dump(record, sort_keys=False)
+
+        def earlier_entry(marker: dict[str, Any]) -> None:  # an entry another addition wrote
+            record = yaml.safe_load(marker["validation_yaml"])
+            record["post_additions"][-1]["added_at"] = "2026-11-01T00:00:00Z"
+            marker["validation_yaml"] = yaml.safe_dump(record, sort_keys=False)
+
+        def another_release(marker: dict[str, Any]) -> None:  # the record it replaces published another id
+            record = yaml.safe_load(marker["previous_validation"])
+            record["observed"]["release_id"] = "rel-0"
+            marker["previous_validation"] = yaml.safe_dump(record, sort_keys=False)
+
+        for edit in (no_entry, earlier_entry, another_release):
+            with self.subTest(edit=edit.__name__):
+                if not self.marker.exists():
+                    self.interrupted()
+                marker = json.loads(self.marker.read_text(encoding="utf-8"))
+                kept = json.dumps(marker)
+                edit(marker)
+                self.marker.write_text(json.dumps(marker), encoding="utf-8")
+                with self.assertRaisesRegex(register.PublicationError, f"as release {RELEASE_ID}: .*already served"):
+                    self.finish(register.BY_OPERATOR)
+                self.assertTrue(self.marker.exists())
+                self.assertTrue((self.staged / "rho").is_file())
+                self.assertFalse((self.fx.store / "rho").exists())
+                self.marker.write_text(kept, encoding="utf-8")
+
+    def test_changed_content_is_refused(self) -> None:
+        self.interrupted()
+        (self.staged / "rho").write_text("another rho matrix\n")
+        with self.assertRaisesRegex(register.PublicationError, "marker is kept"):
+            self.finish(register.BY_OPERATOR)
+        self.assertTrue(self.marker.exists())
+        self.assertFalse((self.fx.store / "rho").exists())
 
 if __name__ == "__main__":
     unittest.main()

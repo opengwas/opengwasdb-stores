@@ -1,0 +1,16 @@
+{
+  "schema": "ogstores-reviewed-producers-v1",
+  "reviews": [
+    {
+      "rule": "opengwasdb.completion.reference-n.largest-stored-n",
+      "engine_commit": "6a6f4845e05626618f764d03e78133b3e8d5a015",
+      "reviewed": "opengwas/opengwasdb v0.40.0 (6a6f4845e05626618f764d03e78133b3e8d5a015, merged by opengwas/opengwasdb#589) is the release of opengwas/opengwasdb#579's integration branch, and a descendant of 13d21ff49fc0b5f370c8e4158c95580d9446a634, the engine accepted on 18 December 2026 for opengwas/opengwasdb-stores#627. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. v0.40.0's changelog fragments for opengwas/opengwasdb#587 state the same rule; the changes since 13d21ff4 to the completion code are the speed and checkpoint work of opengwas/opengwasdb#599 (checkpoint format 10).",
+      "evidence": [
+        "Accepted for the registry after the independent spec and standards reviews, with the limits recorded at https://github.com/opengwas/opengwasdb-stores/issues/627#issuecomment-7826143054. The acceptance was of 63d3f8b9. The reviewers flagged one of those limits: an extra refusal outside the registry layouts.",
+        "The lock (pixi.lock) moved to v0.40.0 for opengwas/opengwasdb-stores#618 when opengwas/opengwasdb#579 merged. That the rule is still applied was checked from the release's changelog fragments and by comparing the code, not by a new independent review of the completion code: completion/precision.py, completion/r2_score.py and model/sample_size.py are byte-identical between 13d21ff49fc0b5f370c8e4158c95580d9446a634 and 6a6f4845e05626618f764d03e78133b3e8d5a015, and model/analyses.py adds only owes_orientation_record. The owner (Gibran Hemani) confirmed this receipt on 24 December 2026, on that evidence, for opengwas/opengwasdb#579.",
+        "Earlier detached checks, of 13d21ff49fc0b5f370c8e4158c95580d9446a634: 314 of opengwasdb's tests ran detached against that merge."
+      ],
+      "recorded": "2026-12-18"
+    }
+  ]
+}

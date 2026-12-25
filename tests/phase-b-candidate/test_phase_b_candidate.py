@@ -88,6 +88,7 @@ from manifest_generation.candidate_workflow import (  # noqa: E402
     trait_sources,
     read_effect_placeholder_exclusions,
     read_maf_filter_exempt_analyses,
+    read_sample_size_column_exclusions,
     read_resolution_receipt,
     render_release_yaml,
     render_validation_yaml,
@@ -1357,6 +1358,275 @@ class CandidateWorkflowTests(unittest.TestCase):
             read_maf_filter_exempt_analyses(missing)
         self.assertIn(f"not found: {missing}", str(caught.exception))
 
+    def _set_sample_size_exclusions(self, path: object) -> None:
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["sample_size_column_exclusions"] = path
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+
+    def test_committed_sample_size_column_exclusions_name_the_fraction_and_study_count_sources(self) -> None:
+        # ADR 0117 survey: the two fraction sources the OGS-00011 repair declares, and
+        # (#618; ADR 0117 decision 6 as amended 14 Dec 2026) the fifteen whose `n` counts
+        # studies: GCST011071 to GCST011086, GCST011079 aside. Each keeps its own reason, the one
+        # the corrected release 536bf512 records in manifest.json (#619 ruling, 24 Dec 2026).
+        self._set_sample_size_exclusions(
+            "resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv"
+        )
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        study_counts = [
+            "GCST011071", "GCST011072", "GCST011073", "GCST011074", "GCST011075",
+            "GCST011076", "GCST011077", "GCST011078", "GCST011080", "GCST011081",
+            "GCST011082", "GCST011083", "GCST011084", "GCST011085", "GCST011086",
+        ]
+        self.assertEqual(sorted(a for a in config.sample_size_column_exclusions if a.startswith("GCST0110")),
+                         study_counts)
+        self.assertEqual(
+            dict(config.sample_size_column_exclusions),
+            {
+                "GCST004772": "n column holds values from 2.2e-9 to 0.999999, not a sample size (ADR 0117 survey)",
+                "GCST006979": "n column holds values from 0 to 1, not a sample size (ADR 0117 survey)",
+                # The texts OGS-00011's corrected release records, byte for byte (#619 ruling, 24 Dec 2026).
+                'GCST011071': 'n column holds values up to 52 against a sample_size of 1705528, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011072': 'n column holds values up to 49 against a sample_size of 1173913, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011073': 'n column holds values up to 35 against a sample_size of 1683768, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011074': 'n column holds values up to 34 against a sample_size of 1348701, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011075': 'n column holds values up to 14 against a sample_size of 1388342, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011076': 'n column holds values up to 18 against a sample_size of 714592, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011077': 'n column holds values up to 17 against a sample_size of 1162073, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011078': 'n column holds values up to 13 against a sample_size of 1059456, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011080': 'n column holds values up to 12 against a sample_size of 16645, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011081': 'n column holds values up to 21 against a sample_size of 1887658, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011082': 'n column holds values up to 32 against a sample_size of 1728437, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011083': 'n column holds values up to 20 against a sample_size of 1557411, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011084': 'n column holds values up to 35 against a sample_size of 1308854, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011085': 'n column holds values up to 17 against a sample_size of 14499, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                'GCST011086': 'n column holds values up to 20 against a sample_size of 21271, a count of studies, not a sample size (largest N under 1% of sample_size, 14 Dec)',
+                "GCST90854190": (
+                    "n column is 1 on every row, a placeholder, not a sample size; sample_size 429 "
+                    "is the study metadata's (owner ruling 24 Dec 2026, opengwas/opengwasdb#579)"
+                ),
+                **{
+                    analysis_id: (
+                        "the source's n column is the case count (n_cases), not the sample size "
+                        "(owner, 24 Dec 2026)"
+                    )
+                    for analysis_id in ("GCST90281162", "GCST90281170", "GCST90281177")
+                },
+            },
+        )
+        release = yaml.safe_load(
+            (REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml").read_text()
+        )
+        self.assertEqual(
+            release["release_policy"]["sample_size_column_exclusions"],
+            "resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv",
+        )
+
+    def test_listed_analysis_emits_sample_size_column_exclusion_reason(self) -> None:
+        listed = "GCST90000001"
+        table = self.fixture.root / "sample-size-column-exclusions.tsv"
+        table.write_text(
+            f"analysis_id\treason\n{listed}\tn column holds fractions (fixture)\n", encoding="utf-8"
+        )
+        self._set_sample_size_exclusions(str(table))
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rows = _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")
+        by_id = {row["analysis_id"]: row for row in rows}
+        self.assertEqual(
+            by_id[listed]["sample_size_column_exclusion_reason"], "n column holds fractions (fixture)"
+        )
+        others = [r for r in rows if r["analysis_id"] != listed]
+        self.assertTrue(others)
+        self.assertTrue(all(r["sample_size_column_exclusion_reason"] == "" for r in others))
+
+    def test_unlisted_release_has_no_sample_size_column_exclusion_column(self) -> None:
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rows = _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")
+        self.assertNotIn("sample_size_column_exclusion_reason", rows[0])
+
+    def _set_not_imputed(self, named: object) -> Path:
+        """Declare `release_policy.not_imputed` (#618): a JSON object, or text written as it is."""
+        path = self.fixture.root / "not-imputed.json"
+        path.write_text(named if isinstance(named, str) else json.dumps(named), encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["not_imputed"] = str(path)
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+        return path
+
+    def test_declared_not_imputed_analyses_are_carried_bound_and_leave_the_build_phase_alone(self) -> None:
+        # #618: the study-count decision is its own declaration. A column exclusion
+        # (GCST90000001) is not one, and the build phase plans exactly as without it.
+        table = self.fixture.root / "sample-size-column-exclusions.tsv"
+        table.write_text(
+            "analysis_id\treason\nGCST90000001\tn column holds fractions (fixture)\n"
+            "GCST90000002\tn column holds a count of studies (fixture)\n", encoding="utf-8")
+        self._set_sample_size_exclusions(str(table))
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        bundle_dir = self.fixture.registry_root / STORE_ID
+        without = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertFalse((bundle_dir / "sidecars" / "not_imputed.json").exists())
+        self.assertNotIn("not_imputed", without.build)
+        build_phase = plan(without, artifact_root=self.fixture.root / "artifacts")
+
+        first = self.fixture
+        self.fixture = FixtureBuilder(first.root / "declared").build()
+        table = self.fixture.root / "sample-size-column-exclusions.tsv"
+        table.write_bytes((first.root / "sample-size-column-exclusions.tsv").read_bytes())
+        self._set_sample_size_exclusions(str(table))
+        self._set_not_imputed({"GCST90000002": "n column counts studies (fixture)"})
+        result = _run_cli(self.fixture)
+        bundle_dir = self.fixture.registry_root / STORE_ID
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        carried = (bundle_dir / "sidecars" / "not_imputed.json").read_bytes()
+        self.assertEqual(json.loads(carried), {"GCST90000002": "n column counts studies (fixture)"})
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(loaded.build["not_imputed"], {"sha256": _sha256_bytes(carried)})
+        self.assertEqual(loaded.not_imputed_path, bundle_dir / "sidecars" / "not_imputed.json")
+        self.assertEqual(bundle_module.check(loaded), [])
+        artifacts = self.fixture.root / "artifacts"
+        self.assertEqual(
+            [replace(step, argv=[t.replace(str(self.fixture.root), "<root>") for t in step.argv], inputs=[],
+                     outputs=[]) for step in plan(loaded, artifact_root=artifacts)],
+            [replace(step, argv=[t.replace(str(first.root), "<root>") for t in step.argv], inputs=[],
+                     outputs=[]) for step in build_phase],
+        )
+
+    def test_committed_not_imputed_declaration_names_the_fifteen_study_count_sources_only(self) -> None:
+        # #618, the owner's ruling of 14 Dec 2026 (opengwasdb ADR 0116): an Analysis whose
+        # `n` counts studies is not completed. The two fraction sources keep a column
+        # exclusion only and stay eligible for completion.
+        release = yaml.safe_load(
+            (REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml").read_text()
+        )
+        declared = release["release_policy"]["not_imputed"]
+        self.assertEqual(declared, "resources/generators/gwas-catalog-eur-hybrid/not-imputed.json")
+        self.assertNotEqual(declared, release["release_policy"]["sample_size_column_exclusions"])
+        named = candidate_workflow.read_not_imputed_declaration(REPO_ROOT / declared)
+        self.assertEqual(named, {
+            analysis_id: (
+                "n column holds a count of studies, so no sample_size describes the Analysis "
+                "and it is not completed (owner, 14 Dec 2026; opengwasdb ADR 0116)"
+            )
+            for analysis_id in (
+                "GCST011071", "GCST011072", "GCST011073", "GCST011074", "GCST011075",
+                "GCST011076", "GCST011077", "GCST011078", "GCST011080", "GCST011081",
+                "GCST011082", "GCST011083", "GCST011084", "GCST011085", "GCST011086",
+            )
+        })
+        self.assertNotIn("GCST004772", named)
+        self.assertNotIn("GCST006979", named)
+        self.assertNotIn("GCST011079", named)
+
+    #: OGS-00011's approved completion phase (#601, #606; stores/OGS-00011/build.yaml), copied as a fixture.
+    APPROVED_COMPLETE = {
+        "command": "complete-hybrid",
+        "options": {
+            "ld-panel": "/data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel",
+            "ld-panel-id": "OGL-00007",
+            "ancestry": "EUR",
+            "max-components": 200,
+            "n-workers": 32,
+            "byte-genome": "/data/opengwasdb/reference/grch38/GRCh38.primary.bytes",
+            "dbsnp": "/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b",
+        },
+    }
+
+    def test_the_committed_declarations_reach_the_approved_completion_plan_and_only_its_second_phase(self) -> None:
+        # #618, end to end on a synthetic bundle: the release config's two declarations
+        # regenerate the sidecar and its binding; the first phase plans as without them;
+        # the approved complete-hybrid recipe then leaves exactly the fifteen Observed-Only.
+        self.assertEqual(
+            yaml.safe_load((REPO_ROOT / "stores/OGS-00011/build.yaml").read_text())["complete"], self.APPROVED_COMPLETE)
+        config = load_candidate_configuration(
+            REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml", REPO_ROOT)
+        study_counts = sorted(config.not_imputed)
+        self.assertEqual(len(study_counts), 15)
+        fractions = ["GCST004772", "GCST006979"]
+        self.assertTrue(set(fractions + study_counts) <= set(config.sample_size_column_exclusions))
+        rows = [(a, "") for a in [*fractions, *study_counts, "GCST000028"]] + [("GCST011079", "true")]
+        analyses_tsv = "analysis_id\texclude_from_build\n" + "".join(f"{a}\t{x}\n" for a, x in rows)
+
+        def emitted(config: candidate_workflow.CandidateConfiguration, name: str) -> bundle_module.Bundle:
+            directory = self.fixture.root / name / "OGS-00011"
+            (directory / "sidecars").mkdir(parents=True)
+            (directory / "release.yaml").write_text(yaml.safe_dump({"store_id": "OGS-00011"}))
+            (directory / "analyses.tsv").write_text(analyses_tsv)
+            (directory / "build.yaml").write_text(
+                yaml.safe_dump(candidate_workflow.render_build_yaml("OGS-00011", config)))
+            for sidecar, text in candidate_workflow.render_not_imputed_sidecar(config, analyses_tsv).items():
+                (directory / "sidecars" / sidecar).write_text(text, encoding="utf-8")
+            return bundle_module.load("OGS-00011", registry_root=directory.parent)
+
+        artifacts = self.fixture.root / "artifacts"
+        declared = emitted(config, "declared")
+        again = emitted(config, "again")
+        self.assertEqual(again.not_imputed_path.read_bytes(), declared.not_imputed_path.read_bytes())
+        self.assertEqual(json.loads(declared.not_imputed_path.read_text()), dict(config.not_imputed))
+        self.assertEqual([e for e in bundle_module.check(declared) if "not_imputed" in e], [])
+        undeclared = emitted(replace(config, not_imputed={}), "undeclared")
+        self.assertIsNone(undeclared.not_imputed_path)
+        self.assertEqual(plan(declared, artifact_root=artifacts), plan(undeclared, artifact_root=artifacts))
+
+        def completing(b: bundle_module.Bundle) -> bundle_module.Bundle:
+            build = {**b.build, "completion_state": "reference_completed", "complete": self.APPROVED_COMPLETE}
+            (b.root / "build.yaml").write_text(yaml.safe_dump(build, sort_keys=False))
+            return bundle_module.load("OGS-00011", registry_root=b.root.parent)
+
+        steps = plan(completing(declared), artifact_root=artifacts)
+        without = plan(completing(undeclared), artifact_root=artifacts)
+        self.assertEqual([s for s in steps if s.phase == "build"], [s for s in without if s.phase == "build"])
+        [complete] = [s for s in steps if s.name == "complete"]
+        store = str(artifacts / "OGS-00011" / "store.opengwasdb")
+        staged = artifacts / "OGS-00011" / "work" / "not_imputed.json"
+        self.assertEqual(complete.argv, [
+            "opengwasdb", "complete-hybrid", store, store, "--release-id", "OGS-00011-completed",
+            "--ld-panel", "/data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel",
+            "--ld-panel-id", "OGL-00007", "--ancestry", "EUR", "--max-components", "200", "--n-workers", "32",
+            "--byte-genome", "/data/opengwasdb/reference/grch38/GRCh38.primary.bytes",
+            "--dbsnp", "/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b",
+            "--not-imputed", str(staged),
+        ])
+        self.assertEqual(complete.inputs, [
+            Path(store), Path("/data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel"), staged,
+            Path("/data/opengwasdb/reference/grch38/GRCh38.primary.bytes"),
+            Path("/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b"),
+        ])
+        from ogstores import release_identity
+
+        [bound] = [s for s in release_identity.bind_evidence(steps) if s.name == "complete"]
+        self.assertEqual(bound.evidence_rule, release_identity.REFERENCE_N_RULE)
+        [before] = [s for s in without if s.name == "complete"]
+        self.assertEqual(complete.argv[:-2], before.argv)
+        self.assertEqual([s for s in steps if s.name != "complete"], [s for s in without if s.name != "complete"])
+
+        # A stale or missing sidecar never changes the plan quietly.
+        declared.not_imputed_path.write_text(json.dumps({**config.not_imputed, "GCST004772": "a column reason"}))
+        self.assertTrue(any("but build.yaml binds" in e for e in bundle_module.check(completing(declared))))
+        declared.not_imputed_path.unlink()
+        with self.assertRaisesRegex(ValueError, "does not carry"):
+            plan(completing(declared), artifact_root=artifacts)
+
+    def test_a_not_imputed_declaration_naming_no_built_analysis_is_refused(self) -> None:
+        # GCST90000003 is excluded from the build: a completion would never hold it.
+        root = self.fixture.root
+        for number, (named, message) in enumerate((
+            ({"GCST90000003": "counts studies"}, "release_policy.not_imputed names GCST90000003"),
+            ({"GCST90000099": "counts studies"}, "release_policy.not_imputed names GCST90000099"),
+            ('{"GCST90000002": " "}', "no reason"),
+            ('{"GCST90000002": "a", "GCST90000002": "b"}', "more than once"),
+            ("{}", "empty"),
+        )):
+            with self.subTest(named=named):
+                self.fixture = FixtureBuilder(root / f"refused-{number}").build()
+                self._set_not_imputed(named)
+                result = _run_cli(self.fixture)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr + result.stdout)
+                self.assertFalse(
+                    (self.fixture.registry_root / STORE_ID / "sidecars" / "not_imputed.json").exists())
+
     def test_committed_maf_filter_exemptions_resolve_against_the_repo_root(self) -> None:
         # `release_policy.maf_filter_exempt_analyses` is a repo-root-relative path and the
         # committed table records the operator's reason for each exemption.
@@ -1437,6 +1707,194 @@ class CandidateWorkflowTests(unittest.TestCase):
             "maf_threshold_overrides", "maf-threshold-overrides.tsv",
             "analysis_id\tmaf_threshold\treason\n", rows,
         )
+
+    def _override_case_count(self, rows: str, *, exclude: str = "GCST90000004 GCST90000005") -> Path:
+        """Write the case-count table; its Analyses are also column-excluded, as the release requires."""
+        self._set_policy_table(
+            "sample_size_column_exclusions", "sample-size-column-exclusions.tsv",
+            "analysis_id\treason\n",
+            "".join(f"{a}\tthe n column is the case count (fixture)\n" for a in exclude.split()),
+        )
+        return self._set_policy_table(
+            "case_count_overrides", "case-count-overrides.tsv", "analysis_id\tn_cases\treason\n", rows,
+        )
+
+    def test_a_case_count_override_sets_n_cases_and_derives_sample_size(self) -> None:
+        listed = "GCST90000004"  # case-control, n_controls 4000, metadata n_cases 4000
+        before = {a: r.sample_size for a, r in self._derived().items()}
+        self._override_case_count(f"{listed}\t555\tn is the case count (fixture)\n")
+        after = {a: r.sample_size for a, r in self._derived().items()}
+        self.assertEqual(after[listed], "4555")
+        self.assertEqual({a: v for a, v in after.items() if a != listed},
+                         {a: v for a, v in before.items() if a != listed})
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")}
+        self.assertEqual(
+            (rows[listed]["n_cases"], rows[listed]["n_controls"], rows[listed]["sample_size"]),
+            ("555", "4000", "4555"),
+        )
+        self.assertIn("column", rows[listed]["sample_size_column_exclusion_reason"])
+        other = rows["GCST90000005"]
+        self.assertEqual((other["n_cases"], other["sample_size"]), ("4500", before["GCST90000005"]))
+
+    def test_a_case_count_override_is_in_the_resolution_contract_with_its_reason(self) -> None:
+        self._override_case_count("GCST90000004\t555\tn is the case count (fixture)\n")
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        run_root = self.fixture.work_root / STORE_ID / "resolver"
+        contract = read_resolution_receipt(run_root / RECEIPT_FILENAME)["contract"]
+        self.assertEqual(
+            contract["case_count_overrides"],
+            {"GCST90000004": {"n_cases": "555", "reason": "n is the case count (fixture)"}},
+        )
+
+    def test_a_case_count_override_is_refused_when_it_cannot_stand(self) -> None:
+        for rows, expected in (
+            ("GCST90000004\t0\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\t-5\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\t12.5\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\tlots\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\t5\t\n", "must be non-empty"),
+        ):
+            with self.subTest(rows=rows):
+                self._override_case_count(rows)
+                with self.assertRaises(CandidateError) as caught:
+                    load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+                self.assertIn(expected, str(caught.exception))
+                if "non-empty" not in expected:
+                    self.assertIn("GCST90000004", str(caught.exception))
+        # An Analysis the release does not build: unknown, or listed but not ready.
+        for listed in ("GCST99999999", "GCST90000010"):
+            with self.subTest(unbuilt=listed):
+                self._override_case_count(f"{listed}\t5\tnot built\n", exclude=listed)
+                with self.assertRaises(CandidateError) as caught:
+                    self._derived()
+                self.assertIn(listed, str(caught.exception))
+                self.assertIn("does not include", str(caught.exception))
+
+    def test_a_case_count_override_needs_a_case_control_analysis_with_a_whole_number_n_controls(self) -> None:
+        for listed, expected in (
+            ("GCST90000001", "not case-control"),       # quantitative
+            ("GCST90000009", "whole-number n_controls"),  # case-control, counts blank
+        ):
+            with self.subTest(listed=listed):
+                self._override_case_count(f"{listed}\t555\tr\n", exclude=listed)
+                with self.assertRaises(CandidateError) as caught:
+                    self._derived()
+                self.assertIn(listed, str(caught.exception))
+                self.assertIn(expected, str(caught.exception))
+
+    def _derived_with_registry_ids(self, ids: dict[str, str]) -> dict[str, ResolverRow]:
+        """The manifest where each source id in ``ids`` is registered under the given id."""
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(self.fixture.inventory_path)
+        metadata = read_analysis_metadata(
+            self.fixture.provenance_path, (row.analysis_id for row in rows if row.ready)
+        )
+        metadata = {
+            key: replace(found, store_analysis_id=ids.get(key, found.store_analysis_id))
+            for key, found in metadata.items()
+        }
+        return {row.analysis_id: row for row in derive_resolver_manifest(rows, config, metadata)}
+
+    def test_reviewed_policy_is_keyed_by_the_registry_id_not_the_source_id(self) -> None:
+        """Source GCST90000004 is registered as GCST90000005; source GCST90000005 under a namespaced id."""
+        registry = {"GCST90000004": "GCST90000005", "GCST90000005": "ns:GCST90000005"}
+        self._set_maf_threshold(0.005)
+        self._override_maf("GCST90000005\t0.1\tlow-frequency rows (fixture)\n")
+        self._declare_p_value_tests("GCST90000005\tmr_mega\tMR-MEGA (fixture)\n")
+        self._override_case_count("GCST90000005\t555\tcase count (fixture)\n", exclude="GCST90000005")
+        by_source = self._derived_with_registry_ids(registry)
+        # The registry id GCST90000005 is source GCST90000004's, so that is the Analysis changed.
+        self.assertEqual(by_source["GCST90000004"].sample_size, "4555")
+        self.assertEqual(by_source["GCST90000004"].maf_threshold, "0.1")
+        self.assertEqual(by_source["GCST90000004"].p_value_test, "mr_mega")
+        self.assertEqual(by_source["GCST90000005"].sample_size, "9000")
+        self.assertEqual(by_source["GCST90000005"].maf_threshold, "0.005")
+        self.assertEqual(by_source["GCST90000005"].p_value_test, "wald_1df")
+        # The namespaced Analysis is reachable only by its registry id.
+        self._override_case_count("ns:GCST90000005\t100\tcase count (fixture)\n", exclude="ns:GCST90000005")
+        self.assertEqual(self._derived_with_registry_ids(registry)["GCST90000005"].sample_size, "4600")
+        # A source id that is no longer anyone's registry id is not in the release.
+        self._override_case_count("GCST90000004\t100\tcase count (fixture)\n", exclude="GCST90000004")
+        with self.assertRaises(CandidateError) as caught:
+            self._derived_with_registry_ids(registry)
+        self.assertIn("GCST90000004", str(caught.exception))
+        self.assertIn("does not include", str(caught.exception))
+
+    def test_the_emitted_row_of_a_registered_under_another_id_analysis_carries_its_policy(self) -> None:
+        """The exclusion reason and p-value test follow the Analysis the registry id names, at emit."""
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        rows = [row for row in read_inventory(self.fixture.inventory_path) if row.analysis_id == "GCST90000004"]
+        metadata = read_analysis_metadata(self.fixture.provenance_path, ["GCST90000004"])
+        metadata = {"GCST90000004": replace(metadata["GCST90000004"], store_analysis_id="GCST90000005")}
+        self._override_case_count("GCST90000005\t555\tcase count (fixture)\n", exclude="GCST90000005")
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        outcomes = apply_release_policy(
+            rows, config, metadata, {"GCST90000004": _synthetic_resolver_record()},
+        )
+        self.assertEqual(
+            (outcomes[0].sample_size, outcomes[0].n_cases, outcomes[0].store_analysis_id),
+            ("4555", "555", "GCST90000005"),
+        )
+
+    def test_a_case_count_override_accepts_a_whole_decimal_n_controls_and_keeps_its_spelling(self) -> None:
+        self._override_case_count("GCST90000004\t555\tcase count (fixture)\n")
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(self.fixture.inventory_path)
+        metadata = read_analysis_metadata(
+            self.fixture.provenance_path, (row.analysis_id for row in rows if row.ready)
+        )
+        for spelling, expected in (("4000.0", "4555"), (" 4000 ", "4555"), ("4e3", "4555")):
+            with self.subTest(n_controls=spelling):
+                changed = dict(metadata, GCST90000004=replace(metadata["GCST90000004"], n_controls=spelling))
+                manifest = {r.analysis_id: r for r in derive_resolver_manifest(rows, config, changed)}
+                self.assertEqual(manifest["GCST90000004"].sample_size, expected)
+        selected = [row for row in rows if row.analysis_id == "GCST90000004"]
+        changed = {"GCST90000004": replace(metadata["GCST90000004"], n_controls="4000.0")}
+        outcome = apply_release_policy(
+            selected, config, changed, {"GCST90000004": _synthetic_resolver_record()},
+        )[0]
+        self.assertEqual((outcome.n_controls, outcome.n_cases, outcome.sample_size), ("4000.0", "555", "4555"))
+        for bad in ("4000.5", "abc", "", "-4000", "inf", "nan"):
+            with self.subTest(n_controls=bad):
+                changed = dict(metadata, GCST90000004=replace(metadata["GCST90000004"], n_controls=bad))
+                with self.assertRaises(CandidateError) as caught:
+                    derive_resolver_manifest(rows, config, changed)
+                self.assertIn("GCST90000004", str(caught.exception))
+                self.assertIn("whole-number n_controls", str(caught.exception))
+
+    def test_a_case_count_override_without_its_column_exclusion_is_refused(self) -> None:
+        self._override_case_count("GCST90000004\t555\tr\n", exclude="GCST90000005")
+        with self.assertRaises(CandidateError) as caught:
+            load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        self.assertIn("GCST90000004", str(caught.exception))
+        self.assertIn("must list it too", str(caught.exception))
+
+    def test_committed_case_count_overrides_are_the_owners_ruling_of_24_dec(self) -> None:
+        root = "resources/generators/gwas-catalog-eur-hybrid/"
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["case_count_overrides"] = root + "case-count-overrides.tsv"
+        document["release_policy"]["sample_size_column_exclusions"] = root + "sample-size-column-exclusions.tsv"
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        ruled = {"GCST90281162": "555", "GCST90281170": "2628", "GCST90281177": "1314"}
+        self.assertEqual({k: f.value for k, f in config.case_count_overrides.items()}, ruled)
+        for found in config.case_count_overrides.values():
+            self.assertEqual(
+                found.reason,
+                "the source's n column is the case count; metadata n_cases differs (owner, 24 Dec 2026)",
+            )
+        for analysis_id in ruled:
+            self.assertEqual(
+                config.sample_size_column_exclusions[analysis_id],
+                "the source's n column is the case count (n_cases), not the sample size (owner, 24 Dec 2026)",
+            )
+        release = yaml.safe_load((REPO_ROOT / root / "release-eur-hybrid-full.yaml").read_text())["release_policy"]
+        self.assertEqual(release["case_count_overrides"], root + "case-count-overrides.tsv")
+        self.assertNotIn("sample_size_overrides", release)
+        self.assertEqual(len(config.sample_size_column_exclusions), 21)
 
     def _derived(self) -> dict[str, ResolverRow]:
         config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
@@ -5205,6 +5663,7 @@ class IncrementEndToEndTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="increment-e2e-")
         self.fixture = FixtureBuilder(Path(self._tmp.name)).build()
+        self.configure()
         base = _run_cli(self.fixture)
         self.assertEqual(base.returncode, 0, base.stderr + base.stdout)
         self.bundle_dir = self.fixture.registry_root / STORE_ID
@@ -5236,6 +5695,9 @@ class IncrementEndToEndTests(unittest.TestCase):
         self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
         self.receipt = self.fixture.work_root / STORE_ID / "resolver" / RECEIPT_FILENAME
         self.receipt_bytes = self.receipt.read_bytes()
+
+    def configure(self) -> None:
+        """The parent's release config, before its base run: the fixture's own."""
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -5295,6 +5757,95 @@ class IncrementEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("is not the bundle's own release config", result.stderr)
         self.assertFalse((self.bundle_dir / "increments").exists())
+
+
+
+class IncrementWithParentDeclarationsEndToEndTests(unittest.TestCase):
+    """A disjoint Increment of a parent with N-column exclusions and a not-imputed table, generate to plan (#618).
+
+    The parent excludes GCST90000001's N column (fractions) and GCST90000002's
+    (study counts), and leaves GCST90000002 Observed-Only. The Increment admits
+    GCST90000004, which neither names, through the real `generate-candidate
+    --increment`, and is then accepted and planned.
+    """
+
+    ADDED = IncrementEndToEndTests.ADDED
+    selection = IncrementEndToEndTests.selection
+    increment = IncrementEndToEndTests.increment
+    tearDown = IncrementEndToEndTests.tearDown
+
+    def setUp(self) -> None:
+        IncrementEndToEndTests.setUp(self)  # type: ignore[arg-type]
+
+    def configure(self) -> None:
+        table = self.fixture.root / "sample-size-column-exclusions.tsv"
+        table.write_text(
+            "analysis_id\treason\nGCST90000001\tn column holds fractions (fixture)\n"
+            "GCST90000002\tn column holds a count of studies (fixture)\n", encoding="utf-8")
+        named = self.fixture.root / "not-imputed.json"
+        named.write_text(json.dumps({"GCST90000002": "n column counts studies (fixture)"}), encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["sample_size_column_exclusions"] = str(table)
+        document["release_policy"]["not_imputed"] = str(named)
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+
+    def test_an_ordinary_added_analysis_is_generated_with_the_parents_header_and_planned(self) -> None:
+        from ogstores import increment as increment_module, manifest as manifest_module, paths as paths_module
+        from ogstores.increment_plan import plan_increment
+
+        parent_header = (self.bundle_dir / "analyses.tsv").read_text(encoding="utf-8").splitlines()[0]
+        parent = {row["analysis_id"]: row for row in _read_tsv(self.bundle_dir / "analyses.tsv")}
+        self.assertEqual(parent["GCST90000001"]["sample_size_column_exclusion_reason"], "n column holds fractions (fixture)")
+        self.assertTrue(parent["GCST90000002"]["sample_size_column_exclusion_reason"])
+        self.assertTrue((self.bundle_dir / bundle_module.NOT_IMPUTED_SIDECAR).is_file())
+
+        result = self.increment(["GCST90000004"])
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        directory = self.bundle_dir / "increments" / "0001"
+        self.assertEqual((directory / "analyses.tsv").read_text(encoding="utf-8").splitlines()[0], parent_header)
+        rows = _read_tsv(directory / "analyses.tsv")
+        self.assertEqual([(r["analysis_id"], r["sample_size_column_exclusion_reason"], r["exclude_from_build"])
+                          for r in rows], [("GCST90000004", "", "")])
+
+        (directory / increment_module.SOURCE_RECORD_FILE).write_text(json.dumps({
+            "rsid_conflict_policy": "drop", "source_assembly": "hg38", "variant_reference_sha256": "c" * 64,
+            "reference_panel_sha256": None, "ld_panel_digest": "ldpanel:" + "e" * 64, "indexed_subsets": {},
+            "attested_by": "Owner Name", "evidence": {key: "fixture attestation" for key in (
+                "rsid_conflict_policy", "source_assembly", "variant_reference_sha256", "reference_panel_sha256",
+                "ld_panel_digest")} | {"indexed_subsets": {}},
+        }), encoding="utf-8")
+        declaration = yaml.safe_load((directory / increment_module.INCREMENT_FILE).read_text(encoding="utf-8"))
+        declaration.update(status="accepted", acceptance={
+            "accepted_by": "Owner Name", "accepted_at": "2026-12-20T00:00:00Z",
+            "reviewed_analysis_ids": ["GCST90000004"], "content_sha256": increment_module.content_sha256(directory)})
+        (directory / increment_module.INCREMENT_FILE).write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
+        build = yaml.safe_load((self.bundle_dir / "build.yaml").read_text(encoding="utf-8"))
+        build["build"].setdefault("options", {})["variant-reference"] = str(self.fixture.root / "variants.tsv")
+        (self.bundle_dir / "build.yaml").write_text(yaml.safe_dump(build, sort_keys=False), encoding="utf-8")
+        artifacts = self.fixture.root / "artifacts"
+        manifest_module.materialise_build_manifest(
+            self.bundle_dir / "analyses.tsv", paths_module.build_manifest_path(STORE_ID, root=artifacts),
+            paths_module.build_manifest_sidecar_path(STORE_ID, root=artifacts))
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        planned = plan_increment(loaded, 1, artifacts, source_format="0.3.0")
+        complete = next(step for step in planned.steps if step.name.endswith("-complete"))
+        self.assertNotIn("--not-imputed", complete.argv)
+        self.assertNotIn(paths_module.not_imputed_path(STORE_ID, artifacts), complete.inputs)
+
+
+class IncrementAnalysesColumnsTests(unittest.TestCase):
+    """An Increment's header is its parent's exactly: kept blank where unused, never dropped where needed (#618)."""
+
+    BLANK = dict.fromkeys(candidate_workflow.CONTEXT_ANALYSES_COLUMNS, "")
+
+    def test_a_parent_column_its_rows_leave_blank_is_kept(self) -> None:
+        parent = (*candidate_workflow.ANALYSES_COLUMNS, "sample_size_column_exclusion_reason")
+        self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK]), parent)
+
+    def test_a_column_its_rows_need_and_the_parent_lacks_is_refused(self) -> None:
+        with self.assertRaisesRegex(CandidateError, r"sample_size_column_exclusion_reason.*does not have"):
+            candidate_workflow.increment_analyses_columns(
+                candidate_workflow.ANALYSES_COLUMNS, [], [self.BLANK | {"sample_size_column_exclusion_reason": "fractions"}])
 
 
 if __name__ == "__main__":

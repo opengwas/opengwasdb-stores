@@ -1,0 +1,1742 @@
+#!/usr/bin/env python3
+"""A same-ID correction, rehearsed in memory only (ADR 0045's 17 December amendment, #626).
+
+The first slice of #626: an Increment Bundle that explicitly declares
+`corrections` is checked and folded, in memory, by
+`ogstores.correction.rehearse`, through the increment module's one fold.
+Nothing is written, and nothing publishes what it returns: every ordinary
+entry point (`increment.check`, so `bundle-check` and the amendment check,
+and the plain `increment.fold`) refuses an increment that carries a
+`corrections` key at all. Acceptance bound to parent and intermediate
+fingerprints, the immutable originals, the erratum, publication and manual
+recovery belong to #626's later stage after #627's identity guards; the
+physical proof to opengwas/opengwasdb#596; the real generator inputs to #618.
+
+Every fixture is synthetic, in a temporary directory, built with the shared
+owners in `test_increments.py`. The study-count case uses the generator's own
+reviewed-input reader and header owner (`manifest_generation.candidate_workflow`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import io
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from manifest_generation import candidate_workflow, check_bundles
+from ogstores import amendment, bundle, correction, correction_review, increment, manifest
+from test_increments import (
+    COLUMNS, STORE_ID, accept, code_of, edit_increment, materialise_work, row, write_hybrid_bundle,
+    write_increment, write_texts,
+)
+
+REASON_COLUMN = "sample_size_column_exclusion_reason"
+#: The two reviewed exclusions #618 already carries: an `n` column of fractions, not a sample size.
+FRACTION_REASON = "n column holds values from 0 to 1, not a sample size (ADR 0117 survey)"
+STUDY_COUNT_REASON = "n column holds values up to 52 against a sample_size of 1000, a count of studies"
+BASE_ROWS = [row("A1"), row("A2"), row("X1", excluded="no_build_eligible_rows"), row("A3")]
+
+
+def imputation(analysis_id: Any) -> dict[str, Any]:
+    return {"analysis_id": analysis_id, "outcome": "imputation_corrected", "reason": f"{analysis_id}: reviewed fix"}
+
+
+def study_count(analysis_id: str, reason: str = STUDY_COUNT_REASON) -> dict[str, str]:
+    """A study-count declaration, its reason the reviewed one by default."""
+    return {"analysis_id": analysis_id, "outcome": "study_count_n_excluded", "reason": reason}
+
+
+def write_correction(bundle_root: Path, number: int = 1, *, rows: list[dict[str, str]], corrections: Any,
+                     qc_result: str = "unmeasured", **options: Any) -> Path:
+    """An increment carrying `rows` with corrected evidence, declaring `corrections`."""
+    return write_increment(bundle_root, number, rows=rows, corrections=corrections, qc_result=qc_result,
+                           ancestry=f"EUR {qc_result}", **options)
+
+
+def table(text: str) -> list[dict[str, str]]:
+    """A folded table read at its physical TSV records, as the strict reader reads a file."""
+    header, *body = list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", quoting=csv.QUOTE_NONE))
+    return [dict(zip(header, r)) for r in body]
+
+
+def ids(text: str) -> list[str]:
+    return [r["analysis_id"] for r in table(text)]
+
+
+def files(root: Path) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def published_reserved_stage(bundle_root: Path, number: int, folded: dict[str, str]) -> None:
+    """A stand-in for the later publication stage, in this private fixture only: the fold, marked published."""
+    write_texts(bundle_root, folded)
+    edit_increment(bundle_root / increment.INCREMENTS_DIRNAME / f"{number:04d}", status="published", published={
+        "release_id": f"release-{number}", "source_release_id": f"release-{number - 1}",
+        "increment_release_id": f"increment-{number}", "source_fingerprint": {"sha256": "d" * 64},
+        "published_at": "2026-12-17T00:00:00Z", "archive": f"replaced/2026121{number}T000000Z",
+        "manifest_sha256": "1" * 64, "exclusions_sha256": "2" * 64,
+    })
+
+
+# ---------------------------------------------------------------------------
+# A bundle regenerated from reviewed inputs, through the generator's own owners
+
+
+def write_reviewed_input(path: Path, reviewed: Mapping[str, str]) -> Mapping[str, str]:
+    """The reviewed sample-size-column exclusion table, read back by the generator's own reader."""
+    path.write_text("analysis_id\treason\n" + "".join(f"{a}\t{r}\n" for a, r in reviewed.items()), encoding="utf-8")
+    return candidate_workflow.read_sample_size_column_exclusions(path)
+
+
+def regenerated(analysis_id: str, reviewed: Mapping[str, str], **changes: str) -> dict[str, str]:
+    """A row as the generator emits it: the reviewed reason where one is listed, else blank."""
+    return {**row(analysis_id, **changes), "info_score_threshold": "NaN", "maf_threshold": "NaN",
+            REASON_COLUMN: reviewed.get(analysis_id, "")}
+
+
+def regenerated_columns(rows: list[dict[str, str]]) -> tuple[str, ...]:
+    """The header the generator writes for these rows (`candidate_workflow.analyses_columns`)."""
+    return candidate_workflow.analyses_columns([], [{"tissue": "", "context": "", **r} for r in rows])
+
+
+class CorrectionTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.scratch = Path(temporary.name)
+        self.registry = self.scratch / "stores"
+        self.registry.mkdir()
+        self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS)
+
+    def load(self) -> bundle.Bundle:
+        return bundle.load(STORE_ID, registry_root=self.registry)
+
+    def refused(self, fragment: str, number: int = 1, **options: Any) -> str:
+        with self.assertRaises(correction.CorrectionRefused) as caught:
+            correction.rehearse(self.load(), number, **options)
+        self.assertIn(fragment, str(caught.exception))
+        return str(caught.exception)
+
+    def rewrite(self, *, rows: list[dict[str, str]], corrections: Any, **options: Any) -> Path:
+        shutil.rmtree(self.root / increment.INCREMENTS_DIRNAME, ignore_errors=True)
+        return write_correction(self.root, rows=rows, corrections=corrections, **options)
+
+
+class TestTheRehearsal(CorrectionTestCase):
+    def test_a_replacement_swaps_the_one_active_row_and_its_sidecars_in_splice_order(self) -> None:
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        before = files(self.root)
+
+        folded = correction.rehearse(self.load(), 1)
+
+        # Kept Analyses keep their relative order and the replaced one follows them, renumbered:
+        # ADR 0112 §2's analysis_map, a replace being a drop and an add.
+        analyses = table(folded["analyses.tsv"])
+        self.assertEqual([r["analysis_id"] for r in analyses], ["A2", "X1", "A3", "A1"])
+        self.assertEqual([r["analysis_index"] for r in analyses], ["0", "1", "2", "3"])
+        qc = {r["analysis_id"]: r["eaf_orientation"] for r in table(folded["sidecars/quality_checks.tsv"])}
+        self.assertEqual(qc, {"A1": "unmeasured", "A2": "passed", "X1": "passed", "A3": "passed"})
+        self.assertEqual(ids(folded["sidecars/quality_checks.tsv"]), ["A2", "X1", "A3", "A1"])
+        ancestry = [(r["analysis_id"], r["assigned_ancestry"]) for r in table(folded["sidecars/ancestry.tsv"])]
+        self.assertEqual(ancestry, [("A2", "EUR"), ("X1", "EUR"), ("A3", "EUR"), ("A1", "EUR unmeasured")])
+        # No removal exclusion for an active replacement; the old exclusion stands.
+        self.assertEqual(folded["sidecars/exclusions.tsv"], (self.root / "sidecars/exclusions.tsv").read_text())
+        self.assertEqual(files(self.root), before)
+
+    def test_it_accepts_nothing_and_holds_an_accepted_correction_to_its_bytes(self) -> None:
+        directory = write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        correction.rehearse(self.load(), 1)
+        self.assertEqual(increment.get(self.load(), 1).status, "candidate")
+        self.assertIsNone(increment.get(self.load(), 1).document["acceptance"])
+
+        accept(directory)
+        before = files(self.root)
+        self.assertEqual(correction.rehearse(self.load(), 1), correction.rehearse(self.load(), 1))
+        self.assertEqual(files(self.root), before)
+        edit_increment(directory, corrections=[{**imputation("A1"), "reason": "another reason"}])
+        self.refused("changed after the owner accepted it")
+
+    def test_kept_rows_are_unchanged_and_the_old_exclusion_is_still_enforced(self) -> None:
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        folded = correction.rehearse(self.load(), 1)
+        before = {r["analysis_id"]: r for r in table((self.root / "analyses.tsv").read_text())}
+        after = {r["analysis_id"]: r for r in table(folded["analyses.tsv"])}
+        for kept in ("A2", "X1", "A3"):
+            self.assertEqual({k: v for k, v in after[kept].items() if k != "analysis_index"},
+                             {k: v for k, v in before[kept].items() if k != "analysis_index"})
+        self.assertEqual(after["X1"]["exclude_from_build"], "true")
+        self.assertEqual([(r["analysis_id"], r["reason"]) for r in table(folded["sidecars/exclusions.tsv"])],
+                         [("X1", "no_build_eligible_rows")])
+
+    def test_a_correction_is_never_mixed_with_an_ordinary_add_or_drop(self) -> None:
+        self.rewrite(rows=[row("N1"), row("A1")], corrections=[imputation("A1")])
+        self.refused("carries only its declared replacements: 'N1' is an ordinary add")
+        self.rewrite(rows=[row("A1")], corrections=[imputation("A1")],
+                     drops=[{"analysis_id": "A3", "reason": "fixture", "defect": False}])
+        self.refused("carries no drops: 'A3' is an ordinary drop")
+
+    def test_eligibility_is_read_from_the_bytes_it_folds(self) -> None:
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        loaded = self.load()
+        recipe = self.root / "build.yaml"
+        recipe.write_text(recipe.read_text().replace("reference_completed", "observed_only"))
+        with self.assertRaisesRegex(correction.CorrectionRefused, "only a Reference-Completed Hybrid"):
+            correction.rehearse(loaded, 1)
+
+    def test_every_retained_and_corrected_id_has_exactly_one_active_row(self) -> None:
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=[*BASE_ROWS, row("A2")])
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        self.refused("'A2' has 2 active rows in analyses.tsv; each retained id has exactly one")
+
+    def test_an_id_both_active_and_excluded_fails_every_folded_count(self) -> None:
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=[*BASE_ROWS, row("A2", excluded="no_build_eligible_rows")])
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        refused = self.refused("'A2' is both active and excluded in analyses.tsv")
+        self.assertIn("active 'A2' has an exclusion row in sidecars/exclusions.tsv", refused)
+        self.assertIn("sidecars/quality_checks.tsv has 2 rows for 'A2'", refused)
+
+    def test_a_line_separator_inside_a_retained_field_stays_in_its_row(self) -> None:
+        shutil.rmtree(self.root)
+        pasted = "/data/source/A2\u2028pasted.tsv"
+        self.root = write_hybrid_bundle(self.registry, rows=[row("A1"), {**row("A2"), "source_file": pasted},
+                                                              row("X1", excluded="no_build_eligible_rows"), row("A3")])
+        self.assertEqual(bundle.read_sidecar_rows(self.root / "analyses.tsv")[1][1][increment._read_table(
+            self.root / "analyses.tsv")[0].index("source_file")], pasted)
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        folded = correction.rehearse(self.load(), 1)
+        (self.scratch / "analyses.tsv").write_text(folded["analyses.tsv"], encoding="utf-8")
+        header, body = bundle.read_sidecar_rows(self.scratch / "analyses.tsv")
+        self.assertEqual([r[header.index("analysis_id")] for r in body], ["A2", "X1", "A3", "A1"])
+        self.assertEqual(body[0][header.index("source_file")], pasted)
+        manifest.materialise_build_manifest(self.scratch / "analyses.tsv", self.scratch / "work.tsv",
+                                            self.scratch / "work.json")
+
+    def test_a_folded_table_the_strict_reader_refuses_is_never_returned(self) -> None:
+        # The guard behind the fold: a row cut in two (the old splitlines fold) refuses, not returns.
+        write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        fold = increment._fold
+
+        def cut(*args: Any) -> dict[str, str]:
+            texts = fold(*args)
+            return {**texts, "analyses.tsv": texts["analyses.tsv"].replace("\tA2\t", "\tA2\n", 1)}
+
+        with mock.patch.object(increment, "_fold", cut):
+            self.refused("the folded analyses.tsv is not a strict TSV")
+
+    def test_a_rebuild_from_the_rehearsed_bundle_names_each_retained_id_once(self) -> None:
+        write_correction(self.root, rows=[row("A3"), row("A1")], corrections=[imputation("A3"), imputation("A1")])
+        (self.scratch / "analyses.tsv").write_text(correction.rehearse(self.load(), 1)["analyses.tsv"])
+        manifest.materialise_build_manifest(self.scratch / "analyses.tsv", self.scratch / "work.tsv",
+                                            self.scratch / "work.json")
+        built = table((self.scratch / "work.tsv").read_text())
+        self.assertEqual([(r["analysis_id"], r["analysis_index"]) for r in built],
+                         [("A2", "0"), ("A3", "1"), ("A1", "2")])
+        self.assertIn("X1", (self.scratch / "work.json").read_text())
+
+
+class TestOrdinaryEntryPointsRefuseEveryDeclaration(CorrectionTestCase):
+    """ADR 0045 §2's refusals stand, and a `corrections` key refuses by its presence alone."""
+
+    def test_the_contract_bundle_check_the_amendment_check_and_the_fold_refuse_it(self) -> None:
+        materialise_work(self.root, self.scratch / "artifacts")
+        for status in ("candidate", "accepted"):
+            with self.subTest(status=status):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                if status == "accepted":
+                    accept(directory)
+                errors = list(bundle.check(self.load(), registry_root=self.registry))
+                self.assertTrue(any("'A1' is already in the bundle" in e for e in errors), errors)
+                self.assertTrue(any("declares a correction" in e for e in errors), errors)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(check_bundles.main(["--registry-root", str(self.registry)]), 1)
+                self.assertIn("declares a correction", out.getvalue())
+                changes = amendment.increment_changes(self.load(), 1, self.scratch / "artifacts")
+                self.assertTrue(any("declares a correction" in c for c in changes), changes)
+                with self.assertRaisesRegex(increment.IncrementError, "declares a correction"):
+                    increment.fold(self.load(), 1)
+
+    def test_any_corrections_key_refuses_whatever_its_value(self) -> None:
+        # Without this, a declaration no reader honours would publish as an ordinary add.
+        for value in (None, [], {}, "N1", {"N1": "x"}, [imputation("N1")]):
+            with self.subTest(value=value):
+                self.rewrite(rows=[row("N1")], corrections=value)
+                errors = increment.check(self.load())
+                self.assertTrue(any("declares a correction" in e for e in errors), errors)
+                with self.assertRaisesRegex(increment.IncrementError, "declares a correction"):
+                    increment.fold(self.load(), 1)
+
+    def test_the_fold_takes_no_replacement_from_its_caller(self) -> None:
+        write_correction(self.root, rows=[{**row("A1"), "sample_size": "2000"}, row("A2")],
+                         corrections=[{**imputation("A1"), "reason": ""}])
+        with self.assertRaises(TypeError):
+            increment.fold(self.load(), 1, replacing={"A1"})  # type: ignore[call-arg]
+
+    def test_no_publication_module_imports_or_folds_the_rehearsal(self) -> None:
+        modules = ("amendment", "increment_plan", "increment_execution", "increment_publication",
+                   "increment_recovery", "publish_increment", "register", "release", "run",
+                   # #626's publication route reviews the physical release, never the in-memory rehearsal.
+                   "correction_review", "publish_correction")
+        probe = "import sys\n" + "".join(f"import ogstores.{m}\n" for m in modules) + (
+            "print('ogstores.correction' in sys.modules)"
+        )
+        result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "False")
+        source = Path(increment.__file__).parent
+        callers = sorted(p.name for p in source.rglob("*.py")
+                         if re.search(r"\b_fold\(|correction\.rehearse", p.read_text(encoding="utf-8"))
+                         and p.name not in ("increment.py", "correction.py"))
+        self.assertEqual(callers, [])
+
+
+class TestTheDeclaration(CorrectionTestCase):
+    """Each declaration is exactly `{analysis_id, outcome, reason}`, read without coercion."""
+
+    def test_a_malformed_declaration_refuses_by_name_never_by_a_python_error(self) -> None:
+        for corrections, fragment in (
+            ([{**imputation("A1"), "outcome": []}], "outcome must be a string"),
+            ([{**imputation("A1"), "predecessor": "x"}], "unknown key 'predecessor'"),
+            ([{**imputation("A1"), "analysis_id": 1}], "analysis_id must be a non-empty string"),
+            ([{"analysis_id": "A1", "outcome": "imputation_corrected"}], "missing 'reason'"),
+            ([{**imputation("A1"), "reason": " "}], "reason must be a non-empty string"),
+            (None, "`corrections` must be a non-empty list"),
+            ([], "`corrections` must be a non-empty list"),
+            ({"A1": "x"}, "`corrections` must be a non-empty list"),
+            (["A1"], "each correction must be a mapping"),
+            ([imputation("A1"), imputation("A1")], "declares a correction of 'A1' twice"),
+            ([{**imputation("A1"), "outcome": "renamed"}], "outcome 'renamed' is not one of"),
+        ):
+            with self.subTest(corrections=corrections):
+                self.rewrite(rows=[row("A1")], corrections=corrections)
+                self.refused(fragment)
+
+    def test_a_repeated_key_refuses_before_parsing_collapses_it(self) -> None:
+        # PyYAML keeps the last of two equal keys: an earlier `defect_removal` would vanish unseen.
+        declared = "  outcome: imputation_corrected\n"
+        for repeat, fragment in (
+            (lambda t: t.replace(declared, "  outcome: defect_removal\n" + declared), "'outcome' twice"),
+            (lambda t: t.replace("corrections:\n", "corrections: null\ncorrections:\n"), "'corrections' twice"),
+        ):
+            with self.subTest(fragment=fragment):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                accept(directory)
+                path = directory / increment.INCREMENT_FILE
+                path.write_text(repeat(path.read_text()))  # after acceptance: the collapsed digest still matches
+                self.refused(fragment)
+                self.assertTrue(any(fragment in e for e in increment.check(self.load())))
+
+    def test_a_key_repeated_through_a_yaml_merge_refuses_the_digest_and_the_rehearsal(self) -> None:
+        # Each edit collapses, in plain YAML, to the declaration the owner accepted: only the strict read tells.
+        outcome, entry = "  outcome: imputation_corrected\n", "- analysis_id: A1\n  outcome: imputation_corrected\n"
+        listed = "[{analysis_id: A1, outcome: imputation_corrected, reason: 'A1: reviewed fix'}]"
+        block = "corrections:\n" + entry + "  reason: 'A1: reviewed fix'\n"
+        for name, repeat, fragment in (
+            ("in a merged entry", lambda t: t.replace(
+                outcome, "  <<: {outcome: defect_removal, outcome: imputation_corrected}\n"), "'outcome' twice"),
+            ("merged under an entry's own", lambda t: t.replace(
+                outcome, "  <<: {outcome: defect_removal}\n" + outcome), "'outcome' twice"),
+            ("across an entry's merge list", lambda t: t.replace(
+                outcome, "  <<: [{outcome: imputation_corrected}, {outcome: defect_removal}]\n"), "'outcome' twice"),
+            ("merged under the root's own", lambda t: t.replace(
+                "corrections:\n", "<<: {corrections: null}\ncorrections:\n"), "'corrections' twice"),
+            ("in a merged root", lambda t: t.replace(
+                block, f"<<: {{corrections: null, corrections: {listed}}}\n"), "'corrections' twice"),
+            ("in a nested merge", lambda t: t.replace(
+                block, f"<<: {{<<: {{corrections: null}}, corrections: {listed}}}\n"), "'corrections' twice"),
+        ):
+            with self.subTest(name):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                accept(directory)
+                path = directory / increment.INCREMENT_FILE
+                text = path.read_text()
+                path.write_text(repeat(text))
+                self.assertNotEqual(path.read_text(), text)
+                with self.assertRaises(increment.IncrementError) as caught:
+                    increment.content_sha256(directory)
+                self.assertIn(fragment, str(caught.exception))
+                self.refused(fragment)
+
+    def test_a_key_yaml_reads_through_its_tag_is_counted_as_written_without_a_merge(self) -> None:
+        # SafeLoader reads a `!!value` key as the plain string key, merge or not: the strict read counts it so.
+        outcome = "  outcome: imputation_corrected\n"
+        block = "corrections:\n- analysis_id: A1\n" + outcome + "  reason: 'A1: reviewed fix'\n"
+        for name, repeat, fragment in (
+            ("in an entry", lambda t: t.replace(outcome, "  !!value outcome: defect_removal\n" + outcome),
+             "'outcome' twice"),
+            ("in an entry a root merge brings", lambda t: t.replace(block, (
+                "<<: {corrections: [{!!value outcome: defect_removal, analysis_id: A1,"
+                " outcome: imputation_corrected, reason: 'A1: reviewed fix'}]}\n")), "'outcome' twice"),
+            ("at the root", lambda t: t.replace("corrections:\n", "!!value corrections: null\ncorrections:\n"),
+             "'corrections' twice"),
+        ):
+            with self.subTest(name):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                accept(directory)
+                path = directory / increment.INCREMENT_FILE
+                text = path.read_text()
+                path.write_text(repeat(text))
+                self.assertNotEqual(path.read_text(), text)
+                with self.assertRaises(increment.IncrementError) as caught:
+                    increment.content_sha256(directory)
+                self.assertIn(fragment, str(caught.exception))
+                self.refused(fragment)
+
+    def test_a_key_yaml_constructs_from_a_tagged_node_is_counted_as_the_key_it_reads_as(self) -> None:
+        # SafeLoader constructs `? !!str {=: k}` as the string `k`: the strict read counts what YAML constructs.
+        outcome = "  outcome: imputation_corrected\n"
+        block = "corrections:\n- analysis_id: A1\n" + outcome + "  reason: 'A1: reviewed fix'\n"
+        conflicting = "[{analysis_id: A1, outcome: defect_removal, reason: 'A1: reviewed fix'}]"
+        for name, repeat, fragment in (
+            ("at the root", lambda t: t.replace("corrections:\n", "? !!str {=: corrections}\n: null\ncorrections:\n"),
+             "'corrections' twice"),
+            ("in a root merge", lambda t: t.replace(
+                "corrections:\n", f"<<: {{? !!str {{=: corrections}} : {conflicting}}}\ncorrections:\n"),
+             "'corrections' twice"),
+            ("in an entry", lambda t: t.replace(outcome, "  ? !!str {=: outcome}\n  : defect_removal\n" + outcome),
+             "'outcome' twice"),
+            ("in an entry's merge", lambda t: t.replace(
+                outcome, "  <<: {? !!str {=: outcome} : defect_removal}\n" + outcome), "'outcome' twice"),
+            ("in an entry under a constructed root", lambda t: t.replace(block, (
+                "? !!str {=: corrections}\n: [{analysis_id: A1, outcome: defect_removal,"
+                " outcome: imputation_corrected, reason: 'A1: reviewed fix'}]\n")), "'outcome' twice"),
+        ):
+            with self.subTest(name):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                accept(directory)
+                path = directory / increment.INCREMENT_FILE
+                text = path.read_text()
+                path.write_text(repeat(text))
+                self.assertNotEqual(path.read_text(), text)
+                with self.assertRaises(increment.IncrementError) as caught:
+                    increment.content_sha256(directory)
+                self.assertIn(fragment, str(caught.exception))
+                self.refused(fragment)
+
+    def test_the_digest_refuses_an_unreadable_declaration_rather_than_hash_its_error(self) -> None:
+        for name, text, fragment in (
+            ("a repeated key", None, "'outcome' twice"),
+            ("broken YAML", "corrections: [\n", "cannot be read"),
+            ("not a mapping", "- corrections\n", "expected a YAML mapping"),
+            ("an unhashable key in a correction", "corrections:\n- ? [outcome]\n  : defect_removal\n",
+             "found unhashable key"),
+        ):
+            with self.subTest(name):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                path = directory / increment.INCREMENT_FILE
+                path.write_text(text if text is not None else path.read_text().replace(
+                    "  outcome: imputation_corrected\n",
+                    "  outcome: defect_removal\n  outcome: imputation_corrected\n"))
+                with self.assertRaises(increment.IncrementError) as caught:
+                    increment.content_sha256(directory)
+                self.assertIn(fragment, str(caught.exception))
+
+    def test_the_digest_refuses_an_increment_without_its_declaration(self) -> None:
+        # A staging copy fingerprinted before increment.yaml arrives is not the increment the owner reviews.
+        directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / increment.INCREMENT_FILE).unlink()
+        with self.assertRaises(increment.IncrementError) as caught:
+            increment.content_sha256(directory)
+        self.assertIn("has no increment.yaml", str(caught.exception))
+        self.refused("has no increment.yaml")
+
+    def test_an_unambiguous_merge_keeps_the_accepted_digest_and_folds(self) -> None:
+        directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+        accept(directory)
+        path = directory / increment.INCREMENT_FILE
+        # The digest this accepted fixture has carried since before the strict read (e9784acd).
+        accepted = "558a9fa0b709781c6a938420b6be797aa3e99d75e88ef2792b39992ac7d9651c"
+        self.assertEqual(increment.content_sha256(directory), accepted)
+        text = path.read_text()
+        for name, merged in (
+            ("an entry's merged reason", text.replace("  reason: 'A1: reviewed fix'\n",
+                                                      "  <<: {reason: 'A1: reviewed fix'}\n")),
+            ("a merged root", text.replace(
+                "corrections:\n- analysis_id: A1\n  outcome: imputation_corrected\n  reason: 'A1: reviewed fix'\n",
+                "<<: {corrections: [{analysis_id: A1, outcome: imputation_corrected, reason: 'A1: reviewed fix'}]}\n")),
+            ("an ordinary key merged under its own", text.replace(
+                "reason: fixture increment\n",
+                "<<: {reason: first, store_id: elsewhere}\nreason: fixture increment\n")),
+            ("an entry's tagged key", text.replace("  outcome: imputation_corrected\n",
+                                                   "  !!value outcome: imputation_corrected\n")),
+            ("a tagged root", text.replace("corrections:\n", "!!value corrections:\n")),
+            ("an ordinary key tagged under its own", text.replace(
+                "reason: fixture increment\n", "!!value reason: first\nreason: fixture increment\n")),
+            ("an entry's constructed key", text.replace("  outcome: imputation_corrected\n",
+                                                        "  ? !!str {=: outcome}\n  : imputation_corrected\n")),
+            ("a constructed root", text.replace("corrections:\n", "? !!str {=: corrections}\n:\n")),
+            ("a constructed key in a merged root", text.replace(
+                "corrections:\n- analysis_id: A1\n  outcome: imputation_corrected\n  reason: 'A1: reviewed fix'\n",
+                "<<: {? !!str {=: corrections} : [{analysis_id: A1, ? !!str {=: outcome} : imputation_corrected,"
+                " reason: 'A1: reviewed fix'}]}\n")),
+        ):
+            with self.subTest(name):
+                self.assertNotEqual(merged, text)
+                path.write_text(merged)
+                self.assertEqual(increment.content_sha256(directory), accepted)
+                self.assertEqual(ids(correction.rehearse(self.load(), 1)["analyses.tsv"]), ["A2", "X1", "A3", "A1"])
+
+    def test_an_ordinary_declaration_keeps_yaml_s_usual_reading(self) -> None:
+        directory = write_increment(self.root, rows=[row("N1")])
+        path = directory / increment.INCREMENT_FILE
+        path.write_text(path.read_text().replace("reason: fixture increment\n",
+                                                 "reason: first\nreason: fixture increment\n"))
+        self.assertEqual(increment.get(self.load(), 1).document["reason"], "fixture increment")
+        self.assertEqual(increment.check(self.load()), [])
+
+    def test_each_correction_has_one_admitted_replacement_row(self) -> None:
+        self.rewrite(rows=[row("N1")], corrections=[imputation("A1")])
+        self.refused("'A1' carries no replacement row")
+        self.rewrite(rows=[row("A1"), row("A1")], corrections=[imputation("A1")])
+        self.refused("analysis_id 'A1' appears twice")
+
+    def test_only_an_open_increment_is_rehearsed(self) -> None:
+        self.rewrite(rows=[row("A1")], corrections=[imputation("A1")], status="withdrawn")
+        self.refused("only an open increment")
+
+
+class TestTheRightToReplace(CorrectionTestCase):
+    """Only an admitted Analysis is replaced, under its own id, and only as declared."""
+
+    def test_an_excluded_audit_row_or_a_new_id_is_never_admitted_by_a_correction(self) -> None:
+        for analysis_id in ("X1", "N9"):
+            with self.subTest(analysis_id=analysis_id):
+                self.rewrite(rows=[row(analysis_id)], corrections=[imputation(analysis_id)])
+                self.refused(f"{analysis_id!r} is not an admitted Analysis")
+
+    def test_an_undeclared_replace_beside_a_declared_one_is_refused(self) -> None:
+        self.rewrite(rows=[row("A1"), row("A2")], corrections=[imputation("A1")])
+        self.refused("'A2' is already in the bundle")
+
+    def test_a_removal_stays_a_drop(self) -> None:
+        self.rewrite(rows=[row("A1", excluded="no_build_eligible_rows")], corrections=[imputation("A1")])
+        self.refused("a removal is ADR 0045 §2's drop")
+        self.rewrite(rows=[row("A1")], corrections=[{**imputation("A1"), "outcome": "defect_removal"}])
+        self.refused("a defect removal is ADR 0045 §2's drop")
+        self.rewrite(rows=[row("A1")], corrections=[imputation("A1")],
+                     drops=[{"analysis_id": "A1", "reason": "fixture", "defect": False}])
+        self.refused("drops 'A1', which it also adds")
+
+    def test_a_material_change_needs_a_new_store_id(self) -> None:
+        for column, value in (("source_file", "/data/source/other.tsv"), ("checksum", "f" * 64),
+                              ("source_genome_build", "GRCh37")):
+            with self.subTest(column=column):
+                self.rewrite(rows=[{**row("A1"), column: value}], corrections=[imputation("A1")])
+                self.refused(f"changes {column}, a material change: a new Store ID (ADR 0004)")
+        self.rewrite(rows=[row("A1")], corrections=[{**imputation("A1"), "outcome": "material_change"}])
+        self.refused("new Store ID (ADR 0004)")
+
+    def test_the_headline_sample_size_is_kept_and_is_no_material_change(self) -> None:
+        for column, value in (("sample_size", "2000"), ("sample_size_kind", "case_control")):
+            with self.subTest(column=column):
+                self.rewrite(rows=[{**row("A1"), column: value}], corrections=[imputation("A1")])
+                message = self.refused(f"changes {column}: a correction keeps the headline sample size")
+                self.assertNotIn("new Store ID", message)
+
+    def test_another_changed_column_is_unsupported_not_material(self) -> None:
+        self.rewrite(rows=[{**row("A1"), "original_sd_method": "estimated"}], corrections=[imputation("A1")])
+        message = self.refused("changes original_sd_method, which no correction outcome changes")
+        self.assertNotIn("new Store ID", message)
+
+
+class TestSidecarsAgreeById(CorrectionTestCase):
+    """A replacement takes its own active sidecar rows, and nothing else's."""
+
+    def test_it_brings_its_own_row_in_every_sidecar_that_holds_one(self) -> None:
+        (self.root / "sidecars/sd_estimation.tsv").write_text("analysis_id\tsd\nA1\t1.0\nA2\t1.1\n")
+        directory = write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        self.refused("sidecars/sd_estimation.tsv has no row for replaced 'A1'")
+        (directory / "sidecars/sd_estimation.tsv").write_text("analysis_id\tsd\nA1\t0.9\n")
+        self.assertEqual(correction.rehearse(self.load(), 1)["sidecars/sd_estimation.tsv"],
+                         "analysis_id\tsd\nA2\t1.1\nA1\t0.9\n")
+
+    def test_a_duplicate_or_another_analysiss_row_refuses(self) -> None:
+        for content, fragment in (
+            ("analysis_id\tassigned_ancestry\nA1\tEUR\nA1\tAFR\n", "two rows for 'A1'"),
+            ("analysis_id\tassigned_ancestry\nA1\tEUR\nA2\tAFR\n", "names 'A2', which is not one of its rows"),
+        ):
+            with self.subTest(fragment=fragment):
+                directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+                (directory / "sidecars/ancestry.tsv").write_text(content)
+                self.refused(fragment)
+
+    def test_an_active_replacement_carries_no_exclusion(self) -> None:
+        directory = self.rewrite(rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / "sidecars/exclusions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tcategory\treason\tdetail\texclude_from_build\n"
+            "A1\tA1\tincrement_drop\tfalse\t\ttrue\n")
+        self.refused("an active replacement carries no exclusion: 'A1'")
+
+    def test_the_target_identity_is_unchanged(self) -> None:
+        (self.root / "sidecars/analysis_targets.tsv").write_text("analysis_id\ttarget_ids\nA1\tENSG00000000001\n")
+        directory = write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / "sidecars/analysis_targets.tsv").write_text("analysis_id\ttarget_ids\nA1\tENSG00000000002\n")
+        self.refused("changes its row in sidecars/analysis_targets.tsv")
+        (directory / "sidecars/analysis_targets.tsv").write_text("analysis_id\ttarget_ids\nA1\tENSG00000000001\n")
+        correction.rehearse(self.load(), 1)
+
+    def test_the_source_identity_is_checked_across_sidecars_not_only_against_an_old_row(self) -> None:
+        (self.root / "sidecars/sd_estimation.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tsd\nA1\tS-A1\t1.0\nA2\tS-A2\t1.1\n")
+        (self.root / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA2\tS-A2\t2:1-2\n")
+        directory = write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / "sidecars/sd_estimation.tsv").write_text("analysis_id\tsource_analysis_id\tsd\nA1\tS-A1\t0.9\n")
+        (directory / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA1\tOTHER\t5:1-2\n")
+        self.refused("correction 'A1' changes source_analysis_id in sidecars/sparse_regions.tsv")
+        (directory / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA1\tS-A1\t5:1-2\n")
+        correction.rehearse(self.load(), 1)
+
+    def test_an_identity_with_no_predecessor_to_check_against_is_refused(self) -> None:
+        (self.root / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA2\tS-A2\t2:1-2\n")
+        directory = write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tsource_analysis_id\tregion\nA1\tOTHER\t5:1-2\n")
+        self.refused("its source_analysis_id cannot be checked against its predecessor")
+
+    def test_a_sidecar_with_several_rows_per_analysis_keeps_every_other_row(self) -> None:
+        (self.root / "sidecars/sparse_regions.tsv").write_text(
+            "analysis_id\tregion\nA1\t1:1-2\nA2\t2:1-2\nA1\t3:1-2\nA2\t4:1-2\n")
+        directory = write_correction(self.root, rows=[row("A1")], corrections=[imputation("A1")])
+        (directory / "sidecars/sparse_regions.tsv").write_text("analysis_id\tregion\nA1\t5:1-2\nA1\t6:1-2\nA1\t7:1-2\n")
+        self.assertEqual(correction.rehearse(self.load(), 1)["sidecars/sparse_regions.tsv"],
+                         "analysis_id\tregion\nA2\t2:1-2\nA2\t4:1-2\nA1\t5:1-2\nA1\t6:1-2\nA1\t7:1-2\n")
+
+
+class TestRepeatedCorrection(CorrectionTestCase):
+    def publish_first(self) -> Path:
+        first = write_correction(self.root, rows=[row("A2")], corrections=[imputation("A2")])
+        accept(first)
+        published_reserved_stage(self.root, 1, correction.rehearse(self.load(), 1))
+        return first
+
+    def test_a_second_correction_replaces_the_first_and_its_evidence_stays_with_it(self) -> None:
+        first = self.publish_first()
+        evidence = files(first)
+        second = write_correction(self.root, 2, rows=[row("A2")], corrections=[imputation("A2")],
+                                  qc_result="not_applicable")
+        accept(second)
+        folded = correction.rehearse(self.load(), 2)
+
+        self.assertEqual(ids(folded["analyses.tsv"]), ["A1", "X1", "A3", "A2"])
+        ancestry = [r["assigned_ancestry"] for r in table(folded["sidecars/ancestry.tsv"]) if r["analysis_id"] == "A2"]
+        self.assertEqual(ancestry, ["EUR not_applicable"])
+        self.assertFalse(any(k.startswith(increment.INCREMENTS_DIRNAME) for k in folded))
+        self.assertEqual(files(first), evidence)
+
+        published_reserved_stage(self.root, 2, folded)
+        self.assertEqual(correction.contract_errors(self.load()), [])
+        self.assertTrue(any("declares a correction" in e for e in increment.check(self.load())))
+
+    def test_an_active_predecessor_changed_after_its_correction_refuses(self) -> None:
+        self.publish_first()
+        ancestry = self.root / "sidecars/ancestry.tsv"
+        ancestry.write_text(ancestry.read_text().replace("A2\tEUR unmeasured", "A2\tAFR unrelated"))
+        write_correction(self.root, 2, rows=[row("A2")], corrections=[imputation("A2")])
+        self.refused("'A2' in sidecars/ancestry.tsv is not increment 0001's", 2)
+
+    def test_supersession_needs_the_actual_replacement_row_not_the_declaration_alone(self) -> None:
+        self.publish_first()
+        ancestry = self.root / "sidecars/ancestry.tsv"
+        ancestry.write_text(ancestry.read_text().replace("A2\tEUR unmeasured", "A2\tAFR unrelated"))
+        # A published 0002 declaring A2 that carries only N1: it supersedes nothing.
+        second = write_correction(self.root, 2, rows=[row("N1")], corrections=[imputation("A2")], status="published")
+        self.assertTrue(second.is_dir())
+        errors = correction.contract_errors(self.load())
+        self.assertTrue(any("'A2' in sidecars/ancestry.tsv is not increment 0001's" in e for e in errors), errors)
+        self.assertTrue(any("increment 0002 carries only its declared replacements" in e for e in errors), errors)
+
+    def test_a_repeated_correction_keeps_one_history_entry_per_id(self) -> None:
+        self.publish_first()
+        second = write_correction(self.root, 2, rows=[row("A2")], corrections=[imputation("A2")],
+                                  qc_result="not_applicable")
+        accept(second)
+        folded = correction.rehearse(self.load(), 2)
+        for name in ("analyses.tsv", "sidecars/quality_checks.tsv", "sidecars/ancestry.tsv"):
+            self.assertEqual(ids(folded[name]).count("A2"), 1, name)
+        self.assertNotIn("A2", ids(folded["sidecars/exclusions.tsv"]))
+
+    def test_a_historical_declaration_is_checked_before_it_supersedes(self) -> None:
+        for broken, fragment in (
+            ([{**imputation("A2"), "outcome": "defect_removal", "reason": ""}], "increment 0001: correction 'A2'"),
+            (None, "increment 0001: `corrections` must be a non-empty list"),
+        ):
+            with self.subTest(fragment=fragment):
+                shutil.rmtree(self.root)
+                self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS)
+                first = self.publish_first()
+                edit_increment(first, corrections=broken)
+                write_correction(self.root, 2, rows=[row("A2")], corrections=[imputation("A2")])
+                self.refused(fragment, 2)
+
+
+class TestAWithdrawnCorrection(CorrectionTestCase):
+    """A withdrawn correction is audited history: it never blocks the next increment, and never acts.
+
+    ADR 0045 §3 opens increment n+1 once n is withdrawn, and keeps n. Only the
+    ids its well-formed declaration names and its rows actually carry are
+    spared §2's collision check, so it can be kept. It confers no right to
+    replace and supersedes nothing.
+    """
+
+    def withdraw_first(self, rows: list[dict[str, str]] | None = None,
+                       corrections: Any = None) -> Path:
+        first = write_correction(self.root, rows=rows or [row("A1")],
+                                 corrections=corrections or [imputation("A1")], qc_result="not_applicable")
+        if rows is None and corrections is None:
+            correction.rehearse(self.load(), 1)  # it was rehearsable, and is withdrawn all the same
+        edit_increment(first, status="withdrawn")
+        return first
+
+    def test_an_unrelated_correction_rehearses_after_a_withdrawn_one(self) -> None:
+        first = self.withdraw_first()
+        evidence = files(first)
+        write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+
+        folded = correction.rehearse(self.load(), 2)
+
+        self.assertEqual(ids(folded["analyses.tsv"]), ["A1", "A2", "X1", "A3"])
+        # The withdrawn replacement of A1 supersedes nothing: A1 keeps the bundle's own evidence.
+        a1 = [r for r in table(folded["sidecars/quality_checks.tsv"]) if r["analysis_id"] == "A1"]
+        held = table((self.root / "sidecars/quality_checks.tsv").read_text())
+        bundled = [r for r in held if r["analysis_id"] == "A1"]
+        self.assertEqual(a1, bundled)
+        self.assertNotIn("A1", ids(folded["sidecars/exclusions.tsv"]))
+        self.assertEqual(files(first), evidence)
+        self.assertEqual(correction.contract_errors(self.load()), [])
+
+    def test_the_same_id_is_corrected_again_after_its_withdrawn_correction(self) -> None:
+        self.withdraw_first()
+        write_correction(self.root, 2, rows=[row("A1")], corrections=[imputation("A1")])
+
+        folded = correction.rehearse(self.load(), 2)
+
+        self.assertEqual(ids(folded["analyses.tsv"]), ["A2", "X1", "A3", "A1"])
+        ancestry = [r["assigned_ancestry"] for r in table(folded["sidecars/ancestry.tsv"]) if r["analysis_id"] == "A1"]
+        self.assertEqual(ancestry, ["EUR unmeasured"])  # increment 0002's evidence, never the withdrawn 0001's
+
+    def test_only_its_declared_and_carried_ids_are_spared_the_collision_check(self) -> None:
+        for rows, corrections, refused in (
+            ([row("A1"), row("A2")], [imputation("A1")], "'A2' is already in the bundle"),
+            ([row("A1")], [imputation("A2")], "'A1' is already in the bundle"),
+        ):
+            with self.subTest(refused=refused):
+                shutil.rmtree(self.root)
+                self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS)
+                self.withdraw_first(rows, corrections)
+                write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+                self.refused(refused, 2)
+
+    def test_a_withdrawn_mixture_is_history_not_a_live_refusal(self) -> None:
+        # Withdrawal is the remedy for a refused mixture; its new id is as free as an ordinary withdrawn add's.
+        self.withdraw_first([row("A1"), row("N1")], [imputation("A1")])
+        write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+        self.assertEqual(ids(correction.rehearse(self.load(), 2)["analyses.tsv"]), ["A1", "A2", "X1", "A3"])
+
+    def test_its_declaration_is_still_held_to_its_exact_shape(self) -> None:
+        first = self.withdraw_first()
+        edit_increment(first, corrections=[{**imputation("A1"), "outcome": "defect_removal"}])
+        write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+        self.refused("increment 0001: correction 'A1': a defect_removal", 2)
+
+    def test_it_is_never_rehearsed_and_every_route_still_refuses_it(self) -> None:
+        self.withdraw_first()
+        self.refused("only an open increment", 1)
+        write_correction(self.root, 2, rows=[row("A3")], corrections=[imputation("A3")])
+        errors = increment.check(self.load())
+        for fragment in ("increment 0001 declares a correction", "increment 0001: analysis_id 'A1' is already",
+                         "increment 0002 declares a correction", "increment 0002: analysis_id 'A3' is already"):
+            self.assertTrue(any(fragment in e for e in errors), (fragment, errors))
+        with self.assertRaisesRegex(increment.IncrementError, "declares a correction"):
+            increment.fold(self.load(), 2)
+
+    def test_an_ordinary_add_after_it_is_still_held_to_section_2(self) -> None:
+        self.withdraw_first()
+        write_increment(self.root, 2, rows=[row("A1")])
+        errors = correction.contract_errors(self.load())
+        self.assertTrue(any("increment 0002: analysis_id 'A1' is already in the bundle" in e for e in errors), errors)
+
+    def publish_ordinary(self, number: int, analysis_id: str) -> None:
+        """An ordinary add, accepted and folded by the plain fold, recorded published by the stand-in stage."""
+        accept(write_increment(self.root, number, rows=[row(analysis_id)]))
+        published_reserved_stage(self.root, number, increment.fold(self.load(), number))
+
+    def test_a_withdrawn_new_add_stays_free_after_a_later_ordinary_publication_admits_it(self) -> None:
+        self.withdraw_first([row("A1"), row("N1")], [imputation("A1")])
+        self.publish_ordinary(2, "N1")
+        write_correction(self.root, 3, rows=[row("A2")], corrections=[imputation("A2")])
+
+        folded = correction.rehearse(self.load(), 3)
+
+        self.assertEqual(ids(folded["analyses.tsv"]), ["A1", "X1", "A3", "N1", "A2"])
+
+    def test_a_later_row_frees_nothing_unless_it_is_a_verified_ordinary_admission(self) -> None:
+        # Unverified: the bundle's N1 is not the row published 0002 admitted, so 0002 proves nothing.
+        self.withdraw_first([row("A1"), row("N1")], [imputation("A1")])
+        self.publish_ordinary(2, "N1")
+        analyses = self.root / increment.ANALYSES_FILE
+        analyses.write_text(analyses.read_text().replace("/data/source/N1.tsv", "/data/source/other.tsv"))
+        write_correction(self.root, 3, rows=[row("A2")], corrections=[imputation("A2")])
+        self.refused("increment 0001: analysis_id 'N1' is already in the bundle", 3)
+
+    def test_an_earlier_publication_never_frees_an_id_held_when_it_was_withdrawn(self) -> None:
+        self.publish_ordinary(1, "N1")
+        second = write_correction(self.root, 2, rows=[row("A1"), row("N1")], corrections=[imputation("A1")])
+        edit_increment(second, status="withdrawn")
+        write_correction(self.root, 3, rows=[row("A2")], corrections=[imputation("A2")])
+        self.refused("increment 0002: analysis_id 'N1' is already in the bundle", 3)
+
+    def test_a_later_correction_never_frees_an_id_held_when_it_was_withdrawn(self) -> None:
+        # 0001 replaced A2 without declaring it; 0002's published correction of A2 does not make A2 free.
+        self.withdraw_first([row("A1"), row("A2")], [imputation("A1")])
+        second = write_correction(self.root, 2, rows=[row("A2")], corrections=[imputation("A2")])
+        accept(second)
+        b = self.load()
+        published_reserved_stage(self.root, 2, increment._fold(b, increment.get(b, 2), frozenset({"A2"})))
+        write_correction(self.root, 3, rows=[row("A3")], corrections=[imputation("A3")])
+        self.refused("increment 0001: analysis_id 'A2' is already in the bundle", 3)
+
+
+class TestStudyCountN(CorrectionTestCase):
+    """OGS-00011's study-count case: the ID is kept and its N excluded with its independently reviewed reason."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        # The bundle as regenerated from the reviewed inputs #618 already has: A3's and A4's fraction exclusions.
+        fractions = {"A3": FRACTION_REASON, "A4": FRACTION_REASON}
+        self.reviewed_then = write_reviewed_input(self.scratch / "then.tsv", fractions)
+        self.reviewed = write_reviewed_input(self.scratch / "now.tsv", {**fractions, "A2": STUDY_COUNT_REASON})
+        rows = [regenerated(r["analysis_id"], self.reviewed_then, excluded=code_of(r))
+                for r in [*BASE_ROWS, row("A4")]]
+        self.columns = regenerated_columns(rows)
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=rows, columns=self.columns)
+
+    def corrected(self, analysis_id: str = "A2", **changes: str) -> dict[str, str]:
+        return {**regenerated(analysis_id, self.reviewed), **changes}
+
+    def test_the_replacement_carries_its_reviewed_reason_and_the_fraction_exclusion_stands(self) -> None:
+        self.assertIn(REASON_COLUMN, self.columns)
+        write_correction(self.root, rows=[self.corrected()], corrections=[study_count("A2")], columns=self.columns)
+        folded = {r["analysis_id"]: r for r in table(correction.rehearse(
+            self.load(), 1, reviewed_sample_size_exclusions=self.reviewed)["analyses.tsv"])}
+        self.assertEqual(folded["A2"][REASON_COLUMN], STUDY_COUNT_REASON)
+        self.assertEqual(folded["A2"]["sample_size"], "1000")
+        # Both existing fraction exclusions stand, apart from the study-count one and from the build exclusion.
+        self.assertEqual(folded["A3"][REASON_COLUMN], FRACTION_REASON)
+        self.assertEqual(folded["A4"][REASON_COLUMN], FRACTION_REASON)
+        self.assertEqual({a: r["exclude_from_build"] for a, r in folded.items() if a != "X1"},
+                         dict.fromkeys(("A1", "A2", "A3", "A4"), ""))
+        self.assertEqual(folded["A1"][REASON_COLUMN], "")
+
+    def test_only_reviewed_opt_outs_remain_active(self) -> None:
+        write_correction(self.root, rows=[self.corrected()], corrections=[study_count("A2")], columns=self.columns)
+        unreviewed = write_reviewed_input(self.scratch / "partial.tsv",
+                                          {"A3": FRACTION_REASON, "A2": STUDY_COUNT_REASON})
+        self.refused("active 'A4' carries a sample_size_column_exclusion_reason that is not reviewed",
+                     reviewed_sample_size_exclusions=unreviewed)
+
+    def test_the_declared_reason_is_the_reviewed_one_too(self) -> None:
+        self.rewrite(rows=[self.corrected()], corrections=[study_count("A2", "A2: looked wrong")], columns=self.columns)
+        self.refused("declares the reason 'A2: looked wrong', not its independently reviewed reason",
+                     reviewed_sample_size_exclusions=self.reviewed)
+
+    def test_the_reviewed_reason_is_found_by_the_generators_source_id(self) -> None:
+        # The generator keys the reviewed table by `source_analysis_id`; a blank one falls back to the public id.
+        shutil.rmtree(self.root)
+        rows = [regenerated(r["analysis_id"], self.reviewed_then, excluded=code_of(r)) for r in [*BASE_ROWS, row("A4")]]
+        rows[1]["source_analysis_id"] = "SOURCE-2"
+        self.root = write_hybrid_bundle(self.registry, rows=rows, columns=self.columns)
+        by_source = write_reviewed_input(self.scratch / "by-source.tsv", {**self.reviewed_then,
+                                                                         "SOURCE-2": STUDY_COUNT_REASON})
+        write_correction(self.root, rows=[self.corrected(source_analysis_id="SOURCE-2")],
+                         corrections=[study_count("A2")], columns=self.columns)
+        folded = {r["analysis_id"]: r for r in table(correction.rehearse(
+            self.load(), 1, reviewed_sample_size_exclusions=by_source)["analyses.tsv"])}
+        self.assertEqual(folded["A2"][REASON_COLUMN], STUDY_COUNT_REASON)
+        self.assertEqual(folded["A4"][REASON_COLUMN], FRACTION_REASON)
+        self.refused("'SOURCE-2' has no independently reviewed sample-size-column exclusion",
+                     reviewed_sample_size_exclusions=self.reviewed)
+
+    def test_a_fraction_reason_is_never_replaced_by_a_study_count_one(self) -> None:
+        revised = write_reviewed_input(self.scratch / "revised.tsv", {"A3": STUDY_COUNT_REASON, "A4": FRACTION_REASON})
+        self.rewrite(rows=[self.corrected("A3", **{REASON_COLUMN: STUDY_COUNT_REASON})],
+                     corrections=[study_count("A3")], columns=self.columns)
+        self.refused(f"would replace its existing {REASON_COLUMN} {FRACTION_REASON!r}",
+                     reviewed_sample_size_exclusions=revised)
+
+    def test_a_line_separator_in_the_reviewed_reason_folds_intact(self) -> None:
+        pasted = "n column holds study counts\u2028reviewed 17 December"
+        reviewed = write_reviewed_input(self.scratch / "pasted.tsv", {**self.reviewed_then, "A2": pasted})
+        self.assertEqual(reviewed["A2"], pasted)
+        write_correction(self.root, rows=[self.corrected(**{REASON_COLUMN: pasted})],
+                         corrections=[study_count("A2", pasted)], columns=self.columns)
+        folded = {r["analysis_id"]: r for r in table(correction.rehearse(
+            self.load(), 1, reviewed_sample_size_exclusions=reviewed)["analyses.tsv"])}
+        self.assertEqual(sorted(folded), ["A1", "A2", "A3", "A4", "X1"])
+        self.assertEqual(folded["A2"][REASON_COLUMN], pasted)
+
+    def test_the_reason_must_be_the_independently_reviewed_one(self) -> None:
+        self.rewrite(rows=[self.corrected(**{REASON_COLUMN: "sample size looks wrong"})],
+                     corrections=[study_count("A2")], columns=self.columns)
+        self.refused("'A2' has no independently reviewed sample-size-column exclusion")
+        self.refused("is not its independently reviewed reason", reviewed_sample_size_exclusions=self.reviewed)
+
+    def test_study_count_n_that_remains_or_a_headline_change_is_refused(self) -> None:
+        self.rewrite(rows=[self.corrected(**{REASON_COLUMN: ""})], corrections=[study_count("A2")],
+                     columns=self.columns)
+        self.refused("study-count N remains", reviewed_sample_size_exclusions=self.reviewed)
+        self.rewrite(rows=[self.corrected(sample_size="52")], corrections=[study_count("A2")], columns=self.columns)
+        self.refused("keeps the headline sample size", reviewed_sample_size_exclusions=self.reviewed)
+
+    def test_an_imputation_correction_leaves_the_fraction_exclusion_as_it_is(self) -> None:
+        self.rewrite(rows=[regenerated("A3", self.reviewed_then)], corrections=[imputation("A3")],
+                     columns=self.columns)
+        folded = {r["analysis_id"]: r for r in table(correction.rehearse(self.load(), 1)["analyses.tsv"])}
+        self.assertEqual(folded["A3"][REASON_COLUMN], FRACTION_REASON)
+        self.rewrite(rows=[regenerated("A3", {})], corrections=[imputation("A3")], columns=self.columns)
+        self.refused(f"changes {REASON_COLUMN}, which no correction outcome changes")
+        self.rewrite(rows=[self.corrected()], corrections=[imputation("A2")], columns=self.columns)
+        self.refused(f"changes {REASON_COLUMN}, which no correction outcome changes",
+                     reviewed_sample_size_exclusions=self.reviewed)
+
+    def test_a_bundle_without_the_column_is_regenerated_from_its_reviewed_inputs(self) -> None:
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS, columns=COLUMNS)
+        self.rewrite(rows=[row("A2")], corrections=[study_count("A2")], columns=COLUMNS)
+        message = self.refused(f"has no {REASON_COLUMN} column", reviewed_sample_size_exclusions=self.reviewed)
+        self.assertIn("regenerate the bundle from its reviewed inputs", message)
+
+
+# -- #626's physical review: the engine's map, identities and lineage (correction_review) -----------------
+
+
+def _fp(tag: str, n: int = 10) -> dict[str, Any]:
+    return {"algorithm": "opengwasdb-release-fingerprint-v1", "n_files": n, "sha256": (tag * 64)[:64]}
+
+
+def _info(release_id: str, ids: list[str], tag: str, *, store_id: str = "OGS-00042", source: str | None = None,
+          lineage: list[dict[str, Any]] | None = None, digest: str | None = None,
+          completion_state: str = "reference_completed", excluded: list[dict[str, str]] | None = None,
+          stored_n: list[str] = ()) -> dict[str, Any]:
+    """What `opengwasdb info --format json --fingerprint --analysis-map [--content-digest]` prints (v0.40.0)."""
+    provenance: dict[str, Any] = {
+        "sample_size": {"analyses": [{"analysis_id": a, "column": "n"} for a in stored_n], "excluded": excluded or []},
+        "sample_size_repair": {"flagged": []},
+    }
+    if source is not None:
+        provenance["source_release_id"] = source
+    if lineage is not None:
+        provenance["lineage"] = lineage
+    info = {"store_id": store_id, "release_id": release_id, "format_version": "0.4.0",
+            "completion_state": completion_state, "n_analyses": len(ids), "fingerprint": _fp(tag),
+            "analysis_map": [{"analysis_id": a, "analysis_index": i} for i, a in enumerate(ids)],
+            "provenance": provenance}
+    if digest is not None:
+        info["content_digest"] = {"algorithm": "opengwasdb-store-content-sha256-v1", "sha256": digest * 64}
+    return info
+
+
+def _splice_entry(source: str, source_tag: str, increment: str, increment_tag: str, drops: list[str],
+                  added: list[str], after: int) -> dict[str, Any]:
+    return {"tool": "opengwasdb splice-release", "source_release_id": source, "source_fingerprint": _fp(source_tag),
+            "increment_release_id": increment, "increment_fingerprint": _fp(increment_tag),
+            "dropped": list(drops), "added": list(added), "n_analyses_after": after}
+
+
+class TestThePhysicalReview(unittest.TestCase):
+    """The engine's Analysis map, checked against expectations it did not produce (#596's map review, #626)."""
+
+    PARENT = ["A1", "A2", "A3", "A4", "A5"]
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.dir = Path(temporary.name)
+        self.live, self.mid, self.inc1, self.out1, self.inc2, self.staged = (
+            self.dir / n for n in ("live", "mid", "inc1", "out1", "inc2", "staged"))
+        self.answers: dict[Path, dict[str, Any]] = {}
+        self.calls: list[list[str]] = []
+        # Link 0 replaces A2 and A4; link 1 replaces A1.
+        out1 = ["A1", "A3", "A5", "A2", "A4"]
+        cand = ["A3", "A5", "A2", "A4", "A1"]
+        self.answers = {
+            self.live: _info("P", self.PARENT, "1", completion_state="observed_only"),
+            self.mid: _info("P-completed", self.PARENT, "2", source="P"),
+            self.inc1: _info("I1", ["A2", "A4"], "3"),
+            self.out1: _info("O1", out1, "4", source="P",
+                             lineage=[_splice_entry("P-completed", "2", "I1", "3", ["A2", "A4"], ["A2", "A4"], 5)]),
+            self.inc2: _info("I2", ["A1"], "5"),
+            self.staged: _info("C", cand, "6", source="P", digest="d", lineage=[
+                _splice_entry("P-completed", "2", "I1", "3", ["A2", "A4"], ["A2", "A4"], 5),
+                _splice_entry("O1", "4", "I2", "5", ["A1"], ["A1"], 5)]),
+        }
+        self.manifest1 = self.write("m1.tsv", "analysis_id\tanalysis_index\tsample_size\nA4\t1\t9\nA2\t0\t9\n")
+        self.manifest2 = self.write("m2.tsv", "analysis_id\tanalysis_index\nA1\t0\n")
+        self.drops1 = self.write("d1.txt", "A2,A4\n")
+        self.drops2 = self.write("d2.txt", "A1\n")
+        self.acceptance = self.dir / "acceptance.yaml"
+        self.document = self.accepted()
+        self.save()
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.dir / name
+        path.write_text(text)
+        return path
+
+    def sha(self, path: Path) -> str:
+        import hashlib
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def release(self, path: Path | None = None, *, of: Path) -> dict[str, Any]:
+        info = self.answers[of]
+        return {**({"path": str(path)} if path else {}), "release_id": info["release_id"], "fingerprint": info["fingerprint"]}
+
+    def splice_report(self, name: str, *, release: str, source: str, source_tag: str, increment: str,
+                      drops: list[str], added: list[str], kept: int, **changes: Any) -> Path:
+        """What `opengwasdb splice-release` prints (v0.40.0): the plan, the proof and validate's verdict."""
+        import json
+        report = {"release_id": release, "source_release_id": source, "source_fingerprint": _fp(source_tag),
+                  "increment_release_id": increment, "dropped": list(drops), "added": list(added),
+                  "proof": {"kept_analyses": kept, "added_analyses": len(added), "refused_ids": [],
+                            "answer_proof": {"differences": 0, "added": {"differences": 0}}},
+                  "validate": {"errors": [], "findings": []}}
+        report.update(changes)
+        return self.write(name, json.dumps(report))
+
+    def file(self, path: Path) -> dict[str, str]:
+        return {"path": str(path), "sha256": self.sha(path)}
+
+    def accepted(self) -> dict[str, Any]:
+        proof = self.write("splice.out", "{}")
+        self.report1 = self.splice_report("splice1.json", release="O1", source="P-completed", source_tag="2",
+                                          increment="I1", drops=["A2", "A4"], added=["A2", "A4"], kept=3)
+        self.report2 = self.splice_report("splice2.json", release="C", source="O1", source_tag="4",
+                                          increment="I2", drops=["A1"], added=["A1"], kept=4)
+        return {
+            "schema": correction_review.ACCEPTANCE_SCHEMA, "store_id": "OGS-00042", "reason": "reviewed",
+            "approved": {"by": "owner", "at": "2026-12-24", "where": "https://example.invalid/619"},
+            "registered": self.release(of=self.live),
+            "parent": self.release(of=self.live),
+            "intermediate": self.release(self.mid, of=self.mid),
+            "links": [
+                {"source": self.release(self.mid, of=self.mid), "increment": self.release(self.inc1, of=self.inc1),
+                 "manifest": {"path": str(self.manifest1), "sha256": self.sha(self.manifest1)},
+                 "drops": {"path": str(self.drops1), "sha256": self.sha(self.drops1)},
+                 "output": self.release(self.out1, of=self.out1), "report": self.file(self.report1)},
+                {"source": self.release(self.out1, of=self.out1), "increment": self.release(self.inc2, of=self.inc2),
+                 "manifest": {"path": str(self.manifest2), "sha256": self.sha(self.manifest2)},
+                 "drops": {"path": str(self.drops2), "sha256": self.sha(self.drops2)},
+                 "output": self.release(of=self.staged), "report": self.file(self.report2)},
+            ],
+            "candidate": {**self.release(of=self.staged), "content_digest": self.answers[self.staged]["content_digest"]},
+            "proof": [{"path": str(proof), "sha256": self.sha(proof)}],
+            "accepted_warnings": ["w"], "accepted_skips": ["completion.recorded_total"], "erratum": "e",
+        }
+
+    def save(self) -> None:
+        import yaml
+        self.acceptance.write_text(yaml.safe_dump(self.document, sort_keys=False))
+
+    def runner(self, argv: Any) -> subprocess.CompletedProcess[str]:
+        import json
+        argv = list(argv)
+        self.calls.append(argv)
+        self.assertEqual(argv[:2], ["opengwasdb", "info"])
+        self.assertIn("--analysis-map", argv)
+        self.assertIn("--fingerprint", argv)
+        info = dict(self.answers[Path(argv[2])])
+        if "--content-digest" not in argv:
+            info.pop("content_digest", None)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(info), "")
+
+    def review(self) -> correction_review.Review:
+        return correction_review.review(correction_review.load_acceptance(self.acceptance), live=self.live,
+                                        staged=self.staged, runner=self.runner)
+
+    def refused(self, fragment: str) -> str:
+        with self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+            self.review()
+        self.assertIn(fragment, str(caught.exception))
+        return str(caught.exception)
+
+    def test_an_accepted_chain_passes_and_binds_the_candidate_digest(self) -> None:
+        reviewed = self.review()
+        self.assertEqual(reviewed.map, ["A3", "A5", "A2", "A4", "A1"])
+        self.assertEqual(reviewed.identity["content_digest"]["sha256"], "d" * 64)
+        digests = [c for c in self.calls if "--content-digest" in c]
+        self.assertEqual([c[2] for c in digests], [str(self.staged)], "only the candidate is digested, once")
+        self.assertEqual(len(self.calls), len(set(c[2] for c in self.calls)), "each release is read once")
+
+    def test_a_truncated_candidate_map_is_refused_even_when_its_own_count_agrees(self) -> None:
+        cut = _info("C", ["A3", "A5", "A2", "A4"], "6", digest="d",
+                    lineage=self.answers[self.staged]["provenance"]["lineage"])
+        cut["provenance"]["lineage"][-1] = {**cut["provenance"]["lineage"][-1]}
+        self.answers[self.staged] = cut
+        self.refused("is not the one expected: it holds 4 Analyses, not the 5 expected; missing ['A1']")
+
+    def test_a_permuted_candidate_is_refused_by_index(self) -> None:
+        self.answers[self.staged]["analysis_map"] = [
+            {"analysis_id": a, "analysis_index": i} for i, a in enumerate(["A5", "A3", "A2", "A4", "A1"])]
+        self.refused("first index differences 0: 'A5' not 'A3'")
+
+    def test_a_dropped_id_kept_in_place_of_its_replacement_is_refused(self) -> None:
+        self.answers[self.staged]["analysis_map"] = [
+            {"analysis_id": a, "analysis_index": i} for i, a in enumerate(["A1", "A3", "A5", "A2", "A4"])]
+        self.refused("is not the one expected")
+
+    def test_the_increment_map_is_held_to_its_manifest(self) -> None:
+        self.answers[self.inc1]["analysis_map"] = [
+            {"analysis_id": a, "analysis_index": i} for i, a in enumerate(["A4", "A2"])]
+        self.refused("link 0 Increment's Analysis map is not the one expected")
+
+    def test_the_intermediate_keeps_the_parent_axis_and_completes_the_parent(self) -> None:
+        self.answers[self.mid]["analysis_map"].reverse()
+        for i, entry in enumerate(self.answers[self.mid]["analysis_map"]):
+            entry["analysis_index"] = i
+        self.refused("the intermediate's Analysis map is not the one expected")
+        self.setUp()
+        self.answers[self.mid]["provenance"]["source_release_id"] = "OTHER"
+        self.refused("the intermediate completes 'OTHER', not the live Store 'P'")
+
+    def test_another_live_store_digest_or_fingerprint_is_refused(self) -> None:
+        self.answers[self.live]["release_id"] = "P2"
+        self.refused("the live Store is release 'P2', not the accepted 'P'")
+        self.setUp()
+        self.answers[self.staged]["content_digest"]["sha256"] = "e" * 64
+        self.refused("the candidate's content digest is")
+        self.setUp()
+        self.answers[self.out1]["fingerprint"] = _fp("9")
+        self.refused("the link 0 output's fingerprint is")
+
+    def test_links_must_join_where_the_last_one_ended(self) -> None:
+        self.document["links"][1]["source"] = self.release(self.mid, of=self.mid)
+        self.save()
+        self.refused("link 1 starts from 'P-completed', not where the last ended ('O1')")
+
+    def test_the_engine_lineage_must_record_the_accepted_link(self) -> None:
+        self.answers[self.staged]["provenance"]["lineage"][-1]["dropped"] = ["A3"]
+        self.refused("the candidate's last lineage entry drops other ids than the accepted drop list")
+
+    def test_an_input_file_that_is_not_the_accepted_one_is_refused(self) -> None:
+        self.manifest1.write_text("analysis_id\tanalysis_index\nA2\t0\nA4\t1\n")
+        self.refused("is not the file accepted")
+
+    def test_expected_map_refuses_an_unknown_drop_and_an_undeclared_replace(self) -> None:
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "which the source does not hold"):
+            correction_review.expected_map(["A1", "A2"], ["Z"], [])
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "a replace is a drop and an add"):
+            correction_review.expected_map(["A1", "A2"], [], ["A1"])
+
+    def test_a_map_out_of_order_or_naming_an_id_twice_is_no_map(self) -> None:
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "not .analysis_id, analysis_index: 0"):
+            correction_review.map_ids({"analysis_map": [{"analysis_id": "A", "analysis_index": 1}]}, "x")
+        twice = {"analysis_map": [{"analysis_id": "A", "analysis_index": 0}, {"analysis_id": "A", "analysis_index": 1}]}
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "more than once"):
+            correction_review.map_ids(twice, "x")
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "gives no Analysis map"):
+            correction_review.map_ids({}, "x")
+
+    def test_the_acceptance_record_is_read_strictly(self) -> None:
+        self.document["surprise"] = 1
+        self.save()
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, r"unknown keys \['surprise'\]"):
+            correction_review.load_acceptance(self.acceptance)
+
+    def test_store_info_asks_the_engine_for_the_map_in_the_same_call(self) -> None:
+        from ogstores.store_info import store_info
+        seen: list[list[str]] = []
+
+        def runner(argv: Any) -> subprocess.CompletedProcess[str]:
+            seen.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "{}", "")
+
+        store_info("/s", runner, fingerprint=True, content_digest=True, analysis_map=True)
+        self.assertEqual(seen, [["opengwasdb", "info", "/s", "--format", "json", "--fingerprint",
+                                 "--content-digest", "--analysis-map"]])
+
+    def test_validation_warnings_are_accepted_only_by_their_exact_message(self) -> None:
+        carried, refused = correction_review.judge_findings(
+            [{"severity": "warning", "rule": "r", "message": "w"}, {"severity": "warning", "rule": "r", "message": "w"},
+             {"severity": "skip", "rule": "s", "message": "x"}], ["w"], ["s"])
+        self.assertEqual((carried, refused), (["w"], ["r: w"]))
+
+    def test_a_skipped_check_is_accepted_only_by_its_rule(self) -> None:
+        findings = [{"severity": "skip", "rule": "completion.recorded_total", "message": "not run"},
+                    {"severity": "skip", "rule": "maps.ld", "message": "not run"}]
+        self.assertEqual(correction_review.judge_findings(findings, [], ["completion.recorded_total"]),
+                         ([], ["maps.ld (skipped): not run"]))
+        self.assertEqual(len(correction_review.judge_findings(findings, [])[1]), 2)
+
+
+    # -- a correction keeps public membership: same-ID links only (ADR 0045, 17 Dec 2026; #619 review) --------
+
+    def replace_a1_with(self, new_id: str) -> None:
+        """Link 1 drops A1 and adds `new_id`, with every map, lineage entry and report agreeing."""
+        cand = ["A3", "A5", "A2", "A4", new_id]
+        self.answers[self.inc2] = _info("I2", [new_id], "5")
+        self.answers[self.staged] = _info("C", cand, "6", source="P", digest="d", lineage=[
+            _splice_entry("P-completed", "2", "I1", "3", ["A2", "A4"], ["A2", "A4"], 5),
+            _splice_entry("O1", "4", "I2", "5", ["A1"], [new_id], 5)])
+        self.manifest2.write_text(f"analysis_id\tanalysis_index\n{new_id}\t0\n")
+        self.report2 = self.splice_report("splice2.json", release="C", source="O1", source_tag="4",
+                                          increment="I2", drops=["A1"], added=[new_id], kept=4)
+        self.document["links"][1]["manifest"] = self.file(self.manifest2)
+        self.document["links"][1]["report"] = self.file(self.report2)
+        self.save()
+
+    def test_a_link_that_drops_one_id_and_adds_another_is_refused(self) -> None:
+        self.replace_a1_with("B1")
+        message = self.refused("link 1 drops ['A1'] and adds ['B1']")
+        self.assertIn("under their own ids only", message)
+
+    def test_a_same_id_replacement_is_still_accepted(self) -> None:
+        self.replace_a1_with("A1")
+        self.assertEqual(self.review().map, ["A3", "A5", "A2", "A4", "A1"])
+
+    # -- every link's full engine proof, bound to the link, its scope checked (#619 review) ---------------
+
+    def set_report(self, link: int, path: Path) -> None:
+        self.document["links"][link]["report"] = self.file(path)
+        self.save()
+
+    def test_a_link_needs_its_own_splice_report(self) -> None:
+        del self.document["links"][0]["report"]
+        self.save()
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, r"missing keys \['report'\]"):
+            correction_review.load_acceptance(self.acceptance)
+
+    def test_a_report_of_another_splice_is_refused(self) -> None:
+        self.set_report(0, self.report2)
+        self.refused("link 0's splice report records release_id 'C', not 'O1'")
+        self.setUp()
+        other = self.splice_report("other.json", release="O1", source="P-completed", source_tag="9", increment="I1",
+                                   drops=["A2", "A4"], added=["A2", "A4"], kept=3)
+        self.set_report(0, other)
+        self.refused("link 0's splice report records source_fingerprint")
+        self.setUp()
+        other = self.splice_report("other.json", release="O1", source="P-completed", source_tag="2", increment="I1",
+                                   drops=["A2"], added=["A2", "A4"], kept=3)
+        self.set_report(0, other)
+        self.refused("link 0's splice report drops other ids than the accepted drop list")
+
+    def test_a_deferred_proof_is_refused_without_completed_prove_only_evidence(self) -> None:
+        deferred = self.splice_report("deferred.json", release="C", source="O1", source_tag="4", increment="I2",
+                                      drops=["A1"], added=["A1"], kept=4, proof="deferred", validate="deferred")
+        self.set_report(1, deferred)
+        self.refused("link 1's proof is deferred, and no completed --prove-only report binds it")
+
+    def test_a_deferred_proof_completed_by_prove_only_is_accepted(self) -> None:
+        deferred = self.splice_report("deferred.json", release="C", source="O1", source_tag="4", increment="I2",
+                                      drops=["A1"], added=["A1"], kept=4, proof="deferred", validate="deferred")
+        proved = self.splice_report("proved.json", release="C", source="O1", source_tag="4", increment="I2",
+                                    drops=["A1"], added=["A1"], kept=4)
+        self.document["links"][1]["report"] = self.file(deferred)
+        self.document["links"][1]["prove_only"] = self.file(proved)
+        self.save()
+        self.review()
+
+    def test_a_lineage_entry_that_records_a_deferred_proof_needs_prove_only_evidence(self) -> None:
+        self.answers[self.staged]["provenance"]["lineage"][-1]["proof"] = "deferred"
+        self.refused("link 1's proof is deferred, and no completed --prove-only report binds it")
+
+    def test_a_prove_only_report_of_another_release_does_not_complete_the_proof(self) -> None:
+        deferred = self.splice_report("deferred.json", release="C", source="O1", source_tag="4", increment="I2",
+                                      drops=["A1"], added=["A1"], kept=4, proof="deferred", validate="deferred")
+        proved = self.splice_report("proved.json", release="O1", source="O1", source_tag="4", increment="I2",
+                                    drops=["A1"], added=["A1"], kept=4)
+        self.document["links"][1]["report"] = self.file(deferred)
+        self.document["links"][1]["prove_only"] = self.file(proved)
+        self.save()
+        self.refused("link 1's --prove-only report records release_id 'O1', not 'C'")
+
+    def test_the_proof_scope_must_cover_every_kept_and_added_analysis(self) -> None:
+        narrow = self.splice_report("narrow.json", release="O1", source="P-completed", source_tag="2", increment="I1",
+                                    drops=["A2", "A4"], added=["A2", "A4"], kept=2)
+        self.set_report(0, narrow)
+        self.refused("link 0's splice report's proof covers 2 kept Analyses, not the 3 the link keeps")
+        self.setUp()
+        narrow = self.splice_report("narrow.json", release="O1", source="P-completed", source_tag="2", increment="I1",
+                                    drops=["A2", "A4"], added=["A2", "A4"], kept=3)
+        import json
+        report = json.loads(narrow.read_text())
+        report["proof"]["added_analyses"] = 1
+        narrow.write_text(json.dumps(report))
+        self.set_report(0, narrow)
+        self.refused("link 0's splice report's proof covers 1 added Analyses, not the 2 the link adds")
+
+    def test_a_proof_with_differences_refusals_or_validate_errors_is_refused(self) -> None:
+        import json
+        for change, fragment in (
+            (lambda r: r["proof"]["answer_proof"].update(differences=1), "answer proof found 1 difference"),
+            (lambda r: r["proof"]["answer_proof"]["added"].update(differences=2), "answer proof found 2 difference"),
+            (lambda r: r["proof"].update(refused_ids=["A3"]), "refused ['A3']"),
+            (lambda r: r["validate"].update(errors=[{"rule": "x"}]), "validate reports 1 error"),
+            (lambda r: r.update(proof={}), "no full proof"),
+        ):
+            self.setUp()
+            report = json.loads(self.report1.read_text())
+            change(report)
+            self.report1.write_text(json.dumps(report))
+            self.set_report(0, self.report1)
+            self.refused(fragment)
+
+    def test_the_acceptance_record_keeps_each_link_report_by_value(self) -> None:
+        record = correction_review.load_acceptance(self.acceptance).record()
+        self.assertEqual(record["links"][0]["report"], self.file(self.report1))
+        self.assertNotIn("prove_only", record["links"][0])
+        self.assertEqual(record["registered"]["release_id"], "P")
+
+
+class TestTheBundleAgreesWithThePhysicalRelease(CorrectionTestCase):
+    """The Release Bundle describes the physical candidate by id, with any unrecorded opt-out named (#619 ruling)."""
+
+    PLACEHOLDER = "n column is 1 on every row, a placeholder, not a sample size"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reviewed = {"A2": STUDY_COUNT_REASON, "A3": self.PLACEHOLDER}
+        shutil.rmtree(self.root)
+        rows = [regenerated("A1", self.reviewed), regenerated("A2", self.reviewed),
+                regenerated("X1", self.reviewed, excluded="no_build_eligible_rows"),
+                regenerated("A3", self.reviewed)]
+        self.root = write_hybrid_bundle(self.registry, rows=rows, columns=regenerated_columns(rows))
+        self.sizes = {r["analysis_id"]: r["sample_size"] for r in rows}
+        self.physical = {r["analysis_id"]: dict(r) for r in rows if r["analysis_id"] != "X1"}
+        self.candidate = _info("C", ["A1", "A2", "A3"], "6",
+                               excluded=[{"analysis_id": "A2", "reason": STUDY_COUNT_REASON}])
+        self.deviation = correction_review.UnrecordedExclusion("A3", self.sizes["A3"], self.PLACEHOLDER)
+
+    def agreement(self, **options: Any) -> tuple[list[str], list[str]]:
+        options.setdefault("physical_rows", self.physical)
+        found = correction_review.bundle_agreement(self.load(), self.candidate, **options)
+        self.notes = found.notes
+        return found.errors, found.deviations
+
+    def test_an_unrecorded_reviewed_opt_out_is_refused_unless_accepted(self) -> None:
+        errors, deviations = self.agreement()
+        self.assertEqual(deviations, [])
+        self.assertTrue(any(e.startswith("A3's opt-out of per-variant N is") for e in errors), errors)
+
+    def test_an_accepted_unrecorded_opt_out_is_a_named_deviation_not_a_silent_pass(self) -> None:
+        errors, deviations = self.agreement(unrecorded=[self.deviation])
+        self.assertEqual(errors, [])
+        self.assertEqual(len(deviations), 1)
+        self.assertIn("A3: the reviewed opt-out of per-variant N", deviations[0])
+        self.assertIn("is not recorded in this release", deviations[0])
+        self.assertIn("The next correction of the Store that touches it records it", deviations[0])
+
+    def test_it_is_refused_when_the_release_stores_n_for_the_analysis(self) -> None:
+        self.candidate["provenance"]["sample_size"]["analyses"] = [{"analysis_id": "A3", "column": "n"}]
+        errors, deviations = self.agreement(unrecorded=[self.deviation])
+        self.assertEqual(deviations, [])
+        self.assertIn("A3 is accepted as an unrecorded opt-out of per-variant N, but the release stores per-variant "
+                      "N for it", errors)
+        self.candidate["provenance"]["sample_size"]["analyses"] = []
+        self.candidate["provenance"]["sample_size_repair"]["flagged"] = ["A3"]
+        self.assertIn("stores per-variant N", " ".join(self.agreement(unrecorded=[self.deviation])[0]))
+
+    def test_it_is_refused_when_the_physical_sample_size_differs(self) -> None:
+        self.physical["A3"]["sample_size"] = "1"
+        errors, deviations = self.agreement(unrecorded=[self.deviation])
+        self.assertEqual(deviations, [])
+        self.assertIn(f"the release's own row has sample_size '1', not the reviewed {self.sizes['A3']}", " ".join(errors))
+        self.physical["A3"]["sample_size"] = self.sizes["A3"]
+        errors, _ = self.agreement(unrecorded=[correction_review.UnrecordedExclusion("A3", "7", self.PLACEHOLDER)])
+        self.assertIn("analyses.tsv's sample_size is", " ".join(errors))
+
+    def test_it_is_refused_when_the_release_records_it_after_all(self) -> None:
+        self.candidate["provenance"]["sample_size"]["excluded"].append({"analysis_id": "A3", "reason": self.PLACEHOLDER})
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertIn("it is no deviation", " ".join(errors))
+
+    def test_active_rows_and_physical_analyses_agree_by_id(self) -> None:
+        self.candidate["analysis_map"].append({"analysis_id": "Z9", "analysis_index": 3})
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertIn("1 physical Analyses have no active row in analyses.tsv: ['Z9']", errors)
+
+    def test_a_copied_column_that_is_not_the_releases_is_refused(self) -> None:
+        self.physical["A1"]["n_cases"] = "17"
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertTrue(any(e.startswith("1 Analyses' n_cases in analyses.tsv is not the release's") for e in errors),
+                        errors)
+
+    def test_the_scope_the_release_decided_is_reported_not_refused(self) -> None:
+        self.physical["A1"]["sample_size_scope"] = "variant_level"
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertEqual(errors, [])
+        self.assertEqual(self.notes, ["1 Analyses are variant_level in the release and analysis_level in "
+                                      "analyses.tsv: the release decides sample_size_scope, and the Analysis "
+                                      "Catalog takes the release's (#618)"])
+
+    def test_a_sidecar_out_of_step_with_analyses_tsv_is_refused_by_the_contract(self) -> None:
+        sidecar = self.root / "sidecars" / "quality_checks.tsv"
+        self.assertTrue(sidecar.is_file(), "the fixture bundle carries a Quality Check sidecar")
+        lines = sidecar.read_text().splitlines(keepends=True)
+        sidecar.write_text("".join(lines[:-1]))
+        errors, _ = self.agreement(unrecorded=[self.deviation])
+        self.assertTrue(any(e.startswith("bundle-check: ") for e in errors), errors)
+
+    def test_a_bundle_without_the_column_is_regenerated(self) -> None:
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS)
+        errors = correction_review.bundle_errors(self.load(), self.candidate)
+        self.assertIn("regenerate the bundle from its reviewed inputs", " ".join(errors))
+
+
+class TestTheLiveParentIsBoundToTheRegistry(unittest.TestCase):
+    """The live parent is the registered release, or its in-place descendant, named; bound by full fingerprint.
+
+    #619: OGS-00011's 13 Dec repair. The registry's record names its release by id only, so the
+    acceptance names the registered release's fingerprint, and the engine lineage must carry it exactly.
+    """
+
+    REGISTERED = correction_review.Release("OGS-00042", _fp("8"))
+
+    def repair(self, **changes: Any) -> dict[str, Any]:
+        return {"tool": "opengwasdb repair-sample-sizes", "reason": "per-variant N written into 955 Analyses",
+                "source_release_id": "OGS-00042", "source_fingerprint": _fp("8"), "added": [], "dropped": [],
+                "n_analyses_before": 5, "n_analyses_after": 5, "at": "2026-12-13T14:32:25Z", **changes}
+
+    def parent(self, *lineage: dict[str, Any]) -> dict[str, Any]:
+        return {"release_id": "OGS-00042-n", "fingerprint": _fp("9"), "provenance": {"lineage": list(lineage)}}
+
+    def bind(self, parent: dict[str, Any], registered: str | None = "OGS-00042",
+             accepted: correction_review.Release | None = None) -> tuple[list[str], list[str]]:
+        return correction_review.registered_parent(parent, registered, accepted or self.REGISTERED)
+
+    def test_the_registered_release_itself_is_bound_by_its_fingerprint(self) -> None:
+        self.assertEqual(self.bind({"release_id": "OGS-00042", "fingerprint": _fp("8")}), ([], []))
+        errors, _ = self.bind({"release_id": "OGS-00042", "fingerprint": _fp("7")})
+        self.assertIn("the live Store is the registered release 'OGS-00042', but its fingerprint", errors[0])
+
+    def test_an_in_place_repair_of_the_registered_release_is_a_named_deviation(self) -> None:
+        errors, deviations = self.bind(self.parent(self.repair()))
+        self.assertEqual(errors, [])
+        self.assertEqual(len(deviations), 1)
+        self.assertIn("names OGS-00042, but the live Store is OGS-00042-n (10 files, fingerprint " + "9" * 64,
+                      deviations[0])
+        self.assertIn("by opengwasdb repair-sample-sizes ('per-variant N written into 955 Analyses'", deviations[0])
+        self.assertIn("from OGS-00042 (10 files, fingerprint " + "8" * 64 + ")", deviations[0])
+
+    def test_a_registered_release_whose_lineage_fingerprint_is_not_the_accepted_one_refuses(self) -> None:
+        errors, deviations = self.bind(self.parent(self.repair(source_fingerprint=_fp("7"))))
+        self.assertEqual(deviations, [])
+        self.assertIn("records the registered release OGS-00042 with fingerprint", errors[0])
+        self.assertIn("not the accepted", errors[0])
+
+    def test_the_accepted_registered_release_must_be_the_one_the_registry_names(self) -> None:
+        errors, _ = self.bind(self.parent(self.repair()), accepted=correction_review.Release("OGS-00041", _fp("8")))
+        self.assertIn("the acceptance record binds registered release 'OGS-00041', but the registry's record names "
+                      "'OGS-00042'", errors[0])
+
+    def test_a_step_that_changed_analyses_refuses(self) -> None:
+        errors, _ = self.bind(self.parent(self.repair(dropped=["A1"])))
+        self.assertIn("which changed its Analyses", errors[0])
+        errors, _ = self.bind(self.parent(self.repair(n_analyses_before=4)))
+        self.assertIn("which changed its Analyses", errors[0])
+
+    def test_a_lineage_that_does_not_reach_the_registered_release_refuses(self) -> None:
+        errors, _ = self.bind(self.parent(self.repair(source_release_id="OTHER")))
+        self.assertIn("does not reach it", errors[0])
+        errors, _ = self.bind(self.parent())
+        self.assertIn("does not reach it", errors[0])
+        errors, _ = self.bind(self.parent(self.repair()), None)
+        self.assertIn("names no published release", errors[0])
+
+
+class TestTheSealedStagedCopy(unittest.TestCase):
+    """A staged correction digested once, under its run lock, read-only and sealed (#619 review: no second digest)."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.dir = Path(temporary.name)
+        self.staged = self.dir / "store.opengwasdb.correction"
+        (self.staged / "dense").mkdir(parents=True)
+        (self.staged / "manifest.json").write_text("{}")
+        (self.staged / "dense" / "c.0").write_bytes(b"\x00" * 8)
+        self.calls: list[list[str]] = []
+        self.identity = {"release_id": "C", "fingerprint": _fp("6"),
+                         "content_digest": {"algorithm": "opengwasdb-store-content-sha256-v1", "sha256": "d" * 64},
+                         "correction": True}
+
+    def runner(self, argv: Any) -> subprocess.CompletedProcess[str]:
+        import json
+        self.calls.append(list(argv))
+        info = {"store_id": "OGS-00042", "release_id": "C", "fingerprint": _fp("6")}
+        if "--content-digest" in argv:
+            info["content_digest"] = self.identity["content_digest"]
+        return subprocess.CompletedProcess(argv, 0, json.dumps(info), "")
+
+    def test_a_seal_makes_files_read_only_and_survives_the_rename_into_place(self) -> None:
+        from ogstores import release_identity
+        sealed = release_identity.seal(self.staged)
+        self.assertFalse((self.staged / "dense" / "c.0").stat().st_mode & 0o222)
+        partial = self.dir / "store.opengwasdb.partial"
+        self.staged.rename(partial)
+        self.assertEqual(sealed.differences(partial), [])
+        release_identity.verify_sealed(self.identity, partial, sealed, runner=self.runner)
+        self.assertFalse(any("--content-digest" in c for c in self.calls), "no second digest")
+        release_identity.unseal(partial, sealed)
+        self.assertTrue((partial / "dense" / "c.0").stat().st_mode & 0o200)
+
+    def test_unsealing_gives_back_only_the_bits_the_seal_took(self) -> None:
+        import os
+        from ogstores import release_identity
+        os.chmod(self.staged / "manifest.json", 0o440)
+        sealed = release_identity.seal(self.staged)
+        self.assertEqual(set(sealed.taken), {"dense/c.0"}, "the file already read-only was not taken from")
+        spec = sealed.marker_spec()
+        self.assertEqual({name: spec["except"].get(name, spec["write_bits"]) for name in ("dense/c.0", "manifest.json")},
+                         {"dense/c.0": sealed.taken["dense/c.0"], "manifest.json": 0})
+        for given in (sealed, spec):
+            with self.subTest(given=type(given).__name__):
+                release_identity.unseal(self.staged, given)
+                self.assertEqual((self.staged / "manifest.json").stat().st_mode & 0o777, 0o440)
+                self.assertTrue((self.staged / "dense" / "c.0").stat().st_mode & 0o200)
+                release_identity.seal(self.staged)
+
+    def test_a_write_to_the_staged_copy_after_review_still_refuses(self) -> None:
+        import os
+        from ogstores import release_identity
+        sealed = release_identity.seal(self.staged)
+        target = self.staged / "dense" / "c.0"
+        os.chmod(target, 0o644)
+        target.write_bytes(b"\x01" * 8)  # same size: the fingerprint cannot see it
+        with self.assertRaisesRegex(release_identity.ReleaseIdentityError, r"changed after it was sealed"):
+            release_identity.verify_sealed(self.identity, self.staged, sealed, runner=self.runner)
+
+    def test_an_added_or_removed_entry_refuses(self) -> None:
+        from ogstores import release_identity
+        sealed = release_identity.seal(self.staged)
+        (self.staged / "dense" / "extra").write_text("x")
+        self.assertTrue(any("added ['dense/extra']" in d for d in sealed.differences(self.staged)))
+        sealed = release_identity.seal(self.staged)
+        (self.staged / "dense" / "extra").unlink()
+        self.assertTrue(any("removed" in d for d in sealed.differences(self.staged)))
+
+    def test_another_identity_refuses_even_with_the_seal_intact(self) -> None:
+        from ogstores import release_identity
+        sealed = release_identity.seal(self.staged)
+        with self.assertRaisesRegex(release_identity.ReleaseIdentityError, "is not the Store the marker verified"):
+            release_identity.verify_sealed({**self.identity, "release_id": "OTHER"}, self.staged, sealed,
+                                           runner=self.runner)
+
+    def test_operator_recovery_has_no_seal_and_digests_again(self) -> None:
+        from ogstores import release_identity
+        with mock.patch.object(release_identity, "_info", side_effect=lambda path, runner, **kw: {
+                "store_id": "OGS-00042", "release_id": "C", "fingerprint": _fp("6")}), \
+                mock.patch.object(release_identity, "store_digest", return_value=self.identity["content_digest"]) as digest:
+            release_identity.verify_staged(self.identity, self.staged)
+        digest.assert_called_once()
+
+
+class TestTheCorrectionsWorkFiles(unittest.TestCase):
+    """The derived manifest a correction refreshes inside its publication, and the producer it records (#619)."""
+
+    def setUp(self) -> None:
+        from ogstores import paths
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.work = paths.work_dir("OGS-00042", root=self.root)
+        self.work.mkdir(parents=True)
+        self.staged = self.work / "correction-T"
+        self.staged.mkdir()
+        self.archive = self.root / "OGS-00042" / "replaced" / "T"
+        for name, old, new in (("analyses.tsv", "old\n", "new\n"), ("analyses.exclusions.json", "{}\n", '{"a": 1}\n')):
+            (self.work / name).write_text(old)
+            (self.staged / name).write_text(new)
+        self.files = {name: {"before": self.sha(self.work / name), "after": self.sha(self.staged / name)}
+                      for name in ("analyses.tsv", "analyses.exclusions.json")}
+
+    @staticmethod
+    def sha(path: Path) -> str:
+        import hashlib
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def apply(self) -> None:
+        from ogstores import register
+
+        def stuck(state: str) -> register.PublicationError:
+            return register.PublicationError(state)
+
+        register._apply_correction_work({"staged": str(self.staged), "files": self.files}, "OGS-00042", self.root,
+                                        self.archive, stuck)
+
+    def test_the_new_files_replace_the_old_which_the_archive_keeps(self) -> None:
+        self.apply()
+        self.assertEqual((self.work / "analyses.tsv").read_text(), "new\n")
+        self.assertEqual((self.archive / "work" / "analyses.tsv").read_text(), "old\n")
+        self.assertFalse(self.staged.exists())
+        self.apply()  # a recovery after it finished finds nothing to do
+
+    def test_the_staged_files_and_their_directory_entry_are_durable_before_the_marker_names_them(self) -> None:
+        import shutil
+        from types import SimpleNamespace
+        from ogstores import manifest, publish_correction, run
+        shutil.rmtree(self.staged)
+
+        def materialise(source: Path, out: Path, sidecar: Path) -> Any:
+            out.write_text("new\n")
+            return SimpleNamespace(to_dict=lambda: {})
+
+        synced: list[str] = []
+        p = SimpleNamespace(bundle=SimpleNamespace(store_id="OGS-00042", analyses_path=self.root / "bundle.tsv"),
+                            root=self.root, stamp="T")
+        with mock.patch.object(manifest, "materialise_build_manifest", side_effect=materialise), \
+                mock.patch.object(run, "fsync_dir", side_effect=lambda d: synced.append(str(d))), \
+                mock.patch.object(publish_correction, "_fsync_file", side_effect=lambda f: synced.append(str(f))):
+            staged = publish_correction._stage_work(p)
+        self.assertEqual(staged["staged"], str(self.staged))
+        self.assertEqual(synced[-4:], [str(self.staged / "analyses.tsv"), str(self.staged / "analyses.exclusions.json"),
+                                  str(self.staged), str(self.work)])
+
+    def test_a_recovery_after_one_file_was_written_finishes_the_other(self) -> None:
+        (self.work / "analyses.tsv").write_text("new\n")
+        self.apply()
+        self.assertEqual((self.work / "analyses.exclusions.json").read_text(), '{"a": 1}\n')
+
+    def test_a_file_that_is_neither_refuses(self) -> None:
+        from ogstores import register
+        (self.work / "analyses.tsv").write_text("other\n")
+        with self.assertRaisesRegex(register.PublicationError, "neither the file the correction replaces"):
+            self.apply()
+
+    def test_a_correction_register_record_stands_as_the_completion_producer(self) -> None:
+        record = {"success": True, "correction": {"producer": "correction"}}
+        inputs = [Path("/r/correction.json"), Path("/r/completion-validate.json")]
+        self.assertTrue(amendment.corrected_by(record, inputs))
+        self.assertFalse(amendment.corrected_by({**record, "success": False}, inputs))
+        self.assertFalse(amendment.corrected_by(record, inputs[1:]))
+        self.assertFalse(amendment.corrected_by({"success": True, "correction": {}}, inputs))
+
+
+class TestACorrectedCompletionPhase(CorrectionTestCase):
+    """After a correction publishes, ordinary runs see its work files and its review as the phase's producer (#619)."""
+
+    def setUp(self) -> None:
+        import hashlib
+        import json
+        from ogstores import paths
+        super().setUp()
+        self.artifacts = self.scratch / "artifacts"
+        materialise_work(self.root, self.artifacts)
+        records = paths.record_path(STORE_ID, "correction", root=self.artifacts).parent
+        records.mkdir(parents=True, exist_ok=True)
+        (records / "correction.json").write_text("{}")
+        sha = {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in (
+            ("manifest_sha256", paths.build_manifest_path(STORE_ID, root=self.artifacts)),
+            ("exclusions_sha256", paths.build_manifest_sidecar_path(STORE_ID, root=self.artifacts)))}
+        self.register = {"success": True, "inputs": [str(records / "correction.json"),
+                                                     str(records / "completion-validate.json")],
+                         "correction": {"producer": "correction", **sha}}
+        self.register_p = records / "completion-register.json"
+        self.register_p.write_text(json.dumps(self.register))
+
+    def test_a_published_correction_is_current(self) -> None:
+        self.assertTrue(amendment.correction_current(self.load(), self.artifacts))
+        self.assertTrue(amendment.increment_work_current(self.load(), self.artifacts))
+        self.assertEqual(amendment.membership_changes(self.load(), self.artifacts), [])
+
+    def test_work_files_no_publication_wrote_are_not_current(self) -> None:
+        from ogstores import paths
+        paths.build_manifest_sidecar_path(STORE_ID, root=self.artifacts).write_text('{"dropped": []}\n')
+        self.assertFalse(amendment.correction_current(self.load(), self.artifacts))
+        self.assertTrue(any("is not the file the correction's publication recorded" in c
+                            for c in amendment.membership_changes(self.load(), self.artifacts)))
+
+    def test_a_pending_marker_or_a_missing_review_record_is_not_current(self) -> None:
+        from ogstores import paths
+        (paths.record_path(STORE_ID, "correction", root=self.artifacts)).unlink()
+        self.assertFalse(amendment.correction_current(self.load(), self.artifacts))
+        self.setUp()
+        paths.publication_marker(STORE_ID, root=self.artifacts).write_text("{}")
+        self.assertFalse(amendment.correction_current(self.load(), self.artifacts))
+
+
+class TestAPostStepDeclaredAfterACorrection(TestACorrectedCompletionPhase):
+    """A post step the recipe declares after a correction is new work, never "Nothing to be done" (#619 review 2).
+
+    The correction's record names the post steps the accepted splices ran
+    (`post_steps`, read from the candidate). A declared step outside that set,
+    with no record of its own, is planned through the post-addition route, with
+    the correction record standing for the phase's producer; a record that
+    names no `post_steps` is refused, naming it.
+    """
+
+    def setUp(self) -> None:
+        import json
+        from ogstores import paths
+        from ogstores.plan import plan
+        super().setUp()
+        paths.store_path(STORE_ID, root=self.artifacts).mkdir(parents=True, exist_ok=True)
+        self.records = paths.record_path(STORE_ID, "correction", root=self.artifacts).parent
+        self.register_p.write_text(json.dumps({**self.register, "exit_code": 0}))
+        (self.records / "correction.json").write_text(json.dumps(
+            {"success": True, "exit_code": 0, "post_steps": ["completion-overview"]}))
+        validate = next(s for s in plan(self.load(), artifact_root=self.artifacts) if s.name == "completion-validate")
+        (self.records / "completion-validate.json").write_text(json.dumps(
+            {"success": True, "exit_code": 0, "planned_argv": validate.argv, "argv": validate.argv}))
+
+    def declare_rho(self) -> None:
+        import yaml
+        path = self.load().root / "build.yaml"
+        recipe = yaml.safe_load(path.read_text())
+        recipe["post"]["rho"] = True
+        path.write_text(yaml.safe_dump(recipe, sort_keys=False))
+
+    def test_the_post_steps_the_correction_ran_are_current(self) -> None:
+        from ogstores import post_additions
+        self.assertEqual(post_additions.uncovered_post_steps(self.load(), self.artifacts), [])
+        self.assertIsNone(post_additions.assess(self.load(), self.artifacts))
+
+    def test_a_newly_declared_post_step_is_planned_through_the_post_addition_route(self) -> None:
+        from ogstores import post_additions
+        self.declare_rho()
+        assessment = post_additions.assess(self.load(), self.artifacts)
+        self.assertIsNotNone(assessment, "the post-addition route takes it")
+        self.assertIn("completion-rho", [s.name for s in assessment.missing])
+        self.assertNotIn("complete", [s.name for s in assessment.steps], "the correction stands for the producer")
+        self.assertEqual(post_additions.uncovered_post_steps(self.load(), self.artifacts), ["completion-rho"])
+
+    def test_a_correction_record_without_its_post_steps_is_refused_by_name(self) -> None:
+        import json
+        from ogstores import post_additions
+        (self.records / "correction.json").write_text(json.dumps({"success": True, "exit_code": 0}))
+        self.declare_rho()
+        with self.assertRaisesRegex(post_additions.PostAdditionRefused, r"correction\.json.*post_steps"):
+            post_additions.assess(self.load(), self.artifacts)
+
+    def test_the_correction_records_the_post_steps_the_candidate_holds(self) -> None:
+        from ogstores import publish_correction
+        from ogstores.plan import plan
+        candidate = self.scratch / "candidate"
+        (candidate / "dense" / "data.zarr" / "indexed_subsets" / "hm3").mkdir(parents=True)
+        (candidate / "dense" / "data.zarr" / "rho").mkdir()
+        (candidate / "data.zarr" / "top_hits" / "p_5e_08" / "clumps").mkdir(parents=True)
+        (candidate / "overview.html").write_text("")
+        steps = [s for s in plan(self.load(), artifact_root=self.artifacts) if s.phase == "completion"]
+        self.declare_rho()
+        steps = [s for s in plan(self.load(), artifact_root=self.artifacts) if s.phase == "completion"]
+        self.assertEqual(publish_correction.post_steps_held(steps, candidate), ["completion-overview", "completion-rho"])
+        (candidate / "dense" / "data.zarr" / "rho").rmdir()
+        self.assertEqual(publish_correction.post_steps_held(steps, candidate), ["completion-overview"])
+
+if __name__ == "__main__":
+    unittest.main()

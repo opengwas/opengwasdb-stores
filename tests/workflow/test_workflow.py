@@ -72,6 +72,15 @@ Verifies the central contracts of ADR 0022, ADR 0023, and ADR 0024:
     alone (ADR 0040) and refusing a record that names another coverage.
     Each scenario is one test method, so a fixture is built once however the
     suite is sharded.
+19. The workflow binds a gated Hybrid completion's sequence (#627;
+    `TestTheWorkflowBindsTheSequence`, on the release-identity suite's
+    fixtures): under a fake engine and nothing patched, the runtime guard
+    refuses an install naming 6d105a51 and runs one naming the locked commit;
+    the `complete` record carries the panel's digest; a panel changed at the
+    same path refuses at `completion-register`, and a fresh retry publishes;
+    and an output rejected because the panel was replaced while the engine
+    ran is set aside, never adopted, when the panel is put back, the retry
+    running the engine again under the same release id.
 """
 
 from __future__ import annotations
@@ -114,6 +123,7 @@ from ogstores import (
     paths,
     register,
     release,
+    release_identity,
     resources,
     run,
 )
@@ -3004,6 +3014,549 @@ class TestWorkflowRecordedRegions(unittest.TestCase):
             (self.stores / parent_id / "analyses.tsv").read_text(encoding="utf-8"), encoding="utf-8"
         )
 
+
+
+# -- #627: the workflow binds a gated completion's sequence ----------------------------
+#
+# Its fixtures are the release-identity suite's (`tests/release-identity`), the
+# minimum of them copied beside it in `release_identity_fixtures`; the case lives
+# here because it runs the real Snakefile, so on the release-stack runner
+# (`run_all_tests.RELEASE_STACK_SUITES`), not in that fast suite.
+
+import release_identity_fixtures as identity  # noqa: E402
+
+
+class WorkflowCompletion(identity.Fixture):
+    """The real Snakefile (`get_steps`, `rule step`, `rule completion_register`) runs a Hybrid completion.
+
+    A fake engine runs every command; `info` is its own answer. Nothing is
+    patched: the runtime guard holds the fake to `pixi.lock` by its own
+    install metadata, as it holds the real engine, and the completion start
+    holds it to the review receipt. The recipe is a CPRA one, as the guard
+    requires of a 0.4.0 writer.
+    """
+
+    #: Whether the recipe also clumps against an LD Store, a post step that writes the Store in place.
+    CLUMPS = False
+    #: Whether it also builds Rho first, in place, as OGS-00011 does (Rho, then Clumps).
+    RHO = False
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.python = sys.executable
+        self.panel = identity.write_tree(self.td / "ld-panel", identity.PANEL)
+        references = {"byte-genome": str(identity.write_tree(self.td / "refs", {"grch38.bytes": b"ACGT"}) / "grch38.bytes"),
+                      "dbsnp": str(identity.write_tree(self.td / "refs" / "dbsnp", {"table": b"rs1"}))}
+        self.ld_store = identity.write_tree(self.td / "ld" / "EUR.store", identity.LD_STORE)
+        self.b = identity.write_bundle(self.td, completes=True, layout="hybrid", revision=2, build_options=references,
+                              complete_options={"ld-panel": str(self.panel), "ancestry": "EUR", **references},
+                              post={**({"rho": True} if self.RHO else {}), "clumps": True,
+                                    "ld_stores": {"EUR": str(self.ld_store)}} if self.CLUMPS else None)
+        manifest_p = paths.build_manifest_path(identity.STORE_ID, root=self.artifacts)
+        manifest_p.parent.mkdir(parents=True, exist_ok=True)
+        manifest.materialise_build_manifest(self.b.root / "analyses.tsv", manifest_p,
+                                            manifest_p.with_name("analyses.exclusions.json"))
+        identity.fake_store(self.live(), "OGS-00042-r2", "built", dense="OGS-00042-r2",
+                   format_version="0.4.0", completion_state="observed_only")
+        identity.registered(self.b, observed={"release_id": "OGS-00042-r2", "completion_state": "observed_only"})
+        identity.write_records(self.b, self.artifacts, "build")
+        built = [paths.record_path(identity.STORE_ID, s.name, root=self.artifacts)
+                 for s in plan(self.b, artifact_root=self.artifacts) if s.phase == "build"]
+        identity.write_register(self.artifacts, "register", built)
+        # The build phase is current, and past: each record newer than what it was made from.
+        stamp = manifest_p.stat().st_mtime - 60
+        current = [*(Path(path) for path in references.values()), manifest_p, *built,
+                   paths.record_path(identity.STORE_ID, "register", root=self.artifacts)]
+        for offset, current_p in enumerate(current):
+            os.utime(current_p, (stamp + offset, stamp + offset))
+        prefix = self.td / "engine"
+        (prefix / "bin").mkdir(parents=True)
+        self.dist = prefix / "opengwasdb-0.0.0.dist-info"
+        self.dist.mkdir()
+        (self.dist / "METADATA").write_text("Name: opengwasdb\nVersion: 0.0.0\n")
+        fake = prefix / "bin" / "opengwasdb"
+        fake.write_text(f"#!{sys.executable}\n{identity.FAKE_ENGINE}", encoding="utf-8")
+        fake.chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{prefix / 'bin'}{os.pathsep}{os.environ['PATH']}", "PYTHONNOUSERSITE": "1"}
+        self.workdir = self.td / "snakemake"
+        self.workdir.mkdir()
+
+    def install(self, commit: str) -> None:
+        """The commit the fake's own install records, as pip records an engine installed from git."""
+        (self.dist / "direct_url.json").write_text(json.dumps(
+            {"url": "https://github.com/opengwas/opengwasdb", "vcs_info": {"vcs": "git", "commit_id": commit}}))
+
+    def snakemake(self, target: str, *extra: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [self.python, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+             "--config", f"registry_root={self.td / 'stores'}", f"artifact_root={self.artifacts}",
+             "--cores", "1", "--rerun-triggers", "mtime", *extra, "--",
+             str(paths.record_path(identity.STORE_ID, target, root=self.artifacts))],
+            # Its own `.snakemake/` (locks, metadata), never the checkout's.
+            cwd=self.workdir, env={**self.env, **env}, capture_output=True, text=True, timeout=600)
+
+
+
+class TestTheWorkflowBindsTheSequence(WorkflowCompletion):
+    """A gated completion's sequence is held to its evidence through the real Snakefile (#627)."""
+
+    def test_a_changed_panel_is_refused_and_a_fresh_retry_publishes(self) -> None:
+        locked = engine.locked_commit(REPO_ROOT / "pixi.lock")
+        self.install(identity.UNREVIEWED["6d105a51"])
+        refused = self.snakemake("complete")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not the commit pixi.lock resolves", refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts).exists())
+
+        self.install(locked)
+        completed = self.snakemake("complete")
+        self.assertEqual(completed.returncode, 0, completed.stderr[-2000:])
+        record = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        self.assertEqual(record["argv"][1], "complete-hybrid")
+        self.assertEqual(record["evidence"]["engine_commit"], locked)
+        self.assertIn({"path": str(self.panel), "digest": identity.tree_digest(identity.PANEL)}, record["evidence"]["inputs"])
+
+        (self.panel / "EUR" / "1" / "block.bin").write_bytes(b"panel-v2")
+        before = (self.b.root / "validation.yaml").read_bytes()
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
+        failed = self.snakemake("completion-register")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertRegex(failed.stdout + failed.stderr, "step 'complete'.*inputs")
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+        # Refused before any job consumed the stale candidate: the direct run checks what it would reuse.
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed")
+        self.assertFalse(paths.record_path(identity.STORE_ID, "completion-overview", root=self.artifacts).exists())
+
+        # Running the completion again over that candidate is refused, and keeps it;
+        # once its operator has moved it aside, a fresh retry runs on the panel as it is now.
+        complete = str(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        kept = self.snakemake("completion-register", "--forcerun", complete)
+        self.assertNotEqual(kept.returncode, 0)
+        # Its start record, kept until Snakemake acknowledged it, holds the panel it read before (#627).
+        self.assertRegex(kept.stdout + kept.stderr, r"not the content it started from \(.*ld-panel")
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed")
+        staged.rename(self.td / "stale-candidate")
+        # A direct register job takes the Store's lock: while a pinned read holds the release, it publishes nothing (#627).
+        with mock.patch.dict(os.environ, {"PATH": self.env["PATH"]}), \
+                release_identity.read_pinned(self.reload(self.b), "OGS-00042-r2", self.artifacts) as served:
+            held = self.snakemake("completion-register", "--forcerun", complete)
+            self.assertNotEqual(held.returncode, 0)
+            self.assertIn("in progress", held.stdout + held.stderr)
+            self.assertEqual((served / "data.bin").read_text(), "built")
+            self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        retry = self.snakemake("completion-register")
+        self.assertEqual(retry.returncode, 0, retry.stderr[-3000:])
+        retried = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        self.assertIn({"path": str(self.panel), "digest": identity.tree_digest({"EUR/1/block.bin": b"panel-v2"})},
+                      retried["evidence"]["inputs"])
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
+
+    def test_an_output_rejected_for_a_replaced_panel_is_not_adopted_once_the_panel_is_restored(self) -> None:
+        """The panel is replaced after the start read it; the engine reads the replacement (#627 review)."""
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        complete = paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
+        start = paths.completion_start_path(identity.STORE_ID, root=self.artifacts)
+        rejected = self.snakemake("complete", FAKE_REPLACE_PANEL="complete-hybrid")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("changed while the step ran", rejected.stdout + rejected.stderr)
+        # Snakemake removed the failed job's record; the start record holds no receipt.
+        self.assertFalse(complete.exists())
+        self.assertNotIn("verified", json.loads(start.read_text()))
+        self.assertEqual((staged / "data.bin").read_text(), "built|panel-v2|completed")
+
+        identity.write_tree(self.panel, identity.PANEL)
+        before = (self.b.root / "validation.yaml").read_bytes()
+        retry = self.snakemake("completion-register")
+        self.assertEqual(retry.returncode, 0, retry.stderr[-3000:])
+        record = run.read_record(complete)
+        self.assertEqual(record["argv"][1], "complete-hybrid")
+        self.assertEqual(record["argv"][record["argv"].index("--release-id") + 1], "OGS-00042-r2-completed")
+        self.assertNotIn("recorded on retry", record["stderr"])
+        self.assertIn({"path": str(self.panel), "digest": identity.tree_digest(identity.PANEL)},
+                      record["evidence"]["inputs"])
+        (aside,) = staged.parent.glob(f"{staged.name}.set-aside-*")
+        self.assertEqual((aside / "data.bin").read_text(), "built|panel-v2|completed")
+        self.assertNotEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|overview")
+
+
+
+class TestTheWorkflowStagesTheCarriedNotImputedTable(WorkflowCompletion):
+    """A bundle's bound `sidecars/not_imputed.json` reaches `complete-hybrid --not-imputed` through the real Snakefile (#618).
+
+    The `step` rule stages the bound bytes afresh under `work/` just before the
+    completion runs; a table that is not the bound one never starts it.
+    """
+
+    TABLE = b'{\n  "a1": "n column counts studies (fixture)"\n}\n'
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.b.root / "sidecars").mkdir()
+        self.carried = self.b.root / bundle.NOT_IMPUTED_SIDECAR
+        self.carried.write_bytes(self.TABLE)
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        build[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(self.TABLE).hexdigest()}
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+        self.staged = paths.not_imputed_path(identity.STORE_ID, root=self.artifacts)
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+
+    def test_the_completion_reads_the_bound_table_staged_afresh_and_publishes(self) -> None:
+        self.staged.parent.mkdir(parents=True, exist_ok=True)
+        self.staged.write_text('{"a9": "left by an earlier attempt"}\n')
+        completed = self.snakemake("completion-register")
+        self.assertEqual(completed.returncode, 0, completed.stderr[-3000:])
+        record = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        self.assertEqual(record["argv"][1], "complete-hybrid")
+        self.assertEqual(record["argv"][-2:], ["--not-imputed", str(self.staged)])
+        self.assertEqual(self.staged.read_bytes(), self.TABLE)
+        self.assertIn({"path": str(self.staged),
+                       "digest": {"algorithm": "ogstores-content-sha256-v1", "sha256": hashlib.sha256(self.TABLE).hexdigest()}},
+                      record["evidence"]["inputs"])
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_a_table_that_is_not_the_bound_one_never_starts_the_completion(self) -> None:
+        self.carried.write_text('{"a1": "edited after generation"}\n')
+        refused = self.snakemake("complete")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not the table build.yaml binds", refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts).exists())
+        self.assertFalse(paths.partial_store_path(identity.STORE_ID, root=self.artifacts).exists())
+        self.assertFalse(self.staged.exists())
+
+    def test_a_missing_table_is_refused_by_the_plan(self) -> None:
+        self.carried.unlink()
+        refused = self.snakemake("complete")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("does not carry", refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts).exists())
+
+
+class TestTheWorkflowKeepsAnExplicitNotImputedFile(WorkflowCompletion):
+    """A recipe's own `complete.options.not-imputed` at the staged path runs as its input through the real Snakefile (#618)."""
+
+    TABLE = b'{"a1": "explicit (fixture)"}\n'
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.staged = paths.not_imputed_path(identity.STORE_ID, root=self.artifacts)
+        build = yaml.safe_load((self.b.root / "build.yaml").read_text())
+        build["complete"]["options"]["not-imputed"] = str(self.staged)
+        (self.b.root / "build.yaml").write_text(yaml.safe_dump(build), encoding="utf-8")
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+
+    def test_the_completion_reads_the_explicit_file_unchanged_and_publishes(self) -> None:
+        self.staged.parent.mkdir(parents=True, exist_ok=True)
+        self.staged.write_bytes(self.TABLE)
+        completed = self.snakemake("completion-register")
+        self.assertEqual(completed.returncode, 0, completed.stderr[-3000:])
+        record = run.read_record(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts))
+        self.assertEqual(record["argv"][record["argv"].index("--not-imputed") + 1], str(self.staged))
+        self.assertEqual(self.staged.read_bytes(), self.TABLE)
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+
+    def test_a_missing_explicit_file_never_starts_the_completion(self) -> None:
+        refused = self.snakemake("complete")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(str(self.staged), refused.stdout + refused.stderr)
+        self.assertFalse(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts).exists())
+
+
+class TestTheWorkflowKeepsAnInterruptedClump(WorkflowCompletion):
+    """A Clumps step stopped part-way through writing the staged Store in place is recovered by hand (#627 review).
+
+    Nothing restores its bytes or copies them first. The next run refuses
+    before any job reads them, and keeps them; the operator's manual route
+    (ADR 0045, amendment of 17 Dec 2026) makes the completion again under
+    the same release id.
+    """
+
+    CLUMPS = True
+
+    def test_the_next_run_refuses_and_the_manual_route_publishes_under_the_same_release_id(self) -> None:
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
+        complete = paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)
+        clump = paths.record_path(identity.STORE_ID, "completion-clump", root=self.artifacts)
+        stopped = self.snakemake("completion-register", FAKE_INTERRUPT="clump")
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertTrue(complete.is_file())
+        self.assertFalse(clump.exists())
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|clu")
+
+        before = (self.b.root / "validation.yaml").read_bytes()
+        refused = self.snakemake("completion-register")
+        self.assertNotEqual(refused.returncode, 0)
+        said = refused.stdout + refused.stderr
+        self.assertIn("not what step 'complete', its last evidenced step, left", said)
+        self.assertIn("moves the staged Store aside", said)
+        self.assertIn(str(complete), said)
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|clu")
+        self.assertFalse(clump.exists())
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+
+        kept = self.td / "recovery"
+        kept.mkdir()
+        staged.rename(kept / staged.name)
+        complete.rename(kept / complete.name)
+        recovered = self.snakemake("completion-register")
+        self.assertEqual(recovered.returncode, 0, recovered.stderr[-3000:])
+        self.assertEqual(run.read_record(complete)["argv"][1], "complete-hybrid")
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|clump|overview")
+        self.assertEqual((kept / staged.name / "data.bin").read_text(), "built|completed|clu")
+
+
+
+class TestTheEntryPointKeepsAClumpAfterRho(WorkflowCompletion):
+    """Rho, then Clumps, as OGS-00011 runs them, through the supported entry point (#627 review).
+
+    The whole stack is killed once the Clumps job's record is written and
+    before Snakemake acknowledges it (`completion-clump-recorded`), so the
+    record is marked incomplete. A retry with `--rerun-incomplete` schedules
+    Clumps again: the entry point's preflight drops the records the run will
+    rewrite, as `onstart` does, so it holds the staged Store to the last
+    retained step (Rho) and refuses before any job writes it again. The
+    operator then follows the refusal, moving aside exactly what it names,
+    and the next run registers the completion again under the same pinned
+    release id from the same inputs. Nothing is restored automatically.
+    """
+
+    CLUMPS = True
+    RHO = True
+
+    def release(self, *words: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return run_release(
+            [identity.STORE_ID, *words], registry_root=self.td / "stores", artifact_root=self.artifacts,
+            env={**self.env, release.SNAKEMAKE_DIRECTORY_ENV: str(self.workdir), **env}, new_session=True)
+
+    def test_a_clump_killed_before_its_acknowledgement_is_refused_and_the_named_route_publishes(self) -> None:
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
+        records = paths.records_dir(identity.STORE_ID, root=self.artifacts)
+        complete = paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)
+        start = paths.completion_start_path(identity.STORE_ID, root=self.artifacts)
+        killed = self.release(**{run.KILL_GROUP_AT_ENV: "completion-clump-recorded"})
+        self.assertNotEqual(killed.returncode, 0)
+        self.assertTrue(paths.record_path(identity.STORE_ID, "completion-clump", root=self.artifacts).is_file())
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump")
+        inputs = run.read_record(complete)["evidence"]["inputs"]
+        build = {p: p.read_bytes() for p in records.glob("*.json") if not p.name.startswith(("complete", "completion-"))}
+        # The killed stack left Snakemake's lock; no run is active, so the operator clears it.
+        unlocked = subprocess.run(
+            [self.python, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), "--config",
+             f"registry_root={self.td / 'stores'}", f"artifact_root={self.artifacts}", "--unlock"],
+            cwd=self.workdir, env=self.env, capture_output=True, text=True, timeout=600)
+        self.assertEqual(unlocked.returncode, 0, unlocked.stderr[-2000:])
+
+        before = (self.b.root / "validation.yaml").read_bytes()
+        refused = self.release("--rerun-incomplete")
+        said = refused.stdout + refused.stderr
+        self.assertNotEqual(refused.returncode, 0, said[-3000:])
+        self.assertIn("not what step 'completion-rho', its last evidenced step, left", said)
+        # Refused before any job wrote the staged Store again.
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump")
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+
+        # The operator moves aside, kept, exactly what the refusal names: the staged Store and the
+        # completion phase's surviving records, never a build record.
+        named = [p for p in [*records.glob("*.json"), start] if str(p) in said]
+        self.assertIn(complete, named)
+        self.assertIn(paths.record_path(identity.STORE_ID, "completion-rho", root=self.artifacts), named)
+        self.assertFalse(set(build) & set(named))
+        self.assertIn(str(staged), said)
+        kept = self.td / "recovery"
+        kept.mkdir()
+        moved = {p: p.read_bytes() for p in named}
+        for path in [staged, *named]:
+            path.rename(kept / path.name)
+        recovered = self.release("--rerun-incomplete")
+        self.assertEqual(recovered.returncode, 0, (recovered.stdout + recovered.stderr)[-3000:])
+        remade = run.read_record(complete)
+        self.assertEqual(remade["argv"][1], "complete-hybrid")
+        self.assertEqual(remade["argv"][remade["argv"].index("--release-id") + 1], "OGS-00042-r2-completed")
+        self.assertEqual(remade["evidence"]["inputs"], inputs)
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|rho|clump|overview")
+        self.assertEqual((kept / staged.name / "data.bin").read_text(), "built|completed|rho|clump")
+        self.assertEqual({p: (kept / p.name).read_bytes() for p in named}, moved)
+        self.assertEqual({p: p.read_bytes() for p in build}, build)
+
+
+class EntryPointRetry(WorkflowCompletion):
+    """Rho then Clumps through the entry point, whose retry can be paused just after its preflight (#627 review)."""
+
+    CLUMPS = True
+    RHO = True
+    #: What `onstart` says when it checks a schedule the preflight did not.
+    RECHECKED = "This run's schedule is not the one the entry point's preflight checked"
+
+    def release(self, *words: str, during: Callable[[], None] | None = None, store_id: str = identity.STORE_ID,
+                **env: str) -> subprocess.CompletedProcess[str]:
+        """Run the entry point; with `during`, call it while the run is paused just after its preflight."""
+        run_env = {**self.env, release.SNAKEMAKE_DIRECTORY_ENV: str(self.workdir), **env}
+        if during is None:
+            return run_release([store_id, *words], registry_root=self.td / "stores",
+                               artifact_root=self.artifacts, env=run_env, new_session=True)
+        pause = self.td / "paused"
+        run_env.update({run.PAUSE_AT_ENV: "snapshots-taken", run.PAUSE_FILE_ENV: str(pause)})
+        argv = release_argv([store_id, *words], registry_root=self.td / "stores", artifact_root=self.artifacts)
+        proc = subprocess.Popen(argv, cwd=REPO_ROOT, env=run_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 600
+            while not pause.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertTrue(pause.exists(), "the run never reached its preflight's end")
+            during()
+            pause.unlink()
+            stdout, stderr = proc.communicate(timeout=600)
+        except BaseException:
+            kill_release_run(proc, pause)
+            raise
+        return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
+
+    def fail_validation(self) -> Path:
+        """A first run that completes, Rho, Clumps and overview, and then fails validation; the staged Store."""
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        failed = self.release(FAKE_FAIL="validate")
+        self.assertNotEqual(failed.returncode, 0)
+        staged = paths.partial_store_path(identity.STORE_ID, root=self.artifacts)
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
+        return staged
+
+
+
+class TestTheEntryPointRunsOnlyTheScheduleItChecked(EntryPointRetry):
+    """Only the schedule the entry point's preflight checked is spared `onstart`'s evidence check (#627 review).
+
+    Snakemake plans its run again when it starts. Should that schedule differ
+    from the dry run the preflight checked (here an LD Store touched in
+    between, so Clumps runs again), `onstart` holds the staged Store to the
+    evidence of the schedule it actually runs before any job writes it. The
+    same schedule is not checked twice.
+    """
+
+    def test_a_clump_scheduled_after_the_preflight_is_refused_before_it_writes(self) -> None:
+        staged = self.fail_validation()
+        records = paths.records_dir(identity.STORE_ID, root=self.artifacts)
+        kept = {p: p.read_bytes() for p in records.glob("*.json")}
+        before = (self.b.root / "validation.yaml").read_bytes()
+
+        def touch_ld_store() -> None:  # newer than the clump record, which the dry run had found current
+            os.utime(self.ld_store)
+
+        refused = self.release("--rerun-incomplete", during=touch_ld_store)
+        said = refused.stdout + refused.stderr
+        self.assertNotEqual(refused.returncode, 0, said[-3000:])
+        # Refused before any job ran: the staged bytes, every record, the registry and the live Store are as they were.
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
+        self.assertIn("not what step 'completion-rho', its last evidenced step, left", said)
+        self.assertIn(str(paths.record_path(identity.STORE_ID, "complete", root=self.artifacts)), said)
+        self.assertIn(self.RECHECKED, said)
+        self.assertEqual({p: p.read_bytes() for p in records.glob("*.json")}, kept)
+        self.assertEqual((self.b.root / "validation.yaml").read_bytes(), before)
+        self.assertEqual((self.live() / "data.bin").read_text(), "built")
+
+    def test_the_same_schedule_retries_and_publishes(self) -> None:
+        staged = self.fail_validation()
+        retried = self.release("--rerun-incomplete", during=lambda: None)
+        self.assertEqual(retried.returncode, 0, (retried.stdout + retried.stderr)[-3000:])
+        # The schedule its preflight checked: `onstart` does not read the staged Store again.
+        self.assertNotIn(self.RECHECKED, retried.stdout + retried.stderr)
+        self.assertFalse(staged.exists())
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2-completed")
+        self.assertEqual((self.live() / "data.bin").read_text(), "built|completed|rho|clump|overview")
+
+
+
+class TestARescheduledCompletionKeepsItsOnlyReceipt(EntryPointRetry):
+    """A finished gated `complete` scheduled again once a post step consumed its start record (#627 review).
+
+    A two-id Hybrid child (OGS-00043, completing OGS-00042's Store) reads a
+    dbSNP directory of its own; touching it schedules `complete` again. Its
+    success record is then the only evidence of what made the staged Store,
+    and Snakemake removes a job's output before the job runs, so the run is
+    refused before any job, by the release route's preflight and `onstart`
+    and by a direct run's `onstart`, with the Store's manual route; the
+    bytes and every record are kept.
+    """
+
+    CHILD = "OGS-00043"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.child_refs = identity.write_tree(self.td / "refs-child", {"grch38.bytes": b"ACGT", "dbsnp/table": b"rs1"})
+        self.child = identity.write_bundle(
+            self.td, completes=True, layout="hybrid", store_id=self.CHILD, derived_from=identity.STORE_ID,
+            complete_options={"ld-panel": str(self.panel), "ancestry": "EUR",
+                              "byte-genome": str(self.child_refs / "grch38.bytes"), "dbsnp": str(self.child_refs / "dbsnp")},
+            post={"rho": True, "clumps": True, "ld_stores": {"EUR": str(self.ld_store)}})
+
+    def release_child(self, *words: str, during: Callable[[], None] | None = None, **env: str) -> subprocess.CompletedProcess[str]:
+        return self.release(*words, during=during, store_id=self.CHILD, **env)
+
+    def touch_dbsnp(self) -> None:  # newer than the complete record, which the dry run had found current
+        os.utime(self.child_refs / "dbsnp")
+
+    def test_every_route_refuses_before_snakemake_removes_the_producer_record(self) -> None:
+        self.install(engine.locked_commit(REPO_ROOT / "pixi.lock"))
+        failed = self.release_child(FAKE_FAIL="validate")
+        self.assertNotEqual(failed.returncode, 0)
+        staged = paths.partial_store_path(self.CHILD, root=self.artifacts)
+        records = paths.records_dir(self.CHILD, root=self.artifacts)
+        complete = paths.record_path(self.CHILD, "complete", root=self.artifacts)
+        start = paths.completion_start_path(self.CHILD, root=self.artifacts)
+        kept = {p: p.read_bytes() for p in records.glob("*.json")}
+        self.assertEqual(sorted(p.name for p in kept), ["clump.json", "complete.json", "overview.json", "rho.json"],
+                         (failed.stdout + failed.stderr)[-3000:])
+        self.assertFalse(start.exists())  # Rho, the first gated post step, has removed it
+        self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
+        registry = {p: p.read_bytes() for p in (self.td / "stores" / self.CHILD).iterdir()}
+
+        def assert_kept(result: subprocess.CompletedProcess[str]) -> str:
+            said = result.stdout + result.stderr
+            self.assertNotEqual(result.returncode, 0, said[-3000:])
+            self.assertEqual({p: p.read_bytes() for p in records.glob("*.json")}, kept)
+            self.assertEqual((staged / "data.bin").read_text(), "built|completed|rho|clump|overview")
+            self.assertEqual({p: p.read_bytes() for p in (self.td / "stores" / self.CHILD).iterdir()}, registry)
+            self.assertFalse(paths.store_path(self.CHILD, root=self.artifacts).exists())
+            self.assertIn("would remove its record", said)
+            self.assertIn("Recovery is manual", said)
+            self.assertIn(str(complete), said)
+            return said
+
+        # The release route, touched after its preflight: `onstart` refuses.
+        assert_kept(self.release_child("--rerun-incomplete", during=self.touch_dbsnp))
+        # Touched before: the preflight refuses; and so does a direct run's `onstart`.
+        self.touch_dbsnp()
+        said = assert_kept(self.release_child("--rerun-incomplete"))
+        direct = subprocess.run(
+            [self.python, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+             "--config", f"registry_root={self.td / 'stores'}", f"artifact_root={self.artifacts}",
+             "--cores", "1", "--", self.CHILD],
+            cwd=self.workdir, env=self.env, capture_output=True, text=True, timeout=600)
+        assert_kept(direct)
+
+        # The operator moves aside, kept, exactly what the refusal names; the next run makes it again.
+        named = [p for p in [*records.glob("*.json"), start] if str(p) in said]
+        self.assertEqual(sorted(p.name for p in named), sorted(p.name for p in kept))
+        aside = self.td / "recovery"
+        aside.mkdir()
+        for path in [staged, *named]:
+            path.rename(aside / path.name)
+        recovered = self.release_child()
+        self.assertEqual(recovered.returncode, 0, (recovered.stdout + recovered.stderr)[-3000:])
+        self.assertEqual(run.read_record(complete)["argv"][1], "complete-hybrid")
+        self.assertEqual((paths.store_path(self.CHILD, root=self.artifacts) / "data.bin").read_text(),
+                         "built|completed|rho|clump|overview")
+        self.assertEqual({p.name: (aside / p.name).read_bytes() for p in named}, {p.name: kept[p] for p in named})
 
 
 if __name__ == "__main__":

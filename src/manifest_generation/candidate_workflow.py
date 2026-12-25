@@ -52,6 +52,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import statistics
 import subprocess
 import time
@@ -66,9 +67,14 @@ import yaml
 from ogstores import engine
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
+    NOT_IMPUTED_KEY,
+    NOT_IMPUTED_SIDECAR,
+    read_not_imputed_table,
     SUPERPOPULATIONS,
     ColumnMapBinding,
     is_valid_column_map_file,
+    not_imputed_unbuilt,
+    render_not_imputed,
 )
 from manifest_generation import quality_checks
 from manifest_generation.completion import (
@@ -105,6 +111,7 @@ from manifest_generation.p_value_tests import (
     ReviewedValue,
     declared_p_value_test,
     read_maf_threshold_overrides,
+    read_case_count_overrides,
     read_p_value_tests,
 )
 from manifest_generation.release_config import DeclaredResolver, ReleaseConfig, load_release_config
@@ -218,6 +225,7 @@ CONTEXT_ANALYSES_COLUMNS: tuple[str, ...] = ("tissue", "context")
 #: Where those columns go after ``ANALYSES_COLUMNS``, when present: OGS-00007's order.
 OPTIONAL_ANALYSES_COLUMNS: tuple[str, ...] = (
     "trait_chr", "trait_bp", "tissue", "context", "mhc", "target_resolution_method", "n_target_rows",
+    "sample_size_column_exclusion_reason",
 )
 
 #: ``sidecars/analysis_targets.tsv`` (#300): every targeted Analysis's target
@@ -467,6 +475,17 @@ class CandidateConfiguration:
     #: ``analysis_id -> recorded reason`` read from that file; each listed
     #: Analysis is excluded as ``effect_placeholder_rows``.
     effect_placeholder_exclusions: Mapping[str, str] = field(default_factory=dict)
+    #: The reviewed sample-size-column exclusion file
+    #: (``release_policy.sample_size_column_exclusions``, ADR 0117), or ``None``.
+    sample_size_column_exclusions_path: Path | None = None
+    #: ``analysis_id -> recorded reason``; each listed Analysis emits
+    #: ``sample_size_column_exclusion_reason``, so a build stores no per-variant N for it.
+    sample_size_column_exclusions: Mapping[str, str] = field(default_factory=dict)
+    #: ``analysis_id -> reason`` from ``release_policy.not_imputed`` (#618): the
+    #: Analyses a Hybrid completion leaves Observed-Only. Its own declaration, never
+    #: derived from ``sample_size_column_exclusions``; carried as
+    #: ``sidecars/not_imputed.json`` and bound in ``build.yaml``.
+    not_imputed: Mapping[str, str] = field(default_factory=dict)
     #: ``release_policy.store_composition.require_maf_filtered`` (issue #203): a
     #: shared Store admits only Analyses whose rows were MAF-filtered, so an
     #: included Analysis with no applied MAF floor is excluded as
@@ -508,6 +527,11 @@ class CandidateConfiguration:
     #: ``analysis_id -> (maf_threshold, reason)``, each replacing the default floor.
     maf_threshold_overrides_path: Path | None = None
     maf_threshold_overrides: Mapping[str, ReviewedValue] = field(default_factory=dict)
+    #: ``release_policy.case_count_overrides`` and its rows (opengwasdb#579):
+    #: ``analysis_id -> (n_cases, reason)``. The value is the Analysis's emitted ``n_cases``
+    #: in place of the study metadata's, and its ``sample_size`` is ``n_cases + n_controls``.
+    case_count_overrides_path: Path | None = None
+    case_count_overrides: Mapping[str, ReviewedValue] = field(default_factory=dict)
 
 
 #: The Ancestry Assignment Method of an Analysis whose source has no allele
@@ -533,7 +557,7 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
     capability and blocks, and the reviewed per-Analysis listings' contents.
     """
     base = load_release_config(path, repo_root)
-    return CandidateConfiguration(
+    config = CandidateConfiguration(
         base=base,
         label=base.label,
         access_posture=base.access_posture,
@@ -570,6 +594,11 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
         effect_placeholder_exclusions=read_effect_placeholder_exclusions(
             base.effect_placeholder_exclusions_path
         ),
+        sample_size_column_exclusions_path=base.sample_size_column_exclusions_path,
+        sample_size_column_exclusions=read_sample_size_column_exclusions(
+            base.sample_size_column_exclusions_path
+        ),
+        not_imputed=read_not_imputed_declaration(base.not_imputed_path),
         require_maf_filtered=base.require_maf_filtered,
         indexed_subsets=base.indexed_subsets,
         indexed_subsets_opt_out=base.indexed_subsets_opt_out,
@@ -593,7 +622,25 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
         maf_threshold_overrides=_reviewed(
             read_maf_threshold_overrides, base.maf_threshold_overrides_path
         ),
+        case_count_overrides_path=base.case_count_overrides_path,
+        case_count_overrides=_reviewed(
+            read_case_count_overrides, base.case_count_overrides_path
+        ),
     )
+    _require_exclusion_for_case_count_override(config)
+    return config
+
+
+def _require_exclusion_for_case_count_override(config: "CandidateConfiguration") -> None:
+    """A source whose ``n`` column is the case count has no per-variant sample size, so
+    its ``n`` column must be excluded: it may not also be read as N."""
+    missing = sorted(set(config.case_count_overrides) - set(config.sample_size_column_exclusions))
+    if missing:
+        raise CandidateError(
+            f"{', '.join(missing)}: release_policy.case_count_overrides says the source's n column "
+            "is the case count, so release_policy.sample_size_column_exclusions must list it too; "
+            "otherwise the n column would be stored as the per-variant sample size"
+        )
 
 
 def _reviewed(
@@ -643,6 +690,51 @@ def read_effect_placeholder_exclusions(path: Path | None) -> dict[str, str]:
     duplicate ``analysis_id``, non-empty ``reason``.
     """
     return _read_reviewed_analysis_table(path, "effect placeholder exclusion")
+
+
+def read_sample_size_column_exclusions(path: Path | None) -> dict[str, str]:
+    """Read the reviewed per-Analysis sample-size-column exclusions, or ``{}``.
+
+    A source whose ``n`` column is not a sample size (GCST004772 and GCST006979 hold
+    values from 0 to 1) is listed here with the measured range as its reason. The
+    emitted ``analyses.tsv`` then carries ``sample_size_column_exclusion_reason`` for
+    it, which a Dense or Hybrid build reads as "store no N" (opengwasdb ADR 0117,
+    decision 6). Validation is the MAF exemption table's.
+    """
+    return _read_reviewed_analysis_table(path, "sample size column exclusion")
+
+
+def read_not_imputed_declaration(path: Path | None) -> dict[str, str]:
+    """The reviewed Analyses a Hybrid completion leaves Observed-Only, or ``{}`` (#618).
+
+    ``release_policy.not_imputed`` names a JSON object of ``analysis_id`` to reason,
+    the engine's ``complete-hybrid --not-imputed`` file contract, read by
+    :func:`ogstores.bundle.read_not_imputed_table`: a duplicate key, a blank id or
+    reason, or an empty object is refused.
+    """
+    if path is None:
+        return {}
+    try:
+        return read_not_imputed_table(path)
+    except ValueError as exc:
+        raise CandidateError(f"release_policy.not_imputed: {exc}") from exc
+
+
+def render_not_imputed_sidecar(config: "CandidateConfiguration", analyses_tsv: str) -> dict[str, str]:
+    """``{"not_imputed.json": text}`` for a release that declares ``not_imputed``, else ``{}`` (#618).
+
+    Every name must be an Analysis this release builds: a completion holds only
+    those, and a name for anything else records a reason for nothing.
+    """
+    if not config.not_imputed:
+        return {}
+    unbuilt = not_imputed_unbuilt(config.not_imputed, csv.DictReader(analyses_tsv.splitlines(), delimiter="\t"))
+    if unbuilt:
+        raise CandidateError(
+            f"release_policy.not_imputed names {', '.join(unbuilt)}, which this release does not build; "
+            "a completion holds only built Analyses, so remove the name or the exclusion"
+        )
+    return {Path(NOT_IMPUTED_SIDECAR).name: render_not_imputed(config.not_imputed).decode("utf-8")}
 
 
 def _read_reviewed_analysis_table(path: Path | None, what: str) -> dict[str, str]:
@@ -1150,6 +1242,84 @@ class ResolverRow:
         return {name: getattr(self, name) for name in RESOLVER_MANIFEST_COLUMNS}
 
 
+def _case_counts_of(
+    analysis_id: str, metadata: Any, tier: Any, config: "CandidateConfiguration"
+) -> tuple[str, str]:
+    """The Analysis's ``(sample_size, n_cases)``: its reviewed case count with
+    ``n_cases + n_controls``, else the study metadata's."""
+    override = config.case_count_overrides.get(analysis_id)
+    if override is None:
+        return (metadata.sample_size if metadata else ""), (metadata.n_cases if metadata else "")
+    controls = _whole_count((metadata.n_controls if metadata else ""))
+    if tier.sample_size_kind != "case_control":
+        raise CandidateError(
+            f"{analysis_id}: release_policy.case_count_overrides names an Analysis whose method "
+            "tier is not case-control, so it has no case count"
+        )
+    if controls is None:
+        raise CandidateError(
+            f"{analysis_id}: release_policy.case_count_overrides needs a whole-number n_controls "
+            f"to derive sample_size, not {(metadata.n_controls if metadata else '')!r}"
+        )
+    return str(int(override.value) + controls), override.value
+
+
+def _whole_count(cell: str) -> int | None:
+    """A recorded count read exactly (``4000`` and ``4000.0`` alike), or ``None`` if it is not a
+    non-negative whole number. The cell itself is never rewritten."""
+    try:
+        number = Decimal(cell.strip())
+    except InvalidOperation:
+        return None
+    if not number.is_finite() or number < 0 or number != number.to_integral_value():
+        return None
+    return int(number)
+
+
+def source_keyed_policy(
+    rows: Sequence[SourceInventoryRow],
+    config: "CandidateConfiguration",
+    metadata: Mapping[str, AnalysisMetadata],
+    *,
+    refuse_unknown: bool = True,
+) -> "CandidateConfiguration":
+    """``config`` with its reviewed ``analysis_id`` tables re-keyed from registry ids to source ids.
+
+    The reviewed tables name an Analysis by the id the Store reports (``analyses.tsv``'s
+    ``analysis_id``, which a connector may declare apart from the source's, #288). Resolution
+    and the resolver manifest are keyed by the source id, so each table is resolved
+    against the ready Analyses' registry ids here, once, before anything reads it. A
+    case-count override or column exclusion naming no ready Analysis's registry id is refused.
+    """
+    by_registry = {
+        (metadata[row.analysis_id].store_analysis_id if row.analysis_id in metadata else "")
+        or row.analysis_id: row.analysis_id
+        for row in rows
+        if row.ready
+    }
+    for table, listed in (
+        ("case_count_overrides", config.case_count_overrides),
+        ("sample_size_column_exclusions", config.sample_size_column_exclusions),
+    ):
+        unknown = sorted(set(listed) - set(by_registry))
+        if unknown and refuse_unknown:
+            raise CandidateError(
+                f"{', '.join(unknown)}: release_policy.{table} lists an Analysis the release does not "
+                "include (no ready Analysis is registered under that id)"
+            )
+
+    def rekey(table: Mapping[str, Any]) -> dict[str, Any]:
+        return {by_registry[key]: value for key, value in table.items() if key in by_registry}
+
+    return replace(
+        config,
+        case_count_overrides=rekey(config.case_count_overrides),
+        sample_size_column_exclusions=rekey(config.sample_size_column_exclusions),
+        maf_threshold_overrides=rekey(config.maf_threshold_overrides),
+        p_value_tests=rekey(config.p_value_tests),
+    )
+
+
 def derive_resolver_manifest(
     rows: Sequence[SourceInventoryRow],
     config: CandidateConfiguration,
@@ -1164,6 +1334,7 @@ def derive_resolver_manifest(
     reconstructed from an accession -- and the total N comes from the resolved
     metadata. ``data_file`` is used verbatim; nothing here opens it.
     """
+    config = source_keyed_policy(rows, config, metadata)
     declarations = read_imputation_score_declarations(
         config.imputation_score_declarations,
         (row.analysis_id for row in rows),
@@ -1184,7 +1355,7 @@ def derive_resolver_manifest(
         if not row.sha256.strip():
             raise CandidateError(f"{row.analysis_id}: ready row has no sha256")
         resolved = metadata.get(row.analysis_id)
-        sample_size = resolved.sample_size if resolved else ""
+        sample_size, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
         manifest.append(
             ResolverRow(
@@ -2415,6 +2586,12 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
                 analysis_id: {"maf_threshold": found.value, "reason": found.reason}
                 for analysis_id, found in config.maf_threshold_overrides.items()
             }
+    # opengwasdb#579: each reviewed case count, with its recorded reason.
+    if config.case_count_overrides_path is not None:
+        contract["case_count_overrides"] = {
+            analysis_id: {"n_cases": found.value, "reason": found.reason}
+            for analysis_id, found in config.case_count_overrides.items()
+        }
     # opengwasdb#371: the reviewed p-value tests, which decide whether the
     # resolver refuses, checks or skips an Analysis. Absent: all wald_1df.
     if config.p_value_tests_path is not None:
@@ -2741,6 +2918,9 @@ def apply_release_policy(
             "without them no Analysis can show an applied MAF floor, and every one "
             "would be excluded as not_maf_filtered"
         )
+    # derive_resolver_manifest has refused unknown ids on the whole inventory; an
+    # Increment's roster is narrower than the tables, which also name its parent's Analyses.
+    config = source_keyed_policy(rows, config, metadata, refuse_unknown=False)
     declaration_by_id = {row.analysis_id: row for row in manifest_rows}
     outcomes: list[AnalysisOutcome] = []
     for row in rows:
@@ -2823,8 +3003,8 @@ def _decide(
     # The phenotype-SD handling is the scale's: a non-quantitative scale has no SD
     # to estimate, and is emitted as ``binary_trait``.
     non_quantitative_scale = stored_effect_scale in NON_QUANTITATIVE_EFFECT_SCALES
-    sample_size = resolved.sample_size
-    n_cases = resolved.n_cases if case_control else ""
+    sample_size, override_cases = _case_counts_of(row.analysis_id, resolved, tier, config)
+    n_cases = override_cases if case_control else ""
     n_controls = resolved.n_controls if case_control else ""
     emitted_info = info_score_emission(declaration, record)
     emitted_maf = maf_threshold_emission(declaration, record)
@@ -3052,10 +3232,13 @@ def build_candidate_tables(
     config: CandidateConfiguration,
     index_summary: Mapping[str, Any],
     acquisition_evidence: Mapping[str, str] | None = None,
+    parent_columns: Sequence[str] | None = None,
 ) -> CandidateTables:
     """Render every bundle table/sidecar in manifest order, deterministically.
 
     ``acquisition_evidence`` is carried as it is (:func:`acquisition_evidence`).
+    ``parent_columns``, an Increment's parent header, replaces the columns
+    this release would choose (:func:`increment_analyses_columns`).
 
     Nothing here depends on completion order or worker count: rows are indexed
     by the frozen inventory's order and every derived value is a pure function
@@ -3068,8 +3251,12 @@ def build_candidate_tables(
             duplicate_membership[analysis_id] = label
 
     outcome_by_id = {outcome.analysis_id: outcome for outcome in outcomes}
+    emitted_config = source_keyed_policy(
+        [outcome.row for outcome in outcomes], config,
+        {outcome.analysis_id: outcome.metadata for outcome in outcomes}, refuse_unknown=False,
+    )
     analyses_rows = [
-        _analyses_row(index, outcome, config) for index, outcome in enumerate(outcomes)
+        _analyses_row(index, outcome, emitted_config) for index, outcome in enumerate(outcomes)
     ]
 
     readiness_rows: list[dict[str, str]] = []
@@ -3118,7 +3305,12 @@ def build_candidate_tables(
     ]
 
     return CandidateTables(
-        analyses_tsv=_render_tsv(analyses_columns(outcomes, analyses_rows), analyses_rows),
+        analyses_tsv=_render_tsv(
+            increment_analyses_columns(parent_columns, outcomes, analyses_rows)
+            if parent_columns is not None
+            else analyses_columns(outcomes, analyses_rows),
+            analyses_rows,
+        ),
         source_readiness_tsv=_render_tsv(SOURCE_READINESS_COLUMNS, readiness_rows),
         ancestry_tsv=_render_tsv(ANCESTRY_SIDECAR_COLUMNS, ancestry_rows),
         sd_estimation_tsv=_render_tsv(SD_ESTIMATION_SIDECAR_COLUMNS, sd_rows),
@@ -3142,6 +3334,23 @@ def build_candidate_tables(
     )
 
 
+def increment_analyses_columns(
+    parent: Sequence[str], outcomes: Sequence[AnalysisOutcome], rows: Sequence[Mapping[str, str]]
+) -> tuple[str, ...]:
+    """An Increment's ``analyses.tsv`` header: its parent's, exactly (ADR 0045 §2, #618).
+
+    An optional column the parent has and these rows leave blank is kept, blank;
+    one these rows need and the parent lacks is refused, never dropped.
+    """
+    missing = [column for column in analyses_columns(outcomes, rows) if column not in parent]
+    if missing:
+        raise CandidateError(
+            f"the Increment's Analyses need analyses.tsv column(s) {missing}, which the parent bundle's "
+            "analyses.tsv does not have; an Increment's columns are the bundle's (ADR 0045 §2)"
+        )
+    return tuple(parent)
+
+
 def analyses_columns(
     outcomes: Sequence[AnalysisOutcome], rows: Sequence[Mapping[str, str]]
 ) -> tuple[str, ...]:
@@ -3151,6 +3360,8 @@ def analyses_columns(
         present.update(TARGET_ANALYSES_COLUMNS)
     if any(row[column] for row in rows for column in CONTEXT_ANALYSES_COLUMNS):
         present.update(CONTEXT_ANALYSES_COLUMNS)
+    if any(row.get("sample_size_column_exclusion_reason") for row in rows):
+        present.add("sample_size_column_exclusion_reason")
     return ANALYSES_COLUMNS + tuple(column for column in OPTIONAL_ANALYSES_COLUMNS if column in present)
 
 
@@ -3487,6 +3698,9 @@ def _analyses_row(
         "imputation_score_provenance": outcome.info_score_provenance,
         "maf_threshold": outcome.maf_threshold,
         "p_value_test": _p_value_test(row, config, resolved),
+        "sample_size_column_exclusion_reason": config.sample_size_column_exclusions.get(
+            row.analysis_id, ""
+        ),
         "inclusion_reason": inclusion_reason,
         "exclude_from_build": exclude,
         "trait_chr": resolved.target_chromosome,
@@ -3800,6 +4014,12 @@ def render_build_yaml(store_id: str, config: CandidateConfiguration) -> dict[str
     # no key at all; ``[]`` is a Dense/Hybrid release's reviewed opt-out.
     if config.indexed_subsets is not None:
         document["indexed_subsets"] = [dict(entry) for entry in config.indexed_subsets]
+    # The table a later Hybrid completion is given as --not-imputed (#618), bound by
+    # checksum so a table changed, dropped or added after generation is refused.
+    if config.not_imputed:
+        document[NOT_IMPUTED_KEY] = {
+            "sha256": hashlib.sha256(render_not_imputed(config.not_imputed)).hexdigest()
+        }
     # The Column Map the release reads through, by name and checksum (#292); a
     # carried map also names its file, which the emitter writes under column_maps/.
     binding = column_map_binding(config)
@@ -4182,6 +4402,10 @@ __all__ = [
     "trait_sources",
     "map_candidate_trait_ontologies",
     "read_effect_placeholder_exclusions",
+    "read_sample_size_column_exclusions",
+    "read_not_imputed_declaration",
+    "increment_analyses_columns",
+    "render_not_imputed_sidecar",
     "read_maf_filter_exempt_analyses",
     "read_resolution_receipt",
     "recompute_fingerprint_digest",

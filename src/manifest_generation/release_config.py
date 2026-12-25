@@ -209,9 +209,15 @@ class ReleaseConfig:
     #: The reviewed per-Analysis p-value tests (``release_policy.p_value_tests``,
     #: opengwasdb#371), or ``None``: every Analysis is then ``wald_1df``.
     p_value_tests_path: Path | None
+    #: The reviewed per-Analysis sample-size-column exclusions
+    #: (``release_policy.sample_size_column_exclusions``, opengwasdb ADR 0117), or ``None``.
+    sample_size_column_exclusions_path: Path | None
     #: The reviewed per-Analysis MAF floors that replace ``defaults.maf_threshold``
     #: (``release_policy.maf_threshold_overrides``, opengwasdb#371), or ``None``.
     maf_threshold_overrides_path: Path | None
+    #: The reviewed per-Analysis ``n_cases`` that replaces the study metadata's
+    #: (``release_policy.case_count_overrides``, opengwasdb#579), or ``None``.
+    case_count_overrides_path: Path | None
     quality_check_overrides: Mapping[str, Any]
     reference_resources: Mapping[str, ReferenceResource]
     ancestry_reference_resource_id: str
@@ -244,6 +250,11 @@ class ReleaseConfig:
     #: The completion recipe a reference-completed release declares (#340,
     #: ADR 0037), or ``None`` for a release that declares no completion block.
     completion: CompletionRecipe | None = None
+    #: The reviewed Analyses a Hybrid completion leaves Observed-Only, each with its
+    #: reason (``release_policy.not_imputed``, #618; opengwasdb's ``--not-imputed``
+    #: JSON object), or ``None``. Declared apart from the sample-size-column
+    #: exclusions: a column that is not a sample size never decides imputation.
+    not_imputed_path: Path | None = None
     #: ``resolver`` (#557): the resolver the release's records come from, or
     #: ``None`` for the pinned engine with the build's Variant Reference.
     resolver: DeclaredResolver | None = None
@@ -311,7 +322,7 @@ RELEASE_POLICY_OPTIONAL = (
     "store_composition", "trust_source_ancestry_without_af", "imputation_score_declarations",
     "maf_filter_exempt_genotyping_technologies", "maf_filter_exempt_analyses",
     "effect_placeholder_exclusions", "keep_unassigned_ancestry_as_warning",
-    "p_value_tests", "maf_threshold_overrides",
+    "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed", "case_count_overrides",
 )
 RESOURCE_REQUIRED = ("resource_id", "kind", "location")
 RESOURCE_OPTIONAL = (
@@ -869,6 +880,15 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         ),
         p_value_tests_path=_optional_path(
             policy, "p_value_tests", _where(path, "release_policy"), repo_root
+        ),
+        sample_size_column_exclusions_path=_optional_path(
+            policy, "sample_size_column_exclusions", _where(path, "release_policy"), repo_root
+        ),
+        not_imputed_path=_optional_path(
+            policy, "not_imputed", _where(path, "release_policy"), repo_root
+        ),
+        case_count_overrides_path=_optional_path(
+            policy, "case_count_overrides", _where(path, "release_policy"), repo_root
         ),
         maf_threshold_overrides_path=_maf_threshold_overrides_path(
             policy, maf_threshold, _where(path, "release_policy"), repo_root

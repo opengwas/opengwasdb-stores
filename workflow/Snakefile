@@ -50,18 +50,24 @@ from __future__ import annotations
 
 import functools
 import os
+import sys
 from pathlib import Path
 
 from snakemake.exceptions import WorkflowError
 
 # `ogstores` is installed editable into the pixi environment (#257).
-from ogstores import amendment, bundle, index, manifest, paths, post_additions, register, resources, run, runtime
+from ogstores import (
+    amendment, bundle, index, manifest, paths, post_additions, register, release, release_identity, resources, run,
+    runtime,
+)
 from ogstores.plan import (
     BUILD_PHASE,
     COMPLETION_PHASE,
+    NOT_IMPUTED_FLAG,
     OBSERVED_VIEW_CHECK_STEP,
     REGISTER_STEPS,
     completion_step_name,
+    path_options,
     plan,
     release_register,
 )
@@ -109,8 +115,25 @@ def get_artifact_root() -> Path:
 
 
 def get_steps(store_id: str, root: Path | str | None = None):
-    """Derive the planned Step list for store_id without layout branching (ADR 0023)."""
-    return plan(get_bundle(store_id), artifact_root=root or get_artifact_root())
+    """Derive the planned Step list for store_id without layout branching (ADR 0023).
+
+    A gated completion's sequence is bound to its rule, so each of its steps
+    records the evidence `register` requires (#627). A step that reads the
+    bundle's carried not-imputed table is planned only while the table is the
+    one build.yaml binds (#618): the table is a checked part of the bundle, not
+    a Snakemake input, so it is checked here, where every job of the release is
+    planned, dry runs included. Snakemake also plans the release's register job
+    from here, and a refusal there is never set aside for an output that exists.
+    """
+    loaded = get_bundle(store_id)
+    root = root or get_artifact_root()
+    steps = plan(loaded, artifact_root=root)
+    if any(carried_not_imputed(loaded, root, step) for step in steps):
+        try:
+            resources.verify_not_imputed(loaded)
+        except resources.ReferenceResourceError as exc:
+            raise WorkflowError(str(exc))
+    return release_identity.bind_evidence(steps)
 
 
 def record(store_id: str, step: str, root: Path | str | None = None) -> str:
@@ -159,11 +182,16 @@ def step_input(wildcards) -> list:
     The first step of a completion phase takes its own build phase's `register`
     record, because it completes the Store that phase published (ADR 0037).
     A post step's record predecessor that is itself a post step's is `settled`.
+    Beside a record predecessor, the reference pins and a recipe's own
+    `--not-imputed` file are scheduled on (#618); the bundle's carried table
+    is not, as it is a checked part of the bundle.
     """
     steps = get_steps(wildcards.store_id, wildcards.root)
     names = [s.name for s in steps]
     idx = names.index(wildcards.step)
-    reference_inputs = [str(path) for path in steps[idx].reference_inputs]
+    loaded = get_bundle(wildcards.store_id)
+    staged_not_imputed = carried_not_imputed(loaded, wildcards.root, steps[idx])
+    reference_inputs = [str(path) for path in steps[idx].reference_inputs] + explicit_not_imputed(loaded, steps[idx])
     if idx > 0 and steps[idx - 1].phase == steps[idx].phase:
         previous = record(wildcards.store_id, names[idx - 1], wildcards.root)
         if names[idx - 1] in amendment.STORE_WRITING_STEPS:
@@ -173,10 +201,10 @@ def step_input(wildcards) -> list:
         previous = record(wildcards.store_id, REGISTER_STEPS[steps[idx - 1].phase], wildcards.root)
         return [previous, *reference_inputs]
 
-    parent = get_bundle(wildcards.store_id).derived_from
+    parent = loaded.derived_from
     if parent:
         return [record(parent, "register", wildcards.root), *reference_inputs]
-    inputs = [str(p) for p in steps[0].inputs]
+    inputs = [str(p) for p in steps[0].inputs if str(p) != staged_not_imputed]
     manifest_path = str(paths.build_manifest_path(wildcards.store_id, root=wildcards.root))
     if (
         manifest_path in inputs
@@ -211,16 +239,92 @@ def stage_regions_table(store_id: str, destination: Path) -> None:
         raise WorkflowError(str(exc))
 
 
+def carried_not_imputed(loaded: bundle.Bundle, root: Path | str, step) -> str | None:
+    """The staged not-imputed path `step` reads as the bundle's carried table, or None (#618).
+
+    The carried table is a checked part of its Release Bundle, not a Snakemake
+    input: the staged path is no rule's output, and the bundle's own
+    `sidecars/not_imputed.json` is not given to Snakemake either. So the input
+    set Snakemake records for a completion is the same whether the bundle
+    declares a table or not, and an accepted drop of its last name changes
+    nothing Snakemake compares. `get_steps` holds the table to build.yaml's
+    binding as the release is planned, and `check_staged_column_map` stages it
+    from the bound bytes again just before the step reads it; a gated
+    completion's evidence binds the staged copy's content.
+    """
+    staged = str(paths.not_imputed_path(loaded.store_id, root=root))
+    # Only the bundle's declaration makes that path the carried table: a recipe's
+    # own `complete.options.not-imputed` there stays an ordinary input.
+    if not bundle.declares_not_imputed(loaded) or staged not in {str(path) for path in step.inputs}:
+        return None
+    return staged
+
+
+def explicit_not_imputed(loaded: bundle.Bundle, step) -> list[str]:
+    """A recipe's own `--not-imputed` file, which a completion's scheduling inputs name; else none (#618).
+
+    A completion's record predecessor (its build phase's `register`, or a
+    two-id child's parent's) stands for the Store it reads, so its other inputs
+    are given to Snakemake here, as the reference pins are: a changed, newer
+    or deleted file is Snakemake's to schedule or refuse. The bundle's carried
+    table is not one: it is a checked part of the bundle (`carried_not_imputed`).
+    """
+    if bundle.declares_not_imputed(loaded):
+        return []
+    return [str(path) for path in path_options(step.argv, f"--{NOT_IMPUTED_FLAG}")]
+
+
 def check_staged_column_map(store_id: str, root: str, inputs) -> None:
-    """Refuse a step whose staged Column Map is not the bound one, naming it (#292)."""
+    """Refuse a step whose staged Column Map is not the bound one, naming it (#292); stage its carried table (#618).
+
+    The `step` rule's one check before the step runs, on the bundle's
+    authority. A step whose inputs name the staged not-imputed table gets the
+    bundle's bound bytes there afresh (`resources.stage_not_imputed_for_step`),
+    or is refused naming the table, before the step reads it. It is done here,
+    not in the rule: Snakemake records a rule's code, so a changed `step` body
+    would reschedule every release recorded before it.
+    """
+    loaded = get_bundle(store_id)
     try:
-        resources.verify_staged_column_map(get_bundle(store_id), root, inputs)
+        resources.verify_staged_column_map(loaded, root, inputs)
+        resources.stage_not_imputed_for_step(loaded, root, inputs)
     except resources.ReferenceResourceError as exc:
         raise WorkflowError(str(exc))
 
 
+@functools.cache
+def corrected_completion(store_id: str, root: str) -> bool:
+    """Whether an accepted same-ID correction published the release's completion phase (#619)."""
+    return amendment.correction_current(get_bundle(store_id), root)
+
+
 def last_step_record(wildcards, phase: str) -> list:
-    """The record a phase's register consumes: the phase's last planned step's."""
+    """The record a phase's register consumes: the phase's last planned step's.
+
+    A completion phase an accepted same-ID correction published has no record
+    of `complete` or its post steps: the correction's review stands for its
+    producer, and the splices it accepted ran the post steps (ADR 0045, 17 Dec
+    2026, #619). Its register consumes the correction's record, `ancient`, so
+    nothing of the phase is scheduled on its account, until a run forces the
+    release. A post step the recipe declares that the correction does not hold
+    is refused here by name (#619 review 2): the entry point adds it in place.
+    """
+    if (phase == COMPLETION_PHASE and not forced(wildcards.store_id, wildcards.root)
+            and corrected_completion(wildcards.store_id, wildcards.root)):
+        # A post step the recipe declares that the correction does not hold is new work: never
+        # answered "Nothing to be done" (#619 review 2). The entry point adds it in place.
+        try:
+            uncovered = post_additions.uncovered_post_steps(get_bundle(wildcards.store_id), wildcards.root)
+        except post_additions.PostAdditionRefused as exc:
+            raise WorkflowError(str(exc))
+        if uncovered:
+            raise WorkflowError(
+                f"{wildcards.store_id}'s completion phase was published by a same-ID correction "
+                f"({record(wildcards.store_id, amendment.CORRECTION_STEP, wildcards.root)}), which does not hold "
+                f"{', '.join(uncovered)}, declared by its Build Recipe. Snakemake schedules nothing for it: "
+                f"`pixi run release {wildcards.store_id}` adds them in place through the post-addition route "
+                "(ADR 0044), with the correction standing for the phase's producer.")
+        return [ancient(record(wildcards.store_id, amendment.CORRECTION_STEP, wildcards.root))]
     names = [s.name for s in get_steps(wildcards.store_id, wildcards.root) if s.phase == phase]
     if not names:
         raise WorkflowError(f"{wildcards.store_id} has no {phase} phase to register")
@@ -300,6 +404,28 @@ onstart:
         forced=run.forced_by_transaction(config.get("release_run"), scheduled),
         completing=run.completing_own_stores(scheduled_records, registry_root=REGISTRY_ROOT),
     )
+    # A staged gated completion that a scheduled job would consume is held to
+    # the evidence of each stage it reuses, as the entry point's preflight
+    # holds it, before any job reads or writes it (#627). Under the entry
+    # point, a release whose jobs are those its preflight checked is not
+    # checked again: Snakemake has planned this run afresh, and a release
+    # whose jobs changed (an LD Store touched since, say) is checked as it is.
+    rechecked = (
+        "This run's schedule is not the one the entry point's preflight checked, so the staged "
+        "Stores its changed jobs reuse were checked again before any job ran"
+    )
+    try:
+        checked = run.refuse_unevidenced_schedule(
+            scheduled,
+            scheduled_records,
+            release_run=config.get("release_run"),
+            handoff=os.environ.get(run.PREFLIGHTED_SCHEDULE_ENV),
+            registry_root=REGISTRY_ROOT,
+        )
+    except ValueError as exc:
+        raise WorkflowError(f"{rechecked}:\n{exc}" if config.get("release_run") else str(exc))
+    if checked and config.get("release_run"):
+        print(f"release: {rechecked} ({', '.join(checked)}).", file=sys.stderr)
     # Defence in depth for a direct `snakemake` run (#218): the resolved
     # runtime must be the tracked pin, provide every capability the scheduled
     # steps name, and be able to complete each parent a scheduled completion
@@ -444,6 +570,8 @@ rule step:
             store_id=wildcards.store_id,
             artifact_root=wildcards.root,
             resume=(step.name == "complete"),
+            # The build phase's own pending publication is this run's to finish (#627).
+            release_run=config.get("release_run"),
         )
 
 
@@ -463,15 +591,17 @@ rule register:
         forced = bool(
             run.forced_by_transaction(release_run, [(wildcards.root, wildcards.store_id)])
         )
-        register.register_release(
-            b,
-            registry_root=REGISTRY_ROOT,
-            artifact_root=wildcards.root,
-            force=forced,
-            publish=True,
-            acceptance_commit=register.committed_revision(b.root / "validation.yaml"),
-            finalize=not release_run,
-        )
+        # Publishing moves the Store a pinned read holds: the job holds its lock (#627).
+        with release.held_for_registration(wildcards.store_id, wildcards.root, release_run):
+            register.register_release(
+                b,
+                registry_root=REGISTRY_ROOT,
+                artifact_root=wildcards.root,
+                force=forced,
+                publish=True,
+                acceptance_commit=register.committed_revision(b.root / "validation.yaml"),
+                finalize=not release_run,
+            )
 
 
 # The completion phase's register (ADR 0037): it replaces the Store the build
@@ -488,16 +618,17 @@ rule completion_register:
     run:
         b = get_bundle(wildcards.store_id)
         release_run = config.get("release_run")
-        register.register_release(
-            b,
-            registry_root=REGISTRY_ROOT,
-            artifact_root=wildcards.root,
-            force=register.forced_completion(release_run, wildcards.store_id, wildcards.root),
-            publish=True,
-            acceptance_commit=register.committed_revision(b.root / "validation.yaml"),
-            finalize=not release_run,
-            phase=COMPLETION_PHASE,
-        )
+        with release.held_for_registration(wildcards.store_id, wildcards.root, release_run):
+            register.register_release(
+                b,
+                registry_root=REGISTRY_ROOT,
+                artifact_root=wildcards.root,
+                force=register.forced_completion(release_run, wildcards.store_id, wildcards.root),
+                publish=True,
+                acceptance_commit=register.committed_revision(b.root / "validation.yaml"),
+                finalize=not release_run,
+                phase=COMPLETION_PHASE,
+            )
 
 
 # Target aliases, so an operator names a release rather than a path.

@@ -15,13 +15,15 @@ nothing. A new version is written under `.partial`, renamed, and only then does
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.metadata
 import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Iterable, Mapping
+import subprocess
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 
 import ld_registry
@@ -32,6 +34,7 @@ from ogstores import bundle as release_bundle
 from ogstores import paths
 
 from analysis_catalog import BUILDER_VERSION, summary
+from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY
 from analysis_catalog.store_snapshot import StoreSnapshot
 
@@ -213,6 +216,64 @@ def swap_current(root: Path | str, version: str, *, staged: bool = False) -> Non
     os.symlink(f"versions/{version}", temporary)
     os.replace(temporary, catalog / "current")
     fsync_path(catalog)
+
+
+#: The lock every catalogue build holds from reading `current` to promoting its version (#619 review).
+PROMOTION_LOCK: str = ".promotion.lock"
+
+
+@contextlib.contextmanager
+def promotion_lock(root: Path | str) -> Iterator[None]:
+    """Hold the Artifact Root's catalogue promotion lock; a concurrent build waits here for its turn."""
+    import fcntl
+
+    catalog = catalog_dir(root)
+    catalog.mkdir(parents=True, exist_ok=True)
+    with open(catalog / PROMOTION_LOCK, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def recorded_commit(version_dir: Path) -> str | None:
+    """The registry commit a published version records, or None when it records none."""
+    try:
+        connection = sqlite3.connect(f"file:{version_dir / 'catalog.sqlite'}?mode=ro", uri=True)
+        try:
+            row = connection.execute("SELECT value FROM catalog_meta WHERE key = 'registry_commit'").fetchone()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row and row[0] else None
+
+
+def require_forward(root: Path | str, registry: Path, commit: str | None) -> None:
+    """Refuse to promote a version built from a registry that lacks what `current` was built from.
+
+    Two builds from two checkouts can race: one after a Store's release lands,
+    one from a checkout made before it. Promoting the second would drop the
+    first's release from the catalogue. So a version is promoted only when its
+    registry commit contains the commit `current` records (`git merge-base
+    --is-ancestor`). Without a commit on either side (a registry outside git)
+    there is nothing to order, and nothing is checked.
+    """
+    current = current_target(root)
+    if current is None or commit is None:
+        return
+    then = recorded_commit(versions_dir(root) / current)
+    if then is None or then == commit:
+        return
+    ancestor = subprocess.run(["git", "-C", str(registry), "merge-base", "--is-ancestor", then, commit],
+                              capture_output=True, text=True)
+    if ancestor.returncode != 0:
+        raise CatalogError(
+            f"the current catalogue version {current} was built from registry commit {then}, which this registry "
+            f"(commit {commit}) does not contain: promoting would drop what that commit published. Build from a "
+            "checkout that contains it. Nothing was promoted."
+        )
 
 
 def _built_at(version_dir: Path) -> str:

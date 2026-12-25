@@ -266,6 +266,14 @@ releases:
         2026-11-22 (#478): the committed bundle is a re-emitted candidate of
         3,245 Analyses that the published 3,169-Analysis Store was not built
         from; they match again once the rebuild publishes.
+      - >-
+        2026-12-25 (#619, ADR 0004's amendment of that date): the committed
+        bundle is amended in place for OGS-00011's corrected release
+        (536bf512-6b62-4ff9-9378-3e32cdb613eb): the reviewed
+        sample_size_column_exclusion_reason column and the three Hamilton
+        Analyses' reviewed n_cases and sample_size. The published Store
+        (OGS-00011-n-20261213T143225Z) was not built from it; they match again
+        once publish-correction publishes the corrected release.
 
   # The 2,754-Analysis Store built 2026-09-30 (fix/ogs-00016-build-tmpdir@c871b61)
   # was the old OGS-00016 numbering, and none of that evidence is attributed here

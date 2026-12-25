@@ -62,7 +62,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
-from ogstores import amendment, bundle, paths, publish_rewrite, register, run, runtime, staged_publication
+from ogstores import amendment, bundle, paths, publish_rewrite, register, release_identity, run, runtime, staged_publication
 from ogstores.audit_indexed_subsets import DEFAULT_SUBSET_NAME
 from ogstores.plan import (
     BUILD_PHASE,
@@ -225,6 +225,78 @@ def _planned_as_now(b: bundle.Bundle, phase: str, step: Step, record: Mapping[st
     return record.get("planned_argv") == step.argv
 
 
+#: The correction record's list of the post steps its accepted splices ran (#619 review 2).
+CORRECTION_POST_STEPS: str = "post_steps"
+
+
+def _correction_post_steps(b: bundle.Bundle, root: Path, register_record: Mapping[str, Any]) -> list[str] | None:
+    """The post steps a correction that published this phase holds, or None when no correction published it.
+
+    Refuses, naming the record, a correction whose record does not list them:
+    a declared post step could not then be told from one the correction holds.
+    """
+    inputs = [Path(str(p)) for p in register_record.get("inputs") or []]
+    if not amendment.corrected_by(register_record, inputs):
+        return None
+    path = paths.record_path(b.store_id, amendment.CORRECTION_STEP, root=root)
+    steps = (_record(path) or {}).get(CORRECTION_POST_STEPS)
+    if not isinstance(steps, list) or not all(isinstance(s, str) for s in steps):
+        raise PostAdditionRefused(
+            f"{b.store_id}'s completion phase was published by a same-ID correction, and its record {path} names "
+            f"no `{CORRECTION_POST_STEPS}` (the post steps the accepted splices ran). A post step the recipe "
+            "declares cannot be told from one the correction holds, so none is added and none is assumed present. "
+            "Nothing was written. Record them from the published Store's own evidence "
+            "(`ogstores.publish_correction.post_steps_held`) under the owner's review, or rebuild the release "
+            f"(`pixi run release {b.store_id} --config force=1`)."
+        )
+    return steps
+
+
+def _corrected_or_own(b: bundle.Bundle, phase: str, step: Step, root: Path,
+                      covered: Callable[[], list[str] | None]) -> bool | None:
+    """Whether a corrected phase's `step` is current with no record of its own; None when that is not the question.
+
+    An addable step or the overview is current when the correction holds it.
+    Any other step but `validate` (`complete`, the Observed-View Check) is the
+    correction's: its review stands for the phase's producer (ADR 0045, 17 Dec 2026).
+    """
+    held = covered()
+    if held is None:
+        return None
+    if is_addable(step.name) or _is_overview(step.name):
+        return step.name in held
+    return True
+
+
+def uncovered_post_steps(b: bundle.Bundle, root: Path | str) -> list[str]:
+    """The declared post steps a correction-published completion phase lacks: in no record and not held by it.
+
+    Empty for any phase a correction did not publish. Raises
+    `PostAdditionRefused` for a correction record that does not list its post
+    steps. The Snakefile refuses to answer "Nothing to be done" while this is
+    not empty (#619 review 2); the entry point adds them (`assess`).
+    """
+    root = Path(root)
+    if _publishing_phase(b, root) != COMPLETION_PHASE:
+        return []
+    register_record = _record(paths.record_path(b.store_id, REGISTER_STEPS[COMPLETION_PHASE], root=root))
+    if not isinstance(register_record, dict):
+        return []
+    held = _correction_post_steps(b, root, register_record)
+    if held is None:
+        return []
+    uncovered = []
+    for step in plan(b, artifact_root=root):
+        if step.phase != COMPLETION_PHASE or not (is_addable(step.name) or _is_overview(step.name)):
+            continue
+        record = _record(paths.record_path(b.store_id, step.name, root=root))
+        if _succeeded(record) and (not is_addable(step.name) or _planned_as_now(b, COMPLETION_PHASE, step, record, root)):  # type: ignore[arg-type]
+            continue
+        if step.name not in held:
+            uncovered.append(step.name)
+    return uncovered
+
+
 def assess(b: bundle.Bundle, root: Path | str) -> Assessment | None:
     """This mode's view of a release, read from its records and bundle; None when it is not the mode's.
 
@@ -255,10 +327,21 @@ def assess(b: bundle.Bundle, root: Path | str) -> Assessment | None:
     if validate is None:
         return None
 
+    held: list[list[str] | None] = []
+
+    def covered() -> list[str] | None:
+        # Read once, and only when a step has no record of its own: a correction-published phase
+        # has none for `complete` and the post steps its splices ran (#619 review 2).
+        if not held:
+            held.append(_correction_post_steps(b, root, register_record) if phase == COMPLETION_PHASE else None)
+        return held[0]
+
     def current(step: Step) -> bool:
         record = _record(paths.record_path(store_id, step.name, root=root))
         if not _succeeded(record):
-            return False
+            if step.name == validate_name:
+                return False
+            return bool(_corrected_or_own(b, phase, step, root, covered))
         if is_addable(step.name) or step.name == validate_name:
             return _planned_as_now(b, phase, step, record, root)  # type: ignore[arg-type]
         return True
@@ -429,6 +512,7 @@ def _observed(
     replaced: Mapping[str, Mapping[str, Any]],
     *,
     format_version: str,
+    release_id: Any,
     store_bytes: int,
     status: str,
 ) -> dict[str, Any]:
@@ -437,6 +521,8 @@ def _observed(
     for key in register.OBSERVED_FIELDS:
         observed.setdefault(key, None)
     observed["format_version"] = format_version
+    # An in-place addition keeps the release's identity (ADR 0044); `info` names it (#627).
+    observed["release_id"] = release_id
     observed["store_bytes"] = store_bytes
     observed["validate_status"] = status
     added = {base_name(step.name) for step in a.missing}
@@ -511,8 +597,10 @@ def _failure_detail(record: Mapping[str, Any]) -> str:
 class _Run:
     """One call: the records it has run, and the step that failed."""
 
-    def __init__(self, a: Assessment) -> None:
+    def __init__(self, a: Assessment, release_id: Any = None) -> None:
         self.a = a
+        #: The published Store's release_id, as `info` reported it in the preflight (#627).
+        self.release_id = release_id
         self.records: dict[str, dict[str, Any]] = {}
         self.replaced: dict[str, dict[str, Any]] = {}
         self.failed: Path | None = None
@@ -546,9 +634,18 @@ def _assemble(a: Assessment, r: _Run, stamp: str, snapshot: Path) -> tuple[dict[
     status, warnings, _errors = register.validate_verdict(validate_record)
     _judge_rewrite_warnings(a, validate_record)
     try:
-        staged_info = store_info(partial)
+        staged_info = store_info(partial, fingerprint=True)
     except (OSError, ValueError) as exc:
         raise PostAdditionRefused(f"`opengwasdb info` cannot read the staged copy {partial}: {exc}") from exc
+    # An addition keeps the release it adds to (ADR 0044), so the staged copy
+    # reports the published Store's release_id, and the marker binds that copy (#627).
+    identity = release_identity.identity_of(staged_info)
+    if identity is None or not r.release_id or identity["release_id"] != r.release_id:
+        raise PostAdditionRefused(
+            f"the staged copy {partial} reports release {staged_info.get('release_id')!r}"
+            f"{'' if identity else ' and no fingerprint'}, not the published release {r.release_id!r} "
+            "it adds to; nothing was published"
+        )
     previous = dict(a.bundle.validation)
     wrote_store = register.recorded_engine(a.register_record)
     now = run.utc_timestamp()
@@ -563,7 +660,7 @@ def _assemble(a: Assessment, r: _Run, stamp: str, snapshot: Path) -> tuple[dict[
     # The records that made the Store stay; this run's steps, its `validate` last, follow them.
     inputs = [str(p) for p in a.register_record.get("inputs") or [] if Path(str(p)).stem not in ran]
     inputs += addition["records"]
-    return staged_publication.republication(
+    validation, marker = staged_publication.republication(
         b=a.bundle,
         root=root,
         phase=a.phase,
@@ -585,6 +682,7 @@ def _assemble(a: Assessment, r: _Run, stamp: str, snapshot: Path) -> tuple[dict[
             records,
             r.replaced,
             format_version=str(staged_info.get("format_version")),
+            release_id=staged_info.get("release_id"),
             store_bytes=store_size_on_disk(partial),
             status=status,
         ),
@@ -593,6 +691,8 @@ def _assemble(a: Assessment, r: _Run, stamp: str, snapshot: Path) -> tuple[dict[
         carried_validation=previous,
         carried_register={k: v for k, v in a.register_record.items() if k != "format_version_unread"},
     )
+    marker["identity"] = identity
+    return validation, marker
 
 
 def add_post_steps(
@@ -614,10 +714,10 @@ def add_post_steps(
     if a.up_to_date:
         return None
     store_id, root = a.store_id, a.root
-    preflight(a, registry_root=registry_root, lock=lock)
+    published = preflight(a, registry_root=registry_root, lock=lock)
     stamp = register.unused_archive_stamp(store_id, root)
     store_p, partial = paths.store_path(store_id, root=root), paths.partial_store_path(store_id, root=root)
-    r = _Run(a)
+    r = _Run(a, published.get("release_id"))
     result: dict[str, Any] = {}
 
     def stage() -> None:

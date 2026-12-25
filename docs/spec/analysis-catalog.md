@@ -165,7 +165,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `build_environment.opengwasdb_version`, the engine that wrote the Store,
   and from `observed`: `n_analyses`,
   `n_variants`, `n_associations`, `store_bytes`, `has_hm3`, `has_rho`,
-  `n_top_hits`, `format_version`, `reference_assembly`).
+  `n_top_hits`, `format_version`, `reference_assembly`, and `release_id`).
   `completion_state` is the state of the Store users can query, the one
   `register` recorded as `observed.completion_state`, read by the same rule as
   `stores.tsv` (`ogstores.bundle.published_completion_state`, #307). It is never
@@ -173,7 +173,16 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `reference_completed` from the start while its Observed-Only Store is served
   (ADR 0037), so the declaration would describe a Store that does not yet exist
   beside counts from the one that does (stores#611). A record whose state
-  contradicts its bundle, or is not a documented state, refuses the Store. `has_hm3` and
+  contradicts its bundle, or is not a documented state, refuses the Store.
+  `release_id` is the release the Validation Record served, so a reader pinned
+  to a catalog version can tell its release from a later one and refuse rather
+  than read it (`ogstores.release_identity.read_pinned`, which holds that Store still while it is read, #627). `ogstores.bundle.registered_release_id` reads it, inside the catalog's import surface: `observed.release_id`, else the record's
+  rewrite, Increment or addition id; a record from before #627 that states
+  none has it implied by `observed.completion_state` (`<id>-completed` for a
+  release that completed its own Store, `<id>` otherwise). Readers outside
+  this repository that pin a catalog version (the OpenGWAS API and its query
+  clients) need to pin `(store_id, release_id)` and refuse another release;
+  that change is theirs to make. It is `NULL` for a Store whose record served nothing. `has_hm3` and
   `has_rho` are `1`, `0`, or `NULL` when the record does not say (`CHECK (... IN (0, 1))`, which admits `NULL`), and
   `n_top_hits` is the record's threshold-to-count mapping as compact JSON
   `TEXT`, `NULL` until opengwas/opengwasdb#488 reports the counts (#502). A
@@ -231,7 +240,16 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   Store path now holds another `release_id`, its measurements are likewise
   absent for this registered release: the Catalog never relabels a later
   physical release's values under the earlier one (#627). A present malformed
-  value refuses the whole Store under decision rule 9. For each Store the
+  value refuses the whole Store under decision rule 9.
+  `sample_size_scope` is a Release Manifest column that the build decides. The
+  generator emits `analysis_level` for every row, and the engine marks an
+  Analysis `variant_level` when it stores that Analysis's per-variant N
+  (opengwasdb ADR 0117). So when the registered release's own table has the
+  column, its cell replaces the manifest's, and an empty cell is `NULL`. A
+  value other than `analysis_level` or `variant_level` refuses the Store. A
+  table without the column, or a path that now holds another release, leaves
+  the manifest's value (#618). Before this, the catalogue listed all 3,317
+  OGS-00011 Analyses as `analysis_level`, against 955 `variant_level` on disk. For each Store the
   builder pins its directory once and reads `manifest.json` and `analyses.tsv`
   into one in-memory snapshot; hashing, the identity check and parsing all use
   those same bytes. A concurrently changed or unreadable snapshot is retried
@@ -407,6 +425,16 @@ the file is laid out to need few of them:
   directory itself are fsynced; after it `versions/` is, and after the `current`
   swap `catalog/` is. A host crash cannot leave a torn version, which is
   immutable and so would never be rebuilt.
+- **One promotion at a time, forward only** (#619): a build holds
+  `catalog/.promotion.lock` (an exclusive `flock`) from reading `current` to
+  moving it, so a concurrent build waits for its turn. It reads the registry's
+  commit first, so a dirty registry refuses before anything is written. Before
+  `current` moves, `publish.require_forward` requires the registry's commit to
+  contain the commit the current version records (`git merge-base
+  --is-ancestor`). A build from a checkout made before another Store's release
+  landed is refused, naming both commits, and `current` stays. Promoting it
+  would drop that release from the catalogue. A registry outside git records no
+  commit, and nothing is ordered.
 - **Retention**: the 5 most recent versions (by `built_at`) are kept; the
   version `current` names is never deleted.
 - **`report.md`**: the registered, listed, placeholder, excluded and refused

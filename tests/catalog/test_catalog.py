@@ -217,6 +217,56 @@ class TempDirCase(unittest.TestCase):
         return os.readlink(self.root / "catalog" / "current")
 
 
+class SampleSizeScopeTest(TempDirCase):
+    """The catalogue carries every Analysis's `sample_size_scope`, `variant_level` included
+    (opengwasdb ADR 0117: a Dense or Hybrid release that keeps per-variant N)."""
+
+    def test_every_analysis_has_its_scope_and_a_variant_level_one_keeps_its_sample_size(self) -> None:
+        write_bundle(self.registry, "OGS-00001", layout="dense", rows=[
+            analysis_row("A1"),
+            analysis_row("A2", sample_size_scope="variant_level", sample_size="9000"),
+        ])
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, sample_size_scope, sample_size FROM analyses ORDER BY id"),
+            [("A1", "analysis_level", 1000), ("A2", "variant_level", 9000)],
+        )
+        self.assertEqual(
+            query(self.root, "SELECT COUNT(*) FROM analyses WHERE sample_size_scope IS NULL"), [(0,)]
+        )
+
+
+    def test_the_built_release_decides_the_scope_not_the_manifest(self) -> None:
+        # #618's 955: the generator emits `analysis_level` for every row, and the build
+        # stores per-variant N, `variant_level`, where the source carries it.
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "sample_size_scope": "variant_level"},
+            {"analysis_id": "A2", "sample_size_scope": "analysis_level"},
+            {"analysis_id": "A3", "sample_size_scope": ""},
+        ], columns=("sample_size_scope",))
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, sample_size_scope FROM analyses ORDER BY id"),
+            [("A1", "variant_level"), ("A2", "analysis_level"), ("A3", None)],
+        )
+
+    def test_a_scope_the_engine_does_not_define_refuses_the_store(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "sample_size_scope": "per_cohort"}],
+                             columns=("sample_size_scope",))
+        self.build()
+        self.assertEqual(query(self.root, "SELECT decision FROM selection"), [("refused",)])
+
+    def test_another_physical_release_leaves_the_manifest_scope(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        path = write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "sample_size_scope": "variant_level"}],
+                                    columns=("sample_size_scope",))
+        (path.parent / "manifest.json").write_text(json.dumps({"release_id": "OGS-00001-later"}), encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, "SELECT sample_size_scope FROM analyses"), [("analysis_level",)])
+
+
 class BuiltAnalysisColumnsTest(TempDirCase):
     """The five 0.4.0 measurements come from each built Store's own analyses.tsv (#616)."""
 
@@ -435,6 +485,12 @@ class InterruptedStoreReplacementTest(TempDirCase):
         partial = paths.partial_store_path(self.store_id, root=self.root)
         shutil.copytree(table.parent, partial)
         (partial / "analyses.tsv").write_text("analysis_id\tn_loci_5e8\nA1\t9\n", encoding="utf-8")
+        # The staged Store here is two files, not a Store an engine can verify, and these
+        # tests are about what the catalogue reads, not the marker's identity (#627): the
+        # branch's publication recovery refuses a marker with no verified identity.
+        patcher = mock.patch.object(register.release_identity, "verify_staged")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def interrupt_at_store_set_aside(self) -> None:
         validation_path = self.registry / self.store_id / "validation.yaml"
@@ -752,6 +808,17 @@ class StoreFactsTest(TempDirCase):
             query(self.root, "SELECT store_id, store_bytes, has_hm3, has_rho, n_top_hits FROM stores "
                              "ORDER BY store_id"),
             [("OGS-00001", 987654, 1, 0, '{"5e-06":31,"5e-08":4}'), ("OGS-00002", None, None, None, None)],
+        )
+
+    def test_each_store_row_names_the_release_its_record_served(self) -> None:
+        """A pinned catalog version names each Store's release, so a reader can refuse another one (#627)."""
+        write_bundle(self.registry, "OGS-00001", observed_extra={"release_id": "OGS-00001-r2"})
+        # Recorded before #627: an Observed-Only release served its Store id.
+        write_bundle(self.registry, "OGS-00002")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT store_id, release_id FROM stores ORDER BY store_id"),
+            [("OGS-00001", "OGS-00001-r2"), ("OGS-00002", "OGS-00002")],
         )
 
     def test_the_flag_columns_hold_only_0_1_or_null(self) -> None:
@@ -1289,6 +1356,62 @@ class VersionsTest(TempDirCase):
         (stale / "junk").write_text("left by a crashed build")
         self.build()
         self.assertEqual(self.versions(), [probe.version])
+
+
+class ForwardPromotionTest(TempDirCase):
+    """Catalogue promotion is serialised and only moves forward, so a concurrent release is never dropped (#619)."""
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", *args],
+                              cwd=cwd or self.tmp, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git("init", "-q")
+        write_bundle(self.registry, "OGS-00001")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one")
+        self.first = self.git("rev-parse", "HEAD")
+
+    def test_a_build_from_a_checkout_without_a_landed_release_is_not_promoted(self) -> None:
+        old = self.tmp / "old"
+        self.git("worktree", "add", "-q", "--detach", str(old), self.first)
+        write_bundle(self.registry, "OGS-00002")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "another Store's release lands")
+        landed = build_catalog(self.registry, self.root)
+        write_bundle(old / "stores", "OGS-00001", rows=[analysis_row("A1", source_label="edited"), analysis_row("A2")])
+        self.git("add", "-A", cwd=old)
+        self.git("commit", "-qm", "an older checkout's change", cwd=old)
+        with self.assertRaisesRegex(CatalogError, "does not contain: promoting would drop what that commit published"):
+            build_catalog(old / "stores", self.root)
+        self.assertEqual(self.current(), f"versions/{landed.version}")
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1", source_label="edited"), analysis_row("A2")])
+        self.git("add", "-A")
+        self.git("commit", "-qm", "the change, on top of the landed release")
+        forward = build_catalog(self.registry, self.root)
+        self.assertTrue(forward.repointed)
+        self.assertEqual(sorted(r[0] for r in query(self.root, "SELECT DISTINCT store_id FROM analyses")),
+                         ["OGS-00001", "OGS-00002"])
+
+    def test_a_concurrent_build_waits_for_the_promotion_lock(self) -> None:
+        import threading
+        import time
+        from analysis_catalog import publish
+        released = threading.Event()
+
+        def hold() -> None:
+            with publish.promotion_lock(self.root):
+                time.sleep(0.6)
+            released.set()
+
+        holder = threading.Thread(target=hold)
+        holder.start()
+        time.sleep(0.1)
+        build_catalog(self.registry, self.root)
+        self.assertTrue(released.is_set(), "the build ran while another held the promotion lock")
+        holder.join()
 
 
 class ScaleTest(TempDirCase):

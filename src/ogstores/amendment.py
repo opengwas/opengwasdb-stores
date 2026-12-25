@@ -62,6 +62,22 @@ without that composed pair, at the record's own root, matches
 too, the plan may also differ by the coverage pair. A record that names an
 Admission record, at any path, is compared whole. `register`'s drift check
 tolerates the same pair (`plan.planned_before_admission_record`).
+
+A third follows from ADR 0045 §§1, 5 and 7 (#618). An accepted Increment drop of
+the last Analysis a bundle's generated not-imputed table names removes the table
+and its binding, so the plan stops composing `--not-imputed`. The original
+`complete` record, which stays the Store's data lineage, still names the staged
+copy. The publication that made the change recorded it
+(`increment.not_imputed_change`), in the Increment's `published` block and the
+register record's `increments` entry. While that lineage is live, the record may
+differ from the plan by exactly that pair at the record's own root
+(`_not_imputed_removal`), and the bundle must declare the binding the lineage
+left (`_not_imputed_lineage_changes`). Without such evidence, every difference is
+compared whole, as before. `register`'s drift check is unchanged. A gated
+completion's own evidence names the table it read: before any change is
+recorded, the bundle must still bind that digest, so a table regenerated under
+the same path is refused before a drop can publish from it
+(`_producer_read_other_table`).
 """
 
 from __future__ import annotations
@@ -71,7 +87,8 @@ import json
 import os
 import shutil
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +100,7 @@ from ogstores.plan import (
     ASSOCIATION_COVERAGE_FLAG,
     BUILD_PHASE,
     COMPLETION_PHASE,
+    NOT_IMPUTED_FLAG,
     REGISTER_STEPS,
     Step,
     plan,
@@ -99,6 +117,10 @@ INDEL_ORDER_RULE: str = "variant_table.indel_order"
 #: The flag #341 added to every Ragged build step, in both renderings a recipe
 #: or a plan may use (`--flag value` and `--flag=value`).
 COVERAGE_FLAG: str = f"--{ASSOCIATION_COVERAGE_FLAG}"
+
+
+#: The flag a completion is given a bundle's generated not-imputed table by (#618).
+NOT_IMPUTED_OPTION: str = f"--{NOT_IMPUTED_FLAG}"
 
 
 class AmendmentError(RuntimeError):
@@ -257,6 +279,172 @@ def _indel_order_changes(b: Bundle, register: dict[str, Any]) -> list[str]:
     return []
 
 
+@dataclass(frozen=True)
+class _NotImputedLineage:
+    """What the live lineage's publications say of the generated not-imputed declaration (#618).
+
+    `original` is the binding the first recorded change replaced, the
+    declaration the original completion was given; `active` the binding the
+    last one left, None once its last name was dropped; `by` that increment.
+    """
+
+    original: str
+    active: str | None
+    by: str
+
+
+def _not_imputed_lineage(b: Bundle, register: dict[str, Any]) -> tuple[_NotImputedLineage | None, list[str]]:
+    """The live lineage's record of changes to the generated not-imputed declaration, and why it cannot be read (#618).
+
+    The lineage is the register record's `increments` list (ADR 0045 §5). An
+    entry carries `not_imputed` only when its publication's fold changed the
+    declaration (`increment.not_imputed_change`), and its Increment Bundle's
+    `published` block must carry the same evidence, naming only Analyses that
+    increment drops. Each change must start from the binding the last one
+    left, so the chain runs from the original declaration to the active one.
+    Entries without evidence, an unrelated Increment's or one published
+    before #618, change nothing. No `increments` list, as a forced rebuild
+    leaves (ADR 0045 §1), is no lineage: None.
+    """
+    entries = (register or {}).get("increments")
+    if not isinstance(entries, list) or not entries:
+        return None, []
+    store_id = b.store_id
+    key = increment_module.NOT_IMPUTED_EVIDENCE_KEY
+    where = f"{store_id}: completion phase: the not-imputed lineage cannot be compared"
+    increments, problems = increment_module.scan(b)
+    if problems:
+        return None, [f"{where}: {problem}" for problem in problems]
+    published = {inc.number: inc for inc in increments if inc.status == "published"}
+    lineage: _NotImputedLineage | None = None
+    changes: list[str] = []
+    for entry in entries:
+        recorded = entry.get(key) if isinstance(entry, dict) else None
+        number = entry.get("increment") if isinstance(entry, dict) else None
+        inc = published.get(number) if type(number) is int else None
+        declared = (inc.document.get("published") or {}).get(key) if inc is not None else None
+        if recorded is None and declared is None:
+            continue
+        if inc is None:
+            changes.append(f"{where}: the register record's increment {number!r} records `{key}`, but no "
+                           "published Increment Bundle has that number")
+            continue
+        name = increment_module.directory_name(inc.number)
+        if recorded != declared:
+            changes.append(f"{where}: increment {name} recorded `{key}` {declared!r} in its declaration but "
+                           f"{recorded!r} in the register record")
+            continue
+        if invalid := increment_module.not_imputed_evidence_errors(recorded, inc.drop_ids):
+            changes += [f"{where}: increment {name}'s `{key}` {problem}" for problem in invalid]
+            continue
+        if lineage is not None and recorded["sha256_before"] != lineage.active:
+            changes.append(
+                f"{where}: increment {name} changed the not-imputed declaration from {recorded['sha256_before']}, "
+                f"but increment {lineage.by} left it at {lineage.active or 'none'}"
+            )
+            continue
+        lineage = _NotImputedLineage(
+            original=lineage.original if lineage is not None else recorded["sha256_before"],
+            active=recorded["sha256_after"], by=name,
+        )
+    return (None if changes else lineage), changes
+
+
+def _not_imputed_lineage_changes(b: Bundle, lineage: _NotImputedLineage) -> list[str]:
+    """The bundle must declare the not-imputed table its live lineage left, and nothing else (#618).
+
+    A table restored, rebound to other bytes under the same filename, or
+    removed with no publication recording it, is a recipe change the lineage
+    does not explain.
+    """
+    try:
+        bound = bundle_module.not_imputed_binding(b.build)
+    except ValueError as exc:
+        return [f"{b.store_id}: completion phase: {exc}"]
+    if bound == lineage.active and (lineage.active is not None or not bundle_module.declares_not_imputed(b)):
+        return []
+    return [
+        f"{b.store_id}: completion phase: build.yaml binds {bundle_module.NOT_IMPUTED_SIDECAR} to "
+        f"{bound or 'nothing'}, but increment {lineage.by}'s publication left "
+        f"{lineage.active or 'no table'}; {INCREMENT_POINTER}"
+    ]
+
+
+def _producer_read_other_table(
+    b: Bundle, record: dict[str, Any], record_root: Path, lineage: _NotImputedLineage | None,
+) -> str | None:
+    """Why a completion record's own evidence contradicts the declaration it should have read, or None (#618).
+
+    A gated completion's evidence names the content of each input it read
+    (`release_identity.input_evidence`). When it names the staged table, that
+    digest is the original declaration. Before the live lineage records any
+    change, the bundle must still bind it: a table regenerated under the same
+    path leaves the argv as it was, so only this names it. Once a change is
+    recorded, the first change must have replaced it, and the chain holds the
+    binding from there. A record without such evidence, or a bundle that
+    declares no table and has no lineage (a recipe's own file, held by the
+    sequence evidence), says nothing here.
+    """
+    evidence = record.get("evidence")
+    inputs = evidence.get("inputs") if isinstance(evidence, dict) else None
+    if not isinstance(inputs, list):
+        return None
+    table = str(paths.not_imputed_path(b.store_id, root=record_root))
+    read_items = [item for item in inputs if isinstance(item, dict) and item.get("path") == table]
+    if not read_items:
+        return None
+    digest = read_items[0].get("digest")
+    read = digest.get("sha256") if isinstance(digest, dict) else None
+    if lineage is not None:
+        if read == lineage.original:
+            return None
+        return (
+            f"{b.store_id}: completion phase: the completion read {table} with sha256 {read!r}, but the "
+            f"lineage's first change to the not-imputed declaration replaced {lineage.original}"
+        )
+    try:
+        bound = bundle_module.not_imputed_binding(b.build)
+    except ValueError as exc:
+        return f"{b.store_id}: completion phase: {exc}"
+    if bound is None or read == bound:
+        return None
+    return (
+        f"{b.store_id}: completion phase: the completion read {table} with sha256 {read!r}, but build.yaml "
+        f"binds {bound}: the not-imputed declaration changed since the Store was made, and no publication "
+        f"records the change; {INCREMENT_POINTER}"
+    )
+
+
+def _names_not_imputed(argv: list[str]) -> bool:
+    """Whether `argv` gives a completion a not-imputed table, in either spelling."""
+    return any(token == NOT_IMPUTED_OPTION or token.startswith(f"{NOT_IMPUTED_OPTION}=") for token in argv)
+
+
+def _not_imputed_removal(
+    planned: list[str], recorded: list[str], b: Bundle, record_root: Path, lineage: _NotImputedLineage | None,
+) -> bool:
+    """Whether `recorded` is `planned` with the generated table the live lineage removed (#618).
+
+    True only when the live lineage records the drop of the table's last name
+    (`active` is None), the bundle declares no table and the plan names no
+    `--not-imputed`, and the recorded argv names it exactly once, as the
+    staged copy at the record's own root, and is otherwise the plan. Every
+    other difference, an explicit file at that path included, is compared
+    whole.
+    """
+    if lineage is None or lineage.active is not None or bundle_module.declares_not_imputed(b):
+        return False
+    if _names_not_imputed(planned):
+        return False
+    named = [i for i, token in enumerate(recorded) if token.startswith(NOT_IMPUTED_OPTION)]
+    if len(named) != 1 or recorded[named[0]] != NOT_IMPUTED_OPTION or named[0] + 1 >= len(recorded):
+        return False
+    at = named[0]
+    if recorded[at + 1] != str(paths.not_imputed_path(b.store_id, root=record_root)):
+        return False
+    return [*recorded[:at], *recorded[at + 2:]] == planned
+
+
 def _phase_changes(
     b: Bundle, phase: str, register: dict[str, Any], inputs: list[Path], root: Path
 ) -> list[str]:
@@ -272,10 +460,21 @@ def _phase_changes(
     phase_plan = planned_at(_record_root(register, store_id, root))
     if not phase_plan:
         return [f"{store_id}: its {phase} phase is published, but the bundle no longer plans one"]
+    lineage, changes = (
+        _not_imputed_lineage(b, register) if phase == COMPLETION_PHASE and register.get("success") is True
+        else (None, [])
+    )
+    if lineage is not None:
+        changes += _not_imputed_lineage_changes(b, lineage)
     planned = [name for name in phase_plan if name in STORE_WRITING_STEPS]
     registered = [p.stem for p in inputs]
+    if corrected_by(register, inputs):
+        # An accepted same-ID correction published this phase's Store (ADR 0045, 17 Dec 2026, #619): its
+        # review stands where the producing step would, bound by the acceptance, not by an argv. The
+        # planned producer has no record to compare; the recipe's other Store-writing steps still do.
+        planned = [name for name in planned if name not in run.STORE_PRODUCING_STEPS]
     registered = [name for name in registered if name in STORE_WRITING_STEPS]
-    changes = [
+    changes += [
         f"{store_id}: {phase} phase step {name!r} is planned, but its published release has no such step"
         for name in planned
         if name not in registered
@@ -296,7 +495,22 @@ def _phase_changes(
             continue
         record_root = _record_root(record, store_id, root)
         step = planned_at(record_root).get(name)
+        if phase == COMPLETION_PHASE and (read_other := _producer_read_other_table(b, record, record_root, lineage)):
+            changes.append(read_other)
+        if lineage is not None and lineage.active is None and step is not None and _names_not_imputed(step.argv):
+            # Whatever its path: the lineage removed the generated table, and a table the
+            # recipe names now is another decision, not the one the record names (#618).
+            changes.append(
+                f"{store_id}: {phase} phase step {name!r} names {NOT_IMPUTED_OPTION}, but increment "
+                f"{lineage.by}'s publication removed the generated {bundle_module.NOT_IMPUTED_SIDECAR}; "
+                f"{INCREMENT_POINTER}"
+            )
+            continue
         if step is None or step.argv == record["planned_argv"]:
+            continue
+        if _not_imputed_removal(step.argv, record["planned_argv"], b, record_root, lineage):
+            # The live lineage's publication recorded the drop of the generated
+            # table's last name; the original record still names it (#618).
             continue
         if _legacy_coverage_amendment(step.argv, record["planned_argv"], b):
             # Published before #341: its record names no coverage and the plan
@@ -310,6 +524,17 @@ def _phase_changes(
             f"{store_id}: {phase} phase step {name!r}: {run.argv_change(record['planned_argv'], step.argv)}"
         )
     return changes
+
+
+#: The step record a published same-ID correction leaves (`ogstores.publish_correction.CORRECTION_STEP`).
+CORRECTION_STEP: str = "correction"
+
+
+def corrected_by(register: Mapping[str, Any], inputs: list[Path]) -> bool:
+    """Whether a successful register record published a correction: its block names it, and it registered the review."""
+    block = register.get("correction")
+    return (register.get("success") is True and isinstance(block, Mapping) and block.get("producer") == CORRECTION_STEP
+            and CORRECTION_STEP in {p.stem for p in inputs})
 
 
 def _manifest_rows(path: Path) -> tuple[list[str], dict[str, dict[str, str]]]:
@@ -383,6 +608,16 @@ def _recorded_work_files(
     except ValueError as exc:
         return [f"{b.store_id}: membership cannot be compared: {exc}"]
     entries = (register or {}).get("increments")
+    correction = (register or {}).get("correction")
+    if not entries and isinstance(correction, Mapping) and correction.get("producer") == CORRECTION_STEP:
+        # A correction rewrote both files inside its publication and recorded them (#619).
+        found: list[str] = []
+        for path, key in ((manifest_p, "manifest_sha256"), (sidecar_p, "exclusions_sha256")):
+            actual = resources.sha256_file(path) if path.is_file() else None
+            if actual != correction.get(key):
+                found.append(f"{b.store_id}: membership: {path} is not the file the correction's publication "
+                             f"recorded (sha256 {actual}, recorded {correction.get(key)!r}): no publication wrote it")
+        return found
     if not entries:
         return []
     entry = entries[-1] if isinstance(entries, list) and isinstance(entries[-1], dict) else {}
@@ -426,11 +661,38 @@ def increment_work_current(b: Bundle, artifact_root: Path | str) -> bool:
         return False
     try:
         recorded = _publishing_register(b, root)
-        if not recorded or recorded.get("success") is not True or not recorded.get("increments"):
+        if not recorded or recorded.get("success") is not True:
+            return False
+        corrected = corrected_by(recorded, [Path(str(i)) for i in recorded.get("inputs") or []])
+        if not (recorded.get("increments") or corrected):
             return False
         return not _recorded_work_files(b, root, manifest_p, sidecar_p, register=recorded)
     except (OSError, ValueError):
         return False
+
+
+def correction_current(b: Bundle, artifact_root: Path | str) -> bool:
+    """Whether an accepted same-ID correction published the release's completion phase, as its records say (#619).
+
+    The correction stands as the phase's producer (ADR 0045, 17 Dec 2026): its
+    completion register record names it (`corrected_by`), its `correction`
+    step record is beside it, nothing is pending, and the `work/` files are the
+    ones it recorded. The workflow then schedules nothing of the phase on its
+    account (`workflow/Snakefile`, `last_step_record`); a forced run rebuilds
+    it as before.
+    """
+    root = Path(artifact_root)
+    if os.path.lexists(paths.publication_marker(b.store_id, root)):
+        return False
+    try:
+        recorded = _read_record(paths.record_path(b.store_id, REGISTER_STEPS[COMPLETION_PHASE], root=root))
+    except ValueError:
+        return False
+    if not recorded or not corrected_by(recorded, [Path(str(i)) for i in recorded.get("inputs") or []]):
+        return False
+    if not paths.record_path(b.store_id, CORRECTION_STEP, root=root).is_file():
+        return False
+    return increment_work_current(b, root)
 
 
 def membership_changes(b: Bundle, artifact_root: Path | str) -> list[str]:
@@ -534,6 +796,7 @@ def increment_changes(
 
     try:
         texts = increment_module.fold(b, number)
+        removed = increment_module.fold_removals(b, number)
     except increment_module.IncrementError as exc:
         return [f"{store_id}: increment {name} cannot fold: {exc}"]
     with tempfile.TemporaryDirectory() as scratch:
@@ -553,6 +816,14 @@ def increment_changes(
             except paths.StageIsolationError as exc:
                 return [f"{store_id}: increment {name} cannot fold {relative}: {exc}"]
             destination.write_text(text, encoding="utf-8")
+        for relative in removed:
+            # Only a not-imputed table whose last name the increment drops (#618).
+            destination = folded_root / relative
+            try:
+                paths.require_unlinked_stage_path(destination, folded_root)
+            except paths.StageIsolationError as exc:
+                return [f"{store_id}: increment {name} cannot fold {relative}: {exc}"]
+            destination.unlink()
         folded = bundle_module.load(store_id, registry_root=folded_root.parent)
         errors = list(bundle_module.check(folded))
         if errors:

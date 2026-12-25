@@ -27,10 +27,12 @@ import csv
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from ogstores import bundle as bundle_module
 from ogstores import manifest, resources
@@ -41,6 +43,10 @@ INCREMENT_FILE: str = "increment.yaml"
 SOURCE_RECORD_FILE: str = "source-record.json"
 ANALYSES_FILE: str = "analyses.tsv"
 SIDECARS_DIRNAME: str = "sidecars"
+#: The declaration of a same-ID correction (ADR 0045, 17 December amendment). Its presence alone,
+#: whatever its value, refuses the contract and the fold: only `ogstores.correction` reads it, and
+#: folds it in memory; no route applies one yet (#626).
+CORRECTIONS_KEY: str = "corrections"
 
 STATUSES: tuple[str, ...] = ("candidate", "accepted", "published", "withdrawn")
 OPEN_STATUSES: frozenset[str] = frozenset({"candidate", "accepted"})
@@ -60,6 +66,11 @@ PUBLISHED_KEYS: tuple[str, ...] = (
     "release_id", "source_release_id", "increment_release_id", "source_fingerprint", "published_at",
     "archive", "manifest_sha256", "exclusions_sha256",
 )
+#: The `published` key under which a publication records how its drops changed the bundle's
+#: generated not-imputed declaration (#618): ``{sha256_before, removed, sha256_after}``
+#: (:func:`not_imputed_change`). The register record's `increments` entry carries the same.
+NOT_IMPUTED_EVIDENCE_KEY: str = "not_imputed"
+NOT_IMPUTED_EVIDENCE_FIELDS: tuple[str, ...] = ("sha256_before", "removed", "sha256_after")
 #: The attested keys of `source-record.json`, as ADR 0109 §9 names them.
 SOURCE_RECORD_KEYS: tuple[str, ...] = (
     "rsid_conflict_policy", "source_assembly", "variant_reference_sha256", "reference_panel_sha256",
@@ -86,6 +97,11 @@ CPRA_DBSNP_INPUTS: frozenset[str] = frozenset(f"dbsnp/{name}" for name in (
 
 #: The per-Analysis sidecars the contract ties to an increment's rows (`bundle._check_quality_checks`).
 ANCESTRY_SIDECAR: str = "sidecars/ancestry.tsv"
+#: Sidecars with one row per Analysis (docs/release-metadata-schema.md), by file name; others may hold several.
+ONE_ROW_SIDECARS: frozenset[str] = frozenset(Path(p).name for p in (
+    bundle_module.QUALITY_CHECKS_SIDECAR, ANCESTRY_SIDECAR, "sidecars/sd_estimation.tsv",
+    "sidecars/analysis_targets.tsv",
+))
 #: Columns of a sidecar row that name the Analysis rather than give evidence about it.
 IDENTITY_COLUMNS: frozenset[str] = frozenset({"analysis_id", "source_analysis_id"})
 #: Sidecars an increment keeps to itself: inventory-scoped, not per-Analysis evidence, so never folded.
@@ -140,6 +156,11 @@ class Increment:
     @property
     def drop_ids(self) -> list[str]:
         return [str(d.get("analysis_id")) for d in self.drops]
+
+    @property
+    def declares_correction(self) -> bool:
+        """Whether `increment.yaml` has a `corrections` key, whatever its value."""
+        return CORRECTIONS_KEY in self.document
 
     @property
     def analyses_path(self) -> Path:
@@ -214,16 +235,72 @@ def scan(b: Bundle) -> tuple[list[Increment], list[str]]:
         if entry.is_symlink() or not entry.is_dir() or not _DIRECTORY_RE.fullmatch(entry.name):
             problems.append(f"{INCREMENTS_DIRNAME}/{entry.name} is not a four-digit increment directory")
             continue
-        document = bundle_module._read_yaml(entry / INCREMENT_FILE)
+        try:
+            document = _read_declaration(entry / INCREMENT_FILE)
+        except IncrementError as exc:
+            problems.append(f"{INCREMENTS_DIRNAME}/{entry.name}/{exc}")
+            continue
         if document is None:
             problems.append(f"{INCREMENTS_DIRNAME}/{entry.name} has no {INCREMENT_FILE}")
             continue
-        errors = [v for k, v in document.items() if k.startswith("__") and k.endswith("__")]
-        if errors:
-            problems.append(f"{INCREMENTS_DIRNAME}/{entry.name}/{INCREMENT_FILE} cannot be read: {errors[0]}")
-            continue
         found.append(Increment(int(entry.name), entry, document))
     return found, problems
+
+
+class _DeclarationLoader(yaml.SafeLoader):
+    """Refuse a repeated key in a declared correction before PyYAML keeps only the last (#626).
+
+    Only the `corrections` key and its entries are held to this, with their
+    keys as SafeLoader constructs them: merges (`<<`) expanded and every key
+    built by its own constructor, so a key repeated in a merged mapping,
+    written both there and directly, or written in any form SafeLoader reads
+    as the plain key, refuses too. Every other key of `increment.yaml` is read
+    as `bundle._read_yaml` always reads it.
+    """
+
+    def _keys(self, node: yaml.MappingNode) -> list[tuple[Any, yaml.Node, yaml.Node]]:
+        """`node`'s pairs with each key as SafeLoader will construct it: every one kept, none collapsed.
+
+        This is SafeLoader's own construction, done early: construction runs
+        `flatten_mapping` on these very nodes, a second run changes nothing,
+        and a key node built here is the object construction reuses.
+        """
+        self.flatten_mapping(node)
+        return [(self.construct_object(key), key, value) for key, value in node.value]
+
+    def _once(self, keys: list[tuple[Any, yaml.Node, yaml.Node]], message: str) -> None:
+        seen: set[Any] = set()
+        for key, node, _ in keys:
+            try:
+                repeated = key in seen
+            except TypeError:  # unhashable: construction refuses it as it always has
+                continue
+            if repeated:
+                raise yaml.constructor.ConstructorError(None, None, message.format(key=key), node.start_mark)
+            seen.add(key)
+
+    def construct_document(self, node: yaml.Node) -> Any:
+        if isinstance(node, yaml.MappingNode):
+            named = [pair for pair in self._keys(node) if isinstance(pair[0], str) and pair[0] == CORRECTIONS_KEY]
+            self._once(named, f"{INCREMENT_FILE} holds the key {{key!r}} twice")
+            for _, _, value in named:
+                for entry in value.value if isinstance(value, yaml.SequenceNode) else []:
+                    if isinstance(entry, yaml.MappingNode):
+                        self._once(self._keys(entry), "a correction holds the key {key!r} twice")
+        return super().construct_document(node)
+
+
+def _read_declaration(path: Path) -> dict[str, Any] | None:
+    """`increment.yaml` read strictly, or None when it is absent; raises `IncrementError` when unreadable.
+
+    The one read of a declaration, for `scan` and the digest alike: neither
+    takes a read failure for a declaration.
+    """
+    document = bundle_module._read_yaml(path, loader=_DeclarationLoader)
+    errors = [v for k, v in (document or {}).items() if isinstance(k, str) and k.startswith("__") and k.endswith("__")]
+    if errors:
+        raise IncrementError(f"{INCREMENT_FILE} cannot be read: {errors[0]}")
+    return document
 
 
 def load(b: Bundle) -> list[Increment]:
@@ -287,7 +364,7 @@ def content_sha256(directory: Path | str) -> str:
 
     A sorted listing of ``<sha256>  <relative path>`` for every file except
     ``increment.yaml``, plus ``<sha256>  increment.yaml#declaration`` for the
-    declaration's canonical digest. A symbolic link refuses.
+    declaration's canonical digest. A symbolic link, or a declaration that is absent or unreadable, refuses.
     """
     root = Path(directory)
     lines: list[str] = []
@@ -298,7 +375,12 @@ def content_sha256(directory: Path | str) -> str:
         if not path.is_file() or relative == INCREMENT_FILE:
             continue
         lines.append(f"{resources.sha256_file(path)}  {relative}")
-    document = bundle_module._read_yaml(root / INCREMENT_FILE) or {}
+    try:
+        document = _read_declaration(root / INCREMENT_FILE)
+    except IncrementError as exc:
+        raise IncrementError(f"{root}: {exc}") from None
+    if document is None:
+        raise IncrementError(f"{root} has no {INCREMENT_FILE}; the digest covers the declaration too")
     lines.append(f"{declaration_sha256(document)}  {INCREMENT_FILE}#declaration")
     lines.sort(key=lambda line: line.split("  ", 1)[1])
     return hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest()
@@ -317,10 +399,15 @@ def _read_table(path: Path) -> tuple[list[str], list[list[str]]]:
 
 
 def _lines(path: Path) -> list[str]:
+    """`path`'s physical TSV records, the ones `bundle.read_sidecar_rows` reads.
+
+    Only a newline ends a record: a line separator such as U+2028 inside a
+    field stays in its row, where `str.splitlines` would cut it in two.
+    """
     text = path.read_text(encoding="utf-8")
     if text and not text.endswith("\n"):
         raise IncrementError(f"{path} does not end in a newline")
-    return text.splitlines()
+    return text.split("\n")[:-1]
 
 
 def _excluded(row: Mapping[str, str], index: int) -> bool:
@@ -409,6 +496,11 @@ def _check_declaration(b: Bundle, inc: Increment) -> list[str]:
             for key in ("manifest_sha256", "exclusions_sha256"):
                 if not isinstance(published[key], str) or not _SHA256_RE.fullmatch(published[key]):
                     errors.append(f"{where}: `published.{key}` is not a sha256")
+            if NOT_IMPUTED_EVIDENCE_KEY in published:
+                errors += [
+                    f"{where}: `published.{NOT_IMPUTED_EVIDENCE_KEY}` {problem}"
+                    for problem in not_imputed_evidence_errors(published[NOT_IMPUTED_EVIDENCE_KEY], inc.drop_ids)
+                ]
     elif published not in (None, {}):
         errors.append(f"{where}: only a published increment carries a `published` block")
     return errors
@@ -745,11 +837,14 @@ def _check_drops(inc: Increment, ids: list[str], admitted_in_bundle: set[str]) -
 
 
 def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[str, str]]],
-                  bundle_order: list[str], later_drops: dict[str, int]) -> tuple[list[str], list[int]]:
+                  bundle_order: list[str], later_drops: dict[str, int],
+                  superseded: Collection[str] = ()) -> tuple[list[str], list[int]]:
     """A published increment's rows are in the bundle, as declared, and its drops are excluded.
 
     Returns the errors and the positions its rows hold in `analyses.tsv`, which
-    the caller holds to increment order across increments.
+    the caller holds to increment order across increments. A row a later
+    declared correction replaced (`superseded`) stays in this increment as its
+    predecessor's evidence, and is not looked for in the bundle.
     """
     where = f"increment {directory_name(inc.number)}"
     errors: list[str] = []
@@ -760,6 +855,8 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
     positions: list[int] = []
     for r in rows:
         analysis_id = r.get("analysis_id", "")
+        if analysis_id in superseded:
+            continue
         found = bundle_rows.get(analysis_id) or []
         expected = {k: v for k, v in r.items() if k != "analysis_index"}
         if analysis_id in later_drops:
@@ -786,10 +883,38 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
 
 
 def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
-    """Every error in `b`'s increments; empty when it has none or all are valid (ADR 0045 §4)."""
+    """Every error in `b`'s increments; empty when it has none or all are valid (ADR 0045 §4).
+
+    An increment with a `corrections` key is refused, whatever its value: no route applies one yet.
+    """
+    return _contract(b, corrections=None).errors
+
+
+@dataclass(frozen=True)
+class _Contract:
+    """The contract's verdict, and the bundle rows it judged, for `ogstores.correction` to reuse."""
+
+    errors: list[str]
+    header: list[str]
+    rows: list[dict[str, str]]
+    admitted: frozenset[str]
+
+
+def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
+              withdrawn: Mapping[int, frozenset[str]] | None = None) -> _Contract:
+    """The contract, with the corrections `ogstores.correction` validated, or none (`check`).
+
+    `corrections` maps a number to the ids that increment's validated
+    declaration replaces. Only those ids are spared §2's refusal of an id
+    already held, and a published increment's row a later published
+    correction replaced is not looked for. With `None`, any `corrections`
+    key refuses. `withdrawn` maps a withdrawn increment's number to the ids
+    its well-formed declaration names and its rows carry: they are spared
+    §2's refusal and nothing else, so the withdrawn history is kept.
+    """
     increments, errors = scan(b)
     if not increments and not errors:
-        return []
+        return _Contract([], [], [], frozenset())
     errors += eligibility_errors(b, opening=any(inc.is_open for inc in increments))
     numbers = [inc.number for inc in increments]
     if numbers != list(range(1, len(numbers) + 1)):
@@ -807,7 +932,7 @@ def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
     try:
         header, body = _read_table(b.analyses_path)
     except (IncrementError, OSError) as exc:
-        return [*errors, f"increments cannot be checked against analyses.tsv: {exc}"]
+        return _Contract([*errors, f"increments cannot be checked against analyses.tsv: {exc}"], [], [], frozenset())
     rows = [dict(zip(header, r)) for r in body]
     bundle_rows: dict[str, list[dict[str, str]]] = {}
     for r in rows:
@@ -816,6 +941,7 @@ def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
     admitted = {r.get("analysis_id", "") for i, r in enumerate(rows) if not _excluded(r, i)}
 
     registered = set(order)
+    published_numbers = {inc.number for inc in increments if inc.status == "published"}
     drop_owner: dict[str, int] = {}
     for inc in increments:
         if inc.status == "published":
@@ -825,12 +951,20 @@ def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
     last_position = -1
     for inc in increments:
         errors += _check_declaration(b, inc)
+        if corrections is None and inc.declares_correction:
+            errors.append(
+                f"increment {directory_name(inc.number)} declares a correction (`{CORRECTIONS_KEY}`); no route "
+                "applies one yet (ADR 0045, 17 December amendment; #626), so it may only be rehearsed in memory"
+            )
         # An open increment's ids must be new to the bundle and to every earlier increment.
         others = registered | {
             a for other in increments if other.number < inc.number and other.status != "withdrawn"
             for a in _safe_ids(other)
         }
-        row_errors, ids, added = _check_rows(b, inc, header, others, admitted)
+        replacing = (corrections or {}).get(inc.number, frozenset())
+        if inc.status == "withdrawn":
+            replacing = (withdrawn or {}).get(inc.number, frozenset())
+        row_errors, ids, added = _check_rows(b, inc, header, others - replacing, admitted)
         errors += row_errors
         errors += _check_drops(inc, ids, admitted)
         errors += _check_sidecars(b, inc, ids)
@@ -839,7 +973,11 @@ def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
         errors += _check_source_record(b, inc)
         if inc.status == "published":
             later = {a: n for a, n in drop_owner.items() if n > inc.number}
-            fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later)
+            superseded = {
+                a for n, replaced in (corrections or {}).items() if n > inc.number and n in published_numbers
+                for a in replaced
+            }
+            fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later, superseded)
             errors += fold_errors
             if positions and positions[0] <= last_position:
                 errors.append(
@@ -847,7 +985,7 @@ def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
                     "of every earlier increment"
                 )
             last_position = max([last_position, *positions])
-    return errors
+    return _Contract(errors, header, rows, frozenset(admitted))
 
 
 def _safe_ids(inc: Increment) -> list[str]:
@@ -877,8 +1015,158 @@ def fold(b: Bundle, number: int) -> dict[str, str]:
     increment carries gains its rows; ``quality_checks.tsv`` sets each drop's
     exclusion columns and ``exclusions.tsv`` gains each drop's row. Every other
     byte is kept. Raises `IncrementError` for what cannot fold.
+
+    An increment with a `corrections` key refuses, whatever its value: only
+    `ogstores.correction.rehearse` folds a correction, after validating it.
     """
+    inc = _ordinary(b, number)
+    texts = _fold(b, inc, frozenset())
+    rebound, _removed, _change = _fold_not_imputed(b, inc)
+    return texts | rebound
+
+
+def fold_removals(b: Bundle, number: int) -> tuple[str, ...]:
+    """The bundle files increment `number`'s fold removes, by path relative to the bundle (#618).
+
+    Pure, like :func:`fold`, and only ever ``bundle.NOT_IMPUTED_SIDECAR``: an
+    accepted drop of the last Analysis the bundle's not-imputed table names
+    leaves no table, so the fold removes it and its build.yaml binding
+    (:func:`fold` rewrites build.yaml). Empty for every other increment.
+    """
+    return _fold_not_imputed(b, _ordinary(b, number))[1]
+
+
+def not_imputed_change(b: Bundle, number: int) -> dict[str, Any] | None:
+    """How increment `number`'s fold changes the bundle's generated not-imputed declaration, or None (#618).
+
+    Pure, like :func:`fold`. ``sha256_before`` is the binding the fold replaces,
+    ``removed`` the named Analyses its drops take out of the table, in the
+    table's order, and ``sha256_after`` the binding it leaves: ``None`` when
+    the last name goes, with the table and its binding. None when the fold
+    changes neither file. Increment publication records it in the same
+    transaction as the fold (``published.not_imputed`` and the register
+    record's `increments` entry); it is the evidence through which a later
+    plan is compared with the original completion record (`amendment`).
+    """
+    return _fold_not_imputed(b, _ordinary(b, number))[2]
+
+
+def not_imputed_evidence_errors(value: Any, drop_ids: Sequence[str]) -> list[str]:
+    """Why `value` is not a publication's not-imputed evidence for an increment dropping `drop_ids` (#618)."""
+    if not isinstance(value, Mapping) or set(value) != set(NOT_IMPUTED_EVIDENCE_FIELDS):
+        return [f"must be a mapping of exactly {', '.join(NOT_IMPUTED_EVIDENCE_FIELDS)}, not {value!r}"]
+    errors: list[str] = []
+    before, removed, after = (value[key] for key in NOT_IMPUTED_EVIDENCE_FIELDS)
+    if not _is_sha256(before):
+        errors.append(f"`sha256_before` {before!r} is not a sha256")
+    if after is not None and not _is_sha256(after):
+        errors.append(f"`sha256_after` {after!r} is neither a sha256 nor null")
+    elif after == before:
+        errors.append("`sha256_after` is `sha256_before`: a fold that changes no declaration records none")
+    if (
+        not isinstance(removed, list) or not removed or not all(isinstance(a, str) and a for a in removed)
+        or len(set(removed)) != len(removed)
+    ):
+        errors.append(f"`removed` {removed!r} is not a non-empty list of distinct analysis ids")
+    elif undeclared := [a for a in removed if a not in drop_ids]:
+        errors.append(f"`removed` names {', '.join(undeclared)}, which the increment does not drop")
+    return errors
+
+
+def _ordinary(b: Bundle, number: int) -> Increment:
+    """Increment `number`, refused if it declares a correction: only `correction.rehearse` folds one."""
     inc = get(b, number)
+    if inc.declares_correction:
+        raise IncrementError(
+            f"increment {directory_name(number)} declares a correction (`{CORRECTIONS_KEY}`); no route applies "
+            "one yet (ADR 0045, 17 December amendment; #626), so it may only be rehearsed in memory"
+        )
+    return inc
+
+
+def _fold_not_imputed(
+    b: Bundle, inc: Increment,
+) -> tuple[dict[str, str], tuple[str, ...], dict[str, Any] | None]:
+    """The not-imputed table and build.yaml an ordinary increment's drops fold into, what they remove, and how (#618).
+
+    The bundle's table names Analyses its completion leaves Observed-Only, and
+    the folded release builds a dropped Analysis no more (it stays an excluded
+    audit row). So a drop of a named Analysis takes its entry out of the
+    active table, rebound in build.yaml; the last entry's drop takes the table
+    and its binding. The table is held to its binding first. A drop of no named
+    Analysis, and a bundle that declares no table, change neither file. The
+    third value is :func:`not_imputed_change`'s evidence of the change.
+    """
+    dropped = {str(drop.get("analysis_id")) for drop in inc.drops}
+    if not dropped or not bundle_module.declares_not_imputed(b):
+        return {}, (), None
+    where = f"increment {directory_name(inc.number)}"
+    try:
+        named = bundle_module.bound_not_imputed(b) or {}
+    except ValueError as exc:
+        raise IncrementError(f"{where} cannot fold {bundle_module.NOT_IMPUTED_SIDECAR}: {exc}") from exc
+    kept = {analysis_id: reason for analysis_id, reason in named.items() if analysis_id not in dropped}
+    if kept == named:
+        return {}, (), None
+    data = bundle_module.render_not_imputed(kept) if kept else None
+    before = str(bundle_module.not_imputed_binding(b.build))
+    after = hashlib.sha256(data).hexdigest() if data is not None else None
+    recipe = _rebind_not_imputed(b.root / "build.yaml", before, after, where)
+    change = {"sha256_before": before, "removed": [a for a in named if a in dropped], "sha256_after": after}
+    if data is None:
+        return {"build.yaml": recipe}, (bundle_module.NOT_IMPUTED_SIDECAR,), change
+    return {"build.yaml": recipe, bundle_module.NOT_IMPUTED_SIDECAR: data.decode("utf-8")}, (), change
+
+
+def _rebind_not_imputed(path: Path, old: str, new: str | None, where: str) -> str:
+    """build.yaml's text with its ``not_imputed`` binding set to `new`, or removed; every other byte kept (#618).
+
+    The binding is the two lines Manifest Generation writes (``not_imputed:``
+    and an indented ``sha256: <old>``), edited in place, so a reviewed
+    recipe's comments and order are not re-rendered. Anything else refuses,
+    and the result must read as the old recipe with only that binding changed.
+    """
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    key = f"{bundle_module.NOT_IMPUTED_KEY}:"
+    at = [i for i, line in enumerate(lines) if line.rstrip("\r\n").rstrip() == key]
+    values = {f"sha256: {old}", f"sha256: '{old}'", f'sha256: "{old}"'}
+    if (
+        len(at) != 1 or at[0] + 1 >= len(lines) or lines[at[0] + 1].strip() not in values
+        or not lines[at[0] + 1][:1].isspace()
+        or (at[0] + 2 < len(lines) and lines[at[0] + 2][:1].isspace() and lines[at[0] + 2].strip())
+    ):
+        raise IncrementError(
+            f"{where} cannot rebind build.yaml's {bundle_module.NOT_IMPUTED_KEY}: it is not the two-line "
+            f"binding of sha256 {old} the generator writes"
+        )
+    i = at[0]
+    if new is None:
+        del lines[i:i + 2]
+    else:
+        indent = lines[i + 1][: len(lines[i + 1]) - len(lines[i + 1].lstrip())]
+        ending = lines[i + 1][len(lines[i + 1].rstrip("\r\n")):]
+        plain = yaml.safe_load(f"sha256: {new}") == {"sha256": new}
+        lines[i + 1] = f"{indent}sha256: {new if plain else repr(new)}{ending}"
+    result = "".join(lines)
+    before = yaml.safe_load(text)
+    expected = {k: v for k, v in before.items() if k != bundle_module.NOT_IMPUTED_KEY}
+    if new is not None:
+        expected[bundle_module.NOT_IMPUTED_KEY] = {"sha256": new}
+    if yaml.safe_load(result) != expected:
+        raise IncrementError(f"{where} cannot rebind build.yaml's {bundle_module.NOT_IMPUTED_KEY} in place")
+    return result
+
+
+def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]:
+    """`fold`'s one implementation. `replaced` is non-empty only from `ogstores.correction.rehearse`.
+
+    Each replaced Analysis's active row and per-Analysis sidecar rows are
+    swapped for the increment's, which follow the kept rows in the splice's
+    order (ADR 0112 §2: a replace is a drop and an add), and every row's
+    ``analysis_index`` is renumbered. No removal exclusion is written for it.
+    """
+    number = inc.number
     texts: dict[str, str] = {}
 
     lines = _lines(b.analyses_path)
@@ -901,24 +1189,47 @@ def fold(b: Bundle, number: int) -> dict[str, str]:
             "exclude_from_build": "true",
             "inclusion_reason": removed_reason(number, str(drop.get("reason"))),
         })
+    for analysis_id in replaced:
+        if analysis_id not in admitted:
+            raise IncrementError(
+                f"increment {directory_name(number)} replaces {analysis_id!r}, not an admitted Analysis: "
+                "a correction never re-admits"
+            )
+    if replaced:
+        lines = [lines[0], *(line for line in lines[1:] if line.split("\t")[id_at] not in replaced)]
     if inc.adds_rows:
         added = _lines(inc.analyses_path)
         if added[0].split("\t") != header:
             raise IncrementError(f"increment {directory_name(number)}'s columns are not the bundle's")
+        missing = sorted(replaced - {line.split("\t")[id_at] for line in added[1:]})
+        if missing:
+            raise IncrementError(f"increment {directory_name(number)} replaces {missing} without their rows")
         next_index = len(lines) - 1
         for offset, line in enumerate(added[1:]):
             if "analysis_index" in header:
                 line = _replace_fields(line, header, {"analysis_index": str(next_index + offset)})
             lines.append(line)
+    elif replaced:
+        raise IncrementError(f"increment {directory_name(number)} replaces {sorted(replaced)} without their rows")
+    if replaced and "analysis_index" in header:
+        lines[1:] = [_replace_fields(line, header, {"analysis_index": str(i)}) for i, line in enumerate(lines[1:])]
     texts[ANALYSES_FILE] = "\n".join(lines) + "\n"
 
     drop_rows = {str(d.get("analysis_id")): d for d in inc.drops}
-    sidecar_names = {
-        p.name for p in (inc.root / SIDECARS_DIRNAME).glob("*.tsv") if p.name not in INCREMENT_LOCAL_SIDECARS
-    } if (inc.root / SIDECARS_DIRNAME).is_dir() else set()
+    sidecar_names = set(_sidecar_paths(inc.root))
     for relative in (bundle_module.QUALITY_CHECKS_SIDECAR, bundle_module.EXCLUSIONS_SIDECAR):
         if drop_rows and (b.root / relative).is_file():
             sidecar_names.add(Path(relative).name)
+    if replaced:
+        for path in _sidecar_paths(b.root).values():
+            if path.name in sidecar_names:
+                continue
+            held = sorted(replaced & set(_sidecar_ids(path)))
+            if held:
+                raise IncrementError(
+                    f"increment {directory_name(number)} replaces {held} but carries no "
+                    f"{SIDECARS_DIRNAME}/{path.name}: a replacement takes its own sidecar rows"
+                )
     analyses_header = header
     analyses_lines = _lines(b.analyses_path)
     for name in sorted(sidecar_names):
@@ -936,6 +1247,16 @@ def fold(b: Bundle, number: int) -> dict[str, str]:
                     side[i] = _replace_fields(line, side_header, {
                         "exclude_from_build": "true", "exclusion_reason": removal_code(number),
                     })
+        if replaced and "analysis_id" in side_header:
+            id_col = side_header.index("analysis_id")
+            held = replaced & {line.split("\t")[id_col] for line in side[1:]}
+            carried = set(_sidecar_ids(inc.root / relative)) if (inc.root / relative).is_file() else set()
+            if held - carried:
+                raise IncrementError(
+                    f"increment {directory_name(number)}'s {relative} has no row for replaced "
+                    f"{sorted(held - carried)}: a replacement takes its own sidecar rows"
+                )
+            side = [side[0], *(line for line in side[1:] if line.split("\t")[id_col] not in replaced)]
         if (inc.root / relative).is_file():
             extra = _lines(inc.root / relative)
             if extra[0].split("\t") != side_header:
@@ -957,12 +1278,31 @@ def fold(b: Bundle, number: int) -> dict[str, str]:
     return texts
 
 
+def _sidecar_paths(root: Path) -> dict[str, Path]:
+    """The sidecars under `root` a fold carries, by name: every `sidecars/*.tsv` but the increment-local ones."""
+    directory = root / SIDECARS_DIRNAME
+    if not directory.is_dir():
+        return {}
+    return {p.name: p for p in sorted(directory.glob("*.tsv")) if p.name not in INCREMENT_LOCAL_SIDECARS}
+
+
+def _sidecar_ids(path: Path) -> list[str]:
+    header, body = _read_table(path)
+    if "analysis_id" not in header:
+        return []
+    at = header.index("analysis_id")
+    return [r[at] for r in body]
+
+
 __all__ = [
     "ACCEPTANCE_KEYS",
+    "CORRECTIONS_KEY",
     "INCREMENTS_DIRNAME",
     "INCREMENT_FILE",
     "Increment",
     "IncrementError",
+    "NOT_IMPUTED_EVIDENCE_FIELDS",
+    "NOT_IMPUTED_EVIDENCE_KEY",
     "PUBLISHED_KEYS",
     "SOURCE_RECORD_FILE",
     "SOURCE_RECORD_KEYS",
@@ -973,8 +1313,11 @@ __all__ = [
     "directory_name",
     "eligibility_errors",
     "fold",
+    "fold_removals",
     "get",
     "load",
+    "not_imputed_change",
+    "not_imputed_evidence_errors",
     "open_increment",
     "removal_code",
     "removed_reason",

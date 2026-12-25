@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import contextlib
+import hashlib
 import io
 import json
 import os
 import subprocess
 import shutil
+import sys
 import tempfile
 import unittest
 
@@ -17,9 +21,12 @@ from unittest.mock import patch
 
 from ogstores import amendment, bundle, engine, increment, increment_plan, index, paths, plan, register, release, run
 from ogstores.increment_publication import IncrementPublicationRefused, publish_increment
+from ogstores.publish_increment import main as publish_increment_main
 from ogstores.release import ReleaseInProgressError, ReleaseLocks
 from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
-from test_increments import STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment
+from test_increments import (
+    STORE_ID, accept, carry_not_imputed, edit_increment, materialise_work, row, write_hybrid_bundle, write_increment,
+)
 
 
 class TestIncrementPublication(unittest.TestCase):
@@ -38,6 +45,7 @@ class TestIncrementPublication(unittest.TestCase):
         }))
         self.bundle_root = write_hybrid_bundle(self.registry)
         materialise_work(self.bundle_root, self.root)
+        self.number = 1
         self.change = write_increment(self.bundle_root, rows=[], drops=[
             {"analysis_id": "A2", "reason": "fixture", "defect": False},
         ])
@@ -124,7 +132,7 @@ class TestIncrementPublication(unittest.TestCase):
     def planned_steps(self) -> list:
         loaded = bundle.load(STORE_ID, registry_root=self.registry)
         fmt = str(self.parent_info["format_version"])
-        return increment_plan.plan_increment(loaded, 1, self.root, source_format=fmt).steps
+        return increment_plan.plan_increment(loaded, self.number, self.root, source_format=fmt).steps
 
     def write_step(self) -> None:
         """Write the Step Records of the plan the Stage would have run, splice last."""
@@ -141,7 +149,7 @@ class TestIncrementPublication(unittest.TestCase):
 
     def publish(self) -> dict:
         return publish_increment(
-            STORE_ID, 1, artifact_root=self.root, registry_root=self.registry,
+            STORE_ID, self.number, artifact_root=self.root, registry_root=self.registry,
             accepted_content_sha256=self.digest,
         )
 
@@ -167,6 +175,19 @@ class TestIncrementPublication(unittest.TestCase):
         with self.assertRaisesRegex(IncrementPublicationRefused, "accepted Increment.*digest"):
             self.publish()
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+
+    def test_a_release_id_an_archived_release_served_is_refused(self) -> None:
+        """The staged release takes a release_id the Store never served, archived ones included (#627)."""
+        archived = paths.replaced_dir(STORE_ID, "20261201T000000Z", self.root)
+        archived.mkdir(parents=True)
+        (archived / "validation.yaml").write_text(
+            yaml.safe_dump({"status": "passed", "observed": {"release_id": "candidate"}}), encoding="utf-8")
+        files = self.validation, self.register, self.manifest, self.sidecar
+        before = {path: path.read_bytes() for path in files}
+        with self.assertRaisesRegex(IncrementPublicationRefused, "as release candidate: .*already served"):
+            self.publish()
+        self.assertEqual({path: path.read_bytes() for path in files}, before)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
 
     def test_binds_parent_fingerprint(self) -> None:
         self.parent_info["fingerprint"] = {**self.fingerprint, "sha256": "b" * 64}
@@ -239,6 +260,45 @@ class TestIncrementPublication(unittest.TestCase):
             return register.complete_publication(STORE_ID, self.root, staged_registry=self.registry)
         finally:
             lock.release(STORE_ID)
+
+    def test_a_replay_rechecks_what_serving_served_before_it_moves_anything(self) -> None:
+        """Serving may have published the candidate's id since the marker was written (#627).
+
+        Serving moves its predecessor into an archive before writing its
+        Validation Record, so it is caught both ways: an archive without a
+        record (history unknown) and one whose record names the id.
+        """
+        serving = Path(os.environ[paths.SERVING_ARTIFACT_ROOT_ENV])
+        archived = paths.replaced_dir(STORE_ID, "20261219T000000Z", serving)
+        for boundary in ("marker-written", "store-published"):
+            with self.subTest(boundary=boundary):
+                case = TestIncrementPublication()
+                case.setUp()
+                try:
+                    serving = Path(os.environ[paths.SERVING_ARTIFACT_ROOT_ENV])
+                    archived = paths.replaced_dir(STORE_ID, "20261219T000000Z", serving)
+                    case.crash(boundary)
+                    files = (case.validation, case.register, case.manifest, case.sidecar,
+                             paths.publication_marker(STORE_ID, case.root))
+                    before = {path: path.read_bytes() for path in files}
+                    stores = sorted(str(p.relative_to(case.root)) for p in case.root.rglob("manifest.json"))
+                    archived.mkdir(parents=True)
+                    with self.assertRaisesRegex(register.PublicationError, "no readable validation.yaml.*marker is kept"):
+                        case.recover()
+                    (archived / "validation.yaml").write_text(
+                        yaml.safe_dump({"status": "passed", "observed": {"release_id": "candidate"}}), encoding="utf-8")
+                    with self.assertRaisesRegex(register.PublicationError,
+                                                "as release candidate: .*already served.*marker is kept"):
+                        case.recover()
+                    self.assertEqual({path: path.read_bytes() for path in files}, before)
+                    self.assertEqual(sorted(str(p.relative_to(case.root)) for p in case.root.rglob("manifest.json")),
+                                     stores)
+                    (archived / "validation.yaml").write_text(
+                        yaml.safe_dump({"status": "passed", "observed": {"release_id": "elsewhere"}}), encoding="utf-8")
+                    self.assertIsNotNone(case.recover())
+                    self.assertEqual(case.info(["", "", str(case.parent)])["release_id"], "candidate")
+                finally:
+                    case.doCleanups()
 
     def test_crash_after_first_prepare_rename_reuses_only_verified_orphan(self) -> None:
         self.crash("increment-work-prepared")
@@ -400,6 +460,52 @@ class TestIncrementPublication(unittest.TestCase):
         after = self.summary()
         self.assertEqual(after, bundle.summarise(bundle.load(STORE_ID, registry_root=self.registry)))
         self.assertEqual(after["n_analyses"], before["n_analyses"] - 1)
+
+    def carry(self, named: dict[str, str]) -> None:
+        """The parent carries a bound not-imputed table (#618); its published records are the plan's with it."""
+        carry_not_imputed(self.bundle_root, named)
+        self.record_published_steps()
+        index.write_bundle_summary(bundle.load(STORE_ID, registry_root=self.registry))
+        self.write_step()
+
+    def table(self) -> dict[str, str] | None:
+        path = self.bundle_root / bundle.NOT_IMPUTED_SIDECAR
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def test_a_drop_of_a_named_analysis_rebinds_the_table_in_the_atomic_fold(self) -> None:
+        self.carry({"A1": "counts studies (1)", "A2": "counts studies (2)"})
+        old = (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).read_bytes()
+        self.publish()
+        loaded = bundle.load(STORE_ID, registry_root=self.registry)
+        self.assertEqual(self.table(), {"A1": "counts studies (1)"})
+        self.assertEqual(bundle.not_imputed_binding(loaded.build),
+                         hashlib.sha256((self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).read_bytes()).hexdigest())
+        self.assertEqual(bundle.check(loaded, registry_root=self.registry), [])
+        audit = [line.split("\t") for line in (self.bundle_root / "analyses.tsv").read_text().splitlines()]
+        header = audit[0]
+        dropped = next(dict(zip(header, r)) for r in audit[1:] if r[header.index("analysis_id")] == "A2")
+        self.assertEqual(dropped["exclude_from_build"], "true")
+        # The predecessor's table is bound in the publication's history, the bundle before the exchange.
+        self.assertTrue(run.read_record(self.register)["increments"])
+        self.assertNotEqual(old, (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).read_bytes())
+
+    def test_the_last_named_drop_takes_the_table_and_binding_and_survives_recovery(self) -> None:
+        for boundary in ("increment-work-prepared", "publication-started", "increment-bundle-exchanged"):
+            with self.subTest(boundary=boundary):
+                case = TestIncrementPublication()
+                case.setUp()
+                try:
+                    case.carry({"A2": "counts studies"})
+                    case.crash(boundary)
+                    if case.recover() is None:
+                        case.publish()
+                    loaded = bundle.load(STORE_ID, registry_root=case.registry)
+                    self.assertIsNone(case.table())
+                    self.assertNotIn(bundle.NOT_IMPUTED_KEY, loaded.build)
+                    self.assertEqual(bundle.check(loaded, registry_root=case.registry), [])
+                    self.assertEqual(case.info(["", "", str(case.parent)])["release_id"], "candidate")
+                finally:
+                    case.doCleanups()
 
     def test_add_regenerates_summary_in_the_atomic_fold(self) -> None:
         self.parent_info["format_version"] = "0.3.0"
@@ -612,6 +718,725 @@ class TestIncrementPublication(unittest.TestCase):
         self.assertIsNone(self.recover())
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
 
+
+
+class TestSuccessiveIncrementsAfterANamedDrop(unittest.TestCase):
+    """A drop that takes a not-imputed name is carried by the published lineage (ADR 0045 §§1, 5, 7; #618).
+
+    The original completion record still names the generated table; the
+    publication that changed the declaration records how, and the next
+    ordinary Increment is compared to the original through that evidence.
+    Every sequence runs through `publish_increment` on the synthetic fixture.
+    """
+
+    NAMED = {"A1": "counts studies (1)", "A2": "counts studies (2)"}
+
+    def setUp(self) -> None:
+        self.case = TestIncrementPublication()
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+        # A later publication also reads the archived Stores' ids (#627), as the fixture's info does.
+        self.case.enterContext(patch("ogstores.store_info.run_engine_json",
+                                     side_effect=lambda argv, runner=None: self.case.info(argv)))
+        self.case.declare_references()
+
+    def stage(self, number: int, *, rows: list[dict[str, str]] = (), drops: tuple[str, ...] = ()) -> None:
+        """Stage accepted Increment `number` on the release the last publication left, as the route would."""
+        case = self.case
+        parent = case.info(["", "", str(case.parent)])
+        case.parent_info = parent
+        case.number = number
+        case.change = write_increment(case.bundle_root, number, rows=list(rows), drops=[
+            {"analysis_id": a, "reason": "fixture", "defect": False} for a in drops])
+        accept(case.change)
+        case.digest = increment.content_sha256(case.change)
+        added = [r["analysis_id"] for r in rows if not r["exclude_from_build"]]
+        after = parent["n_analyses"] + len(added) - len(drops)
+        lineage = {
+            "source_release_id": parent["release_id"], "source_fingerprint": parent["fingerprint"],
+            "increment_release_id": f"private-{number}" if added else None, "added": added, "dropped": list(drops),
+        }
+        case.candidate_info = {
+            **parent, "release_id": f"candidate-{number}", "n_analyses": after,
+            "fingerprint": {**case.fingerprint, "sha256": hashlib.sha256(f"{number}".encode()).hexdigest()},
+            "provenance": {"lineage": [lineage]},
+        }
+        case.candidate.mkdir(exist_ok=True)
+        (case.candidate / "manifest.json").write_text(json.dumps(case.candidate_info), encoding="utf-8")
+        case.report = {
+            **case.report, **lineage, "release_id": f"candidate-{number}",
+            "n_analyses_before": parent["n_analyses"], "n_analyses_after": after,
+        }
+        case.step = paths.record_path(STORE_ID, f"increment-{increment.directory_name(number)}-splice", case.root)
+        case.step_record["start_time"] = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
+        case.write_step()
+
+    def plan(self, number: int) -> list:
+        loaded = bundle.load(STORE_ID, registry_root=self.case.registry)
+        return increment_plan.plan_increment(loaded, number, self.case.root, source_format="0.3.1").steps
+
+    def walk(self) -> list[str]:
+        """What the ordinary unforced release's guard says of the bundle now (ADR 0037 walk)."""
+        return amendment.bundle_changes(bundle.load(STORE_ID, registry_root=self.case.registry), self.case.root)
+
+    def binding(self) -> str | None:
+        return bundle.not_imputed_binding(bundle.load(STORE_ID, registry_root=self.case.registry).build)
+
+    def evidence(self, number: int) -> tuple[object, object, object]:
+        """The publication's not-imputed evidence in the declaration, the register and the Validation Record."""
+        case = self.case
+        name = increment.directory_name(number)
+        declared = yaml.safe_load((case.bundle_root / "increments" / name / increment.INCREMENT_FILE).read_text(
+            encoding="utf-8"))["published"].get("not_imputed")
+        entries = {e["increment"]: e for e in run.read_record(case.register)["increments"]}
+        validation = {e["increment"]: e for e in yaml.safe_load(case.validation.read_text(encoding="utf-8"))["increments"]}
+        return declared, entries[number].get("not_imputed"), validation[number].get("not_imputed")
+
+    def last_drop(self) -> str:
+        """The parent names only A2; accepted Increment 1 drops it and publishes. The original binding."""
+        self.case.carry({"A2": self.NAMED["A2"]})
+        original = self.binding()
+        self.case.publish()
+        return original
+
+    def refusals(self) -> tuple[list[str], str]:
+        """What the ordinary release's guard, and planning accepted Increment 2 (adding N1), say now."""
+        case = self.case
+        directory = case.bundle_root / "increments" / "0002"
+        if not directory.exists():
+            accept(write_increment(case.bundle_root, 2, rows=[row("N1")]))
+        with self.assertRaises(ValueError) as refused:
+            self.plan(2)
+        return self.walk(), str(refused.exception)
+
+    def assert_refused(self, fragment: str) -> None:
+        walk, planned = self.refusals()
+        self.assertTrue(any(fragment in change for change in walk), walk)
+        self.assertIn(fragment, planned)
+
+    def edit_register(self, change) -> None:
+        record = run.read_record(self.case.register)
+        change(record)
+        run.write_record_atomically(record, self.case.register)
+
+    def relocate_recorded_table(self, path: str) -> None:
+        """The original completion record names another table than the staged generated one."""
+        producer = paths.record_path(STORE_ID, "complete", self.case.root)
+        record = run.read_record(producer)
+        argv = record["planned_argv"]
+        argv[argv.index("--not-imputed") + 1] = path
+        run.write_record_atomically(record, producer)
+
+    def edit_published(self, number: int, change) -> None:
+        directory = self.case.bundle_root / "increments" / increment.directory_name(number)
+        document = yaml.safe_load((directory / increment.INCREMENT_FILE).read_text(encoding="utf-8"))
+        change(document["published"])
+        edit_increment(directory, published=document["published"])
+
+    def test_the_next_disjoint_increment_plans_after_the_last_named_drop(self) -> None:
+        case = self.case
+        case.carry({"A2": self.NAMED["A2"]})
+        original = self.binding()
+        producer = paths.record_path(STORE_ID, "complete", case.root)
+        recorded = producer.read_bytes()
+        self.assertIn("--not-imputed", run.read_record(producer)["planned_argv"])
+        case.publish()
+        self.assertIsNone(case.table())
+        self.assertIsNone(self.binding())
+        expected = {"sha256_before": original, "removed": ["A2"], "sha256_after": None}
+        self.assertEqual(self.evidence(1), (expected, expected, expected))
+        self.stage(2, rows=[row("N1")])
+        self.assertEqual([s.name for s in self.plan(2)][-1], "increment-0002-splice")
+        self.assertEqual(self.walk(), [])
+        self.assertEqual(producer.read_bytes(), recorded)
+
+    def test_partial_drops_and_unrelated_increments_carry_the_lineage_to_later_ones(self) -> None:
+        case = self.case
+        case.carry(self.NAMED)
+        original = self.binding()
+        shutil.rmtree(case.change)
+        self.stage(1, drops=("A1",))
+        case.publish()
+        partial = self.binding()
+        self.assertEqual(partial, hashlib.sha256(bundle.render_not_imputed({"A2": self.NAMED["A2"]})).hexdigest())
+        self.assertEqual(self.evidence(1)[1], {"sha256_before": original, "removed": ["A1"], "sha256_after": partial})
+        self.stage(2, rows=[row("N1")])
+        case.publish()
+        self.assertEqual(self.evidence(2), (None, None, None))
+        self.stage(3, drops=("A2",))
+        case.publish()
+        self.assertEqual(self.evidence(3)[1], {"sha256_before": partial, "removed": ["A2"], "sha256_after": None})
+        self.stage(4, rows=[row("N2")])
+        case.publish()
+        self.assertEqual(self.walk(), [])
+        self.stage(5, rows=[row("N3")])
+        self.assertEqual(self.walk(), [])
+        # The chain must be continuous: a change that does not start where the last one left is refused.
+        broken = {"sha256_before": original, "removed": ["A2"], "sha256_after": None}
+        self.edit_published(3, lambda block: block.update(not_imputed=broken))
+        self.edit_register(lambda record: record["increments"][2].update(not_imputed=broken))
+        self.assert_refused("increment 0003 changed the not-imputed declaration from")
+
+    def test_a_restored_or_rebound_table_under_the_same_filename_is_refused(self) -> None:
+        self.last_drop()
+        carry_not_imputed(self.case.bundle_root, {"A1": self.NAMED["A1"]})
+        self.assert_refused("but increment 0001's publication left no table")
+
+    def test_a_partial_drop_then_an_unexplained_removal_or_rebinding_is_refused(self) -> None:
+        case = self.case
+        case.carry(self.NAMED)
+        shutil.rmtree(case.change)
+        self.stage(1, drops=("A1",))
+        case.publish()
+        self.assertEqual(self.walk(), [])
+        carry_not_imputed(case.bundle_root, {"A2": "another reason"})
+        self.assert_refused("increment 0001's publication left")
+        (case.bundle_root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        recipe = yaml.safe_load((case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        del recipe[bundle.NOT_IMPUTED_KEY]
+        (case.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("became `nothing`")
+
+    def test_an_explicit_table_at_the_staged_path_after_the_removal_is_refused(self) -> None:
+        self.last_drop()
+        recipe = yaml.safe_load((self.case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        recipe["complete"]["options"]["not-imputed"] = str(paths.not_imputed_path(STORE_ID, self.case.root))
+        (self.case.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("removed the generated sidecars/not_imputed.json")
+
+    def test_another_recipe_change_beside_the_removal_is_compared_whole(self) -> None:
+        self.last_drop()
+        recipe = yaml.safe_load((self.case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        recipe["complete"]["options"]["ancestry"] = "AFR"
+        (self.case.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("--not-imputed")
+
+    def test_missing_failed_or_unrelated_evidence_is_refused(self) -> None:
+        cases = {
+            "register entry lacks it": (
+                lambda t: t.edit_register(lambda r: r["increments"][0].pop("not_imputed")),
+                "in its declaration but None in the register record"),
+            "both lack it": (
+                lambda t: (t.edit_register(lambda r: r["increments"][0].pop("not_imputed")),
+                           t.edit_published(1, lambda b: b.pop("not_imputed"))),
+                "became `nothing`"),
+            "it names an Analysis the increment does not drop": (
+                lambda t: (t.edit_register(lambda r: r["increments"][0]["not_imputed"].update(removed=["A1"])),
+                           t.edit_published(1, lambda b: b["not_imputed"].update(removed=["A1"]))),
+                "names A1, which the increment does not drop"),
+            "it leaves a table": (
+                lambda t: (t.edit_register(lambda r: r["increments"][0]["not_imputed"].update(sha256_after="0" * 64)),
+                           t.edit_published(1, lambda b: b["not_imputed"].update(sha256_after="0" * 64))),
+                "publication left " + "0" * 64),
+            "the publishing register did not succeed": (
+                lambda t: t.edit_register(lambda r: r.update(success=False)), "became `nothing`"),
+            "the original record names a table elsewhere": (
+                lambda t: t.relocate_recorded_table("/data/elsewhere/not_imputed.json"),
+                "`--not-imputed /data/elsewhere/not_imputed.json` became `nothing`"),
+        }
+        for label, (tamper, fragment) in cases.items():
+            with self.subTest(label):
+                other = TestSuccessiveIncrementsAfterANamedDrop()
+                other.setUp()
+                try:
+                    other.last_drop()
+                    tamper(other)
+                    walk, planned = other.refusals()
+                    self.assertTrue(any(fragment in change for change in walk), walk)
+                    self.assertIn(fragment, planned)
+                finally:
+                    other.doCleanups()
+
+    def test_an_unrelated_drop_explains_no_removed_declaration(self) -> None:
+        case = self.case
+        case.carry({"A1": self.NAMED["A1"]})
+        case.publish()  # Increment 1 drops A2, which the table does not name
+        self.assertEqual(self.evidence(1), (None, None, None))
+        (case.bundle_root / bundle.NOT_IMPUTED_SIDECAR).unlink()
+        recipe = yaml.safe_load((case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        del recipe[bundle.NOT_IMPUTED_KEY]
+        (case.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("became `nothing`")
+
+    def test_removing_an_explicit_table_at_the_staged_path_is_refused(self) -> None:
+        case = self.case
+        recipe_p = case.bundle_root / "build.yaml"
+        recipe = yaml.safe_load(recipe_p.read_text(encoding="utf-8"))
+        recipe["complete"]["options"]["not-imputed"] = str(paths.not_imputed_path(STORE_ID, case.root))
+        recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        case.record_published_steps()
+        index.write_bundle_summary(bundle.load(STORE_ID, registry_root=case.registry))
+        case.write_step()
+        case.publish()
+        self.assertEqual(self.walk(), [])
+        del recipe["complete"]["options"]["not-imputed"]
+        recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.assert_refused("became `nothing`")
+
+    def test_the_original_completion_s_own_evidence_must_name_the_replaced_declaration(self) -> None:
+        case = self.case
+        case.carry({"A2": self.NAMED["A2"]})
+        producer = paths.record_path(STORE_ID, "complete", case.root)
+        table = str(paths.not_imputed_path(STORE_ID, case.root))
+        for read, fragment in ((self.binding(), None), ("f" * 64, "replaced")):
+            with self.subTest(read=read):
+                record = run.read_record(producer)
+                record["evidence"] = {"inputs": [{"path": table, "digest": {"sha256": read}}]}
+                run.write_record_atomically(record, producer)
+                if not case.register.read_text().count('"increments"'):
+                    case.publish()
+                if fragment is None:
+                    self.assertEqual(self.walk(), [])
+                else:
+                    self.assert_refused(fragment)
+
+    def read_by_producer(self, digest: str | None) -> None:
+        """The original completion's evidence names the staged table with `digest`, as a gated completion's does."""
+        producer = paths.record_path(STORE_ID, "complete", self.case.root)
+        record = run.read_record(producer)
+        table = str(paths.not_imputed_path(STORE_ID, self.case.root))
+        record["evidence"] = {"inputs": [{"path": table, "digest": {"sha256": digest}}]}
+        run.write_record_atomically(record, producer)
+
+    def test_a_declaration_regenerated_at_the_same_path_is_refused_before_the_first_drop(self) -> None:
+        """The producer read A1 and A2; a regenerated table names only A2 at the same path (#618 review)."""
+        case = self.case
+        case.carry(self.NAMED)
+        self.read_by_producer(self.binding())
+        self.assertEqual(self.walk(), [])
+        carry_not_imputed(case.bundle_root, {"A2": self.NAMED["A2"]})
+        regenerated = self.binding()
+        files = case.validation, case.register, case.manifest, case.sidecar, case.bundle_root / "build.yaml"
+        before = {path: path.read_bytes() for path in files}
+        with self.assertRaisesRegex(IncrementPublicationRefused, f"but build.yaml binds {regenerated}"):
+            case.publish()
+        self.assertEqual({path: path.read_bytes() for path in files}, before)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, case.root))
+        self.assertEqual(case.info(["", "", str(case.parent)])["release_id"], "parent")
+        with self.assertRaisesRegex(ValueError, f"but build.yaml binds {regenerated}"):
+            self.plan(1)
+        self.assertTrue(any(f"but build.yaml binds {regenerated}" in c for c in self.walk()), self.walk())
+
+    def test_the_producer_s_own_table_and_an_explicit_file_still_compare(self) -> None:
+        case = self.case
+        case.carry(self.NAMED)
+        self.read_by_producer(self.binding())
+        case.publish()  # drops A2: a partial change from the producer's own declaration
+        self.assertEqual(self.walk(), [])
+        other = TestSuccessiveIncrementsAfterANamedDrop()
+        other.setUp()
+        try:  # a recipe's own file at the staged path is an ordinary input, held by the sequence evidence
+            recipe_p = other.case.bundle_root / "build.yaml"
+            recipe = yaml.safe_load(recipe_p.read_text(encoding="utf-8"))
+            recipe["complete"]["options"]["not-imputed"] = str(paths.not_imputed_path(STORE_ID, other.case.root))
+            recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+            other.case.record_published_steps()
+            other.read_by_producer("e" * 64)
+            self.assertEqual(other.walk(), [])
+        finally:
+            other.doCleanups()
+
+    def test_a_forced_replacement_ends_the_lineage(self) -> None:
+        case = self.case
+        self.last_drop()
+        self.edit_register(lambda record: record.pop("increments"))
+        self.assert_refused("became `nothing`")
+        case.record_published_steps()  # what the forced rebuild's own completion records
+        self.assertEqual(self.walk(), [])
+
+    def test_the_evidence_survives_recovery_at_every_bundle_boundary(self) -> None:
+        for boundary in ("increment-work-prepared", "publication-started", "increment-bundle-exchanged"):
+            with self.subTest(boundary=boundary):
+                other = TestSuccessiveIncrementsAfterANamedDrop()
+                other.setUp()
+                try:
+                    other.case.carry({"A2": self.NAMED["A2"]})
+                    original = other.binding()
+                    other.case.crash(boundary)
+                    if other.case.recover() is None:
+                        other.case.publish()
+                    expected = {"sha256_before": original, "removed": ["A2"], "sha256_after": None}
+                    self.assertEqual(other.evidence(1), (expected, expected, expected))
+                    other.stage(2, rows=[row("N1")])
+                    self.assertEqual(other.walk(), [])
+                finally:
+                    other.doCleanups()
+
+
+#: The `step` rule's body as every release before #618 recorded it (1bf0f44a). Snakemake records a rule's
+#: code and reschedules its jobs when it changes, so the release's own Snakefile must still carry it.
+HISTORICAL_STEP_RUN = """\
+    run:
+        step = next(
+            s for s in get_steps(wildcards.store_id, wildcards.root)
+            if s.name == wildcards.step
+        )
+        # A staged Column Map is up to date as far as Snakemake can tell, even
+        # if it changed since: its bytes are checked here, before the step reads them.
+        check_staged_column_map(wildcards.store_id, wildcards.root, step.inputs)
+        run.run_step(
+            step,
+            store_id=wildcards.store_id,
+            artifact_root=wildcards.root,
+            resume=(step.name == "complete"),
+            # The build phase's own pending publication is this run's to finish (#627).
+            release_run=config.get("release_run"),
+        )
+"""
+
+
+def historical_snakefile(destination: Path) -> Path:
+    """The release's Snakefile with the `step` body releases before #618 recorded, and no onstart guards.
+
+    Written from the current Snakefile, so only the rule body under test is
+    historical. Its onstart guards are left out, as history is recorded with
+    `--touch` before publication.
+    """
+    text = release.SNAKEFILE.read_text(encoding="utf-8")
+    head, rule, rest = text.partition("\nrule step:\n")
+    body_start = rest.index("    run:\n")
+    body_end = rest.index("\n\n\nrule register:")
+    destination.write_text(
+        head + rule + rest[:body_start] + HISTORICAL_STEP_RUN.rstrip("\n") + rest[body_end:]
+        + "\n\nonstart:\n    pass\n", encoding="utf-8")
+    return destination
+
+
+class TestTheWorkflowSettlesAfterTheLastNamedDrop(unittest.TestCase):
+    """The ordinary unforced workflow stays settled across the route's last named drop (ADR 0045 §6; #618).
+
+    The carried declaration is a checked part of its Release Bundle, not a
+    Snakemake input: the input set Snakemake records for the completion is the
+    same whether the bundle declares a table or not, so removing the last name
+    changes nothing Snakemake compares, and the completion's history is left as
+    it was. The history is real and as old as it can be: the release's own
+    Snakefile, with the `step` body releases recorded before #618, records it
+    (`--touch`, before publication), and every dry run uses the current
+    Snakefile and Snakemake's default rerun triggers.
+    """
+
+    CHILD = "OGS-00092"
+
+    def setUp(self) -> None:
+        self.lineage = TestSuccessiveIncrementsAfterANamedDrop()
+        self.lineage.setUp()
+        self.addCleanup(self.lineage.doCleanups)
+        self.case = self.lineage.case
+        self.producer = paths.record_path(STORE_ID, "complete", self.case.root)
+        self.checkout = release.snakemake_directory(self.invocation())
+
+    def invocation(self) -> release.Invocation:
+        return release.Invocation(stage=True, config={
+            "registry_root": str(self.case.registry), "artifact_root": str(self.case.root)})
+
+    def snakemake(self, *extra: str, snakefile: Path = release.SNAKEFILE,
+                  targets: tuple[str, ...] = (STORE_ID,)) -> subprocess.CompletedProcess[str]:
+        case = self.case
+        return subprocess.run(
+            [sys.executable, "-m", "snakemake", "--snakefile", str(snakefile), "--cores", "1",
+             "--directory", str(self.checkout), *extra,
+             "--config", f"registry_root={case.registry}", f"artifact_root={case.root}", "--", *targets],
+            cwd=self.checkout, env=release.snakemake_env(case.root), capture_output=True, text=True, timeout=300,
+        )
+
+    def profile(self, name: str, settings: str) -> dict[str, str]:
+        """A private Snakemake profile, selected as an inherited shell selects one: `SNAKEMAKE_PROFILE`."""
+        directory = self.case.root.parent / f"{name}-profile"
+        directory.mkdir(exist_ok=True)
+        (directory / "config.yaml").write_text(settings, encoding="utf-8")
+        return {"SNAKEMAKE_PROFILE": str(directory)}
+
+    def explicit(self, store_id: str = STORE_ID) -> Path:
+        """The recipe's own `complete.options.not-imputed`, at the path the carried table would be staged."""
+        return paths.not_imputed_path(store_id, self.case.root)
+
+    def use_explicit_file(self, recipe_p: Path, store_id: str) -> None:
+        self.explicit(store_id).parent.mkdir(parents=True, exist_ok=True)
+        self.explicit(store_id).write_bytes(bundle.render_not_imputed({"A2": "the recipe's own file"}))
+        recipe = yaml.safe_load(recipe_p.read_text(encoding="utf-8"))
+        recipe["complete"]["options"]["not-imputed"] = str(self.explicit(store_id))
+        recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+
+    def two_id_child(self) -> None:
+        """A two-id child completing the release's Store, with an explicit file of its own."""
+        case = self.case
+        child = case.registry / self.CHILD
+        child.mkdir()
+        shutil.copy2(case.bundle_root / "analyses.tsv", child / "analyses.tsv")
+        release_doc = yaml.safe_load((case.bundle_root / "release.yaml").read_text(encoding="utf-8"))
+        release_doc.update(store_id=self.CHILD, derived_from=STORE_ID)
+        (child / "release.yaml").write_text(yaml.safe_dump(release_doc), encoding="utf-8")
+        recipe = yaml.safe_load((case.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        recipe.pop("build")
+        recipe["store_id"] = self.CHILD
+        (child / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        self.use_explicit_file(child / "build.yaml", self.CHILD)
+
+    def history(self, named: dict[str, str] | None = None, *, explicit: bool = False, child: bool = False) -> None:
+        """The published release carries `named`; Snakemake recorded every planned step's job as it was built.
+
+        With `explicit`, the recipe names a file of its own at the staged path
+        instead (`complete.options`); with `child`, a two-id child completing
+        the release's Store is recorded too.
+        """
+        case = self.case
+        if named is not None:
+            case.carry(named)
+        if explicit:
+            self.use_explicit_file(case.bundle_root / "build.yaml", STORE_ID)
+            case.record_published_steps()
+            index.write_bundle_summary(bundle.load(STORE_ID, registry_root=case.registry))
+        if child:
+            self.two_id_child()
+        self.targets = (STORE_ID, self.CHILD) if child else (STORE_ID,)
+        self.write_records(*self.targets)
+        aside = case.parent.with_name("built-before-publication")
+        case.parent.rename(aside)
+        try:
+            touched = self.snakemake("--touch", "--forceall", targets=self.targets,
+                                     snakefile=historical_snakefile(case.root.parent / "history.smk"))
+        finally:
+            aside.rename(case.parent)
+        self.assertEqual(touched.returncode, 0, touched.stdout[-2000:] + touched.stderr[-2000:])
+        case.step_record["start_time"] = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
+        case.write_step()
+        self.producer_bytes = self.producer.read_bytes()
+        self.assertEqual(self.jobs(), [])
+        self.recorded = self.metadata()
+        self.assertTrue(self.recorded)
+
+    def write_records(self, *store_ids: str) -> None:
+        """A successful record for every planned step that has none, as the build left them."""
+        for store_id in store_ids:
+            loaded = bundle.load(store_id, registry_root=self.case.registry)
+            steps = [(step.name, step.argv) for step in plan.plan(loaded, self.case.root)]
+            for name, argv in [*steps, (plan.release_register(loaded), [])]:
+                record_p = paths.record_path(store_id, name, self.case.root)
+                if not record_p.exists():
+                    run.write_record_atomically({"planned_argv": argv, "success": True}, record_p)
+
+    def metadata(self, *, besides: Path | None = None) -> dict[str, bytes]:
+        """Every file of the history the profile in force selects, in the staged checkout: files or the database.
+
+        `besides` leaves out the file-backend entry of that output.
+        """
+        directory = self.checkout / ".snakemake"
+        selected = "metadata.db" if "persistence-backend: db" in self.profile_text() else "metadata"
+        left_out = effective_metadata(self.invocation(), besides) if besides is not None else None
+        return {
+            str(path.relative_to(directory)): path.read_bytes() for path in sorted(directory.rglob("*"))
+            if path.is_file() and path.relative_to(directory).parts[0] == selected and path != left_out
+        }
+
+    @staticmethod
+    def profile_text() -> str:
+        profile = os.environ.get("SNAKEMAKE_PROFILE")
+        return (Path(profile) / "config.yaml").read_text(encoding="utf-8") if profile else ""
+
+    def dry_run(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        return self.snakemake("--dry-run", *extra, targets=getattr(self, "targets", (STORE_ID,)))
+
+    def scheduled(self, *extra: str) -> list[tuple[str, str]]:
+        """The (release, step) of every job a default-trigger dry run of the ordinary release schedules."""
+        dry = self.dry_run(*extra)
+        self.assertEqual(dry.returncode, 0, dry.stdout[-2000:] + dry.stderr[-2000:])
+        output = dry.stdout + dry.stderr
+        found = sorted((store_id, step or "") for _root, store_id, step in release.scheduled_jobs(output))
+        if not found and "Nothing to be done" not in output:
+            self.fail(output[-2000:])
+        return found
+
+    def jobs(self, *extra: str) -> list[str]:
+        """The steps a default-trigger dry run schedules for the release itself."""
+        return [step for store_id, step in self.scheduled(*extra) if store_id == STORE_ID]
+
+    def assert_settled(self, *, besides: Path | None = None) -> None:
+        """No job, and neither the producer's receipt nor Snakemake's history of it was rewritten.
+
+        `besides`: an ordinary release's recovery clears the publication
+        register's own entry, as it clears every publication's (#195).
+        """
+        self.assertEqual(self.scheduled(), [])
+        self.assertEqual(self.producer.read_bytes(), self.producer_bytes)
+        recorded = self.recorded if besides is None else {
+            key: value for key, value in self.recorded.items()
+            if self.checkout / ".snakemake" / key != effective_metadata(self.invocation(), besides)}
+        self.assertEqual(self.metadata(besides=besides), recorded)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.case.root))
+        self.assertEqual(self.lineage.walk(), [])
+
+    def test_the_route_s_last_named_drop_leaves_the_ordinary_workflow_settled(self) -> None:
+        self.history({"A2": "counts studies (2)"})
+        self.case.publish()
+        self.assertIsNone(self.case.table())
+        self.assert_settled()
+        # Genuine drift still schedules: what the completion was made from changed since,
+        # and a forced run schedules it whatever its history.
+        self.assertIn("complete", self.jobs("--forceall"))
+        self.assertIn("complete", self.jobs("--forcerun", str(self.producer)))
+        self.rewrite(paths.record_path(STORE_ID, "register", self.case.root))
+        self.assertIn("complete", self.jobs())
+
+    def test_a_carried_declaration_is_checked_when_the_scheduler_plans_it(self) -> None:
+        """Not a Snakemake input, the table is held to its binding as the DAG is built, dry runs included.
+
+        Every planned step has its record, as a published release does, so a
+        refusal only for the completion's own job would be set aside by
+        Snakemake. The `step` rule's pre-run check stages it from the bound
+        bytes again (`check_staged_column_map`; tests/workflow).
+        """
+        self.case.carry({"A1": "counts studies (1)", "A2": "counts studies (2)"})
+        self.write_records(STORE_ID)
+        carried = self.case.bundle_root / bundle.NOT_IMPUTED_SIDECAR
+        for tampered, refusal in (("edited", "not the table build.yaml binds"), ("removed", "does not carry")):
+            with self.subTest(table=tampered):
+                if tampered == "edited":
+                    carried.write_bytes(bundle.render_not_imputed({"A1": "edited after generation"}))
+                else:
+                    carried.unlink()
+                dry = self.dry_run()
+                self.assertNotEqual(dry.returncode, 0)
+                self.assertIn(refusal, dry.stdout + dry.stderr)
+
+    def test_an_explicit_file_is_a_scheduling_input_of_either_completion(self) -> None:
+        """A recipe's own `--not-imputed` file: its own-Store completion's and a two-id child's (#618).
+
+        Changed content with a newer mtime schedules that completion and its
+        tail, and no other release. A deleted file is treated as Snakemake
+        treats any deleted input of a recorded job, a reference pin's included:
+        it schedules nothing by itself, and a run that schedules the
+        completion is refused naming it.
+        """
+        self.history(explicit=True, child=True)
+        self.case.publish()
+        self.assert_settled()
+        self.assertEqual(self.explicit().read_bytes(), bundle.render_not_imputed({"A2": "the recipe's own file"}))
+        for store_id in (STORE_ID, self.CHILD):
+            with self.subTest(completion=store_id):
+                explicit = self.explicit(store_id)
+                kept = explicit.read_bytes()
+                stat = explicit.stat()
+                explicit.write_bytes(bundle.render_not_imputed({"A1": "another decision"}))
+                later = paths.record_path(store_id, "complete", self.case.root).stat().st_mtime + 60
+                os.utime(explicit, (later, later))
+                scheduled = self.scheduled()
+                self.assertIn((store_id, "complete"), scheduled)
+                self.assertEqual({job for job, _ in scheduled}, {store_id})
+                explicit.unlink()
+                self.assertEqual(self.scheduled(), [])
+                dry = self.dry_run("--forcerun", str(paths.record_path(store_id, "complete", self.case.root)))
+                self.assertNotEqual(dry.returncode, 0)
+                self.assertIn("Missing input files", dry.stdout + dry.stderr)
+                self.assertIn(str(explicit), dry.stdout + dry.stderr)
+                explicit.write_bytes(kept)
+                os.utime(explicit, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                self.assertEqual(self.scheduled(), [])
+
+    def publish_increment_main(self) -> None:
+        """`publish-increment`'s recovery of the pending publication, as an operator restarts it."""
+        case = self.case
+        with patch("ogstores.runtime.verify_runtime_for_commands", return_value=engine.EngineIdentity(
+            "/fixture/opengwasdb", "f" * 40, "fixture",
+        )), patch("ogstores.publish_increment.stage_increment", side_effect=AssertionError("Stage reran")), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+            code = publish_increment_main([
+                STORE_ID, "--artifact-root", str(case.root), "--registry-root", str(case.registry)])
+        self.assertEqual(code, 0, errors.getvalue())
+
+    def test_an_interrupted_drop_recovered_by_the_release_and_a_later_increment_stay_settled(self) -> None:
+        """The ordinary release finishes the interrupted publication as it finishes every one (#195).
+
+        That clears the publication register's own Snakemake entry, and only
+        it: the completion's history and receipt are kept, and nothing is
+        scheduled. A later ordinary Increment then publishes and schedules
+        nothing either.
+        """
+        self.history({"A2": "counts studies (2)"})
+        self.case.crash("increment-bundle-exchanged")
+        self.assertIsNotNone(register.load_publication_marker(STORE_ID, self.case.root))
+        self.assertTrue(release.finish_publication(self.invocation(), STORE_ID, self.case.root))
+        self.assertIsNone(self.case.table())
+        self.assert_settled(besides=self.case.register)
+        self.lineage.stage(2, rows=[row("N1")])
+        self.case.publish()
+        self.assert_settled(besides=self.case.register)
+
+    def test_a_profile_change_around_the_last_named_drop_schedules_nothing(self) -> None:
+        """Recorded under one backend, dropped and run under the other, retried under the first (#618).
+
+        The route writes no history, so neither backend's record of the
+        completion is cleared, moved or rewritten, and Snakemake compares the
+        same input set under either.
+        """
+        backends = {"file": "persistence-backend: file\n", "SQLite": "persistence-backend: db\n"}
+        for recorded, other in (("file", "SQLite"), ("SQLite", "file")):
+            with self.subTest(recorded=recorded, dropped_under=other):
+                fresh = TestTheWorkflowSettlesAfterTheLastNamedDrop()
+                fresh.setUp()
+                try:
+                    original = fresh.profile(recorded, backends[recorded])
+                    with patch.dict(os.environ, original):
+                        fresh.history({"A2": "counts studies (2)"})
+                    with patch.dict(os.environ, fresh.profile(other, backends[other])):
+                        self.assertEqual(fresh.jobs(), [])
+                        fresh.case.crash("register-record-written")
+                        self.assertEqual(fresh.dry_run().returncode, 0)
+                        fresh.publish_increment_main()
+                        self.assertEqual(fresh.jobs(), [])
+                    with patch.dict(os.environ, original):
+                        fresh.assert_settled()
+                finally:
+                    fresh.doCleanups()
+
+    def test_a_staged_run_keeps_its_history_in_the_staged_checkout_whatever_profile_it_inherits(self) -> None:
+        """An inherited profile's working directory or database URL never moves a staged run's history (#618).
+
+        The staged dry run and the staged cleanup of Snakemake's metadata name
+        the staged checkout, and the database the backend would choose there,
+        on Snakemake's command line, which a profile cannot override. A run
+        that is not staged is given neither.
+        """
+        self.write_records(STORE_ID)
+        redirects = {
+            "directory": "directory: {sibling}\n",
+            "database URL": "persistence-backend: db\npersistence-backend-db-url: sqlite:///{sibling}/metadata.db\n",
+        }
+        for name, settings in redirects.items():
+            sibling = self.case.root.parent / f"sibling-checkout-{name.replace(' ', '-')}"
+            sibling.mkdir()
+            with self.subTest(redirect=name), \
+                    patch.dict(os.environ, self.profile(name.replace(" ", "-"), settings.format(sibling=sibling))):
+                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                    code = release.main([
+                        STORE_ID, "--stage", "--dry-run", "--config",
+                        f"artifact_root={self.case.root}", f"registry_root={self.case.registry}"])
+                self.assertEqual(code, 0, out.getvalue()[-2000:] + err.getvalue()[-2000:])
+                self.assertIn("Building DAG of jobs", out.getvalue() + err.getvalue())
+                release._cleanup_metadata(self.invocation(), [self.case.register], root=self.case.root)
+                self.assertEqual(list(sibling.iterdir()), [])
+        self.assertNotIn("--directory", release.snakemake_argv(release.Invocation(targets=[STORE_ID]), dry_run=True))
+        self.assertEqual(release.staged_history_options(release.Invocation(targets=[STORE_ID])), [])
+
+    def rewrite(self, path: Path) -> None:
+        """`path` holds other bytes, written after the completion's record."""
+        record = run.read_record(path)
+        record["rewritten"] = True
+        run.write_record_atomically(record, path)
+        later = self.producer.stat().st_mtime + 60
+        os.utime(path, (later, later))
+
+
+def effective_metadata(inv: release.Invocation, output: Path, subject: str = "metadata") -> Path:
+    """Where Snakemake's file backend keeps what it recorded of the job that wrote `output`.
+
+    Its urlsafe-base64 path, in chunks a file name can hold, under the staged
+    checkout's `.snakemake/<subject>/` (`snakemake/persistence/file.py`).
+    """
+    snakemake = release.snakemake_directory(inv) / ".snakemake"
+    encoded = base64.urlsafe_b64encode(str(output).encode()).decode()
+    limit = os.pathconf(snakemake if snakemake.is_dir() else snakemake.parent, "PC_NAME_MAX") - 1
+    chunks = [encoded[i:i + limit] for i in range(0, len(encoded), limit)]
+    return (snakemake / subject).joinpath(*(["@" + chunk for chunk in chunks[:-1]] + chunks[-1:]))
 
 if __name__ == "__main__":
     unittest.main()

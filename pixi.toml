@@ -63,7 +63,7 @@ opengwasdb = { git = "https://github.com/opengwas/opengwasdb", branch = "main", 
 # The yardstick reads LD Stores and Genotype Stores through ogquery (#504), never the
 # engine (docs/architecture/engine-imports-baseline.yaml), so it declares ogquery itself,
 # with the constraint and the `genotype` extra opengwasdb's `ld-build` extra carries.
-ogquery = { version = ">=0.13,<0.14", extras = ["genotype"] }
+ogquery = { version = ">=0.22,<0.23", extras = ["genotype"] }
 
 [feature.r.dependencies]
 r-base = ">=4.3"
@@ -245,6 +245,9 @@ se-reencode = { cmd = "python3 -m ogstores.se_reencode" }
 #   pixi run eaf-reference-flip OGS-00014
 #   pixi run eaf-reference-flip OGS-00014 --artifact-root /path --registry-root stores
 eaf-reference-flip = { cmd = "python3 -m ogstores.eaf_reference_flip" }
+# Per-variant N for a Store built without it (opengwas/opengwasdb#579, ADR 0118) is
+# `pixi run opengwasdb repair-sample-sizes`; docs/sample-size-repair.md holds the command,
+# its inputs and what the owner approves first. It publishes a release, so it needs a gate.
 # The HGDP+1kGP LD Store and Genotype Store recipe (#541): build, rebuild from a
 # record, and compare, through `opengwasdb ld` alone. A real build needs the
 # owner's approval of its command, host and budget.
@@ -315,6 +318,12 @@ release-dry = { cmd = "python3 workflow/release.py --dry-run" }
 #
 #   pixi run publish-rewrite OGS-00015 --staged <store dir>/store.opengwasdb.0.3.0 --evidence <prefix>
 publish-rewrite = { cmd = "python3 -m ogstores.publish_rewrite" }
+# Publish a same-ID correction the owner accepted (#626; ADR 0045, amendment of 17 Dec 2026): the
+# candidate staged beside the published Store, held to the acceptance record by the engine's
+# Analysis map, fingerprint and content digest, then validated and published through the
+# publication transaction. It publishes a release, so it needs the owner's gate.
+#   pixi run publish-correction OGS-00011 --staged <store dir>/store.opengwasdb.correction --acceptance <yaml>
+publish-correction = { cmd = "python3 -m ogstores.publish_correction" }
 # Publish an accepted Increment on explicit staged deployment roots (ADR 0045 §6).
 # The engine is the pinned one (ADR 0112), and the Store's `info` format must be the
 # active `runtime.REQUIRED_FORMAT_VERSION` (0.3.0 until the transition is coordinated).
