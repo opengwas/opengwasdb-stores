@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from manifest_generation.release_config import ACCESS_POSTURES
+from ogstores.bundle import ACCESS_POSTURES
 from ogstores.resources import (
     DECLARATION_FILENAME,
     REFERENCE_RESOURCES_DIR,

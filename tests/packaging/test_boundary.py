@@ -425,6 +425,23 @@ class LdStoreRegistryBoundaryTest(unittest.TestCase):
             ]
         self.assertEqual(offenders, [], "\n".join(offenders))
 
+    def test_the_ld_store_registry_never_imports_manifest_generation(self) -> None:
+        """`manifest_generation` imports only from a checkout; `ld_registry` must not need one.
+
+        og-dev-hub installs `ogstores` and `ld_registry` from git to read the LD Store Registry,
+        and `manifest_generation` refuses to import from such a copy. #576 took `ACCESS_POSTURES`
+        from `manifest_generation.release_config`, and every installed reader stopped importing.
+        """
+        offenders = []
+        for path in sorted((REPO_ROOT / "src" / "ld_registry").rglob("*.py")):
+            relative = path.relative_to(REPO_ROOT)
+            offenders += [
+                f"{relative}: imports {m}"
+                for m in imported_modules(path.read_text(encoding="utf-8"))
+                if m.split(".")[0] == "manifest_generation"
+            ]
+        self.assertEqual(offenders, [], "\n".join(offenders))
+
 
 class CatalogLdRegistryBoundaryTest(unittest.TestCase):
     """`analysis_catalog` may import `ld_registry`'s readers; `ld_registry` never imports it (#537)."""
