@@ -855,6 +855,22 @@ Post-steps are conditional on `post` and on the selected command's Store-format 
 
 **The validate step's worker count (stores#358).** `opengwasdb validate --n-workers N` (opengwasdb#315) spreads each Dense grid's band pass across an ordered fork pool and reports exactly what one process reports, so a published Store is validated in parallel with no change to its verdict. The planned `validate` step carries `--n-workers N` with the count the release declares as `n-workers` in its `build.options`; a completion phase's `completion-validate` takes the `complete.options` count first and the build's otherwise (`plan.declared_worker_count`). `build-dense-top-hits` takes the same flag (opengwasdb#313), which an operator passes when running it by hand to add an index to an existing Dense Store (a Dense build plans no standalone step, stores#357); `build-ragged-top-hits` takes none and is planned without it. A release that declares none gets no flag, so the engine's default of one worker runs: the planner invents no count. A declared count that is not a positive integer is refused when the plan is made. The step's argv is not among those the amendment check compares (`build`, `complete` and the variant-reference stage), so a published release's plan changing here amends nothing. A Ragged or Hybrid release declaring the option is given it too: the flag is the same command's, and the engine reads it as the band-pass pool that only a Dense grid fills.
 
+**The `rho` and `build-indexed-subset` steps use every CPU by default (opengwasdb#599).**
+From that engine change, `build-dense-rho` and `build-indexed-subset` run on every CPU the
+process may use unless given `--n-workers N`. Each pool is capped by a quarter of the
+host's available memory, and the result does not depend on the count. Before, Rho ran on
+one worker (2,616 s on OGS-00011) and a subset build in one process (hm3 on OGS-00011:
+4,572 s, at an 87 GiB peak). After, they took 60 s and 90 s on 224 CPUs.
+
+The planner gives neither step the release's declared `n-workers`. `rho`'s argv is
+`build-dense-rho <store>` alone, and a subset Step's argv carries its declaration's
+`options` verbatim. So a planned `rho` or `build-indexed-subset` job uses the whole host,
+not the one core Snakemake counts it as: no rule declares `threads`, and `--cores` bounds
+only how many jobs run at once. A release that must leave CPUs for other jobs declares
+`n-workers: N` in a subset declaration's `options`. It runs `build-dense-rho
+--n-workers N` by hand where `rho` is concerned, since the step has no options of its own.
+`splice-release` gives both its own `--n-workers`.
+
 ### Indexed Variant Subsets
 
 An optional named Indexed Variant Subset (stores #209, epic #214) is a
