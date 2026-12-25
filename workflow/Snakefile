@@ -306,10 +306,24 @@ def last_step_record(wildcards, phase: str) -> list:
     producer, and the splices it accepted ran the post steps (ADR 0045, 17 Dec
     2026, #619). Its register consumes the correction's record, `ancient`, so
     nothing of the phase is scheduled on its account, until a run forces the
-    release.
+    release. A post step the recipe declares that the correction does not hold
+    is refused here by name (#619 review 2): the entry point adds it in place.
     """
     if (phase == COMPLETION_PHASE and not forced(wildcards.store_id, wildcards.root)
             and corrected_completion(wildcards.store_id, wildcards.root)):
+        # A post step the recipe declares that the correction does not hold is new work: never
+        # answered "Nothing to be done" (#619 review 2). The entry point adds it in place.
+        try:
+            uncovered = post_additions.uncovered_post_steps(get_bundle(wildcards.store_id), wildcards.root)
+        except post_additions.PostAdditionRefused as exc:
+            raise WorkflowError(str(exc))
+        if uncovered:
+            raise WorkflowError(
+                f"{wildcards.store_id}'s completion phase was published by a same-ID correction "
+                f"({record(wildcards.store_id, amendment.CORRECTION_STEP, wildcards.root)}), which does not hold "
+                f"{', '.join(uncovered)}, declared by its Build Recipe. Snakemake schedules nothing for it: "
+                f"`pixi run release {wildcards.store_id}` adds them in place through the post-addition route "
+                "(ADR 0044), with the correction standing for the phase's producer.")
         return [ancient(record(wildcards.store_id, amendment.CORRECTION_STEP, wildcards.root))]
     names = [s.name for s in get_steps(wildcards.store_id, wildcards.root) if s.phase == phase]
     if not names:

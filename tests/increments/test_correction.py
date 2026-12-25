@@ -1492,8 +1492,24 @@ class TestTheSealedStagedCopy(unittest.TestCase):
         self.assertEqual(sealed.differences(partial), [])
         release_identity.verify_sealed(self.identity, partial, sealed, runner=self.runner)
         self.assertFalse(any("--content-digest" in c for c in self.calls), "no second digest")
-        release_identity.unseal(partial)
+        release_identity.unseal(partial, sealed)
         self.assertTrue((partial / "dense" / "c.0").stat().st_mode & 0o200)
+
+    def test_unsealing_gives_back_only_the_bits_the_seal_took(self) -> None:
+        import os
+        from ogstores import release_identity
+        os.chmod(self.staged / "manifest.json", 0o440)
+        sealed = release_identity.seal(self.staged)
+        self.assertEqual(set(sealed.taken), {"dense/c.0"}, "the file already read-only was not taken from")
+        spec = sealed.marker_spec()
+        self.assertEqual({name: spec["except"].get(name, spec["write_bits"]) for name in ("dense/c.0", "manifest.json")},
+                         {"dense/c.0": sealed.taken["dense/c.0"], "manifest.json": 0})
+        for given in (sealed, spec):
+            with self.subTest(given=type(given).__name__):
+                release_identity.unseal(self.staged, given)
+                self.assertEqual((self.staged / "manifest.json").stat().st_mode & 0o777, 0o440)
+                self.assertTrue((self.staged / "dense" / "c.0").stat().st_mode & 0o200)
+                release_identity.seal(self.staged)
 
     def test_a_write_to_the_staged_copy_after_review_still_refuses(self) -> None:
         import os
@@ -1570,6 +1586,27 @@ class TestTheCorrectionsWorkFiles(unittest.TestCase):
         self.assertFalse(self.staged.exists())
         self.apply()  # a recovery after it finished finds nothing to do
 
+    def test_the_staged_files_and_their_directory_entry_are_durable_before_the_marker_names_them(self) -> None:
+        import shutil
+        from types import SimpleNamespace
+        from ogstores import manifest, publish_correction, run
+        shutil.rmtree(self.staged)
+
+        def materialise(source: Path, out: Path, sidecar: Path) -> Any:
+            out.write_text("new\n")
+            return SimpleNamespace(to_dict=lambda: {})
+
+        synced: list[str] = []
+        p = SimpleNamespace(bundle=SimpleNamespace(store_id="OGS-00042", analyses_path=self.root / "bundle.tsv"),
+                            root=self.root, stamp="T")
+        with mock.patch.object(manifest, "materialise_build_manifest", side_effect=materialise), \
+                mock.patch.object(run, "fsync_dir", side_effect=lambda d: synced.append(str(d))), \
+                mock.patch.object(publish_correction, "_fsync_file", side_effect=lambda f: synced.append(str(f))):
+            staged = publish_correction._stage_work(p)
+        self.assertEqual(staged["staged"], str(self.staged))
+        self.assertEqual(synced[-4:], [str(self.staged / "analyses.tsv"), str(self.staged / "analyses.exclusions.json"),
+                                  str(self.staged), str(self.work)])
+
     def test_a_recovery_after_one_file_was_written_finishes_the_other(self) -> None:
         (self.work / "analyses.tsv").write_text("new\n")
         self.apply()
@@ -1632,6 +1669,74 @@ class TestACorrectedCompletionPhase(CorrectionTestCase):
         paths.publication_marker(STORE_ID, root=self.artifacts).write_text("{}")
         self.assertFalse(amendment.correction_current(self.load(), self.artifacts))
 
+
+class TestAPostStepDeclaredAfterACorrection(TestACorrectedCompletionPhase):
+    """A post step the recipe declares after a correction is new work, never "Nothing to be done" (#619 review 2).
+
+    The correction's record names the post steps the accepted splices ran
+    (`post_steps`, read from the candidate). A declared step outside that set,
+    with no record of its own, is planned through the post-addition route, with
+    the correction record standing for the phase's producer; a record that
+    names no `post_steps` is refused, naming it.
+    """
+
+    def setUp(self) -> None:
+        import json
+        from ogstores import paths
+        from ogstores.plan import plan
+        super().setUp()
+        paths.store_path(STORE_ID, root=self.artifacts).mkdir(parents=True, exist_ok=True)
+        self.records = paths.record_path(STORE_ID, "correction", root=self.artifacts).parent
+        self.register_p.write_text(json.dumps({**self.register, "exit_code": 0}))
+        (self.records / "correction.json").write_text(json.dumps(
+            {"success": True, "exit_code": 0, "post_steps": ["completion-overview"]}))
+        validate = next(s for s in plan(self.load(), artifact_root=self.artifacts) if s.name == "completion-validate")
+        (self.records / "completion-validate.json").write_text(json.dumps(
+            {"success": True, "exit_code": 0, "planned_argv": validate.argv, "argv": validate.argv}))
+
+    def declare_rho(self) -> None:
+        import yaml
+        path = self.load().root / "build.yaml"
+        recipe = yaml.safe_load(path.read_text())
+        recipe["post"]["rho"] = True
+        path.write_text(yaml.safe_dump(recipe, sort_keys=False))
+
+    def test_the_post_steps_the_correction_ran_are_current(self) -> None:
+        from ogstores import post_additions
+        self.assertEqual(post_additions.uncovered_post_steps(self.load(), self.artifacts), [])
+        self.assertIsNone(post_additions.assess(self.load(), self.artifacts))
+
+    def test_a_newly_declared_post_step_is_planned_through_the_post_addition_route(self) -> None:
+        from ogstores import post_additions
+        self.declare_rho()
+        assessment = post_additions.assess(self.load(), self.artifacts)
+        self.assertIsNotNone(assessment, "the post-addition route takes it")
+        self.assertIn("completion-rho", [s.name for s in assessment.missing])
+        self.assertNotIn("complete", [s.name for s in assessment.steps], "the correction stands for the producer")
+        self.assertEqual(post_additions.uncovered_post_steps(self.load(), self.artifacts), ["completion-rho"])
+
+    def test_a_correction_record_without_its_post_steps_is_refused_by_name(self) -> None:
+        import json
+        from ogstores import post_additions
+        (self.records / "correction.json").write_text(json.dumps({"success": True, "exit_code": 0}))
+        self.declare_rho()
+        with self.assertRaisesRegex(post_additions.PostAdditionRefused, r"correction\.json.*post_steps"):
+            post_additions.assess(self.load(), self.artifacts)
+
+    def test_the_correction_records_the_post_steps_the_candidate_holds(self) -> None:
+        from ogstores import publish_correction
+        from ogstores.plan import plan
+        candidate = self.scratch / "candidate"
+        (candidate / "dense" / "data.zarr" / "indexed_subsets" / "hm3").mkdir(parents=True)
+        (candidate / "dense" / "data.zarr" / "rho").mkdir()
+        (candidate / "data.zarr" / "top_hits" / "p_5e_08" / "clumps").mkdir(parents=True)
+        (candidate / "overview.html").write_text("")
+        steps = [s for s in plan(self.load(), artifact_root=self.artifacts) if s.phase == "completion"]
+        self.declare_rho()
+        steps = [s for s in plan(self.load(), artifact_root=self.artifacts) if s.phase == "completion"]
+        self.assertEqual(publish_correction.post_steps_held(steps, candidate), ["completion-overview", "completion-rho"])
+        (candidate / "dense" / "data.zarr" / "rho").rmdir()
+        self.assertEqual(publish_correction.post_steps_held(steps, candidate), ["completion-overview"])
 
 if __name__ == "__main__":
     unittest.main()

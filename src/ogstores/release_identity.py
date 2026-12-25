@@ -51,9 +51,11 @@ import hashlib
 import json
 import os
 import re
+import stat
+from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -294,6 +296,21 @@ class Seal:
     """
 
     entries: Mapping[str, tuple[int, int, int, int]]
+    #: The write bits the seal took from each regular file, by path relative to the Store. A file that was
+    #: already read-only is not here, so giving the bits back (`unseal`) leaves it read-only (#619 review 2).
+    taken: Mapping[str, int] = field(default_factory=dict)
+
+    def marker_spec(self) -> dict[str, Any]:
+        """`taken`, compact enough for a publication marker: the commonest bits, and the files that differ.
+
+        Every regular file of the sealed tree is either given `write_bits` back
+        or listed in `except` with its own (0 for one already read-only).
+        """
+        regular = [name for name, entry in self.entries.items() if stat.S_ISREG(entry[2])]
+        bits = Counter(self.taken.get(name, 0) for name in regular)
+        common = bits.most_common(1)[0][0] if bits else 0
+        return {"write_bits": common,
+                "except": {name: self.taken.get(name, 0) for name in regular if self.taken.get(name, 0) != common}}
 
     def differences(self, store: Path | str) -> list[str]:
         """The entries of `store` that are not as sealed: added, removed or changed. Empty when none."""
@@ -318,24 +335,55 @@ def _seal_entries(store: Path) -> dict[str, tuple[int, int, int, int]]:
 def seal(store: Path | str) -> Seal:
     """Make every regular file of `store` read-only and record the tree (`Seal`). Writes nothing else."""
     store = Path(store)
-    for directory, _dirs, files in os.walk(store):
-        for name in files:
-            path = Path(directory) / name
+    taken: dict[str, int] = {}
+    try:
+        for directory, _dirs, files in os.walk(store):
+            for name in files:
+                path = Path(directory) / name
+                st = path.lstat()
+                if stat.S_ISREG(st.st_mode) and st.st_mode & _WRITE_BITS:
+                    os.chmod(path, st.st_mode & ~_WRITE_BITS)
+                    taken[str(path.relative_to(store))] = st.st_mode & _WRITE_BITS
+        return Seal(_seal_entries(store), taken)
+    except BaseException:
+        unseal(store, Seal({}, taken))  # a seal that fails part way gives back what it took
+        raise
+
+
+def is_marker_spec(value: Any) -> bool:
+    """Whether `value` is a `Seal.marker_spec()`."""
+    return (isinstance(value, Mapping) and set(value) == {"write_bits", "except"}
+            and isinstance(value["write_bits"], int) and isinstance(value["except"], Mapping)
+            and all(isinstance(k, str) and isinstance(v, int) for k, v in value["except"].items()))
+
+
+def unseal(store: Path | str, sealed: Seal | Mapping[str, Any]) -> None:
+    """Give each file of `store` back the write bits its seal took, and no others. Idempotent.
+
+    `sealed` is this run's `Seal`, or the `marker_spec()` a publication marker
+    recorded, for a recovery that has no `Seal`: there the tree is the one the
+    marker verified, so each of its regular files gets the recorded bits.
+    """
+    store = Path(store)
+    if isinstance(sealed, Seal):
+        given = dict(sealed.taken)
+    elif is_marker_spec(sealed):
+        exceptions, common = sealed["except"], sealed["write_bits"]
+        given = {}
+        for directory, _dirs, files in os.walk(store):
+            for name in files:
+                rel = str((Path(directory) / name).relative_to(store))
+                given[rel] = int(exceptions.get(rel, common))
+    else:
+        raise ValueError(f"not a seal: {sealed!r}")
+    for rel, bits in given.items():
+        path = store / rel
+        try:
             st = path.lstat()
-            if not os.path.islink(path) and st.st_mode & _WRITE_BITS:
-                os.chmod(path, st.st_mode & ~_WRITE_BITS)
-    return Seal(_seal_entries(store))
-
-
-def unseal(store: Path | str) -> None:
-    """Give every regular file of a sealed `store` its owner's write bit back. Idempotent."""
-    for directory, _dirs, files in os.walk(Path(store)):
-        for name in files:
-            path = Path(directory) / name
-            if not os.path.islink(path):
-                mode = path.lstat().st_mode
-                if not mode & 0o200:
-                    os.chmod(path, mode | 0o200)
+        except FileNotFoundError:
+            continue
+        if bits and stat.S_ISREG(st.st_mode) and (st.st_mode & bits) != bits:
+            os.chmod(path, st.st_mode | (bits & _WRITE_BITS))
 
 
 def verify_sealed(marker_identity: Any, candidate: Path, sealed: Seal, *, runner: Runner | None = None) -> None:
@@ -1082,6 +1130,7 @@ __all__ = [
     "Seal",
     "seal",
     "unseal",
+    "is_marker_spec",
     "verify_sealed",
     "INPUT_DIGEST_ALGORITHM",
     "INTENDED_RULES",

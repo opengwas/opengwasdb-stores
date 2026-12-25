@@ -225,6 +225,78 @@ def _planned_as_now(b: bundle.Bundle, phase: str, step: Step, record: Mapping[st
     return record.get("planned_argv") == step.argv
 
 
+#: The correction record's list of the post steps its accepted splices ran (#619 review 2).
+CORRECTION_POST_STEPS: str = "post_steps"
+
+
+def _correction_post_steps(b: bundle.Bundle, root: Path, register_record: Mapping[str, Any]) -> list[str] | None:
+    """The post steps a correction that published this phase holds, or None when no correction published it.
+
+    Refuses, naming the record, a correction whose record does not list them:
+    a declared post step could not then be told from one the correction holds.
+    """
+    inputs = [Path(str(p)) for p in register_record.get("inputs") or []]
+    if not amendment.corrected_by(register_record, inputs):
+        return None
+    path = paths.record_path(b.store_id, amendment.CORRECTION_STEP, root=root)
+    steps = (_record(path) or {}).get(CORRECTION_POST_STEPS)
+    if not isinstance(steps, list) or not all(isinstance(s, str) for s in steps):
+        raise PostAdditionRefused(
+            f"{b.store_id}'s completion phase was published by a same-ID correction, and its record {path} names "
+            f"no `{CORRECTION_POST_STEPS}` (the post steps the accepted splices ran). A post step the recipe "
+            "declares cannot be told from one the correction holds, so none is added and none is assumed present. "
+            "Nothing was written. Record them from the published Store's own evidence "
+            "(`ogstores.publish_correction.post_steps_held`) under the owner's review, or rebuild the release "
+            f"(`pixi run release {b.store_id} --config force=1`)."
+        )
+    return steps
+
+
+def _corrected_or_own(b: bundle.Bundle, phase: str, step: Step, root: Path,
+                      covered: Callable[[], list[str] | None]) -> bool | None:
+    """Whether a corrected phase's `step` is current with no record of its own; None when that is not the question.
+
+    An addable step or the overview is current when the correction holds it.
+    Any other step but `validate` (`complete`, the Observed-View Check) is the
+    correction's: its review stands for the phase's producer (ADR 0045, 17 Dec 2026).
+    """
+    held = covered()
+    if held is None:
+        return None
+    if is_addable(step.name) or _is_overview(step.name):
+        return step.name in held
+    return True
+
+
+def uncovered_post_steps(b: bundle.Bundle, root: Path | str) -> list[str]:
+    """The declared post steps a correction-published completion phase lacks: in no record and not held by it.
+
+    Empty for any phase a correction did not publish. Raises
+    `PostAdditionRefused` for a correction record that does not list its post
+    steps. The Snakefile refuses to answer "Nothing to be done" while this is
+    not empty (#619 review 2); the entry point adds them (`assess`).
+    """
+    root = Path(root)
+    if _publishing_phase(b, root) != COMPLETION_PHASE:
+        return []
+    register_record = _record(paths.record_path(b.store_id, REGISTER_STEPS[COMPLETION_PHASE], root=root))
+    if not isinstance(register_record, dict):
+        return []
+    held = _correction_post_steps(b, root, register_record)
+    if held is None:
+        return []
+    uncovered = []
+    for step in plan(b, artifact_root=root):
+        if step.phase != COMPLETION_PHASE or not (is_addable(step.name) or _is_overview(step.name)):
+            continue
+        record = _record(paths.record_path(b.store_id, step.name, root=root))
+        if _succeeded(record) and (not is_addable(step.name) or _planned_as_now(b, COMPLETION_PHASE, step, record, root)):  # type: ignore[arg-type]
+            continue
+        if step.name not in held:
+            uncovered.append(step.name)
+    return uncovered
+
+
 def assess(b: bundle.Bundle, root: Path | str) -> Assessment | None:
     """This mode's view of a release, read from its records and bundle; None when it is not the mode's.
 
@@ -255,10 +327,21 @@ def assess(b: bundle.Bundle, root: Path | str) -> Assessment | None:
     if validate is None:
         return None
 
+    held: list[list[str] | None] = []
+
+    def covered() -> list[str] | None:
+        # Read once, and only when a step has no record of its own: a correction-published phase
+        # has none for `complete` and the post steps its splices ran (#619 review 2).
+        if not held:
+            held.append(_correction_post_steps(b, root, register_record) if phase == COMPLETION_PHASE else None)
+        return held[0]
+
     def current(step: Step) -> bool:
         record = _record(paths.record_path(store_id, step.name, root=root))
         if not _succeeded(record):
-            return False
+            if step.name == validate_name:
+                return False
+            return bool(_corrected_or_own(b, phase, step, root, covered))
         if is_addable(step.name) or step.name == validate_name:
             return _planned_as_now(b, phase, step, record, root)  # type: ignore[arg-type]
         return True

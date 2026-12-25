@@ -793,7 +793,7 @@ class TestASealedCorrectionsMarker(Fixture):
         seal = release_identity.seal(self.partial() if self.partial().exists() else self.live())
         marker = json.loads(self.marker().read_text())
         marker["identity"][release_identity.CORRECTION] = True
-        marker[release_identity.SEALED] = True
+        marker[release_identity.SEALED] = seal.marker_spec()
         marker[register.CORRECTION_WORK] = {"staged": str(self.staged_work), "files": self.files}
         self.marker().write_text(json.dumps(marker))
         return seal
@@ -835,6 +835,77 @@ class TestASealedCorrectionsMarker(Fixture):
                 self.assertEqual(release.recover_publication(invocation, STORE_ID, self.artifacts),
                                  f"release: completed the interrupted publication of {STORE_ID}")
                 self.assert_published()
+
+    def assert_nothing_moved(self) -> None:
+        self.assertTrue(self.marker().is_file(), "the marker is kept for an operator")
+        self.assertTrue(self.partial().is_dir(), "the candidate is still staged")
+        self.assertEqual((self.live() / "data.bin").read_text(), "replaced", "the published Store is still the old one")
+        self.assertEqual(list(paths.replaced_dir(STORE_ID, "x", root=self.artifacts).parent.glob("*")), [],
+                         "nothing archived")
+
+    def test_a_replay_whose_staged_work_files_are_gone_refuses_before_moving_either_store(self) -> None:
+        # A host crash can keep the marker and lose the staging directory's entry (#619 review 2).
+        self.interrupt_as_a_correction("marker-written")
+        shutil.rmtree(self.staged_work)
+        with self.assertRaisesRegex(register.PublicationError, r"staged replacement .* is missing"):
+            register.complete_publication(STORE_ID, self.artifacts, staged_registry=self.td / "stores",
+                                          by=register.BY_OPERATOR)
+        self.assert_nothing_moved()
+        self.assertEqual((self.work / "analyses.tsv").read_text(), "old\n")
+
+    def test_a_replay_whose_live_work_file_is_neither_refuses_before_moving_either_store(self) -> None:
+        self.interrupt_as_a_correction("marker-written")
+        (self.work / "analyses.exclusions.json").write_text("someone else's\n")
+        with self.assertRaisesRegex(register.PublicationError, "neither the file the correction replaces"):
+            register.complete_publication(STORE_ID, self.artifacts, staged_registry=self.td / "stores",
+                                          by=register.BY_OPERATOR)
+        self.assert_nothing_moved()
+        self.assertEqual((self.work / "analyses.tsv").read_text(), "old\n", "neither work file was written")
+
+    def test_a_replay_after_the_seal_gives_back_only_the_write_bits_it_took(self) -> None:
+        # A file that was read-only before the seal stays read-only after publication (#619 review 2).
+        kept = self.partial() / "kept-read-only"
+        kept.write_text("x")
+        kept.chmod(0o440)
+        self.interrupt_as_a_correction("marker-written")
+        register.complete_publication(STORE_ID, self.artifacts, staged_registry=self.td / "stores",
+                                      by=register.BY_OPERATOR)
+        self.assert_published()
+        self.assertEqual((self.live() / "kept-read-only").stat().st_mode & 0o777, 0o440)
+
+    def modes(self, tree: Path) -> dict[str, int]:
+        return {str(f.relative_to(tree)): f.lstat().st_mode for f in sorted(tree.rglob("*"))}
+
+    def test_the_live_store_passed_as_staged_is_refused_with_every_mode_unchanged(self) -> None:
+        from ogstores import publish_correction
+        shutil.rmtree(self.partial())
+        (self.live() / "data.bin").chmod(0o440)
+        (self.live() / "other").write_text("y")
+        (self.live() / "other").chmod(0o444)
+        before = self.modes(self.live())
+        with self.assertRaises(publish_correction.CorrectionPublicationRefused):
+            publish_correction.publish_correction(
+                STORE_ID, self.live(), self.td / "acceptance.yaml", registry_root=self.td / "stores",
+                artifact_root=self.artifacts)
+        self.assertEqual(self.modes(self.live()), before)
+
+    def test_a_refusal_after_the_seal_gives_back_only_the_write_bits_it_took(self) -> None:
+        from ogstores import correction_review, publish_correction
+        shutil.rmtree(self.partial())
+        staged = self.live().parent / "store.opengwasdb.correction"
+        fake_store(staged, "OGS-00042-r2", "rebuilt")
+        (staged / "kept").write_text("k")
+        (staged / "kept").chmod(0o440)
+        before = self.modes(staged)
+        acceptance = type("A", (), {"store_id": STORE_ID, "proof": ()})()
+        with patch.object(correction_review, "load_acceptance", return_value=acceptance), \
+                patch.object(correction_review, "review",
+                             side_effect=correction_review.CorrectionReviewRefused("the review refuses")), \
+                self.assertRaisesRegex(publish_correction.CorrectionPublicationRefused, "the review refuses"):
+            publish_correction.publish_correction(
+                STORE_ID, staged, self.td / "acceptance.yaml", registry_root=self.td / "stores",
+                artifact_root=self.artifacts)
+        self.assertEqual(self.modes(staged), before)
 
     def test_a_marker_naming_work_files_outside_the_stores_work_is_refused(self) -> None:
         self.interrupt_as_a_correction("marker-written")

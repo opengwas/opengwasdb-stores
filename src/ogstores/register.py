@@ -1210,7 +1210,8 @@ def _correction_marker(marker: dict[str, Any], store_id: str, root: Path) -> boo
     # A correction replaces a published Store, which it archives with its `work/` files.
     if not isinstance(marker.get("archive"), str):
         return False
-    if not isinstance(marker.get(release_identity.SEALED), bool) or not isinstance(work, dict):
+    sealed = marker.get(release_identity.SEALED)
+    if not (sealed is False or release_identity.is_marker_spec(sealed)) or not isinstance(work, dict):
         return False
     staged, files = work.get("staged"), work.get("files")
     if not isinstance(staged, str) or Path(staged).parent.resolve() != paths.work_dir(store_id, root=Path(root)).resolve():
@@ -1488,6 +1489,9 @@ def complete_publication(
                 )
         except release_identity.ReleaseIdentityError as exc:
             raise stuck(str(exc)) from exc
+    if CORRECTION_WORK in marker:
+        # Both `work/` files must be replayable before either Store moves (#619 review 2).
+        _require_correction_work_replayable(marker[CORRECTION_WORK], store_id, resolved_root, stuck)
     if "increment" in marker and by != BY_OWN_RUN:
         # An Increment's replay too, with the id its verified record publishes
         # (`increment_recovery.verify_recovery` bound it), before anything moves.
@@ -1574,8 +1578,9 @@ def complete_publication(
             write_text_atomically(marker["previous_validation"], archive / "validation.yaml")
             run.fault_boundary("old-record-archived")
 
-    if marker.get(release_identity.SEALED) and _exists(store_p):
-        release_identity.unseal(store_p)
+    seal_spec = marker.get(release_identity.SEALED)
+    if seal_spec and _exists(store_p):
+        release_identity.unseal(store_p, sealed if sealed is not None and by == BY_OWN_RUN else seal_spec)
     if CORRECTION_WORK in marker:
         _apply_correction_work(marker[CORRECTION_WORK], store_id, resolved_root, Path(marker["archive"]), stuck)
     if "increment" in marker:
@@ -1606,6 +1611,32 @@ def _sha256(path: Path) -> str:
     import hashlib
 
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _require_correction_work_replayable(work: Mapping[str, Any], store_id: str, root: Path,
+                                        stuck: Callable[[str], PublicationError]) -> None:
+    """Refuse, before anything moves, a correction whose `work/` files a replay could not finish.
+
+    Each live file must be the one the correction replaces, with its staged
+    replacement present and intact, or the replacement itself (done). Any
+    other state, such as a live file that is neither or a staging directory a
+    crash lost, is refused with both Stores where they are.
+    """
+    staged = Path(str(work.get("staged")))
+    files = work.get("files")
+    if not isinstance(files, Mapping) or not files:
+        raise stuck(f"the marker's {CORRECTION_WORK} names no work files")
+    work_dir = paths.work_dir(store_id, root=root)
+    for name, hashes in files.items():
+        live = work_dir / str(name)
+        current = _sha256(live) if live.is_file() else None
+        if current == hashes.get("after"):
+            continue
+        if current != hashes.get("before"):
+            raise stuck(f"{live} is neither the file the correction replaces nor its replacement (sha256 {current})")
+        new = staged / live.name
+        if not new.is_file() or _sha256(new) != hashes.get("after"):
+            raise stuck(f"the staged replacement {new} is missing or not the file the marker recorded")
 
 
 def _apply_correction_work(work: Mapping[str, Any], store_id: str, root: Path, archive: Path,

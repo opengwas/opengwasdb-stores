@@ -26,11 +26,13 @@ One call, under the release's run lock:
    of per-variant N is a named deviation), a `release_id` the Store has
    served, and a runtime that is not the locked engine. The candidate is
    sealed read-only before the review digests it (`release_identity.seal`);
-   a refusal unseals it;
+   a refusal gives back only the write bits that seal took, and a refusal
+   before it changes no mode;
 2. copies `records/` to a snapshot, moves the staged release to
    `store.opengwasdb.partial`, records the review as the `correction` step,
-   stages the derived `work/` files the corrected bundle gives
-   (`work/correction-<UTC>/`), and runs the recipe's planned `validate` step
+   with the post steps the candidate holds (`post_steps_held`), stages the
+   derived `work/` files the corrected bundle gives (`work/correction-<UTC>/`,
+   fsynced with its directory entry before the marker names it), and runs the recipe's planned `validate` step
    of the completion phase on it: the registry's own verdict, apart from the
    producer's;
 3. refuses any validation error, any warning the acceptance record does not
@@ -70,7 +72,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ogstores import (
-    bundle, correction_review, engine, manifest, paths, register, release_identity, run, runtime,
+    bundle, correction_review, engine, manifest, paths, post_additions, register, release_identity, run, runtime,
     staged_publication,
 )
 from ogstores.plan import COMPLETION_PHASE, REGISTER_STEPS, Step, plan
@@ -152,6 +154,11 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
         # Read-only from here, under the run lock: the digest the review takes is the one published,
         # and the rename is checked against this seal instead of digesting 193 GB again.
         sealed = release_identity.seal(staged)
+    except (correction_review.CorrectionReviewRefused, release_identity.ReleaseIdentityError, OSError) as exc:
+        raise CorrectionPublicationRefused(f"Refused to publish {staged} over {store_id}: {exc}. Nothing was written.") from exc
+    # From here a refusal gives back the write bits this seal took, and only those: nothing before it
+    # changed a mode, so a refused path that is not a staged release keeps every mode it had (#619 review 2).
+    try:
         started = time.monotonic()
         reviewed = correction_review.review(acceptance, live=store_p, staged=staged, runner=runner)
         review_seconds = time.monotonic() - started
@@ -164,15 +171,19 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
             raise correction_review.CorrectionReviewRefused(
                 f"the candidate is not bound to the registry: " + "; ".join(problems))
         release_identity.require_unclaimed(b, root, acceptance.candidate.release_id, runner=runner)
-    except (correction_review.CorrectionReviewRefused, release_identity.ReleaseIdentityError, OSError) as exc:
-        raise CorrectionPublicationRefused(f"Refused to publish {staged} over {store_id}: {exc}. Nothing was written.") from exc
-    replaced_register = _replaced_register(store_id, root)
-    validate_step = _validate_step(b, root)
-    try:
-        runtime.verify_runtime_for_releases(
-            [(root, store_id, validate_step.name)], registry_root=b.root.parent, lock=lock)
-    except runtime.RuntimeGuardError as exc:
-        raise CorrectionPublicationRefused(f"the runtime that would validate it is refused: {exc}") from exc
+        replaced_register = _replaced_register(store_id, root)
+        validate_step = _validate_step(b, root)
+        try:
+            runtime.verify_runtime_for_releases(
+                [(root, store_id, validate_step.name)], registry_root=b.root.parent, lock=lock)
+        except runtime.RuntimeGuardError as exc:
+            raise CorrectionPublicationRefused(f"the runtime that would validate it is refused: {exc}") from exc
+    except BaseException as exc:
+        release_identity.unseal(staged, sealed)
+        if isinstance(exc, (correction_review.CorrectionReviewRefused, release_identity.ReleaseIdentityError, OSError)):
+            raise CorrectionPublicationRefused(
+                f"Refused to publish {staged} over {store_id}: {exc}. Nothing was written.") from exc
+        raise
     return _Publication(b, root, staged, acceptance, reviewed, review_seconds, replaced_register, validate_step,
                         register.unused_archive_stamp(store_id, root), argv, tuple(deviations),
                         tuple(agreement.notes), sealed)
@@ -202,6 +213,36 @@ def physical_rows(staged: Path) -> dict[str, dict[str, str]]:
     return rows
 
 
+def post_steps_held(steps: list[Step], candidate: Path) -> list[str]:
+    """The planned post steps whose output the candidate holds, sorted: the ones its accepted splices ran.
+
+    Read from the tree by `stat` alone, opening no Store file (ADR 0023): the
+    Rho Matrix and each Indexed Variant Subset under a `data.zarr`, the Clumps
+    under the Top-Hit Index, the Top-Hit Index, and `overview.html`. Recorded
+    as the correction's `post_steps`, so a post step the recipe declares later
+    is new work (`post_additions.uncovered_post_steps`, #619 review 2).
+    """
+    roots = [candidate / "data.zarr", candidate / "dense" / "data.zarr"]
+
+    def held(step: Step) -> bool:
+        base = post_additions.base_name(step.name)
+        if base == post_additions.OVERVIEW_STEP:
+            return (candidate / "overview.html").is_file()
+        if base == "rho":
+            return any((r / "rho").is_dir() for r in roots)
+        if base == "clump":
+            return any(any(r.glob("top_hits/*/clumps")) for r in roots)
+        if base == "top-hits":
+            return any((r / "top_hits").is_dir() for r in roots)
+        if base.startswith(post_additions.INDEXED_SUBSET_STEP_PREFIX):
+            name = base[len(post_additions.INDEXED_SUBSET_STEP_PREFIX):]
+            return any((r / "indexed_subsets" / name).is_dir() for r in roots)
+        return False
+
+    return sorted(step.name for step in steps
+                  if (post_additions.is_addable(step.name) or post_additions._is_overview(step.name)) and held(step))
+
+
 def _correction_record(p: _Publication) -> dict[str, Any]:
     """The `correction` step record: the review the route ran, as a `run.StepResult`."""
     store_id, root = p.bundle.store_id, p.root
@@ -215,7 +256,9 @@ def _correction_record(p: _Publication) -> dict[str, Any]:
         stdout=json.dumps({"map": len(p.review.map), "identity": p.review.identity}, sort_keys=True), stderr="",
         record_path=str(paths.record_path(store_id, CORRECTION_STEP, root=root)),
     )
-    return {**result.to_dict(), "correction": p.acceptance.record()}
+    completion = [step for step in plan(p.bundle, artifact_root=root) if step.phase == COMPLETION_PHASE]
+    held = post_steps_held(completion, paths.partial_store_path(store_id, root=root))
+    return {**result.to_dict(), "correction": p.acceptance.record(), post_additions.CORRECTION_POST_STEPS: held}
 
 
 def _judge(record: Mapping[str, Any] | None, accepted: tuple[str, ...],
@@ -288,7 +331,20 @@ def _stage_work(p: _Publication) -> dict[str, Any]:
         if not path.is_file():
             raise register.RegisterError(f"{path} is missing: the published Store's derived build manifest")
         files[path.name] = {"before": _sha256(path), "after": _sha256(staging / path.name)}
+    # Durable before the marker names them: a crash must not keep the marker and lose these (#619 review 2).
+    for path in live:
+        _fsync_file(staging / path.name)
+    run.fsync_dir(staging)
+    run.fsync_dir(staging.parent)
     return {"staged": str(staging), "files": files}
+
+
+def _fsync_file(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _sha256(path: Path) -> str:
@@ -332,7 +388,7 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
     )
     # Recovery publishes the staged release only while it is these bytes, and only on its operator's word.
     marker["identity"] = {**p.review.identity, release_identity.CORRECTION: True}
-    marker[release_identity.SEALED] = p.seal is not None
+    marker[release_identity.SEALED] = p.seal.marker_spec() if p.seal is not None else False
     marker[register.CORRECTION_WORK] = dict(work)
     return validation, marker
 
@@ -356,13 +412,9 @@ def publish_correction(
         raise CorrectionPublicationRefused(
             f"{paths.publication_marker(store_id, root=root)} is a pending publication: "
             f"{register.awaiting_operator(store_id)}. Nothing was written.")
-    try:
-        p = _prepare(b, staged, Path(acceptance), root, lock, runner,
-                     argv or ["publish-correction", store_id, "--staged", str(staged), "--acceptance", str(acceptance)])
-    except BaseException:
-        if staged.is_dir() and not staged.is_symlink():
-            release_identity.unseal(staged)
-        raise
+    # `_prepare` gives back what its own seal took if it refuses; nothing else here changes a mode.
+    p = _prepare(b, staged, Path(acceptance), root, lock, runner,
+                 argv or ["publish-correction", store_id, "--staged", str(staged), "--acceptance", str(acceptance)])
     partial = paths.partial_store_path(store_id, root=root)
     validate_p = paths.record_path(store_id, p.validate_step.name, root=root)
     published: dict[str, Any] = {}
@@ -375,7 +427,8 @@ def publish_correction(
         if os.path.lexists(partial) and not os.path.lexists(staged):
             partial.rename(staged)
             run.fsync_dir(staged.parent)
-        release_identity.unseal(staged)
+        if p.seal is not None:
+            release_identity.unseal(staged, p.seal)
         shutil.rmtree(work_staging(store_id, p.stamp, root), ignore_errors=True)
 
     def work(snapshot: Path) -> Mapping[str, Any]:
