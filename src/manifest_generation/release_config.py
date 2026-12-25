@@ -69,6 +69,7 @@ from manifest_generation.source_inventory import (
     ReferenceResource,
 )
 from ogstores.bundle import (
+    ACCESS_POSTURES,
     ASSOCIATION_COVERAGES,
     CLUMP_LD_STORE_FLAGS,
     INDEXED_SUBSET_OPTIONAL_KEYS,
@@ -92,8 +93,6 @@ __all__ = [
 #: The schema this module reads. A config states it, so a later schema can
 #: refuse an older config by name rather than misread it.
 RELEASE_CONFIG_VERSION: int = 1
-
-ACCESS_POSTURES: tuple[str, ...] = ("public", "controlled", "embargoed")
 
 #: The registry's post-processing switches and explicit LD Store mappings.
 #: Store Release Build uses the same bundle mapping declaration (#572).

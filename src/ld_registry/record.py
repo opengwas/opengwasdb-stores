@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 import yaml
 
-from manifest_generation.release_config import ACCESS_POSTURES
+from ogstores.bundle import ACCESS_POSTURES
 
 from ld_registry.ids import is_valid_ld_id
 

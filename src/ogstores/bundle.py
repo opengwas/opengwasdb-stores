@@ -254,6 +254,12 @@ SUPERPOPULATIONS: tuple[str, ...] = (
     "SAS",
 )
 
+# Who may read a Store or an LD resource: the ``access_posture`` a release config
+# and an LD Store Registry record each declare. Here, not in ``manifest_generation``,
+# because ``ld_registry`` reads it too and must import from an installed copy, which
+# ``manifest_generation`` refuses (og-dev-hub reads the LD Store Registry that way).
+ACCESS_POSTURES: tuple[str, ...] = ("public", "controlled", "embargoed")
+
 # ``trait_ontology_id`` is a controlled-vocabulary term for a Trait, never a
 # gene or protein identifier. Issue #130 wrote an authority-qualified Ensembl
 # gene id (``ENSEMBL:ENSG...``) into it and named the authority in
