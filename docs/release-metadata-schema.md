@@ -1073,6 +1073,11 @@ against the Validation Record. The effective source assembly for every
 Analysis must match the GRCh38 reference assembly. Build and Completion
 Step Records must name the same Byte Genome and derived dbSNP paths.
 
+A Store published by a same-ID correction (ADR 0045's amendment) has no
+`records/complete.json`, so the command refuses it (`no step record with an
+argv at …/records/complete.json`). Its first Increment's `source-record.json`
+is written by hand to this table and attested by the owner (#619).
+
 | Additional 0.4.0 key | From |
 |---|---|
 | `format_version`, `store_id`, `release_id`, `source_fingerprint` | the published engine `info` result |

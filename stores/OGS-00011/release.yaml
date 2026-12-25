@@ -26,6 +26,9 @@ generator:
   - 'accept (Gate B, accepted by the orchestrator under the owner''s delegation, #557 comments 7427110614
     and 7428358182): in stores/OGS-00011/release.yaml set status: accepted and accepted_at: ''2026-12-05T00:32:24Z'',
     state the acceptance in notes, and record these commands'
+  - 'amend in place (ADR 0004''s 25 Dec 2026 amendment, owner ruling of 25 Dec 2026 on #619): python3 /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/publish-619/evidence/bundle-amendment/amend.py
+    stores/OGS-00011 . /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/publish-619/evidence/bundle-amendment/emit-hamilton3.tsv (adds sample_size_column_exclusion_reason and replaces the three
+    Hamilton rows; analyses.tsv sha256 b63cb443ccf923afc673fbc14ba59804eed0a38878c2e8cfb0f10ec675b495cb to 888c4072447450c39c8ea26c1c6c0c97a07a6c705b1eb852bce5792577c95f86)'
 description: 'Every ready Analysis in the hybrid__European candidate pool of the EBI GWAS Catalog harmonised
   GWAS-SSF Source Collection, resolved through AF-based ancestry assignment and phenotype-SD effect-scale
   estimation. Mixed study designs: quantitative Analyses carry an empirically estimated phenotype SD,
@@ -219,6 +222,32 @@ notes: 'The candidate pool is 6,308 Analyses (GWAS Catalog release 2026-11-19, w
   Gate B (the membership diff) was accepted by the orchestrator on 5 Dec 2026 under the owner''s delegation
   (#557 comments 7427110614 and 7428358182). The Build Recipe is #566''s; build.yaml also states `indexed_subsets:
   []`, whose reason follows.
+
+
+  Amended in place for the corrected release (#619, 2026-12-25). On the owner''s ruling of 25 Dec 2026
+  (option A; ADR 0004''s amendment of that date), this validated bundle is edited by hand, not emitted,
+  so that it describes the release ADR 0045''s correction route publishes (release_id 536bf512-6b62-4ff9-9378-3e32cdb613eb).
+  No emit is possible without re-resolving every source, which was not approved: the emitter refuses
+  a validated bundle, and verifying the 4 Dec receipt fails on the three Hamilton Resolution Records''
+  stale resolution_config.sample_size (431365). Membership is unchanged: 4,962 rows, 3,317 admitted.
+  analyses.tsv gains sample_size_column_exclusion_reason, filled for 21 Analyses from the reviewed resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv
+  (sha256 acfc6b253f00a6b710bf0ab9a3d89a901d3937035044b6b29480d086ec4c973c), keyed by source accession:
+  GCST004772, GCST006979, the fifteen study-count Analyses GCST011071 to GCST011086 (GCST011079 is not a
+  member), the three Hamilton Analyses and GCST90854190. The rows of GCST90281162, GCST90281170 and GCST90281177
+  are replaced by the generator''s own render of them (apply_release_policy and build_candidate_tables over
+  the recorded Resolution Records; emit-hamilton3.tsv, sha256 40a951f7d3f6804e1d3659299529c76e021dd3048a93099128430adedf1aa8dc),
+  each keeping its analysis_index. That changes six cells, on the owner''s correction of 24 Dec 2026 (#618):
+  n_cases 585 to 555, 2,758 to 2,628 and 1,380 to 1,314, and sample_size 431,365 to 431,335, 431,235 and
+  431,299 (the source''s n column is the case count; sample_size is n_cases plus the recorded n_controls).
+  Every other cell is unchanged. analyses.tsv''s sha256 goes from b63cb443ccf923afc673fbc14ba59804eed0a38878c2e8cfb0f10ec675b495cb
+  to 888c4072447450c39c8ea26c1c6c0c97a07a6c705b1eb852bce5792577c95f86. build.yaml, the sidecars and validation.yaml
+  are unchanged; the inputs and the script (amend.py, sha256 c25af1bd1ff7df235ae46147ebd4c93a9bf2adbc54fe647895701cd5cc99f5b9)
+  are kept in /data/opengwasdb/work/orchestrate/opengwasdb-579/dryrun/579-targeted/publish-619/evidence/bundle-amendment/.
+  Checked against the candidate by correction_review.bundle_agreement: no errors, one named deviation (GCST90854190''s
+  reviewed opt-out of per-variant N is not recorded in the release, which stores no per-variant N for it)
+  and one note (940 Analyses are variant_level in the release and analysis_level here; the release decides
+  sample_size_scope). Until the correction publishes, this bundle does not describe the published Store
+  (OGS-00011-n-20261213T143225Z).
 
 
   Accepted on 2026-12-05T00:32:24Z: the orchestrator accepted the membership diff (Gate B) under the owner''s

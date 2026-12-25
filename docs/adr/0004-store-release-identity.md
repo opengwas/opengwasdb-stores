@@ -44,3 +44,27 @@ Store Release" in that rule means a new Store id, never only a new
 `release_id`.
 
 **Noted 17 December 2026 (issue #625):** ADR 0045's amendment of that date records the conditions under which a future correction keeps the Store and Analysis IDs; it enables nothing yet, and the rules above stand.
+
+**Amended 25 December 2026 (issue #619): OGS-00011's accepted bundle is amended
+in place, a one-off exception.** On the owner's ruling of 25 December 2026
+(Gibran Hemani, on #619's correction run, ruling 2, "Bundle route: option A"),
+the validated OGS-00011 bundle is edited by hand so that it describes the
+corrected release ADR 0045's correction route publishes (`release_id`
+536bf512-6b62-4ff9-9378-3e32cdb613eb). Its Analyses do not change. No
+supported route can regenerate the bundle without re-resolving all of its
+sources, which the owner did not approve: the emitter refuses a validated
+bundle, and verifying the 4 December receipt fails on the three Hamilton
+records' stale `resolution_config.sample_size`. `analyses.tsv` gains
+`sample_size_column_exclusion_reason`, filled from the reviewed
+`sample-size-column-exclusions.tsv` for 21 Analyses. The rows of GCST90281162,
+GCST90281170 and GCST90281177 are replaced by the generator's own render of
+them (`apply_release_policy` and `build_candidate_tables` over their recorded
+Resolution Records), which changes `n_cases` and `sample_size` on those three
+rows (owner correction of 24 December 2026, #618). No other cell changes.
+`build.yaml`, the rest of `release.yaml` and the predecessor's `validation.yaml`
+are kept. `release.yaml`'s notes and `generator.commands` record the edit and
+the checksums of both versions of `analyses.tsv` and of their inputs. Until the
+correction publishes, the committed bundle does not describe the published
+Store, and the readiness ledger says so. Like #478's and #557's exceptions, this
+one sets no precedent; the rule above stands. The owner confirms the amendment
+by merging the pull request that carries it.

@@ -1019,6 +1019,7 @@ After publication, ordinary operations see the correction as the completion phas
 - `amendment` compares no `complete` argv for a phase whose register record names the correction (`corrected_by`), and holds the `work/` files to the sha256 the correction recorded;
 - the Snakefile's completion register consumes the `correction` record, `ancient`, while `amendment.correction_current` holds. So `release-dry` schedules nothing of the phase, and the build's manifest edge is `ancient` as after an Increment. A forced run (`--config force=1`, a corrected rebuild that declares `release_revision`) schedules everything as before;
 - an ordinary Increment's preflight (`publish-increment --dry-run`) reads the corrected `work/` files and completion register record.
+- the one exception is an Increment's source record. `pixi run increment-source-record <id> --increment N …` refuses a correction-published Store with `<id>: no step record with an argv at <root>/<id>/records/complete.json`: the correction leaves no completion step record to read the facts from. The operator writes the increment's `source-record.json` by hand instead, with every key and `evidence` entry the table in `docs/release-metadata-schema.md` lists, read from the correction's source releases, and the owner attests it, as OGS-00011's correction links were attested (owner ruling of 25 Dec 2026, #619). `bundle-check` holds the hand-written record to the same contract.
 
 The old release is archived under `replaced/<UTC>/` as any republication's is.
 
@@ -2083,7 +2084,9 @@ bundle with any later Release Status is refused, and needs a new Store Release
 id. (OGS-00011's re-emit for #478 was the one owner-approved exception, and
 the regeneration of its staged 0.4.0 bundle that the owner's #557 plan orders
 followed the same route: each time its bundle was set back to `candidate` by
-hand first; see ADR 0004.) A killed resolver, a failed check or a refused emit leaves the previous
+hand first; see ADR 0004. For its corrected release (#619) the owner ruled that
+the validated bundle be amended by hand rather than emitted, since no emit is
+possible without a full re-resolve; ADR 0004 records that too.) A killed resolver, a failed check or a refused emit leaves the previous
 candidate untouched.
 
 The command log in `release.yaml` records the operator invocation and the exact
