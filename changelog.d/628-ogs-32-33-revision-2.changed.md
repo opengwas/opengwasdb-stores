@@ -1,0 +1,1 @@
+- **OGS-00032 and OGS-00033 declare `release_revision: 2` (#628).** Both have served a release, so their rebuild takes `<id>-r2` and `<id>-r2-completed`; without it `register` refuses the reused `release_id` only once the build has finished (#627). Nothing is built or published by this change.

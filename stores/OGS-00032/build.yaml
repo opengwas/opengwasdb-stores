@@ -1,6 +1,7 @@
 store_id: OGS-00032
 layout: hybrid
 completion_state: reference_completed
+release_revision: 2
 build:
   command: build-hybrid
   options:
