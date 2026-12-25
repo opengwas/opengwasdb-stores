@@ -87,7 +87,7 @@ import json
 import os
 import shutil
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -468,6 +468,11 @@ def _phase_changes(
         changes += _not_imputed_lineage_changes(b, lineage)
     planned = [name for name in phase_plan if name in STORE_WRITING_STEPS]
     registered = [p.stem for p in inputs]
+    if corrected_by(register, inputs):
+        # An accepted same-ID correction published this phase's Store (ADR 0045, 17 Dec 2026, #619): its
+        # review stands where the producing step would, bound by the acceptance, not by an argv. The
+        # planned producer has no record to compare; the recipe's other Store-writing steps still do.
+        planned = [name for name in planned if name not in run.STORE_PRODUCING_STEPS]
     registered = [name for name in registered if name in STORE_WRITING_STEPS]
     changes += [
         f"{store_id}: {phase} phase step {name!r} is planned, but its published release has no such step"
@@ -519,6 +524,17 @@ def _phase_changes(
             f"{store_id}: {phase} phase step {name!r}: {run.argv_change(record['planned_argv'], step.argv)}"
         )
     return changes
+
+
+#: The step record a published same-ID correction leaves (`ogstores.publish_correction.CORRECTION_STEP`).
+CORRECTION_STEP: str = "correction"
+
+
+def corrected_by(register: Mapping[str, Any], inputs: list[Path]) -> bool:
+    """Whether a successful register record published a correction: its block names it, and it registered the review."""
+    block = register.get("correction")
+    return (register.get("success") is True and isinstance(block, Mapping) and block.get("producer") == CORRECTION_STEP
+            and CORRECTION_STEP in {p.stem for p in inputs})
 
 
 def _manifest_rows(path: Path) -> tuple[list[str], dict[str, dict[str, str]]]:
@@ -592,6 +608,16 @@ def _recorded_work_files(
     except ValueError as exc:
         return [f"{b.store_id}: membership cannot be compared: {exc}"]
     entries = (register or {}).get("increments")
+    correction = (register or {}).get("correction")
+    if not entries and isinstance(correction, Mapping) and correction.get("producer") == CORRECTION_STEP:
+        # A correction rewrote both files inside its publication and recorded them (#619).
+        found: list[str] = []
+        for path, key in ((manifest_p, "manifest_sha256"), (sidecar_p, "exclusions_sha256")):
+            actual = resources.sha256_file(path) if path.is_file() else None
+            if actual != correction.get(key):
+                found.append(f"{b.store_id}: membership: {path} is not the file the correction's publication "
+                             f"recorded (sha256 {actual}, recorded {correction.get(key)!r}): no publication wrote it")
+        return found
     if not entries:
         return []
     entry = entries[-1] if isinstance(entries, list) and isinstance(entries[-1], dict) else {}
@@ -635,11 +661,38 @@ def increment_work_current(b: Bundle, artifact_root: Path | str) -> bool:
         return False
     try:
         recorded = _publishing_register(b, root)
-        if not recorded or recorded.get("success") is not True or not recorded.get("increments"):
+        if not recorded or recorded.get("success") is not True:
+            return False
+        corrected = corrected_by(recorded, [Path(str(i)) for i in recorded.get("inputs") or []])
+        if not (recorded.get("increments") or corrected):
             return False
         return not _recorded_work_files(b, root, manifest_p, sidecar_p, register=recorded)
     except (OSError, ValueError):
         return False
+
+
+def correction_current(b: Bundle, artifact_root: Path | str) -> bool:
+    """Whether an accepted same-ID correction published the release's completion phase, as its records say (#619).
+
+    The correction stands as the phase's producer (ADR 0045, 17 Dec 2026): its
+    completion register record names it (`corrected_by`), its `correction`
+    step record is beside it, nothing is pending, and the `work/` files are the
+    ones it recorded. The workflow then schedules nothing of the phase on its
+    account (`workflow/Snakefile`, `last_step_record`); a forced run rebuilds
+    it as before.
+    """
+    root = Path(artifact_root)
+    if os.path.lexists(paths.publication_marker(b.store_id, root)):
+        return False
+    try:
+        recorded = _read_record(paths.record_path(b.store_id, REGISTER_STEPS[COMPLETION_PHASE], root=root))
+    except ValueError:
+        return False
+    if not recorded or not corrected_by(recorded, [Path(str(i)) for i in recorded.get("inputs") or []]):
+        return False
+    if not paths.record_path(b.store_id, CORRECTION_STEP, root=root).is_file():
+        return False
+    return increment_work_current(b, root)
 
 
 def membership_changes(b: Bundle, artifact_root: Path | str) -> list[str]:

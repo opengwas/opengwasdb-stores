@@ -50,7 +50,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 import yaml
 
@@ -1341,7 +1341,7 @@ def remove_publication_marker(store_id: str, root: Path | str) -> None:
 
 def complete_publication(
     store_id: str, root: Path | str, *, finalize: bool = True, staged_registry: Path | None = None,
-    by: str = BY_ROUTE,
+    by: str = BY_ROUTE, sealed: release_identity.Seal | None = None,
 ) -> dict[str, Any] | None:
     """Finish a pending publication from wherever it stopped (#195).
 
@@ -1386,6 +1386,15 @@ def complete_publication(
     history again before it renames or records anything, and refuses an id
     serving has claimed meanwhile; its own Store, renamed into place in the
     staged root, is no claim.
+
+    `sealed` is a route's own seal of the staged Store it has just digested
+    under its run lock (`release_identity.Seal`, #619 review). Only its own run
+    (`BY_OWN_RUN`) passes one: the engine's identity is read again and the seal
+    checked in place of a second content digest. Every other admission reads
+    the digest again. A marker that names a sealed Store (`SEALED`) has its
+    files' owner write bit given back once it is published. A correction's
+    marker that names refreshed `work/` files (`CORRECTION_WORK`) has them put
+    in place before the records are written (`_apply_correction_work`).
     """
     if by not in _ADMISSIONS:
         raise ValueError(f"unknown admission {by!r}; expected one of {sorted(_ADMISSIONS)}")
@@ -1442,7 +1451,10 @@ def complete_publication(
     verified = partial_p if _exists(partial_p) else store_p if _exists(store_p) else None
     if verified is not None and "increment" not in marker:
         try:
-            release_identity.verify_staged(marker.get("identity"), verified)
+            if sealed is not None and by == BY_OWN_RUN:
+                release_identity.verify_sealed(marker.get("identity"), verified, sealed)
+            else:
+                release_identity.verify_staged(marker.get("identity"), verified)
             staged_bundle = None if staged_registry is None else bundle.load(store_id, registry_root=staged_registry)
             if staged_bundle is not None and by != BY_OWN_RUN and not same_id_addition(marker, staged_bundle):
                 # Serving may have published the id since the marker was written.
@@ -1537,6 +1549,10 @@ def complete_publication(
             write_text_atomically(marker["previous_validation"], archive / "validation.yaml")
             run.fault_boundary("old-record-archived")
 
+    if marker.get(release_identity.SEALED) and _exists(store_p):
+        release_identity.unseal(store_p)
+    if CORRECTION_WORK in marker:
+        _apply_correction_work(marker[CORRECTION_WORK], store_id, resolved_root, Path(marker["archive"]), stuck)
     if "increment" in marker:
         increment_recovery.apply_bundle_and_work(
             marker, store_id, resolved_root, staged_registry, exchange_pending=increment_exchange_pending,
@@ -1551,6 +1567,50 @@ def complete_publication(
     if finalize:
         remove_publication_marker(store_id, resolved_root)
     return marker
+
+
+#: The marker key of a correction's refreshed `work/` files (#619 review): where the new files wait,
+#: and each file's sha256 before and after.
+CORRECTION_WORK: str = "correction_work"
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _apply_correction_work(work: Mapping[str, Any], store_id: str, root: Path, archive: Path,
+                           stuck: Callable[[str], PublicationError]) -> None:
+    """Put a correction's refreshed derived manifest and exclusion audit in place, from wherever a crash stopped.
+
+    Each live file is the one before (it is copied into the archive's `work/`,
+    then replaced from the staged new file), the one after (done), or neither,
+    which fits no step and is refused. The staged files are removed once both
+    live files are the new ones.
+    """
+    staged = Path(str(work.get("staged")))
+    files = work.get("files")
+    if not isinstance(files, Mapping) or not files:
+        raise stuck(f"the marker's {CORRECTION_WORK} names no work files")
+    work_dir = paths.work_dir(store_id, root=root)
+    for name, hashes in files.items():
+        live = work_dir / str(name)
+        current = _sha256(live) if live.is_file() else None
+        if current == hashes.get("after"):
+            continue
+        if current != hashes.get("before"):
+            raise stuck(f"{live} is neither the file the correction replaces nor its replacement (sha256 {current})")
+        kept = archive / "work" / live.name
+        if not _exists(kept):
+            write_text_atomically(live.read_text(encoding="utf-8"), kept)
+        new = staged / live.name
+        if not new.is_file() or _sha256(new) != hashes.get("after"):
+            raise stuck(f"the staged replacement {new} is missing or not the file the marker recorded")
+        write_text_atomically(new.read_text(encoding="utf-8"), live)
+        run.fault_boundary("correction-work-written")
+    if _exists(staged):
+        shutil.rmtree(staged)
 
 
 def unused_archive_stamp(store_id: str, root: Path) -> str:

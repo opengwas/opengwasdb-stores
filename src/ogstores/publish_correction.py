@@ -17,24 +17,36 @@ One call, under the release's run lock:
    that is missing or not beside the Store, an acceptance record that is not
    read strictly, a physical release, intermediate or link that is not the
    accepted one (`correction_review.review`: identities, the candidate's
-   content digest, and every link's Analysis map against the map expected
-   from its source, drop list and Increment manifest), a Release Bundle that
-   does not describe the candidate by id (`correction_review.bundle_agreement`;
-   an owner-accepted unrecorded opt-out of per-variant N is a named deviation),
-   a `release_id` the Store has served, and a runtime that is not the locked
-   engine;
+   content digest, every link's Analysis map against the map expected from
+   its source, drop list and Increment manifest, same-ID links only, and each
+   link's full engine proof and its scope), a live parent not bound to the
+   registered release by fingerprint (`correction_review.registered_parent`),
+   a Release Bundle that does not describe the candidate by id
+   (`correction_review.bundle_agreement`; an owner-accepted unrecorded opt-out
+   of per-variant N is a named deviation), a `release_id` the Store has
+   served, and a runtime that is not the locked engine. The candidate is
+   sealed read-only before the review digests it (`release_identity.seal`);
+   a refusal unseals it;
 2. copies `records/` to a snapshot, moves the staged release to
    `store.opengwasdb.partial`, records the review as the `correction` step,
-   and runs the recipe's planned `validate` step of the completion phase on
-   it: the registry's own verdict, apart from the producer's;
-3. refuses any validation error, and any warning the acceptance record does
-   not accept by its exact message;
+   stages the derived `work/` files the corrected bundle gives
+   (`work/correction-<UTC>/`), and runs the recipe's planned `validate` step
+   of the completion phase on it: the registry's own verdict, apart from the
+   producer's;
+3. refuses any validation error, any warning the acceptance record does not
+   accept by its exact message, and any skip it does not accept by rule;
 4. writes `publication.json`, whose identity binds the candidate's release_id,
-   fingerprint and content digest and marks it a correction, and hands it to
-   `register.complete_publication`: the replaced Store is archived under
-   `replaced/<UTC>/` with its records and Validation Record. The new
-   Validation Record's `correction` block keeps the acceptance by value: the
-   lineage, the proof evidence, the accepted warnings and the erratum.
+   fingerprint and content digest and marks it a correction, sealed, with the
+   staged `work/` files, and hands it to `register.complete_publication` with
+   the seal: the engine's identity and the seal are checked in place of a
+   second digest, the replaced Store is archived under `replaced/<UTC>/` with
+   its records and Validation Record, the new Store's files get their write
+   bit back, and the `work/` files are replaced. The new Validation Record's
+   and completion register record's `correction` block keeps the acceptance by
+   value (the lineage, the proof evidence, the accepted warnings and the
+   erratum), names the correction as the completion phase's producer, and
+   records the new `work/` files' sha256. The register record's inputs are
+   the correction and validate records.
 
 Until the marker exists, any failure puts `records/` and the staged release
 back as they were. From then on recovery is manual and confined to the Store
@@ -50,6 +62,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 import time
 from dataclasses import dataclass
@@ -57,7 +70,8 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ogstores import (
-    bundle, correction_review, engine, paths, register, release_identity, run, runtime, staged_publication,
+    bundle, correction_review, engine, manifest, paths, register, release_identity, run, runtime,
+    staged_publication,
 )
 from ogstores.plan import COMPLETION_PHASE, REGISTER_STEPS, Step, plan
 from ogstores.store_size import store_size_on_disk
@@ -84,6 +98,7 @@ class _Publication:
     argv: list[str]
     deviations: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    seal: release_identity.Seal | None = None
 
 
 def _validate_step(b: bundle.Bundle, root: Path) -> Step:
@@ -134,6 +149,9 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
             raise correction_review.CorrectionReviewRefused(f"the acceptance record is {acceptance.store_id}'s")
         for item in acceptance.proof:
             item.read_bytes()
+        # Read-only from here, under the run lock: the digest the review takes is the one published,
+        # and the rename is checked against this seal instead of digesting 193 GB again.
+        sealed = release_identity.seal(staged)
         started = time.monotonic()
         reviewed = correction_review.review(acceptance, live=store_p, staged=staged, runner=runner)
         review_seconds = time.monotonic() - started
@@ -157,7 +175,7 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
         raise CorrectionPublicationRefused(f"the runtime that would validate it is refused: {exc}") from exc
     return _Publication(b, root, staged, acceptance, reviewed, review_seconds, replaced_register, validate_step,
                         register.unused_archive_stamp(store_id, root), argv, tuple(deviations),
-                        tuple(agreement.notes))
+                        tuple(agreement.notes), sealed)
 
 
 def physical_rows(staged: Path) -> dict[str, dict[str, str]]:
@@ -242,8 +260,45 @@ def _observed(p: _Publication, status: str, validate_seconds: float) -> dict[str
     return observed
 
 
+def work_staging(store_id: str, stamp: str, root: Path) -> Path:
+    """Where a correction's refreshed `work/` files wait until the transaction puts them in place."""
+    return paths.work_dir(store_id, root=root) / f"correction-{stamp}"
+
+
+def _stage_work(p: _Publication) -> dict[str, Any]:
+    """The derived build manifest and exclusion audit of the corrected bundle, staged; their sha256 before and after.
+
+    The bundle now describes the corrected release (`bundle_agreement`), so the
+    `work/` files the Store's membership is compared with (`amendment`) are
+    derived from it again, as the build's manifest job derives them, and
+    `register.complete_publication` puts them in place inside the transaction.
+    """
+    store_id, root = p.bundle.store_id, p.root
+    live = (paths.build_manifest_path(store_id, root=root), paths.build_manifest_sidecar_path(store_id, root=root))
+    staging = work_staging(store_id, p.stamp, root)
+    if os.path.lexists(staging):
+        raise register.RegisterError(f"{staging} exists: an earlier correction's staged work files. Look before deleting")
+    staging.mkdir(parents=True)
+    new_manifest, new_sidecar = (staging / f.name for f in live)
+    materialised = manifest.materialise_build_manifest(p.bundle.analyses_path, new_manifest, new_sidecar)
+    audit = {**materialised.to_dict(), "source_manifest": str(p.bundle.analyses_path), "build_manifest": str(live[0])}
+    register.write_text_atomically(json.dumps(audit, indent=2) + "\n", new_sidecar)
+    files = {}
+    for path in live:
+        if not path.is_file():
+            raise register.RegisterError(f"{path} is missing: the published Store's derived build manifest")
+        files[path.name] = {"before": _sha256(path), "after": _sha256(staging / path.name)}
+    return {"staged": str(staging), "files": files}
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, warnings: list[str],
-              carried: list[str], snapshot: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+              carried: list[str], snapshot: Path, work: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     store_id, root = p.bundle.store_id, p.root
     correction_p = paths.record_path(store_id, CORRECTION_STEP, root=root)
     correction_record = run.read_record(correction_p) or {}
@@ -251,9 +306,10 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
     wrote = engine.EngineIdentity(
         executable="the producer recorded in the candidate's lineage", commit=run.UNAVAILABLE,
         version=str(last.get("opengwasdb_version") or run.UNAVAILABLE))
-    inputs = [str(i) for i in p.replaced_register.get("inputs") or []]
-    if str(correction_p) not in inputs:
-        inputs.append(str(correction_p))
+    # The correction is the completion phase's producer: its register record names the review, which
+    # stands where `complete` would, and the validate run on it; not the replaced build phase's records.
+    validate_p = paths.record_path(store_id, p.validate_step.name, root=root)
+    inputs = [str(correction_p), str(validate_p)]
     block = {
         **p.acceptance.record(),
         "record": str(correction_p),
@@ -263,6 +319,9 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
         "carried_warnings": list(carried),
         "deviations": list(p.deviations),
         "reconciled": list(p.notes),
+        "producer": CORRECTION_STEP,
+        "manifest_sha256": work["files"][paths.build_manifest_path(store_id, root=root).name]["after"],
+        "exclusions_sha256": work["files"][paths.build_manifest_sidecar_path(store_id, root=root).name]["after"],
     }
     validation, marker = staged_publication.republication(
         b=p.bundle, root=root, phase=COMPLETION_PHASE, stamp=p.stamp, snapshot=snapshot, now=run.utc_timestamp(),
@@ -273,6 +332,8 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
     )
     # Recovery publishes the staged release only while it is these bytes, and only on its operator's word.
     marker["identity"] = {**p.review.identity, release_identity.CORRECTION: True}
+    marker[release_identity.SEALED] = p.seal is not None
+    marker[register.CORRECTION_WORK] = dict(work)
     return validation, marker
 
 
@@ -295,8 +356,13 @@ def publish_correction(
         raise CorrectionPublicationRefused(
             f"{paths.publication_marker(store_id, root=root)} is a pending publication: "
             f"{register.awaiting_operator(store_id)}. Nothing was written.")
-    p = _prepare(b, staged, Path(acceptance), root, lock, runner,
-                 argv or ["publish-correction", store_id, "--staged", str(staged), "--acceptance", str(acceptance)])
+    try:
+        p = _prepare(b, staged, Path(acceptance), root, lock, runner,
+                     argv or ["publish-correction", store_id, "--staged", str(staged), "--acceptance", str(acceptance)])
+    except BaseException:
+        if staged.is_dir() and not staged.is_symlink():
+            release_identity.unseal(staged)
+        raise
     partial = paths.partial_store_path(store_id, root=root)
     validate_p = paths.record_path(store_id, p.validate_step.name, root=root)
     published: dict[str, Any] = {}
@@ -309,16 +375,19 @@ def publish_correction(
         if os.path.lexists(partial) and not os.path.lexists(staged):
             partial.rename(staged)
             run.fsync_dir(staged.parent)
+        release_identity.unseal(staged)
+        shutil.rmtree(work_staging(store_id, p.stamp, root), ignore_errors=True)
 
     def work(snapshot: Path) -> Mapping[str, Any]:
-        # The bytes were digested in review; a rename keeps them, and `complete_publication`
-        # reads the digest again before it publishes (`release_identity.verify_staged`).
+        # The bytes were digested in review, sealed; a rename keeps them, and `complete_publication`
+        # checks the seal and the engine's identity before it publishes (`release_identity.verify_sealed`).
+        staged_work = _stage_work(p)
         run.write_record_atomically(_correction_record(p), paths.record_path(store_id, CORRECTION_STEP, root=root))
         run.execute_step(p.validate_step, store_id, artifact_root=root, check=False)
         validate_record = run.load_record(store_id, p.validate_step.name, root=root)
         status, warnings, carried = _judge(validate_record, p.acceptance.accepted_warnings,
                                            p.acceptance.accepted_skips)
-        validation, marker = _assemble(p, validate_record or {}, status, warnings, carried, snapshot)
+        validation, marker = _assemble(p, validate_record or {}, status, warnings, carried, snapshot, staged_work)
         published["validation"] = validation
         return marker
 
@@ -334,6 +403,7 @@ def publish_correction(
             "validate record")],
         clear=(validate_p, paths.record_path(store_id, CORRECTION_STEP, root=root)),
         boundaries=("correction-snapshot-taken", "correction-staged"),
+        finish=lambda: register.complete_publication(store_id, root, by=register.BY_OWN_RUN, sealed=p.seal),
     ))
     return published["validation"]
 

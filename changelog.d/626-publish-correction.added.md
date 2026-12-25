@@ -1,9 +1,9 @@
 - **An accepted same-ID correction is published through the registry, after a physical review through the engine (#626, #619, ADR 0045's 17 December amendment).** `pixi run publish-correction <ID> --staged <store dir>/store.opengwasdb.correction --acceptance <yaml>` publishes a release that `opengwasdb splice-release` links built from the Store's completed release, once the owner accepts it.
   - The acceptance record (`ogstores-correction-acceptance-v1`) binds the following, and is read strictly:
     - the owner's approval and the reason;
-    - the live parent, the intermediate, each link's source and Increment, and the candidate, by `release_id` and fingerprint;
+    - the registered release, the live parent, the intermediate, each link's source and Increment, and the candidate, by `release_id` and fingerprint;
     - the candidate's content digest;
-    - each link's Increment manifest and drop list, and the proof files, by sha256;
+    - each link's Increment manifest, drop list and `splice-release` report (and `--prove-only` report, for a deferred proof), and the other proof files, by sha256;
     - the accepted warnings and skips, and the erratum.
   - One `opengwasdb info --fingerprint --analysis-map` call per release, with `--content-digest` for the candidate only, gives each identity and Analysis map. The calls run in parallel and read each path once.
   - Each map is checked against inputs the engine did not produce, never against itself:
@@ -11,10 +11,16 @@
     - each Increment against its manifest;
     - each link's output against its source minus the drop list plus the Increment, index by index;
     - each output's last lineage entry against the accepted link.
+  - A correction keeps public membership: each link drops and adds the same ids, and the candidate holds exactly the live Store's Analyses. A link that drops one id and adds another is refused.
+  - Each link needs a successful full engine proof bound to its source, Increment, drops, additions and output. The proof must cover every kept and added Analysis, with no refused id, no answer-proof difference and no validate error. A deferred proof stands only through a bound `--prove-only` report.
+  - The live parent is bound to the registered release by full fingerprint: it is that release, or its engine lineage reaches it with the accepted fingerprint through steps that keep every Analysis, named as a deviation with both fingerprints.
   - The Release Bundle must describe the physical release by id. That covers its active rows, its sidecars, and its reviewed opt-outs of per-variant N, byte for byte against `provenance.sample_size.excluded`.
   - An opt-out the owner accepted as unrecorded is a named deviation, not a silent pass. It is accepted only when the release stores no per-variant N for that Analysis and its own row keeps the reviewed `sample_size`.
-  - The route then validates the candidate with the replaced phase's planned `validate` and refuses any warning not accepted by its exact message and any skipped check not accepted by its rule. It publishes through the publication transaction, with the predecessor archived and the digest bound to the marker. Recovery is manual: `release --resolve-snapshot` before the marker, `release --recover-publication` after.
+  - The route then validates the candidate with the completion phase's planned `validate` and refuses any warning not accepted by its exact message and any skipped check not accepted by its rule. It publishes through the publication transaction, with the predecessor archived and the digest bound to the marker. Recovery is manual: `release --resolve-snapshot` before the marker, `release --recover-publication` after.
+  - The candidate is digested once. The route seals it read-only under its run lock before the review, and its own run checks the seal and the engine's identity before the rename, in place of a second digest. A write after the review, even a same-size one, refuses. Operator recovery digests again.
+  - The correction is the completion phase's producer. Its register record names the correction and its validate run, and the derived `work/analyses.tsv` and exclusion audit are refreshed from the bundle inside the transaction, with their sha256 recorded. `release-dry`, an ordinary Increment's preflight and a corrected rebuild's plan then work on the corrected Store: `amendment` and the Snakefile take the correction's record as the phase's producer.
   - On OGS-00011's 3,317-Analysis candidate the review takes about 190 s, 186 s of it the 193 GB digest.
 - `store_info` takes `analysis_map=True` (`--analysis-map`, opengwasdb v0.40.0).
 - OGS-00011's fifteen study-count reasons in `sample-size-column-exclusions.tsv` (GCST011071–86, except GCST011079) now carry, byte for byte, the per-Analysis texts the corrected release `536bf512` records. Every reason the release records equals the table's. The table's reason for GCST90854190 is reviewed but not recorded in that release, and the next correction of OGS-00011 that touches it records it.
 - The Analysis Catalog takes `sample_size_scope` from the registered physical release's own `analyses.tsv` when that table has the column (#618). The generator emits `analysis_level` for every row, and the engine marks `variant_level` where it stores per-variant N. The catalogue had listed all 3,317 OGS-00011 Analyses as `analysis_level`, against 955 `variant_level` on disk. An unknown scope refuses the Store.
+- The Analysis Catalog promotes one version at a time and only forward (#619). A build holds `catalog/.promotion.lock` from reading `current` to moving it. It refuses to promote a version built from a registry commit that does not contain the commit the current version records, which would drop a concurrent release.

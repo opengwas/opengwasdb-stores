@@ -292,8 +292,25 @@ def check_staged_column_map(store_id: str, root: str, inputs) -> None:
         raise WorkflowError(str(exc))
 
 
+@functools.cache
+def corrected_completion(store_id: str, root: str) -> bool:
+    """Whether an accepted same-ID correction published the release's completion phase (#619)."""
+    return amendment.correction_current(get_bundle(store_id), root)
+
+
 def last_step_record(wildcards, phase: str) -> list:
-    """The record a phase's register consumes: the phase's last planned step's."""
+    """The record a phase's register consumes: the phase's last planned step's.
+
+    A completion phase an accepted same-ID correction published has no record
+    of `complete` or its post steps: the correction's review stands for its
+    producer, and the splices it accepted ran the post steps (ADR 0045, 17 Dec
+    2026, #619). Its register consumes the correction's record, `ancient`, so
+    nothing of the phase is scheduled on its account, until a run forces the
+    release.
+    """
+    if (phase == COMPLETION_PHASE and not forced(wildcards.store_id, wildcards.root)
+            and corrected_completion(wildcards.store_id, wildcards.root)):
+        return [ancient(record(wildcards.store_id, amendment.CORRECTION_STEP, wildcards.root))]
     names = [s.name for s in get_steps(wildcards.store_id, wildcards.root) if s.phase == phase]
     if not names:
         raise WorkflowError(f"{wildcards.store_id} has no {phase} phase to register")

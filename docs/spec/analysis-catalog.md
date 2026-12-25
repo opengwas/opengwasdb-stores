@@ -425,6 +425,16 @@ the file is laid out to need few of them:
   directory itself are fsynced; after it `versions/` is, and after the `current`
   swap `catalog/` is. A host crash cannot leave a torn version, which is
   immutable and so would never be rebuilt.
+- **One promotion at a time, forward only** (#619): a build holds
+  `catalog/.promotion.lock` (an exclusive `flock`) from reading `current` to
+  moving it, so a concurrent build waits for its turn. It reads the registry's
+  commit first, so a dirty registry refuses before anything is written. Before
+  `current` moves, `publish.require_forward` requires the registry's commit to
+  contain the commit the current version records (`git merge-base
+  --is-ancestor`). A build from a checkout made before another Store's release
+  landed is refused, naming both commits, and `current` stays. Promoting it
+  would drop that release from the catalogue. A registry outside git records no
+  commit, and nothing is ordered.
 - **Retention**: the 5 most recent versions (by `built_at`) are kept; the
   version `current` names is never deleted.
 - **`report.md`**: the registered, listed, placeholder, excluded and refused

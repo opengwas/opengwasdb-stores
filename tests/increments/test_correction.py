@@ -1459,5 +1459,179 @@ class TestTheLiveParentIsBoundToTheRegistry(unittest.TestCase):
         self.assertIn("names no published release", errors[0])
 
 
+class TestTheSealedStagedCopy(unittest.TestCase):
+    """A staged correction digested once, under its run lock, read-only and sealed (#619 review: no second digest)."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.dir = Path(temporary.name)
+        self.staged = self.dir / "store.opengwasdb.correction"
+        (self.staged / "dense").mkdir(parents=True)
+        (self.staged / "manifest.json").write_text("{}")
+        (self.staged / "dense" / "c.0").write_bytes(b"\x00" * 8)
+        self.calls: list[list[str]] = []
+        self.identity = {"release_id": "C", "fingerprint": _fp("6"),
+                         "content_digest": {"algorithm": "opengwasdb-store-content-sha256-v1", "sha256": "d" * 64},
+                         "correction": True}
+
+    def runner(self, argv: Any) -> subprocess.CompletedProcess[str]:
+        import json
+        self.calls.append(list(argv))
+        info = {"store_id": "OGS-00042", "release_id": "C", "fingerprint": _fp("6")}
+        if "--content-digest" in argv:
+            info["content_digest"] = self.identity["content_digest"]
+        return subprocess.CompletedProcess(argv, 0, json.dumps(info), "")
+
+    def test_a_seal_makes_files_read_only_and_survives_the_rename_into_place(self) -> None:
+        from ogstores import release_identity
+        sealed = release_identity.seal(self.staged)
+        self.assertFalse((self.staged / "dense" / "c.0").stat().st_mode & 0o222)
+        partial = self.dir / "store.opengwasdb.partial"
+        self.staged.rename(partial)
+        self.assertEqual(sealed.differences(partial), [])
+        release_identity.verify_sealed(self.identity, partial, sealed, runner=self.runner)
+        self.assertFalse(any("--content-digest" in c for c in self.calls), "no second digest")
+        release_identity.unseal(partial)
+        self.assertTrue((partial / "dense" / "c.0").stat().st_mode & 0o200)
+
+    def test_a_write_to_the_staged_copy_after_review_still_refuses(self) -> None:
+        import os
+        from ogstores import release_identity
+        sealed = release_identity.seal(self.staged)
+        target = self.staged / "dense" / "c.0"
+        os.chmod(target, 0o644)
+        target.write_bytes(b"\x01" * 8)  # same size: the fingerprint cannot see it
+        with self.assertRaisesRegex(release_identity.ReleaseIdentityError, r"changed after it was sealed"):
+            release_identity.verify_sealed(self.identity, self.staged, sealed, runner=self.runner)
+
+    def test_an_added_or_removed_entry_refuses(self) -> None:
+        from ogstores import release_identity
+        sealed = release_identity.seal(self.staged)
+        (self.staged / "dense" / "extra").write_text("x")
+        self.assertTrue(any("added ['dense/extra']" in d for d in sealed.differences(self.staged)))
+        sealed = release_identity.seal(self.staged)
+        (self.staged / "dense" / "extra").unlink()
+        self.assertTrue(any("removed" in d for d in sealed.differences(self.staged)))
+
+    def test_another_identity_refuses_even_with_the_seal_intact(self) -> None:
+        from ogstores import release_identity
+        sealed = release_identity.seal(self.staged)
+        with self.assertRaisesRegex(release_identity.ReleaseIdentityError, "is not the Store the marker verified"):
+            release_identity.verify_sealed({**self.identity, "release_id": "OTHER"}, self.staged, sealed,
+                                           runner=self.runner)
+
+    def test_operator_recovery_has_no_seal_and_digests_again(self) -> None:
+        from ogstores import release_identity
+        with mock.patch.object(release_identity, "_info", side_effect=lambda path, runner, **kw: {
+                "store_id": "OGS-00042", "release_id": "C", "fingerprint": _fp("6")}), \
+                mock.patch.object(release_identity, "store_digest", return_value=self.identity["content_digest"]) as digest:
+            release_identity.verify_staged(self.identity, self.staged)
+        digest.assert_called_once()
+
+
+class TestTheCorrectionsWorkFiles(unittest.TestCase):
+    """The derived manifest a correction refreshes inside its publication, and the producer it records (#619)."""
+
+    def setUp(self) -> None:
+        from ogstores import paths
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.work = paths.work_dir("OGS-00042", root=self.root)
+        self.work.mkdir(parents=True)
+        self.staged = self.work / "correction-T"
+        self.staged.mkdir()
+        self.archive = self.root / "OGS-00042" / "replaced" / "T"
+        for name, old, new in (("analyses.tsv", "old\n", "new\n"), ("analyses.exclusions.json", "{}\n", '{"a": 1}\n')):
+            (self.work / name).write_text(old)
+            (self.staged / name).write_text(new)
+        self.files = {name: {"before": self.sha(self.work / name), "after": self.sha(self.staged / name)}
+                      for name in ("analyses.tsv", "analyses.exclusions.json")}
+
+    @staticmethod
+    def sha(path: Path) -> str:
+        import hashlib
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def apply(self) -> None:
+        from ogstores import register
+
+        def stuck(state: str) -> register.PublicationError:
+            return register.PublicationError(state)
+
+        register._apply_correction_work({"staged": str(self.staged), "files": self.files}, "OGS-00042", self.root,
+                                        self.archive, stuck)
+
+    def test_the_new_files_replace_the_old_which_the_archive_keeps(self) -> None:
+        self.apply()
+        self.assertEqual((self.work / "analyses.tsv").read_text(), "new\n")
+        self.assertEqual((self.archive / "work" / "analyses.tsv").read_text(), "old\n")
+        self.assertFalse(self.staged.exists())
+        self.apply()  # a recovery after it finished finds nothing to do
+
+    def test_a_recovery_after_one_file_was_written_finishes_the_other(self) -> None:
+        (self.work / "analyses.tsv").write_text("new\n")
+        self.apply()
+        self.assertEqual((self.work / "analyses.exclusions.json").read_text(), '{"a": 1}\n')
+
+    def test_a_file_that_is_neither_refuses(self) -> None:
+        from ogstores import register
+        (self.work / "analyses.tsv").write_text("other\n")
+        with self.assertRaisesRegex(register.PublicationError, "neither the file the correction replaces"):
+            self.apply()
+
+    def test_a_correction_register_record_stands_as_the_completion_producer(self) -> None:
+        record = {"success": True, "correction": {"producer": "correction"}}
+        inputs = [Path("/r/correction.json"), Path("/r/completion-validate.json")]
+        self.assertTrue(amendment.corrected_by(record, inputs))
+        self.assertFalse(amendment.corrected_by({**record, "success": False}, inputs))
+        self.assertFalse(amendment.corrected_by(record, inputs[1:]))
+        self.assertFalse(amendment.corrected_by({"success": True, "correction": {}}, inputs))
+
+
+class TestACorrectedCompletionPhase(CorrectionTestCase):
+    """After a correction publishes, ordinary runs see its work files and its review as the phase's producer (#619)."""
+
+    def setUp(self) -> None:
+        import hashlib
+        import json
+        from ogstores import paths
+        super().setUp()
+        self.artifacts = self.scratch / "artifacts"
+        materialise_work(self.root, self.artifacts)
+        records = paths.record_path(STORE_ID, "correction", root=self.artifacts).parent
+        records.mkdir(parents=True, exist_ok=True)
+        (records / "correction.json").write_text("{}")
+        sha = {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in (
+            ("manifest_sha256", paths.build_manifest_path(STORE_ID, root=self.artifacts)),
+            ("exclusions_sha256", paths.build_manifest_sidecar_path(STORE_ID, root=self.artifacts)))}
+        self.register = {"success": True, "inputs": [str(records / "correction.json"),
+                                                     str(records / "completion-validate.json")],
+                         "correction": {"producer": "correction", **sha}}
+        self.register_p = records / "completion-register.json"
+        self.register_p.write_text(json.dumps(self.register))
+
+    def test_a_published_correction_is_current(self) -> None:
+        self.assertTrue(amendment.correction_current(self.load(), self.artifacts))
+        self.assertTrue(amendment.increment_work_current(self.load(), self.artifacts))
+        self.assertEqual(amendment.membership_changes(self.load(), self.artifacts), [])
+
+    def test_work_files_no_publication_wrote_are_not_current(self) -> None:
+        from ogstores import paths
+        paths.build_manifest_sidecar_path(STORE_ID, root=self.artifacts).write_text('{"dropped": []}\n')
+        self.assertFalse(amendment.correction_current(self.load(), self.artifacts))
+        self.assertTrue(any("is not the file the correction's publication recorded" in c
+                            for c in amendment.membership_changes(self.load(), self.artifacts)))
+
+    def test_a_pending_marker_or_a_missing_review_record_is_not_current(self) -> None:
+        from ogstores import paths
+        (paths.record_path(STORE_ID, "correction", root=self.artifacts)).unlink()
+        self.assertFalse(amendment.correction_current(self.load(), self.artifacts))
+        self.setUp()
+        paths.publication_marker(STORE_ID, root=self.artifacts).write_text("{}")
+        self.assertFalse(amendment.correction_current(self.load(), self.artifacts))
+
+
 if __name__ == "__main__":
     unittest.main()

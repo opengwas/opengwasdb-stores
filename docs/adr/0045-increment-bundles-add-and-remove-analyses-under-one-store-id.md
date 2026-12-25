@@ -827,6 +827,12 @@ work and the real reviewed inputs.
     reviews every Analysis map through `opengwasdb info --analysis-map` against the source,
     drop list and Increment manifest, and archives the predecessor. Recovery stays manual. The
     splice report's `replaced` set is not read: the route publishes no Increment Bundle, so
-    `increment_changes` is untouched.
+    `increment_changes` is untouched. After its first review (25 Dec 2026), each link must drop
+    and add the same ids, and must carry its own full engine proof, bound to the link and
+    covering every kept and added Analysis; a deferred proof needs a bound `--prove-only`
+    report. The registered predecessor is bound by full fingerprint. The correction stands as
+    the completion phase's producer, and refreshes the derived `work/` files inside its
+    transaction, so ordinary runs, Increments and corrected rebuilds work on the corrected
+    Store. Details: `docs/spec/store-release-workflow.md`.
   - opengwasdb#596: the observation, cell and completion checks.
   - #618: the real reviewed inputs and the 15 IDs.

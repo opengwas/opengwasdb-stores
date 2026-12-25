@@ -272,6 +272,101 @@ def verify_staged(marker_identity: Any, candidate: Path, *, runner: Runner | Non
         )
 
 
+# -- a staged Store held read-only between review and rename ------------------------------
+
+#: The marker key naming a Store a route sealed (`seal`): recovery gives its files back their owner's write bit.
+SEALED: str = "sealed"
+_WRITE_BITS = 0o222
+
+
+@dataclass(frozen=True)
+class Seal:
+    """A staged Store made read-only, and every entry's inode, size, mode and change time once it was.
+
+    A route that has just digested a staged Store under its run lock need not
+    digest it again before the rename (#619 review: 193 GB read twice). The
+    seal makes every regular file read-only first, then records each entry's
+    `st_ctime_ns`, which the kernel moves on every write, truncation, chmod,
+    link or rename of the entry and of any directory's contents, and which no
+    unprivileged process can set back. An unchanged seal therefore shows that
+    nothing in the tree changed since it was taken. The top directory's own
+    change time is left out: renaming the staged Store into place moves it.
+    """
+
+    entries: Mapping[str, tuple[int, int, int, int]]
+
+    def differences(self, store: Path | str) -> list[str]:
+        """The entries of `store` that are not as sealed: added, removed or changed. Empty when none."""
+        now = _seal_entries(Path(store))
+        changed = sorted(name for name in set(now) & set(self.entries) if now[name] != self.entries[name])
+        added = sorted(set(now) - set(self.entries))
+        removed = sorted(set(self.entries) - set(now))
+        return ([f"changed {changed[:5]}"] if changed else []) + ([f"added {added[:5]}"] if added else []) + (
+            [f"removed {removed[:5]}"] if removed else [])
+
+
+def _seal_entries(store: Path) -> dict[str, tuple[int, int, int, int]]:
+    entries: dict[str, tuple[int, int, int, int]] = {}
+    for directory, dirs, files in os.walk(store):
+        for name in (*dirs, *files):
+            path = Path(directory) / name
+            st = path.lstat()
+            entries[str(path.relative_to(store))] = (st.st_ino, st.st_size, st.st_mode, st.st_ctime_ns)
+    return entries
+
+
+def seal(store: Path | str) -> Seal:
+    """Make every regular file of `store` read-only and record the tree (`Seal`). Writes nothing else."""
+    store = Path(store)
+    for directory, _dirs, files in os.walk(store):
+        for name in files:
+            path = Path(directory) / name
+            st = path.lstat()
+            if not os.path.islink(path) and st.st_mode & _WRITE_BITS:
+                os.chmod(path, st.st_mode & ~_WRITE_BITS)
+    return Seal(_seal_entries(store))
+
+
+def unseal(store: Path | str) -> None:
+    """Give every regular file of a sealed `store` its owner's write bit back. Idempotent."""
+    for directory, _dirs, files in os.walk(Path(store)):
+        for name in files:
+            path = Path(directory) / name
+            if not os.path.islink(path):
+                mode = path.lstat().st_mode
+                if not mode & 0o200:
+                    os.chmod(path, mode | 0o200)
+
+
+def verify_sealed(marker_identity: Any, candidate: Path, sealed: Seal, *, runner: Runner | None = None) -> None:
+    """`verify_staged` for a Store this run sealed and digested: the identity again, the seal for the bytes.
+
+    The engine's fingerprint is read again, which is cheap. The content digest
+    the review bound is not recomputed: the seal shows no entry changed since
+    before that digest was taken. A changed seal refuses. Recovery by an
+    operator has no seal, and reads the digest again (`verify_staged`).
+    """
+    if not isinstance(marker_identity, Mapping) or not marker_identity.get("release_id"):
+        raise ReleaseIdentityError(
+            f"the publication marker records no verified identity for {candidate}, so what it would publish "
+            "cannot be checked"
+        )
+    changed = sealed.differences(candidate)
+    if changed:
+        raise ReleaseIdentityError(
+            f"{candidate} changed after it was sealed and digested: {'; '.join(changed)}. It is not the Store the "
+            "marker verified"
+        )
+    now = staged_identity(candidate, runner=runner)
+    verified = {key: marker_identity[key] for key in ("release_id", "fingerprint") if key in marker_identity}
+    if now != verified:
+        raise ReleaseIdentityError(
+            f"{candidate} is not the Store the marker verified: it reports {now['release_id']} "
+            f"(fingerprint {now['fingerprint'].get('sha256')}), the marker {marker_identity.get('release_id')} "
+            f"(fingerprint {(marker_identity.get('fingerprint') or {}).get('sha256')})"
+        )
+
+
 # -- collision ---------------------------------------------------------------------------
 
 
@@ -983,6 +1078,11 @@ def _resolve(bundle: Bundle, pinned: str, artifact_root: Path | str, *, runner: 
 
 
 __all__ = [
+    "SEALED",
+    "Seal",
+    "seal",
+    "unseal",
+    "verify_sealed",
     "INPUT_DIGEST_ALGORITHM",
     "INTENDED_RULES",
     "REFERENCE_N_RULE",

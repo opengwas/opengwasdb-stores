@@ -1358,6 +1358,62 @@ class VersionsTest(TempDirCase):
         self.assertEqual(self.versions(), [probe.version])
 
 
+class ForwardPromotionTest(TempDirCase):
+    """Catalogue promotion is serialised and only moves forward, so a concurrent release is never dropped (#619)."""
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", *args],
+                              cwd=cwd or self.tmp, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git("init", "-q")
+        write_bundle(self.registry, "OGS-00001")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one")
+        self.first = self.git("rev-parse", "HEAD")
+
+    def test_a_build_from_a_checkout_without_a_landed_release_is_not_promoted(self) -> None:
+        old = self.tmp / "old"
+        self.git("worktree", "add", "-q", "--detach", str(old), self.first)
+        write_bundle(self.registry, "OGS-00002")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "another Store's release lands")
+        landed = build_catalog(self.registry, self.root)
+        write_bundle(old / "stores", "OGS-00001", rows=[analysis_row("A1", source_label="edited"), analysis_row("A2")])
+        self.git("add", "-A", cwd=old)
+        self.git("commit", "-qm", "an older checkout's change", cwd=old)
+        with self.assertRaisesRegex(CatalogError, "does not contain: promoting would drop what that commit published"):
+            build_catalog(old / "stores", self.root)
+        self.assertEqual(self.current(), f"versions/{landed.version}")
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1", source_label="edited"), analysis_row("A2")])
+        self.git("add", "-A")
+        self.git("commit", "-qm", "the change, on top of the landed release")
+        forward = build_catalog(self.registry, self.root)
+        self.assertTrue(forward.repointed)
+        self.assertEqual(sorted(r[0] for r in query(self.root, "SELECT DISTINCT store_id FROM analyses")),
+                         ["OGS-00001", "OGS-00002"])
+
+    def test_a_concurrent_build_waits_for_the_promotion_lock(self) -> None:
+        import threading
+        import time
+        from analysis_catalog import publish
+        released = threading.Event()
+
+        def hold() -> None:
+            with publish.promotion_lock(self.root):
+                time.sleep(0.6)
+            released.set()
+
+        holder = threading.Thread(target=hold)
+        holder.start()
+        time.sleep(0.1)
+        build_catalog(self.registry, self.root)
+        self.assertTrue(released.is_set(), "the build ran while another held the promotion lock")
+        holder.join()
+
+
 class ScaleTest(TempDirCase):
     """The version is known before any per-row work, and rows stream in one Store at a time (#323, #324)."""
 

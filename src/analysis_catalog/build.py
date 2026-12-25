@@ -77,7 +77,17 @@ def build_catalog(
         summary.quarto_path()
         if staged:
             renderer = summary.render_staged
+    # One build at a time per Artifact Root, from reading `current` to promoting: a concurrent
+    # update is never superseded by a build that read `current` before it moved (#619 review).
+    # The registry is read first: a dirty one refuses before anything is written, the lock included.
     commit = registry_commit(registry)
+    with publish.promotion_lock(artifact_root):
+        return _build(registry, artifact_root, commit, staged=staged, built_at=built_at, renderer=renderer,
+                      store_root=store_root)
+
+
+def _build(registry: Path, artifact_root: Path, commit: str | None, *, staged: bool, built_at: str | None,
+           renderer: Callable[[Path], None], store_root: Path) -> BuildResult:
     store_ids = registered_store_ids(registry)
     ld_rows = ld_resource_rows(registry)
     # The version is a function of the inputs alone, so a rebuild that finds it
@@ -94,9 +104,11 @@ def build_catalog(
             raise CatalogError(f"cannot read cached catalog {final / database.DATABASE}: {exc}") from exc
         repointed = publish.current_target(artifact_root) != version
         if repointed:
+            publish.require_forward(artifact_root, registry, commit)
             publish.swap_current(artifact_root, version, staged=staged)
         return BuildResult(version, False, repointed, final, decisions)
 
+    publish.require_forward(artifact_root, registry, commit)
     built_at = built_at or datetime.now(timezone.utc).isoformat(timespec="microseconds")
     previous = publish.current_target(artifact_root)
     partial = final.with_name(final.name + publish.PARTIAL_SUFFIX)
