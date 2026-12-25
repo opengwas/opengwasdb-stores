@@ -68,3 +68,17 @@ correction publishes, the committed bundle does not describe the published
 Store, and the readiness ledger says so. Like #478's and #557's exceptions, this
 one sets no precedent; the rule above stands. The owner confirms the amendment
 by merging the pull request that carries it.
+
+**Amended 25 December 2026 (issue #628): OGS-00032 and OGS-00033 keep their
+Store ids across a completion-panel change, a one-off exception.** On the
+owner's ruling of 25 December 2026 on #628 ("AFR and EAS are each completed
+once, on Pan-UKB LD panels"), the EAS and AFR Hybrids are rebuilt Observed-Only
+and completed on OGL-00014 and OGL-00013 at `max-components: 500` (#636) in
+place of OGL-00009 and OGL-00008. That is a material Build Recipe change, which
+the rule above would give new Store ids. The owner kept OGS-00032 and OGS-00033,
+and authorised the rebuild and publication on #628 (issuecomment-8077782819).
+Both recipes declare `release_revision: 2` (#627), so no served `release_id`
+names changed content: the new releases are `OGS-0003x-r2` and
+`OGS-0003x-r2-completed`, and the served `-completed` releases are archived
+under `replaced/`, where a pinned read still resolves them. Their Analyses do
+not change. Like the exceptions above, this one sets no precedent.

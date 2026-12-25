@@ -194,4 +194,29 @@ notes: 'The candidate pool is 852 Analyses across 139 publications. EBI publishe
   so the Store and its Validation Record are unchanged. Reference Completion (#601) declares the hm3
   subset again. The exception rests on the owner''s ruling of 7 Dec 2026 on #566 that the Artifact
   Root is switched to the 0.4.0 Store Releases now, and on the release coordinator''s ruling on #602
-  to record the opt-out in the recipe rather than change the audit.'
+  to record the opt-out in the recipe rather than change the audit.
+
+  Rebuild with per-variant N, completed on a Pan-UKB panel (#628, 2026-12-25). The Store
+  served since 10 Dec 2026, release OGS-00032-completed, was completed in place on 9 Dec
+  against the HGDP+1kGP panel OGL-00009 with no component cap. On the owner''s ruling of
+  12 Dec 2026 (#619 issuecomment-7655678129) it is rebuilt, not repaired: built
+  Observed-Only from its sources again with the N-aware `build-hybrid` (opengwas/opengwasdb#586),
+  then completed under the reference-N rule (opengwas/opengwasdb#587). On the owner''s ruling of
+  25 Dec 2026 on #628 ("AFR and EAS are each completed once, on Pan-UKB LD panels") it is
+  completed once, on OGL-00014 (/data/opengwasdb/reference/OGL-00014/panel, ancestry EAS):
+  Pan-UKB EAS LD for the autosomes, joined with the X, Y and MT of the HGDP+1kGP panel
+  OGL-00009, at `max-components: 500` (owner, 25 Dec 2026). The recipe declares
+  `release_revision: 2` (#627), so the rebuild''s Stores are OGS-00032-r2 and
+  OGS-00032-r2-completed, and no served `release_id` names changed content (ADR 0045, amendment
+  of 17 Dec 2026); the release it replaces is archived under `replaced/`. Membership is
+  unchanged: analyses.tsv and the sidecars are as before, 369 Analyses. The Clumps keep the
+  HGDP+1kGP LD Stores in `post.ld_stores`.
+
+  Known limits of this completion (opengwas/opengwasdb#516, 25 Dec 2026). `r2_pred` keeps its
+  method, and is overstated below about 0.8 on contiguous holdouts: held-out scoring
+  (opengwas/opengwasdb#602) needs genotypes, which Pan-UKB does not publish. Imputed
+  effects come out slightly small on the Pan-UKB EAS panel: the beta slope on contiguous
+  holdouts is 1.123 (uncapped), against a limit of 1.1 (1.097 on the HGDP+1kGP panel). The
+  500-component cap bounds no EAS block (none keeps more than 441 components at 0.9), so the
+  uncapped measurements apply. r² of imputed against observed associations on held-out
+  blocks was 0.857 uncapped and 0.854 at 200 components on Pan-UKB, against 0.821 on HGDP+1kGP.'

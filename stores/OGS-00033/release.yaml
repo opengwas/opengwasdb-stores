@@ -224,4 +224,28 @@ notes: 'The candidate pool is 550 Analyses across 96 publications. EBI publishes
   0.4.0 builder names every variant from the dbSNP table and does not consult that policy
   (opengwasdb 0.33.0, variants/routing/route.py), and the Stores Increment route refuses a
   0.4.0 Build that declares it (src/ogstores/source_record.py, ADR 0045): the staged Release
-  must be able to take an Increment. OGS-00032''s recipe never declared it.'
+  must be able to take an Increment. OGS-00032''s recipe never declared it.
+
+  Rebuild with per-variant N, completed on a Pan-UKB panel (#628, 2026-12-25). The Store
+  served since 10 Dec 2026, release OGS-00033-completed, was completed in place on 9 Dec
+  against the HGDP+1kGP panel OGL-00008 with no component cap. On the owner''s ruling of
+  12 Dec 2026 (#619 issuecomment-7655678129) it is rebuilt, not repaired: built
+  Observed-Only from its sources again with the N-aware `build-hybrid` (opengwas/opengwasdb#586),
+  then completed under the reference-N rule (opengwas/opengwasdb#587). On the owner''s ruling of
+  25 Dec 2026 on #628 ("AFR and EAS are each completed once, on Pan-UKB LD panels") it is
+  completed once, on OGL-00013 (/data/opengwasdb/reference/OGL-00013/panel, ancestry AFR):
+  Pan-UKB AFR LD for the autosomes, joined with the X, Y and MT of the HGDP+1kGP panel
+  OGL-00008, at `max-components: 500` (owner, 25 Dec 2026). The recipe declares
+  `release_revision: 2` (#627), so the rebuild''s Stores are OGS-00033-r2 and
+  OGS-00033-r2-completed, and no served `release_id` names changed content (ADR 0045, amendment
+  of 17 Dec 2026); the release it replaces is archived under `replaced/`. Membership is
+  unchanged: analyses.tsv and the sidecars are as before, 193 Analyses. The Clumps keep the
+  HGDP+1kGP LD Stores in `post.ld_stores`.
+
+  Known limits of this completion (opengwas/opengwasdb#516, 25 Dec 2026). `r2_pred` keeps its
+  method, and is overstated below about 0.8 on contiguous holdouts: held-out scoring
+  (opengwas/opengwasdb#602) needs genotypes, which Pan-UKB does not publish. At 500
+  components AFR predicts 0.76 and achieves 0.58 in the 0.7 to 0.8 band (0.46 on HGDP+1kGP).
+  r² of imputed against observed associations on held-out blocks was 0.829 at 500 components
+  on Pan-UKB, against 0.663 on HGDP+1kGP. The Pan-UKB AFR panel lacks 12.3% of the HGDP+1kGP
+  AFR panel''s autosomal variants, mostly indels, which cannot be imputed from it.'

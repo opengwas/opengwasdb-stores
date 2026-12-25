@@ -2553,6 +2553,9 @@ class TestPlanPriorityCompletions(unittest.TestCase):
                 self.assertEqual(
                     (options["ancestry"], options["ld-panel"], options["ld-panel-id"], options.get("max-components")), completion
                 )
+                if completion[3] is not None:
+                    # Each rebuilds a served release, so takes fresh identities (#627, #628).
+                    self.assertEqual(committed.build["release_revision"], 2)
                 record_check()
                 self.assertEqual({s.phase for s in plan(committed)}, {"build", "completion"})
 
