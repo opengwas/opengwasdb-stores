@@ -157,3 +157,23 @@ a changed LD Store path would plan the `clump` step of every finished Store
 again. The links go when no recipe names them. The superseded, sorted-form
 Stores have no id and keep their names until they are retired (#600). The completion panels
 (OGL-00007 to OGL-00012) are not moved.
+
+## Amendment, 25 December 2026: Pan-UKB completion panels, and a source with no record
+
+**Context.** The owner, Gibran Hemani (`explodecomputer`), ruled that the EAS and AFR
+Hybrids are completed once, on panels whose autosomes come from Pan-UKB LD
+(25 December 2026, #628), and approved registering the two panels under
+OGL-00013 (AFR) and OGL-00014 (EAS), in directories named by their ids. The
+engine reads such a panel's autosomes from Pan-UKB's published matrix itself
+(opengwasdb ADR 0121). No LD Store of these ancestries exists, so the rule that
+every source of a CPRA-native panel is a record here cannot hold for them.
+
+**Decision** (proposed; the owner has not ruled on this part). A source of kind
+`panukb_matrix` names the release: its `kind`, `id`, `digest` and `url`, and no
+`ld_id`. Its `id` must be the panel's own ancestry's release. Every other source
+is still a record of the digest it names. Importing two LD Stores only to be
+named was rejected: it is a multi-hour build, and the panel would not have been made from them.
+
+**Consequences.** The release's digest is taken from the panel's manifest, which
+the panel's own digest covers; the index has nothing of its own to hold it to. OGL-00008 and
+OGL-00009 stay `available`: OGS-00013, OGS-00024 and OGS-00025 name them. OGL-00007 to OGL-00012 are not moved.

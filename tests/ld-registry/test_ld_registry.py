@@ -1334,10 +1334,10 @@ class TestTheCommittedRecords(unittest.TestCase):
                     values,
                 )
 
-    def test_the_registry_lists_twelve_rows_and_only_cpra_references_are_served(self) -> None:
-        """#552's done-when: twelve rows with `access_posture`; #556's: every Store served, Pan-UKB EUR's default."""
+    def test_the_registry_lists_fourteen_rows_and_only_cpra_references_are_served(self) -> None:
+        """#552's done-when, with #628's two panels: fourteen rows with `access_posture`; #556's: every Store served, Pan-UKB EUR's default."""
         found = self.committed()
-        self.assertEqual(sorted(found), [f"OGL-{n:05d}" for n in range(1, 13)])
+        self.assertEqual(sorted(found), [f"OGL-{n:05d}" for n in range(1, 15)])
         self.assertEqual(sorted(i for i, r in found.items() if r["status"] == "served"), sorted(self.REGISTERED))
         self.assertEqual([i for i, r in found.items() if r["default"]], ["OGL-00006"])
         self.assertEqual({r["access_posture"] for r in found.values()}, {"public"})
