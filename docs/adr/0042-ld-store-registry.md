@@ -142,3 +142,18 @@ yardstick results means the record that held it before this date, which `git log
 shows. Every LD resource row also gains `access_posture` (#552), the Store
 Releases' vocabulary. It is required of a record and a listed panel, and never
 defaulted.
+
+## Amendment, 25 December 2026: a served LD Store's directory is its id
+
+**Decision.** The owner, Gibran Hemani (`explodecomputer`), ruled that the Stores
+under `/data/opengwasdb/ld-stores` are named by id. OGL-00001 to OGL-00006 moved
+from `<label>-<kind>-0.3.0-<digest8>/` to `<ld_id>/`, each keeping its Store's
+own name inside. `by-label/` holds readable links, as it does for the Store
+Releases (ADR 0022).
+
+**Consequences.** A relative link stays at each former name, because the Build
+Recipes and the published Step Records name it. The recipes are not rewritten:
+a changed LD Store path would plan the `clump` step of every finished Store
+again. The links go when no recipe names them. The superseded, sorted-form
+Stores have no id and keep their names until they are retired (#600). The completion panels
+(OGL-00007 to OGL-00012) are not moved.

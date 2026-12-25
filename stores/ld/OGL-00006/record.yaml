@@ -41,8 +41,8 @@ rebuild:
   version: 57f0caa2 (orch/526/532; run as the git archive ops/532/engine-57f0caa2 in the opengwasdb-526 run)
   script: opengwasdb ld convert-legacy
   commands:
-  - pixi run -e dev opengwasdb ld convert-legacy /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store --donor /data/opengwasdb/ld-stores/panukb-EUR-X-k15/panukb-EUR-X-k15.store --bindings /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-autosomes.NcaL4vbs/receipts --far-bp 8032456 --metadata /data/opengwasdb/reference/panukb-ld-eur-chrX/metadata.json --variants /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-convert/variants-all.tsv --chain /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz --byte-genome /data/opengwasdb/reference/grch38/GRCh38.primary.bytes --byte-genome-digest 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258 --ledger /data/opengwasdb/reference/panukb-ld-eur-chrX/ledger.json --work /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-convert/convert --parts /data/opengwasdb/reference/panukb-ld-eur-chrX/parts --parts /data/opengwasdb/work/ogld/scratch/88/blocks --parts /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-repair-parts --threads 4 --workers 8 --donor-rows-only
-  - pixi run -e dev opengwasdb ld validate --threads 8 /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+  - pixi run -e dev opengwasdb ld convert-legacy /data/opengwasdb/ld-stores/OGL-00006/panukb-EUR-X-k15-cpra.store --donor /data/opengwasdb/ld-stores/panukb-EUR-X-k15/panukb-EUR-X-k15.store --bindings /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-autosomes.NcaL4vbs/receipts --far-bp 8032456 --metadata /data/opengwasdb/reference/panukb-ld-eur-chrX/metadata.json --variants /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-convert/variants-all.tsv --chain /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz --byte-genome /data/opengwasdb/reference/grch38/GRCh38.primary.bytes --byte-genome-digest 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258 --ledger /data/opengwasdb/reference/panukb-ld-eur-chrX/ledger.json --work /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-convert/convert --parts /data/opengwasdb/reference/panukb-ld-eur-chrX/parts --parts /data/opengwasdb/work/ogld/scratch/88/blocks --parts /data/opengwasdb/work/orchestrate/opengwasdb-526/scratch/532-repair-parts --threads 4 --workers 8 --donor-rows-only
+  - pixi run -e dev opengwasdb ld validate --threads 8 /data/opengwasdb/ld-stores/OGL-00006/panukb-EUR-X-k15-cpra.store
   inputs:
     metadata:
       path: /data/opengwasdb/reference/panukb-ld-eur-chrX/metadata.json
@@ -56,7 +56,7 @@ rebuild:
     byte_genome:
       path: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
       sha256: a7c6383807767849275fe23139eb1c893134a91f41467e974466346b7d671e3b
-location: /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+location: /data/opengwasdb/ld-stores/OGL-00006/panukb-EUR-X-k15-cpra.store
 provenance:
   source_kind: ld_matrix
   source_description:
