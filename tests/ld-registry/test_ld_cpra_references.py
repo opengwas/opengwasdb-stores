@@ -298,22 +298,22 @@ class TestACpraPanelsLineage(TempCase):
 STORES = {
     "OGL-00001": ("genotype_store", "hgdp1kgp-v2-EUR", "EUR",
                   "21021c04d52b38d1876e3e8fc246667841686f58a81ff82dd2b70e3ed03e5715",
-                  "/data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store"),
+                  "/data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store"),
     "OGL-00002": ("genotype_store", "hgdp1kgp-v2-AFR", "AFR",
                   "c09582c312b78a3b4f34f0729310a89ecbbc6ee817ec49dd20a1a8218aadb8a8",
-                  "/data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR-k10-genotype-0.3.0-c09582c3/hgdp1kgp-v2-AFR-k10.store"),
+                  "/data/opengwasdb/ld-stores/OGL-00002/hgdp1kgp-v2-AFR-k10.store"),
     "OGL-00003": ("genotype_store", "hgdp1kgp-v2-AMR", "AMR",
                   "423676f0ada572d4a69fc7fbd8f22eb78c12ff3cff5b21a2719bd6f2640636a2",
-                  "/data/opengwasdb/ld-stores/hgdp1kgp-v2-AMR-k10-genotype-0.3.0-423676f0/hgdp1kgp-v2-AMR-k10.store"),
+                  "/data/opengwasdb/ld-stores/OGL-00003/hgdp1kgp-v2-AMR-k10.store"),
     "OGL-00004": ("genotype_store", "hgdp1kgp-v2-EAS", "EAS",
                   "fd1d793fa36150201cdccb9cff6ab216b47c6676f7d8441938e03d0a04fff6d1",
-                  "/data/opengwasdb/ld-stores/hgdp1kgp-v2-EAS-k10-genotype-0.3.0-fd1d793f/hgdp1kgp-v2-EAS-k10.store"),
+                  "/data/opengwasdb/ld-stores/OGL-00004/hgdp1kgp-v2-EAS-k10.store"),
     "OGL-00005": ("genotype_store", "hgdp1kgp-v2-SAS", "SAS",
                   "ab55bf54053ee88c25d2a6e9910ec2745b6853ee458e849a36950abb18f2aec9",
-                  "/data/opengwasdb/ld-stores/hgdp1kgp-v2-SAS-k10-genotype-0.3.0-ab55bf54/hgdp1kgp-v2-SAS-k10.store"),
+                  "/data/opengwasdb/ld-stores/OGL-00005/hgdp1kgp-v2-SAS-k10.store"),
     "OGL-00006": ("ld_store", "Pan-UKB-EUR", "EUR",
                   "9a85199ab110d88a29ccc7351048046f485e331e85cd360aa0900d86fad69cbd",
-                  "/data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store"),
+                  "/data/opengwasdb/ld-stores/OGL-00006/panukb-EUR-X-k15-cpra.store"),
 }
 PANELS = {
     "OGL-00007": ("panukb-hgdp1kgp-cpra-eur-ld-f22266a1", "EUR",
@@ -353,6 +353,15 @@ class TestTheRealReferences(unittest.TestCase):
                 self.assertEqual(differ, kind == "genotype_store")
                 self.assertEqual(found["provenance"]["format_version"], "0.3.0")
                 self.assertEqual(found["provenance"]["cpra_normal_form"]["sequence"]["digest"], GENOME)
+
+    def test_every_recorded_store_is_kept_under_its_id_and_label(self) -> None:
+        self.assertEqual(set(self.records), set(STORES))
+        for ld_id, found in self.records.items():
+            with self.subTest(ld_id=ld_id):
+                home = f"/data/opengwasdb/ld-stores/{ld_id}/{found['label']}.store"
+                self.assertEqual(found["location"], home)
+                for command in found["rebuild"]["commands"]:
+                    self.assertIn(home, command)
 
     def test_no_store_record_names_a_scratch_path(self) -> None:
         for ld_id in STORES:

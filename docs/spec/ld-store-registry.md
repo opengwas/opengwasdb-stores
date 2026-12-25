@@ -60,7 +60,7 @@ the writer owns.
 | `unrecorded_targets` | person | no | targets of the Store's links that no record describes, each a `path` (absolute) and its `reason`; see the index's links check |
 | `chromosomes` | writer | no | the chromosomes the Store holds, each one of `1`..`22`, `X`, `Y`, `MT`. The writer reads a CPRA matrix import's `source.description.far_bp_by_chromosome`, a Genotype Store's filesets, or the legacy fallback of the autosomes and `variant_filters.ploidy.chromosomes`. Absence means all autosomes. Its non-autosomes must equal `provenance.ploidy.chromosomes`. A Store holding `Y` or `MT` must carry that chromosome's conversion hashes (below). |
 | `rebuild` | the build (through the writer's `--rebuild`), or a person for a Store built before the registry | yes | how the Store is rebuilt; below |
-| `location` | writer | yes | the Store's absolute path, as the writer was given it |
+| `location` | writer | yes | the Store's absolute path, as the writer was given it; a served Store's is `/data/opengwasdb/ld-stores/<ld_id>/<label>.store` (below) |
 | `provenance` | writer | yes | the Store's own provenance; below |
 | `provenance_sha256` | writer | yes | the sha256, in lower-case hex, of the provenance as `opengwasdb ld info` prints it, in canonical form: `json.dumps(info, sort_keys=True, separators=(",", ":"))`, encoded as UTF-8 |
 | `engine_provenance_sha256` | writer | a 0.3.0 Store | the Store's own digest, as the engine computes it (opengwasdb ADR 0106 §4, `opengwasdb.ld.format.provenance.provenance_sha256`): the same canonical JSON with `ensure_ascii=False`, so a non-ASCII character is hashed as itself rather than escaped. It is the digest a panel's `cpra_panel.sources`, a Clumps `ld_stores` entry and a recipe's pin name the Store by. It differs from `provenance_sha256` wherever the provenance holds a non-ASCII character as text (a Genotype Store's description holds `§`), and equals it otherwise. Required of a record whose `provenance.format_version` is 0.3.0; older records predate it (#576) |
@@ -226,6 +226,21 @@ otherwise the record is refused, naming both values.
 | `retired` | neither served nor kept |
 
 A Store still building has no record: its provenance does not exist yet.
+
+## Where a Store is kept
+
+A served LD Store or Genotype Store is kept at
+`/data/opengwasdb/ld-stores/<ld_id>/<label>.store`, as a Store Release is kept
+under its `OGS-` id, and `ld-stores/by-label/<label>` is a relative link to its
+directory. A Genotype Store's `pgen/` and `inputs/` are beside it there.
+
+A Store renamed by a person keeps a relative link at the name it had. Published
+Step Records and Build Recipes name an LD Store by its path, and a recipe
+given another path plans its `clump` step again (`ogstores.post_additions`), so
+a recipe takes the new path when its Store is next built, and not before. The
+writer refuses a record whose `location` changed: a person edits `location` and
+the paths `rebuild.commands` build and validate, and a rewrite at the new
+location then confirms that nothing else differs.
 
 ## The writer
 
