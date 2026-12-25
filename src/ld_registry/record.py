@@ -36,6 +36,15 @@ KINDS: tuple[str, ...] = ("ld_store", "genotype_store")
 #: An LD Store's status. A record is written from an existing Store's
 #: provenance, so a Store still building has none.
 STATUSES: tuple[str, ...] = ("served", "built", "retiring", "reference", "retired")
+#: What each status means, in STATUSES' order: docs/spec/ld-store-registry.md's Status table,
+#: for a reader who sees one (og-dev-hub's Stores page reads it).
+STATUS_MEANINGS: dict[str, str] = {
+    "served": "The Data API serves it.",
+    "built": "Built and checked, not yet served.",
+    "retiring": "Still served; its retirement is decided and waits on what the record's notes name.",
+    "reference": "Not served; kept to check other Stores' answers against.",
+    "retired": "Neither served nor kept.",
+}
 
 #: The status of a Store the Data API serves, the only one that may be a `default`.
 SERVED = "served"

@@ -225,6 +225,8 @@ otherwise the record is refused, naming both values.
 | `reference` | not served; kept to check other Stores' answers against |
 | `retired` | neither served nor kept |
 
+`ld_registry.record.STATUS_MEANINGS` holds this table, in `STATUSES`' order, for a reader who sees a status (og-dev-hub's Stores page).
+
 A Store still building has no record: its provenance does not exist yet.
 
 ## Where a Store is kept

@@ -125,6 +125,8 @@ candidate ──> accepted ──> built ──> validated ──> superseded
 - `superseded` — Replaced by a newer Store Release. Transitions to: `withdrawn`.
 - `withdrawn` — Retracted/withdrawn release (terminal).
 
+`bundle.RELEASE_STATUS_MEANINGS` says each of these for a reader who sees one on a Store (og-dev-hub's Stores page), in this order; a status added without its meaning fails `tests/bundle/test_status_meanings.py`.
+
 **Buildable statuses** (#247). Phase A builds a bundle only when its Release Status is `accepted`, `built` or `validated`. `accepted` is the human-frozen input the build rests on; `built` and `validated` stay buildable so that a re-run, or a `--config force=1` replacement, still goes through. `candidate`, `superseded` and `withdrawn` are refused, as is a bundle with no valid status. The rule lives in the Release Bundle contract (`bundle.BUILDABLE_STATUSES`, asked through `bundle.is_buildable`, `bundle.build_refusal` and `bundle.partition_buildable`); the Snakefile's `all` target, its `onstart` check and the release entry point all ask it rather than restating it. A candidate's refusal says how to accept it; a superseded or withdrawn release never returns to `accepted`, so a replacement is a new Store Release.
 
 #### The Release Status a Validation Record gives
