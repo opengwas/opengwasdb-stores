@@ -63,14 +63,18 @@ SAMPLE_SIZE_EXCLUSION_COLUMN: str = "sample_size_column_exclusion_reason"
 #: The acceptance record's schema name.
 ACCEPTANCE_SCHEMA: str = "ogstores-correction-acceptance-v1"
 _ACCEPTANCE_KEYS: frozenset[str] = frozenset({
-    "schema", "store_id", "reason", "approved", "parent", "intermediate", "links", "candidate",
+    "schema", "store_id", "reason", "approved", "registered", "parent", "intermediate", "links", "candidate",
     "proof", "accepted_warnings", "accepted_skips", "erratum",
 })
 #: Optional: reviewed opt-outs of per-variant N the release does not record (`UnrecordedExclusion`).
 _UNRECORDED_KEY: str = "unrecorded_exclusions"
 _UNRECORDED_KEYS: frozenset[str] = frozenset({"analysis_id", "sample_size", "reason"})
 _RELEASE_KEYS: frozenset[str] = frozenset({"release_id", "fingerprint"})
-_LINK_KEYS: frozenset[str] = frozenset({"source", "increment", "manifest", "drops", "output"})
+_LINK_KEYS: frozenset[str] = frozenset({"source", "increment", "manifest", "drops", "output", "report"})
+#: Optional per link: the `splice-release --prove-only` report that completes a deferred proof.
+_PROVE_ONLY_KEY: str = "prove_only"
+#: What `splice-release --defer-proof` writes for the proof and validate's verdict (engine `splice.DEFERRED`).
+DEFERRED: str = "deferred"
 _FILE_KEYS: frozenset[str] = frozenset({"path", "sha256"})
 _FINGERPRINT_KEYS: frozenset[str] = frozenset({"algorithm", "n_files", "sha256"})
 
@@ -107,13 +111,20 @@ class File:
 
 @dataclass(frozen=True)
 class Link:
-    """One splice: `source` minus `drops`, plus the Increment `increment`, is `output`."""
+    """One splice: `source` minus `drops`, plus the Increment `increment`, is `output`.
+
+    `report` is the JSON report `opengwasdb splice-release` printed for it, which carries
+    the splice proof and validate's verdict; `prove_only`, the `--prove-only` report that
+    completes a proof the splice deferred (`proof_errors`).
+    """
 
     source: Release
     increment: Release
     manifest: File
     drops: File
     output: Release
+    report: File
+    prove_only: File | None = None
 
 
 @dataclass(frozen=True)
@@ -146,6 +157,7 @@ class Acceptance:
     store_id: str
     reason: str
     approved: Mapping[str, Any]
+    registered: Release
     parent: Release
     intermediate: Release
     links: tuple[Link, ...]
@@ -169,11 +181,14 @@ class Acceptance:
             "acceptance": {"path": str(self.path), "sha256": self.sha256},
             "reason": self.reason,
             "approved": dict(self.approved),
+            "registered": release(self.registered),
             "parent": release(self.parent),
             "intermediate": release(self.intermediate),
             "links": [
                 {"source": release(link.source), "increment": release(link.increment),
-                 "manifest": file(link.manifest), "drops": file(link.drops), "output": release(link.output)}
+                 "manifest": file(link.manifest), "drops": file(link.drops), "output": release(link.output),
+                 "report": file(link.report),
+                 **({} if link.prove_only is None else {_PROVE_ONLY_KEY: file(link.prove_only)})}
                 for link in self.links
             ],
             "candidate": {**release(self.candidate), "content_digest": dict(self.content_digest)},
@@ -269,13 +284,16 @@ def load_acceptance(path: Path | str) -> Acceptance:
     parsed: list[Link] = []
     for i, item in enumerate(links):
         at = f"{where}.links[{i}]"
-        link = _keys(item, _LINK_KEYS, at)
+        link = _keys(item, _LINK_KEYS, at, optional=frozenset({_PROVE_ONLY_KEY}))
         parsed.append(Link(
             source=_release(link["source"], f"{at}.source", path="required"),
             increment=_release(link["increment"], f"{at}.increment", path="required"),
             manifest=_file(link["manifest"], f"{at}.manifest"),
             drops=_file(link["drops"], f"{at}.drops"),
             output=_release(link["output"], f"{at}.output", path="optional"),
+            report=_file(link["report"], f"{at}.report"),
+            prove_only=(_file(link[_PROVE_ONLY_KEY], f"{at}.{_PROVE_ONLY_KEY}")
+                        if _PROVE_ONLY_KEY in link else None),
         ))
     candidate_doc = _keys(doc["candidate"], _RELEASE_KEYS | frozenset({"content_digest"}), f"{where}.candidate")
     digest = _keys(candidate_doc["content_digest"], frozenset({"algorithm", "sha256"}), f"{where}.candidate.content_digest")
@@ -290,6 +308,7 @@ def load_acceptance(path: Path | str) -> Acceptance:
         store_id=_text(doc["store_id"], f"{where}.store_id"),
         reason=_text(doc["reason"], f"{where}.reason"),
         approved=dict(approved),
+        registered=_release(doc["registered"], f"{where}.registered"),
         parent=_release(doc["parent"], f"{where}.parent"),
         intermediate=_release(doc["intermediate"], f"{where}.intermediate", path="required"),
         links=tuple(parsed),
@@ -459,6 +478,95 @@ def _lineage_errors(output: Mapping[str, Any], link: Link, drops: Sequence[str],
     return found
 
 
+def _report(file: File, what: str) -> Mapping[str, Any]:
+    """A `splice-release` JSON report, read from its accepted bytes."""
+    import json
+
+    try:
+        report = json.loads(file.read_bytes().decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise CorrectionReviewRefused(f"{what} {file.path} is not one JSON object: {exc}") from exc
+    if not isinstance(report, Mapping):
+        raise CorrectionReviewRefused(f"{what} {file.path} is not one JSON object")
+    return report
+
+
+def _binding_errors(report: Mapping[str, Any], link: Link, drops: Sequence[str], added: Sequence[str],
+                    what: str) -> list[str]:
+    """The report names this link's splice: its output, source, Increment, drops and additions."""
+    wanted = {
+        "release_id": link.output.release_id,
+        "source_release_id": link.source.release_id,
+        "source_fingerprint": dict(link.source.fingerprint),
+        "increment_release_id": link.increment.release_id,
+    }
+    found = [f"{what} records {key} {report.get(key)!r}, not {value!r}"
+             for key, value in wanted.items() if report.get(key) != value]
+    if sorted(report.get("dropped") or []) != sorted(drops):
+        found.append(f"{what} drops other ids than the accepted drop list")
+    if list(report.get("added") or []) != list(added):
+        found.append(f"{what} adds other ids than the accepted Increment manifest")
+    return found
+
+
+def _scope_errors(proof: Any, verdict: Any, kept: int, added: int, what: str) -> list[str]:
+    """A full engine proof whose scope is the link's: every kept and every added Analysis, no difference.
+
+    The engine's splice proof (ADR 0112 §8b) decodes every kept cell against the
+    source's and every added cell against the Increment's, then asks the answer
+    proof's questions of both. A link needs all of it: a proof over fewer
+    Analyses, one that refused an id or found a difference, or a validate
+    verdict with an error does not establish retained or replacement equality.
+    """
+    if not isinstance(proof, Mapping) or not {"kept_analyses", "added_analyses", "answer_proof"} <= set(proof):
+        return [f"{what} has no full proof: {proof!r}"]
+    found: list[str] = []
+    if proof.get("kept_analyses") != kept:
+        found.append(f"{what}'s proof covers {proof.get('kept_analyses')} kept Analyses, not the {kept} the link keeps")
+    if proof.get("added_analyses") != added:
+        found.append(f"{what}'s proof covers {proof.get('added_analyses')} added Analyses, not the {added} the link adds")
+    if proof.get("refused_ids"):
+        found.append(f"{what}'s proof refused {list(proof['refused_ids'])[:10]}")
+    answer = proof.get("answer_proof") if isinstance(proof.get("answer_proof"), Mapping) else {}
+    for part, counts in (("kept", answer), ("added", answer.get("added") if added else {"differences": 0})):
+        differences = (counts or {}).get("differences") if isinstance(counts, Mapping) else None
+        if differences != 0:
+            found.append(f"{what}'s answer proof found {differences} difference(s) for the {part} Analyses")
+    errors = verdict.get("errors") if isinstance(verdict, Mapping) else None
+    if not isinstance(errors, list):
+        found.append(f"{what} has no validate verdict: {verdict!r}")
+    elif errors:
+        found.append(f"{what}'s validate reports {len(errors)} error(s): {errors[:3]}")
+    return found
+
+
+def proof_errors(link: Link, index: int, output: Mapping[str, Any], drops: Sequence[str], added: Sequence[str],
+                 kept: int) -> list[str]:
+    """Why link `index` lacks a successful full engine proof bound to its inputs and output.
+
+    The splice's own report must name this splice. Its proof stands only when
+    neither the report nor the output's last lineage entry says it was deferred
+    (`--defer-proof`); a deferred one needs the `--prove-only` report of the
+    same release, which must name the same splice. The proof that stands must
+    then cover the link's scope (`_scope_errors`).
+    """
+    what = f"link {index}'s splice report"
+    report = _report(link.report, what)
+    found = _binding_errors(report, link, drops, added, what)
+    lineage = (output.get("provenance") or {}).get("lineage") or [{}]
+    deferred = (report.get("proof") == DEFERRED or report.get("validate") == DEFERRED
+                or (isinstance(lineage[-1], Mapping) and lineage[-1].get("proof") == DEFERRED))
+    proof, verdict, scope_of = report.get("proof"), report.get("validate"), what
+    if link.prove_only is not None:
+        scope_of = f"link {index}'s --prove-only report"
+        proved = _report(link.prove_only, scope_of)
+        found += _binding_errors(proved, link, drops, added, scope_of)
+        proof, verdict = proved.get("proof"), proved.get("validate")
+    elif deferred:
+        return [*found, f"link {index}'s proof is deferred, and no completed --prove-only report binds it"]
+    return found + _scope_errors(proof, verdict, kept, len(added), scope_of)
+
+
 @dataclass(frozen=True)
 class Review:
     """What `review` verified: the candidate's identity and digest, and the expected physical map."""
@@ -529,18 +637,30 @@ def review(acceptance: Acceptance, *, live: Path, staged: Path, runner: Runner |
         added = manifest_ids(link.manifest)
         check_map(map_ids(infos[f"link {i} increment"], f"link {i} Increment"), added, f"link {i} Increment")
         drops = drop_ids(link.drops)
-        expected = expected_map(map_ids(source, f"link {i} source"), drops, added)
+        if set(drops) != set(added):
+            # ADR 0045, 17 Dec 2026: a correction replaces an Analysis under its own id. Any other
+            # change of membership is an ordinary Increment's add or drop (§2), never a correction's.
+            raise CorrectionReviewRefused(
+                f"link {i} drops {sorted(set(drops) - set(added))[:10]} and adds {sorted(set(added) - set(drops))[:10]}: "
+                "a correction replaces Analyses under their own ids only (ADR 0045, 17 Dec 2026), and a change of "
+                "membership is an ordinary Increment (ADR 0045 §2)")
+        source_ids = map_ids(source, f"link {i} source")
+        expected = expected_map(source_ids, drops, added)
         output = candidate if last else infos.get(f"link {i} output")
         what = "candidate" if last else f"link {i} output"
         if output is None:
             raise CorrectionReviewRefused(f"link {i} names no output path to read")
         found += _identity_errors(output, link.output, what)
         found += _lineage_errors(output, link, drops, added, expected, what)
+        found += proof_errors(link, i, output, drops, added, len(source_ids) - len(drops))
         if found:
             raise CorrectionReviewRefused("; ".join(found))
         check_map(map_ids(output, what), expected, what)
         previous = link.output
 
+    if set(expected) != set(map_ids(parent, "live Store")):
+        found.append("the candidate does not hold exactly the live Store's Analyses: a correction keeps public "
+                     "membership (ADR 0045, 17 Dec 2026)")
     if acceptance.links[-1].output.identity() != acceptance.candidate.identity():
         found.append("the last link's output is not the accepted candidate")
     found += _identity_errors(candidate, acceptance.candidate, "candidate")
@@ -723,23 +843,43 @@ def _unrecorded_problems(deviation: UnrecordedExclusion, row: Mapping[str, str] 
     return problems
 
 
-def registered_parent(parent: Mapping[str, Any], registered: str | None) -> tuple[list[str], list[str]]:
-    """Whether the live parent is the release the registry's Validation Record names, or descends from it in place.
+def _fingerprint_text(fingerprint: Any) -> str:
+    fp = fingerprint if isinstance(fingerprint, Mapping) else {}
+    return f"{fp.get('n_files')} files, fingerprint {fp.get('sha256')}"
 
-    Returns (errors, deviations). The parent is bound when it is the registered
-    release. It is also bound when its engine lineage, read back from the last
-    entry, reaches the registered id through steps that keep every Analysis:
-    nothing added or dropped, and the same count. Such a parent was changed
-    after registration without a new record, like OGS-00011's 13 Dec repair of
-    per-variant N. It is named as a deviation, with each step's tool, reason
-    and source fingerprint. Anything else refuses: an unregistered history
-    is never read as the registered one.
+
+def registered_parent(parent: Mapping[str, Any], registered: str | None,
+                      accepted: Release) -> tuple[list[str], list[str]]:
+    """Whether the live parent is the registered release, or descends from it in place, bound by full fingerprint.
+
+    Returns (errors, deviations). `registered` is the release the registry's
+    Validation Record names; `accepted` is the registered release as the
+    acceptance record binds it, by id and full fingerprint. A record written
+    before #627 states no fingerprint, so the acceptance names it, and the
+    engine's own lineage must carry exactly that fingerprint for that id.
+
+    The parent is bound when it is the registered release with the accepted
+    fingerprint. It is also bound when its engine lineage, read back from the
+    last entry, reaches the registered id, with the accepted fingerprint,
+    through steps that keep every Analysis: nothing added or dropped, and the
+    same count. Such a parent was changed after registration without a new
+    record, like OGS-00011's 13 Dec repair of per-variant N. It is named as a
+    deviation, with both full fingerprints and each step's tool and reason.
+    Anything else refuses: an unregistered history is never read as the
+    registered one.
     """
     reported = parent.get("release_id")
     if registered is None:
         return [f"the registry's Validation Record names no published release, so the live Store {reported!r} "
                 "cannot be bound to it"], []
+    if accepted.release_id != registered:
+        return [f"the acceptance record binds registered release {accepted.release_id!r}, but the registry's "
+                f"record names {registered!r}"], []
     if reported == registered:
+        if dict(parent.get("fingerprint") or {}) != dict(accepted.fingerprint):
+            return [f"the live Store is the registered release {registered!r}, but its fingerprint "
+                    f"({_fingerprint_text(parent.get('fingerprint'))}) is not the accepted "
+                    f"({_fingerprint_text(accepted.fingerprint)})"], []
         return [], []
     lineage = (parent.get("provenance") or {}).get("lineage")
     steps: list[str] = []
@@ -752,16 +892,21 @@ def registered_parent(parent: Mapping[str, Any], registered: str | None) -> tupl
             return [f"the live Store {reported!r} descends from {entry.get('source_release_id')!r} through "
                     f"{entry.get('tool')!r}, which changed its Analyses, before reaching the registered "
                     f"release {registered!r}"], []
-        fingerprint = entry.get("source_fingerprint") or {}
-        steps.append(f"{current} was made from {entry.get('source_release_id')} by {entry.get('tool')} "
-                     f"({entry.get('reason')!r}; source fingerprint {fingerprint.get('n_files')} files "
-                     f"{str(fingerprint.get('sha256'))[:16]}…), at {entry.get('at')}")
-        current = entry.get("source_release_id")
+        source, fingerprint = entry.get("source_release_id"), entry.get("source_fingerprint")
+        steps.append(f"{current} was made from {source} ({_fingerprint_text(fingerprint)}) by {entry.get('tool')} "
+                     f"({entry.get('reason')!r}), at {entry.get('at')}")
+        current = source
         if current == registered:
+            if dict(fingerprint or {}) != dict(accepted.fingerprint):
+                return [f"the live Store's engine lineage records the registered release {registered} with "
+                        f"fingerprint ({_fingerprint_text(fingerprint)}), not the accepted "
+                        f"({_fingerprint_text(accepted.fingerprint)})"], []
             return [], [f"the registry's Validation Record names {registered}, but the live Store is "
-                        f"{reported}, changed in place after registration without a new record: "
-                        + "; ".join(steps)
-                        + ". The archive keeps the live Store and the record it replaces together"]
+                        f"{reported} ({_fingerprint_text(parent.get('fingerprint'))}), changed in place after "
+                        "registration without a new record: " + "; ".join(steps)
+                        + ". The registered record states no fingerprint; the acceptance binds "
+                        f"{registered}'s, which the engine's lineage carries. The archive keeps the live Store "
+                        "and the record it replaces together"]
     return [f"the live Store {reported!r} is not the registered release {registered!r}, and its engine lineage "
             "does not reach it"], []
 
@@ -802,5 +947,5 @@ def judge_findings(findings: Sequence[Mapping[str, Any]], accepted: Sequence[str
 __all__ = [
     "ACCEPTANCE_SCHEMA", "Acceptance", "Agreement", "COPIED_COLUMNS", "DECIDED_COLUMN", "CorrectionReviewRefused", "File", "Link", "PhysicalRows", "Release",
     "Review", "SAMPLE_SIZE_EXCLUSION_COLUMN", "UnrecordedExclusion", "bundle_agreement", "bundle_errors", "registered_parent", "stores_n", "check_map", "drop_ids", "expected_map",
-    "judge_findings", "load_acceptance", "manifest_ids", "map_ids", "review",
+    "judge_findings", "load_acceptance", "manifest_ids", "map_ids", "proof_errors", "review", "DEFERRED",
 ]

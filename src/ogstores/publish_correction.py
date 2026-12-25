@@ -140,7 +140,7 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
         agreement = correction_review.bundle_agreement(
             b, reviewed.candidate, unrecorded=acceptance.unrecorded_exclusions, physical_rows=physical_rows(staged))
         bound, lineage_deviations = correction_review.registered_parent(
-            reviewed.infos["parent"], bundle.registered_release_id(b))
+            reviewed.infos["parent"], bundle.registered_release_id(b), acceptance.registered)
         problems, deviations = [*bound, *agreement.errors], [*lineage_deviations, *agreement.deviations]
         if problems:
             raise correction_review.CorrectionReviewRefused(

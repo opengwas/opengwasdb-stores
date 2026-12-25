@@ -1006,22 +1006,42 @@ class TestThePhysicalReview(unittest.TestCase):
         info = self.answers[of]
         return {**({"path": str(path)} if path else {}), "release_id": info["release_id"], "fingerprint": info["fingerprint"]}
 
+    def splice_report(self, name: str, *, release: str, source: str, source_tag: str, increment: str,
+                      drops: list[str], added: list[str], kept: int, **changes: Any) -> Path:
+        """What `opengwasdb splice-release` prints (v0.40.0): the plan, the proof and validate's verdict."""
+        import json
+        report = {"release_id": release, "source_release_id": source, "source_fingerprint": _fp(source_tag),
+                  "increment_release_id": increment, "dropped": list(drops), "added": list(added),
+                  "proof": {"kept_analyses": kept, "added_analyses": len(added), "refused_ids": [],
+                            "answer_proof": {"differences": 0, "added": {"differences": 0}}},
+                  "validate": {"errors": [], "findings": []}}
+        report.update(changes)
+        return self.write(name, json.dumps(report))
+
+    def file(self, path: Path) -> dict[str, str]:
+        return {"path": str(path), "sha256": self.sha(path)}
+
     def accepted(self) -> dict[str, Any]:
         proof = self.write("splice.out", "{}")
+        self.report1 = self.splice_report("splice1.json", release="O1", source="P-completed", source_tag="2",
+                                          increment="I1", drops=["A2", "A4"], added=["A2", "A4"], kept=3)
+        self.report2 = self.splice_report("splice2.json", release="C", source="O1", source_tag="4",
+                                          increment="I2", drops=["A1"], added=["A1"], kept=4)
         return {
             "schema": correction_review.ACCEPTANCE_SCHEMA, "store_id": "OGS-00042", "reason": "reviewed",
             "approved": {"by": "owner", "at": "2026-12-24", "where": "https://example.invalid/619"},
+            "registered": self.release(of=self.live),
             "parent": self.release(of=self.live),
             "intermediate": self.release(self.mid, of=self.mid),
             "links": [
                 {"source": self.release(self.mid, of=self.mid), "increment": self.release(self.inc1, of=self.inc1),
                  "manifest": {"path": str(self.manifest1), "sha256": self.sha(self.manifest1)},
                  "drops": {"path": str(self.drops1), "sha256": self.sha(self.drops1)},
-                 "output": self.release(self.out1, of=self.out1)},
+                 "output": self.release(self.out1, of=self.out1), "report": self.file(self.report1)},
                 {"source": self.release(self.out1, of=self.out1), "increment": self.release(self.inc2, of=self.inc2),
                  "manifest": {"path": str(self.manifest2), "sha256": self.sha(self.manifest2)},
                  "drops": {"path": str(self.drops2), "sha256": self.sha(self.drops2)},
-                 "output": self.release(of=self.staged)},
+                 "output": self.release(of=self.staged), "report": self.file(self.report2)},
             ],
             "candidate": {**self.release(of=self.staged), "content_digest": self.answers[self.staged]["content_digest"]},
             "proof": [{"path": str(proof), "sha256": self.sha(proof)}],
@@ -1163,6 +1183,125 @@ class TestThePhysicalReview(unittest.TestCase):
         self.assertEqual(len(correction_review.judge_findings(findings, [])[1]), 2)
 
 
+    # -- a correction keeps public membership: same-ID links only (ADR 0045, 17 Dec 2026; #619 review) --------
+
+    def replace_a1_with(self, new_id: str) -> None:
+        """Link 1 drops A1 and adds `new_id`, with every map, lineage entry and report agreeing."""
+        cand = ["A3", "A5", "A2", "A4", new_id]
+        self.answers[self.inc2] = _info("I2", [new_id], "5")
+        self.answers[self.staged] = _info("C", cand, "6", source="P", digest="d", lineage=[
+            _splice_entry("P-completed", "2", "I1", "3", ["A2", "A4"], ["A2", "A4"], 5),
+            _splice_entry("O1", "4", "I2", "5", ["A1"], [new_id], 5)])
+        self.manifest2.write_text(f"analysis_id\tanalysis_index\n{new_id}\t0\n")
+        self.report2 = self.splice_report("splice2.json", release="C", source="O1", source_tag="4",
+                                          increment="I2", drops=["A1"], added=[new_id], kept=4)
+        self.document["links"][1]["manifest"] = self.file(self.manifest2)
+        self.document["links"][1]["report"] = self.file(self.report2)
+        self.save()
+
+    def test_a_link_that_drops_one_id_and_adds_another_is_refused(self) -> None:
+        self.replace_a1_with("B1")
+        message = self.refused("link 1 drops ['A1'] and adds ['B1']")
+        self.assertIn("under their own ids only", message)
+
+    def test_a_same_id_replacement_is_still_accepted(self) -> None:
+        self.replace_a1_with("A1")
+        self.assertEqual(self.review().map, ["A3", "A5", "A2", "A4", "A1"])
+
+    # -- every link's full engine proof, bound to the link, its scope checked (#619 review) ---------------
+
+    def set_report(self, link: int, path: Path) -> None:
+        self.document["links"][link]["report"] = self.file(path)
+        self.save()
+
+    def test_a_link_needs_its_own_splice_report(self) -> None:
+        del self.document["links"][0]["report"]
+        self.save()
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, r"missing keys \['report'\]"):
+            correction_review.load_acceptance(self.acceptance)
+
+    def test_a_report_of_another_splice_is_refused(self) -> None:
+        self.set_report(0, self.report2)
+        self.refused("link 0's splice report records release_id 'C', not 'O1'")
+        self.setUp()
+        other = self.splice_report("other.json", release="O1", source="P-completed", source_tag="9", increment="I1",
+                                   drops=["A2", "A4"], added=["A2", "A4"], kept=3)
+        self.set_report(0, other)
+        self.refused("link 0's splice report records source_fingerprint")
+        self.setUp()
+        other = self.splice_report("other.json", release="O1", source="P-completed", source_tag="2", increment="I1",
+                                   drops=["A2"], added=["A2", "A4"], kept=3)
+        self.set_report(0, other)
+        self.refused("link 0's splice report drops other ids than the accepted drop list")
+
+    def test_a_deferred_proof_is_refused_without_completed_prove_only_evidence(self) -> None:
+        deferred = self.splice_report("deferred.json", release="C", source="O1", source_tag="4", increment="I2",
+                                      drops=["A1"], added=["A1"], kept=4, proof="deferred", validate="deferred")
+        self.set_report(1, deferred)
+        self.refused("link 1's proof is deferred, and no completed --prove-only report binds it")
+
+    def test_a_deferred_proof_completed_by_prove_only_is_accepted(self) -> None:
+        deferred = self.splice_report("deferred.json", release="C", source="O1", source_tag="4", increment="I2",
+                                      drops=["A1"], added=["A1"], kept=4, proof="deferred", validate="deferred")
+        proved = self.splice_report("proved.json", release="C", source="O1", source_tag="4", increment="I2",
+                                    drops=["A1"], added=["A1"], kept=4)
+        self.document["links"][1]["report"] = self.file(deferred)
+        self.document["links"][1]["prove_only"] = self.file(proved)
+        self.save()
+        self.review()
+
+    def test_a_lineage_entry_that_records_a_deferred_proof_needs_prove_only_evidence(self) -> None:
+        self.answers[self.staged]["provenance"]["lineage"][-1]["proof"] = "deferred"
+        self.refused("link 1's proof is deferred, and no completed --prove-only report binds it")
+
+    def test_a_prove_only_report_of_another_release_does_not_complete_the_proof(self) -> None:
+        deferred = self.splice_report("deferred.json", release="C", source="O1", source_tag="4", increment="I2",
+                                      drops=["A1"], added=["A1"], kept=4, proof="deferred", validate="deferred")
+        proved = self.splice_report("proved.json", release="O1", source="O1", source_tag="4", increment="I2",
+                                    drops=["A1"], added=["A1"], kept=4)
+        self.document["links"][1]["report"] = self.file(deferred)
+        self.document["links"][1]["prove_only"] = self.file(proved)
+        self.save()
+        self.refused("link 1's --prove-only report records release_id 'O1', not 'C'")
+
+    def test_the_proof_scope_must_cover_every_kept_and_added_analysis(self) -> None:
+        narrow = self.splice_report("narrow.json", release="O1", source="P-completed", source_tag="2", increment="I1",
+                                    drops=["A2", "A4"], added=["A2", "A4"], kept=2)
+        self.set_report(0, narrow)
+        self.refused("link 0's splice report's proof covers 2 kept Analyses, not the 3 the link keeps")
+        self.setUp()
+        narrow = self.splice_report("narrow.json", release="O1", source="P-completed", source_tag="2", increment="I1",
+                                    drops=["A2", "A4"], added=["A2", "A4"], kept=3)
+        import json
+        report = json.loads(narrow.read_text())
+        report["proof"]["added_analyses"] = 1
+        narrow.write_text(json.dumps(report))
+        self.set_report(0, narrow)
+        self.refused("link 0's splice report's proof covers 1 added Analyses, not the 2 the link adds")
+
+    def test_a_proof_with_differences_refusals_or_validate_errors_is_refused(self) -> None:
+        import json
+        for change, fragment in (
+            (lambda r: r["proof"]["answer_proof"].update(differences=1), "answer proof found 1 difference"),
+            (lambda r: r["proof"]["answer_proof"]["added"].update(differences=2), "answer proof found 2 difference"),
+            (lambda r: r["proof"].update(refused_ids=["A3"]), "refused ['A3']"),
+            (lambda r: r["validate"].update(errors=[{"rule": "x"}]), "validate reports 1 error"),
+            (lambda r: r.update(proof={}), "no full proof"),
+        ):
+            self.setUp()
+            report = json.loads(self.report1.read_text())
+            change(report)
+            self.report1.write_text(json.dumps(report))
+            self.set_report(0, self.report1)
+            self.refused(fragment)
+
+    def test_the_acceptance_record_keeps_each_link_report_by_value(self) -> None:
+        record = correction_review.load_acceptance(self.acceptance).record()
+        self.assertEqual(record["links"][0]["report"], self.file(self.report1))
+        self.assertNotIn("prove_only", record["links"][0])
+        self.assertEqual(record["registered"]["release_id"], "P")
+
+
 class TestTheBundleAgreesWithThePhysicalRelease(CorrectionTestCase):
     """The Release Bundle describes the physical candidate by id, with any unrecorded opt-out named (#619 ruling)."""
 
@@ -1260,7 +1399,13 @@ class TestTheBundleAgreesWithThePhysicalRelease(CorrectionTestCase):
 
 
 class TestTheLiveParentIsBoundToTheRegistry(unittest.TestCase):
-    """The live parent is the registered release, or its in-place descendant, named (#619: OGS-00011's 13 Dec repair)."""
+    """The live parent is the registered release, or its in-place descendant, named; bound by full fingerprint.
+
+    #619: OGS-00011's 13 Dec repair. The registry's record names its release by id only, so the
+    acceptance names the registered release's fingerprint, and the engine lineage must carry it exactly.
+    """
+
+    REGISTERED = correction_review.Release("OGS-00042", _fp("8"))
 
     def repair(self, **changes: Any) -> dict[str, Any]:
         return {"tool": "opengwasdb repair-sample-sizes", "reason": "per-variant N written into 955 Analyses",
@@ -1268,32 +1413,49 @@ class TestTheLiveParentIsBoundToTheRegistry(unittest.TestCase):
                 "n_analyses_before": 5, "n_analyses_after": 5, "at": "2026-12-13T14:32:25Z", **changes}
 
     def parent(self, *lineage: dict[str, Any]) -> dict[str, Any]:
-        return {"release_id": "OGS-00042-n", "provenance": {"lineage": list(lineage)}}
+        return {"release_id": "OGS-00042-n", "fingerprint": _fp("9"), "provenance": {"lineage": list(lineage)}}
 
-    def test_the_registered_release_itself_is_bound(self) -> None:
-        self.assertEqual(correction_review.registered_parent({"release_id": "OGS-00042"}, "OGS-00042"), ([], []))
+    def bind(self, parent: dict[str, Any], registered: str | None = "OGS-00042",
+             accepted: correction_review.Release | None = None) -> tuple[list[str], list[str]]:
+        return correction_review.registered_parent(parent, registered, accepted or self.REGISTERED)
+
+    def test_the_registered_release_itself_is_bound_by_its_fingerprint(self) -> None:
+        self.assertEqual(self.bind({"release_id": "OGS-00042", "fingerprint": _fp("8")}), ([], []))
+        errors, _ = self.bind({"release_id": "OGS-00042", "fingerprint": _fp("7")})
+        self.assertIn("the live Store is the registered release 'OGS-00042', but its fingerprint", errors[0])
 
     def test_an_in_place_repair_of_the_registered_release_is_a_named_deviation(self) -> None:
-        errors, deviations = correction_review.registered_parent(self.parent(self.repair()), "OGS-00042")
+        errors, deviations = self.bind(self.parent(self.repair()))
         self.assertEqual(errors, [])
         self.assertEqual(len(deviations), 1)
-        self.assertIn("names OGS-00042, but the live Store is OGS-00042-n, changed in place after registration",
+        self.assertIn("names OGS-00042, but the live Store is OGS-00042-n (10 files, fingerprint " + "9" * 64,
                       deviations[0])
         self.assertIn("by opengwasdb repair-sample-sizes ('per-variant N written into 955 Analyses'", deviations[0])
+        self.assertIn("from OGS-00042 (10 files, fingerprint " + "8" * 64 + ")", deviations[0])
+
+    def test_a_registered_release_whose_lineage_fingerprint_is_not_the_accepted_one_refuses(self) -> None:
+        errors, deviations = self.bind(self.parent(self.repair(source_fingerprint=_fp("7"))))
+        self.assertEqual(deviations, [])
+        self.assertIn("records the registered release OGS-00042 with fingerprint", errors[0])
+        self.assertIn("not the accepted", errors[0])
+
+    def test_the_accepted_registered_release_must_be_the_one_the_registry_names(self) -> None:
+        errors, _ = self.bind(self.parent(self.repair()), accepted=correction_review.Release("OGS-00041", _fp("8")))
+        self.assertIn("the acceptance record binds registered release 'OGS-00041', but the registry's record names "
+                      "'OGS-00042'", errors[0])
 
     def test_a_step_that_changed_analyses_refuses(self) -> None:
-        errors, _ = correction_review.registered_parent(self.parent(self.repair(dropped=["A1"])), "OGS-00042")
+        errors, _ = self.bind(self.parent(self.repair(dropped=["A1"])))
         self.assertIn("which changed its Analyses", errors[0])
-        errors, _ = correction_review.registered_parent(self.parent(self.repair(n_analyses_before=4)), "OGS-00042")
+        errors, _ = self.bind(self.parent(self.repair(n_analyses_before=4)))
         self.assertIn("which changed its Analyses", errors[0])
 
     def test_a_lineage_that_does_not_reach_the_registered_release_refuses(self) -> None:
-        errors, _ = correction_review.registered_parent(self.parent(self.repair(source_release_id="OTHER")),
-                                                        "OGS-00042")
+        errors, _ = self.bind(self.parent(self.repair(source_release_id="OTHER")))
         self.assertIn("does not reach it", errors[0])
-        errors, _ = correction_review.registered_parent(self.parent(), "OGS-00042")
+        errors, _ = self.bind(self.parent())
         self.assertIn("does not reach it", errors[0])
-        errors, _ = correction_review.registered_parent(self.parent(self.repair()), None)
+        errors, _ = self.bind(self.parent(self.repair()), None)
         self.assertIn("names no published release", errors[0])
 
 
