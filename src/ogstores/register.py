@@ -1198,6 +1198,28 @@ def _delete_tree(path: Path) -> None:
     path.rmdir()
 
 
+def _correction_marker(marker: dict[str, Any], store_id: str, root: Path) -> bool:
+    """Whether a marker's correction keys are a same-ID correction's (#619).
+
+    It is marked a correction, archives the Store it replaces, and stages its
+    `work/` files in the Store's own `work/`.
+    """
+    identity, work = marker.get("identity"), marker.get(CORRECTION_WORK)
+    if not (isinstance(identity, dict) and identity.get(release_identity.CORRECTION) is True):
+        return False
+    # A correction replaces a published Store, which it archives with its `work/` files.
+    if not isinstance(marker.get("archive"), str):
+        return False
+    if not isinstance(marker.get(release_identity.SEALED), bool) or not isinstance(work, dict):
+        return False
+    staged, files = work.get("staged"), work.get("files")
+    if not isinstance(staged, str) or Path(staged).parent.resolve() != paths.work_dir(store_id, root=Path(root)).resolve():
+        return False
+    return isinstance(files, dict) and bool(files) and all(
+        name in CORRECTION_WORK_FILES and isinstance(f, dict) and set(f) == {"before", "after"}
+        for name, f in files.items())
+
+
 def load_publication_marker(store_id: str, root: Path) -> dict[str, Any] | None:
     marker_p = paths.publication_marker(store_id, root=root)
     if not _exists(marker_p):
@@ -1210,12 +1232,15 @@ def load_publication_marker(store_id: str, root: Path) -> dict[str, Any] | None:
     # has no `replaced_store`. A crash may have left the older one, and it
     # meant what it still means: a replaced Store is archived. `identity` is
     # #627's; a marker without it publishes no staged Store (`complete_publication`).
+    # A same-ID correction's adds its seal and the `work/` files it refreshes (#619).
     if (
         not isinstance(marker, dict)
         or set(marker) - {"identity"} not in (
             _MARKER_KEYS, _MARKER_KEYS | {"increment"}, _MARKER_KEYS - {"replaced_store"},
+            _MARKER_KEYS | _CORRECTION_MARKER_KEYS,
         )
         or marker.get("store_id") != store_id
+        or (CORRECTION_WORK in marker and not _correction_marker(marker, store_id, root))
     ):
         raise PublicationError(f"{marker_p} is not a publication marker for {store_id}")
     if "replaced_store" not in marker:
@@ -1572,6 +1597,9 @@ def complete_publication(
 #: The marker key of a correction's refreshed `work/` files (#619 review): where the new files wait,
 #: and each file's sha256 before and after.
 CORRECTION_WORK: str = "correction_work"
+# The derived `work/` files a correction refreshes: the build manifest and its exclusion audit.
+CORRECTION_WORK_FILES: frozenset[str] = frozenset({"analyses.tsv", "analyses.exclusions.json"})
+_CORRECTION_MARKER_KEYS: frozenset[str] = frozenset({release_identity.SEALED, CORRECTION_WORK})
 
 
 def _sha256(path: Path) -> str:

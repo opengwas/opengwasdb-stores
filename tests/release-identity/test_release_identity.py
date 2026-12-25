@@ -757,6 +757,99 @@ class TestRecoveryAfterTheRename(Fixture):
                     pinned_path(self.reload(self.b), "OGS-00042", self.artifacts)
 
 
+class TestASealedCorrectionsMarker(Fixture):
+    """A same-ID correction's marker: sealed, with the `work/` files it refreshes (#619).
+
+    `publish_correction` writes it, and its own run finishes it with the seal
+    in place of a second digest; an operator's recovery reads the digest again.
+    Either way the marker passes `load_publication_marker`, the Store's files
+    get their write bit back, and the corrected `work/` files replace the old
+    ones, which the archive keeps.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.serving(live="OGS-00042", record=served_record("OGS-00042"))
+        self.b = write_bundle(self.td, completes=False, revision=2)
+        registered(self.b, status="candidate", observed={"release_id": "OGS-00042"})
+        write_records(self.b, self.artifacts, "build")
+        fake_store(self.live(), "OGS-00042", "replaced")
+        fake_store(self.partial(), "OGS-00042-r2", "rebuilt")
+        self.work = paths.work_dir(STORE_ID, root=self.artifacts)
+        self.work.mkdir(parents=True, exist_ok=True)
+        self.staged_work = self.work / "correction-20261225T000000Z"
+        self.staged_work.mkdir()
+        self.files = {}
+        for name, old, new in (("analyses.tsv", "old\n", "new\n"),
+                               ("analyses.exclusions.json", "{}\n", '{"dropped": []}\n')):
+            (self.work / name).write_text(old)
+            (self.staged_work / name).write_text(new)
+            self.files[name] = {"before": hashlib.sha256(old.encode()).hexdigest(),
+                                "after": hashlib.sha256(new.encode()).hexdigest()}
+
+    def interrupt_as_a_correction(self, boundary: str) -> release_identity.Seal:
+        with interrupt_at(boundary), self.assertRaises(Interrupted):
+            self.register(self.b, force=True)
+        seal = release_identity.seal(self.partial() if self.partial().exists() else self.live())
+        marker = json.loads(self.marker().read_text())
+        marker["identity"][release_identity.CORRECTION] = True
+        marker[release_identity.SEALED] = True
+        marker[register.CORRECTION_WORK] = {"staged": str(self.staged_work), "files": self.files}
+        self.marker().write_text(json.dumps(marker))
+        return seal
+
+    def assert_published(self) -> None:
+        self.assertFalse(self.marker().exists() or self.partial().exists())
+        self.assertEqual(self.reload(self.b).validation["observed"]["release_id"], "OGS-00042-r2")
+        self.assertTrue((self.live() / "data.bin").stat().st_mode & 0o200, "write bit given back")
+        self.assertEqual((self.work / "analyses.tsv").read_text(), "new\n")
+        self.assertFalse(self.staged_work.exists())
+        archived = list(paths.replaced_dir(STORE_ID, "x", root=self.artifacts).parent.glob("*/work/analyses.tsv"))
+        self.assertEqual([a.read_text() for a in archived], ["old\n"])
+
+    def test_its_own_run_finishes_it_with_the_seal_and_no_second_digest(self) -> None:
+        seal = self.interrupt_as_a_correction("marker-written")
+        with patch.object(Engine, "content_digest", False):  # a digest call would now report none
+            register.complete_publication(STORE_ID, self.artifacts, staged_registry=self.td / "stores",
+                                          by=register.BY_OWN_RUN, sealed=seal)
+        self.assert_published()
+
+    def test_a_write_after_the_seal_keeps_the_marker(self) -> None:
+        seal = self.interrupt_as_a_correction("marker-written")
+        data = self.partial() / "data.bin"
+        data.chmod(0o644)
+        data.write_text("REBUILT")  # same size
+        with self.assertRaisesRegex(register.PublicationError, "changed after it was sealed"):
+            register.complete_publication(STORE_ID, self.artifacts, staged_registry=self.td / "stores",
+                                          by=register.BY_OWN_RUN, sealed=seal)
+        self.assertTrue(self.marker().is_file() and self.partial().is_dir())
+        self.assertEqual((self.work / "analyses.tsv").read_text(), "old\n")
+
+    def test_the_operator_recovers_it_from_either_side_of_the_rename(self) -> None:
+        for boundary in ("marker-written", "store-published"):
+            with self.subTest(boundary=boundary):
+                self.setUp()
+                self.interrupt_as_a_correction(boundary)
+                invocation = release.Invocation(stage=True, config={
+                    "registry_root": str(self.td / "stores"), "artifact_root": str(self.artifacts)})
+                self.assertEqual(release.recover_publication(invocation, STORE_ID, self.artifacts),
+                                 f"release: completed the interrupted publication of {STORE_ID}")
+                self.assert_published()
+
+    def test_a_marker_naming_work_files_outside_the_stores_work_is_refused(self) -> None:
+        self.interrupt_as_a_correction("marker-written")
+        marker = json.loads(self.marker().read_text())
+        marker[register.CORRECTION_WORK]["staged"] = str(self.td / "elsewhere")
+        self.marker().write_text(json.dumps(marker))
+        with self.assertRaisesRegex(register.PublicationError, "not a publication marker"):
+            register.load_publication_marker(STORE_ID, self.artifacts)
+        marker[register.CORRECTION_WORK]["staged"] = str(self.staged_work)
+        marker["archive"] = None
+        self.marker().write_text(json.dumps(marker))
+        with self.assertRaisesRegex(register.PublicationError, "not a publication marker"):
+            register.load_publication_marker(STORE_ID, self.artifacts)
+
+
 class TestAStagedCorrectionWaitsForItsOperator(Fixture):
     """A staged corrected rebuild interrupted mid-publication is finished only by its Store's explicit recovery.
 
