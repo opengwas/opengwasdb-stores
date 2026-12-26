@@ -1,0 +1,200 @@
+# A shared Hybrid takes Analyses from several Source Collections
+
+## Status
+
+**Proposed**, for the owner's review. On 25 December 2026 the owner, Gibran Hemani
+(`explodecomputer`), agreed to relax the one-source rule so that legacy OpenGWAS datasets can
+join the per-ancestry Hybrids. The rules below are this draft's, and each needs that review.
+
+Amends:
+
+- [ADR 0028](0028-store-family-tier-retired.md), which kept ADR 0010's rule that a Store
+  Release is built from one Source Collection;
+- [ADR 0036](0036-manifest-generation-is-one-pipeline-fed-by-source-connectors.md), on what
+  acquisition may change in a file;
+- [ADR 0045](0045-increment-bundles-add-and-remove-analyses-under-one-store-id.md): §1 and §3,
+  which hold an Increment to its bundle's own release config; §2, which refuses to re-admit an
+  excluded audit row; and its 17 December amendment, whose corrections cannot change a scale.
+
+The owner's rulings of 26 December 2026 this draft builds on: a study with no allele frequency
+takes the EUR LD panel's (#640); the legacy datasets and #640's go in one splice; and OGS-00011's
+mislabelled effect scales (#643) are corrected at that splice, not before.
+
+## Context
+
+OGS-00011 (EUR), OGS-00032 (EAS) and OGS-00033 (AFR) hold GWAS Catalog Analyses of mixed
+traits, grouped by ancestry. Legacy OpenGWAS holds curated datasets of the same kind. Its
+public catalogue lists 603 in `ieu-a` and `ieu-b`, and 427 of them have no study with a
+matching PMID in our GWAS Catalog candidate table. 209 of the 603 record no PMID, so 427 is an
+upper bound. A second set of Hybrids for them would split one ancestry's traits across two
+Stores, with no Rho Matrix between them.
+
+Four things stop them, and #640's studies, joining today:
+
+- **The one-source rule**, in the ADRs above.
+- **Genome build.** Legacy GWAS-VCFs are on GRCh37. A splice refuses an Analysis whose source is
+  not on the Store's reference assembly (opengwasdb ADR 0112 §3). A build that mixes assemblies
+  drops any variant key declared under both, with every association on it, the Store's existing
+  ones included (opengwasdb `layouts/hybrid/key_table.py`, `resolve_keys`).
+- **The Increment's config.** ADR 0045 §3 refuses any config but the bundle's own.
+- **Excluded audit rows.** #640's studies are already in OGS-00011's bundle, excluded as
+  `no_build_eligible_rows`, and ADR 0045 §2 never re-admits an excluded row.
+
+Separately, 327 of OGS-00011's 3,317 Analyses need their effect scale corrected or checked (#643).
+In 240 the stored beta and SE look off by one constant factor per Analysis, with Z right. Most of
+those still need confirming in their papers.
+
+## Decision
+
+### 1. What defines a shared Hybrid
+
+A **shared Hybrid** is a Hybrid Store Release of unrelated studies in one ancestry. It is
+defined by its ancestry, its reference inputs, its resolver settings and its admission policy,
+not by where its files came from. It may take Analyses from several Source Collections.
+
+Every other Store keeps the one-source rule. A large set from one study or biobank (UK Biobank,
+MVP, FinnGen, a proteomics panel) stays its own Store.
+
+### 2. One policy for every source
+
+- Every Analysis passes the same ancestry gates, MAF floor, orientation check, effect-consistency
+  check and Store Composition Rule, whatever its source. §8 says what changes for a study that
+  reports no allele frequency.
+- Reviewed per-Analysis tables, such as score declarations and exclusions, may differ by Source
+  Collection. The settings digest therefore separates shared policy, which must match the
+  bundle's, from per-collection tables, which are recorded.
+- Resolution Records stay in each Source Collection's own Resolution Area.
+- An Increment Bundle may take from **several** Source Collections. Each row names its own, and
+  the declaration lists them with their snapshots. One splice costs several hours however few
+  Analyses it adds, so one splice per source would pay that again each time. The Store's sources
+  are the set its bundle and published increments name.
+
+### 3. Sources are lifted to GRCh38 before they are resolved
+
+A shared Hybrid reads GRCh38 sources only. A GRCh37 source is converted during acquisition to a
+GRCh38 GWAS-SSF file, which is the form EBI's harmonised files already take.
+
+- The conversion lifts with `bcftools +liftover`, which checks alleles against both reference
+  sequences, realigns indels and swaps REF and ALT where GRCh38 carries the study's ALT. On two
+  legacy files it agreed with OpenGWASDB's lift on all 10,071,898 SNPs that both placed.
+- It filters nothing on frequency, imputation quality or significance.
+- A sparse source (a targeted array, or a published subset of rows) still joins, named in the
+  release's not-imputed table so that completion leaves it Observed-Only.
+- Each row keeps its source position and alleles, sample size and rsID.
+- The Acquisition Manifest records the original's location and checksum, the chain file, the
+  two reference sequences, the converter's version, and the count of rows lost, by reason.
+- The original is kept. ADR 0036's deletion of a filtered original does not apply.
+
+### 4. Identity and duplicates
+
+- An Analysis keeps its source's ID: `ieu-a-835`, `bbj-a-1`, `GCST…`.
+- **Same data under two IDs:** the Analysis already in the Store stays, and the other ID becomes
+  an alias. A matching PMID and sample size only nominates a pair. The decision compares the
+  statistics.
+- **Different data for one trait** (another sex, another freeze, a newer meta-analysis): both
+  enter, and a reviewed table names the successor where there is one.
+- Aliases and successors live in one reviewed table here, which the Analysis Catalog carries and
+  the Data API reads.
+
+### 5. Ancestry labels that disagree
+
+Assigned Ancestry is still measured, never copied from a label. But some consortium files report
+a reference panel's allele frequencies in place of their own, and those fit that panel whatever
+the sample was. So an Analysis whose source label is mixed, or names another ancestry, does not
+enter a single-ancestry Hybrid on its fit alone. It is excluded, or a reviewer admits it with a
+recorded reason. Mixed studies go to a multi-ancestry Observed-Only Hybrid.
+
+### 6. Redistribution terms are an admission gate
+
+A public Store serves its associations and is downloaded whole, so admitting an Analysis
+republishes its data. Each Source Collection records its terms, their URL, the date they were
+read, and one of:
+
+- `permitted`: the terms, or written permission, allow it;
+- `refused`;
+- `unknown`.
+
+Only `permitted` enters a public Store. **Having been in legacy OpenGWAS is not evidence.**
+Where legacy held a permission, that permission is the evidence, and it is recorded.
+
+### 7. If splicing is not ready
+
+If the staged add (#568) has not passed by 28 February 2027, a shared Hybrid may instead be
+rebuilt from the union of its sources **under its existing Store ID**, provided every kept
+Analysis's row and the Build Recipe are unchanged. It gets a fresh `release_id`, and the previous
+release is archived. ADR 0045 would otherwise require a new Store ID.
+
+### 8. Studies with no allele frequency
+
+- The LD panel's frequency stands in, by variant and allele, and is marked as the panel's in the
+  source file, the bundle and the Store. A variant not on the panel has none, and is dropped.
+- Assigned Ancestry is the publication's (`source_trusted_no_af`). Fitting the panel's own
+  frequencies would always return the panel's ancestry, so no fit is made or recorded.
+- Effect direction is checked against an independent study of the same trait where there is one.
+  An Analysis whose direction is contradicted stays out. One with nothing to compare is admitted
+  with `eaf_orientation = unverified`, never `passed`.
+- The observed MAF floor is set explicitly at 1%, not derived from the panel's frequencies.
+- **An excluded audit row may be re-admitted** by an Increment that names it, says what changed
+  and carries its new evidence. The old row and its reason stay in the increment's record. The
+  bundle still holds one row per `analysis_id`. A row dropped as a defect is not covered.
+
+### 9. The declared effect scale is tested
+
+- Before resolution, each Analysis's declared scale is tested against its source's own SEs. One
+  that is held or untested stays out until a reviewer records its scale, source and reason in a
+  reviewed table.
+- A case-control Analysis that is clearly linear on a 0/1 outcome is converted: beta and SE times
+  `1/(k(1-k))`, with `k` the proportion of cases. The conversion is approximate, and is recorded.
+- The generator reads the same table, so a later rebuild from source gives the same scale.
+
+### 10. A wrong scale is corrected in the Store, without a rebuild
+
+- **Values.** Stored SE is multiplied by one reviewed factor per Analysis, everywhere the release
+  holds it: the Dense plane, the Overflow in both orders, the Top-Hit Index tiers and the Indexed
+  Variant Subsets. Beta is `z × se`, so it follows. An imputed cell takes the same factor, because
+  its SE is proportional to the observed ones (`completion/block.py`). Z, P, EAF, N, `r2_pred`,
+  Clumps and Rho do not change.
+- **The factor.** `original_sd` where the build divided a log odds or log hazard effect by an SD
+  it should not have; `1/(k(1-k))` or `1/original_sd` for a linear 0/1 effect.
+- **Metadata.** `stored_effect_scale`, `original_effect_scale`, the `original_sd` columns,
+  `sample_size_kind`, `n_cases` and `n_controls` change with it. This is a new correction outcome,
+  `effect_scale_corrected`, beside ADR 0045's two. No other column may change. A factor of 1, where
+  only the label was wrong, is allowed.
+- **Precision.** SE is `float16`, so the result is rounded twice. On three Analyses of OGS-00011
+  (15.8 million observed cells), stored SE times `original_sd`, rounded again, was within 0.09% of
+  the source's SE, against 0.05% for a rebuild.
+- **Proof.** Every changed cell is the old one times its factor, rounded; every other cell, and
+  every other Analysis, is unchanged. The release gets a fresh `release_id`, a lineage entry and a
+  Release Erratum, and the previous one is archived.
+- **Order.** The rescale is published as its own release immediately before the splice, which
+  takes it as its parent. A correction still stands alone (ADR 0045), and no new rule is needed to
+  combine the two.
+- An Analysis whose scale the review has not settled is left as it is and listed in the erratum.
+
+## Considered options
+
+- **Separate legacy Hybrids, one per ancestry.** Needs no rule change and no splice. Rejected: it
+  splits each ancestry across two Stores and leaves duplicates unresolved.
+- **Read the GRCh37 VCFs directly in a mixed build.** Rejected: it drops keys declared under both
+  assemblies, and a splice cannot take them.
+- **Relax the splice's assembly rule.** Rejected: a splice cannot tell which existing keys a new
+  GRCh37 source would have collided with.
+- **Rebuild the mislabelled Analyses from source, as replacements in the splice.** Rejected for
+  the 240: it costs hours, needs the registry to accept replacements among additions, and gains
+  0.04% of precision. It remains the route for an Analysis whose Z is wrong.
+- **Correct the scale label only.** Rejected: beta and SE would stay wrong, and the vocabulary has
+  no name for SD units of a 0/1 outcome.
+- **Drop the one-source rule everywhere.** Rejected: for a single-study Store it is a useful check.
+
+## Consequences
+
+- The registry implements §8 to §10, and the engine gains `rescale-effects` (§10) and marks panel
+  frequencies (opengwas/opengwasdb#609). The splice waits for all of them, and for #568.
+- `CONTEXT.md` gains **Shared Hybrid**. **Release Manifest**, **Acquisition Manifest** and
+  **Increment Bundle** change to match. The implementing pull request makes those edits.
+- `gwas-vcf-to-ssf` (#642) writes the lifted files of §3, `panel-frequency` (#644) fills the
+  frequencies of §8, and `effect-scale-screen` (#645) makes the test of §9.
+- The labels and descriptions of OGS-00011, OGS-00032 and OGS-00033 stop saying "GWAS Catalog".
+- Consortium releases can join by the same route, each as its own Source Collection, once §6
+  permits them.
+- Some legacy datasets may not be admissible until permission is found or obtained.
