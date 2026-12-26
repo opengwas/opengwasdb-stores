@@ -117,6 +117,9 @@ read, and one of:
 Only `permitted` enters a public Store. **Having been in legacy OpenGWAS is not evidence.**
 Where legacy held a permission, that permission is the evidence, and it is recorded.
 
+The owner confirmed on 26 December 2026 that OpenGWAS has permission for its PGC and SSGAC
+datasets, so the 26 of them planned for OGS-00011 are `permitted`.
+
 ### 7. If splicing is not ready
 
 If the staged add (#568) has not passed by 28 February 2027, a shared Hybrid may instead be
@@ -149,13 +152,15 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
 
 ### 10. A wrong scale is corrected in the Store, without a rebuild
 
-- **Values.** Stored SE is multiplied by one reviewed factor per Analysis, everywhere the release
-  holds it: the Dense plane, the Overflow in both orders, the Top-Hit Index tiers and the Indexed
-  Variant Subsets. Beta is `z × se`, so it follows. An imputed cell takes the same factor, because
+- **Values.** The engine's `rescale-effects` (opengwasdb ADR 0122) multiplies stored SE by one
+  factor per Analysis, everywhere the release holds it: the Dense plane, the Overflow in both
+  orders, the Top-Hit Index tiers and the Indexed Variant Subsets. Beta is `z × se`, so it follows. An imputed cell takes the same factor, because
   its SE is proportional to the observed ones (`completion/block.py`). Z, P, EAF, N, `r2_pred`,
   Clumps and Rho do not change.
-- **The factor.** `original_sd` where the build divided a log odds or log hazard effect by an SD
-  it should not have; `1/(k(1-k))` or `1/original_sd` for a linear 0/1 effect.
+- **The factor is computed, never typed.** The reviewed table says why the scale is wrong, and
+  the engine works the factor out: `original_sd` where the build divided a log odds or log hazard
+  effect by an SD it should not have; `original_sd/(k(1-k))` for a linear 0/1 effect, with an
+  `original_sd` of 1 where the build divided by none.
 - **Metadata.** `stored_effect_scale`, `original_effect_scale`, the `original_sd` columns,
   `sample_size_kind`, `n_cases` and `n_controls` change with it. This is a new correction outcome,
   `effect_scale_corrected`, beside ADR 0045's two. No other column may change. A factor of 1, where
