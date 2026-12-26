@@ -101,6 +101,24 @@ plink2 = "*"
 bcftools = "*"
 curl = "*"
 
+# The GWAS-VCF converter (`manifest_generation.gwas_vcf_to_ssf`). Bioconda builds
+# the liftover plugin against one bcftools release, so it has an environment of
+# its own rather than hold back the bcftools every other environment uses.
+[feature.gwas-vcf.dependencies]
+bcftools-liftover-plugin = "*"
+bcftools = "*"
+htslib = "*"
+gawk = "*"
+
+[feature.gwas-vcf.tasks]
+# Convert GRCh37 GWAS-VCF files to GRCh38 GWAS-SSF. Reads and writes files only.
+#
+#   pixi run -e gwas-vcf gwas-vcf-to-ssf --out-dir DIR --jobs 24 --grch37 FASTA \
+#     --grch38 FASTA --chain hg19ToHg38.over.chain.gz FILE.vcf.gz ...
+gwas-vcf-to-ssf = { cmd = "python3 -m manifest_generation.gwas_vcf_to_ssf" }
+# Its tests, which skip in every environment without the plugin, CI's included.
+test-gwas-vcf-to-ssf = { cmd = "python3 tests/gwas-vcf-to-ssf/test_gwas_vcf_to_ssf.py" }
+
 [feature.dev.dependencies]
 git = "*"
 gh = "*"
@@ -161,6 +179,7 @@ workflow = { features = ["python", "store-build", "workflow"], solve-group = "ma
 # retrieval/model-client dependencies cannot perturb a generator or build solve
 # (issue #164). Run it with `pixi run -e curation <task>`.
 curation = { features = ["python", "curation"] }
+gwas-vcf = { features = ["python", "gwas-vcf"] }
 
 # ---------------------------------------------------------------------------
 # Tasks
