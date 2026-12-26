@@ -8,14 +8,11 @@ import gzip
 import io
 import math
 import random
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-
-from manifest_generation import effect_scale_screen as screen  # noqa: E402
+from manifest_generation import effect_scale_screen as screen
 
 COLUMNS = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "beta",
            "standard_error", "effect_allele_frequency", "p_value")  # fmt: skip
