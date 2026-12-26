@@ -1,16 +1,16 @@
 status: passed_with_warnings
-validated_at: '2026-12-10T10:20:56.924310Z'
+validated_at: '2026-12-26T08:56:25.263008Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@9ec724dd63bc03f8fae0897b9aa4e65b066a292b
+  version: opengwasdb@44931240dbf8ff257fc2dfef589e7b7701666ed4
 build_environment:
-  opengwasdb_version: 0.36.1
-  opengwasdb_commit: 9ec724dd63bc03f8fae0897b9aa4e65b066a292b
+  opengwasdb_version: 0.42.0
+  opengwasdb_commit: 44931240dbf8ff257fc2dfef589e7b7701666ed4
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: 9ec724dd63bc03f8fae0897b9aa4e65b066a292b
-    opengwasdb_version: 0.36.1
+  - opengwasdb_commit: 44931240dbf8ff257fc2dfef589e7b7701666ed4
+    opengwasdb_version: 0.42.0
     steps:
     - complete
     - completion-rho
@@ -22,20 +22,21 @@ build_environment:
 observed:
   format_version: 0.4.0
   n_analyses: 193
-  n_variants: 34437523
+  n_variants: 34513249
   n_associations: null
   association_coverage: gwas
   reference_assembly: null
-  store_bytes: 19371754115
+  store_bytes: 22262647336
   has_hm3: true
   has_rho: true
   n_top_hits: null
   has_clumps: true
   n_loci_5e8: 3680
   n_unclumped_5e8: 37822
-  build_elapsed_s: 22779.849
+  build_elapsed_s: 33056.728
   validate_status: passed
   completion_state: reference_completed
+  release_id: OGS-00033-r2-completed
   rsid_conflicts:
     policy: refuse
     n_keys: null
@@ -43,7 +44,7 @@ observed:
 checks:
   store: passed
 warnings:
-- built with opengwasdb 0.36.1 (9ec724dd63bc03f8fae0897b9aa4e65b066a292b), but its
+- built with opengwasdb 0.42.0 (44931240dbf8ff257fc2dfef589e7b7701666ed4), but its
   Analyses were resolved with opengwasdb 0.3.3 (1f1e289a47e84f79434263235e01ff8a94c4d37c);
   regenerate the candidate under this engine if the resolver changed between them
 errors: []
@@ -225,5 +226,5 @@ acceptance:
   - 4 Analysis/Analyses had no MAF floor applied and were excluded from this shared
     Store as not_maf_filtered (#203); see sidecars/exclusions.tsv
 replaced:
-  archive: /data/opengwasdb/stores-0.4.0/OGS-00033/replaced/20261210T102056Z
-  replaced_at: '2026-12-10T10:20:56.924310Z'
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00033/replaced/20261226T091927Z
+  replaced_at: '2026-12-26T08:56:25.263008Z'
