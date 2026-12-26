@@ -1,0 +1,13 @@
+analysis_id	column	allele	reason
+GCST005845	af	effect	UK Biobank study's own frequency beside its n and info; 0.9997 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST005846	af	effect	UK Biobank study's own frequency beside its n and info; 0.9997 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST005847	af	effect	UK Biobank study's own frequency beside its n and info; 0.9997 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST005848	af	effect	UK Biobank study's own frequency beside its n and info; 0.9997 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST005849	af	effect	UK Biobank study's own frequency beside its n and info; 0.9997 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST005850	af	effect	UK Biobank study's own frequency beside its n and info; 0.9997 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST90134599	all_meta_AF	effect	frequency in the meta-analysis; 0.998 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST90134600	all_meta_AF	effect	frequency in the meta-analysis; 0.998 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST90134601	all_meta_AF	effect	frequency in the meta-analysis; 0.998 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST90134602	all_meta_AF	effect	frequency in the meta-analysis; 0.995 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
+GCST004692	freq	other	describes other_allele: -0.999 r with the EUR panel over non-palindromic SNPs (26 Dec 2026), while the effects have the published direction at C9orf72 (rs3849942 T raises risk) and UNC13A (rs12608932 C raises risk)
+GCST008225	effect_allele_frequency_controls	effect	frequency in the controls; the file has no pooled one; the cases' column has 0.995 r with the EUR panel over non-palindromic SNPs (26 Dec 2026)
