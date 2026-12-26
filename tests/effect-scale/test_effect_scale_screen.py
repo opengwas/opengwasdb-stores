@@ -24,7 +24,8 @@ class Screen(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.dir = Path(folder.name)
 
-    def source(self, sd: float, n: int, *, extra=None, eol="\n", rows=500, ci=False) -> Path:
+    def source(self, sd: float, n: int, *, extra=None, eol="\n", rows=500, ci=False,
+               per_genotype=False, frequency=None, write=repr) -> Path:
         """A file whose SEs are those of a trait with this SD, with 3% noise."""
         rng = random.Random(1)
         extra = extra or {}
@@ -33,9 +34,10 @@ class Screen(unittest.TestCase):
         with gzip.open(path, "wt", newline="") as handle:
             handle.write("\t".join(names) + eol)
             for i in range(rows):
-                p = rng.uniform(0.06, 0.94)
-                se = sd / math.sqrt(2 * p * (1 - p) * n) * rng.gauss(1, 0.03)
-                cells = ["1", str(i + 1), "A", "G", "0.01", "NA" if ci else repr(se), repr(p), "0.5"]
+                p = frequency or rng.uniform(0.06, 0.94)
+                spread = 1 if per_genotype else math.sqrt(2 * p * (1 - p))
+                se = sd / (spread * math.sqrt(n)) * rng.gauss(1, 0.03)
+                cells = ["1", str(i + 1), "A", "G", "0.01", "NA" if ci else write(se), repr(p), "0.5"]
                 cells += [str(v) for v in extra.values()]
                 if ci:
                     cells += [repr(math.exp(0.01 - 1.96 * se)), repr(math.exp(0.01 + 1.96 * se))]
@@ -128,6 +130,42 @@ class Screen(unittest.TestCase):
         self.assertEqual(result.status, "pass")
         self.assertAlmostEqual(float(result.implied_sd), 4.6, places=2)
 
+    def test_effects_per_genotype_sd_are_held_whatever_the_declared_scale(self) -> None:
+        path = self.source(1.0, 100_000, per_genotype=True)
+        for verdict in (self.verdict(path), self.verdict(path, "log_or", 100_000, 5_000, 95_000)):
+            self.assertEqual((verdict.status, verdict.likely_scale), ("hold", "per_genotype_sd"))
+            self.assertAlmostEqual(float(verdict.se_slope), 0, delta=0.05)
+
+    def test_per_genotype_sd_is_not_mistaken_for_linear_on_01(self) -> None:
+        """At 34% cases its implied SD, about 0.6 of 1, is near sqrt(k(1-k)) (stores#643)."""
+        k = 0.34
+        linear = self.case_control(math.sqrt(k * (1 - k)), k=k)
+        self.assertEqual(linear.status, "convert")
+        flat = self.case_control(math.sqrt(k * (1 - k)) / 0.6, k=k, per_genotype=True)
+        self.assertEqual((flat.status, flat.likely_scale), ("hold", "per_genotype_sd"))
+
+    def test_per_allele_effects_have_a_slope_of_minus_one(self) -> None:
+        self.assertAlmostEqual(float(self.verdict(self.source(1, 100_000)).se_slope), -1, delta=0.1)
+
+    def test_an_se_rounded_to_a_few_values_is_held(self) -> None:
+        """Prins 2017 writes SEs near 0.01 to two decimals (stores#643)."""
+        rounded = self.verdict(self.source(1, 9_700, write=lambda se: f"{se:.2f}"))
+        self.assertEqual((rounded.status, rounded.likely_scale), ("hold", "unknown"))
+        self.assertIn("rounded", rounded.reason)
+        fine = self.verdict(self.source(1, 9_700, write=lambda se: f"{se:.4f}"))
+        self.assertEqual(fine.status, "pass")
+
+    def test_an_se_that_varies_without_the_frequency_suggests_no_scale(self) -> None:
+        rng = random.Random(3)
+        wild = self.source(1, 100_000, per_genotype=True, write=lambda se: repr(se * rng.uniform(0.2, 5)))
+        result = self.verdict(wild)
+        self.assertEqual((result.status, result.likely_scale), ("hold", "unknown"))
+        self.assertIn("varies otherwise", result.reason)
+
+    def test_one_placeholder_frequency_shows_no_slope(self) -> None:
+        result = self.verdict(self.source(1, 100_000, frequency=0.5))
+        self.assertEqual((result.status, result.se_slope), ("pass", ""))
+
     def test_a_z_score_alone_is_untested(self) -> None:
         path = self.dir / "z.tsv"
         path.write_text(
@@ -171,6 +209,11 @@ class Screen(unittest.TestCase):
         code, out = self.run_main([held], [("A1", "log_or", "PMID 1", "logistic regression")])
         self.assertEqual((out["A1"]["status"], out["A1"]["likely_scale"]), ("pass", "log_or"))
         self.assertIn("PMID 1", out["A1"]["reason"])
+
+    def test_a_reviewed_per_genotype_study_converts_variant_by_variant(self) -> None:
+        row = ("A1", str(self.source(1, 100_000, per_genotype=True)), "Height", "sd", 100_000, "", "")
+        _code, out = self.run_main([row], [("A1", "per_genotype_sd", "PMID 1", "standardised genotypes")])
+        self.assertEqual((out["A1"]["status"], out["A1"]["multiply_by"]), ("convert", "1/sqrt(2p(1-p))"))
 
     def test_bad_decisions_are_refused(self) -> None:
         row = ("A1", str(self.source(6.6, 100_000)), "Frozen shoulder", "sd", 100_000, "", "")

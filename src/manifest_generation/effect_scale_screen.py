@@ -13,6 +13,13 @@ The test is the estimator's own quantity, the implied phenotype SD::
     linear on a 0/1 outcome     s = sqrt(k(1-k)), so never above 0.5
     standardised                s = 1
 
+All three assume effects per allele, whose SE follows ``1 / sqrt(2p(1-p))``: the slope of
+log SE on log sqrt(2p(1-p)) is -1. A slope near 0 means the SE ignores the allele frequency,
+as it does when effects are per standard deviation of *genotype* and every SE is the same. No
+one factor corrects those: each variant takes its own ``1 / sqrt(2p(1-p))``. An SE that varies
+but not with frequency is something else, and so is one its source rounded so coarsely that
+beta / SE is imprecise: both are held, with no scale suggested.
+
 With case counts the three are told apart, and a clear linear Analysis can be converted:
 beta and SE times ``1 / (k(1-k))`` approximate log odds. Without them ``s`` can rule log
 odds out (well below 2) but never in: BMI in kg/m2 has s = 4.7. So an ``sd`` Analysis is
@@ -21,7 +28,8 @@ only *held* for a person, on what its file or its trait says, never re-scaled he
 Every status is one of:
 
 - ``pass``     nothing contradicts the declared scale;
-- ``convert``  clearly linear on 0/1; ``multiply_by`` is the factor for beta and SE;
+- ``convert``  clearly linear on 0/1, or reviewed as such or as per genotype SD;
+  ``multiply_by`` is the factor for beta and SE;
 - ``hold``     contradicted or doubtful: a reviewer reads the paper;
 - ``untested`` no usable rows, sample size or case counts. It is not a pass.
 
@@ -41,7 +49,7 @@ from collections.abc import Iterable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from statistics import NormalDist, median
+from statistics import NormalDist, StatisticsError, linear_regression, median
 
 #: Common rows an estimate is a median over, and the rows read looking for them. The
 #: rows are the file's first, not a genome-wide sample.
@@ -64,7 +72,21 @@ LOG_ODDS_MIN_SD = 1.9
 #: A 0/1 outcome cannot give an SD above 0.5.
 BINARY_MAX_SD = 0.505
 
-SCALES = ("log_or", "log_hazard", "sd", "linear_0_1", "standardised")
+#: The slope of log SE on log sqrt(2p(1-p)) is -1 for per-allele effects. Meta-analyses whose
+#: N varies with frequency reach -0.4 and below; nothing per allele was seen above that.
+FLAT_SLOPE = -0.2
+SLOPE_BINS = 10
+#: Per genotype SD, SEs are equal but for N and missingness: their median absolute deviation,
+#: over their median. Seen up to 0.054 where they are, and from 0.33 where they are not.
+EQUAL_SE = 0.1
+#: The step an SE is rounded to, over the median SE. At 0.1 a z can be 5% off.
+COARSE_STEP = 0.1
+#: More distinct SEs than this are not a rounding's few values, and are not kept.
+FEW_VALUES = 2_000
+#: The factor a per-genotype-SD effect takes, variant by variant.
+PER_VARIANT = "1/sqrt(2p(1-p))"
+
+SCALES = ("log_or", "log_hazard", "sd", "linear_0_1", "standardised", "per_genotype_sd")
 
 SURVIVAL = re.compile(r"surviv|\btime[- ]to\b|progression[- ]free|hazard", re.I)
 #: A yes/no trait by its name. It is a prompt to look, so it may over-call.
@@ -99,6 +121,9 @@ class Evidence:
     rows: int
     se_scale: float  # median(SE * sqrt(2p(1-p)))
     ratio_columns: tuple[str, ...]  # populated odds, hazard or case-count columns
+    se_slope: float = math.nan  # of log SE on log sqrt(2p(1-p)); -1 for per-allele effects
+    se_deviation: float = math.nan  # median absolute deviation of SE, over its median
+    se_step: float = math.nan  # smallest gap between reported SEs, over their median
 
 
 @dataclass(frozen=True)
@@ -111,6 +136,7 @@ class Screened:
     implied_sd: str
     expected_sd: str
     case_fraction: str
+    se_slope: str
     evidence_rows: int
     ratio_columns: str
     reason: str
@@ -149,6 +175,8 @@ def measure(path: Path, evidence_rows: int = EVIDENCE_ROWS, max_rows: int = MAX_
     """Read a GWAS-SSF file's main columns until ``evidence_rows`` common rows are found."""
     opener = gzip.open if path.suffix == ".gz" else open
     scales: list[float] = []
+    points: list[tuple[float, float]] = []
+    reported: set[float] = set()
     filled: dict[str, int] = {}
     read = 0
     with opener(path, "rt", encoding="utf-8", errors="replace") as handle:
@@ -168,9 +196,43 @@ def measure(path: Path, evidence_rows: int = EVIDENCE_ROWS, max_rows: int = MAX_
                 continue
             se = _standard_error(row)
             if math.isfinite(se):
-                scales.append(se * math.sqrt(2 * p * (1 - p)))
+                spread = math.sqrt(2 * p * (1 - p))
+                scales.append(se * spread)
+                points.append((math.log(spread), math.log(se)))
+                if len(reported) <= FEW_VALUES and _number(row.get("standard_error", "")) == se:
+                    reported.add(se)
     columns = tuple(sorted(name for name, n in filled.items() if n > read / 2))
-    return Evidence(len(scales), median(scales) if scales else math.nan, columns)
+    if not scales:
+        return Evidence(0, math.nan, columns)
+    ses = [math.exp(log_se) for _, log_se in points]
+    centre = median(ses)
+    return Evidence(
+        len(scales), median(scales), columns, _slope(points),
+        median(abs(se - centre) for se in ses) / centre, _step(reported) / centre,
+    )  # fmt: skip
+
+
+def _step(reported: set[float]) -> float:
+    """The smallest gap between the SEs a source writes, where it writes only a few values."""
+    values = sorted(reported)
+    if not 2 <= len(values) <= FEW_VALUES:
+        return math.nan
+    return min(high - low for low, high in zip(values, values[1:]))
+
+
+def _slope(points: list[tuple[float, float]]) -> float:
+    """The slope of log SE on log sqrt(2p(1-p)) through the medians of equal-count bins, so a
+    minority of variants with a different N or a failed fit does not set it."""
+    points = sorted(points)
+    size = len(points) // SLOPE_BINS
+    if size < 5:
+        return math.nan
+    bins = [points[i * size : (i + 1) * size] for i in range(SLOPE_BINS)]
+    x, y = ([median(point[axis] for point in part) for part in bins] for axis in (0, 1))
+    try:
+        return linear_regression(x, y).slope
+    except StatisticsError:  # one frequency throughout: a placeholder, which shows nothing
+        return math.nan
 
 
 def _format(value: float) -> str:
@@ -194,12 +256,25 @@ def judge(row: Mapping[str, str], evidence: Evidence) -> Screened:
     def verdict(status: str, likely: str, reason: str, *, factor=math.nan, expected=math.nan):
         return Screened(
             row["analysis_id"], declared, status, likely, _format(factor), _format(sd),
-            _format(expected), _format(k), evidence.rows, ";".join(ratios), reason,
+            _format(expected), _format(k), _format(evidence.se_slope), evidence.rows, ";".join(ratios), reason,
         )  # fmt: skip
 
     if evidence.rows < MIN_ROWS or not sd > 0:
         why = "sample size" if evidence.rows >= MIN_ROWS else "common row with a frequency and an effect"
         return verdict("untested", "unknown", f"no usable {why}")
+
+    if evidence.se_step > COARSE_STEP:
+        return verdict(
+            "hold", "unknown",
+            f"SE is rounded to steps of {evidence.se_step:.0%} of its median, so beta/SE is imprecise",
+        )  # fmt: skip
+    if evidence.se_slope > FLAT_SLOPE:
+        equal = evidence.se_deviation <= EQUAL_SE
+        return verdict(
+            "hold", "per_genotype_sd" if equal else "unknown",
+            f"SE does not fall with allele frequency (slope {evidence.se_slope:.2f}, not -1)"
+            + ("" if equal else ", and varies otherwise"),
+        )  # fmt: skip
 
     if declared == "log_or":
         if not counted:
@@ -266,6 +341,8 @@ def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Scre
         if not 0 < k < 1:
             raise ScreenError(f"{result.analysis_id}: linear_0_1 needs case and control counts")
         factor, status = _format(1 / (k * (1 - k))), "convert"
+    elif scale == "per_genotype_sd":
+        factor, status = PER_VARIANT, "convert"
     return Screened(
         **{
             **asdict(result), "status": status, "likely_scale": scale, "multiply_by": factor,

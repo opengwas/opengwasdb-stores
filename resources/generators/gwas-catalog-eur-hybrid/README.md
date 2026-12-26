@@ -802,3 +802,6 @@ pixi run effect-scale-screen analyses.tsv --out effect-scale.tsv --decisions dec
 `n_cases`, `n_controls` and optionally `trait_uri`. Leave `hold` and `untested` Analyses off the
 roster until a reviewer has read the paper and added a row to `decisions.tsv` (`analysis_id`,
 `scale`, `source`, `reason`). `convert` gives the factor for beta and SE; it does not rewrite the file.
+Two holds are not about the scale's name: an SE that ignores allele frequency (`per_genotype_sd`,
+whose factor differs by variant), and an SE rounded so coarsely that its z is better taken from the
+P-value.
