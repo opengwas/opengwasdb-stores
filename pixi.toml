@@ -289,6 +289,8 @@ ld-stores = { cmd = "python3 tools/ld-stores/ld_stores.py" }
 # under `--out-dir` (default /data/opengwasdb/work/gwas-catalog-eur-hybrid/concordance).
 inventory-freeze = { cmd = "python3 -m manifest_generation.inventory freeze" }
 preflight = { cmd = "python3 -m manifest_generation.inventory preflight" }
+# Test declared effect scales against the sources' own SEs, before resolution. Reads and writes files only.
+effect-scale-screen = { cmd = "python3 -m manifest_generation.effect_scale_screen" }
 concordance-sample = { cmd = "python3 -m manifest_generation.sample_concordance" }
 
 [feature.dev.tasks]

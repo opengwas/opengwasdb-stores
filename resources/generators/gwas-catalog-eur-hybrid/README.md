@@ -788,3 +788,17 @@ acquisition only: which pass supplies membership is still a Phase B decision.
   which writes the status manifests the freeze merges;
 - `src/manifest_generation/providers/gwas_catalog/download_ebi_gwas_catalog_raw.py` — raw-file fallback for
   accessions EBI did not harmonise, writing a separate status manifest.
+
+## Screening declared effect scales
+
+The scale of each Analysis comes from its sample description, which can be wrong (#643). Before
+resolution, test it against the source:
+
+```sh
+pixi run effect-scale-screen analyses.tsv --out effect-scale.tsv --decisions decisions.tsv --jobs 24
+```
+
+`analyses.tsv` has `analysis_id`, `source_file`, `trait`, `stored_effect_scale`, `sample_size`,
+`n_cases`, `n_controls` and optionally `trait_uri`. Leave `hold` and `untested` Analyses off the
+roster until a reviewer has read the paper and added a row to `decisions.tsv` (`analysis_id`,
+`scale`, `source`, `reason`). `convert` gives the factor for beta and SE; it does not rewrite the file.

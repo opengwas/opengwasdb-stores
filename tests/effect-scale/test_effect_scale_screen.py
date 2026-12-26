@@ -1,0 +1,192 @@
+"""The effect-scale screen, on files simulated from each model's own SE."""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import gzip
+import io
+import math
+import random
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+from manifest_generation import effect_scale_screen as screen  # noqa: E402
+
+COLUMNS = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "beta",
+           "standard_error", "effect_allele_frequency", "p_value")  # fmt: skip
+
+
+class Screen(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+
+    def source(self, sd: float, n: int, *, extra=None, eol="\n", rows=500, ci=False) -> Path:
+        """A file whose SEs are those of a trait with this SD, with 3% noise."""
+        rng = random.Random(1)
+        extra = extra or {}
+        names = (*COLUMNS, *extra, *(("ci_lower", "ci_upper") if ci else ()))
+        path = self.dir / f"{len(list(self.dir.iterdir()))}.h.tsv.gz"
+        with gzip.open(path, "wt", newline="") as handle:
+            handle.write("\t".join(names) + eol)
+            for i in range(rows):
+                p = rng.uniform(0.06, 0.94)
+                se = sd / math.sqrt(2 * p * (1 - p) * n) * rng.gauss(1, 0.03)
+                cells = ["1", str(i + 1), "A", "G", "0.01", "NA" if ci else repr(se), repr(p), "0.5"]
+                cells += [str(v) for v in extra.values()]
+                if ci:
+                    cells += [repr(math.exp(0.01 - 1.96 * se)), repr(math.exp(0.01 + 1.96 * se))]
+                handle.write("\t".join(cells) + eol)
+        return path
+
+    def verdict(self, path: Path, scale="sd", n=100_000, cases="", controls="", trait="Height", uri=""):
+        row = dict(analysis_id="A1", stored_effect_scale=scale, sample_size=str(n), trait=trait,
+                   n_cases=str(cases), n_controls=str(controls), trait_uri=uri)  # fmt: skip
+        return screen.judge(row, screen.measure(path))
+
+    def case_control(self, sd: float, k=0.05, n=100_000, **kwargs):
+        return self.verdict(self.source(sd, n, **kwargs), "log_or", n, int(k * n), int((1 - k) * n))
+
+    def test_log_odds_pass(self) -> None:
+        result = self.case_control(1 / math.sqrt(0.05 * 0.95))
+        self.assertEqual((result.status, result.likely_scale), ("pass", "log_or"))
+
+    def test_linear_on_01_converts_by_the_case_fraction(self) -> None:
+        result = self.case_control(math.sqrt(0.05 * 0.95))
+        self.assertEqual((result.status, result.likely_scale), ("convert", "linear_0_1"))
+        self.assertAlmostEqual(float(result.multiply_by), 1 / (0.05 * 0.95), places=3)
+
+    def test_linear_and_log_odds_are_told_apart_at_equal_cases_and_controls(self) -> None:
+        self.assertEqual(self.case_control(2.0, k=0.5).status, "pass")
+        self.assertEqual(self.case_control(0.5, k=0.5).status, "convert")
+
+    def test_standardised_case_control_is_held_not_converted(self) -> None:
+        result = self.case_control(1.0)
+        self.assertEqual((result.status, result.likely_scale), ("hold", "standardised"))
+        self.assertEqual(result.multiply_by, "")
+
+    def test_an_se_too_large_for_log_odds_is_held(self) -> None:
+        result = self.case_control(2.5 / math.sqrt(0.05 * 0.95))
+        self.assertEqual(result.status, "hold")
+        self.assertIn("too large", result.reason)
+
+    def test_case_control_without_counts_is_untested(self) -> None:
+        result = self.verdict(self.source(4.6, 100_000), "log_or")
+        self.assertEqual(result.status, "untested")
+
+    def test_raw_units_pass_though_the_sd_allows_log_odds(self) -> None:
+        self.assertEqual(self.verdict(self.source(4.7, 100_000), trait="Body mass index").status, "pass")
+
+    def test_a_disease_labelled_quantitative_is_held(self) -> None:
+        result = self.verdict(self.source(6.6, 100_000), trait="Frozen shoulder")
+        self.assertEqual((result.status, result.likely_scale), ("hold", "log_or"))
+
+    def test_the_ontology_term_holds_a_disease_the_name_misses(self) -> None:
+        path = self.source(6.6, 100_000)
+        uri = "http://purl.obolibrary.org/obo/MONDO_0006763"
+        self.assertEqual(self.verdict(path, trait="Adhesive capsulitis").status, "pass")
+        self.assertEqual(self.verdict(path, trait="Adhesive capsulitis", uri=uri).status, "hold")
+
+    def test_a_quantity_named_after_a_disease_passes(self) -> None:
+        path = self.source(12.0, 100_000)
+        self.assertEqual(self.verdict(path, trait="Age of onset of ischemic stroke").status, "pass")
+
+    def test_a_yes_no_trait_on_01_is_held(self) -> None:
+        result = self.verdict(self.source(0.21, 100_000), trait="Type 2 diabetes")
+        self.assertEqual((result.status, result.likely_scale), ("hold", "linear_0_1"))
+
+    def test_survival_is_held_at_any_sd(self) -> None:
+        for sd in (0.6, 3.0):
+            result = self.verdict(self.source(sd, 100_000), trait="Overall survival in cancer")
+            self.assertEqual((result.status, result.likely_scale), ("hold", "log_hazard"))
+
+    def test_populated_ratio_and_count_columns_are_evidence(self) -> None:
+        path = self.source(6.6, 100_000, extra={"N_case": 606, "N_ctrl": 99_394})
+        result = self.verdict(path, trait="An unlisted name")
+        self.assertEqual((result.status, result.ratio_columns), ("hold", "N_case;N_ctrl"))
+        empty = self.source(6.6, 100_000, extra={"odds_ratio": "NA"})
+        self.assertEqual(self.verdict(empty, trait="An unlisted name").status, "pass")
+
+    def test_se_is_taken_from_the_confidence_interval(self) -> None:
+        self.assertEqual(self.case_control(1 / math.sqrt(0.05 * 0.95), ci=True).status, "pass")
+
+    def test_se_is_taken_from_the_effect_and_p_value(self) -> None:
+        rng = random.Random(2)
+        path = self.dir / "p.tsv"
+        with open(path, "w") as handle:
+            handle.write("\t".join(COLUMNS) + "\n")
+            for i in range(2000):
+                p = rng.uniform(0.06, 0.94)
+                se = 4.6 / math.sqrt(2 * p * (1 - p) * 100_000)
+                z = rng.gauss(0, 1)
+                p_value = 2 * screen.NORMAL.cdf(-abs(z))
+                handle.write(f"1\t{i}\tA\tG\t{z * se!r}\tNA\t{p!r}\t{p_value!r}\n")
+        result = self.verdict(path, "log_or", 100_000, 5_000, 95_000)
+        self.assertEqual(result.status, "pass")
+        self.assertAlmostEqual(float(result.implied_sd), 4.6, places=2)
+
+    def test_a_z_score_alone_is_untested(self) -> None:
+        path = self.dir / "z.tsv"
+        path.write_text(
+            "effect_allele_frequency\tp_value\tstandard_error\tz_score\n" + "0.3\t0.1\tNA\t1.64\n" * 500
+        )
+        self.assertEqual(self.verdict(path).status, "untested")
+
+    def test_carriage_returns_do_not_hide_the_last_column(self) -> None:
+        path = self.source(6.6, 100_000, extra={"odds_ratio": 1.1}, eol="\r\n")
+        self.assertEqual(self.verdict(path, trait="An unlisted name").ratio_columns, "odds_ratio")
+
+    def test_nothing_to_measure_is_untested_never_a_pass(self) -> None:
+        self.assertEqual(self.verdict(self.source(1, 100_000, rows=20)).status, "untested")
+        self.assertEqual(self.verdict(self.source(1, 100_000), n=0).status, "untested")
+
+    # -- the command ------------------------------------------------------------------
+
+    def run_main(self, rows, decisions=None):
+        def table(name, columns, body):
+            with open(self.dir / name, "w", newline="") as handle:
+                writer = csv.writer(handle, delimiter="\t")
+                writer.writerows([columns, *body])
+            return str(self.dir / name)
+
+        argv = [table("in.tsv", ("analysis_id", "source_file", "trait", "stored_effect_scale",
+                                 "sample_size", "n_cases", "n_controls"), rows),
+                "--out", str(self.dir / "out.tsv"), "--jobs", "1"]  # fmt: skip
+        if decisions is not None:
+            argv += ["--decisions", table("d.tsv", ("analysis_id", "scale", "source", "reason"), decisions)]
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error), contextlib.redirect_stdout(io.StringIO()):
+            code = screen.main(argv)
+        if code:
+            return code, error.getvalue()
+        with open(self.dir / "out.tsv", newline="") as handle:
+            return code, {row["analysis_id"]: row for row in csv.DictReader(handle, delimiter="\t")}
+
+    def test_a_reviewed_decision_settles_a_held_analysis(self) -> None:
+        held = ("A1", str(self.source(6.6, 100_000)), "Frozen shoulder", "sd", 100_000, "", "")
+        self.assertEqual(self.run_main([held])[1]["A1"]["status"], "hold")
+        code, out = self.run_main([held], [("A1", "log_or", "PMID 1", "logistic regression")])
+        self.assertEqual((out["A1"]["status"], out["A1"]["likely_scale"]), ("pass", "log_or"))
+        self.assertIn("PMID 1", out["A1"]["reason"])
+
+    def test_bad_decisions_are_refused(self) -> None:
+        row = ("A1", str(self.source(6.6, 100_000)), "Frozen shoulder", "sd", 100_000, "", "")
+        for decision, message in (
+            (("A1", "log_or", "", "why"), "a source"),
+            (("A1", "odds", "PMID 1", "why"), "a scale"),
+            (("A1", "linear_0_1", "PMID 1", "why"), "case and control counts"),
+            (("B9", "log_or", "PMID 1", "why"), "not screened"),
+        ):
+            code, error = self.run_main([row], [decision])
+            self.assertEqual(code, 2)
+            self.assertIn(message, error)
+
+
+if __name__ == "__main__":
+    unittest.main()
