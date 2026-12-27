@@ -1346,5 +1346,66 @@ class LegacyCollectionConfigTests(unittest.TestCase):
             self.assertEqual(candidate_workflow.shared_policy_differences(mine, theirs), [])
 
 
+class LegacyReviewedRowsTests(unittest.TestCase):
+    """`opengwas-legacy place-reviewed`: the data session's reviewed rows placed beside the config (#647)."""
+
+    SCALE = ("analysis_id\tscale\trepair\tn_cases\tn_controls\tsource\treason\n"
+             "ieu-a-1\tsd\tse_from_p\t\t\towner's decision, 27 December 2026 (#643)\trounded SEs\n")
+    SCREEN = "analysis_id\tdeclared_scale\tstatus\nieu-a-1\tsd\tpass\n"
+    MARKER = "  # tests) are named here once `opengwas-legacy place-reviewed` has placed them.\n"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="legacy-reviewed-")
+        self.origin = Path(self._tmp.name) / "reviewed"
+        self.generator = Path(self._tmp.name) / "generator"
+        self.origin.mkdir()
+        self.generator.mkdir()
+        self.config = self.generator / "release.yaml"
+        self.config.write_text("release_policy:\n" + self.MARKER, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def place(self, ids=("ieu-a-1",), screen=({"analysis_id": "ieu-a-1", "declared_scale": "sd", "status": "pass"},)):
+        from manifest_generation.providers.opengwas.legacy_inputs import place_reviewed_rows
+
+        return place_reviewed_rows(self.origin, self.generator, ids, screen=screen, config=self.config)
+
+    def refused(self, *fragments: str) -> None:
+        from manifest_generation.providers.opengwas.legacy_inputs import LegacyInputError
+
+        with self.assertRaises(LegacyInputError) as caught:
+            self.place()
+        for fragment in fragments:
+            self.assertIn(fragment, str(caught.exception))
+        self.assertEqual(sorted(path.name for path in self.generator.iterdir()), ["release.yaml"])
+
+    def test_a_checked_table_is_copied_named_in_the_config_and_recorded(self) -> None:
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
+        (self.origin / "effect-scale-screen.tsv").write_text(self.SCREEN, encoding="utf-8")
+        record = self.place()
+        self.assertEqual(list(record["tables"]), ["effect-scale-decisions.tsv"])
+        self.assertFalse(record["checked_not_placed"]["effect-scale-screen.tsv"]["placed"])
+        self.assertEqual((self.generator / "effect-scale-decisions.tsv").read_text(encoding="utf-8"), self.SCALE)
+        self.assertIn(f"  effect_scale_decisions: {self.generator.resolve()}/effect-scale-decisions.tsv\n",
+                      self.config.read_text(encoding="utf-8"))
+        self.place()  # placing again names it once
+        self.assertEqual(self.config.read_text(encoding="utf-8").count("effect_scale_decisions:"), 1)
+
+    def test_other_columns_a_wrong_checksum_or_a_study_off_the_list_copies_nothing(self) -> None:
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE.replace("\treason", "\twhy"), encoding="utf-8")
+        self.refused("effect-scale-decisions.tsv has columns")
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE.replace("ieu-a-1", "ieu-a-2"), encoding="utf-8")
+        self.refused("names Analyses the splice list does not take: ieu-a-2")
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
+        (self.origin / "SHA256SUMS").write_text(f"{'0' * 64}  effect-scale-decisions.tsv\n", encoding="utf-8")
+        self.refused("not the file named by SHA256SUMS")
+
+    def test_a_screen_copy_that_disagrees_with_the_snapshot_asks_for_a_new_snapshot(self) -> None:
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
+        (self.origin / "effect-scale-screen.tsv").write_text(self.SCREEN.replace("pass", "hold"), encoding="utf-8")
+        self.refused("disagrees with the snapshot's screen for ieu-a-1", "take a new snapshot")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

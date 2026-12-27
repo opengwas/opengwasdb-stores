@@ -329,5 +329,73 @@ class SourceMetadataTableTest(unittest.TestCase):
         self.assertRefused(write_table(self.tmp, rows), "study_design", "source_superpopulation")
 
 
+class LegacyOpenGwasAdapterTest(unittest.TestCase):
+    """The legacy OpenGWAS adapter: the data session's snapshot -> Source Metadata Table (#647).
+
+    The splice list's ``in`` studies are the rows; the legacy JSON, then the public catalogue,
+    then a found PubMed ID of ``sure`` or ``likely`` confidence supply the facts. A value the
+    source does not give stays missing and is listed, never defaulted.
+    """
+
+    SPLICE = {"set": "ieu", "status": "in", "unit": ""}
+    LEGACY = {"json": "yes", "ncase": "", "ncontrol": "", "sample_size": "", "population": "European",
+              "pmid": "", "doi": "", "author": "", "consortium": "", "ontology": "", "year": "", "sex": "",
+              "unit": "", "trait": ""}
+
+    def snapshot(self, splice, legacy, triage=(), papers=()):
+        from manifest_generation.providers.opengwas.legacy_inputs import Snapshot
+
+        return Snapshot(Path("/fixture"), {"taken_on": "2026-12-27"}, "0" * 64, {
+            "splice-list.tsv": [{**self.SPLICE, **row} for row in splice],
+            "ieu-ab-legacy-metadata.tsv": [{**self.LEGACY, **row} for row in legacy],
+            "ieu-ab-triage.tsv": list(triage), "ieu-b-papers.tsv": list(papers)})
+
+    def derive(self, *args, **kwargs):
+        from manifest_generation.providers.opengwas.source_metadata_adapter import legacy_metadata
+        from manifest_generation.source_ancestry import load_source_label_translation
+        from manifest_generation import REPO_ROOT
+
+        return legacy_metadata(self.snapshot(*args, **kwargs), load_source_label_translation(REPO_ROOT))
+
+    def test_ontology_lists_on_either_separator_become_curies(self) -> None:
+        derived = self.derive([{"analysis_id": "ieu-a-1"}, {"analysis_id": "ieu-a-2"}],
+                              [{"id": "ieu-a-1", "ontology": "EFO:0003761;MONDO_0002009"},
+                               {"id": "ieu-a-2", "ontology": "EFO_0004465"}])
+        self.assertEqual([row["source_trait_ontology_id"] for row in derived.rows],
+                         ["EFO:0003761, MONDO:0002009", "EFO:0004465"])
+
+    def test_a_pubmed_id_of_0_is_none_and_only_a_sure_or_likely_find_fills_it(self) -> None:
+        derived = self.derive(
+            [{"analysis_id": "ieu-b-1"}, {"analysis_id": "ieu-b-2"}],
+            [{"id": "ieu-b-1", "pmid": "0"}, {"id": "ieu-b-2", "pmid": "NA"}],
+            papers=[{"id": "ieu-b-1", "pmid": "123", "confidence": "likely"},
+                    {"id": "ieu-b-2", "pmid": "456", "confidence": "check"}])
+        self.assertEqual([row["publication_pmid"] for row in derived.rows], ["123", ""])
+        self.assertEqual(derived.from_papers, {"ieu-b-1": "likely"})
+        self.assertEqual(derived.missing["publication_pmid"], ["ieu-b-2"])
+
+    def test_case_control_needs_both_counts_and_a_missing_n_is_their_sum(self) -> None:
+        derived = self.derive([{"analysis_id": "ieu-a-1"}, {"analysis_id": "ieu-a-2"}],
+                              [{"id": "ieu-a-1", "ncase": "10", "ncontrol": "30"},
+                               {"id": "ieu-a-2", "ncase": "10", "ncontrol": "NA", "sample_size": "50"}])
+        self.assertEqual([(row["study_design"], row["sample_size"], row["n_cases"]) for row in derived.rows],
+                         [("case-control", "40", "10"), ("quantitative", "50", "")])
+
+    def test_a_study_without_json_takes_the_catalogue_and_one_in_neither_is_named(self) -> None:
+        derived = self.derive([{"analysis_id": "ieu-b-9"}], [],
+                              triage=[{"id": "ieu-b-9", "population": "European", "author": "Doe J",
+                                       "sample_size": "1000"}])
+        self.assertEqual((derived.rows[0]["first_author"], derived.rows[0]["source_superpopulation"]),
+                         ("Doe J", "EUR"))
+        self.assertEqual(derived.from_catalogue, ["ieu-b-9"])
+        with self.assertRaisesRegex(ValueError, "ieu-b-8: neither"):
+            self.derive([{"analysis_id": "ieu-b-8"}], [])
+
+    def test_a_study_the_splice_list_holds_or_leaves_out_is_no_row(self) -> None:
+        derived = self.derive([{"analysis_id": "ieu-a-1", "status": "hold"}, {"analysis_id": "ieu-a-2"}],
+                              [{"id": "ieu-a-1"}, {"id": "ieu-a-2"}])
+        self.assertEqual([row["source_analysis_id"] for row in derived.rows], ["ieu-a-2"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

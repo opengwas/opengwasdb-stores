@@ -393,5 +393,112 @@ class AcquisitionManifestTest(unittest.TestCase):
                            "duplicate", READY["location"])
 
 
+class LegacyOpenGwasChainTest(unittest.TestCase):
+    """The legacy OpenGWAS writer follows a file back to its VCF, checksum by checksum (#647).
+
+    Each step's record sits beside the file it wrote: a lift's ``.conversion.json``, a panel
+    fill's ``.frequency.json``, a repair's ``.repair.json``. A copy with its frequencies dropped
+    has no record and is checked row by row against the lifted file it came from.
+    """
+
+    HEADER = "chromosome\tbase_pair_location\teffect_allele_frequency\tbeta\n"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def gz(self, path: Path, rows: list[str]) -> str:
+        import gzip
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as out:
+            out.write(self.HEADER + "".join(rows))
+        return sha256_file(path)
+
+    def record(self, path: Path, **fields) -> Path:
+        path.write_text(json.dumps(fields), encoding="utf-8")
+        return path
+
+    def lifted(self, name: str = "ieu-x-1") -> tuple[Path, str]:
+        lifted = self.root / "ieu-ab" / f"{name}.h.tsv.gz"
+        sha = self.gz(lifted, ["1\t100\t0.2\t0.1\n", "1\t200\t0.3\t-0.1\n"])
+        self.record(lifted.parent / f"{name}.conversion.json", analysis_id=name, converter_version=1,
+                    tools="bcftools 1.22; liftover plugin 2024-09-27", grch37_sha256="3" * 64,
+                    grch38_sha256="8" * 64, chain_sha256="c" * 64, source_file=f"/vcf/{name}.vcf.gz",
+                    source_sha256="0" * 64, output_file=str(lifted), output_sha256=sha, output_bytes=1,
+                    rows_read=3, rows_written=2, rows_lost=1, lost_by_reason={"UnmappedAnchors": 1})
+        return lifted, sha
+
+    def filled(self, source: Path, source_sha: str, **extra) -> tuple[Path, str]:
+        filled = self.root / "panel-frequency" / "ieu-ab" / source.name
+        sha = self.gz(filled, ["1\t100\t0.25\t0.1\n", "1\t200\t0.31\t-0.1\n"])
+        self.record(filled.parent / source.name.replace(".h.tsv.gz", ".frequency.json"), panel_id="OGL-00007",
+                    panel_sha256="a" * 64, filler_version=1, source_file=str(source), source_sha256=source_sha,
+                    output_file=str(filled), output_sha256=sha, **extra)
+        return filled, sha
+
+    def repaired(self, source: Path, source_sha: str) -> tuple[Path, str]:
+        repaired = self.root / "repaired" / source.name
+        sha = self.gz(repaired, ["1\t100\t0.25\t0.1\n", "1\t200\t0.31\t-0.12\n"])
+        self.record(repaired.parent / source.name.replace(".h.tsv.gz", ".repair.json"), fault="rounded_se",
+                    repair="se_from_p", repair_tool="manifest_generation.source_repair", repair_tool_version="5",
+                    source_file=str(source), source_sha256=source_sha, output_file=str(repaired),
+                    output_sha256=sha)
+        return repaired, sha
+
+    def test_a_repaired_panel_fill_names_the_fill_as_its_original_and_keeps_every_step(self) -> None:
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, lifted_sha = self.lifted()
+        filled, filled_sha = self.filled(lifted, lifted_sha)
+        repaired, _ = self.repaired(filled, filled_sha)
+        acquired = acquire_one("ieu-x-1", str(repaired))
+        self.assertEqual(acquired.row["status"], "ok", acquired.row.get("error"))
+        self.assertEqual((acquired.row["original_location"], acquired.row["original_sha256"]), (str(filled), filled_sha))
+        self.assertEqual((acquired.row["fault"], acquired.row["repair"]), ("rounded_se", "se_from_p"))
+        self.assertEqual([step["step"] for step in acquired.derivation], ["lift", "panel_frequency", "repair"])
+        self.assertEqual(acquired.derivation[0]["inputs"][0]["sha256"], "0" * 64)
+        # A fill recorded before --fill-gaps (#649) filled every row.
+        self.assertIs(acquired.derivation[1]["fill_gaps"], False)
+
+    def test_a_lifted_then_filled_file_carries_its_lift(self) -> None:
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, lifted_sha = self.lifted()
+        filled, _ = self.filled(lifted, lifted_sha, fill_gaps=True)
+        row = acquire_one("ieu-x-1", str(filled)).row
+        self.assertEqual(row["status"], "ok", row.get("error"))
+        self.assertEqual(row["original_sha256"], "0" * 64)
+        self.assertIn("then panel_frequency", row["reformat_tool"])
+        self.assertEqual(json.loads(row["lift"])["chain_sha256"], "c" * 64)
+
+    def test_a_step_whose_input_changed_since_its_record_is_a_checksum_mismatch(self) -> None:
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, lifted_sha = self.lifted()
+        filled, _ = self.filled(lifted, "f" * 64)
+        row = acquire_one("ieu-x-1", str(filled)).row
+        self.assertEqual(row["status"], "checksum_mismatch")
+        self.assertIn("f" * 64, row["error"])
+
+    def test_a_frequency_dropped_copy_is_checked_row_by_row_against_its_lifted_file(self) -> None:
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, _ = self.lifted()
+        dropped = self.root / "frequency-dropped" / lifted.name
+        self.gz(dropped, ["1\t100\tNA\t0.1\n", "1\t200\tNA\t-0.1\n"])
+        acquired = acquire_one("ieu-x-1", str(dropped))
+        self.assertEqual(acquired.row["status"], "ok", acquired.row.get("error"))
+        self.assertEqual([step["step"] for step in acquired.derivation], ["lift", "drop_frequency"])
+        self.assertEqual(acquired.derivation[1]["verified_rows"], 2)
+        self.gz(dropped, ["1\t100\tNA\t0.1\n", "1\t200\tNA\t-0.2\n"])
+        row = acquire_one("ieu-x-1", str(dropped)).row
+        self.assertEqual(row["status"], "error")
+        self.assertIn("line 3", row["error"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
