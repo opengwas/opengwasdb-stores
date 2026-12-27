@@ -1230,6 +1230,23 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
             replacements=[{**FAULT, "case_counts_corrected": True, "analysis_ids": ["A1"]}])
         self.assertEqual(self.errors(), [])
 
+    def test_eaf_source_is_set_by_a_readmission_and_never_changed_by_a_replacement(self) -> None:
+        columns = (*COLUMNS, "eaf_source")
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, columns=columns, rows=[
+            {**row("A1"), "eaf_source": "source"}, row("A2"), row("A3"),
+            row("X1", excluded="no_build_eligible_rows"), row("X2", excluded="ancestry_unassigned"),
+        ])
+        set_by_readmission = [row("N1"), {**repaired("A1"), "eaf_source": "source"},
+                              {**repaired("X1"), "eaf_source": "panel"}]
+        write_mixed_increment(self.root, rows=set_by_readmission, columns=columns)
+        self.assertEqual(self.errors(), [])
+        shutil.rmtree(self.root / "increments")
+        write_mixed_increment(self.root, superseded=False, columns=columns, rows=[
+            row("N1"), {**repaired("A1"), "eaf_source": "panel"}, repaired("X1")])
+        self.assert_refused("the replacement of 'A1' changes eaf_source, where its EAF comes from: a "
+                            "replacement keeps it, and only a re-admission sets it")
+
     def test_a_dropped_analysis_never_comes_back_by_re_admission(self) -> None:
         accept(write_increment(self.root, rows=[], drops=[{"analysis_id": "A3", "reason": "z", "defect": True}],
                                erratum=ERRATUM))

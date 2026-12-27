@@ -1151,7 +1151,9 @@ repair may change the source file and its checksums (`source_file`,
 columns (`original_effect_scale`, `original_sd`, `original_sd_method`,
 `stored_effect_scale`). Any other column refuses until it is placed on one of
 these lists, `license`, `source_genome_build`, `p_value_test` and
-`sample_size_column_exclusion_reason` among them. `superseded/` must hold
+`sample_size_column_exclusion_reason` among them. `eaf_source`, where the
+Analysis's EAF comes from, is never changed by a replacement; a re-admission may
+set it. `superseded/` must hold
 exactly the bundle's current rows for the declared ids (`ogstores.increment.superseded`).
 An increment that also declares `corrections` is refused.
 

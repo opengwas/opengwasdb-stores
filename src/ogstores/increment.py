@@ -76,6 +76,10 @@ REPLACEMENT_KEPT_COLUMNS: dict[str, tuple[str, ...]] = {
 #: The case counts, which a replacement changes only where its declaration says
 #: ``case_counts_corrected: true`` (#643: counts estimated or read from the paper).
 REPLACEMENT_CASE_COUNT_COLUMNS: tuple[str, ...] = ("sample_size_kind", "n_cases", "n_controls")
+#: Where an Analysis's EAF comes from, which the engine records. A re-admission may set it (an
+#: Analysis admitted because a panel's frequencies now stand in for its missing EAF); a
+#: replacement keeps it, since a repaired source does not change where its EAF comes from.
+EAF_SOURCE_COLUMN: str = "eaf_source"
 #: What a source's repair, and its resolution, may change: the file and its checksums, the
 #: resolution's outcome, and the scale and SD columns (ADR 0046 §9, §11). Any column on none of
 #: these lists refuses, so a column added to the schema is kept until someone places it.
@@ -641,6 +645,11 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
             errors.append(
                 f"{where}: the replacement of {analysis_id!r} changes {column} ({kept[column]}): a different "
                 "trait, sample or publication is a new Analysis with its own id (ADR 0046 §11)"
+            )
+        elif column == EAF_SOURCE_COLUMN:
+            errors.append(
+                f"{where}: the replacement of {analysis_id!r} changes {column}, where its EAF comes from: a "
+                "replacement keeps it, and only a re-admission sets it (ADR 0046 §8, §11)"
             )
         elif column in REPLACEMENT_CASE_COUNT_COLUMNS:
             if not case_counts_corrected:
