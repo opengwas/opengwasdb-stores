@@ -131,6 +131,13 @@ PUBLISHED_KEYS: tuple[str, ...] = (
 #: (:func:`not_imputed_change`). The register record's `increments` entry carries the same.
 NOT_IMPUTED_EVIDENCE_KEY: str = "not_imputed"
 NOT_IMPUTED_EVIDENCE_FIELDS: tuple[str, ...] = ("sha256_before", "removed", "sha256_after")
+#: Present only when the Increment's own decisions added names (review blocker 5): the names, in
+#: the table's order. ``sha256_before`` is then ``None`` where the bundle declared no table.
+NOT_IMPUTED_ADDED_FIELD: str = "added"
+#: The Increment's own Observed-Only decisions (``sidecars/not_imputed.json``): the Analyses it
+#: admits whose completion must leave them Observed-Only, with why. Its Increment plan gives
+#: the completion this file, and the fold adds its names to the bundle's table.
+NOT_IMPUTED_NAME: str = Path(bundle_module.NOT_IMPUTED_SIDECAR).name
 #: The attested keys of `source-record.json`, as ADR 0109 §9 names them.
 SOURCE_RECORD_KEYS: tuple[str, ...] = (
     "rsid_conflict_policy", "source_assembly", "variant_reference_sha256", "reference_panel_sha256",
@@ -1427,6 +1434,35 @@ def _check_source_repairs(where: str, inc: Increment, path: Path) -> list[str]:
         f"{where}: {SIDECARS_DIRNAME}/{path.name}", header, body, checksums, "one of its rows")
 
 
+def own_not_imputed(inc: Increment) -> dict[str, str]:
+    """The Increment's own Observed-Only decisions, or ``{}`` (review blocker 5)."""
+    path = inc.root / SIDECARS_DIRNAME / NOT_IMPUTED_NAME
+    if not path.exists():
+        return {}
+    try:
+        return bundle_module.read_not_imputed_table(path)
+    except ValueError as exc:
+        raise IncrementError(f"increment {directory_name(inc.number)}: {SIDECARS_DIRNAME}/{NOT_IMPUTED_NAME}: {exc}") from exc
+
+
+def _check_own_not_imputed(inc: Increment) -> list[str]:
+    """``sidecars/not_imputed.json`` names only Analyses the Increment builds, each with a reason."""
+    try:
+        named = own_not_imputed(inc)
+        _header, rows = inc.rows()
+    except IncrementError as exc:
+        return [str(exc)]
+    if not named:
+        return []
+    unbuilt = bundle_module.not_imputed_unbuilt(named, rows)
+    if unbuilt:
+        return [
+            f"increment {directory_name(inc.number)}: {SIDECARS_DIRNAME}/{NOT_IMPUTED_NAME} names {', '.join(unbuilt)}, "
+            "which it does not build: a completion leaves Observed-Only only what it holds"
+        ]
+    return []
+
+
 def _check_tied_sidecars(b: Bundle, inc: Increment, ids: list[str], refused: list[str]) -> list[str]:
     """Rows the contract ties to `analyses.tsv` must be in the increment when the bundle carries them.
 
@@ -1746,6 +1782,7 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
             errors += _check_superseding(b, inc, header, inc_rows, bundle_rows, admitted, drop_owner)
         errors += _check_sidecars(b, inc, ids)
         errors += _check_sources(b, inc, ids)
+        errors += _check_own_not_imputed(inc)
         errors += _check_tied_sidecars(b, inc, ids, [a for a in ids if a not in added])
         errors += _check_acceptance(inc, ids)
         errors += _check_source_record(b, inc)
@@ -1875,19 +1912,26 @@ def not_imputed_change(b: Bundle, number: int) -> dict[str, Any] | None:
 
 def not_imputed_evidence_errors(value: Any, drop_ids: Sequence[str]) -> list[str]:
     """Why `value` is not a publication's not-imputed evidence for an increment dropping `drop_ids` (#618)."""
-    if not isinstance(value, Mapping) or set(value) != set(NOT_IMPUTED_EVIDENCE_FIELDS):
-        return [f"must be a mapping of exactly {', '.join(NOT_IMPUTED_EVIDENCE_FIELDS)}, not {value!r}"]
+    fields = set(NOT_IMPUTED_EVIDENCE_FIELDS)
+    if not isinstance(value, Mapping) or set(value) not in (fields, fields | {NOT_IMPUTED_ADDED_FIELD}):
+        return [f"must be a mapping of exactly {', '.join(NOT_IMPUTED_EVIDENCE_FIELDS)}, and `added` where the "
+                f"Increment's own decisions added names, not {value!r}"]
     errors: list[str] = []
     before, removed, after = (value[key] for key in NOT_IMPUTED_EVIDENCE_FIELDS)
-    if not _is_sha256(before):
+    added = value.get(NOT_IMPUTED_ADDED_FIELD)
+    if added is not None and not (
+        isinstance(added, list) and added and all(isinstance(a, str) and a for a in added) and len(set(added)) == len(added)
+    ):
+        errors.append(f"`added` {added!r} is not a non-empty list of distinct analysis ids")
+    if not _is_sha256(before) and not (before is None and added):
         errors.append(f"`sha256_before` {before!r} is not a sha256")
     if after is not None and not _is_sha256(after):
         errors.append(f"`sha256_after` {after!r} is neither a sha256 nor null")
     elif after == before:
         errors.append("`sha256_after` is `sha256_before`: a fold that changes no declaration records none")
     if (
-        not isinstance(removed, list) or not removed or not all(isinstance(a, str) and a for a in removed)
-        or len(set(removed)) != len(removed)
+        not isinstance(removed, list) or (not removed and not added)
+        or not all(isinstance(a, str) and a for a in removed) or len(set(removed)) != len(removed)
     ):
         errors.append(f"`removed` {removed!r} is not a non-empty list of distinct analysis ids")
     elif undeclared := [a for a in removed if a not in drop_ids]:
@@ -1920,24 +1964,48 @@ def _fold_not_imputed(
     third value is :func:`not_imputed_change`'s evidence of the change.
     """
     dropped = {str(drop.get("analysis_id")) for drop in inc.drops}
-    if not dropped or not bundle_module.declares_not_imputed(b):
+    own = own_not_imputed(inc)
+    declared = bundle_module.declares_not_imputed(b)
+    if not own and (not dropped or not declared):
         return {}, (), None
     where = f"increment {directory_name(inc.number)}"
     try:
-        named = bundle_module.bound_not_imputed(b) or {}
+        named = (bundle_module.bound_not_imputed(b) or {}) if declared else {}
     except ValueError as exc:
         raise IncrementError(f"{where} cannot fold {bundle_module.NOT_IMPUTED_SIDECAR}: {exc}") from exc
-    kept = {analysis_id: reason for analysis_id, reason in named.items() if analysis_id not in dropped}
+    # A replacement's or re-admission's own decision replaces the bundle's for that Analysis.
+    kept = {analysis_id: reason for analysis_id, reason in named.items()
+            if analysis_id not in dropped and analysis_id not in own}
+    kept |= own
     if kept == named:
         return {}, (), None
     data = bundle_module.render_not_imputed(kept) if kept else None
-    before = str(bundle_module.not_imputed_binding(b.build))
+    before = str(bundle_module.not_imputed_binding(b.build)) if declared else None
     after = hashlib.sha256(data).hexdigest() if data is not None else None
-    recipe = _rebind_not_imputed(b.root / "build.yaml", before, after, where)
-    change = {"sha256_before": before, "removed": [a for a in named if a in dropped], "sha256_after": after}
+    if before is None:
+        recipe = _add_not_imputed_binding(b.root / "build.yaml", str(after), where)
+    else:
+        recipe = _rebind_not_imputed(b.root / "build.yaml", before, after, where)
+    change: dict[str, Any] = {"sha256_before": before, "removed": [a for a in named if a in dropped],
+                              "sha256_after": after}
+    if added := [a for a in own if named.get(a) != own[a]]:
+        change[NOT_IMPUTED_ADDED_FIELD] = added
     if data is None:
         return {"build.yaml": recipe}, (bundle_module.NOT_IMPUTED_SIDECAR,), change
     return {"build.yaml": recipe, bundle_module.NOT_IMPUTED_SIDECAR: data.decode("utf-8")}, (), change
+
+
+def _add_not_imputed_binding(path: Path, new: str, where: str) -> str:
+    """build.yaml's text with a ``not_imputed`` binding to `new` appended; every other byte kept."""
+    text = path.read_text(encoding="utf-8")
+    result = text + ("" if text.endswith("\n") or not text else "\n") + \
+        f"{bundle_module.NOT_IMPUTED_KEY}:\n  sha256: {new}\n"
+    before = yaml.safe_load(text) or {}
+    if bundle_module.NOT_IMPUTED_KEY in before or yaml.safe_load(result) != {
+        **before, bundle_module.NOT_IMPUTED_KEY: {"sha256": new}
+    }:
+        raise IncrementError(f"{where} cannot bind build.yaml's {bundle_module.NOT_IMPUTED_KEY} to its new table")
+    return result
 
 
 def _rebind_not_imputed(path: Path, old: str, new: str | None, where: str) -> str:

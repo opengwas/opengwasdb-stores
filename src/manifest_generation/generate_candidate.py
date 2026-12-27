@@ -122,6 +122,7 @@ from manifest_generation.candidate_workflow import (
     read_analysis_metadata,
     read_resolution_receipt,
     render_build_yaml,
+    increment_not_imputed_sidecar,
     render_not_imputed_sidecar,
     render_column_maps,
     render_release_yaml,
@@ -831,7 +832,7 @@ def render_candidate(
             reason=pipeline.args.reason,
             commands=tuple(commands),
             analyses_tsv=tables.analyses_tsv,
-            sidecars=increment_sidecars(tables),
+            sidecars=increment_sidecars(tables, pipeline.config),
             generator_version=generator_version,
             source_snapshot={
                 "inventory_snapshot_id": pipeline.config.base.inventory_snapshot_id,
@@ -905,12 +906,16 @@ def rendered_sidecars(tables: CandidateTables) -> dict[str, str]:
     } | ({"analysis_targets.tsv": tables.analysis_targets_tsv} if tables.analysis_targets_tsv else {})
 
 
-def increment_sidecars(tables: CandidateTables) -> dict[str, str]:
-    """An Increment's sidecars: the rendered ones, and the record of each repaired copy its rows read.
+def increment_sidecars(tables: CandidateTables, config: CandidateConfiguration) -> dict[str, str]:
+    """An Increment's sidecars: the rendered ones, the record of each repaired copy its rows read,
+    and its own Observed-Only decisions.
 
     A replacement from a repaired copy carries its record, so the bundle stays rebuildable (#643).
     """
-    return rendered_sidecars(tables) | bundle_source_repairs(tables.acquisition_evidence, tables.analyses_tsv)
+    return (
+        rendered_sidecars(tables) | bundle_source_repairs(tables.acquisition_evidence, tables.analyses_tsv)
+        | increment_not_imputed_sidecar(config, tables.analyses_tsv)
+    )
 
 
 def write_rendered_increment(candidate: IncrementCandidate, directory: Path) -> None:
@@ -1308,11 +1313,16 @@ def render_shared_increment(
         *(" ".join(str(t) for t in r["argv"]) for r in receipts if isinstance(r.get("argv"), list) and r["argv"]),
     ]))
     analyses = merge_tables([tables.analyses_tsv for _source, tables in rendered], "analyses.tsv", renumber=True)
-    each = [increment_sidecars(tables) for _source, tables in rendered]
+    each = [increment_sidecars(tables, source.config) for source, tables in rendered]
+    not_imputed = Path(bundle_module.NOT_IMPUTED_SIDECAR).name
     sidecars = {
         name: merge_tables([own.get(name, "") for own in each], name)
-        for name in dict.fromkeys(name for own in each for name in own)
+        for name in dict.fromkeys(name for own in each for name in own) if name != not_imputed
     }
+    # Each collection's Observed-Only decisions for its own rows: one table (review blocker 5).
+    decided = {a: r for own in each if not_imputed in own for a, r in json.loads(own[not_imputed]).items()}
+    if decided:
+        sidecars[not_imputed] = bundle_module.render_not_imputed(decided).decode("utf-8")
     sidecars[increment_module.SOURCE_COLLECTIONS_SIDECAR] = render_source_collections(rendered)
     sources = []
     for (source, tables), resolver_block in zip(rendered, receipts):

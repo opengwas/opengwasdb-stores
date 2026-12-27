@@ -262,6 +262,40 @@ class SharedHybridIncrementTests(unittest.TestCase):
         planned = self.plan()
         self.assertEqual(planned.source_manifest, directory / "analyses.tsv")
 
+    def test_a_collections_observed_only_decisions_reach_the_plan_and_the_fold(self) -> None:
+        """A legacy dataset declared not_imputed stays Observed-Only (ADR 0046 §3, review blocker 5)."""
+        table = self.fixture.root / "legacy" / "not-imputed.json"
+        reason = "targeted array: sparse rows, left Observed-Only (fixture)"
+        table.write_text(json.dumps({"ieu-a-1": reason, "ieu-a-3": reason}), encoding="utf-8")
+        _edit_config(self.legacy_config, lambda d: d["release_policy"].update(not_imputed=str(table)))
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        carried = self.increment_dir() / "sidecars" / increment_module.NOT_IMPUTED_NAME
+        # Only the names the Increment builds: ieu-a-3 is not in it.
+        self.assertEqual(json.loads(carried.read_text(encoding="utf-8")), {"ieu-a-1": reason})
+
+        self.accept()
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
+        folded = increment_module.fold(loaded, 1)
+        self.assertEqual(json.loads(folded[bundle_module.NOT_IMPUTED_SIDECAR]), {"ieu-a-1": reason})
+        self.assertEqual(yaml.safe_load(folded["build.yaml"])["not_imputed"]["sha256"],
+                         _sha256_bytes(folded[bundle_module.NOT_IMPUTED_SIDECAR].encode()))
+        self.assertEqual(increment_module.not_imputed_change(loaded, 1)["added"], ["ieu-a-1"])
+        planned = self.plan()
+        complete = next(step for step in planned.steps if step.name.endswith("-complete"))
+        self.assertEqual(complete.argv[complete.argv.index("--not-imputed") + 1], str(carried))
+        self.assertIn(carried, complete.inputs)
+
+    def test_bundle_check_refuses_an_observed_only_name_the_increment_does_not_build(self) -> None:
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        carried = self.increment_dir() / "sidecars" / increment_module.NOT_IMPUTED_NAME
+        carried.write_text(json.dumps({"ieu-a-3": "not built here"}), encoding="utf-8")
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        found = list(bundle_module.check(loaded, registry_root=self.fixture.registry_root))
+        self.assertTrue(any("not_imputed.json names ieu-a-3, which it does not build" in e for e in found), found)
+
     def accept(self) -> None:
         directory = self.increment_dir()
         (directory / increment_module.SOURCE_RECORD_FILE).write_text(json.dumps({

@@ -842,6 +842,21 @@ def render_not_imputed_sidecar(config: "CandidateConfiguration", analyses_tsv: s
     return {Path(NOT_IMPUTED_SIDECAR).name: render_not_imputed(config.not_imputed).decode("utf-8")}
 
 
+def increment_not_imputed_sidecar(config: "CandidateConfiguration", analyses_tsv: str) -> dict[str, str]:
+    """An Increment's own ``not_imputed.json``: the reviewed decisions for the Analyses it builds, or ``{}``.
+
+    A collection's ``release_policy.not_imputed`` names Analyses of the whole collection; the
+    Increment carries the names it builds, so its completion leaves them Observed-Only and
+    the fold adds them to the bundle's table (ADR 0046 §3, review blocker 5).
+    """
+    if not config.not_imputed:
+        return {}
+    rows = list(csv.DictReader(analyses_tsv.splitlines(), delimiter="\t"))
+    unbuilt = set(not_imputed_unbuilt(config.not_imputed, rows))
+    own = {a: reason for a, reason in config.not_imputed.items() if a not in unbuilt}
+    return {Path(NOT_IMPUTED_SIDECAR).name: render_not_imputed(own).decode("utf-8")} if own else {}
+
+
 def _read_reviewed_analysis_table(path: Path | None, what: str) -> dict[str, str]:
     """``analysis_id -> reason`` from a reviewed two-column TSV, or ``{}`` when absent."""
     if path is None:
@@ -5206,6 +5221,7 @@ __all__ = [
     "read_sample_size_column_exclusions",
     "read_not_imputed_declaration",
     "increment_analyses_columns",
+    "increment_not_imputed_sidecar",
     "render_not_imputed_sidecar",
     "read_maf_filter_exempt_analyses",
     "read_resolution_receipt",
