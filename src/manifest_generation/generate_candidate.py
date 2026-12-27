@@ -92,7 +92,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shlex
@@ -425,13 +424,17 @@ def registered_analysis_ids(b: bundle_module.Bundle) -> set[str]:
     return ids
 
 
-def admitted_fingerprints(store_id: str, registry_root: Path) -> dict[str, str]:
+def admitted_fingerprints(
+    store_id: str, registry_root: Path, *, resolution_root: Path | None = None
+) -> dict[str, str]:
     """``analysis_id -> fingerprint_digest`` of the Resolution Record each published Analysis was admitted on.
 
     Read from the Resolution Receipts the release and each standing Increment name
-    (``source_snapshot.resolver_receipt``), each only when its bytes are the recorded sha256,
-    and only for the Analyses the folded Store admits. Empty for a Store not yet registered.
-    A record without the Top Hits counts stands only where it is this one (#643).
+    (``source_snapshot.resolver_receipt``, or each of its ``sources``), each by its recorded
+    sha256 through the one lookup emit and ``bundle-check`` use (``resolution_agreement``), so a
+    copy kept by content stands in once the Work Root's is gone; and only for the Analyses the
+    folded Store admits. Empty for a Store not yet registered. A record without the Top Hits
+    counts stands only where it is this one (#643).
     """
     if not (registry_root / store_id / "release.yaml").is_file():
         return {}
@@ -449,19 +452,27 @@ def admitted_fingerprints(store_id: str, registry_root: Path) -> dict[str, str]:
         added = {row["analysis_id"] for row in inc.rows()[1] if row.get("exclude_from_build") != "true"}
         admitted = (admitted - {row["analysis_id"] for row in inc.rows()[1]}) | added
         snapshots.append((inc.document.get("source_snapshot") or {}, added))
+    areas = agreement.resolution_areas(resolution_root)
     fingerprints: dict[str, str] = {}
     for snapshot, ids in snapshots:
-        path, sha256 = snapshot.get("resolver_receipt"), snapshot.get("resolver_receipt_sha256")
-        receipt_path = Path(path) if path else None
-        if receipt_path is None or not receipt_path.is_file():
-            continue
-        if sha256 and hashlib.sha256(receipt_path.read_bytes()).hexdigest() != sha256:
-            continue
-        records = read_resolution_receipt(receipt_path).get("records") or {}
-        for analysis_id in ids & admitted:
-            entry = records.get(analysis_id)
-            if isinstance(entry, dict) and entry.get("fingerprint_digest"):
-                fingerprints[analysis_id] = str(entry["fingerprint_digest"])
+        listed = snapshot.get("sources") if isinstance(snapshot.get("sources"), list) else [snapshot]
+        for entry in (e for e in listed if isinstance(e, Mapping)):
+            path, sha256 = entry.get("resolver_receipt"), entry.get("resolver_receipt_sha256")
+            if not path:
+                continue
+            if sha256:
+                try:
+                    records = agreement.read_receipt(path, sha256, areas=areas).get("records") or {}
+                except agreement.AgreementError:
+                    continue
+            elif Path(path).is_file():
+                records = read_resolution_receipt(Path(path)).get("records") or {}
+            else:
+                continue
+            for analysis_id in ids & admitted:
+                found = records.get(analysis_id)
+                if isinstance(found, dict) and found.get("fingerprint_digest"):
+                    fingerprints[analysis_id] = str(found["fingerprint_digest"])
     return fingerprints
 
 
@@ -552,8 +563,7 @@ def destination_receipt(pipeline: Pipeline, b: bundle_module.Bundle) -> dict[str
     snapshot = b.release.get("source_snapshot") if isinstance(b.release.get("source_snapshot"), Mapping) else {}
     if not snapshot.get("resolver_receipt"):
         raise CandidateError(f"{pipeline.store_id}: release.yaml records no resolver receipt to compare settings with")
-    root = pipeline.resolution_area.root.parent
-    areas = sorted(path for path in root.iterdir() if path.is_dir()) if root.is_dir() else []
+    areas = agreement.resolution_areas(pipeline.resolution_area.root.parent)
     try:
         found, receipt = agreement.locate_receipt(
             snapshot["resolver_receipt"], snapshot.get("resolver_receipt_sha256"), areas=areas)
@@ -846,7 +856,8 @@ def render_tables(
         rows = [row for row in rows if row.analysis_id in selected]
     outcomes = apply_release_policy(rows, pipeline.config, metadata, {
         record["analysis_id"]: record for record in records
-    }, manifest_rows=manifest, admitted_on=admitted_fingerprints(pipeline.store_id, pipeline.registry_root))
+    }, manifest_rows=manifest, admitted_on=admitted_fingerprints(
+        pipeline.store_id, pipeline.registry_root, resolution_root=pipeline.resolution_area.root.parent))
     tables = build_candidate_tables(
         inventory_rows=rows,
         outcomes=outcomes,
@@ -1089,13 +1100,14 @@ def stage_emit(
             repo_root=pipeline.repo_root,
         )
     if isinstance(candidate, IncrementCandidate):
-        emitted = emit_increment(candidate, pipeline.registry_root)
+        emitted = emit_increment(candidate, pipeline.registry_root,
+                                 resolution_root=pipeline.resolution_area.root.parent)
         print(
             f"Increment of {pipeline.store_id} emitted to {emitted} as a candidate "
             f"({tables.included_rows} admitted, {tables.excluded_rows} refused)"
         )
         return emitted
-    emitted = emit(candidate, pipeline.registry_root)
+    emitted = emit(candidate, pipeline.registry_root, resolution_root=pipeline.resolution_area.root.parent)
     print(
         f"Candidate {pipeline.store_id} emitted to {emitted} "
         f"({tables.included_rows} included, {tables.excluded_rows} excluded)"

@@ -208,8 +208,11 @@ def render_yaml(document: Mapping[str, Any]) -> str:
     )
 
 
-def emit(candidate: CandidateBundle, registry_root: Path | str) -> Path:
-    """Emit `candidate` into `<registry_root>/<store_id>/` and return that path."""
+def emit(candidate: CandidateBundle, registry_root: Path | str, *, resolution_root: Path | str | None = None) -> Path:
+    """Emit `candidate` into `<registry_root>/<store_id>/` and return that path.
+
+    ``resolution_root`` is where kept receipts are found (`generation_rules.check_with_contract`).
+    """
     release = _release_document(candidate)
     registry_root = Path(registry_root)
     staging_root = registry_root / STAGING_DIRNAME
@@ -221,7 +224,8 @@ def emit(candidate: CandidateBundle, registry_root: Path | str) -> Path:
             _stage(candidate, release, staging)
             staged = bundle.load(candidate.store_id, registry_root=staging_root)
             # Lineage resolves against the real registry: a parent is never staged.
-            errors = generation_rules.check_with_contract(staged, registry_root=registry_root)
+            errors = generation_rules.check_with_contract(
+                staged, registry_root=registry_root, resolution_root=resolution_root)
             if errors:
                 raise EmitError(
                     f"{candidate.store_id} fails the Release Bundle contract or a Manifest Generation "
@@ -324,7 +328,9 @@ def _reconcile_selection(candidate: IncrementCandidate) -> None:
         )
 
 
-def emit_increment(candidate: IncrementCandidate, registry_root: Path | str) -> Path:
+def emit_increment(
+    candidate: IncrementCandidate, registry_root: Path | str, *, resolution_root: Path | str | None = None
+) -> Path:
     """Emit `candidate` as `<registry_root>/<id>/increments/<nnnn>/` and return that path (ADR 0045 §3).
 
     Nothing else in the bundle changes. Refused, with nothing written: a bundle
@@ -401,7 +407,8 @@ def emit_increment(candidate: IncrementCandidate, registry_root: Path | str) -> 
                 for relative, text in increment.superseded(staged_loaded, staged_increment).items():
                     (staged / relative).parent.mkdir(parents=True, exist_ok=True)
                     (staged / relative).write_text(text, encoding="utf-8")
-            errors = list(generation_rules.check_with_contract(staged_loaded, registry_root=registry_root))
+            errors = list(generation_rules.check_with_contract(
+                staged_loaded, registry_root=registry_root, resolution_root=resolution_root))
             if candidate.analyses_tsv is not None:
                 inc = increment.get(staged_loaded, number)
                 errors += [f"increment {name}: {e}" for e in generation_rules.check(inc.as_bundle(staged_loaded))]
@@ -677,6 +684,11 @@ def _emit_main(argv: Sequence[str]) -> int:
         help="a generator command that produced it, in order (repeat for each)",
     )
     parser.add_argument("--registry-root", default=str(REPO_ROOT / "stores"))
+    parser.add_argument(
+        "--resolution-root",
+        help="where kept Resolution Receipts are found, as generation's --resolution-root "
+        "(default: OPENGWASDB_RESOLUTION_ROOT, then ogstores.yaml resolution_root)",
+    )
     increment_options = parser.add_argument_group("increment mode (ADR 0045)")
     increment_options.add_argument("--increment", action="store_true",
                                    help="emit an Increment Bundle into a validated bundle")
@@ -693,7 +705,8 @@ def _emit_main(argv: Sequence[str]) -> int:
     if not args.rendered or not args.commands:
         parser.error("--from and --command are required, except for a drop-only --increment")
     try:
-        emitted = emit(read_rendered(args.rendered, args.store_id, args.commands), args.registry_root)
+        emitted = emit(read_rendered(args.rendered, args.store_id, args.commands), args.registry_root,
+                       resolution_root=args.resolution_root)
     except EmitError as exc:
         print(f"emit: {exc}", file=sys.stderr)
         return 1
@@ -728,7 +741,7 @@ def _emit_increment_main(args: argparse.Namespace, argv: Sequence[str]) -> int:
                 store_id=args.store_id, reason=args.reason, commands=tuple(commands),
                 drops=tuple(drops), erratum=erratum,
             )
-        emitted = emit_increment(candidate, args.registry_root)
+        emitted = emit_increment(candidate, args.registry_root, resolution_root=args.resolution_root)
     except (EmitError, increment.IncrementError, OSError) as exc:
         print(f"emit: {exc}", file=sys.stderr)
         return 1

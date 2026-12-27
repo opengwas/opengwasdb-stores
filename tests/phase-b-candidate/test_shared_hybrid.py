@@ -695,13 +695,18 @@ class SharedHybridIncrementTests(unittest.TestCase):
         forged.write_text(json.dumps(receipt), encoding="utf-8")
         return forged, _sha256_bytes(forged.read_bytes())
 
-    def emit_from(self, rendered: Path, ids: Sequence[str]):
+    def emit_from(self, rendered: Path, ids: Sequence[str], *, configured_root: bool = False):
+        """``emit --increment --from``, given the fixture's resolution root by flag, or by its environment."""
+        import os
         import subprocess
         import sys
+        root = str(self.fixture.resolution_root)
         return subprocess.run(
             [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--increment", "--from", str(rendered),
-             "--selection", str(self.selection(ids)), "--registry-root", str(self.fixture.registry_root)],
-            cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
+             "--selection", str(self.selection(ids)), "--registry-root", str(self.fixture.registry_root),
+             *(() if configured_root else ("--resolution-root", root))],
+            cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
+            env={**os.environ, "OPENGWASDB_RESOLUTION_ROOT": root} if configured_root else None)
 
     def test_a_second_collection_on_another_build_is_refused_before_it_resolves(self) -> None:
         """A roster drawn only from the second collection still meets the bundle's build (review round 2)."""
@@ -790,6 +795,38 @@ class SharedHybridIncrementTests(unittest.TestCase):
         kept.unlink()
         self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")),
                            f"the bundle's resolver receipt: {self.receipt} holds other bytes than its recorded sha256")
+
+    def test_emit_and_bundle_check_find_the_kept_receipt_once_the_work_root_is_gone(self) -> None:
+        """Generation, emit and bundle-check read the Store's receipt through one lookup (#643 final review).
+
+        OGS-00011's release names its Work Root's receipt. With that file deleted and its copy kept
+        by content in the Resolution Area, generation resolved and rendered, and emit then refused.
+        """
+        ids = (*self.ADDED, "ieu-a-1")
+        release_path = self.bundle_dir / "release.yaml"
+        release = yaml.safe_load(release_path.read_text(encoding="utf-8"))
+        kept = Path(release["source_snapshot"]["resolver_receipt"])
+        self.assertEqual(kept.read_bytes(), self.receipt.read_bytes())
+        release["source_snapshot"]["resolver_receipt"] = str(self.receipt)
+        release_path.write_text(yaml.safe_dump(release, sort_keys=False), encoding="utf-8")
+        self.receipt.unlink()
+        for stage in ("resolve", "render"):
+            made = self.shared(ids, "--stage", stage)
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        # The configured root, as an operator's emit has it: the same areas generation searched.
+        emitted = self.emit_from(self.fixture.work_root / STORE_ID / "increment" / "bundle", ids,
+                                 configured_root=True)
+        self.assertEqual(emitted.returncode, 0, emitted.stdout + emitted.stderr)
+        self.assertTrue(kept.is_file())
+        self.assertFalse(self.receipt.exists())
+        from manifest_generation import generation_rules
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(list(generation_rules.check_with_contract(
+            loaded, registry_root=self.fixture.registry_root, resolution_root=self.fixture.resolution_root)), [])
+        # Elsewhere than the configured root, nothing is found, and that is said.
+        found = list(generation_rules.check_with_contract(
+            loaded, registry_root=self.fixture.registry_root, resolution_root=self.fixture.root / "elsewhere"))
+        self.assertTrue(any("no copy kept by content was found" in e for e in found), found)
 
     def test_a_store_that_is_not_shared_takes_rows_from_its_own_collection_only(self) -> None:
         """By the collection its rows were resolved for, whatever the config is called (review round 2)."""

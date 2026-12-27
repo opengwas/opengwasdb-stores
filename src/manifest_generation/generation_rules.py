@@ -50,33 +50,48 @@ INFO_SCORE_KINDS: frozenset[str] = frozenset({"imputation_info", "imputation_r2"
 MAF_THRESHOLD_COLUMN: str = "maf_threshold"
 
 
-def check_with_contract(bundle: Bundle, *, registry_root: Path) -> CheckResult:
+def check_with_contract(
+    bundle: Bundle, *, registry_root: Path, resolution_root: Path | str | None = None
+) -> CheckResult:
     """The contract's errors and these rules', with the contract's tolerated gaps.
 
     A generated bundle is held to both at once, so no caller can run one and
-    forget the other.
+    forget the other. ``resolution_root`` is where kept receipts are looked for
+    (``resolution_agreement.resolution_areas``); ``None`` is the configured root.
     """
     contract = check_contract(bundle, registry_root=registry_root)
-    return CheckResult([*contract, *check(bundle), *increment_agreement(bundle)], contract.tolerated)
+    return CheckResult(
+        [*contract, *check(bundle), *increment_agreement(bundle, resolution_root=resolution_root)],
+        contract.tolerated,
+    )
 
 
-def increment_agreement(bundle: Bundle) -> list[str]:
+def increment_agreement(bundle: Bundle, *, resolution_root: Path | str | None = None) -> list[str]:
     """Each open Increment's receipts against the Store's (``resolution_agreement``; ADR 0045 §1, ADR 0046 §1, §2).
 
     The one check every route passes: the emit holds the Increment it stages to it,
     ``bundle-check`` a finished one. An Increment the contract cannot read is the contract's error.
+    Receipts are read through the one lookup generation uses, with the same Resolution Areas.
     """
     from manifest_generation import resolution_agreement
+    from manifest_generation.resolution_area import ResolutionAreaError
     from ogstores import increment
 
     try:
         increments = increment.load(bundle)
     except increment.IncrementError:
         return []
+    open_adding = [inc for inc in increments if inc.is_open and inc.adds_rows]
+    if not open_adding:
+        return []
+    try:
+        areas = resolution_agreement.resolution_areas(resolution_root)
+    except (ResolutionAreaError, OSError) as exc:
+        return [f"the resolution root cannot be read to find kept receipts: {exc}"]
     return [
         f"increment {increment.directory_name(inc.number)}: {error}"
-        for inc in increments if inc.is_open and inc.adds_rows
-        for error in resolution_agreement.increment_agreement_errors(bundle.release, inc.document)
+        for inc in open_adding
+        for error in resolution_agreement.increment_agreement_errors(bundle.release, inc.document, areas=areas)
     ]
 
 

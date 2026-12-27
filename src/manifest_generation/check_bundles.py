@@ -26,7 +26,10 @@ from manifest_generation import REPO_ROOT, generation_rules
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry-root", type=Path, default=REPO_ROOT / "stores")
-    registry = parser.parse_args(argv).registry_root
+    parser.add_argument("--resolution-root", type=Path,
+                        help="where kept Resolution Receipts are found (default: the configured root)")
+    args = parser.parse_args(argv)
+    registry = args.registry_root
     bundle_dirs = sorted(
         path
         for path in registry.iterdir()
@@ -36,7 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     tolerated_bundles = 0
     for root in bundle_dirs:
         loaded = bundle.load(root.name, registry_root=registry)
-        result = generation_rules.check_with_contract(loaded, registry_root=registry)
+        result = generation_rules.check_with_contract(
+            loaded, registry_root=registry, resolution_root=args.resolution_root)
         if not result:
             gaps = result.tolerated
             if gaps:
