@@ -23,6 +23,7 @@ import contextlib
 import csv
 import functools
 import io
+import json
 import os
 import re
 import shutil
@@ -2719,11 +2720,12 @@ class TestARebuildOfGCST90029005(unittest.TestCase):
         rows = [{**r, "checksum": checksum} if r["analysis_id"] == self.ID else r for r in reader]
         (self.root / "analyses.tsv").write_text(store_table(rows, tuple(reader.fieldnames or ())), encoding="utf-8")
 
-    def record_repair(self, repair: str, sha256: str) -> None:
+    def record_repair(self, repair: str, sha256: str, case_fraction: float | None = 92068 / 247331) -> None:
+        parameters = json.dumps({"case_fraction": case_fraction}) if case_fraction is not None else ""
         (self.root / "sidecars").mkdir(exist_ok=True)
         (self.root / amendment.SOURCE_REPAIRS_SIDECAR).write_text(
-            "analysis_id\trepair\tfault\toriginal_sha256\tsha256\n"
-            f"{self.ID}\t{repair}\teffect_on_0_1_scale\t{self.ORIGINAL}\t{sha256}\n", encoding="utf-8")
+            "analysis_id\trepair\tfault\toriginal_sha256\tsha256\tparameters\n"
+            f"{self.ID}\t{repair}\teffect_on_0_1_scale\t{self.ORIGINAL}\t{sha256}\t{parameters}\n", encoding="utf-8")
 
     def test_from_its_original_file_the_rebuild_is_refused_with_its_factor(self) -> None:
         found = self.refusal()
@@ -2742,6 +2744,15 @@ class TestARebuildOfGCST90029005(unittest.TestCase):
         self.set_checksum(self.REPAIRED)
         self.record_repair("linear_0_1", self.REPAIRED)
         self.assertIsNone(self.refusal())
+
+    def test_a_copy_made_with_other_counts_than_its_row_does_not_lift_it(self) -> None:
+        """GCST90029031's first copy took k = 0.414 where the approved counts give 0.121, so its effects
+        would be 56% too small under them; the gate compares the copy's k with the row's counts (#643)."""
+        self.set_checksum(self.REPAIRED)
+        self.record_repair("linear_0_1", self.REPAIRED, case_fraction=0.413837911)
+        self.assertIn("case_fraction 0.413838, not 0.372246", self.refusal() or "")
+        self.record_repair("linear_0_1", self.REPAIRED, case_fraction=None)
+        self.assertIn("records no parameters", self.refusal() or "")
 
     def test_an_analysis_the_bundle_no_longer_builds_needs_nothing(self) -> None:
         text = (self.root / "analyses.tsv").read_text(encoding="utf-8")

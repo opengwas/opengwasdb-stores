@@ -41,7 +41,11 @@ from manifest_generation.candidate_workflow import (
 )
 from manifest_generation.freeze import freeze as freeze_connectors
 from manifest_generation.freeze import write_frozen_inventory
-from manifest_generation.p_value_tests import EFFECT_SCALE_DECISION_COLUMNS, read_effect_scale_decisions
+from manifest_generation.p_value_tests import (
+    EFFECT_SCALE_DECISION_COLUMNS,
+    read_effect_scale_decisions,
+    read_reviewed_exclusions,
+)
 from manifest_generation.selection import parse_selection
 from manifest_generation.source_inventory import read_inventory
 from manifest_generation.source_repair import REPAIRS
@@ -61,6 +65,7 @@ from test_phase_b_candidate import (  # sibling suite's fixture helpers
 )
 
 DECISIONS_HEADER = "\t".join(EFFECT_SCALE_DECISION_COLUMNS) + "\n"
+EXCLUSIONS_HEADER = "analysis_id\tsource\treason\n"
 #: The scale columns ``rescale-effects`` sets (opengwasdb ``effect_rescale.SCALE_COLUMNS``) that
 #: a bundle carries: a rebuild under a decision must emit what the correction wrote.
 SCALE_COLUMNS = ("stored_effect_scale", "original_effect_scale", "original_sd", "original_sd_method",
@@ -78,7 +83,8 @@ class DecisionFixture:
 
     def __init__(self, root: Path, *, repairs: dict[str, str] | None = None,
                  panel: tuple[str, ...] = (), no_ancestry: tuple[str, ...] = (),
-                 fill_gaps: tuple[str, ...] = (),
+                 fill_gaps: tuple[str, ...] = (), parameters: dict[str, dict] | None = None,
+                 panel_original: tuple[str, ...] = (),
                  outcomes: dict[str, dict] | None = None) -> None:
         self.fixture = FixtureBuilder(root).build(freeze=False)
         acq = self.fixture.acquisition_manifest_path
@@ -87,14 +93,25 @@ class DecisionFixture:
             columns, rows = list(reader.fieldnames or ()), list(reader)
         if repairs:
             columns += ["original_location", "original_sha256", "reformat_tool", "fault", "repair"]
+            if parameters:
+                columns.append("repair_parameters")
             for row in rows:
                 repair = repairs.get(row["source_analysis_id"])
                 if repair:
-                    row.update(original_location=row["location"] + ".original", original_sha256="a" * 64,
-                               reformat_tool="manifest_generation.source_repair 3",
+                    # The original a repair-source copy was made from, kept beside the source (ADR 0046 §9).
+                    original = Path(row["location"]).parent / "original" / Path(row["location"]).name
+                    original.parent.mkdir(exist_ok=True)
+                    original.write_bytes(b"the original of " + Path(row["location"]).read_bytes())
+                    row.update(original_location=str(original), original_sha256=_sha256(original),
+                               reformat_tool="manifest_generation.source_repair 4",
                                fault=REPAIRS[repair], repair=repair)
+                    if (parameters or {}).get(row["source_analysis_id"]) is not None:
+                        row["repair_parameters"] = json.dumps(
+                            parameters[row["source_analysis_id"]], sort_keys=True, separators=(",", ":"))
         with acq.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, columns, delimiter="\t", lineterminator="\n")
+            # As the connector writes it: a JSON cell is never quoted.
+            writer = csv.DictWriter(handle, columns, delimiter="\t", lineterminator="\n",
+                                    quoting=csv.QUOTE_NONE, quotechar=None)
             writer.writeheader()
             writer.writerows({c: row.get(c) or "" for c in columns} for row in rows)
         for row in rows:
@@ -106,6 +123,17 @@ class DecisionFixture:
                           # `reported`; the panel's on the rows without one, under the same record fields.
                           "fill_gaps": row["source_analysis_id"] in fill_gaps}
                 data.with_name(data.name.removesuffix(".h.tsv.gz") + ".frequency.json").write_text(
+                    json.dumps(record), encoding="utf-8")
+        for row in rows:
+            if row["source_analysis_id"] in panel_original:
+                # `panel-frequency` filled the original; repair-source then copied the filled file, so
+                # the record sits beside the original, naming its bytes, not beside the copy.
+                original = Path(row["original_location"])
+                record = {"analysis_id": row["source_analysis_id"], "frequency_source": PANEL_ID,
+                          "panel_id": PANEL_ID, "output_file": str(original),
+                          "output_sha256": row["original_sha256"],
+                          "fill_gaps": row["source_analysis_id"] in fill_gaps}
+                original.with_name(original.name.removesuffix(".h.tsv.gz") + ".frequency.json").write_text(
                     json.dumps(record), encoding="utf-8")
         if no_ancestry:
             table = self.fixture.source_metadata_table_path
@@ -213,7 +241,8 @@ class EffectScaleDecisionTests(unittest.TestCase):
                 self.assertEqual(analyses[analysis_id], other, analysis_id)
 
     def test_linear_0_1_needs_its_repaired_copy_and_builds_log_odds_with_the_decided_counts(self) -> None:
-        decided = self.fixture(repairs={"GCST90000004": "linear_0_1"})
+        decided = self.fixture(repairs={"GCST90000004": "linear_0_1"},
+                               parameters={"GCST90000004": {"case_fraction": 3000 / 8000}})
         decided.decide("GCST90000004\tlog_or\tlinear_0_1\t3000\t5000\tPMID 2\tBOLT-LMM on 0/1\n")
         analyses, _, manifest = decided.run()
         request = {r["analysis_id"]: r for r in manifest}["GCST90000004"]
@@ -225,8 +254,8 @@ class EffectScaleDecisionTests(unittest.TestCase):
         # `rescale-effects` corrected by linear_0_1 through (amendment._rescaled_releases).
         root = decided.fixture.registry_root / STORE_ID
         repairs = _read_tsv(root / amendment.SOURCE_REPAIRS_SIDECAR)
-        self.assertEqual([(r["analysis_id"], r["repair"], r["sha256"]) for r in repairs],
-                         [("GCST90000004", "linear_0_1", row["checksum"])])
+        self.assertEqual([(r["analysis_id"], r["repair"], r["sha256"], json.loads(r["parameters"])) for r in repairs],
+                         [("GCST90000004", "linear_0_1", row["checksum"], {"case_fraction": 0.375})])
         self.assertNotEqual(repairs[0]["original_sha256"], row["checksum"])
         record = yaml.safe_load((root / "validation.yaml").read_text()) or {}
         record["effect_scale_corrections"] = [{"release_id": "R1", "table": {"path": "t.tsv"}, "rescaled": [
@@ -247,9 +276,11 @@ class EffectScaleDecisionTests(unittest.TestCase):
              ("log_or", "binary_trait")),
             ("per_genotype_sd", "GCST90000002", "sd\tper_genotype_sd\t\t", ("sd", "estimated_from_source_maf")),
         )
+        parameters = {"neff_z_to_log_or": {"case_fraction": 0.5, "neff_expected": 8000.0}}
         for repair, analysis_id, cells, expected in cases:
             with self.subTest(repair=repair):
-                decided = self.fixture(repair, repairs={analysis_id: repair})
+                decided = self.fixture(repair, repairs={analysis_id: repair},
+                                       parameters={analysis_id: parameters[repair]} if repair in parameters else None)
                 decided.decide(f"{analysis_id}\t{cells}\tPMID 3\treviewed\n")
                 analyses, _, manifest = decided.run()
                 request = {r["analysis_id"]: r for r in manifest}[analysis_id]
@@ -273,6 +304,44 @@ class EffectScaleDecisionTests(unittest.TestCase):
         digests = [{a: json.loads((Path(r["resolution_area"]) / e["record"]).read_text())["fingerprints"]
                     ["fingerprint_digest"] for a, e in r["records"].items()} for r in receipts]
         self.assertEqual({a for a in digests[0] if digests[0][a] != digests[1][a]}, {"GCST90000002"})
+
+    # -- the owner's removals ------------------------------------------------------------
+
+    def test_a_reviewed_exclusion_takes_an_analysis_out_with_its_reason_and_source(self) -> None:
+        """The owner's removals are enforced in generation, whatever the record says: a joint test
+        whose hits the engine never measures goes as surely as one it measured (#643)."""
+        removed = self.fixture()
+        held, _, _ = removed.run()
+        removed.again()
+        removed.policy("reviewed_exclusions", EXCLUSIONS_HEADER,
+                       "GCST90000001\tPMID 7; owner review, 27 December 2026\tremove: effects aren't per allele\n")
+        analyses, _, _ = removed.run()
+        row = analyses["GCST90000001"]
+        self.assertEqual(held["GCST90000001"]["exclude_from_build"], "")
+        self.assertEqual(row["exclude_from_build"], "true")
+        self.assertIn("reviewed_exclusion", row["inclusion_reason"])
+        excluded = {r["analysis_id"]: r for r in _read_tsv(removed.fixture.registry_root / STORE_ID
+                                                           / "sidecars/exclusions.tsv")}["GCST90000001"]
+        self.assertEqual((excluded["reason"], excluded["category"]), ("reviewed_exclusion", "review"))
+        self.assertIn("remove: effects aren't per allele (PMID 7; owner review", excluded["detail"])
+        self.assertEqual(removed.receipt()["contract"]["reviewed_exclusions"]["GCST90000001"]["source"],
+                         "PMID 7; owner review, 27 December 2026")
+        for analysis_id, other in held.items():
+            if analysis_id != "GCST90000001":
+                self.assertEqual(analyses[analysis_id], other, analysis_id)
+
+    def test_an_analysis_removed_and_decided_otherwise_is_refused(self) -> None:
+        for key, header, row in (
+            ("effect_scale_decisions", DECISIONS_HEADER, "GCST90000002\tlog_or\t\t300\t5700\tPMID 1\tr\n"),
+            ("hits_decisions", "analysis_id\tsource\treason\n", "GCST90000002\tPMID 1\tr\n"),
+        ):
+            with self.subTest(table=key):
+                both = self.fixture(key)
+                both.policy(key, header, row)
+                both.policy("reviewed_exclusions", EXCLUSIONS_HEADER, "GCST90000002\tPMID 1\tremove\n")
+                with self.assertRaisesRegex(CandidateError,
+                                            rf"GCST90000002.*reviewed_exclusions.*release_policy.{key}"):
+                    both.derived()
 
     # -- hits disagreements --------------------------------------------------------------
 
@@ -324,18 +393,63 @@ class EffectScaleDecisionTests(unittest.TestCase):
                                                             / "sidecars/ancestry.tsv")}
         self.assertEqual(ancestry["GCST90000001"]["gate_reason"], "panel_frequencies")
 
-    def test_a_partly_filled_source_is_the_panels_as_a_wholly_filled_one_is(self) -> None:
+    def test_a_partly_filled_source_is_the_panels_and_keeps_the_ordinary_floor(self) -> None:
         """Some of its frequencies are the panel's, and the engine has two values, so it never claims
-        the study's own: the publication's ancestry, the reference-MAF SD and the 1% floor (#640)."""
-        partly = self.fixture(panel=("GCST90000001",), fill_gaps=("GCST90000001",))
+        the study's own: the publication's ancestry and the reference-MAF SD (#640). Only a file with no
+        frequencies of its own takes the 1% floor (owner's decision, 27 December 2026; ADR 0046 §8)."""
+        partly = self.fixture(panel=("GCST90000001", "GCST90000003"), fill_gaps=("GCST90000001",))
         analyses, header, manifest = partly.run()
         self.assertEqual(header, [*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS])
-        request = {r["analysis_id"]: r for r in manifest}["GCST90000001"]
+        requests = {r["analysis_id"]: r for r in manifest}
+        ordinary = requests["GCST90000002"]["maf_threshold"]
+        self.assertNotEqual(ordinary, "0.01")
+        request = requests["GCST90000001"]
         self.assertEqual((request["eaf_source"], request["assigned_ancestry"], request["original_sd_method"],
-                          request["maf_threshold"]), ("reference_panel", "EUR", "estimated_from_reference_maf", "0.01"))
+                          request["maf_threshold"]), ("reference_panel", "EUR", "estimated_from_reference_maf", ordinary))
+        self.assertEqual(requests["GCST90000003"]["maf_threshold"], "0.01")
         row = analyses["GCST90000001"]
         self.assertEqual((row["eaf_source"], row["assigned_ancestry"], row["ancestry_assignment_method"],
-                          row["maf_threshold"]), ("reference_panel", "EUR", "source_trusted_no_af", "0.01"))
+                          row["maf_threshold"]), ("reference_panel", "EUR", "source_trusted_no_af", ordinary))
+
+    def test_a_repaired_copy_of_a_panel_filled_file_keeps_the_panel_marker(self) -> None:
+        """The frequency record sits beside the filled original, so the marker follows the repair's
+        lineage: the copy's checksum, its original's, and the record that names that one (#643)."""
+        repaired = self.fixture(repairs={"GCST90000002": "per_genotype_sd"}, panel_original=("GCST90000002",))
+        repaired.decide("GCST90000002\tsd\tper_genotype_sd\t\t\tPMID 3\treviewed\n")
+        analyses, header, manifest = repaired.run()
+        self.assertEqual(header, [*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS])
+        request = {r["analysis_id"]: r for r in manifest}["GCST90000002"]
+        self.assertEqual((request["eaf_source"], request["assigned_ancestry"], request["original_sd_method"],
+                          request["maf_threshold"]), ("reference_panel", "EUR", "estimated_from_reference_maf", "0.01"))
+        row = analyses["GCST90000002"]
+        self.assertEqual((row["eaf_source"], row["ancestry_assignment_method"], row["original_sd_method"]),
+                         ("reference_panel", "source_trusted_no_af", "estimated_from_reference_maf"))
+
+    def test_a_panel_record_beside_the_original_that_names_other_bytes_is_refused(self) -> None:
+        repaired = self.fixture(repairs={"GCST90000002": "per_genotype_sd"}, panel_original=("GCST90000002",))
+        repaired.decide("GCST90000002\tsd\tper_genotype_sd\t\t\tPMID 3\treviewed\n")
+        original = next((repaired.fixture.root).rglob("original/*.frequency.json"))
+        record = json.loads(original.read_text())
+        original.write_text(json.dumps({**record, "output_sha256": "f" * 64}))
+        with self.assertRaisesRegex(CandidateError, r"GCST90000002.*names other bytes"):
+            repaired.derived()
+
+    def test_a_copy_repaired_with_other_counts_than_the_decision_is_refused(self) -> None:
+        """GCST90029031's first copy took k = 0.414 where the approved counts give 0.121: its effects
+        would be 56% too small under the reviewed counts (#643)."""
+        cases = (
+            ("linear_0_1", "GCST90000004", "3000\t5000", {"case_fraction": 0.413837911}, "case_fraction 0.413838"),
+            ("linear_0_1", "GCST90000004", "3000\t5000", None, "records no repair parameters"),
+            ("neff_z_to_log_or", "GCST90000004", "4000\t4000", {"case_fraction": 0.5, "neff_expected": 4000.0},
+             "neff_expected 4000"),
+        )
+        for repair, analysis_id, counts, parameters, fragment in cases:
+            with self.subTest(fragment=fragment):
+                other = self.fixture(fragment.split()[0], repairs={analysis_id: repair},
+                                     parameters={analysis_id: parameters} if parameters is not None else None)
+                other.decide(f"{analysis_id}\tlog_or\t{repair}\t{counts}\tPMID 2\treviewed\n")
+                with self.assertRaisesRegex(CandidateError, rf"{analysis_id}.*{fragment}"):
+                    other.derived()
 
     # -- refusals --------------------------------------------------------------------------
 
@@ -362,6 +476,7 @@ class EffectScaleDecisionTests(unittest.TestCase):
         for key, header, row in (
             ("effect_scale_decisions", DECISIONS_HEADER, "GCST99999999\tlog_or\t\t\t\tPMID 1\tr\n"),
             ("hits_decisions", "analysis_id\tsource\treason\n", "GCST99999999\tPMID 1\tr\n"),
+            ("reviewed_exclusions", EXCLUSIONS_HEADER, "GCST99999999\tPMID 1\tr\n"),
         ):
             with self.subTest(table=key):
                 unknown = self.fixture(key)
@@ -481,15 +596,53 @@ class CommittedTablesTests(unittest.TestCase):
             fixture = FixtureBuilder(Path(tmp)).build()
             document = yaml.safe_load(fixture.config_path.read_text())
             for key, name in (("effect_scale_decisions", "effect-scale-decisions.tsv"),
-                              ("hits_decisions", "hits-decisions.tsv")):
+                              ("hits_decisions", "hits-decisions.tsv"),
+                              ("reviewed_exclusions", "reviewed-exclusions.tsv")):
                 document["release_policy"][key] = self.ROOT + name
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
-        self.assertEqual(len(config.effect_scale_decisions), 243)
+        self.assertEqual(len(config.effect_scale_decisions), 246)
         self.assertEqual(len(config.hits_decisions), 38)
+        self.assertEqual(len(config.reviewed_exclusions), 49)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
         self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
         self.assertEqual(release["release_policy"]["hits_decisions"], self.ROOT + "hits-decisions.tsv")
+        self.assertEqual(release["release_policy"]["reviewed_exclusions"], self.ROOT + "reviewed-exclusions.tsv")
+
+    def test_the_owners_removals_are_all_excluded_and_decided_nowhere_else(self) -> None:
+        """The 16 removals of the paper review and the 33 included joint tests (#643)."""
+        excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
+        review = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/published.tsv")
+        removals = {r["analysis_id"] for r in review if r["owner_decision"].split(" ")[0] in
+                    ("remove", "remove_until_settled")}
+        published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
+        joint = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "p-value-tests.tsv")
+                 if r["p_value_test"] == "joint_2df" and published[r["analysis_id"]]["exclude_from_build"] != "true"}
+        self.assertEqual((len(removals), len(joint)), (16, 33))
+        self.assertEqual(set(excluded), removals | joint)
+        self.assertIn("GCST90809398", excluded)  # the joint test the review saw readmitted
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        hits = _read_tsv(REPO_ROOT / self.ROOT / "hits-decisions.tsv")
+        self.assertFalse(set(excluded) & (set(decided) | {r["analysis_id"] for r in hits}))
+
+    def test_every_analysis_of_the_sd_review_is_decided_once_with_its_reviewed_scale_and_counts(self) -> None:
+        """The 187 the owner reviewed on 26 December: 184 rescaled, three rebuilt from source; the
+        paper review's rebuilds (Wen's six) override the scale they were approved at (#643)."""
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        reviewed = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/sd-labelled.tsv")
+        rebuilt = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/published.tsv")
+                   if r["owner_decision"].startswith("rebuild:")}
+        self.assertEqual(len(reviewed), 187)
+        for row in reviewed:
+            decision = decided[row["analysis_id"]]
+            if row["analysis_id"] in rebuilt:
+                continue
+            self.assertEqual((decision.scale, decision.n_cases, decision.n_controls),
+                             (row["scale"], row["n_cases"], row["n_controls"]), row["analysis_id"])
+        self.assertEqual({a: (decided[a].scale, decided[a].repair) for a in
+                          ("GCST90295971", "GCST90827693", "GCST90292553")},
+                         {"GCST90295971": ("log_hazard", ""), "GCST90827693": ("log_hazard", ""),
+                          "GCST90292553": ("log_hazard", "per_genotype_sd")})
 
 
 class ScreenReadsTheSameTableTests(unittest.TestCase):

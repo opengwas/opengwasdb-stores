@@ -297,6 +297,8 @@ class ReleaseConfig:
     shared_hybrid: bool = False
     #: ``source_collection.redistribution`` (ADR 0046 §6), or ``None`` where none is recorded.
     redistribution: Redistribution | None = None
+    #: The owner's removals (``release_policy.reviewed_exclusions``, #643), or ``None``.
+    reviewed_exclusions_path: Path | None = None
 
     # -- what preflight reads ---------------------------------------------------
 
@@ -362,7 +364,7 @@ RELEASE_POLICY_OPTIONAL = (
     "maf_filter_exempt_genotyping_technologies", "maf_filter_exempt_analyses",
     "effect_placeholder_exclusions", "keep_unassigned_ancestry_as_warning",
     "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed", "case_count_overrides",
-    "effect_scale_decisions", "hits_decisions",
+    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions",
 )
 RESOURCE_REQUIRED = ("resource_id", "kind", "location")
 RESOURCE_OPTIONAL = (
@@ -940,6 +942,9 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         ),
         hits_decisions_path=_optional_path(
             policy, "hits_decisions", _where(path, "release_policy"), repo_root
+        ),
+        reviewed_exclusions_path=_optional_path(
+            policy, "reviewed_exclusions", _where(path, "release_policy"), repo_root
         ),
         maf_threshold_overrides_path=_maf_threshold_overrides_path(
             policy, maf_threshold, _where(path, "release_policy"), repo_root

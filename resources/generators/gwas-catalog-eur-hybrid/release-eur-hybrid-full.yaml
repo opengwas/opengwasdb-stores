@@ -473,6 +473,10 @@ release_policy:
   # and which the owner kept after reading the paper. Any other record that says hits_disagree is
   # held, as hits_disagree_unreviewed.
   hits_decisions: resources/generators/gwas-catalog-eur-hybrid/hits-decisions.tsv
+  # The owner's removals (#643): the paper review's remove and remove_until_settled (16), and
+  # every included Analysis declared joint_2df (33; owner's decision, 27 Dec 2026). Excluded as
+  # reviewed_exclusion whatever its record says: the engine never measures a joint test's hits.
+  reviewed_exclusions: resources/generators/gwas-catalog-eur-hybrid/reviewed-exclusions.tsv
   # The owner's ruling of 14 Dec 2026 (#579; opengwasdb ADR 0116): the fifteen study-count
   # Analyses are not completed at all. Declared here, apart from the column exclusions
   # above (GCST004772 and GCST006979 stay eligible), as the engine's `--not-imputed` JSON

@@ -24,3 +24,18 @@
   some or all of its frequencies are the LD panel's) and `se_from_p_value` (the fraction of its
   scanned rows whose SE was derived from P), read from its Store's `analyses.tsv` with the other
   built measurements, NULL for a Store built before them (#643).
+- **A repaired copy is held to the counts it was made with.** The Acquisition Manifest's new
+  `repair_parameters` and `source_repairs.tsv`'s `parameters` carry a `linear_0_1` or
+  `neff_z_to_log_or` copy's case fraction (and expected effective N), bound to its checksum.
+  Generation refuses a copy whose parameters are not those the reviewed counts give, and so does
+  the forced-rebuild gate against the row's counts.
+- **A repaired copy of a panel-filled file keeps the panel marker**, found by following the repair's
+  lineage to the record beside the original. A file completed with `--fill-gaps` keeps the ordinary
+  MAF floor; only one with no frequencies of its own takes 1% (owner's decision, 27 December 2026).
+- **The owner's removals are enforced in generation.** `release_policy.reviewed_exclusions` lists an
+  Analysis the owner ordered out, with its source and reason; it is excluded as `reviewed_exclusion`
+  whatever its record says, and may not also carry a scale or hits decision. OGS-00011's table holds
+  the paper review's 16 removals and its 33 included `joint_2df` Analyses.
+- OGS-00011's scale table gains the three rebuilds from source the review named: GCST90295971 and
+  GCST90827693 (log hazard, same source) and GCST90292553 (log hazard, its `per_genotype_sd` copy),
+  derived from the owner's 187-row review, now committed as `effect-scale-review/sd-labelled.tsv`.
