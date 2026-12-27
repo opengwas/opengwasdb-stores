@@ -1385,10 +1385,11 @@ def _started(_: int) -> int:
 
 
 def _forkserver() -> multiprocessing.context.BaseContext:
-    """The forkserver context, its server preloading this module, so a process it forks starts
-    with numpy and this module already imported rather than importing them itself."""
+    """The forkserver context, its server preloading what this module imports, so a process it
+    forks starts with numpy and the rest already imported rather than importing them itself. Not
+    this module: run as ``-m``, a child runs it again as ``__mp_main__``, and would warn."""
     context = multiprocessing.get_context("forkserver")
-    context.set_forkserver_preload(["manifest_generation.source_repair"])
+    context.set_forkserver_preload(["numpy", "scipy.special", "ogstores.bundle"])
     return context
 
 
