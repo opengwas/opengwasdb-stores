@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from manifest_generation import effect_scale_screen as screen
+from manifest_generation.providers.ukb_b import build_rescale_table as ukb_b_table
 
 COLUMNS = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "beta",
            "standard_error", "effect_allele_frequency", "p_value")  # fmt: skip
@@ -328,6 +329,63 @@ class Screen(unittest.TestCase):
             code, error = self.run_main([row], [decision])
             self.assertEqual(code, 2)
             self.assertIn(message, error)
+
+
+class OgsNineRescaleTable(unittest.TestCase):
+    """OGS-00009's reviewed table (#643) is rebuilt from committed files alone, in the codes the model saw."""
+
+    def setUp(self) -> None:
+        self.out = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def unit(self, analysis_id: str) -> str:
+        rows = ukb_b_table.read(ukb_b_table.HERE / "rescale-ogs-00009.tsv")
+        return next(r["source_unit"] for r in rows if r["analysis_id"] == analysis_id)
+
+    def test_the_committed_tables_are_rebuilt_from_committed_files_alone(self) -> None:
+        ukb_b_table.main(["--out", str(self.out)])
+        for name in ("rescale-ogs-00009.tsv", "unchanged-ogs-00009.tsv", "recoded-ogs-00009.tsv"):
+            with self.subTest(table=name):
+                self.assertEqual((self.out / name).read_bytes(), (ukb_b_table.HERE / name).read_bytes())
+
+    def test_a_trait_missing_from_the_evidence_is_refused_before_anything_is_written(self) -> None:
+        inputs = self.out / "inputs"
+        inputs.mkdir()
+        for name in (ukb_b_table.FIELDS, ukb_b_table.PHESANT):
+            (inputs / name).write_bytes((ukb_b_table.HERE / name).read_bytes())
+        lines = (ukb_b_table.HERE / ukb_b_table.TRAITS).read_text().splitlines(keepends=True)
+        (inputs / ukb_b_table.TRAITS).write_text("".join(line for line in lines if not line.startswith("ukb-b-10011\t")))
+        written = self.out / "written"
+        written.mkdir()
+        with self.assertRaisesRegex(ukb_b_table.TableError, r"absent \['ukb-b-10011'\]"):
+            ukb_b_table.main(["--inputs", str(inputs), "--out", str(written)])
+        self.assertEqual(list(written.iterdir()), [])
+
+    def test_codes_phesant_reordered_are_labelled_as_modelled(self) -> None:
+        # Facial ageing: the Showcase codes "older" 2 and "about your age" 3; PHESANT orders 1|3|2.
+        self.assertEqual(self.unit("ukb-b-2148"), "ordered category code as modelled (1 Younger than you are, "
+                                                  "2 About your age, 3 Older than you are)")
+        # Fractured heel: PHESANT orders 0|2|1, so "unsure" sits between no and yes.
+        self.assertEqual(self.unit("ukb-b-18389"), "ordered category code as modelled (1 No, 2 Unsure, 3 Yes)")
+
+    def test_the_dietary_questionnaires_counts_start_at_none(self) -> None:
+        rule = {"ordering": "555|1|2|3|400", "reassignments": "", "default_value": "0",
+                "default_related_field": "20082"}
+        codes = {"1": "1", "2": "2", "3": "3", "400": "4+", "555": "half"}
+        self.assertEqual(ukb_b_table.modelled_codes(codes, rule),
+                         {0.0: ["none"], 1.0: ["half"], 2.0: ["1"], 3.0: ["2"], 4.0: ["3"], 5.0: ["4+"]})
+
+    def test_what_cannot_be_established_is_a_bare_ordered_category_code(self) -> None:
+        field = {"value_type": "Categorical single", "units": "", "encoding_id": "9", "title": "x",
+                 "coding": "1=a; 2=b; 3=c"}
+        for name, rule in {"no PHESANT rule": None,
+                           "an ordering naming a code the Showcase lacks": {"ordering": "1|2|4"},
+                           "a default for another field": {"default_value": "0", "default_related_field": "31"},
+                           "a reassigned code below 0": {"reassignments": "-10=0"}}.items():
+            with self.subTest(rule=name):
+                rules = {} if rule is None else {"9": rule}
+                self.assertEqual(ukb_b_table.source_unit(field, rules), ("ordered category code", False))
+        merged = ukb_b_table.source_unit(field, {"9": {"reassignments": "3=2"}})
+        self.assertEqual(merged, ("ordered category code as modelled (1 a, 2 b or c)", True))
 
 
 if __name__ == "__main__":
