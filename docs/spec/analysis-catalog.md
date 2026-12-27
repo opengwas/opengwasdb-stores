@@ -322,7 +322,12 @@ once at build (`analysis_catalog.policy.outcome_type`, `trait_class` and
   `continuous`. Its row reads `stored_effect_scale` `sd`, `original_sd_method`
   `estimated_from_source_maf` and `original_effect_scale` the unit its source
   measured it in ("ordered category code"): per SD, estimated from the study's
-  SEs, never the trait's own SD.
+  SEs, never the trait's own SD. Its `effect_scale_note` says so in those words,
+  "per SD, estimated from the study's SEs", taken from the correction the
+  Validation Record's `effect_scale_corrections` records as its latest
+  (`analysis_catalog.policy.effect_scale_notes`), not from its cells, which
+  another Analysis can share. Every other row's `effect_scale_note` is `NULL`;
+  a malformed `effect_scale_corrections` refuses the Store.
 - `trait_class`: `molecular` when any of `context`, `tissue` or `trait_chr` is
   set, `phenotype` otherwise. A Store whose bundle lacks the three columns is
   `phenotype`.

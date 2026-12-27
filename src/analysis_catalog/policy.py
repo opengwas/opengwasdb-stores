@@ -171,10 +171,12 @@ def _admit(
     try:
         store = _store_row(bundle, observed)
         store_analyses = _parse_store_analyses(snapshot, _registered_release_id(bundle))
+        notes = effect_scale_notes(bundle)
     except RefusedRow as exc:
         return Decision(store_id, REFUSED, str(exc))
     rows = (
-        _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}))
+        _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}),
+                      notes)
         for row in admitted
     )
     return Decision(store_id, decision, reason, store=store, analyses=rows)
@@ -353,11 +355,36 @@ def trait_class(context: str | None, tissue: str | None, trait_chr: str | None) 
     return "molecular" if any(value is not None for value in (context, tissue, trait_chr)) else "phenotype"
 
 
+def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
+    """What each Analysis's stored scale means, by id, where the Validation Record's effect-scale
+    corrections say more than its code: the latest correction of an Analysis that divided it by the SD
+    its own SEs imply (`divide_sd`) makes it `correction_review.DIVIDE_SD_WORDS`, never the trait's
+    own SD (#643). Read from the recorded corrections, never from the cells, which a Store with a
+    source SD of the same method would share."""
+    from ogstores.correction_review import DIVIDE_SD_WORDS, EFFECT_SCALE_HISTORY
+
+    entries = _mapping(bundle.validation).get(EFFECT_SCALE_HISTORY)
+    if entries is None:
+        return {}
+    if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
+        raise RefusedRow(f"validation.yaml's {EFFECT_SCALE_HISTORY} is not a list of corrections")
+    latest: dict[str, str] = {}
+    for entry in entries:
+        for item in entry.get("rescaled") or []:
+            if not (isinstance(item, Mapping) and isinstance(item.get("analysis_id"), str)
+                    and isinstance(item.get("basis"), str)):
+                raise RefusedRow(f"validation.yaml's {EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
+                                 f"without an analysis_id and basis: {item!r:.120}")
+            latest[item["analysis_id"]] = item["basis"]
+    return {aid: DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"}
+
+
 def _analysis_row(
     bundle: release_bundle.Bundle,
     row: Mapping[str, str],
     listed: bool,
     store_measurements: Mapping[str, Any],
+    notes: Mapping[str, str],
 ) -> tuple:
     analysis_id = (row.get("analysis_id") or "").strip()
     values = {
@@ -381,6 +408,7 @@ def _analysis_row(
         outcome_type=outcome_type(values["stored_effect_scale"], values["sample_size_kind"]),
         ancestry_category=ancestry_category(values["assigned_ancestry"], values["source_ancestry_label"]),
         trait_class=trait_class(values["context"], values["tissue"], values["trait_chr"]),
+        effect_scale_note=notes.get(analysis_id),
     )
     return tuple(values[column] for column in ANALYSIS_COLUMNS)
 
