@@ -176,6 +176,139 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("the effect is a z-score", error)
 
+    #: OGS-00032's Z-score files as we hold them: Z in `beta`, SE 1, the unflipped duplicate
+    #: `Zscore`, a per-row `n` (#643).
+    Z_COLUMNS = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "beta", "standard_error",
+                 "effect_allele_frequency", "p_value", "Zscore", "n")
+
+    def write_table(self, columns: tuple[str, ...], rows: list[tuple[str, ...]], name="A1.h.tsv.gz") -> Path:
+        path = self.dir / name
+        with gzip.open(path, "wt", newline="") as handle:
+            handle.write("\t".join(columns) + "\n")
+            handle.writelines("\t".join(row) + "\n" for row in rows)
+        return path
+
+    @staticmethod
+    def p_of(z: float) -> str:
+        from scipy import stats
+
+        return repr(float(2 * stats.norm.sf(abs(z))))
+
+    def z_rows(self, cells: list[tuple[str, str, str]], se="1") -> list[tuple[str, ...]]:
+        """(z, frequency, n) rows, each with the P its z gives and the duplicate turned round."""
+        rows = []
+        for z, frequency, n in cells:
+            p = self.p_of(float(z)) if z not in ("NA", "") else "0.5"
+            rows.append(("1", "10", "A", "G", z, se, frequency, p, z.lstrip("-") if z.startswith("-") else "-" + z, n))
+        return rows
+
+    def test_z_to_beta_converts_each_row_by_its_frequency_and_sample_size(self) -> None:
+        cells = [("9.22", "0.365", "213154"), ("-1.5", "0.018", "92615"), ("0", "0.5", "120539"),
+                 ("2.0", "NA", "92615"), ("2.0", "1", "92615"), ("-3.0", "0.2", "0"), ("2.5", "0.2", "NA"),
+                 ("NA", "0.2", "92615")]
+        source = self.write_table(self.Z_COLUMNS, self.z_rows(cells))
+        record, rows = self.repair(source, "z_to_beta")
+        from opengwasdb.readers.effect_source import derive_z_score_effect
+
+        for (z, frequency, n), row in zip(cells[:3], rows):
+            # The independent calculation is the engine's own, for a signed z beside a frequency and N.
+            beta, se = derive_z_score_effect(float(z), float(frequency), float(n))
+            self.assertEqual((float(row["beta"]), float(row["standard_error"])), (beta, se))
+            statistics = row_statistics(resolve_effect_source(self.Z_COLUMNS), RowCells(
+                effect=float(row["beta"]), standard_error=float(row["standard_error"]), p_value=float(row["p_value"])))
+            self.assertEqual((statistics.beta, statistics.se, statistics.se_from_p_value), (beta, se, False))
+        # ALB rs11552708-A, the review's worked check: 0.029, SE 0.0032.
+        self.assertAlmostEqual(float(rows[0]["beta"]), 0.029, places=3)
+        # No usable frequency or n: blanked and counted, never guessed. No z: kept as it was.
+        self.assertEqual([(row["beta"], row["standard_error"]) for row in rows[3:]],
+                         [("", "")] * 4 + [("NA", "1")])
+        for row, source_row in zip(rows, self.z_rows(cells)):
+            self.assertEqual((row["p_value"], row["Zscore"], row["n"]), (source_row[7], source_row[8], source_row[9]))
+        self.assertEqual((record["repair"], record["fault"]), ("z_to_beta", "effect_is_a_z_score"))
+        self.assertEqual((record["rows_scaled"], record["rows_blanked_no_frequency"],
+                          record["rows_blanked_no_sample_size"], record["rows_kept_unusable"]), (3, 2, 2, 1))
+        self.assertEqual((record["z_form"], record["z_p_rows_compared"], record["z_p_rows_disagree"]),
+                         ("beta_with_se_1", 7, 0))
+
+    def test_z_to_beta_reads_the_catalogs_corrected_copy_too(self) -> None:
+        columns = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "z-score",
+                   "standard_error", "effect_allele_frequency", "p_value", "n")
+        rows = [row[:8] + row[9:] for row in self.z_rows([("9.22", "0.365", "213154"), ("-1.5", "0.018", "92615")],
+                                                          se="NA")]
+        record, repaired = self.repair(self.write_table(columns, rows), "z_to_beta")
+        from opengwasdb.readers.effect_source import derive_z_score_effect
+
+        # The z-score column becomes the beta the engine reads; nothing else in the header changes.
+        self.assertEqual(list(repaired[0]), ["beta" if c == "z-score" else c for c in columns])
+        for (z, frequency, n), row in zip((("9.22", "0.365", "213154"), ("-1.5", "0.018", "92615")), repaired):
+            self.assertEqual((float(row["beta"]), float(row["standard_error"])),
+                             derive_z_score_effect(float(z), float(frequency), float(n)))
+        self.assertEqual((record["z_form"], record["rows_scaled"]), ("z_score_with_se_blank", 2))
+
+    def test_z_to_beta_refuses_a_file_that_is_not_a_z_score_file(self) -> None:
+        review = lambda path: self.write_review([("A1", path, "z_to_beta", "", "", "PMID 1", "reviewed")])
+        good = [("2.0", "0.2", "1000"), ("-3.0", "0.3", "1000"), ("1.0", "0.4", "1000")]
+        wrong_p = self.z_rows(good)
+        wrong_p[1] = wrong_p[1][:7] + ("0.5",) + wrong_p[1][8:]
+        corrected = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "z_score",
+                     "standard_error", "effect_allele_frequency", "p_value", "n")
+        for name, path, message in (
+            ("se", self.write_table(self.Z_COLUMNS, self.z_rows(good[:2]) + self.z_rows(good[2:], se="0.5"), "se.h.tsv.gz"),
+             "line 4: a z-score file's SE is 1 on every row"),
+            ("p", self.write_table(self.Z_COLUMNS, wrong_p, "p.h.tsv.gz"), "1 of 3 rows"),
+            ("corrected-se", self.write_table(corrected, [r[:8] + r[9:] for r in self.z_rows(good)], "c.h.tsv.gz"),
+             "line 2: the corrected copy's SE is blank on every row"),
+            ("no-n", self.write_table(self.Z_COLUMNS[:-1], [r[:-1] for r in self.z_rows(good)], "n.h.tsv.gz"),
+             "no per-row n column"),
+        ):
+            with self.subTest(name=name):
+                code, error = self.invoke(review(path), self.dir / f"out-{name}")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
+        # The few rows whose |z| and P disagree in a real file pass under the tolerance.
+        with unittest.mock.patch.object(source_repair, "Z_P_TOLERANCE", 0.5):
+            code, error = self.invoke(review(self.write_table(self.Z_COLUMNS, wrong_p, "p2.h.tsv.gz")), self.dir / "out-ok")
+        self.assertEqual((code, error), (0, ""))
+        record = json.loads((self.dir / "out-ok" / "A1.repair.json").read_text())
+        self.assertEqual((record["z_p_rows_disagree"], record["z_p_rows_compared"]), (1, 3))
+        # |-3| against the z of P = 0.5, 0.674.
+        self.assertAlmostEqual(record["z_p_max_difference"], 3 - 0.6744897501960817)
+
+    def or_rows(self, betas: list[str], se="0.011") -> list[dict[str, str]]:
+        return [self.reversal_row(beta=beta, standard_error=se, odds_ratio="", p_value="0.01") for beta in betas]
+
+    def test_or_to_log_or_logs_the_odds_ratio_the_harmonised_beta_holds(self) -> None:
+        betas = ["0.985", "-0.924", "1.018", "-1.05", "0", "NA"]
+        record, rows = self.repair(self.write_source(self.or_rows(betas)), "or_to_log_or")
+        # rs11584700: G harmonised to -0.924, so OR(G) = 1/0.924 and log OR(G) = +0.079 (A: -0.079).
+        expected = [math.log(0.985), -math.log(0.924), math.log(1.018), -math.log(1.05)]
+        for row, value in zip(rows, expected):
+            self.assertAlmostEqual(float(row["beta"]), value, places=15)
+        self.assertAlmostEqual(float(rows[1]["beta"]), 0.079, places=3)
+        self.assertEqual([row["standard_error"] for row in rows], ["0.011"] * 4 + ["", "0.011"])
+        self.assertEqual(rows[4]["beta"], "")
+        self.assertEqual(rows[5]["beta"], "NA")
+        statistics = row_statistics(resolve_effect_source(COLUMNS), RowCells(
+            effect=float(rows[1]["beta"]), standard_error=float(rows[1]["standard_error"])))
+        self.assertEqual((statistics.beta, statistics.se), (float(rows[1]["beta"]), 0.011))
+        self.assertEqual((record["repair"], record["fault"]), ("or_to_log_or", "odds_ratio_written_as_beta"))
+        self.assertEqual((record["rows_scaled"], record["rows_blanked_zero_ratio"], record["rows_kept_unusable"]),
+                         (4, 1, 1))
+        self.assertAlmostEqual(record["median_abs_beta"], (0.985 + 1.018) / 2)
+
+    def test_or_to_log_or_refuses_a_file_whose_effects_are_not_odds_ratios(self) -> None:
+        review = lambda path: self.write_review([("A1", path, "or_to_log_or", "", "", "PMID 1", "reviewed")])
+        both = [self.reversal_row(beta="0.98", odds_ratio="0.98", standard_error="0.01")]
+        for name, path, message in (
+            ("log-scale", self.write_source(self.or_rows(["0.02", "-0.01", "0.03"]), "l.h.tsv.gz"),
+             "not centred on 1"),
+            ("odds-ratio", self.write_source(both, "o.h.tsv.gz"), "has its own odds_ratio"),
+        ):
+            with self.subTest(name=name):
+                code, error = self.invoke(review(path), self.dir / f"out-{name}")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
+
     def test_only_an_interval_that_encloses_beta_on_its_own_scale_is_scaled(self) -> None:
         common = dict(chromosome="1", base_pair_location="611317", effect_allele="A", other_allele="G",
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")

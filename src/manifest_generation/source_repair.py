@@ -55,7 +55,7 @@ from scipy import stats as _scipy_stats
 from manifest_generation.effect_scale_screen import MIN_MAF
 from ogstores.bundle import COUNTED_REPAIRS
 
-REPAIR_TOOL_VERSION = "5"
+REPAIR_TOOL_VERSION = "6"
 REPAIRS = {
     "se_from_p": "rounded_se",
     "se_from_p_single_cohort": "single_cohort_firth_p_with_wald_se",
@@ -67,6 +67,8 @@ REPAIRS = {
     "reverse_effects": "effects_for_the_other_allele",
     "reverse_common_allele": "effects_for_the_minor_allele",
     "reverse_swapped_z": "z_kept_its_sign_when_alleles_were_swapped",
+    "z_to_beta": "effect_is_a_z_score",
+    "or_to_log_or": "odds_ratio_written_as_beta",
 }
 #: Repairs that turn an effect round, for the allele the row states (#640, #652). They change
 #: a beta's or z-score's sign, or invert an odds ratio, and nothing else; the SE and P stand.
@@ -84,6 +86,7 @@ COUNT_NAMES = (
     "rows_blanked_no_frequency", "intervals_blanked_not_beta_scale",
     "se_retained_multiple_cohorts", "neff_precision_rows", "se_retained_no_derived_se",
     "rows_kept_unusable", "rows_reversed", "rows_blanked_near_half",
+    "rows_blanked_no_sample_size", "z_p_rows_compared", "z_p_rows_disagree", "rows_blanked_zero_ratio",
 )
 #: The engine's missing cells (``opengwasdb.stats.MISSING_STATISTICS``), after trimming.
 MISSING_TOKENS = (b"", b".", b"NA", b"NaN", b"nan", b"None")
@@ -117,6 +120,19 @@ NEAR_HALF = 0.02
 #: The GWAS Catalog's harmonisation codes for a row whose alleles it swapped: it reversed beta
 #: and the frequency there, and in the files this repair is for, not the z-score.
 SWAPPED_CODES = (6, 8, 11, 13)
+#: z_to_beta (owner, 27 December 2026, #643): beta = z/sqrt(2p(1-p)(n + z^2)), SE = 1/sqrt(2p(1-p)(n + z^2)),
+#: per SD of the trait, the formula the engine uses for a z_score column
+#: (``effect_source.derive_z_score_effect``). The file is a Z-score file only if its SE is exactly 1
+#: on every row (the copies we hold) or blank on every row (the Catalog's corrected copy, 30 November
+#: 2026, whose z-score column has one of these names), and its |z| is the z of its P: a row disagrees
+#: by more than Z_P_DIFFERENCE, and at most a fraction Z_P_TOLERANCE of rows may (the 24 files: 0 to
+#: 262 of 13.5 million).
+CORRECTED_Z_SPELLINGS = ("z-score", *Z_SPELLINGS)
+SAMPLE_SIZE_SPELLINGS = ("n", "N")
+Z_P_DIFFERENCE = 1e-5
+Z_P_TOLERANCE = 1e-4
+#: or_to_log_or: |median(ln |beta|)| at most this, so the median |beta| is within about 5% of 1.
+OR_CENTRE_TOLERANCE = 0.05
 BAND_BYTES = 8 << 20
 READ_BYTES = 4 << 20
 #: A numeric cell longer than this is gathered cell by cell rather than as a fixed-width array.
@@ -189,6 +205,11 @@ class Plan:
     fields: int
     factor: float
     columns: dict[str, int]
+    #: Header cells the repair renames, ``(index, new name)``: z_to_beta's corrected-copy z-score
+    #: column becomes the ``beta`` it then holds.
+    rename: tuple[tuple[int, str], ...] = ()
+    #: z_to_beta: ``beta_with_se_1`` or ``z_score_with_se_blank``, the form the file has.
+    form: str = ""
 
     def at(self, name: str) -> int | None:
         return self.columns.get(name)
@@ -222,6 +243,12 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
         columns["beta"] = beta
     if odds_ratio is not None:
         columns["odds_ratio"] = odds_ratio
+    if repair == "z_to_beta":
+        return _z_plan(names, columns, factor)
+    if repair == "or_to_log_or":
+        if beta is None or "standard_error" not in columns:
+            raise RepairError("or_to_log_or reads the odds ratio the beta column holds, and its standard_error")
+        return Plan(repair, len(names), factor, columns)
     z = _spelled(names, Z_SPELLINGS) if beta is None and odds_ratio is None else None
     if repair == "reverse_swapped_z":
         if z is None:
@@ -254,6 +281,38 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
     else:
         need("beta", "standard_error")
     return Plan(repair, len(names), factor, columns)
+
+
+def _z_plan(names: list[str], columns: dict[str, int], factor: float) -> Plan:
+    """Where a Z-score file holds z, its SE, frequency and per-row n, and which form it has."""
+    if "odds_ratio" in columns:
+        raise RepairError("z_to_beta: the file has an odds_ratio column, so its effect is not only a z-score")
+    n = _spelled(names, SAMPLE_SIZE_SPELLINGS)
+    if n is None:
+        raise RepairError("z_to_beta: the source has no per-row n column")
+    for name in ("standard_error", "effect_allele_frequency", "p_value"):
+        if name not in columns:
+            raise RepairError(f"z_to_beta: the source has no {name} column")
+    if "beta" in columns:
+        # The copies we hold: z in beta, SE 1; a Zscore beside it is the unflipped duplicate.
+        return Plan("z_to_beta", len(names), factor, {**columns, "z": columns["beta"], "n": n},
+                    form="beta_with_se_1")
+    z = _spelled(names, CORRECTED_Z_SPELLINGS)
+    if z is None:
+        raise RepairError("z_to_beta: the source has neither beta nor a z-score column")
+    return Plan("z_to_beta", len(names), factor, {**columns, "z": z, "n": n},
+                rename=((z, "beta"),), form="z_score_with_se_blank")
+
+
+def renamed_header(header: bytes, plan: Plan) -> bytes:
+    """The header line with the plan's renamed cells; every other byte, line ending included, as it was."""
+    if not plan.rename:
+        return header
+    body = header.rstrip(b"\r\n")
+    cells = body.split(b"\t")
+    for index, name in plan.rename:
+        cells[index] = name.encode("utf-8")
+    return b"\t".join(cells) + header[len(body):]
 
 
 # --- One band -----------------------------------------------------------------------------
@@ -635,6 +694,92 @@ def _reverse(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -
     counts["rows_reversed"] = int((rows & np.isfinite(effect) & (effect != 0)).sum())
 
 
+def _z_to_beta(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> np.ndarray:
+    """Convert a Z-score to per-SD beta and SE by each row's frequency and n; return |z| - z(P) where they disagree.
+
+    A row with no z is one the engine cannot use, and is kept as it is. A row with a z
+    and no usable frequency or n is blanked and counted, never filled in.
+    """
+    z_column, se_column = plan.columns["z"], plan.columns["standard_error"]
+    z, _ = lines.numbers(z_column)
+    se, _ = lines.numbers(se_column)
+    if plan.form == "beta_with_se_1":
+        wrong = np.flatnonzero(se != 1.0)
+        if wrong.size:
+            raise RepairError(f"line {lines.first_line + int(wrong[0])}: a z-score file's SE is 1 on every row")
+    else:
+        wrong = np.flatnonzero(np.isfinite(se))
+        if wrong.size:
+            raise RepairError(f"line {lines.first_line + int(wrong[0])}: the corrected copy's SE is blank on every row")
+    frequency = _column(lines, plan, "effect_allele_frequency")
+    n, _ = lines.numbers(plan.columns["n"])
+    p = _column(lines, plan, "p_value")
+    has_z = np.isfinite(z)
+    has_frequency = np.isfinite(frequency) & (frequency > 0) & (frequency < 1)
+    has_n = np.isfinite(n) & (n > 0)
+    rows = has_z & has_frequency & has_n
+    blanked = has_z & ~rows
+    for name in ("standard_error", "ci_lower", "ci_upper"):
+        edits.blank(plan.at(name), blanked)
+    edits.blank(z_column, blanked)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        se_new = 1.0 / np.sqrt(2.0 * frequency * (1.0 - frequency) * (n + z * z))
+        beta_new = z * se_new
+    edits.write(z_column, rows, beta_new)
+    edits.write(se_column, rows, se_new)
+    # An interval beside a z-score is not on beta's scale.
+    intervals = np.zeros(lines.rows, bool)
+    for name in ("ci_lower", "ci_upper"):
+        if plan.at(name) is not None:
+            intervals |= ~lines.numbers(plan.at(name))[1]
+    for name in ("ci_lower", "ci_upper"):
+        edits.blank(plan.at(name), rows & intervals)
+    compared = has_z & np.isfinite(p) & (p > 0) & (p <= 1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        difference = np.abs(np.abs(z) - _scipy_stats.norm.isf(np.where(compared, p, 1.0) / 2.0))
+    disagree = compared & ~(difference <= Z_P_DIFFERENCE)
+    counts.update(
+        rows_scaled=int(rows.sum()), rows_blanked_no_frequency=int((has_z & ~has_frequency).sum()),
+        rows_blanked_no_sample_size=int((has_z & has_frequency & ~has_n).sum()),
+        rows_kept_unusable=int((~has_z).sum()), intervals_blanked_not_beta_scale=int((rows & intervals).sum()),
+        z_p_rows_compared=int(compared.sum()), z_p_rows_disagree=int(disagree.sum()),
+    )
+    return difference[disagree]
+
+
+def _or_to_log_or(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> np.ndarray:
+    """Write ln(|beta|^sign(beta)) where beta holds an odds ratio, negated where harmonisation swapped
+    the alleles; return each converted |beta| for the guard. The SE is already on the log scale."""
+    if plan.at("odds_ratio") is not None:
+        ratio, missing = lines.numbers(plan.at("odds_ratio"))
+        given = np.flatnonzero(~missing)
+        if given.size:
+            raise RepairError(
+                f"line {lines.first_line + int(given[0])}: the file has its own odds_ratio, so its beta is not "
+                "the only place it holds the effect"
+            )
+    beta, _ = lines.numbers(plan.at("beta"))
+    usable = np.isfinite(beta)
+    zero = usable & (beta == 0)
+    rows = usable & ~zero
+    for name in ("beta", "standard_error", "ci_lower", "ci_upper"):
+        edits.blank(plan.at(name), zero)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        log_or = np.sign(beta) * np.log(np.abs(beta))
+    edits.write(plan.at("beta"), rows, log_or)
+    intervals = np.zeros(lines.rows, bool)
+    for name in ("ci_lower", "ci_upper"):
+        if plan.at(name) is not None:
+            intervals |= ~lines.numbers(plan.at(name))[1]
+    for name in ("ci_lower", "ci_upper"):
+        edits.blank(plan.at(name), rows & intervals)
+    counts.update(
+        rows_scaled=int(rows.sum()), rows_blanked_zero_ratio=int(zero.sum()),
+        rows_kept_unusable=int((~usable).sum()), intervals_blanked_not_beta_scale=int((rows & intervals).sum()),
+    )
+    return np.abs(beta[rows])
+
+
 def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
     """Repair one band of whole data lines and compress it as one gzip member."""
     lines = _Lines(band, plan, first_line)
@@ -647,6 +792,10 @@ def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
             _se_from_p(lines, plan, edits, counts)
         elif plan.repair in REVERSALS:
             _reverse(lines, plan, edits, counts)
+        elif plan.repair == "z_to_beta":
+            variances = _z_to_beta(lines, plan, edits, counts)
+        elif plan.repair == "or_to_log_or":
+            variances = _or_to_log_or(lines, plan, edits, counts)
         else:
             variances = _scale(lines, plan, edits, counts)
     member = zlib.compress(edits.apply(), COMPRESS_LEVEL, wbits=31)
@@ -668,6 +817,7 @@ class Streamed:
     counts: dict[str, int] = field(default_factory=lambda: dict.fromkeys(COUNT_NAMES, 0))
     variances: list[np.ndarray] = field(default_factory=list)
     pids: set[int] = field(default_factory=set)
+    form: str = ""
 
 
 def _open_source(path: Path) -> BinaryIO:
@@ -773,7 +923,8 @@ def stream(source: Path, partial: Path, repair: str, factor: float,
                 if plan is None:
                     # The header passes through as it is, in a member of its own.
                     plan = plan_for(band, repair, factor)
-                    member = zlib.compress(band, COMPRESS_LEVEL, wbits=31)
+                    streamed.form = plan.form
+                    member = zlib.compress(renamed_header(band, plan), COMPRESS_LEVEL, wbits=31)
                     output.write(member)
                     output_digest.update(member)
                     streamed.output_bytes += len(member)
@@ -853,6 +1004,35 @@ def _check_se_sqrt_n(review: ReviewedRepair, ses: np.ndarray) -> dict[str, float
         "se_sqrt_n_rows": int(ses.size), "se_sqrt_n_observed": observed,
         "se_sqrt_n_expected": expected, "se_sqrt_n_relative_difference": difference,
     }
+
+
+def _check_z_p(review: ReviewedRepair, streamed: Streamed) -> dict[str, object]:
+    """Refuse a file whose |z| is not the z of its P beyond a few rows: then it is not a Z-score file."""
+    compared, disagree = streamed.counts["z_p_rows_compared"], streamed.counts["z_p_rows_disagree"]
+    if compared == 0:
+        raise RepairError(f"{review.analysis_id}: no row has both a z and a P in (0, 1] to check the z against")
+    differences = np.concatenate(streamed.variances)
+    if disagree > Z_P_TOLERANCE * compared:
+        raise RepairError(
+            f"{review.analysis_id}: |z| differs from the z of P by more than {Z_P_DIFFERENCE:g} in {disagree} of "
+            f"{compared} rows, more than {Z_P_TOLERANCE:g} of them: not a Z-score file"
+        )
+    return {"z_form": streamed.form,
+            "z_p_max_difference": float(differences.max()) if differences.size else 0.0}
+
+
+def _check_odds_ratios(review: ReviewedRepair, streamed: Streamed) -> dict[str, object]:
+    """Refuse a file whose |beta| is not centred on 1: its effects are not odds ratios."""
+    ratios = np.concatenate(streamed.variances)
+    if ratios.size == 0:
+        raise RepairError(f"{review.analysis_id}: no row has an odds ratio to convert")
+    centre = float(np.median(np.log(ratios)))
+    if abs(centre) > OR_CENTRE_TOLERANCE:
+        raise RepairError(
+            f"{review.analysis_id}: the median |beta| is {math.exp(centre):.6g}, not centred on 1 "
+            f"(|median ln|beta|| over {OR_CENTRE_TOLERANCE:g}): its effects are not odds ratios"
+        )
+    return {"median_abs_beta": float(np.median(ratios))}
 
 
 def _identity(review: ReviewedRepair) -> dict[str, object]:
@@ -959,11 +1139,15 @@ def repair_with_summary(
         counts = streamed.counts
         if counts["rows_read"] != counts["rows_written"]:
             raise RepairError(f"{review.analysis_id}: the repaired row counts do not account for every input row")
-        neff_record: dict[str, float | int] = {}
+        neff_record: dict[str, object] = {}
         if review.repair == "neff_z_to_log_or":
             neff_record = _check_neff(review, np.concatenate(streamed.variances))
         elif review.repair in ("per_genotype_sd_standardised", "per_genotype_sd_lmor"):
             neff_record = _check_se_sqrt_n(review, np.concatenate(streamed.variances))
+        elif review.repair == "z_to_beta":
+            neff_record = _check_z_p(review, streamed)
+        elif review.repair == "or_to_log_or":
+            neff_record = _check_odds_ratios(review, streamed)
         record = {
             "analysis_id": review.analysis_id,
             "fault": REPAIRS[review.repair], "repair": review.repair,
