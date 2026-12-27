@@ -1300,6 +1300,9 @@ class TestTheReviewedProducer(unittest.TestCase):
             self.assertIn(review["engine_commit"], review["reviewed"])
             self.assertTrue(any("https://github.com/opengwas/" in item for item in review["evidence"]))
             self.assertNotIn("/data/", json.dumps(review))
+            self.assertTrue(review["confirmed"]["where"].startswith("https://github.com/opengwas/"),
+                            "each review names the public record of the owner's confirmation")
+            self.assertNotIn("awaiting", json.dumps(review).lower())
 
     def test_an_unreviewed_engine_is_refused_whatever_the_lock_names(self) -> None:
         for name, commit in {**UNREVIEWED, "abbreviated": REVIEWED_RULE_ENGINE[:12],
@@ -1329,6 +1332,13 @@ class TestTheReviewedProducer(unittest.TestCase):
             "evidence not a list": {**good, "reviews": [{**review, "evidence": review["evidence"][0]}]},
             "an empty item of evidence": {**good, "reviews": [{**review, "evidence": [*review["evidence"], " "]}]},
             "an empty statement": {**good, "reviews": [{**review, "reviewed": " "}]},
+            "a review not confirmed": {**good, "reviews": [{k: v for k, v in review.items() if k != "confirmed"}]},
+            "a confirmation with no record": {**good, "reviews": [{**review, "confirmed": {
+                **review.get("confirmed", {}), "where": ""}}]},
+            "a confirmation not public": {**good, "reviews": [{**review, "confirmed": {
+                **review.get("confirmed", {}), "where": "/data/opengwasdb/work/notes.md"}}]},
+            "a draft beside confirmed reviews": {**good, "reviews": [
+                {k: v for k, v in review.items() if k != "confirmed"}, *good["reviews"][1:]]},
         }
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as td:
             for name, document in broken.items():
