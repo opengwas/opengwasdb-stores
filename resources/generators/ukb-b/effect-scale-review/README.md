@@ -13,7 +13,9 @@ Publishing the corrected release needs separate approval.
 | `rescale-ogs-00009.tsv` | the 2,243 Analyses for `opengwasdb rescale-effects`, in the format it reads: 1,846 `linear_0_1` and 397 `divide_sd` |
 | `unchanged-ogs-00009.tsv` | the 271 Analyses left as they are, each with its reason: 256 continuous and 15 ordered. `implied_sd_from_vcf` is the review's estimate from each GWAS-VCF's first 20,000 usable rows, within −0.3% to +0.9% of the engine's |
 | `showcase-fields.tsv` | for each of the 668 traits without cases, its UK Biobank Showcase field: title, value type, unit, encoding and codes |
-| `build_rescale_table.py` | writes the three tables from the review's evidence and the Showcase's public schema files |
+
+`manifest_generation.providers.ukb_b.build_rescale_table` writes the three tables from the review's evidence and the Showcase's public schema files.
+
 
 ## The binary traits: `linear_0_1`
 
@@ -46,6 +48,6 @@ No individual-level UK Biobank data was read.
   - Binary factors run from 4.0 to 21,046, median 146.
   - Ordered factors run from 0.0116 to 19.0, median 1.51.
 - A `--plan` of the 15 ordered traits left out refused each one for the reason above.
-- To rebuild the tables: `python3 build_rescale_table.py --evidence /data/opengwasdb/work/orchestrate/opengwasdb-stores-643/tmp/O1 [--showcase <dir with schema1.tsv and schema5.tsv>]`. Without `--showcase`, it reads `showcase-fields.tsv`.
+- To rebuild the tables: `python3 -m manifest_generation.providers.ukb_b.build_rescale_table --evidence /data/opengwasdb/work/orchestrate/opengwasdb-stores-643/tmp/O1 [--showcase <dir with schema1.tsv and schema5.tsv>]`. Without `--showcase`, it reads `showcase-fields.tsv`.
   - The evidence directory holds `rescale-ogs-00009-DRAFT.tsv`, `ukbb-quantitative.tsv` and `ukbb-ordered-list.tsv`.
   - The Showcase files downloaded had sha256 `2d7b5f39…` (schema 1) and `19d1a4d6…` (schema 5).

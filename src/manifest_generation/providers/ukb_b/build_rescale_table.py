@@ -1,18 +1,18 @@
 """Write OGS-00009's reviewed effect-scale tables from the review's evidence (#643).
 
-    python3 build_rescale_table.py --evidence <dir> [--showcase <dir>]
+    python3 -m manifest_generation.providers.ukb_b.build_rescale_table --evidence <dir> [--showcase <dir>]
 
 `<dir>` holds the review's three files: `rescale-ogs-00009-DRAFT.tsv` (the 1,846 binary
 traits as `linear_0_1`), `ukbb-quantitative.tsv` (the 668 traits without cases, with
 OpenGWAS's `category` and UK Biobank field) and `ukbb-ordered-list.tsv` (the 397
 ordered traits `--plan` accepted). `--showcase` is a directory with UK Biobank
 Showcase's public schema 1 (data fields) and schema 5 (integer encodings), as
-`schema1.tsv` and `schema5.tsv`; without it, `showcase-fields.tsv` here is read.
+`schema1.tsv` and `schema5.tsv`; without it, the review's `showcase-fields.tsv` is read.
 
-Writes, beside this script: `rescale-ogs-00009.tsv`, the table `opengwasdb
+Writes, in `resources/generators/ukb-b/effect-scale-review/`: `rescale-ogs-00009.tsv`, the table `opengwasdb
 rescale-effects` reads; `unchanged-ogs-00009.tsv`, the traits left as they are, with
 why; and `showcase-fields.tsv`, each field's Showcase type, unit and coding. Every
-unit is taken from the Showcase, never from the numbers. See README.md.
+unit is taken from the Showcase, never from the numbers. See that directory's README.md.
 """
 
 from __future__ import annotations
@@ -22,7 +22,10 @@ import csv
 import re
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+from manifest_generation import REPO_ROOT
+
+#: Where the review's tables are kept, beside OGS-00009's generator inputs.
+HERE = REPO_ROOT / "resources" / "generators" / "ukb-b" / "effect-scale-review"
 TABLE_COLUMNS = ("analysis_id", "basis", "stored_effect_scale", "n_cases", "n_controls", "source", "reason",
                  "source_unit")
 SOURCE = "GWAS-VCF, MRC-IEU UK Biobank pipeline (BOLT-LMM)"
