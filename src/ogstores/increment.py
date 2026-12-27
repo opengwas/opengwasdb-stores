@@ -1310,9 +1310,66 @@ def _check_drops(inc: Increment, ids: list[str], admitted_in_bundle: set[str]) -
     return errors
 
 
+def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict[str, dict[str, str]]]:
+    """For each published increment, the scale columns effect-scale corrections published after it set, by id.
+
+    An accepted effect-scale correction gives the rows the Store held when it was
+    published their corrected scale columns in the bundle, and changes no other
+    cell (ADR 0046 §10). A row an increment published later keeps what it
+    declared: OGS-00011 is rescaled, then spliced with replacements of rescaled
+    Analyses. Each correction is placed by the release it rescaled
+    (`replaced_release_id`): the release an increment published
+    (`published.release_id`), the one the first published increment was spliced
+    onto, or an earlier correction's. Later corrections apply last. A correction
+    that cannot be placed while increments are published is refused.
+    """
+    from ogstores.correction_review import CorrectionReviewRefused, effect_scale_history
+
+    try:
+        history = effect_scale_history(b.validation if isinstance(b.validation, Mapping) else None)
+    except CorrectionReviewRefused as exc:
+        raise IncrementError(str(exc)) from exc
+    published = sorted((inc for inc in increments if inc.status == "published"), key=lambda inc: inc.number)
+    overlays: dict[int, dict[str, dict[str, str]]] = {inc.number: {} for inc in published}
+    if not published or not history:
+        return overlays
+    blocks = [inc.document.get("published") or {} for inc in published]
+    # How many increments were published before each release.
+    before: dict[str, int] = {}
+    if isinstance(blocks[0], Mapping) and blocks[0].get("source_release_id"):
+        before[str(blocks[0]["source_release_id"])] = 0
+    for count, block in enumerate(blocks, 1):
+        if isinstance(block, Mapping) and block.get("release_id"):
+            before[str(block["release_id"])] = count
+    for entry in history:
+        rescaled_on = str(entry.get("replaced_release_id"))
+        if rescaled_on not in before:
+            raise IncrementError(
+                f"the effect-scale correction {entry.get('release_id')!r} rescaled release {rescaled_on!r}, which "
+                "no published increment, the release they were spliced onto, or an earlier correction made, so "
+                "which increments' rows it corrected is unknown"
+            )
+        count = before[rescaled_on]
+        before[str(entry.get("release_id"))] = count
+        for inc in published[:count]:
+            for item in entry.get("rescaled") or []:
+                if isinstance(item, Mapping) and isinstance(item.get("to"), Mapping):
+                    overlays[inc.number].setdefault(str(item.get("analysis_id")), {}).update(
+                        {str(k): str(v) for k, v in item["to"].items()})
+    return overlays
+
+
+def _as_folded(row: Mapping[str, str], rescaled: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
+    """An increment's row as the bundle holds it after the corrections published since: its scale columns theirs."""
+    expected = {k: v for k, v in row.items() if k != "analysis_index"}
+    expected.update({k: v for k, v in rescaled.get(row.get("analysis_id", ""), {}).items() if k in expected})
+    return expected
+
+
 def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[str, str]]],
                   bundle_order: list[str], later_drops: dict[str, int],
-                  superseded: Collection[str] = ()) -> tuple[list[str], list[int]]:
+                  superseded: Collection[str] = (),
+                  rescaled: Mapping[str, Mapping[str, str]] | None = None) -> tuple[list[str], list[int]]:
     """A published increment's rows are in the bundle, as declared, and its drops are excluded.
 
     Returns the errors and the positions its rows hold in `analyses.tsv`, which
@@ -1327,22 +1384,15 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
     except IncrementError as exc:
         return [f"{where}: {exc}"], []
     positions: list[int] = []
-    # An accepted effect-scale correction gives a row its corrected scale columns in the bundle, and changes
-    # no other cell: the increment's row keeps the values it declared (ADR 0046 §10).
-    from ogstores.correction_review import CorrectionReviewRefused, rescaled_columns
-    try:
-        rescaled = rescaled_columns(b.validation if isinstance(b.validation, Mapping) else None)
-    except CorrectionReviewRefused as exc:
-        return [f"{where}: {exc}"], []
     for r in rows:
         analysis_id = r.get("analysis_id", "")
         if analysis_id in superseded:
             continue
         found = bundle_rows.get(analysis_id) or []
-        expected = {k: v for k, v in r.items() if k != "analysis_index"}
+        # `rescaled`: the effect-scale corrections published after this increment (`rescaled_since`).
+        expected = _as_folded(r, rescaled or {})
         if found and EAF_SOURCE_COLUMN in found[0] and EAF_SOURCE_COLUMN not in expected:
             expected[EAF_SOURCE_COLUMN] = ""  # folded before the column's first use, so blank
-        expected.update({k: v for k, v in rescaled.get(analysis_id, {}).items() if k in expected})
         if analysis_id in later_drops:
             expected["exclude_from_build"] = "true"
             expected.pop("inclusion_reason", None)
@@ -1426,6 +1476,11 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
 
     registered = set(order)
     published_numbers = {inc.number for inc in increments if inc.status == "published"}
+    try:
+        rescaled = rescaled_since(b, increments)
+    except IncrementError as exc:
+        errors.append(str(exc))
+        rescaled = {}
     drop_owner: dict[str, int] = {}
     for inc in increments:
         if inc.status == "published":
@@ -1480,7 +1535,8 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
                 a for other in increments if other.number > inc.number and other.status == "published"
                 for a in other.superseding_ids
             }
-            fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later, superseded_ids)
+            fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later, superseded_ids,
+                                                   rescaled.get(inc.number))
             errors += fold_errors
             if positions and positions[0] <= last_position:
                 errors.append(
@@ -1511,6 +1567,10 @@ def admitted_later(b: Bundle, increments: list[Increment], number: int,
     for values in body:
         held.setdefault(dict(zip(header, values)).get("analysis_id", ""), []).append(dict(zip(header, values)))
     published = [inc for inc in increments if inc.status == "published"]
+    try:
+        rescaled = rescaled_since(b, increments)
+    except IncrementError:
+        rescaled = {}  # the contract reports it; nothing is freed by a guess
     freed: set[str] = set()
     for later in (inc for inc in published if inc.number > number and not inc.declares_correction):
         try:
@@ -1521,7 +1581,8 @@ def admitted_later(b: Bundle, increments: list[Increment], number: int,
             found = held.get(analysis_id) or []
             dropped = any(analysis_id in inc.drop_ids for inc in published if inc.number > later.number)
             ignored = {"analysis_index", *(("exclude_from_build", "inclusion_reason") if dropped else ())}
-            if len(found) == 1 and all(found[0].get(k) == v for k, v in rows[analysis_id].items() if k not in ignored):
+            expected = _as_folded(rows[analysis_id], rescaled.get(later.number, {}))
+            if len(found) == 1 and all(found[0].get(k) == v for k, v in expected.items() if k not in ignored):
                 freed.add(analysis_id)
     return frozenset(freed)
 

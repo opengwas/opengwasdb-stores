@@ -2725,12 +2725,74 @@ class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
         rows = [{**r, **cells} if r["analysis_id"] == analysis_id else r for r in reader]
         (self.root / "analyses.tsv").write_text(store_table(rows, tuple(reader.fieldnames or ())), encoding="utf-8")
 
-    def record_rescale(self, to: dict[str, str], analysis_id: str = "N1") -> None:
+    def record_rescale(self, to: dict[str, str], analysis_id: str = "N1", *, after: str = "release-1",
+                       release_id: str = RESCALED_ID) -> None:
+        """What publish-correction records: the release it rescaled (`after`) and the one it published."""
         record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8")) or {}
-        record["effect_scale_corrections"] = [{
-            "release_id": RESCALED_ID, "table": {"path": "corrections/effect-scale-20261227.tsv", "sha256": "c" * 64},
-            "rescaled": [{"analysis_id": analysis_id, "basis": "undo_sd", "factor": 2.5, "from": {}, "to": to}]}]
+        record.setdefault("effect_scale_corrections", []).append({
+            "release_id": release_id, "replaced_release_id": after,
+            "table": {"path": "corrections/effect-scale-20261227.tsv", "sha256": "c" * 64},
+            "rescaled": [{"analysis_id": analysis_id, "basis": "undo_sd", "factor": 2.5, "from": {}, "to": to}]})
         (self.root / "validation.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")
+
+    def rescale(self, analysis_id: str, *, after: str, release_id: str = RESCALED_ID, **counts: str) -> None:
+        """An accepted effect-scale correction of `analysis_id` to log odds, published on release `after`."""
+        corrected = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or",
+                     "original_sd_method": "binary_trait", "sample_size_kind": "case_control", "n_cases": "300",
+                     "n_controls": "700", **counts}
+        self.edit(analysis_id, **corrected)
+        self.record_rescale({**corrected, "original_sd": "", "original_sd_dispersion": ""}, analysis_id,
+                            after=after, release_id=release_id)
+
+    def replace(self, number: int, analysis_id: str, **counts: str) -> None:
+        """Increment `number` replaces `analysis_id` from a repaired source with corrected case counts, and publishes."""
+        from test_increments import ERRATUM, FAULT, read_rows, repaired
+        held = next(r for r in read_rows(self.root / "analyses.tsv") if r["analysis_id"] == analysis_id)
+        new = {**held, **{k: v for k, v in repaired(analysis_id).items() if k in ("source_file", "checksum")}, **counts}
+        directory = write_increment(self.root, number, rows=[new], columns=SCALE_BUNDLE_COLUMNS, erratum=ERRATUM,
+                                    replacements=[{**FAULT, "repaired": ["checksum", *counts],
+                                                   "analysis_ids": [analysis_id]}])
+        loaded = bundle.load(STORE_ID, registry_root=self.registry)
+        write_texts(directory, increment.superseded(loaded, increment.get(loaded, number)))
+        accept(directory)
+        self.assertEqual(self.errors(), [])
+        publish_increment(self.root, number, self.artifacts)
+
+    def test_a_correction_published_before_a_replacement_is_not_applied_over_it(self) -> None:
+        """OGS-00011's planned order: rescale, then a splice that replaces the rescaled Analysis."""
+        self.rescale("N1", after="release-1")
+        self.assertEqual(self.errors(), [])
+        self.replace(2, "N1", n_cases="350", n_controls="650")
+        self.assertEqual(self.errors(), [])
+
+    def test_a_correction_a_replacement_and_a_correction_each_apply_in_their_order(self) -> None:
+        self.rescale("N1", after="release-1", release_id="rescaled-1")
+        self.replace(2, "N1", n_cases="350", n_controls="650")
+        self.rescale("N1", after="release-2", release_id="rescaled-2", n_cases="360", n_controls="640")
+        self.assertEqual(self.errors(), [])
+        self.edit("N1", n_cases="350", n_controls="650")
+        self.assertTrue(any("'N1' is not folded" in e for e in self.errors()),
+                        "the later correction's counts are the bundle's")
+
+    def test_a_correction_placed_on_no_release_of_the_bundle_is_refused(self) -> None:
+        self.rescale("N1", after="a-release-no-increment-or-correction-made")
+        self.assertTrue(any("rescaled release 'a-release-no-increment-or-correction-made'" in e
+                            for e in self.errors()), self.errors())
+
+    def test_a_rescaled_retry_of_a_withdrawn_add_frees_the_withdrawn_increment(self) -> None:
+        from test_increments import write_mixed_increment
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, columns=SCALE_BUNDLE_COLUMNS, rows=[
+            {**row(a), **self.blank} for a in ("A1", "A2", "A3")] + [
+            {**row("X1", excluded="no_build_eligible_rows"), **self.blank}])
+        first = write_mixed_increment(self.root, number=1, columns=SCALE_BUNDLE_COLUMNS)
+        accept(first)
+        edit_increment(first, status="withdrawn")
+        accept(write_mixed_increment(self.root, number=2, columns=SCALE_BUNDLE_COLUMNS))
+        publish_increment(self.root, 2, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        self.rescale("N1", after="release-2")
+        self.assertEqual(self.errors(), [])
 
     def test_the_fixture_publishes_n1_through_an_increment(self) -> None:
         self.assertEqual(self.errors(), [])
@@ -2763,7 +2825,8 @@ class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
                      "n_controls": "700"}
         self.edit("A1", **corrected)
         self.assertTrue(any("'A1' is not folded" in e for e in self.errors()), "no correction is recorded yet")
-        self.record_rescale({**corrected, "original_sd": "", "original_sd_dispersion": ""}, analysis_id="A1")
+        self.record_rescale({**corrected, "original_sd": "", "original_sd_dispersion": ""}, analysis_id="A1",
+                            after="release-2")
         self.assertEqual(self.errors(), [])
         # What the correction's publication does: write the rescaled bundle's work files and record them,
         # the publisher after both Increments.
