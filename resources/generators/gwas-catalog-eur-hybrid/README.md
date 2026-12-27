@@ -13,6 +13,7 @@ release-eur-hybrid-quant-pilot-10.yaml the OGS-00005 quantitative Trial Store Re
 score-declarations.tsv                 reviewed INFO score declarations (derive_score_declarations.py, #176)
 maf-filter-exemptions.tsv              reviewed per-Analysis MAF-floor exemptions (#176)
 effect-placeholder-exclusions.tsv      reviewed effect-placeholder listing (#285)
+frequency-columns.tsv                  reviewed columns holding a study's own frequency under another name (#640)
 config-full.yaml, config-pilot-10.yaml, config-quant-pilot-10.yaml
                                        pre-#287 configs, kept as the history
                                        OGS-00011, OGS-00004 and OGS-00005 cite.

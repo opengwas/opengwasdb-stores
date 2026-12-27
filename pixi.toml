@@ -116,8 +116,15 @@ gawk = "*"
 #   pixi run -e gwas-vcf gwas-vcf-to-ssf --out-dir DIR --jobs 24 --grch37 FASTA \
 #     --grch38 FASTA --chain hg19ToHg38.over.chain.gz FILE.vcf.gz ...
 gwas-vcf-to-ssf = { cmd = "python3 -m manifest_generation.gwas_vcf_to_ssf" }
+# Give GRCh38 GWAS-SSF files that report no allele frequency the LD panel's (#640).
+# Each job holds the panel in memory, about 7 GB for Pan-UKB EUR.
+#
+#   pixi run -e gwas-vcf panel-frequency --panel PANEL/EUR --panel-id OGL-00007 \
+#     --out-dir DIR --jobs 24 --inputs TSV
+panel-frequency = { cmd = "python3 -m manifest_generation.panel_frequency" }
 # Its tests, which skip in every environment without the plugin, CI's included.
 test-gwas-vcf-to-ssf = { cmd = "python3 tests/gwas-vcf-to-ssf/test_gwas_vcf_to_ssf.py" }
+test-panel-frequency = { cmd = "python3 tests/panel-frequency/test_panel_frequency.py" }
 
 [feature.dev.dependencies]
 git = "*"
