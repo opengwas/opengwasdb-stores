@@ -836,8 +836,9 @@ def render_candidate(
             source_snapshot={
                 "inventory_snapshot_id": pipeline.config.base.inventory_snapshot_id,
                 "inventory_tsv_sha256": inventory_sha256,
-                "preflight_report": str(pipeline.preflight_report_path),
-                "resolver_receipt": str(pipeline.receipt_path),
+                # Copies kept by content: the next run rewrites the Work Root's (review blocker 9).
+                "preflight_report": str(pipeline.resolution_area.keep_evidence(pipeline.preflight_report_path)),
+                "resolver_receipt": str(pipeline.resolution_area.keep_evidence(pipeline.receipt_path)),
                 "resolver_receipt_sha256": receipt_sha256,
             },
             resolver=declared_resolver(pipeline, resolver_block),
@@ -1320,8 +1321,8 @@ def render_shared_increment(
             "source_collection_id": base.source_collection_id,
             "inventory_snapshot_id": base.inventory_snapshot_id,
             "inventory_tsv_sha256": sha256_file(source.inventory_path),
-            "preflight_report": str(source.preflight_report_path),
-            "resolver_receipt": str(source.receipt_path),
+            "preflight_report": str(source.resolution_area.keep_evidence(source.preflight_report_path)),
+            "resolver_receipt": str(source.resolution_area.keep_evidence(source.receipt_path)),
             "resolver_receipt_sha256": sha256_file(source.receipt_path),
             "resolver": {"argv": resolver_block.get("argv"), "settings_digest": resolver_block["settings_digest"],
                          **({"settings_formula": resolver_block["settings_formula"]}

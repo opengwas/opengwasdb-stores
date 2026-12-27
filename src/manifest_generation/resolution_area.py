@@ -88,6 +88,9 @@ RESOLUTION_ROOT_CONFIG_KEY: str = "resolution_root"
 LOCK_FILENAME = ".lock"
 CHECKPOINT_DIRNAME = "checkpoint"
 RECORDS_DIRNAME = "records"
+#: Copies of the receipts and preflight reports an Increment names, kept by content so a
+#: later run's work files never change what an emitted declaration recorded.
+EVIDENCE_DIRNAME = "evidence"
 #: The keys of one receipt entry, as :meth:`KeptRecord.as_receipt_entry` writes it.
 RECEIPT_ENTRY_KEYS: frozenset[str] = frozenset({"fingerprint_digest", "record_sha256", "record"})
 
@@ -326,6 +329,25 @@ class ResolutionArea:
         except SafeWriteError as exc:
             raise ResolutionAreaError(f"cannot keep {source}: {exc}") from exc
         return kept
+
+    def keep_evidence(self, source: Path) -> Path:
+        """Keep a copy of ``source`` under its sha256, and return the copy's path.
+
+        A receipt or report a declaration names is the copy: the run's own file is
+        rewritten by the next run in its Work Root. An existing copy holds the same bytes by
+        construction, so it is reused, never replaced.
+        """
+        data = Path(source).read_bytes()
+        target = self.root / EVIDENCE_DIRNAME / f"{hashlib.sha256(data).hexdigest()}{Path(source).suffix}"
+        if target.exists():
+            if target.read_bytes() != data:
+                raise ResolutionAreaError(f"kept evidence {target} holds other bytes than its name; refusing it")
+            return target
+        try:
+            atomic_write_bytes(target, data, self.root)
+        except SafeWriteError as exc:
+            raise ResolutionAreaError(f"cannot keep {source}: {exc}") from exc
+        return target
 
     def read_kept(self, kept: KeptRecord) -> bytes:
         """The bytes of one kept record, refused if missing or not what it was bound as."""

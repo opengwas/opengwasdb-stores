@@ -292,6 +292,22 @@ class SharedHybridIncrementTests(unittest.TestCase):
         loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
         return plan_increment(loaded, 1, artifacts, source_format="0.3.0")
 
+    def test_the_declaration_names_copies_a_later_run_cannot_change(self) -> None:
+        """Receipts and preflight reports are kept by content when emitted (review blocker 9)."""
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        declaration = yaml.safe_load((self.increment_dir() / "increment.yaml").read_text(encoding="utf-8"))
+        work = self.fixture.work_root / STORE_ID / "increment" / "sources"
+        for source in declaration["source_snapshot"]["sources"]:
+            receipt = Path(source["resolver_receipt"])
+            collection = source["source_collection_id"]
+            self.assertEqual(receipt.parent, self.fixture.resolution_root / collection / "evidence")
+            self.assertEqual(receipt.name, f"{source['resolver_receipt_sha256']}.json")
+            # The next resolve rewrites the run's own receipt; the recorded copy is untouched.
+            (work / collection / "resolver" / "resolution_receipt.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(_sha256_bytes(receipt.read_bytes()), source["resolver_receipt_sha256"])
+            self.assertTrue(Path(source["preflight_report"]).is_relative_to(self.fixture.resolution_root / collection))
+
     def test_a_published_increment_adds_its_collections_to_the_stores_sources(self) -> None:
         result = self.shared(("GCST90000004", "ieu-a-1"))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
