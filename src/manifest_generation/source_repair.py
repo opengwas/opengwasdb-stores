@@ -102,6 +102,7 @@ function refuse_ratio() {
 }
 BEGIN { RS="\r?\n"; FS=OFS="\t"; failed=0 }
 NR == 1 {
+  header_fields=NF
   split("beta odds_ratio standard_error ci_lower ci_upper effect_allele_frequency p_value", names, " ")
   for (i=1; i<=NF; i++) for (j in names) if ($i == names[j]) at[names[j]] = (names[j] in at) ? "many" : i
   for (j in names) one(names[j])
@@ -114,10 +115,7 @@ NR == 1 {
   printf "%s%s", $0, RT; next
 }
 {
-  if (NF != header_fields) {
-    if (NR == 2) header_fields = NF
-    if (NF != header_fields) { print "line " NR " has " NF " fields, expected " header_fields > "/dev/stderr"; failed=1; exit 1 }
-  }
+  if (NF != header_fields) { print "line " NR " has " NF " fields, expected " header_fields > "/dev/stderr"; failed=1; exit 1 }
   rows_read++
   if (repair == "se_from_p") {
     p_valid = numeric($at["p_value"]); p = p_valid ? strtonum($at["p_value"]) : -1

@@ -158,6 +158,16 @@ class SourceRepair(unittest.TestCase):
         self.assertIn("overwrite the input", error)
         self.assertEqual(sha256(source), before)
 
+    def test_a_ragged_source_row_is_refused(self) -> None:
+        source = self.dir / "ragged.h.tsv.gz"
+        with gzip.open(source, "wt") as handle:
+            handle.write("\t".join(COLUMNS) + "\n1\t20\n")
+        table = self.write_review([("A1", source, "se_from_p", "", "", "PMID 1", "reviewed")])
+        code, error = self.invoke(table, self.dir / "out")
+        self.assertEqual(code, 2)
+        self.assertIn("expected 14", error)
+        self.assertFalse((self.dir / "out" / "A1.h.tsv.gz").exists())
+
     def test_se_from_p_keeps_rows_it_cannot_derive_and_records_every_kind(self) -> None:
         source = self.write_source([
             dict(beta="1.959963984540054", standard_error="0.1", ci_lower="1.7", ci_upper="2.2",
@@ -179,7 +189,8 @@ class SourceRepair(unittest.TestCase):
                  effect_allele_frequency="0.45", p_value="not-a-number", rsid="rs6", n="1005", z_score="1",
                  chromosome="6", base_pair_location="60", effect_allele="C", other_allele="G"),
         ])
-        original = list(csv.DictReader(gzip.open(source, "rt"), delimiter="\t"))
+        with gzip.open(source, "rt", newline="") as handle:
+            original = list(csv.DictReader(handle, delimiter="\t"))
         original_sha = sha256(source)
         record, rows = self.repair(source)
 
