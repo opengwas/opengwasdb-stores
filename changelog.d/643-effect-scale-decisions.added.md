@@ -20,3 +20,7 @@
   `analyses.tsv`. An Increment's replacement from a repaired copy carries its row, and the fold
   adds it, creating the file if the bundle has none, so a repair published as an Increment leaves
   the bundle rebuildable.
+- The Analysis Catalog carries each Analysis's `eaf_source` (`study`, or `reference_panel` when
+  some or all of its frequencies are the LD panel's) and `se_from_p_value` (the fraction of its
+  scanned rows whose SE was derived from P), read from its Store's `analyses.tsv` with the other
+  built measurements, NULL for a Store built before them (#643).
