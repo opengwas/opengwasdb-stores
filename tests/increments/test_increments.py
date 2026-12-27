@@ -1325,5 +1325,41 @@ class TestTheFoldOfReplacementsAndReadmissions(IncrementTestCase):
         self.assertEqual(self.errors(), [])
 
 
+class TestTheRouteChecksReplacementsApartFromDrops(IncrementTestCase):
+    """`increment_changes` holds a splice's report to the declaration, a replacement never read as a drop (#643)."""
+
+    def test_the_report_names_replacements_apart_from_drops_and_adds(self) -> None:
+        root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+            row("X2", excluded="ancestry_unassigned"),
+        ])
+        materialise_work(root, self.artifacts)
+        accept(write_mixed_increment(root))
+        self.assertEqual(amendment.increment_changes(self.load(), 1, self.artifacts), [])
+        # The engine's report: a replaced id is both added and dropped, and listed as replaced (ADR 0112 §1).
+        report = {"added": ["N1", "A1", "X1"], "replaced": ["A1"], "dropped": ["A2", "A1"], "n_analyses_after": 4}
+        self.assertEqual(amendment.increment_changes(self.load(), 1, self.artifacts, splice_report=report), [])
+        for wrong, fragment in (
+            ({**report, "dropped": ["A2"]}, "the splice dropped ['A2'], not the declared drops ['A2'] and replacements ['A1']"),
+            ({**report, "replaced": []}, "the splice replaced [], not the declared ['A1']"),
+            ({k: v for k, v in report.items() if k != "replaced"}, "must list `replaced`"),
+            ({**report, "added": ["N1", "A1"]}, "added"),
+            ({**report, "n_analyses_after": 5}, "n_analyses_after"),
+        ):
+            with self.subTest(fragment=fragment):
+                changes = amendment.increment_changes(self.load(), 1, self.artifacts, splice_report=wrong)
+                self.assertTrue(any(fragment in c for c in changes), changes)
+
+    def test_an_ordinary_report_without_replaced_is_read_as_before(self) -> None:
+        root = write_hybrid_bundle(self.registry)
+        materialise_work(root, self.artifacts)
+        accept(write_increment(root, drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}]))
+        report = {"added": ["N1"], "dropped": ["A2"], "n_analyses_after": 2}
+        self.assertEqual(amendment.increment_changes(self.load(), 1, self.artifacts, splice_report=report), [])
+        changes = amendment.increment_changes(self.load(), 1, self.artifacts,
+                                              splice_report={**report, "replaced": ["A1"]})
+        self.assertTrue(any("the splice replaced ['A1'], not the declared []" in c for c in changes), changes)
+
+
 if __name__ == "__main__":
     unittest.main()

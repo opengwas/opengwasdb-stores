@@ -843,7 +843,11 @@ def increment_changes(
     ]
     refused = {r["analysis_id"] for r in inc_rows} - set(added)
     dropped = set(inc.drop_ids)
-    expected_order = [a for a in old_rows if a not in dropped] + added
+    # A replacement is dropped and added in one splice; a re-admission leaves the excluded set
+    # (ADR 0046 §8, §11). Both are kept apart from the drops so neither reads as one.
+    replaced = set(inc.replaced_ids)
+    readmitted = set(inc.readmitted_ids)
+    expected_order = [a for a in old_rows if a not in dropped | replaced] + added
     if new_order != expected_order:
         changes.append(
             f"{store_id}: increment {name}: the folded membership is {len(new_order)} Analyses in another "
@@ -851,12 +855,12 @@ def increment_changes(
         )
     for analysis_id, before in old_rows.items():
         after = new_rows.get(analysis_id)
-        if after is None or analysis_id in dropped:
+        if after is None or analysis_id in dropped | replaced:
             continue
         keep = {k: v for k, v in before.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
         if keep != {k: v for k, v in after.items() if k != manifest.ANALYSIS_INDEX_COLUMN}:
             changes.append(f"{store_id}: increment {name}: kept analysis {analysis_id!r} changed")
-    expected_excluded = old_excluded | dropped | refused
+    expected_excluded = (old_excluded - readmitted) | dropped | refused
     if new_excluded != expected_excluded:
         changes.append(
             f"{store_id}: increment {name}: the folded exclusions differ from the published ones by "
@@ -867,17 +871,28 @@ def increment_changes(
             if not isinstance(splice_report.get(key), list):
                 return [*changes, f"{store_id}: increment {name}: the splice report must list `{key}`, even empty; "
                         f"it gives {splice_report.get(key)!r}"]
+        if (replaced or "replaced" in splice_report) and not isinstance(splice_report.get("replaced"), list):
+            return [*changes, f"{store_id}: increment {name}: the splice report must list `replaced` for an "
+                    f"increment that replaces; it gives {splice_report.get('replaced')!r}"]
         reported_added = set(splice_report["added"])
         reported_dropped = set(splice_report["dropped"])
+        reported_replaced = set(splice_report.get("replaced") or [])
+        if reported_replaced != replaced:
+            changes.append(
+                f"{store_id}: increment {name}: the splice replaced {sorted(reported_replaced)}, "
+                f"not the declared {sorted(replaced)}"
+            )
         if reported_added != set(added):
             changes.append(
                 f"{store_id}: increment {name}: the splice added {sorted(reported_added)}, "
                 f"not the declared {sorted(added)}"
             )
-        if reported_dropped != dropped:
+        if reported_dropped != dropped | replaced:
+            declared = f"the declared {sorted(dropped)}" if not replaced else (
+                f"the declared drops {sorted(dropped)} and replacements {sorted(replaced)}"
+            )
             changes.append(
-                f"{store_id}: increment {name}: the splice dropped {sorted(reported_dropped)}, "
-                f"not the declared {sorted(dropped)}"
+                f"{store_id}: increment {name}: the splice dropped {sorted(reported_dropped)}, not {declared}"
             )
         if splice_report.get("n_analyses_after") != len(new_order):
             changes.append(

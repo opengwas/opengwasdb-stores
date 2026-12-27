@@ -301,6 +301,33 @@ def _records(
     return prior, records, splice
 
 
+def _superseding_entries(change: increment.Increment) -> dict[str, list[dict[str, Any]]]:
+    """The replaced and re-admitted Analyses, one entry per id, apart from the drops (ADR 0046 §8, §11).
+
+    Empty for an increment that declares neither, so its record is as before.
+    """
+    entries: dict[str, list[dict[str, Any]]] = {}
+    for key, declared, fields in (
+        ("replaced", change.replacements, ("fault", "issue", "case_counts_corrected")),
+        ("readmitted", change.readmissions, ("changed", "evidence")),
+    ):
+        listed = [
+            {"analysis_id": analysis_id, **{f: entry[f] for f in fields if f in entry}}
+            for entry in declared for analysis_id in entry.get("analysis_ids") or []
+        ]
+        if listed:
+            entries[key] = listed
+    return entries
+
+
+def _erratum(change: increment.Increment) -> Any:
+    """The declared erratum, which lists every replacement by id (ADR 0046 §11)."""
+    erratum = change.document.get("erratum")
+    if change.replaced_ids and isinstance(erratum, dict):
+        return {**erratum, "replaced": list(change.replaced_ids)}
+    return erratum
+
+
 def _receipt(
     b: bundle.Bundle, change: increment.Increment, root: Path, staged: Path, new: dict, report: dict,
     prior: dict, records: dict, work: dict, status: str, warnings: list[str],
@@ -358,7 +385,8 @@ def _receipt(
         "reason": change.document["reason"],
         "added": report["added"],
         "dropped": [dict(drop) for drop in change.drops],
-        "erratum": change.document.get("erratum"),
+        "erratum": _erratum(change),
+        **_superseding_entries(change),
         **{key: report[key] for key in counts},
         "rsid_changes": sum(name.get("field") == "rsid" for name in names),
         "source_alid_changes": sum(name.get("field") == "source_alid" for name in names),
