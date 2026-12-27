@@ -1043,7 +1043,7 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 |---|---|---|
 | `increment` | Yes | Its number, equal to the directory's. |
 | `store_id` | Yes | The bundle's id. |
-| `status` | Yes | `candidate` → `accepted` → `published`; `candidate` or `accepted` → `withdrawn`. A bundle has at most one open (`candidate` or `accepted`) increment, and its own Release Status stays `validated`. |
+| `status` | Yes | `candidate` → `accepted` → `published`; `candidate` or `accepted` → `withdrawn`. A bundle has at most one open (`candidate` or `accepted`) increment, and its own Release Status stays `validated`. An open increment's drops must be admitted Analyses, and each replacement or re-admission it declares must be carried as a row, whether or not it has an `analyses.tsv`. A withdrawn one keeps its shape checks, and its ids stay held, except the replacements and re-admissions it declared and carried and the adds a later verified publication admitted (`increment.admitted_later`); its drops are history. So a retry of it can publish (#626, #643). |
 | `reason` | Yes | Why the increment is made. |
 | `created_at` | Yes | When it was emitted. |
 | `generator` | When it adds rows | `commands` that produced it, in order, and the generator's `version`. |

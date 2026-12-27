@@ -1126,11 +1126,11 @@ def write_mixed_increment(root: Path, *, rows: list[dict[str, str]] | None = Non
                           replacements: list[dict[str, Any]] | None = None,
                           readmissions: list[dict[str, Any]] | None = None,
                           drops: list[dict[str, Any]] | None = None, superseded: bool = True,
-                          **declaration: Any) -> Path:
+                          number: int = 1, **declaration: Any) -> Path:
     """An increment that adds N1, replaces A1, re-admits X1 and drops A2, with its superseded rows kept."""
     declaration.setdefault("erratum", ERRATUM)
     directory = write_increment(
-        root, rows=rows if rows is not None else [row("N1"), repaired("A1"), repaired("X1")],
+        root, number, rows=rows if rows is not None else [row("N1"), repaired("A1"), repaired("X1")],
         drops=drops if drops is not None else [
             {"analysis_id": "A2", "reason": "P is a joint test (joint_2df), not the 1-df Wald test", "defect": True}],
         replacements=replacements if replacements is not None else [{**FAULT, "analysis_ids": ["A1"]}],
@@ -1139,7 +1139,7 @@ def write_mixed_increment(root: Path, *, rows: list[dict[str, str]] | None = Non
     )
     if superseded:
         b = bundle.load(root.name, registry_root=root.parent)
-        write_texts(directory, increment.superseded(b, increment.get(b, 1)))
+        write_texts(directory, increment.superseded(b, increment.get(b, number)))
     return directory
 
 
@@ -1246,6 +1246,30 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
             row("N1"), {**repaired("A1"), "eaf_source": "panel"}, repaired("X1")])
         self.assert_refused("the replacement of 'A1' changes eaf_source, where its EAF comes from: a "
                             "replacement keeps it, and only a re-admission sets it")
+
+    def test_a_withdrawn_mixed_increment_leaves_its_retry_free_to_publish(self) -> None:
+        first = write_mixed_increment(self.root)
+        accept(first)
+        edit_increment(first, status="withdrawn")
+        retry = write_mixed_increment(self.root, number=2)
+        accept(retry)
+        self.assertEqual(self.errors(), [])
+        publish(self.root, 2, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        # The withdrawn history keeps its structural checks.
+        edit_increment(first, replacements=[{"issue": "#643", "analysis_ids": ["A1"]}])
+        self.assert_refused("increment 0001: each replacement needs `fault`")
+
+    def test_a_declaration_with_no_rows_names_each_missing_id(self) -> None:
+        for name, rows in (("no analyses.tsv", []), ("a header only", None)):
+            with self.subTest(name):
+                shutil.rmtree(self.root / "increments", ignore_errors=True)
+                directory = write_mixed_increment(self.root, rows=[], superseded=False)
+                if rows is None:
+                    write_texts(directory, table_texts([]))
+                accept(directory)
+                self.assert_refused("increment 0001: declares 'A1' but carries no row for it")
+                self.assert_refused("increment 0001: declares 'X1' but carries no row for it")
 
     def test_a_dropped_analysis_never_comes_back_by_re_admission(self) -> None:
         accept(write_increment(self.root, rows=[], drops=[{"analysis_id": "A3", "reason": "z", "defect": True}],

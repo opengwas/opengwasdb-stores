@@ -1107,9 +1107,13 @@ def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered:
 
 
 def _check_drops(inc: Increment, ids: list[str], admitted_in_bundle: set[str]) -> list[str]:
-    """An open increment drops only Analyses the bundle admits, and none it adds itself."""
+    """An open increment drops only Analyses the bundle admits, and none it adds itself.
+
+    A published increment is held to its fold instead, and a withdrawn one's
+    drops are history: a retry may already have published them.
+    """
     where = f"increment {directory_name(inc.number)}"
-    if inc.status == "published":
+    if not inc.is_open:
         return []
     errors = [f"{where}: drops {a!r}, which it also adds" for a in inc.drop_ids if a in ids]
     errors += [
@@ -1251,13 +1255,18 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
         }
         replacing = (corrections or {}).get(inc.number, frozenset())
         if inc.status == "withdrawn":
-            replacing = (withdrawn or {}).get(inc.number, frozenset())
+            # Its declared replacements and re-admissions that its rows carry, and its adds a
+            # later verified publication admitted, as for a withdrawn correction (#626, #643).
+            carried = frozenset(_safe_ids(inc))
+            replacing = (withdrawn or {}).get(inc.number, frozenset()) | (
+                frozenset(inc.superseding_ids) & carried) | admitted_later(b, increments, inc.number, carried)
         row_errors, ids, added = _check_rows(b, inc, header, others - replacing, admitted)
         errors += row_errors
         errors += _check_drops(inc, ids, admitted)
-        if inc.is_open and ids:
+        if inc.is_open and inc.superseding_ids:
+            # Run on an absent or empty table too: each declared id names its missing row.
             try:
-                _, inc_rows = inc.rows()
+                _, inc_rows = inc.rows() if inc.adds_rows else ([], [])
             except IncrementError:
                 inc_rows = []
             errors += _check_superseding(b, inc, header, inc_rows, bundle_rows, admitted, drop_owner)
@@ -1283,6 +1292,41 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
                 )
             last_position = max([last_position, *positions])
     return _Contract(errors, header, rows, frozenset(admitted))
+
+
+def admitted_later(b: Bundle, increments: list[Increment], number: int,
+                   carried: frozenset[str]) -> frozenset[str]:
+    """The ids withdrawn increment `number` carried that the bundle holds only from a later ordinary publication.
+
+    Withdrawal is the remedy for a mixture or a refused increment, so its
+    ordinary new add stays free once a later published increment admits or
+    refuses that id. The admission is proved here: the later increment
+    declares no correction, and the bundle's one row for the id is that
+    increment's row, apart from `analysis_index` and, after a later published
+    drop, its two exclusion columns. An id the bundle held before, or holds by
+    any other row, frees nothing.
+    """
+    try:
+        header, body = _read_table(b.analyses_path)
+    except (IncrementError, OSError):
+        return frozenset()
+    held: dict[str, list[dict[str, str]]] = {}
+    for values in body:
+        held.setdefault(dict(zip(header, values)).get("analysis_id", ""), []).append(dict(zip(header, values)))
+    published = [inc for inc in increments if inc.status == "published"]
+    freed: set[str] = set()
+    for later in (inc for inc in published if inc.number > number and not inc.declares_correction):
+        try:
+            rows = {r.get("analysis_id", ""): r for r in later.rows()[1]} if later.adds_rows else {}
+        except IncrementError:
+            continue
+        for analysis_id in carried & rows.keys():
+            found = held.get(analysis_id) or []
+            dropped = any(analysis_id in inc.drop_ids for inc in published if inc.number > later.number)
+            ignored = {"analysis_index", *(("exclude_from_build", "inclusion_reason") if dropped else ())}
+            if len(found) == 1 and all(found[0].get(k) == v for k, v in rows[analysis_id].items() if k not in ignored):
+                freed.add(analysis_id)
+    return frozenset(freed)
 
 
 def _safe_ids(inc: Increment) -> list[str]:
@@ -1610,6 +1654,7 @@ def _sidecar_ids(path: Path) -> list[str]:
 
 
 __all__ = [
+    "admitted_later",
     "ACCEPTANCE_KEYS",
     "CORRECTIONS_KEY",
     "READMISSIONS_KEY",
