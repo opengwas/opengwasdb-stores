@@ -45,6 +45,7 @@ from manifest_generation.p_value_tests import EFFECT_SCALE_DECISION_COLUMNS, rea
 from manifest_generation.selection import parse_selection
 from manifest_generation.source_inventory import read_inventory
 from manifest_generation.source_repair import REPAIRS
+from manifest_generation.providers.gwas_catalog import derive_effect_scale_decisions
 
 from test_phase_b_candidate import (  # sibling suite's fixture helpers
     FROZEN_AT,
@@ -343,13 +344,31 @@ class EffectScaleDecisionTests(unittest.TestCase):
             ("GCST90000004\tlog_or\t\t30\t\tPMID\tr\n", "both blank or both given"),
             ("GCST90000004\tlog_or\t\t0\t5\tPMID\tr\n", "n_cases must be a positive whole number"),
             ("GCST90000004\tlog_or\t\t\t\t\tr\n", "source must be non-empty"),
-            ("GCST90000004\tlog_hazard\t\t\t\tPMID\tr\n", "no distinct method tier"),
         ):
             with self.subTest(rows=rows):
                 bad = self.fixture(f"bad{abs(hash(rows))}")
                 bad.decide(rows)
                 with self.assertRaisesRegex(CandidateError, expected):
                     load_candidate_configuration(bad.fixture.config_path, REPO_ROOT)
+
+    def test_a_log_hazard_no_tier_stores_takes_what_the_rescale_writes(self) -> None:
+        decided = self.fixture()
+        held, _, _ = decided.run()
+        decided.again()
+        decided.decide("GCST90000002\tlog_hazard\t\t120\t5880\tPMID 5\tCox model\n")
+        analyses, _, manifest = decided.run()
+        self.assertEqual({r["analysis_id"]: r for r in manifest}["GCST90000002"]["stored_effect_scale"], "log_hazard")
+        self.assertEqual({k: analyses["GCST90000002"][k] for k in SCALE_COLUMNS},
+                         _rescaled(held["GCST90000002"], "log_hazard", ("120", "5880")))
+
+    def test_an_sd_scale_no_tier_stores_is_refused(self) -> None:
+        bare = self.fixture()
+        document = yaml.safe_load(bare.fixture.config_path.read_text())
+        del document["defaults"]["by_study_design"]["quantitative"]
+        bare.fixture.config_path.write_text(yaml.safe_dump(document))
+        bare.decide("GCST90000004\tsd\t\t\t\tPMID\tr\n")
+        with self.assertRaisesRegex(CandidateError, "GCST90000004.*no distinct method tier"):
+            load_candidate_configuration(bare.fixture.config_path, REPO_ROOT)
 
     def test_counts_from_both_reviewed_tables_are_refused(self) -> None:
         both = self.fixture()
@@ -381,6 +400,46 @@ class EffectScaleDecisionTests(unittest.TestCase):
         contract = json.loads((plain.fixture.work_root / STORE_ID / "resolver" / "resolution_receipt.json")
                               .read_text())["contract"]
         self.assertFalse({"effect_scale_decisions", "hits_decisions"} & set(contract))
+
+
+class CommittedTablesTests(unittest.TestCase):
+    """OGS-00011's tables are the owner's review, and a rebuild under them is what the rescale gave."""
+
+    ROOT = "resources/generators/gwas-catalog-eur-hybrid/"
+
+    def test_the_committed_tables_are_derived_from_the_review(self) -> None:
+        self.assertEqual(derive_effect_scale_decisions.main(["--repo-root", str(REPO_ROOT), "--check"]), 0)
+
+    def test_every_rescaled_analysis_is_decided_as_the_rescale_corrected_it(self) -> None:
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
+        rescaled = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/rescale-ogs-00011.tsv")
+        self.assertEqual(len(rescaled), 224)
+        for row in rescaled:
+            decision = decided[row["analysis_id"]]
+            held = published[row["analysis_id"]]
+            self.assertEqual(decision.scale, row["stored_effect_scale"])
+            self.assertEqual(decision.repair, {"undo_sd": "", "linear_0_1": "linear_0_1"}[row["basis"]])
+            self.assertEqual((decision.n_cases, decision.n_controls),
+                             (row["n_cases"] or held["n_cases"], row["n_controls"] or held["n_controls"]))
+        # GCST90029005: the rescale multiplied its stored SE by 1/(k(1-k)) = 4.279; a rebuild takes
+        # that factor from its repaired copy, never from the original.
+        self.assertEqual(decided["GCST90029005"].repair, "linear_0_1")
+
+    def test_the_full_release_config_names_both_tables_and_loads_them(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = FixtureBuilder(Path(tmp)).build()
+            document = yaml.safe_load(fixture.config_path.read_text())
+            for key, name in (("effect_scale_decisions", "effect-scale-decisions.tsv"),
+                              ("hits_decisions", "hits-decisions.tsv")):
+                document["release_policy"][key] = self.ROOT + name
+            fixture.config_path.write_text(yaml.safe_dump(document))
+            config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
+        self.assertEqual(len(config.effect_scale_decisions), 243)
+        self.assertEqual(len(config.hits_decisions), 38)
+        release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
+        self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
+        self.assertEqual(release["release_policy"]["hits_decisions"], self.ROOT + "hits-decisions.tsv")
 
 
 class ScreenReadsTheSameTableTests(unittest.TestCase):

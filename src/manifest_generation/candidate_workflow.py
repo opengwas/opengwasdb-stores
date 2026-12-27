@@ -103,6 +103,7 @@ from manifest_generation.safe_write import atomic_write_bytes
 from manifest_generation.source_inventory import (
     INVENTORY_COLUMNS,
     InventoryError,
+    MethodTier,
     SourceInventoryRow,
     duplicate_content_groups,
 )
@@ -680,7 +681,10 @@ def decided_tier(analysis_id: str, tier: Any, config: "CandidateConfiguration") 
     """The method tier an Analysis is built through: its study design's, unless
     ``release_policy.effect_scale_decisions`` names another scale, when it is the one tier that
     stores that scale (ADR 0046 §9). A decided log odds therefore takes the case-control
-    tier's ``binary_trait`` and ``case_control``, as ``rescale-effects`` writes them."""
+    tier's ``binary_trait`` and ``case_control``, as ``rescale-effects`` writes them. A log
+    scale no tier stores (a log hazard in a release of odds ratios) takes exactly what
+    ``rescale-effects`` writes for it: that scale on both sides, ``binary_trait`` and
+    ``case_control``. An SD scale no tier stores, or a scale two distinct tiers store, is refused."""
     decision = config.effect_scale_decisions.get(analysis_id)
     if decision is None or (tier is not None and tier.stored_effect_scale == decision.scale):
         return tier
@@ -688,6 +692,12 @@ def decided_tier(analysis_id: str, tier: Any, config: "CandidateConfiguration") 
         {(t.stored_effect_scale, t.original_effect_scale, t.original_sd_method, t.sample_size_kind): t
          for t in config.base.method_tiers.values() if t.stored_effect_scale == decision.scale}.items()
     )
+    if not storing and decision.scale in _LOG_SCALES:
+        return MethodTier(
+            study_design=tier.study_design if tier is not None else "",
+            stored_effect_scale=decision.scale, original_effect_scale=decision.scale,
+            original_sd_method="binary_trait", sample_size_kind="case_control",
+        )
     if len(storing) != 1:
         raise CandidateError(
             f"{analysis_id}: release_policy.effect_scale_decisions builds it on {decision.scale}, but "
@@ -695,6 +705,10 @@ def decided_tier(analysis_id: str, tier: Any, config: "CandidateConfiguration") 
             "store that scale; declare exactly one"
         )
     return storing[0][1]
+
+
+#: The log scales, whose Analyses have no phenotype SD (opengwasdb ``effect_rescale._LOG_SCALES``).
+_LOG_SCALES: frozenset[str] = frozenset({"log_or", "log_hazard"})
 
 
 def _require_exclusion_for_case_count_override(config: "CandidateConfiguration") -> None:
