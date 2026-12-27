@@ -101,7 +101,12 @@ def plan_increment(
         # The parent's table describes the parent's Analyses. An Increment admitting none of
         # them completes without it; one admitting a name it holds is refused, never given
         # the parent's decision for an Analysis it builds anew (#618).
-        overlap = sorted(set(parent_not_imputed) - set(bundle.not_imputed_unbuilt(parent_not_imputed, change.rows()[1])))
+        # The Increment's own decisions (sidecars/not_imputed.json) are given to its completion,
+        # so a name it decides itself is not the parent's to refuse (review blocker 5).
+        own = increment.own_not_imputed(change)
+        overlap = sorted(
+            set(parent_not_imputed) - set(bundle.not_imputed_unbuilt(parent_not_imputed, change.rows()[1])) - set(own)
+        )
         if replacing := [a for a in overlap if a in set(change.replaced_ids)]:
             raise ValueError(
                 f"{release.store_id} increment {number_label} replaces {', '.join(replacing)}, which the parent's "
@@ -116,6 +121,7 @@ def plan_increment(
             )
         steps.extend(_increment_steps(
             release, root, stem, build_manifest, completed, parent, source_record, cpra=cpra,
+            own_not_imputed=change.root / increment.SIDECARS_DIRNAME / increment.NOT_IMPUTED_NAME if own else None,
         ))
 
     steps.append(_splice_step(release, change, stem, parent, staged, completed, source_record, refs))
@@ -133,6 +139,7 @@ def plan_increment(
 def _increment_steps(
     release: bundle.Bundle, root: Path, stem: str, build_manifest: Path,
     completed: Path, parent: Path, source_record: Path, *, cpra: bool,
+    own_not_imputed: Path | None = None,
 ) -> list[plan.Step]:
     owned = ("store-id", "release-id", "increment-of", "source-record", "admission-record", "overwrite", "resume")
     for phase in ("build", "complete"):
@@ -183,6 +190,14 @@ def _increment_steps(
         for path in complete.inputs
         if path != staged_not_imputed
     ]
+    if own_not_imputed is not None:
+        if f"--{plan.NOT_IMPUTED_FLAG}" in complete_argv:
+            raise ValueError(
+                f"{release.store_id} complete.options passes its own --{plan.NOT_IMPUTED_FLAG}, so the Increment's "
+                f"{increment.SIDECARS_DIRNAME}/{increment.NOT_IMPUTED_NAME} cannot be given to its completion"
+            )
+        complete_argv.extend((f"--{plan.NOT_IMPUTED_FLAG}", str(own_not_imputed)))
+        complete_inputs.append(own_not_imputed)
     ld_panel = _required_path_option(complete_argv, "--ld-panel")
     if ld_panel not in complete_inputs:  # a Hybrid's plan already names it (#627)
         complete_inputs.append(ld_panel)

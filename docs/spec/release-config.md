@@ -43,6 +43,7 @@ left every other key of theirs unchanged.
 | `description` | Yes | Prose for `release.yaml`. |
 | `notes` | No | Prose; the candidate's own evidence notes follow it in `release.yaml`. |
 | `source_collection` | Yes | The Source Collection and its files (below). |
+| `shared_hybrid` | No | `true` declares a Shared Hybrid (ADR 0046 §1): a Hybrid of unrelated studies in one ancestry, whose Increments may take Analyses from several Source Collections, each through its own release config that also declares it (`generate-candidate --increment --collection-config`). A YAML boolean, and refused unless `build.layout` is `hybrid` and `release_policy.selection_superpopulation` is one superpopulation: a Shared Hybrid has one ancestry, so a `multi-ancestry` one is refused by name. Absent or `false` keeps the one-source rule. The emitted `release.yaml` records it as `shared_hybrid: {ancestry: <superpopulation>}`, and that record, not the config, is what `bundle-check` and an Increment are held to. It changes no resolver setting, so declaring it leaves the bundle's settings digest as it was; its receipt contract gains `shared_policy_digest`, `collection_policy` and `redistribution`. |
 | `selection` | Yes | The Selection, in #283's grammar: exactly one of `all: true`, `analyses: [...]` or `where: {...}`, with an optional `expect_rows` membership bound. |
 | `build` | Yes | The Build Recipe shape `build.yaml` carries (below). |
 | `completion` | No | For a reference-completed release, the recipe and the LD panel it completes against (below, #340, ADR 0037). |
@@ -68,6 +69,26 @@ left every other key of theirs unchanged.
 | `connectors.source_metadata_table`, `connectors.acquisition_manifest` | No; both or neither | The connector files freeze reads. Absent when the config names only an already frozen inventory. |
 | `inventory.snapshot_id` | Yes | The frozen Source Inventory's snapshot id. |
 | `inventory.directory` | Yes | Where it is: `<directory>/<snapshot_id>.tsv`, `.meta.yaml` and the two frozen connector files ([freeze](source-connectors.md#freeze)). |
+| `redistribution` | No; required of every collection a Shared Hybrid's Increment takes rows from | The collection's redistribution terms (ADR 0046 §6): `terms` (what they are, or the written permission that is the evidence), `url`, `read_on` (the date they were read, `YYYY-MM-DD`) and `status`, one of `permitted`, `refused` or `unknown`. Only `permitted` enters a public Store: generation refuses any other status, and a `read_on` still to come, when the destination bundle's `release.yaml` `access_posture` is public, whatever the config says, and having been in legacy OpenGWAS is not evidence. |
+
+**A Shared Hybrid's sources share one policy** (ADR 0046 §2). Each
+`--collection-config` must equal the bundle's own config in every setting
+`candidate_workflow.shared_policy` names: each resolver flag but `--column-map`
+(with the checksum of each file it names), the resolver's identity,
+`access_posture`, `association_coverage`, `build`, `indexed_subsets`,
+`completion`, `region_policy`, `release_policy.selection_superpopulation`,
+`store_composition.require_maf_filtered`, `trust_source_ancestry_without_af`,
+`keep_unassigned_ancestry_as_warning`, `maf_filter_exempt_genotyping_technologies`,
+`defaults.maf_threshold` and `info_score_threshold`, `quality_checks`,
+`effect_scale_validation` and its resources, and the Canonical Trait Mapping
+Table. A difference is refused, naming each setting. What it may declare for
+itself, and is recorded by `collection_policy_digest`: its `source_collection`,
+`selection`, `column_map`, text `defaults` and method tiers, and its reviewed
+per-Analysis tables (`imputation_score_declarations`, `maf_filter_exempt_analyses`,
+`effect_placeholder_exclusions`, `p_value_tests`, `sample_size_column_exclusions`,
+`maf_threshold_overrides`, `case_count_overrides`, `not_imputed`,
+`effect_scale_decisions`, `hits_decisions`). Its `label`, `description`, `notes`
+and `output` are not read by an Increment.
 
 The pipeline's `freeze` stage writes the inventory from the connectors when it
 does not exist, and otherwise checks that the existing one was frozen for this
@@ -315,6 +336,13 @@ resolution names the resolver its Resolution Records come from instead (#557):
   passed, when it is not the build's: an older engine reads only the format it
   was released with. `build.yaml` keeps the build's own, and
   `sidecars/reference_overlap.tsv` names the one the resolver measured against.
+
+`executable` and `commit` come together or not at all. A block with only
+`variant-reference` resolves with the pinned engine against that list: a Store
+whose records were resolved against it keeps it, since it is part of the
+settings (#643, OGS-00011). Its Increments then resolve with a build other than
+the receipt's, which is refused unless a review in
+`docs/data/reviewed-resolvers.json` names both builds (ADR 0045 §1).
 
 An explicit `null` for the block or for `variant-reference` is refused. Omit
 the key instead.

@@ -56,7 +56,7 @@ import re
 import statistics
 import subprocess
 import time
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from pathlib import Path
@@ -78,7 +78,8 @@ from ogstores.bundle import (
     not_imputed_unbuilt,
     render_not_imputed,
 )
-from manifest_generation import panel_frequency, quality_checks
+from manifest_generation import resolution_agreement as agreement
+from manifest_generation import REPO_ROOT, panel_frequency, quality_checks
 from manifest_generation.completion import (
     CompletionRecipe,
     acceptance as completion_acceptance,
@@ -596,7 +597,11 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
     only what candidate generation derives from it -- the resolver's reader
     capability and blocks, and the reviewed per-Analysis listings' contents.
     """
-    base = load_release_config(path, repo_root)
+    return candidate_configuration(load_release_config(path, repo_root), repo_root)
+
+
+def candidate_configuration(base: ReleaseConfig, repo_root: Path) -> CandidateConfiguration:
+    """A loaded release config, with what candidate generation derives from it: :func:`load_candidate_configuration`."""
     config = CandidateConfiguration(
         base=base,
         label=base.label,
@@ -843,6 +848,21 @@ def render_not_imputed_sidecar(config: "CandidateConfiguration", analyses_tsv: s
             "a completion holds only built Analyses, so remove the name or the exclusion"
         )
     return {Path(NOT_IMPUTED_SIDECAR).name: render_not_imputed(config.not_imputed).decode("utf-8")}
+
+
+def increment_not_imputed_sidecar(config: "CandidateConfiguration", analyses_tsv: str) -> dict[str, str]:
+    """An Increment's own ``not_imputed.json``: the reviewed decisions for the Analyses it builds, or ``{}``.
+
+    A collection's ``release_policy.not_imputed`` names Analyses of the whole collection; the
+    Increment carries the names it builds, so its completion leaves them Observed-Only and
+    the fold adds them to the bundle's table (ADR 0046 §3, review blocker 5).
+    """
+    if not config.not_imputed:
+        return {}
+    rows = list(csv.DictReader(analyses_tsv.splitlines(), delimiter="\t"))
+    unbuilt = set(not_imputed_unbuilt(config.not_imputed, rows))
+    own = {a: reason for a, reason in config.not_imputed.items() if a not in unbuilt}
+    return {Path(NOT_IMPUTED_SIDECAR).name: render_not_imputed(own).decode("utf-8")} if own else {}
 
 
 def _read_reviewed_analysis_table(path: Path | None, what: str) -> dict[str, str]:
@@ -1159,6 +1179,8 @@ ACQUISITION_EVIDENCE_SIDECARS: Mapping[str, str] = {
 #: The repaired sources the Selection reads (ADR 0046 §9), from their Acquisition Manifest
 #: lineage: what a forced rebuild of a rescaled release checks (``amendment.SOURCE_REPAIRS_SIDECAR``).
 SOURCE_REPAIRS_SIDECAR = Path(bundle_module.SOURCE_REPAIRS_SIDECAR).name
+#: The lifted files a release's rows read (ADR 0046 §3, #643), from their Acquisition Manifest ``lift``.
+SOURCE_LIFTS_SIDECAR = Path(bundle_module.SOURCE_LIFTS_SIDECAR).name
 SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = bundle_module.SOURCE_REPAIRS_COLUMNS
 
 
@@ -1200,29 +1222,56 @@ def acquisition_evidence(config: ReleaseConfig, analysis_ids: Iterable[str]) -> 
     repairs = source_repairs(manifest, wanted)
     if repairs:
         carried[SOURCE_REPAIRS_SIDECAR] = repairs
+    lifts = source_lifts(manifest, wanted)
+    if lifts:
+        carried[SOURCE_LIFTS_SIDECAR] = lifts
     return carried
 
 
 def bundle_source_repairs(evidence: Mapping[str, str], analyses_tsv: str) -> dict[str, str]:
-    """``source_repairs.tsv`` as the bundle or Increment carrying `analyses_tsv` holds it, or nothing.
+    """``source_repairs.tsv`` and ``source_lifts.tsv`` as the bundle or Increment carrying `analyses_tsv`
+    holds them, or nothing.
 
-    Acquisition records a repair by the source's id; the bundle names the Analysis by its own
-    (``source_analysis_id`` -> ``analysis_id``, #288), and keeps the rows of the Analyses it emits,
-    so an Increment carries only its own. Empty when none reads a repaired copy, so every other
-    bundle and increment is what it was.
+    Acquisition records a repair or a lift by the source's id; the bundle names the Analysis by its
+    own (``source_analysis_id`` -> ``analysis_id``, #288), and keeps the rows of the Analyses it
+    emits, so an Increment carries only its own. Empty when none reads a repaired or lifted file,
+    so every other bundle and increment is what it was.
     """
-    text = evidence.get(SOURCE_REPAIRS_SIDECAR, "")
-    if not text:
-        return {}
-    header, rows = read_sidecar_text(analyses_tsv)
-    store_id = {r[header.index("source_analysis_id")]: r[header.index("analysis_id")] for r in rows}
-    head, *lines = text.splitlines(True)
-    kept = []
-    for line in lines:
-        source_id, rest = line.split("\t", 1)
-        if source_id in store_id:
-            kept.append(f"{store_id[source_id]}\t{rest}")
-    return {SOURCE_REPAIRS_SIDECAR: head + "".join(kept)} if kept else {}
+    carried: dict[str, str] = {}
+    for name in (SOURCE_REPAIRS_SIDECAR, SOURCE_LIFTS_SIDECAR):
+        text = evidence.get(name, "")
+        if not text:
+            continue
+        header, rows = read_sidecar_text(analyses_tsv)
+        store_id = {r[header.index("source_analysis_id")]: r[header.index("analysis_id")] for r in rows}
+        head, *lines = text.splitlines(True)
+        kept = []
+        for line in lines:
+            source_id, rest = line.split("\t", 1)
+            if source_id in store_id:
+                kept.append(f"{store_id[source_id]}\t{rest}")
+        if kept:
+            carried[name] = head + "".join(kept)
+    return carried
+
+
+def source_lifts(acquired: AcquisitionManifest | None, analysis_ids: Iterable[str]) -> str:
+    """``source_lifts.tsv``: each of ``analysis_ids`` whose file was lifted to GRCh38, or blank (ADR 0046 §3).
+
+    One row per lifted file, from its Acquisition Manifest lineage: the original's checksum, the
+    lifted file's (the row's ``checksum``), and the lift. Blank when none is lifted.
+    """
+    if acquired is None:
+        return ""
+    lines = [
+        bundle_module.lift_row(analysis_id, entry.lineage.original_sha256, entry.sha256, entry.lineage.lift)
+        for analysis_id in sorted(set(analysis_ids)) if analysis_id in acquired
+        for entry in (acquired.entry(analysis_id),)
+        if entry.lineage is not None and entry.lineage.lift is not None
+    ]
+    if not lines:
+        return ""
+    return "\t".join(bundle_module.SOURCE_LIFTS_COLUMNS) + "\n" + "".join(f"{line}\n" for line in lines)
 
 
 def source_repairs(acquired: AcquisitionManifest | None, analysis_ids: Iterable[str]) -> str:
@@ -1682,8 +1731,17 @@ def derive_resolver_manifest(
                 )
             # Only a file with no frequencies of its own takes the 1% floor; one `--fill-gaps`
             # completed keeps the ordinary floor (owner's decision, 27 December 2026; ADR 0046 §8).
-            if row.analysis_id not in config.maf_threshold_overrides and not fill.fill_gaps:
-                maf_threshold = PANEL_MAF_THRESHOLD
+            # A reviewed override may raise that floor, never lower it.
+            floor = config.maf_threshold if fill.fill_gaps else PANEL_MAF_THRESHOLD
+            if row.analysis_id not in config.maf_threshold_overrides:
+                if not fill.fill_gaps:
+                    maf_threshold = PANEL_MAF_THRESHOLD
+            elif floor is not None and not float(maf_threshold) >= float(floor):
+                refusal = refusal or (
+                    f"{row.analysis_id}: release_policy.maf_threshold_overrides gives it a MAF floor of "
+                    f"{maf_threshold}, below the {floor} its panel frequencies keep: a wholly filled file "
+                    "keeps 1% and a partly filled one the ordinary floor (ADR 0046 §8)"
+                )
         manifest.append(
             ResolverRow(
                 analysis_id=row.analysis_id,
@@ -1978,7 +2036,7 @@ def resolver_variant_reference(config: CandidateConfiguration) -> str | None:
 def resolver_executable(config: CandidateConfiguration) -> str:
     """The resolver a release runs: its declared one (#557), else the pinned engine on PATH."""
     declared = config.base.resolver
-    return declared.executable if declared is not None else DEFAULT_RESOLVER_BIN
+    return declared.executable if declared is not None and declared.executable else DEFAULT_RESOLVER_BIN
 
 
 def resolver_argv(
@@ -2045,6 +2103,26 @@ def resolver_settings_digest(
     reuse. ``tool_identity`` is the resolver's (:func:`resolver_tool_identity`);
     without it, the installed engine's.
     """
+    build = tool_identity if tool_identity is not None else _opengwasdb_tool_identity()
+    return agreement.settings_digest(settings, _setting_file_checksums(settings, declared_checksums), build)
+
+
+def resolution_settings_digest(
+    settings: Sequence[str], *, declared_checksums: Mapping[str, str] | None = None
+) -> str:
+    """The settings digest proper (formula 2): the settings and the files they name, not the build.
+
+    ADR 0045 §1 as amended by the owner on 27 December 2026: an Increment's settings must
+    equal its bundle's exactly, while the engine build that resolves them is recorded beside
+    them and may move only under a reviewed comparison (:func:`require_build_agreement`).
+    """
+    return agreement.settings_digest(settings, _setting_file_checksums(settings, declared_checksums))
+
+
+def _setting_file_checksums(
+    settings: Sequence[str], declared_checksums: Mapping[str, str] | None
+) -> dict[str, str]:
+    """The checksum of every file ``settings`` name: declared where declared, else read."""
     declared = dict(declared_checksums or {})
     files: dict[str, str] = {}
     for position, token in enumerate(settings[:-1]):
@@ -2069,32 +2147,289 @@ def resolver_settings_digest(
                 "to resolve against it"
             )
         files[path] = sha256_file(Path(path))
-    version, resolver_sha256 = (
-        tool_identity if tool_identity is not None else _opengwasdb_tool_identity()
-    )
-    payload = {
-        "settings": list(settings),
-        "file_sha256": files,
-        "opengwasdb_version": version,
-        "opengwasdb_resolver_sha256": resolver_sha256,
-    }
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    return files
 
 
-def release_settings_digest(config: CandidateConfiguration) -> str:
-    """The settings digest a release's resolve routes to: the one place it is assembled.
+def release_checkpoint_digest(config: CandidateConfiguration) -> str:
+    """The checkpoint a release's resolve routes to: its settings and its resolver's build.
 
-    The full resolve, an increment's settings check and the Resolution Area
-    import all call this: :func:`resolver_settings`, the declared checksums and
-    the resolver's identity (:func:`resolver_tool_identity`).
+    The full resolve and the Resolution Area import route by this, so records of one build
+    never overwrite another's. It is formula 1 of the settings digest, the value every
+    receipt written before 27 December 2026 stores as ``resolver.settings_digest``.
     """
     return resolver_settings_digest(
         resolver_settings(config),
         declared_checksums=declared_setting_checksums(config),
         tool_identity=resolver_tool_identity(config),
     )
+
+
+def release_settings_digest(config: CandidateConfiguration) -> str:
+    """A release's settings digest (formula 2, :func:`resolution_settings_digest`): no build."""
+    return resolution_settings_digest(
+        resolver_settings(config), declared_checksums=declared_setting_checksums(config)
+    )
+
+
+#: The formula a receipt's ``resolver.settings_digest`` is computed by (``manifest_generation.resolution_agreement``).
+SETTINGS_FORMULA: int = agreement.SETTINGS_FORMULA
+receipt_build = agreement.receipt_build
+
+
+def receipt_checkpoint(receipt: Mapping[str, Any]) -> str:
+    """The checkpoint a receipt's records were resolved into."""
+    resolver = receipt.get("resolver") or {}
+    return resolver.get("checkpoint_digest") or resolver["settings_digest"]
+
+
+def receipt_settings_difference(receipt: Mapping[str, Any], config: CandidateConfiguration) -> str | None:
+    """Why ``config``'s resolver settings are not exactly the ones ``receipt`` was resolved under, or ``None``.
+
+    A receipt keeps the value it stored and is checked by its own formula: formula 1 with
+    the build its contract records, so the settings compare whatever build resolves now.
+    """
+    resolver = receipt.get("resolver") or {}
+    recorded = resolver.get("settings_digest")
+    formula = resolver.get("settings_formula", 1)
+    if formula == SETTINGS_FORMULA:
+        current = release_settings_digest(config)
+    elif formula == 1:
+        current = resolver_settings_digest(
+            resolver_settings(config),
+            declared_checksums=declared_setting_checksums(config),
+            tool_identity=receipt_build(receipt) or resolver_tool_identity(config),
+        )
+    else:
+        return f"the receipt's settings_formula is {formula!r}, which this tool does not compute"
+    if current == recorded:
+        return None
+    return f"the release config's resolver settings ({current}, formula {formula}) are not the ones " \
+        f"it was resolved under ({recorded!r})"
+
+
+PINNED_CONTRACT_KEYS = agreement.PINNED_CONTRACT_KEYS
+_ABSENCE_IS_POLICY = agreement.ABSENCE_IS_POLICY
+_pinned = agreement._pinned
+
+
+def parent_policy_differences(
+    receipt: Mapping[str, Any], analyses_tsv: Path, config: CandidateConfiguration
+) -> list[str]:
+    """Each admission setting in which ``config`` differs from what its bundle records, named.
+
+    The bundle's receipt contract records the gates, floors, Quality Check thresholds and
+    reference checksums (:data:`PINNED_CONTRACT_KEYS`); its ``analyses.tsv`` records the INFO
+    floor each Analysis was admitted under. Configs that agree with each other but not with
+    the bundle are refused: the bundle, not a config, holds the policy its rows met.
+    """
+    recorded = receipt.get("contract")
+    recorded = recorded if isinstance(recorded, Mapping) else {}
+    current = compute_resolution_contract(config)
+    differences = [
+        f"{key}: the bundle's receipt records {_pinned(key, recorded.get(key))!r}, this config gives "
+        f"{_pinned(key, current.get(key))!r}"
+        for key in PINNED_CONTRACT_KEYS
+        if (key in recorded or key in _ABSENCE_IS_POLICY)
+        and _pinned(key, recorded.get(key)) != _pinned(key, current.get(key))
+    ]
+    floors = set()
+    with analyses_tsv.open(newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
+            value = (row.get("info_score_threshold") or "").strip()
+            if value and value.lower() != "nan":
+                floors.add(float(value))
+    try:
+        own = {float(config.info_score_threshold)}
+    except ValueError:
+        own = set()
+    if floors and floors != own:
+        differences.append(
+            f"defaults.info_score_threshold: the bundle's rows were admitted at {sorted(floors)}, this config "
+            f"gives {config.info_score_threshold}"
+        )
+    return differences
+
+
+def require_build_agreement(
+    recorded: tuple[str, str | None], current: tuple[str, str | None], *, what: str, path: Path | None = None
+) -> dict[str, Any] | None:
+    """``None`` when the build is unchanged; else the reviewed comparison naming both builds as agreeing.
+
+    Refuses, naming both builds, when no review in ``docs/data/reviewed-resolvers.json`` names them
+    together (``manifest_generation.resolution_agreement.build_review``).
+    """
+    try:
+        return agreement.build_review(recorded, current, what=what, path=path)
+    except agreement.AgreementError as exc:
+        raise CandidateError(str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# A shared Hybrid's policy, split from its Source Collections' own (ADR 0046 §2)
+# ---------------------------------------------------------------------------
+
+#: Resolver flags a Source Collection could set for itself. None yet: the Column Map is
+#: shared, because the build reads every row with the parent's map (increment_plan reuses
+#: its build arguments), so a collection whose map differs is refused until the builder
+#: takes one per source. Converted legacy files are GWAS-SSF and need none of their own.
+COLLECTION_RESOLVER_FLAGS: tuple[str, ...] = ()
+
+#: The reviewed per-Analysis tables each Source Collection keeps for its own Analyses
+#: (ADR 0046 §2): recorded for each collection by checksum, and free to differ.
+COLLECTION_TABLES: tuple[str, ...] = (
+    "imputation_score_declarations", "maf_filter_exempt_analyses",
+    "effect_placeholder_exclusions", "p_value_tests", "sample_size_column_exclusions",
+    "maf_threshold_overrides", "case_count_overrides", "not_imputed",
+    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions",
+)
+
+
+def _plain(value: Any) -> Any:
+    """``value`` as JSON data: dataclasses and mappings as objects, sequences as lists, paths as text.
+
+    A path inside this repository is written as its repository path, so a policy recorded
+    in one checkout is the policy recomputed in another; its content is bound by checksum.
+    """
+    if is_dataclass(value) and not isinstance(value, type):
+        return _plain(asdict(value))
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, (str, Path)) and Path(value).is_absolute() and Path(value).is_relative_to(REPO_ROOT):
+        return str(Path(value).relative_to(REPO_ROOT))
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
+def _digest(document: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def shared_policy(config: CandidateConfiguration) -> dict[str, Any]:
+    """A shared Hybrid's policy, setting by setting: what every Source Collection must share.
+
+    ADR 0046 §1 and §2: the ancestry, the reference inputs, the resolver settings and the
+    admission policy. Each resolver setting is named by its flag, with the content checksum
+    of a file it names, as :func:`resolver_settings_digest` binds it, the Column Map
+    included (:data:`COLLECTION_RESOLVER_FLAGS`). Not the resolver's build: that moves
+    only under a reviewed comparison (:func:`require_build_agreement`). Then the Build
+    Recipe shape, and the release policy that admits an
+    Analysis: the Selection's super-population, the MAF and INFO floors, the Store
+    Composition Rule, the Quality Check thresholds and the effect-scale evidence. The
+    reviewed per-Analysis tables are each collection's (:func:`collection_policy`).
+    """
+    settings = resolver_settings(config)
+    declared = declared_setting_checksums(config)
+    policy: dict[str, Any] = {}
+    for flag, value in zip(settings[::2], settings[1::2]):
+        if flag in COLLECTION_RESOLVER_FLAGS:
+            continue
+        path = value.partition("=")[2] if flag == "--af-reference" else value
+        if flag in _RESOLVER_FILE_FLAGS or flag == "--af-reference":
+            entry: Any = [value, declared.get(path) or sha256_file(Path(path))]
+        elif flag == "--column-map":
+            entry = [value, _column_map_sha256(value)]
+        else:
+            entry = value
+        policy.setdefault(f"resolver {flag}", []).append(_plain(entry))
+    base = config.base
+    policy |= {
+        "access_posture": config.access_posture,
+        "association_coverage": base.association_coverage,
+        "build": _plain(base.build),
+        "indexed_subsets": _plain(config.indexed_subsets),
+        "completion": _plain(config.completion),
+        "region_policy": _plain(base.region_policy),
+        "region_policy.qc_panel": _plain(base.reference_resources.get(base.qc_panel_resource_id))
+        if base.qc_panel_resource_id else None,
+        "release_policy.selection_superpopulation": config.target_ancestry,
+        "release_policy.store_composition.require_maf_filtered": config.require_maf_filtered,
+        "release_policy.trust_source_ancestry_without_af": config.trust_source_ancestry_without_af,
+        "release_policy.keep_unassigned_ancestry_as_warning": config.keep_unassigned_ancestry_as_warning,
+        "release_policy.maf_filter_exempt_genotyping_technologies": list(
+            config.maf_filter_exempt_genotyping_technologies
+        ),
+        "defaults.maf_threshold": config.maf_threshold,
+        "defaults.info_score_threshold": config.info_score_threshold,
+        "quality_checks": quality_checks.receipt_contract(config.quality_check_overrides),
+        "effect_scale_validation": _plain(config.effect_scale_block),
+        "effect_scale_validation.reference_resources": [
+            [ancestry, resource_id, _plain(base.reference_resources.get(resource_id))]
+            for ancestry, resource_id in base.effect_scale_reference_resources
+        ],
+        "trait_ontology_mapping": _plain(
+            base.reference_resources.get(base.trait_ontology_mapping_resource_id)
+        ),
+    }
+    return policy
+
+
+def shared_hybrid_declaration(config: CandidateConfiguration) -> dict[str, str]:
+    """``release.yaml``'s ``shared_hybrid``: the one ancestry, and the shared policy the Store pins (ADR 0046 §1, §2).
+
+    ``generate-candidate --print-shared-declaration`` prints it, for a Store the owner declares
+    shared after it was made: its receipt predates ``shared_policy_digest``, so this is the pin.
+    """
+    return {"ancestry": str(config.base.selection_superpopulation), "policy_digest": shared_policy_digest(config)}
+
+
+def shared_policy_digest(config: CandidateConfiguration) -> str:
+    """The digest of :func:`shared_policy`: equal for every Source Collection of one shared Hybrid."""
+    return _digest(shared_policy(config))
+
+
+def shared_policy_differences(
+    bundle_config: CandidateConfiguration, other: CandidateConfiguration
+) -> list[str]:
+    """Each shared setting ``other`` declares differently from the bundle's own config, by name."""
+    mine, theirs = shared_policy(bundle_config), shared_policy(other)
+    return [
+        f"{name}: the bundle's is {mine.get(name)!r}, {other.base.path.name}'s is {theirs.get(name)!r}"
+        for name in sorted(set(mine) | set(theirs))
+        if mine.get(name) != theirs.get(name)
+    ]
+
+
+def collection_policy_digest(config: CandidateConfiguration) -> str:
+    """The digest of :func:`collection_policy`, which a shared Hybrid's Increment records per collection."""
+    return _digest(collection_policy(config))
+
+
+def collection_policy(config: CandidateConfiguration) -> dict[str, Any]:
+    """What one Source Collection of a shared Hybrid declares for itself, recorded and free to differ.
+
+    Its reviewed per-Analysis tables, by path and content checksum (``None`` where it
+    declares none); its Column Map; its Analytical Metadata defaults and method tiers,
+    which say how its own metadata reads. ADR 0046 §2.
+    """
+    base = config.base
+    paths = {
+        "imputation_score_declarations": base.imputation_score_declarations,
+        "maf_filter_exempt_analyses": base.maf_filter_exempt_analyses_path,
+        "effect_placeholder_exclusions": base.effect_placeholder_exclusions_path,
+        "p_value_tests": base.p_value_tests_path,
+        "sample_size_column_exclusions": base.sample_size_column_exclusions_path,
+        "maf_threshold_overrides": base.maf_threshold_overrides_path,
+        "case_count_overrides": base.case_count_overrides_path,
+        "not_imputed": base.not_imputed_path,
+        "effect_scale_decisions": base.effect_scale_decisions_path,
+        "hits_decisions": base.hits_decisions_path,
+        "reviewed_exclusions": base.reviewed_exclusions_path,
+    }
+    column_map = column_map_binding(config)
+    return _plain({
+        "tables": {
+            name: {"path": paths[name], "sha256": sha256_file(paths[name])} if paths[name] else None
+            for name in COLLECTION_TABLES
+        },
+        "column_map": column_map,
+        "defaults": dict(sorted(config.defaults.items())),
+        "method_tiers": base.method_tiers,
+    })
 
 
 # ---------------------------------------------------------------------------
@@ -2755,7 +3090,7 @@ def resolver_tool_identity(config: CandidateConfiguration) -> tuple[str, str | N
     install's, read from its files, never the current interpreter's.
     """
     declared = config.base.resolver
-    if declared is None:
+    if declared is None or declared.executable is None:
         return _opengwasdb_tool_identity()
     return _declared_resolver_identity(declared)
 
@@ -2883,8 +3218,9 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     # A declared resolver (#557) is named in the contract, and its install is
     # read again at verify: a release with none adds no keys.
     if config.base.resolver is not None:
-        contract["opengwasdb_executable"] = config.base.resolver.executable
-        contract["opengwasdb_commit"] = config.base.resolver.commit
+        if config.base.resolver.executable is not None:
+            contract["opengwasdb_executable"] = config.base.resolver.executable
+            contract["opengwasdb_commit"] = config.base.resolver.commit
         # The Variant Reference the declared resolver measured against, by path
         # and content: a changed or missing file makes the records stale (#557).
         axis = resolver_variant_reference(config)
@@ -2976,6 +3312,15 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     # stale too. Re-running the resolve stage rewrites it, reusing every record:
     # thresholds are not in the resolver's fingerprint (#284).
     contract["quality_checks"] = quality_checks.receipt_contract(config.quality_check_overrides)
+    # A shared Hybrid's receipt splits its settings (ADR 0046 §2): the shared policy, which
+    # every Source Collection's must equal, by digest; this collection's own tables, recorded;
+    # and its redistribution terms (§6). Any other release adds no keys.
+    if config.base.shared_hybrid:
+        contract["shared_policy_digest"] = shared_policy_digest(config)
+        contract["collection_policy"] = collection_policy(config)
+        contract["redistribution"] = (
+            config.base.redistribution.as_dict() if config.base.redistribution is not None else None
+        )
     return contract
 
 
@@ -2987,7 +3332,7 @@ def build_resolution_receipt(
     area: ResolutionArea,
     kept: Mapping[str, KeptRecord],
     argv: Sequence[str],
-    settings_digest: str,
+    checkpoint_digest: str,
     index: Mapping[str, Any],
     override: Mapping[str, Any] | None = None,
     invocation: str | None = None,
@@ -3005,8 +3350,9 @@ def build_resolution_receipt(
     ``records`` names, in manifest order, each Analysis's kept Resolution Record
     in the Source Collection's resolution area: its fingerprint digest, its
     checksum and its path in the area (#284). It names exactly this Selection's
-    records, whether this run resolved them or reused them. ``settings_digest``
-    names the checkpoint the run resolved into.
+    records, whether this run resolved them or reused them. ``checkpoint_digest``
+    names the checkpoint the run resolved into; ``settings_digest`` is the settings alone
+    (formula 2), and the build is the contract's (ADR 0045 §1 as amended, 27 Dec 2026).
     """
     contract = compute_resolution_contract(config)
     index_version = index.get("opengwasdb_version")
@@ -3041,7 +3387,9 @@ def build_resolution_receipt(
         "analysis_ids": [row.analysis_id for row in manifest_rows],
         "resolver": {
             "argv": list(argv),
-            "settings_digest": settings_digest,
+            "settings_digest": release_settings_digest(config),
+            "settings_formula": SETTINGS_FORMULA,
+            "checkpoint_digest": checkpoint_digest,
             "opengwasdb_version": index_version,
             "opengwasdb_git_hash": index_git_hash,
             "override": dict(override) if override is not None else None,
@@ -4639,6 +4987,9 @@ def render_release_yaml(
         # Written only for a Trial Store Release: absent means false (#321), so
         # every other release renders exactly as before the key existed.
         **({"trial": True} if config.trial else {}),
+        # A shared Hybrid says so on its bundle, with its one ancestry (ADR 0046 §1): the
+        # Increment contract reads the bundle, not a config. Absent for every other Store.
+        **({"shared_hybrid": shared_hybrid_declaration(config)} if config.base.shared_hybrid else {}),
         "derived_from": None,
         "created_at": created_at,
         "source_snapshot_id": config.base.inventory_snapshot_id,
@@ -4821,6 +5172,7 @@ __all__ = [
     "besd_source_snapshot",
     "acquisition_evidence",
     "bundle_source_repairs",
+    "source_lifts",
     "ANCESTRY_SIDECAR_COLUMNS",
     "ANALYSES_COLUMNS",
     "OPTIONAL_ANALYSES_COLUMNS",
@@ -4873,6 +5225,7 @@ __all__ = [
     "read_sample_size_column_exclusions",
     "read_not_imputed_declaration",
     "increment_analyses_columns",
+    "increment_not_imputed_sidecar",
     "render_not_imputed_sidecar",
     "read_maf_filter_exempt_analyses",
     "read_resolution_receipt",

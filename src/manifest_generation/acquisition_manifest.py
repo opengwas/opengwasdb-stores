@@ -49,7 +49,9 @@ from typing import Any, Mapping
 
 from ogstores.bundle import (
     COUNTED_REPAIRS,
+    LIFT_KEYS,
     REPAIR_PARAMETERS,
+    lift_errors,
     parse_repair_parameters,
     repair_parameters_text,
 )
@@ -87,8 +89,13 @@ LINEAGE_COLUMNS: tuple[str, ...] = ("original_location", "original_sha256", "ref
 #: Lineage a file may add: the original's size, and for a region-filtered file
 #: the region policy it was filtered to, one canonical JSON object.
 OPTIONAL_LINEAGE_COLUMNS: tuple[str, ...] = (
-    "original_bytes", "fault", "repair", "repair_parameters", "region_policy",
+    "original_bytes", "fault", "repair", "repair_parameters", "region_policy", "lift",
 )
+
+#: ``lift`` (ADR 0046 §3, #643): a GRCh38 file converted from a GRCh37 original records the lift,
+#: one canonical JSON object of ``ogstores.bundle.LIFT_KEYS``: the chain's and both reference
+#: sequences' checksums, the converter, the rows read and lost, by reason, and the conversion
+#: receipt's checksum. The original is the row's ``original_location`` and ``original_sha256``.
 
 #: ``repair_parameters`` (#643): what a repaired copy was made with, one canonical JSON object
 #: bound to the copy by the row's ``sha256`` (``ogstores.bundle.REPAIR_PARAMETERS``).
@@ -155,6 +162,8 @@ class Lineage:
     region_policy: Mapping[str, Any] | None = None
     #: ``repair_parameters``: what the copy was made with, by name (:data:`REPAIR_PARAMETERS`).
     repair_parameters: Mapping[str, float] | None = None
+    #: ``lift``: how a GRCh37 original was converted to this GRCh38 file (:data:`LIFT_KEYS`).
+    lift: Mapping[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         document: dict[str, Any] = {
@@ -171,6 +180,8 @@ class Lineage:
             document["repair_parameters"] = dict(self.repair_parameters)
         if self.region_policy is not None:
             document["region_policy"] = dict(self.region_policy)
+        if self.lift is not None:
+            document["lift"] = dict(self.lift)
         return document
 
 
@@ -322,6 +333,64 @@ def _row_problems(row: Mapping[str, str]) -> list[str]:
             problems.extend(_repair_parameters_problems(value("repair"), value("repair_parameters")))
         if value("region_policy"):
             problems.extend(_region_policy_problems(value("region_policy")))
+        if value("lift"):
+            problems.extend(_lift_problems(value("lift"), value("original_sha256")))
+    return problems
+
+
+def lift_text(lift: Mapping[str, Any]) -> str:
+    """A lift as the ``lift`` cell holds it: one canonical JSON object."""
+    return json.dumps(dict(lift), sort_keys=True, separators=(",", ":"))
+
+
+def lifted_lineage(receipt: Path, *, acquired_sha256: str) -> dict[str, str]:
+    """The lineage cells of a file lifted from GRCh37, from its conversion receipt (ADR 0046 §3).
+
+    The receipt is the converter's record (``<id>.conversion.json``): the original's location and
+    checksum, the two reference sequences' and the chain's checksums, the tools, the rows read and
+    lost, by reason. It must name `acquired_sha256` as its output, the file the row acquires, and
+    its counts must add up; refused, by ``AcquisitionManifestError`` naming why, otherwise. The
+    receipt's own checksum is bound into the ``lift`` cell, so the row names the record it read.
+    """
+    receipt = Path(receipt)
+    try:
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+        if record["output_sha256"] != acquired_sha256:
+            raise AcquisitionManifestError(
+                f"{receipt}: records the output {record['output_sha256']!r}, not the acquired file {acquired_sha256!r}")
+        lift = {
+            "chain_sha256": record["chain_sha256"], "source_reference_sha256": record["grch37_sha256"],
+            "target_reference_sha256": record["grch38_sha256"],
+            "converter": f"{record['tools']}; converter {record['converter_version']}",
+            "rows_read": record["rows_read"], "rows_lost": record["rows_lost"],
+            "lost_by_reason": dict(record["lost_by_reason"]), "receipt_sha256": sha256_file(receipt),
+        }
+        original_location, original_sha256 = record["source_file"], record["source_sha256"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise AcquisitionManifestError(f"{receipt}: not a conversion receipt: {exc!r}") from exc
+    problems = lift_errors(lift)
+    if record["rows_read"] - record["rows_lost"] != record.get("rows_written"):
+        problems.append(f"rows_read less rows_lost is not rows_written {record.get('rows_written')!r}")
+    if not _SHA256.match(str(original_sha256)):
+        problems.append(f"source_sha256 {original_sha256!r} is not a sha256")
+    if problems:
+        raise_problems(AcquisitionManifestError, f"conversion receipt {receipt}", problems)
+    return {
+        "original_location": original_location, "original_sha256": original_sha256,
+        "reformat_tool": "bcftools +liftover GRCh37 to GRCh38", "lift": lift_text(lift),
+    }
+
+
+def _lift_problems(text: str, original_sha256: str) -> list[str]:
+    try:
+        lift = json.loads(text)
+    except ValueError as exc:
+        return [f"lift {text!r} is not JSON: {exc}"]
+    problems = [f"lift: {problem}" for problem in lift_errors(lift)]
+    if not problems and text != lift_text(lift):
+        problems.append("lift is not in canonical form (sorted keys, no spaces)")
+    if not original_sha256:
+        problems.append("a lifted file needs its original's original_sha256")
     return problems
 
 
@@ -485,6 +554,7 @@ def _entry(row: Mapping[str, str]) -> AcquisitionEntry:
             fault=row.get("fault", ""), repair=row.get("repair", ""),
             repair_parameters=parse_repair_parameters(row["repair_parameters"]) if row.get("repair_parameters") else None,
             region_policy=_canonical_policy(json.loads(row["region_policy"])) if row.get("region_policy") else None,
+            lift=json.loads(row["lift"]) if row.get("lift") else None,
         )
         if row.get("original_location")
         else None

@@ -29,6 +29,7 @@ import json
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date as _date
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +131,13 @@ PUBLISHED_KEYS: tuple[str, ...] = (
 #: (:func:`not_imputed_change`). The register record's `increments` entry carries the same.
 NOT_IMPUTED_EVIDENCE_KEY: str = "not_imputed"
 NOT_IMPUTED_EVIDENCE_FIELDS: tuple[str, ...] = ("sha256_before", "removed", "sha256_after")
+#: Present only when the Increment's own decisions added names (review blocker 5): the names, in
+#: the table's order. ``sha256_before`` is then ``None`` where the bundle declared no table.
+NOT_IMPUTED_ADDED_FIELD: str = "added"
+#: The Increment's own Observed-Only decisions (``sidecars/not_imputed.json``): the Analyses it
+#: admits whose completion must leave them Observed-Only, with why. Its Increment plan gives
+#: the completion this file, and the fold adds its names to the bundle's table.
+NOT_IMPUTED_NAME: str = Path(bundle_module.NOT_IMPUTED_SIDECAR).name
 #: The attested keys of `source-record.json`, as ADR 0109 §9 names them.
 SOURCE_RECORD_KEYS: tuple[str, ...] = (
     "rsid_conflict_policy", "source_assembly", "variant_reference_sha256", "reference_panel_sha256",
@@ -163,12 +171,33 @@ ONE_ROW_SIDECARS: frozenset[str] = frozenset(Path(p).name for p in (
 ))
 #: Columns of a sidecar row that name the Analysis rather than give evidence about it.
 IDENTITY_COLUMNS: frozenset[str] = frozenset({"analysis_id", "source_analysis_id"})
+#: A shared Hybrid's Increment names each row's Source Collection here (ADR 0046 §2), beside the
+#: `source_snapshot.sources` that lists each collection with its snapshot.
+SOURCE_COLLECTIONS_SIDECAR: str = "source_collections.tsv"
+SOURCE_COLLECTIONS_COLUMNS: tuple[str, ...] = ("analysis_id", "source_collection_id")
+#: What each entry of `source_snapshot.sources` records of its Source Collection.
+SOURCE_KEYS: tuple[str, ...] = (
+    "source_collection_id", "inventory_snapshot_id", "inventory_tsv_sha256", "preflight_report",
+    "resolver_receipt", "resolver_receipt_sha256", "resolver", "collection_policy_digest", "redistribution", "rows",
+)
+#: What a Source Collection's redistribution terms say of republishing its data (ADR 0046 §6).
+#: Only `permitted` enters a public Store.
+REDISTRIBUTION_STATUSES: tuple[str, ...] = ("permitted", "refused", "unknown")
+REDISTRIBUTION_KEYS: tuple[str, ...] = ("terms", "url", "read_on", "status")
 #: Sidecars an increment keeps to itself: inventory-scoped, not per-Analysis evidence, so never folded.
-INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({"source_readiness.tsv"})
+INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({"source_readiness.tsv", SOURCE_COLLECTIONS_SIDECAR})
 #: The record of the repaired copies the rows read (#643): an increment carries a row for each of
 #: its rows that reads one, and only those, so a replacement from an unrepaired source takes its
 #: Analysis's row out. The fold creates the file in a bundle that has none.
 SOURCE_REPAIRS_NAME: str = Path(bundle_module.SOURCE_REPAIRS_SIDECAR).name
+#: The lifted files the rows read (ADR 0046 §3, #643), carried the same way.
+SOURCE_LIFTS_NAME: str = Path(bundle_module.SOURCE_LIFTS_SIDECAR).name
+#: The sidecars an increment may carry into a bundle that has none: the fold creates each, with
+#: these columns, and a replaced row's line goes unless the increment carries one.
+CREATED_BY_FOLD: Mapping[str, tuple[str, ...]] = {
+    SOURCE_REPAIRS_NAME: bundle_module.SOURCE_REPAIRS_COLUMNS,
+    SOURCE_LIFTS_NAME: bundle_module.SOURCE_LIFTS_COLUMNS,
+}
 #: The attested values of `source-record.json` whose `evidence` entry must say where each came from.
 ATTESTED_VALUE_KEYS: tuple[str, ...] = tuple(k for k in SOURCE_RECORD_KEYS if k not in ("attested_by", "evidence"))
 
@@ -1181,8 +1210,9 @@ def _check_sidecars(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
             if path.suffix != ".tsv" or path.name in INCREMENT_LOCAL_SIDECARS:
                 continue
             bundle_path = b.root / relative
-            if path.name == SOURCE_REPAIRS_NAME:
-                errors += _check_source_repairs(where, inc, path)
+            if path.name in CREATED_BY_FOLD:
+                errors += (_check_source_repairs if path.name == SOURCE_REPAIRS_NAME else _check_source_lifts)(
+                    where, inc, path)
                 if not bundle_path.is_file():
                     continue  # the fold creates it
             if not bundle_path.is_file():
@@ -1218,6 +1248,201 @@ def _check_sidecars(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     return errors
 
 
+def _source_entry_errors(label: str, entry: Any, public: bool, made_on: str | None = None) -> list[str]:
+    """One `source_snapshot.sources` entry's own errors: its keys, digests and terms."""
+    if not isinstance(entry, Mapping):
+        return [f"{label} is not a mapping"]
+    errors = [f"{label} records no `{key}`" for key in SOURCE_KEYS if key not in entry]
+    errors += [f"{label} records `{key}`, which a source does not" for key in entry if key not in SOURCE_KEYS]
+    for key in ("source_collection_id", "inventory_snapshot_id", "preflight_report", "resolver_receipt"):
+        if key in entry and not _nonblank(entry[key]):
+            errors.append(f"{label} `{key}` is blank")
+    for key in ("inventory_tsv_sha256", "resolver_receipt_sha256", "collection_policy_digest"):
+        if key in entry and not _is_sha256(entry[key]):
+            errors.append(f"{label} `{key}` is not a sha256")
+    resolver = entry.get("resolver")
+    if "resolver" in entry and not (isinstance(resolver, Mapping) and _is_sha256(resolver.get("settings_digest"))):
+        errors.append(f"{label} `resolver` records no settings_digest")
+    if "rows" in entry and not (type(entry["rows"]) is int and entry["rows"] > 0):
+        errors.append(f"{label} `rows` is not a positive count; a source the increment takes no row from is not named")
+    terms = entry.get("redistribution")
+    if "redistribution" not in entry:
+        return errors
+    if not isinstance(terms, Mapping) or any(not _nonblank(terms.get(k)) for k in REDISTRIBUTION_KEYS):
+        errors.append(
+            f"{label} records no redistribution terms: {', '.join(REDISTRIBUTION_KEYS)} (ADR 0046 §6)"
+        )
+    elif terms["status"] not in REDISTRIBUTION_STATUSES:
+        errors.append(f"{label} redistribution status {terms['status']!r} is not one of {', '.join(REDISTRIBUTION_STATUSES)}")
+    elif public and terms["status"] != "permitted":
+        errors.append(
+            f"{label}'s redistribution terms are {terms['status']!r} ({terms['url']}, read {terms['read_on']}); "
+            "only permitted enters a public Store (ADR 0046 §6)"
+        )
+    if isinstance(terms, Mapping) and _nonblank(terms.get("read_on")):
+        try:
+            read_on = _date.fromisoformat(str(terms["read_on"]))
+        except ValueError:
+            errors.append(f"{label} redistribution read_on {terms['read_on']!r} is not a date (YYYY-MM-DD)")
+        else:
+            if made_on is not None and read_on.isoformat() > made_on:
+                errors.append(
+                    f"{label}'s redistribution terms were read on {read_on}, after the Increment was made "
+                    f"({made_on}): terms are read before the rows they admit (ADR 0046 §6)"
+                )
+    return errors
+
+
+def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
+    """A shared Hybrid's Increment names each row's Source Collection, and lists each with its terms.
+
+    `source_snapshot.sources` lists the collections, each with its snapshot, receipt,
+    digests and redistribution terms (ADR 0046 §2, §6); `sidecars/source_collections.tsv`
+    names each row's. Refused: a row with no collection, or two; a row naming one the
+    declaration does not list; a listed collection with no row, or a miscounted one; and in
+    a public Store, a collection whose terms are not `permitted`. An increment from one
+    Source Collection lists none, and carries no such sidecar.
+    """
+    where = f"increment {directory_name(inc.number)}"
+    snapshot = inc.document.get("source_snapshot")
+    sidecar = inc.root / SIDECARS_DIRNAME / SOURCE_COLLECTIONS_SIDECAR
+    sources = snapshot.get("sources") if isinstance(snapshot, Mapping) else None
+    shared = bundle_module.shared_hybrid_ancestry(b)
+    if sources is None:
+        if sidecar.exists():
+            return [f"{where}: carries {SIDECARS_DIRNAME}/{SOURCE_COLLECTIONS_SIDECAR} but `source_snapshot` lists no `sources`"]
+        if shared and ids:
+            return [
+                f"{where}: {b.store_id} is a shared Hybrid (release.yaml {bundle_module.SHARED_HYBRID_KEY}), so an "
+                "Increment admitting rows names each Source Collection and its redistribution terms in "
+                "`source_snapshot.sources` (ADR 0046 §2, §6)"
+            ]
+        return []
+    if not shared:
+        return [
+            f"{where}: lists `source_snapshot.sources`, but {b.store_id} is not a shared Hybrid: release.yaml "
+            f"declares no {bundle_module.SHARED_HYBRID_KEY}, so an Increment takes Analyses only from its one "
+            "Source Collection (ADR 0046 §1)"
+        ]
+    if not isinstance(sources, list) or not sources:
+        return [f"{where}: `source_snapshot.sources` must list each Source Collection the increment takes rows from"]
+    errors: list[str] = []
+    if not _is_sha256(snapshot.get("shared_policy_digest")):
+        errors.append(f"{where}: `source_snapshot.shared_policy_digest` is not a sha256 (ADR 0046 §2)")
+    public = b.release.get("access_posture", "public") == "public"
+    declared: dict[str, int] = {}
+    for position, entry in enumerate(sources):
+        label = f"{where}: source_snapshot.sources[{position}]"
+        errors += _source_entry_errors(label, entry, public, str(inc.document.get("created_at") or "")[:10] or None)
+        collection = entry.get("source_collection_id") if isinstance(entry, Mapping) else None
+        if isinstance(collection, str) and collection:
+            if collection in declared:
+                errors.append(f"{label} names Source Collection {collection!r} again; one collection is one source")
+            declared.setdefault(collection, entry.get("rows") if type(entry.get("rows")) is int else -1)
+    if not sidecar.is_file():
+        return [*errors, f"{where}: lists `source_snapshot.sources` but carries no {SIDECARS_DIRNAME}/{SOURCE_COLLECTIONS_SIDECAR} naming each row's"]
+    try:
+        header, body = _read_table(sidecar)
+    except IncrementError as exc:
+        return [*errors, f"{where}: {exc}"]
+    if tuple(header) != SOURCE_COLLECTIONS_COLUMNS:
+        return [*errors, f"{where}: {SIDECARS_DIRNAME}/{SOURCE_COLLECTIONS_SIDECAR}'s header is not {list(SOURCE_COLLECTIONS_COLUMNS)}"]
+    named: dict[str, str] = {}
+    counted: dict[str, int] = {}
+    for analysis_id, collection in body:
+        if analysis_id in named:
+            errors.append(
+                f"{where}: {analysis_id!r} is named under Source Collections {named[analysis_id]!r} and "
+                f"{collection!r}; one Analysis comes from one"
+            )
+            continue
+        named[analysis_id] = collection
+        counted[collection] = counted.get(collection, 0) + 1
+        if collection not in declared:
+            errors.append(
+                f"{where}: row {analysis_id!r} names Source Collection {collection!r}, which "
+                "`source_snapshot.sources` does not list"
+            )
+    rows = set(ids)
+    if unnamed := [a for a in ids if a not in named]:
+        errors.append(f"{where}: rows {unnamed[:10]} name no Source Collection in {SOURCE_COLLECTIONS_SIDECAR}")
+    if stray := sorted(set(named) - rows):
+        errors.append(f"{where}: {SOURCE_COLLECTIONS_SIDECAR} names {stray[:10]}, which are not rows of the increment")
+    for collection, count in declared.items():
+        if counted.get(collection, 0) != count:
+            errors.append(
+                f"{where}: source_snapshot.sources records {count} rows from {collection!r}, and "
+                f"{SOURCE_COLLECTIONS_SIDECAR} names {counted.get(collection, 0)}"
+            )
+    return errors
+
+
+#: Where frozen Source Inventories are kept: ``<snapshot_id>.meta.yaml`` names its collection.
+INVENTORY_DIRS: tuple[Path, ...] = (Path(__file__).resolve().parents[2] / "resources" / "inventories",)
+
+
+def inventory_collection(snapshot_id: str, inventory_dirs: Sequence[Path] = INVENTORY_DIRS) -> str:
+    """The Source Collection a frozen Source Inventory records (``source_collection_id`` in its meta.yaml)."""
+    for directory in inventory_dirs:
+        meta = Path(directory) / f"{snapshot_id}.meta.yaml"
+        if meta.is_file():
+            document = yaml.safe_load(meta.read_text(encoding="utf-8")) or {}
+            collection = document.get("source_collection_id") if isinstance(document, Mapping) else None
+            if _nonblank(collection):
+                return str(collection)
+            raise IncrementError(f"{meta} names no source_collection_id")
+    raise IncrementError(
+        f"no frozen Source Inventory {snapshot_id!r} in {', '.join(str(d) for d in inventory_dirs)}, so its "
+        "Source Collection cannot be named"
+    )
+
+
+def store_sources(
+    b: Bundle, increments: Sequence[Increment] | None = None, *, inventory_dirs: Sequence[Path] = INVENTORY_DIRS
+) -> list[dict[str, Any]]:
+    """The sources a Store holds Analyses from: its bundle's, then each published increment's (ADR 0046 §2).
+
+    Each is ``{source_collection_id, inventory_snapshot_id, increment}``, with ``increment``
+    ``None`` for the bundle's own Source Inventory. A collection a declaration does not name
+    (the bundle's own, and a one-source Increment's) is named from its frozen inventory;
+    one that cannot be named is refused, never returned blank.
+    """
+    snapshot_id = b.release.get("source_snapshot_id")
+    found: list[dict[str, Any]] = [{
+        "source_collection_id": inventory_collection(str(snapshot_id), inventory_dirs),
+        "inventory_snapshot_id": snapshot_id, "increment": None,
+    }]
+    for inc in load(b) if increments is None else increments:
+        if inc.status != "published":
+            continue
+        snapshot = inc.document.get("source_snapshot")
+        if not isinstance(snapshot, Mapping):
+            continue
+        listed = snapshot.get("sources")
+        for entry in listed if isinstance(listed, list) else [snapshot]:
+            if isinstance(entry, Mapping):
+                collection = entry.get("source_collection_id")
+                found.append({
+                    "source_collection_id": collection if _nonblank(collection)
+                    else inventory_collection(str(entry.get("inventory_snapshot_id")), inventory_dirs),
+                    "inventory_snapshot_id": entry.get("inventory_snapshot_id"),
+                    "increment": inc.number,
+                })
+    return found
+
+
+def _check_source_lifts(where: str, inc: Increment, path: Path) -> list[str]:
+    """An increment's `source_lifts.tsv` describes its own rows: each named row's checksum is the lifted file."""
+    try:
+        header, body = _read_table(path)
+        _rows_header, rows = inc.rows()
+    except IncrementError as exc:
+        return [f"{where}: {exc}"]
+    checksums = {r.get("analysis_id", ""): r.get("checksum", "") for r in rows}
+    return bundle_module.source_lifts_errors(
+        f"{where}: {SIDECARS_DIRNAME}/{path.name}", header, body, checksums, "one of its rows")
+
+
 def _check_source_repairs(where: str, inc: Increment, path: Path) -> list[str]:
     """An increment's `source_repairs.tsv` describes its own rows: each named row's checksum is the copy."""
     try:
@@ -1228,6 +1453,35 @@ def _check_source_repairs(where: str, inc: Increment, path: Path) -> list[str]:
     checksums = {r.get("analysis_id", ""): r.get("checksum", "") for r in rows}
     return bundle_module.source_repairs_errors(
         f"{where}: {SIDECARS_DIRNAME}/{path.name}", header, body, checksums, "one of its rows")
+
+
+def own_not_imputed(inc: Increment) -> dict[str, str]:
+    """The Increment's own Observed-Only decisions, or ``{}`` (review blocker 5)."""
+    path = inc.root / SIDECARS_DIRNAME / NOT_IMPUTED_NAME
+    if not path.exists():
+        return {}
+    try:
+        return bundle_module.read_not_imputed_table(path)
+    except ValueError as exc:
+        raise IncrementError(f"increment {directory_name(inc.number)}: {SIDECARS_DIRNAME}/{NOT_IMPUTED_NAME}: {exc}") from exc
+
+
+def _check_own_not_imputed(inc: Increment) -> list[str]:
+    """``sidecars/not_imputed.json`` names only Analyses the Increment builds, each with a reason."""
+    try:
+        named = own_not_imputed(inc)
+        _header, rows = inc.rows()
+    except IncrementError as exc:
+        return [str(exc)]
+    if not named:
+        return []
+    unbuilt = bundle_module.not_imputed_unbuilt(named, rows)
+    if unbuilt:
+        return [
+            f"increment {directory_name(inc.number)}: {SIDECARS_DIRNAME}/{NOT_IMPUTED_NAME} names {', '.join(unbuilt)}, "
+            "which it does not build: a completion leaves Observed-Only only what it holds"
+        ]
+    return []
 
 
 def _check_tied_sidecars(b: Bundle, inc: Increment, ids: list[str], refused: list[str]) -> list[str]:
@@ -1548,6 +1802,8 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
                 inc_rows = []
             errors += _check_superseding(b, inc, header, inc_rows, bundle_rows, admitted, drop_owner)
         errors += _check_sidecars(b, inc, ids)
+        errors += _check_sources(b, inc, ids)
+        errors += _check_own_not_imputed(inc)
         errors += _check_tied_sidecars(b, inc, ids, [a for a in ids if a not in added])
         errors += _check_acceptance(inc, ids)
         errors += _check_source_record(b, inc)
@@ -1677,19 +1933,26 @@ def not_imputed_change(b: Bundle, number: int) -> dict[str, Any] | None:
 
 def not_imputed_evidence_errors(value: Any, drop_ids: Sequence[str]) -> list[str]:
     """Why `value` is not a publication's not-imputed evidence for an increment dropping `drop_ids` (#618)."""
-    if not isinstance(value, Mapping) or set(value) != set(NOT_IMPUTED_EVIDENCE_FIELDS):
-        return [f"must be a mapping of exactly {', '.join(NOT_IMPUTED_EVIDENCE_FIELDS)}, not {value!r}"]
+    fields = set(NOT_IMPUTED_EVIDENCE_FIELDS)
+    if not isinstance(value, Mapping) or set(value) not in (fields, fields | {NOT_IMPUTED_ADDED_FIELD}):
+        return [f"must be a mapping of exactly {', '.join(NOT_IMPUTED_EVIDENCE_FIELDS)}, and `added` where the "
+                f"Increment's own decisions added names, not {value!r}"]
     errors: list[str] = []
     before, removed, after = (value[key] for key in NOT_IMPUTED_EVIDENCE_FIELDS)
-    if not _is_sha256(before):
+    added = value.get(NOT_IMPUTED_ADDED_FIELD)
+    if added is not None and not (
+        isinstance(added, list) and added and all(isinstance(a, str) and a for a in added) and len(set(added)) == len(added)
+    ):
+        errors.append(f"`added` {added!r} is not a non-empty list of distinct analysis ids")
+    if not _is_sha256(before) and not (before is None and added):
         errors.append(f"`sha256_before` {before!r} is not a sha256")
     if after is not None and not _is_sha256(after):
         errors.append(f"`sha256_after` {after!r} is neither a sha256 nor null")
     elif after == before:
         errors.append("`sha256_after` is `sha256_before`: a fold that changes no declaration records none")
     if (
-        not isinstance(removed, list) or not removed or not all(isinstance(a, str) and a for a in removed)
-        or len(set(removed)) != len(removed)
+        not isinstance(removed, list) or (not removed and not added)
+        or not all(isinstance(a, str) and a for a in removed) or len(set(removed)) != len(removed)
     ):
         errors.append(f"`removed` {removed!r} is not a non-empty list of distinct analysis ids")
     elif undeclared := [a for a in removed if a not in drop_ids]:
@@ -1722,24 +1985,48 @@ def _fold_not_imputed(
     third value is :func:`not_imputed_change`'s evidence of the change.
     """
     dropped = {str(drop.get("analysis_id")) for drop in inc.drops}
-    if not dropped or not bundle_module.declares_not_imputed(b):
+    own = own_not_imputed(inc)
+    declared = bundle_module.declares_not_imputed(b)
+    if not own and (not dropped or not declared):
         return {}, (), None
     where = f"increment {directory_name(inc.number)}"
     try:
-        named = bundle_module.bound_not_imputed(b) or {}
+        named = (bundle_module.bound_not_imputed(b) or {}) if declared else {}
     except ValueError as exc:
         raise IncrementError(f"{where} cannot fold {bundle_module.NOT_IMPUTED_SIDECAR}: {exc}") from exc
-    kept = {analysis_id: reason for analysis_id, reason in named.items() if analysis_id not in dropped}
+    # A replacement's or re-admission's own decision replaces the bundle's for that Analysis.
+    kept = {analysis_id: reason for analysis_id, reason in named.items()
+            if analysis_id not in dropped and analysis_id not in own}
+    kept |= own
     if kept == named:
         return {}, (), None
     data = bundle_module.render_not_imputed(kept) if kept else None
-    before = str(bundle_module.not_imputed_binding(b.build))
+    before = str(bundle_module.not_imputed_binding(b.build)) if declared else None
     after = hashlib.sha256(data).hexdigest() if data is not None else None
-    recipe = _rebind_not_imputed(b.root / "build.yaml", before, after, where)
-    change = {"sha256_before": before, "removed": [a for a in named if a in dropped], "sha256_after": after}
+    if before is None:
+        recipe = _add_not_imputed_binding(b.root / "build.yaml", str(after), where)
+    else:
+        recipe = _rebind_not_imputed(b.root / "build.yaml", before, after, where)
+    change: dict[str, Any] = {"sha256_before": before, "removed": [a for a in named if a in dropped],
+                              "sha256_after": after}
+    if added := [a for a in own if named.get(a) != own[a]]:
+        change[NOT_IMPUTED_ADDED_FIELD] = added
     if data is None:
         return {"build.yaml": recipe}, (bundle_module.NOT_IMPUTED_SIDECAR,), change
     return {"build.yaml": recipe, bundle_module.NOT_IMPUTED_SIDECAR: data.decode("utf-8")}, (), change
+
+
+def _add_not_imputed_binding(path: Path, new: str, where: str) -> str:
+    """build.yaml's text with a ``not_imputed`` binding to `new` appended; every other byte kept."""
+    text = path.read_text(encoding="utf-8")
+    result = text + ("" if text.endswith("\n") or not text else "\n") + \
+        f"{bundle_module.NOT_IMPUTED_KEY}:\n  sha256: {new}\n"
+    before = yaml.safe_load(text) or {}
+    if bundle_module.NOT_IMPUTED_KEY in before or yaml.safe_load(result) != {
+        **before, bundle_module.NOT_IMPUTED_KEY: {"sha256": new}
+    }:
+        raise IncrementError(f"{where} cannot bind build.yaml's {bundle_module.NOT_IMPUTED_KEY} to its new table")
+    return result
 
 
 def _rebind_not_imputed(path: Path, old: str, new: str | None, where: str) -> str:
@@ -1862,7 +2149,7 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
             sidecar_names.add(Path(relative).name)
     if replaced:
         for path in _sidecar_paths(b.root).values():
-            if path.name in sidecar_names or path.name == SOURCE_REPAIRS_NAME:
+            if path.name in sidecar_names or path.name in CREATED_BY_FOLD:
                 continue
             held = sorted(replaced & set(_sidecar_ids(path)))
             if held:
@@ -1874,16 +2161,17 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
         for path in _sidecar_paths(b.root).values():
             if path.name not in sidecar_names and readmitted & set(_sidecar_ids(path)):
                 sidecar_names.add(path.name)
-    repairs = _sidecar_paths(b.root).get(SOURCE_REPAIRS_NAME)
-    if replaced and repairs is not None and replaced & set(_sidecar_ids(repairs)):
-        sidecar_names.add(SOURCE_REPAIRS_NAME)  # a replaced row's record goes, unless the increment carries one
+    for created in CREATED_BY_FOLD:
+        recorded = _sidecar_paths(b.root).get(created)
+        if replaced and recorded is not None and replaced & set(_sidecar_ids(recorded)):
+            sidecar_names.add(created)  # a replaced row's record goes, unless the increment carries one
     analyses_header = header
     analyses_lines = _lines(b.analyses_path)
     for name in sorted(sidecar_names):
         relative = f"{SIDECARS_DIRNAME}/{name}"
         path = b.root / relative
-        if name == SOURCE_REPAIRS_NAME and not path.is_file():
-            side = ["\t".join(bundle_module.SOURCE_REPAIRS_COLUMNS)]  # its first use: the fold creates it
+        if name in CREATED_BY_FOLD and not path.is_file():
+            side = ["\t".join(CREATED_BY_FOLD[name])]  # its first use: the fold creates it
         elif not path.is_file():
             raise IncrementError(f"increment {directory_name(number)}'s {relative} has no counterpart in the bundle")
         else:
@@ -1897,7 +2185,7 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
                     side[i] = _replace_fields(line, side_header, {
                         "exclude_from_build": "true", "exclusion_reason": removal_code(number),
                     })
-        if replaced and "analysis_id" in side_header and name != SOURCE_REPAIRS_NAME:
+        if replaced and "analysis_id" in side_header and name not in CREATED_BY_FOLD:
             id_col = side_header.index("analysis_id")
             held = replaced & {line.split("\t")[id_col] for line in side[1:]}
             carried = set(_sidecar_ids(inc.root / relative)) if (inc.root / relative).is_file() else set()

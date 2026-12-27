@@ -1922,6 +1922,9 @@ always find the same area and the same lock.
     index.json                  Analysis, and the last run's index only
   records/<analysis_id>/<fingerprint_digest>/<record_sha256>.json
                               kept Resolution Records, write-once
+  evidence/<sha256><suffix>   kept copies of the receipts and preflight reports
+                              an Increment names, write-once (a later resolve
+                              rewrites the Work Root's, never these)
 
 <work-root>/<store-id>/       this Store Release's Work Root
   preflight/<snapshot>.json
@@ -1952,7 +1955,13 @@ always find the same area and the same lock.
   file they name -- the checksum a Reference Resource declares where one does
   (the liftover chain), so composing it reads no host file that is declared --
   and the installed resolver's identity; it is recorded in the
-  receipt as `resolver.settings_digest`. It is only a routing key: the
+  receipt as `resolver.checkpoint_digest` (a receipt written before 27 December
+  2026 records it as `resolver.settings_digest`). Since then `settings_digest`
+  is the same digest without the resolver's identity, marked
+  `settings_formula: 2`: the settings an Increment must match exactly, while
+  its build is compared on its own (ADR 0045, 27 December amendment). A
+  receipt without `settings_formula` is checked by the old formula, with the
+  build its own contract records. The checkpoint digest is only a routing key: the
   resolver still checks every Analysis's full fingerprint, so a setting the
   digest misses causes a re-resolve, never a wrong reuse. Per-Analysis inputs
   (file, method tier, sample size, MAF and INFO requests) are not in the
@@ -2087,8 +2096,7 @@ intent, its fingerprint must digest to the value it stores, and the
 `source_file`/`source_recorded_sha256`/`source_recorded_bytes` it bound must be
 the ones the collection's Acquisition Manifest records. Only a successful record
 is seeded; a failed one would claim a measurement it does not have. The digest is
-`resolver_settings_digest(resolver_settings(config))` in
-`manifest_generation.candidate_workflow`. The resolver resumes each record whose
+`release_checkpoint_digest(config)` in `manifest_generation.candidate_workflow`. The resolver resumes each record whose
 fingerprint still matches, and re-resolves the rest, exactly as it would its own.
 
 **Release policy and controlled exclusions (issue #152).** The registry, not the

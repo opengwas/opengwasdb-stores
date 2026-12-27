@@ -408,6 +408,84 @@ SOURCE_REPAIRS_SIDECAR: str = "sidecars/source_repairs.tsv"
 SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = (
     "analysis_id", "repair", "fault", "original_sha256", "sha256", "parameters",
 )
+#: ``sidecars/source_lifts.tsv`` (ADR 0046 §3, #643): the GRCh38 files lifted from a GRCh37 original
+#: that the bundle's rows read, one row per Analysis, each lifted file's checksum its row's
+#: ``checksum``: the original's, the chain's and both reference sequences' checksums, the converter,
+#: the rows read and lost, by reason (canonical JSON), and the conversion receipt's checksum. Carried
+#: like ``source_repairs.tsv``: the fold creates it in a bundle that has none.
+SOURCE_LIFTS_SIDECAR: str = "sidecars/source_lifts.tsv"
+SOURCE_LIFTS_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "original_sha256", "sha256", "chain_sha256", "source_reference_sha256",
+    "target_reference_sha256", "converter", "rows_read", "rows_lost", "lost_by_reason", "receipt_sha256",
+)
+#: The keys of an Acquisition Manifest ``lift`` cell: the lift's facts, not the files' paths.
+LIFT_KEYS: tuple[str, ...] = (
+    "chain_sha256", "source_reference_sha256", "target_reference_sha256", "converter", "rows_read",
+    "rows_lost", "lost_by_reason", "receipt_sha256",
+)
+_LIFT_SHA256_KEYS = ("chain_sha256", "source_reference_sha256", "target_reference_sha256", "receipt_sha256")
+
+
+def lift_errors(lift: Any) -> list[str]:
+    """Why a lift record (:data:`LIFT_KEYS`) is not one: its keys, checksums and counts, which must add up."""
+    if not isinstance(lift, Mapping) or set(lift) != set(LIFT_KEYS):
+        return [f"a lift records exactly {', '.join(LIFT_KEYS)}"]
+    errors = [f"{key} {lift[key]!r} is not a lower-case sha256" for key in _LIFT_SHA256_KEYS
+              if not (isinstance(lift[key], str) and re.fullmatch(r"[0-9a-f]{64}", lift[key]))]
+    if not (isinstance(lift["converter"], str) and lift["converter"].strip()):
+        errors.append("converter is blank")
+    counts = (lift["rows_read"], lift["rows_lost"])
+    lost = lift["lost_by_reason"]
+    if not all(type(c) is int and c >= 0 for c in counts) or lift["rows_lost"] > lift["rows_read"]:
+        errors.append(f"rows_read {lift['rows_read']!r} and rows_lost {lift['rows_lost']!r} are not counts")
+    elif not (isinstance(lost, Mapping) and all(type(v) is int and v >= 0 for v in lost.values())):
+        errors.append("lost_by_reason is not a count per reason")
+    elif sum(lost.values()) != lift["rows_lost"]:
+        errors.append(f"lost_by_reason adds to {sum(lost.values())}, not rows_lost {lift['rows_lost']}")
+    return errors
+
+
+def source_lifts_errors(
+    where: str, header: Sequence[str], body: Sequence[Sequence[str]], checksums: Mapping[str, str], scope: str
+) -> list[str]:
+    """Why a ``source_lifts.tsv`` table does not describe the rows whose checksums are `checksums`."""
+    if tuple(header) != SOURCE_LIFTS_COLUMNS:
+        return [f"{where} has columns {list(header)}, not {list(SOURCE_LIFTS_COLUMNS)}"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for cells in body:
+        record = dict(zip(header, cells))
+        analysis_id = record["analysis_id"]
+        if analysis_id in seen:
+            errors.append(f"{where}: {analysis_id!r} is named twice")
+        seen.add(analysis_id)
+        if analysis_id not in checksums:
+            errors.append(f"{where}: {analysis_id!r} is not {scope}")
+        elif record["sha256"] != checksums[analysis_id]:
+            errors.append(f"{where}: {analysis_id!r} names the lifted file {record['sha256']!r}, not its row's "
+                          f"checksum {checksums[analysis_id]!r}")
+        if not re.fullmatch(r"[0-9a-f]{64}", record["original_sha256"]):
+            errors.append(f"{where}: {analysis_id!r} names no original checksum")
+        try:
+            lift = {key: record[key] for key in LIFT_KEYS} | {
+                "rows_read": int(record["rows_read"]), "rows_lost": int(record["rows_lost"]),
+                "lost_by_reason": json.loads(record["lost_by_reason"]),
+            }
+        except ValueError:
+            errors.append(f"{where}: {analysis_id!r} records counts that are not numbers or JSON")
+            continue
+        errors += [f"{where}: {analysis_id!r}: {problem}" for problem in lift_errors(lift)]
+    return errors
+
+
+def lift_row(analysis_id: str, original_sha256: str, sha256: str, lift: Mapping[str, Any]) -> str:
+    """One ``source_lifts.tsv`` line for a lifted file."""
+    cells = {"analysis_id": analysis_id, "original_sha256": original_sha256, "sha256": sha256,
+             **{key: lift[key] for key in LIFT_KEYS}}
+    cells["lost_by_reason"] = json.dumps(dict(lift["lost_by_reason"]), sort_keys=True, separators=(",", ":"))
+    return "\t".join(str(cells[column]) for column in SOURCE_LIFTS_COLUMNS)
+
+
 #: What a repaired copy was made with (#643), by name: the case fraction a ``linear_0_1`` or
 #: ``neff_z_to_log_or`` copy used, and the effective N the latter checked its SEs against. One
 #: canonical JSON object, the Acquisition Manifest's ``repair_parameters`` and this sidecar's
@@ -1243,6 +1321,48 @@ def _check_identity(bundle: Bundle) -> list[str]:
             )
     except OSError as exc:
         errors.append(f"store directory {root} could not be inspected: {exc}")
+    return errors
+
+
+#: ``release.yaml`` ``shared_hybrid: {ancestry: <one superpopulation>}`` (ADR 0046 §1): the
+#: Store is a shared Hybrid, whose Increments may take Analyses from several Source
+#: Collections. A bundle without it keeps the one-source rule, whatever a config says.
+SHARED_HYBRID_KEY: str = "shared_hybrid"
+
+
+def shared_hybrid_ancestry(bundle: Bundle) -> str | None:
+    """The one ancestry a shared Hybrid's ``release.yaml`` declares, or ``None`` for any other Store."""
+    value = bundle.release.get(SHARED_HYBRID_KEY)
+    if isinstance(value, Mapping) and value.get("ancestry") in SUPERPOPULATIONS:
+        return value["ancestry"]
+    return None
+
+
+def _check_shared_hybrid(bundle: Bundle) -> list[str]:
+    """A shared Hybrid declaration names one ancestry, on a Hybrid, and the policy it pins (ADR 0046 §1, §2).
+
+    ``policy_digest`` is the shared policy every Source Collection's rows must meet: the
+    digest of the reviewed config's ``shared_policy`` when the Store was declared shared. A
+    Store made shared keeps it in its receipt too; one declared shared afterwards has only this.
+    """
+    if SHARED_HYBRID_KEY not in bundle.release:
+        return []
+    value = bundle.release[SHARED_HYBRID_KEY]
+    where = f"{bundle.store_id}: release.yaml {SHARED_HYBRID_KEY}"
+    errors = []
+    if not (isinstance(value, Mapping) and set(value) == {"ancestry", "policy_digest"}):
+        errors.append(f"{where} must be {{ancestry: <one superpopulation>, policy_digest: <sha256 of the shared "
+                      f"policy>}}, not {value!r}")
+    elif not (isinstance(value["policy_digest"], str) and re.fullmatch(r"[0-9a-f]{64}", value["policy_digest"])):
+        errors.append(f"{where}.policy_digest {value['policy_digest']!r} is not a sha256: it pins the admission policy "
+                      "every Source Collection's rows meet (ADR 0046 §2)")
+    elif value["ancestry"] not in SUPERPOPULATIONS:
+        errors.append(
+            f"{where}.ancestry is {value['ancestry']!r}: a shared Hybrid has one ancestry, one of "
+            f"{', '.join(SUPERPOPULATIONS)}, so a multi-ancestry Store is not shared (ADR 0046 §1)"
+        )
+    if bundle.layout != "hybrid":
+        errors.append(f"{where}: only a Hybrid may be shared, and build.yaml layout is {bundle.layout!r}")
     return errors
 
 
@@ -2230,6 +2350,18 @@ def _check_source_repairs(bundle: Bundle) -> list[str]:
     return source_repairs_errors(SOURCE_REPAIRS_SIDECAR, header, body, checksums, "an analyses.tsv row")
 
 
+def _check_source_lifts(bundle: Bundle) -> list[str]:
+    """Validate ``sidecars/source_lifts.tsv`` against ``analyses.tsv`` when the bundle carries one (§3)."""
+    path = bundle.root / SOURCE_LIFTS_SIDECAR
+    if not path.is_file():
+        return []
+    header, body = read_sidecar_rows(path)
+    rows_header, rows = read_sidecar_rows(bundle.analyses_path)
+    id_at, checksum_at = rows_header.index("analysis_id"), rows_header.index("checksum")
+    return source_lifts_errors(SOURCE_LIFTS_SIDECAR, header, body,
+                               {r[id_at]: r[checksum_at] for r in rows}, "an analyses.tsv row")
+
+
 def _check_quality_checks(
     bundle: Bundle, analyses: Callable[[], opengwasdb_analyses.AnalysesTable]
 ) -> list[str]:
@@ -2814,6 +2946,7 @@ def check(
     ] = (
         ("bundle identity", lambda: (_check_identity(bundle), [])),
         ("release.yaml", lambda: (_check_release(bundle), [])),
+        (SHARED_HYBRID_KEY, lambda: (_check_shared_hybrid(bundle), [])),
         ("build.yaml", lambda: (_check_build(bundle), [])),
         ("Release Status transition", lambda: (_check_previous_status(bundle, previous_status), [])),
         ("Release Lineage", lambda: (_check_lineage(bundle, registry_root), [])),
@@ -2823,6 +2956,7 @@ def check(
         (SPARSE_REGIONS_SIDECAR, lambda: (_check_sparse_regions(bundle), [])),
         (NOT_IMPUTED_SIDECAR, lambda: (_check_not_imputed(bundle), [])),
         (SOURCE_REPAIRS_SIDECAR, lambda: (_check_source_repairs(bundle), [])),
+        (SOURCE_LIFTS_SIDECAR, lambda: (_check_source_lifts(bundle), [])),
         ("Column Map", lambda: _check_column_map(bundle, analyses)),
         ("increments", lambda: (_check_increments(bundle, registry_root), [])),
         ("increment transitions", lambda: (_check_increment_transitions(bundle, previous_status), [])),
@@ -2866,6 +3000,8 @@ __all__ = [
     "QUALITY_CHECK_RESULTS",
     "NotBuildableError",
     "RELEASE_REQUIRED_KEYS",
+    "SHARED_HYBRID_KEY",
+    "shared_hybrid_ancestry",
     "SPARSE_REGIONS_SIDECAR",
     "SOURCE_REPAIRS_COLUMNS",
     "COUNTED_REPAIRS",
@@ -2874,6 +3010,12 @@ __all__ = [
     "repair_parameters_differences",
     "repair_parameters_text",
     "SOURCE_REPAIRS_SIDECAR",
+    "SOURCE_LIFTS_COLUMNS",
+    "SOURCE_LIFTS_SIDECAR",
+    "LIFT_KEYS",
+    "lift_errors",
+    "lift_row",
+    "source_lifts_errors",
     "source_repairs_errors",
     "NOT_IMPUTED_SIDECAR",
     "NOT_IMPUTED_KEY",

@@ -286,6 +286,15 @@ def _checksums(text: str) -> dict[str, str]:
     return {r["checksum"]: r.get("analysis_id", "") for r in rows if (r.get("checksum") or "").strip()}
 
 
+def _twin_checksums(text: str) -> list[str]:
+    """Each set of rows of an analyses table that state one checksum under different ids."""
+    by_sum: dict[str, list[str]] = {}
+    for row in csv.DictReader(text.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if (row.get("checksum") or "").strip():
+            by_sum.setdefault(row["checksum"], []).append(row.get("analysis_id", ""))
+    return [" and ".join(ids) for ids in by_sum.values() if len(set(ids)) > 1]
+
+
 def _reconcile_selection(candidate: IncrementCandidate) -> None:
     """Every listed id is a row of the increment, admitted or refused, and every row is listed (ruling 5)."""
     if candidate.analyses_tsv is None:
@@ -352,6 +361,12 @@ def emit_increment(candidate: IncrementCandidate, registry_root: Path | str) -> 
                 f"({opened[0].status}); it is published or withdrawn before another is emitted"
             )
         if candidate.analyses_tsv is not None:
+            twins = _twin_checksums(candidate.analyses_tsv)
+            if twins:
+                raise EmitError(
+                    f"{store_id}: increment rows {twins} share one file's checksum: the same study under two "
+                    "ids is sent to alias review, not admitted twice"
+                )
             bundle_sums = _checksums(loaded.analyses_path.read_text(encoding="utf-8"))
             for checksum, analysis_id in _checksums(candidate.analyses_tsv).items():
                 # The same id from the same file is a re-admission, not another Analysis (ADR 0046 §8).

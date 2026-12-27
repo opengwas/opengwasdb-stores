@@ -8,7 +8,11 @@ one, written for each Store Release. It says, and nothing else says:
 - the release's **identity** (``label``, ``access_posture``, ``trial``,
   ``description``, ``notes``), which ``release.yaml`` carries;
 - the **Source Collection** (``source_collection``): its id, the paths of its
-  two connector files, and the frozen Source Inventory the release reads;
+  two connector files, the frozen Source Inventory the release reads and, where
+  recorded, its redistribution terms (ADR 0046 §6);
+- whether the release is a **shared Hybrid** (``shared_hybrid``, ADR 0046 §1),
+  whose Increments may take Analyses from several Source Collections, each
+  through its own release config;
 - the **Selection** (``selection``), in #283's grammar
   (``manifest_generation.selection``);
 - the **Build Recipe shape** (``build``, ``indexed_subsets``), which
@@ -44,6 +48,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass, field
+from datetime import date as _date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Mapping
@@ -77,6 +82,9 @@ from ogstores.bundle import (
     SUPERPOPULATIONS,
     clump_ld_store_mapping_problems,
 )
+#: What a Source Collection's redistribution terms say of republishing its data (ADR 0046 §6):
+#: the registry's vocabulary, which its Increment check holds a shared Hybrid's sources to.
+from ogstores.increment import REDISTRIBUTION_STATUSES
 
 __all__ = [
     "ACCESS_POSTURES",
@@ -85,6 +93,8 @@ __all__ = [
     "BuildRecipeShape",
     "Connectors",
     "DeclaredResolver",
+    "REDISTRIBUTION_STATUSES",
+    "Redistribution",
     "ReleaseConfig",
     "ReleaseConfigError",
     "load_release_config",
@@ -135,6 +145,24 @@ class Connectors:
 
 
 @dataclass(frozen=True)
+class Redistribution:
+    """A Source Collection's redistribution terms, as read on one date (ADR 0046 §6).
+
+    ``status`` is ``permitted`` (the terms, or written permission, allow a public
+    Store to republish the data), ``refused`` or ``unknown``. Having been in legacy
+    OpenGWAS is not evidence; a permission legacy held is, and ``terms`` names it.
+    """
+
+    terms: str
+    url: str
+    read_on: str
+    status: str
+
+    def as_dict(self) -> dict[str, str]:
+        return {"terms": self.terms, "url": self.url, "read_on": self.read_on, "status": self.status}
+
+
+@dataclass(frozen=True)
 class BuildRecipeShape:
     """What ``build.yaml`` carries: a registry fact plus ``opengwasdb`` flags (ADR 0023)."""
 
@@ -147,16 +175,19 @@ class BuildRecipeShape:
 
 @dataclass(frozen=True)
 class DeclaredResolver:
-    """The resolver a release's Resolution Records come from, when it is not the pinned engine (#557).
+    """The resolver a release's Resolution Records come from, when it is not the pinned engine's default (#557).
 
     ``executable`` is an absolute path to an ``opengwasdb`` executable whose
-    install records ``commit``. ``variant_reference`` is the Variant Reference
-    the resolver is passed, or ``None`` for the build's own
+    install records ``commit``; both ``None`` for the pinned engine, which then
+    reads the release's own ``variant_reference`` (#643: OGS-00011's records,
+    resolved against a list the build no longer names, resolved again by the
+    pinned engine under a reviewed comparison). ``variant_reference`` is the
+    Variant Reference the resolver is passed, or ``None`` for the build's own
     (``build.options.variant-reference``).
     """
 
-    executable: str
-    commit: str
+    executable: str | None
+    commit: str | None
     variant_reference: str | None = None
 
 
@@ -263,6 +294,12 @@ class ReleaseConfig:
     #: The reviewed decisions that settle a Resolution Record's ``hits_disagree``
     #: (``release_policy.hits_decisions``, opengwasdb ADR 0124, #643), or ``None``.
     hits_decisions_path: Path | None = None
+    #: ``shared_hybrid`` (ADR 0046 §1): a Hybrid of unrelated studies in one ancestry,
+    #: whose Increments may take Analyses from several Source Collections. ``False`` keeps
+    #: the one-source rule.
+    shared_hybrid: bool = False
+    #: ``source_collection.redistribution`` (ADR 0046 §6), or ``None`` where none is recorded.
+    redistribution: Redistribution | None = None
     #: The owner's removals (``release_policy.reviewed_exclusions``, #643), or ``None``.
     reviewed_exclusions_path: Path | None = None
 
@@ -299,7 +336,7 @@ TOP_LEVEL_REQUIRED = (
 TOP_LEVEL_OPTIONAL = (
     "access_posture", "trial", "notes", INDEXED_SUBSETS_KEY, INDEXED_SUBSETS_OPT_OUT_KEY,
     "quality_checks", "effect_scale_validation", "runtime", "region_policy", "column_map",
-    "completion", "resolver",
+    "completion", "resolver", "shared_hybrid",
 )
 #: The Build Recipe shapes the release config reads: observed-only, or one that
 #: completes its own Store under its id (ADR 0037).
@@ -488,7 +525,8 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
     # -- Source Collection -----------------------------------------------------
     where = _where(path, "source_collection")
     collection = _block(
-        document["source_collection"], where, ("source_collection_id", "inventory"), ("connectors",)
+        document["source_collection"], where, ("source_collection_id", "inventory"),
+        ("connectors", "redistribution"),
     )
     source_collection_id = _text(collection["source_collection_id"], f"{where}.source_collection_id")
     if "/" in source_collection_id or source_collection_id in (".", ".."):
@@ -509,6 +547,10 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
             acquisition_manifest=_path(raw["acquisition_manifest"],
                                        f"{where}.connectors.acquisition_manifest", repo_root),
         )
+    redistribution = (
+        _redistribution(collection["redistribution"], f"{where}.redistribution")
+        if collection.get("redistribution") is not None else None
+    )
 
     # -- Selection (#283's grammar; the legacy grammar is refused by name) -----
     selection = parse_selection(document["selection"], where=_where(path, "selection"))
@@ -946,23 +988,86 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         liftover_chain_resource_id=liftover_chain_resource_id,
         completion=recipe,
         resolver=declared_resolver,
+        shared_hybrid=_shared_hybrid(document, path, build.layout),
+        redistribution=redistribution,
+    )
+
+
+def _shared_hybrid(document: Mapping[str, Any], path: Path, layout: str) -> bool:
+    """``shared_hybrid``: a YAML boolean, and true only for a Hybrid (ADR 0046 §1)."""
+    value = document.get("shared_hybrid", False)
+    if not isinstance(value, bool):
+        raise ReleaseConfigError(
+            f"{_where(path, 'shared_hybrid')} must be a YAML boolean true or false, got {value!r}"
+        )
+    if value and layout != "hybrid":
+        raise ReleaseConfigError(
+            f"{_where(path, 'shared_hybrid')}: only a Hybrid may be shared, and build.layout is "
+            f"{layout!r}; every other Store keeps the one-source rule (ADR 0046 §1)"
+        )
+    ancestry = (document.get("release_policy") or {}).get("selection_superpopulation")
+    if value and ancestry not in SUPERPOPULATIONS:
+        raise ReleaseConfigError(
+            f"{_where(path, 'shared_hybrid')}: a shared Hybrid has one ancestry, and "
+            f"{document.get('label') or path.name}'s release_policy.selection_superpopulation is {ancestry!r}, "
+            "so it is not shared (ADR 0046 §1)"
+        )
+    return value
+
+
+def _redistribution(value: Any, where: str) -> Redistribution:
+    """``source_collection.redistribution``: the terms, their URL, the date read and the status (§6)."""
+    block = _block(value, where, ("terms", "url", "read_on", "status"))
+    status = _text(block["status"], f"{where}.status")
+    if status not in REDISTRIBUTION_STATUSES:
+        raise ReleaseConfigError(
+            f"{where}.status {status!r} is not one of {', '.join(REDISTRIBUTION_STATUSES)} (ADR 0046 §6)"
+        )
+    read_on = block["read_on"]
+    # YAML reads an unquoted 2026-12-27 as a date; a quoted one must still be one.
+    text = read_on.isoformat() if hasattr(read_on, "isoformat") else _text(read_on, f"{where}.read_on")
+    try:
+        _date.fromisoformat(text)
+    except ValueError:
+        raise ReleaseConfigError(f"{where}.read_on {read_on!r} is not a date (YYYY-MM-DD)") from None
+    return Redistribution(
+        terms=_text(block["terms"], f"{where}.terms"),
+        url=_text(block["url"], f"{where}.url"),
+        read_on=text,
+        status=status,
     )
 
 
 def _declared_resolver(value: Any, where: str) -> DeclaredResolver:
-    """``resolver``: an absolute executable, the exact commit its install records, and its own axis."""
-    block = _block(value, where, ("executable", "commit"), ("variant-reference",))
-    executable = _text(block["executable"], f"{where}.executable")
-    if not Path(executable).is_absolute():
+    """``resolver``: an absolute executable, the exact commit its install records, and its own axis.
+
+    Without ``executable`` and ``commit`` the pinned engine resolves, against the
+    block's ``variant-reference``, which is then required.
+    """
+    block = _block(value, where, (), ("executable", "commit", "variant-reference"))
+    if ("executable" in block) != ("commit" in block):
         raise ReleaseConfigError(
-            f"{where}.executable {executable!r} must be an absolute path: the receipt records "
-            "the path it ran"
+            f"{where} names {'executable' if 'executable' in block else 'commit'} alone: an "
+            "executable is named with the commit its install records, or neither for the pinned engine"
         )
-    commit = _text(block["commit"], f"{where}.commit")
-    if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+    if "executable" not in block and "variant-reference" not in block:
         raise ReleaseConfigError(
-            f"{where}.commit {commit!r} must be the exact 40-character commit the install records"
+            f"{where} names no executable and no variant-reference: omit the block for the pinned "
+            "engine and the build's Variant Reference"
         )
+    executable = commit = None
+    if "executable" in block:
+        executable = _text(block["executable"], f"{where}.executable")
+        if not Path(executable).is_absolute():
+            raise ReleaseConfigError(
+                f"{where}.executable {executable!r} must be an absolute path: the receipt records "
+                "the path it ran"
+            )
+        commit = _text(block["commit"], f"{where}.commit")
+        if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+            raise ReleaseConfigError(
+                f"{where}.commit {commit!r} must be the exact 40-character commit the install records"
+            )
     variant_reference = None
     if "variant-reference" in block:
         axis = block["variant-reference"]

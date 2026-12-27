@@ -57,7 +57,27 @@ def check_with_contract(bundle: Bundle, *, registry_root: Path) -> CheckResult:
     forget the other.
     """
     contract = check_contract(bundle, registry_root=registry_root)
-    return CheckResult([*contract, *check(bundle)], contract.tolerated)
+    return CheckResult([*contract, *check(bundle), *increment_agreement(bundle)], contract.tolerated)
+
+
+def increment_agreement(bundle: Bundle) -> list[str]:
+    """Each open Increment's receipts against the Store's (``resolution_agreement``; ADR 0045 §1, ADR 0046 §1, §2).
+
+    The one check every route passes: the emit holds the Increment it stages to it,
+    ``bundle-check`` a finished one. An Increment the contract cannot read is the contract's error.
+    """
+    from manifest_generation import resolution_agreement
+    from ogstores import increment
+
+    try:
+        increments = increment.load(bundle)
+    except increment.IncrementError:
+        return []
+    return [
+        f"increment {increment.directory_name(inc.number)}: {error}"
+        for inc in increments if inc.is_open and inc.adds_rows
+        for error in resolution_agreement.increment_agreement_errors(bundle.release, inc.document)
+    ]
 
 
 def check(bundle: Bundle) -> CheckResult:

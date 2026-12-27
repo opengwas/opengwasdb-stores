@@ -251,25 +251,21 @@ pixi run generate-candidate OGS-00011 \
   --cores 64
 ```
 
-**The resolver install the receipt depends on (#557).** The config's
-`resolver` block declares opengwasdb 0.14.1 at commit `1230629a`, the engine
-OGS-00011's 0.3.0 Resolution Records came from, so the rerun resolves (and
-reuses) under that engine rather than the Stores' locked one. Its executable is
-`/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb`,
-in the install `/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default`.
-The install's opengwasdb version and `resolve_manifest.py` checksum enter the
-settings digest; the receipt's contract records the launcher's path and the
-commit. `verify` and `emit` refuse a launcher that is missing, resolves outside
-that install or names a missing interpreter, and an install at another commit.
-Keep that install read-only: don't install into it, re-lock it or edit its
-checkout. To rebuild it, check out opengwasdb-stores `d185cedc` (its
-`pixi.lock`, sha256 `752776fe…f408`, pins opengwasdb
-`1230629a2c0958851f8ed5e1bcc8db9472b7516a`) into a new directory and run
-`pixi install --frozen`; then point the block's `executable` at that
-environment's `bin/opengwasdb`. A rebuilt or repointed install needs a fresh
-receipt: rerun the resolve stage. If the rebuilt install reports another
-version or checksum, the settings digest changes too and every record is
-resolved again.
+**The resolver (#557, #643).** OGS-00011's 0.3.0 Resolution Records came from
+opengwasdb 0.14.1 at commit `1230629a`, against the format-1 gnomAD list
+`/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz`. That
+install (`/data/opengwasdb/work/refresh-491/stores`) is gone. The owner accepted
+0.14.1 and 0.45.0 as agreeing on 27 Dec 2026, from 40 Analyses resolved again
+under 0.45.0. `docs/data/reviewed-resolvers.json` records the review: both
+builds, the evidence and what it does not cover. So the config's `resolver`
+block now names only `variant-reference`: the pinned engine resolves, against
+the list OGS-00011's settings name. The settings digest (formula 2,
+`8d992272…`) is the one OGS-00011's receipt reads back to, and each Increment
+records the review as `resolver.build_review`. Every route refuses an Increment
+resolved by a build no review names together with 0.14.1. A later engine pin
+needs a review naming it too, even where its `resolve_manifest.py` is unchanged
+(0.45.1 and 0.46.0 hold 0.45.0's). `tests/release-config/test_resolver_settings_digests.py`
+fails until one does.
 
 The resolver owns the worker pool and the per-Analysis checkpoints, so
 `--cores` is passed to `opengwasdb resolve-analyses`. Every run reuses each
