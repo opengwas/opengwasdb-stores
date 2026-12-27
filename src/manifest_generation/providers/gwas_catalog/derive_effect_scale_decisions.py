@@ -46,8 +46,9 @@ which are what the derivation reads (the rescale table's blank counts, the round
 :func:`cross_check` holds the committed tables to every decision the other way round, and
 ``--totals`` prints them by table and by decision.
 
-Splice candidates are not derived: their counts come from prevalences, and some are log
-hazards, which the release has no method tier for. Their rows are the #640 run's to write.
+Splice candidates are not derived: their counts come from prevalences, and some are log hazards.
+Their rows are the #640 run's, written in ``effect-scale-review/splice-candidates.tsv`` in the scale
+table's own columns and carried into it as they are. None may be an Analysis the release builds.
 
     pixi run python3 -m manifest_generation.providers.gwas_catalog.derive_effect_scale_decisions
 
@@ -100,6 +101,8 @@ JOINT_REVIEW = REVIEW / "joint-tests.tsv"
 JOINT_SOURCE = "owner's decision, 27 December 2026 (#643): every Analysis declared joint_2df leaves the Store"
 #: Effects for the wrong allele or none, and files holding another study's data or only significant variants (#652).
 DIRECTIONS = REVIEW / "directions.tsv"
+#: The splice candidates' scale rows, as the #640 run wrote them (stores#647 step 2).
+CANDIDATES = REVIEW / "splice-candidates.tsv"
 DIRECTIONS_SOURCE = "owner's decision, 27 December 2026 (#643): effect directions, copied files and files of significant variants only (#652)"
 #: The review's ``true_scale`` -> the Stored Effect Scale it is built on. Standardised effects
 #: are SD units; an effect written as ``z/sqrt(2pq Neff)`` is half a log odds, doubled by its repair.
@@ -130,6 +133,23 @@ def _clean(text: str) -> str:
 def _genotype_sd(root: Path) -> list[dict[str, str]]:
     """The genotype-SD review's published rows: the candidates are the splice's to decide."""
     return [row for row in _read(root / REVIEW / "genotype-sd.tsv") if row["set"] == "published"]
+
+
+def _candidates(root: Path, published: dict[str, dict[str, str]]) -> list[dict[str, str]]:
+    """The splice candidates' rows; refuses a repeat, or one the Store already holds on another scale.
+
+    Once a candidate is spliced in it is a built row on the scale its row decided, which stands.
+    """
+    rows = _read(root / CANDIDATES)
+    seen: set[str] = set()
+    for row in rows:
+        analysis_id, held = row["analysis_id"], published.get(row["analysis_id"])
+        if analysis_id in seen:
+            raise ValueError(f"{analysis_id}: named twice in {CANDIDATES.name}")
+        seen.add(analysis_id)
+        if held is not None and held["exclude_from_build"] != "true" and held["stored_effect_scale"] != row["scale"]:
+            raise ValueError(f"{analysis_id}: a splice candidate for {row['scale']}, and built on {held['stored_effect_scale']}")
+    return rows
 
 
 def _joint_tests(root: Path) -> list[dict[str, str]]:
@@ -254,6 +274,11 @@ def _derive(root: Path) -> tuple[dict[str, dict[str, str]], ...]:
             }
     for row in _joint_tests(root):
         exclusions[row["analysis_id"]] = {"source": JOINT_SOURCE, "reason": _clean(f"joint_2df: {row['reason']}")}
+    for row in _candidates(root, published):
+        analysis_id = row["analysis_id"]
+        if analysis_id in decisions or analysis_id in exclusions:
+            raise ValueError(f"{analysis_id}: a splice candidate, and decided as a published Analysis")
+        decisions[analysis_id] = {column: row[column] for column in EFFECT_SCALE_DECISION_COLUMNS[1:]}
     both = sorted(set(exclusions) & (set(decisions) | set(hits)))
     if both:
         raise ValueError(f"{', '.join(both)}: excluded, and decided in another table too")
@@ -321,6 +346,11 @@ def cross_check(root: Path) -> dict[str, object]:
             decide(row["analysis_id"], f"directions: {row['owner_decision']}", "effect_scale_decisions", ("", ""))
     for row in _joint_tests(root):
         decide(row["analysis_id"], "joint test: joint_2df", "reviewed_exclusions", None)
+    for row in _candidates(root, published):
+        if row["analysis_id"] in wanted:
+            raise ValueError(f"{row['analysis_id']}: a splice candidate, and decided as {wanted[row['analysis_id']][0]}")
+        decide(row["analysis_id"], f"splice candidate: {row['repair'] or 'as given'}", "effect_scale_decisions",
+               (row["n_cases"], row["n_controls"]))
 
     problems: list[str] = []
     for analysis_id, (decision, table, counts) in sorted(wanted.items()):

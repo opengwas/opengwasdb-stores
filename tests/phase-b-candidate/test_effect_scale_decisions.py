@@ -296,6 +296,7 @@ class EffectScaleDecisionTests(unittest.TestCase):
             ("neff_z_to_log_or", "GCST90000004", "log_or\tneff_z_to_log_or\t4000\t4000",
              ("log_or", "binary_trait")),
             ("per_genotype_sd", "GCST90000002", "sd\tper_genotype_sd\t\t", ("sd", "estimated_from_source_maf")),
+            ("or_to_log_or", "GCST90000004", "log_or\tor_to_log_or\t\t", ("log_or", "binary_trait")),
         )
         parameters = {"neff_z_to_log_or": {"case_fraction": 0.5, "neff_expected": 8000.0}}
         for repair, analysis_id, cells, expected in cases:
@@ -308,6 +309,23 @@ class EffectScaleDecisionTests(unittest.TestCase):
                 self.assertEqual((request["stored_effect_scale"], request["original_sd_method"]), expected)
                 self.assertEqual(analyses[analysis_id]["stored_effect_scale"], expected[0])
                 self.assertEqual(analyses[analysis_id]["exclude_from_build"], "")
+
+    def test_z_to_beta_is_stored_in_sd_units_no_estimated_sd_divides_again(self) -> None:
+        decided = self.fixture(repairs={"GCST90000002": "z_to_beta"})
+        decided.decide("GCST90000002\tsd\tz_to_beta\t\t\tPMID 4\tZ-score meta-analysis; converted with each row's p and n\n")
+        analyses, _, manifest = decided.run()
+        request = {r["analysis_id"]: r for r in manifest}["GCST90000002"]
+        # beta = z/sqrt(2p(1-p)(n+z^2)) is per SD of the trait already: the engine divides by no SD.
+        self.assertEqual((request["stored_effect_scale"], request["original_sd_method"]), ("sd", "declared_standardised"))
+        row = analyses["GCST90000002"]
+        # Its study design's tier would estimate an SD and divide by it.
+        self.assertEqual(analyses["GCST90000001"]["original_sd_method"], "estimated_from_source_maf")
+        # The source gave Z-scores, and says so; the standardisation is the repair's (source_repairs.tsv).
+        self.assertEqual((row["stored_effect_scale"], row["original_effect_scale"], row["original_sd"],
+                          row["original_sd_method"]), ("sd", "z_score", "", "declared_standardised"))
+        repairs = _read_tsv(decided.fixture.registry_root / STORE_ID / amendment.SOURCE_REPAIRS_SIDECAR)
+        self.assertEqual([(r["analysis_id"], r["repair"], r["fault"]) for r in repairs],
+                         [("GCST90000002", "z_to_beta", "effect_is_a_z_score")])
 
     def test_the_decisions_are_recorded_in_the_receipt_contract_not_the_settings_digest(self) -> None:
         decided = self.fixture()
@@ -744,6 +762,9 @@ class EffectScaleDecisionTests(unittest.TestCase):
             ("GCST90000004\tlog_or\tneff_z_to_log_or\t\t\tPMID\tr\n", "needs the case and control counts"),
             ("GCST90000004\tsd\tper_genotype_sd_standardised\t3\t5\tPMID\tr\n", "gives log odds"),
             ("GCST90000004\tlog_or\tper_genotype_sd_lmor\t\t\tPMID\tr\n", "needs the case and control counts"),
+            ("GCST90000004\tlog_or\tz_to_beta\t\t\tPMID\tr\n", "z_to_beta gives SD units, so its scale is sd"),
+            ("GCST90000004\tsd\tz_to_beta\t3\t5\tPMID\tr\n", "z_to_beta reads no case and control counts"),
+            ("GCST90000004\tsd\tor_to_log_or\t\t\tPMID\tr\n", "or_to_log_or gives log odds, so its scale is log_or"),
             ("GCST90000004\tlog_or\t\t30\t\tPMID\tr\n", "both blank or both given"),
             ("GCST90000004\tlog_or\t\t0\t5\tPMID\tr\n", "n_cases must be a positive whole number"),
             ("GCST90000004\tlog_or\t\t\t\t\tr\n", "source must be non-empty"),
@@ -860,25 +881,62 @@ class CommittedTablesTests(unittest.TestCase):
             self.assertNotIn("GCST90002237", text)
             self.assertNotIn("GCST90002243", text)
 
-    def test_the_direction_checks_are_only_what_640_recorded_bound_to_each_filled_file(self) -> None:
-        """ADR 0046 §8: GCST90000512 passes (opposite to 513, which FinnGen shows reversed); 513 and
-        GCST90012115 (FinnGen), van der Meer's 14 and Xia's 30 (z against published traits), and Shah's two
-        and the urticaria file (linked pairs) fail. Nothing else is judged."""
-        from manifest_generation.p_value_tests import read_direction_checks
+    def _candidates(self) -> set[str]:
+        """The splice candidates decided in the scale table, which no published count includes."""
+        return {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/splice-candidates.tsv")}
+
+    def test_the_splice_candidates_rows_name_the_files_they_were_read_from(self) -> None:
+        """#640, #647 step 2: 585 GWAS Catalog candidates are screened, the 573 of them on panel frequencies
+        have a direction row, and both tables name the same bytes: the
+        repaired copy where there is one, else the filled file."""
+        from manifest_generation.p_value_tests import read_direction_checks, read_scale_screen
 
         checks = read_direction_checks(REPO_ROOT / self.ROOT / "direction-checks.tsv")
-        failed = {"GCST90000513", "GCST90012115", "GCST90239748", "GCST90239749", "GCST90565360",
-                  *(f"GCST902673{n}" for n in range(47, 61)), *(f"GCST902641{n:02d}" for n in range(21, 51))}
-        self.assertEqual({a for a, c in checks.items() if c.outcome == "failed"}, failed)
-        self.assertEqual({a for a, c in checks.items() if c.outcome != "failed"}, {"GCST90000512"})
-        self.assertEqual((checks["GCST90000512"].compared_with, checks["GCST90000512"].correlation),
-                         ("GCST90000513", "-0.915"))
-        records = Path("/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi")
-        if not records.is_dir():
-            self.skipTest("the panel-frequency records are not on this host")
-        for analysis_id, check in checks.items():
-            record = json.loads((records / f"{analysis_id}.frequency.json").read_text(encoding="utf-8"))
-            self.assertEqual(check.source_sha256, record["output_sha256"], analysis_id)
+        screen = read_scale_screen(REPO_ROOT / self.ROOT / "effect-scale-screen.tsv")
+        left_out = {"GCST90267357", "GCST90565360"}
+        self.assertEqual((len(screen), len(checks)), (585, 575))
+        self.assertEqual(set(checks) - set(screen), left_out)
+        for analysis_id in set(checks) - left_out:
+            self.assertEqual(checks[analysis_id].source_sha256, screen[analysis_id].checksum, analysis_id)
+        # Reversed against FinnGen R13 or related traits, and not yet repaired; and the two left out.
+        self.assertEqual({a for a, c in checks.items() if c.outcome == "failed"},
+                         {"GCST90044700", "GCST90014054", "GCST90096893", *left_out})
+        # Every candidate passes the screen on its declared scale, or the owner decided it.
+        candidates = self._candidates()
+        self.assertEqual({a for a, s in screen.items() if s.measured_status != "pass"} - candidates, set())
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        self.assertLessEqual(candidates, set(decided) & set(screen))
+        raw = Path("/data/opengwasdb/raw/gwas-ssf")
+        if not raw.is_dir():
+            self.skipTest("the repaired and filled copies are not on this host")
+        for analysis_id, row in screen.items():
+            repaired = raw / f"repaired/{analysis_id}.repair.json"
+            filled = raw / f"panel-frequency/ebi/{analysis_id}.frequency.json"
+            self.assertEqual(repaired.exists(), bool(analysis_id in decided and decided[analysis_id].repair), analysis_id)
+            if repaired.exists():
+                record = json.loads(repaired.read_text(encoding="utf-8"))
+                self.assertEqual(record["repair"], decided[analysis_id].repair, analysis_id)
+            else:
+                record = json.loads(filled.read_text(encoding="utf-8"))
+            self.assertEqual(row.checksum, record["output_sha256"], analysis_id)
+
+    def test_a_splice_candidate_cannot_also_be_decided_as_a_published_analysis(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp)
+            (probe / "stores/OGS-00011").mkdir(parents=True)
+            shutil.copy(REPO_ROOT / "stores/OGS-00011/analyses.tsv", probe / "stores/OGS-00011/analyses.tsv")
+            shutil.copytree(REPO_ROOT / self.ROOT, probe / self.ROOT)
+            path = probe / self.ROOT / "effect-scale-review/splice-candidates.tsv"
+            text = path.read_text(encoding="utf-8")
+            for row, message in (
+                ("GCST90029005\tsd\t\t\t\tx\ty\n", "decided as a published Analysis"),
+                (text.splitlines()[1] + "\n", "named twice"),
+                ("GCST000998\tsd\t\t\t\tx\ty\n", "a splice candidate for sd, and built on log_or"),
+            ):
+                with self.subTest(message=message):
+                    path.write_text(text + row, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        derive_effect_scale_decisions.derive(probe)
 
     def test_the_committed_tables_are_derived_from_the_review(self) -> None:
         self.assertEqual(derive_effect_scale_decisions.main(["--repo-root", str(REPO_ROOT), "--check"]), 0)
@@ -917,7 +975,8 @@ class CommittedTablesTests(unittest.TestCase):
                 document["release_policy"][key] = self.ROOT + name
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
-        self.assertEqual(len(config.effect_scale_decisions), 317)
+        self.assertEqual(len(set(config.effect_scale_decisions) - self._candidates()), 317)
+        self.assertEqual(len(config.effect_scale_decisions), 425)
         self.assertEqual(len(config.hits_decisions), 38)
         self.assertEqual(len(config.reviewed_exclusions), 81)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
@@ -977,7 +1036,7 @@ class CommittedTablesTests(unittest.TestCase):
         """A reversal changes the sign alone, so the scale stays the published row's (#643)."""
         decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
         published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
-        reversed_ = {a: d for a, d in decided.items() if d.repair in REVERSALS}
+        reversed_ = {a: d for a, d in decided.items() if d.repair in REVERSALS and a not in self._candidates()}
         self.assertEqual(len(reversed_), 19)
         for analysis_id, decision in reversed_.items():
             self.assertEqual(decision.scale, published[analysis_id]["stored_effect_scale"], analysis_id)
@@ -995,7 +1054,8 @@ class CommittedTablesTests(unittest.TestCase):
         """The owner's decision on #643: the published beta with Z from P, SE = |beta| / z(P)."""
         decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
         published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
-        rounded = {a for a, d in decided.items() if d.repair == "se_from_p" and "rounded" in d.reason}
+        rounded = {a for a, d in decided.items()
+                   if d.repair == "se_from_p" and "rounded" in d.reason and a not in self._candidates()}
         self.assertEqual(rounded, set(derive_effect_scale_decisions.ROUNDED_SE))
         self.assertEqual(len(rounded), 16)
         for analysis_id in rounded:
@@ -1066,7 +1126,7 @@ class CommittedTablesTests(unittest.TestCase):
         exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        self.assertEqual(totals["tables"], {"effect_scale_decisions": 317, "hits_decisions": 38,
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 425, "hits_decisions": 38,
                                             "reviewed_exclusions": 81})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
@@ -1091,7 +1151,9 @@ class ScreenReadsTheSameTableTests(unittest.TestCase):
                 + "G\tsd\tper_genotype_sd\t\t\tPMID 3\tper SD of genotype\n"
                 + "N\tlog_or\tneff_z_to_log_or\t100\t900\tPMID 4\tz over sqrt(2pq Neff)\n"
                 + "S\tlog_or\tper_genotype_sd_standardised\t29475\t63482\tPMID 5\tdoubly standardised\n"
-                + "C\tlog_or\tper_genotype_sd_lmor\t29475\t63482\tPMID 6\tLMOR of a standardised effect\n",
+                + "C\tlog_or\tper_genotype_sd_lmor\t29475\t63482\tPMID 6\tLMOR of a standardised effect\n"
+                + "Z\tsd\tz_to_beta\t\t\tPMID 7\tZ-score meta-analysis\n"
+                + "O\tlog_or\tor_to_log_or\t\t\tPMID 8\todds ratio written as beta\n",
                 encoding="utf-8")
             release = read_effect_scale_decisions(path)
             screen = {row["analysis_id"]: row for row in effect_scale_screen.read_table(
@@ -1109,6 +1171,11 @@ class ScreenReadsTheSameTableTests(unittest.TestCase):
         self.assertEqual((verdicts["S"].status, verdicts["S"].likely_scale, verdicts["S"].multiply_by),
                          ("convert", "per_genotype_sd", "2.14897/sqrt(2p(1-p))"))
         self.assertEqual((verdicts["C"].status, verdicts["C"].multiply_by), ("convert", "0.46534/sqrt(2p(1-p))"))
+        # Formulas, not factors: the screen says what the repair writes.
+        self.assertEqual((verdicts["Z"].status, verdicts["Z"].likely_scale, verdicts["Z"].multiply_by),
+                         ("convert", "z_score", "z/sqrt(2p(1-p)(n+z^2))"))
+        self.assertEqual((verdicts["O"].status, verdicts["O"].likely_scale, verdicts["O"].multiply_by),
+                         ("convert", "odds_ratio", "sign(beta) ln|beta|"))
 
 
 if __name__ == "__main__":

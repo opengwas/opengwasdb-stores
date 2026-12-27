@@ -831,21 +831,22 @@ it only on a `direction-checks.tsv` row for the file it resolves, by sha256: `pa
 and a reason saying why the inverse relation is expected. `failed` excludes it as `orientation_failure`, and no row as
 `orientation_unreviewed`. A repaired copy has other bytes, so it needs a row of its own.
 
-The table holds only what #640 recorded (`/data/opengwasdb/work/legacy-migration/duplicates/`),
-written from those files and each record's `output_sha256`:
+The table covers the splice's 573 GWAS Catalog candidates on panel frequencies (27 December 2026,
+`/data/opengwasdb/work/legacy-migration/`), plus two left out, GCST90267357 and GCST90565360. Each
+was compared at the HapMap3 variants, on the file it is resolved from:
 
-- GCST90000512 `passed`: its z-scores run opposite to GCST90000513 (r = -0.915 at 231,128
-  variants, `matches.tsv`), and 513 is the reversed one, opposite to FinnGen R12 at 5 of 5 leads.
-- `failed`: GCST90000513 and GCST90012115 (FinnGen R12, 5 of 5 and 15 of 15 leads); van der
-  Meer's 14 (GCST90267347 to 360) and Xia's 30 (GCST90264121 to 150), against the closest
-  published trait in `direction.tsv`; Shah's GCST90239748 and 749 and the urticaria file
-  GCST90565360, by linked pairs in `ldsign.tsv`.
+- `passed` (194): z-scores correlate at 0.05 or more with a study of the same trait in OGS-00011, or
+  agree in sign with FinnGen R13's, or agree in sign at the variants with |z| above 4.5 in both. The
+  last is for traits with few loci, such as proteins; it needs three variants and 90% agreement, or
+  75% over five loci.
+- `related_only` (130): no such study, but a correlation of 0.05 or more with a related trait, in the
+  direction the reason gives.
+- `none_exists` (246): nothing suitable to compare with. The reason gives two tests that need no other
+  study: whether linked variants agree in sign, and the share of minor alleles with a positive effect.
+- `failed` (3, and the two left out): GCST90044700, GCST90014054 and GCST90096893 look reversed.
 
-**No evidence is recorded for the rest.** Of the 729 panel-filled Analyses the splice list admits
-(710 filled, 19 gap-filled), 683 have no row and are held: 343 correlate with no published trait at
-|r| ≥ 0.15, which #640 says tells nothing; 293 correlate at r ≥ 0.15 and 47 at r ≤ -0.15 with their
-closest published trait, which is not shown to be the same trait. Their rows are #640's to record:
-a same-trait comparison `passed`, a related trait's `related_only`, nothing `none_exists`.
+The comparison studies often share a cohort with the candidate (UK Biobank, mostly). That is enough
+to show direction, which is what the table records, and not independent replication.
 
 ## MAGIC keeps its own beta and SE
 
@@ -889,9 +890,9 @@ for one on a standardised phenotype too, `per_genotype_sd_lmor` for one a per-al
 conversion has already scaled, `linear_0_1` for the case-fraction conversion,
 `neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`, `reverse_effects` where every
 effect is for the other allele, `reverse_common_allele` where effects are for the minor allele,
-`reverse_swapped_z` for a z-score that kept its sign where harmonisation swapped the alleles, or
+`reverse_swapped_z` for a z-score that kept its sign where harmonisation swapped the alleles,
 `beta_in_odds_ratio` for betas filed in the `odds_ratio` column, which harmonisation inverted where it
-swapped the alleles.
+swapped the alleles, or `blank_chromosome_x` for effects that are wrong on chromosome X alone.
 The command keeps the original and writes `<analysis_id>.h.tsv.gz` plus
 `<analysis_id>.repair.json`; the JSON records the fault, review, tool version, both checksums
 and row counts. An Acquisition Manifest for the corrected file carries `fault`, `repair`, its own

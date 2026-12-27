@@ -384,6 +384,14 @@ def _effect_scale_decision(cells: dict[str, str]) -> EffectScaleDecision:
         _case_count(decision.n_cases)
         if not re.fullmatch(r"[1-9][0-9]*", decision.n_controls):
             raise ValueError(f"n_controls must be a positive whole number, not {decision.n_controls!r}")
+    if decision.repair == "z_to_beta":
+        # Per SD of the trait, estimated from Z, frequency and n (ADR 0046 §9): no counts enter it.
+        if decision.scale != "sd":
+            raise ValueError(f"repair z_to_beta gives SD units, so its scale is sd, not {decision.scale!r}")
+        if decision.n_cases:
+            raise ValueError("repair z_to_beta reads no case and control counts; leave them blank")
+    if decision.repair == "or_to_log_or" and decision.scale != "log_or":
+        raise ValueError(f"repair or_to_log_or gives log odds, so its scale is log_or, not {decision.scale!r}")
     if decision.repair in _LOG_ODDS_REPAIRS:
         if decision.scale != "log_or":
             raise ValueError(f"repair {decision.repair} gives log odds, so its scale is log_or, not {decision.scale!r}")

@@ -174,7 +174,7 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   `1/(k(1-k))`, with `k` the proportion of cases. The conversion is approximate, and is recorded.
 - The generator reads the same table, so a later rebuild from source gives the same scale.
 - **A source with a known fault is repaired in a copy, during acquisition,** and the Acquisition
-  Manifest records the fault, the repair and both checksums. Seven repairs are allowed (#643):
+  Manifest records the fault, the repair and both checksums. Nine repairs are allowed (#643):
   - an SE its source rounded to a few values is blanked, except where P is 0, so the engine derives
     it from the published beta and P (owner, 27 December 2026);
   - effects per standard deviation of genotype are divided by `sqrt(2p(1-p))`, variant by variant;
@@ -190,13 +190,32 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   - effects per standard deviation of genotype that a log-odds conversion for per-allele effects
     has already scaled by `1/(k(1-k))` are multiplied by `sqrt(k(1-k))/sqrt(2p(1-p))`. The repair
     refuses a file whose median SE times `sqrt(N)` is more than 5% from `1/(k(1-k))` (owner,
-    27 December 2026).
+    27 December 2026);
+  - a Z-score written as the effect (`z_to_beta`) becomes `beta = z/sqrt(2p(1-p)(n + z²))` and
+    `SE = 1/sqrt(2p(1-p)(n + z²))`, with `p` the row's frequency and `n` its sample size; P stays
+    (owner, 27 December 2026, for GCST90278651 to GCST90278674). It reads the copies we hold (z in
+    `beta`, SE 1) or the GWAS Catalog's corrected copy (a z-score column, SE blank), whose z-score
+    column becomes `beta`, and refuses a file in neither form, or whose `|z|` differs from the z of
+    its P by over 1e-5 in more than 1 row in 10,000, or, in the corrected form, whose SE is
+    anything but missing. A row with no usable z, frequency or `n` is blanked and counted. The result is per SD of the trait **estimated from Z-scores**: built
+    `sd` with `original_effect_scale` `z_score` and `original_sd_method` `declared_standardised`,
+    the one method that divides by no SD, so no estimated SD divides it again. `declared` there is
+    the repair's, not the source's: `z_score` and the copy's `source_repairs.tsv` row (fault
+    `effect_is_a_z_score`) say so in the bundle, the Analysis Catalog's `effect_scale_note` reads
+    "per SD, estimated from Z-scores" from that row, and an Increment's replacement of them
+    declares that fault, and its Release Erratum lists it in those words;
+  - an odds ratio written as `beta` and negated where harmonisation swapped the alleles
+    (`or_to_log_or`) becomes `beta = sign(beta) ln|beta|`, the log of `|beta|^sign(beta)`; its SE
+    is already on the log scale and stays. The repair refuses a file whose median `ln|beta|` is
+    more than 0.05 from 0, its `|beta|` not centred on 1, or one with an `odds_ratio` of its own
+    (owner, 27 December 2026, rebuild GCST002047; the repair is the review's proposal).
 
   A scale-changing repair multiplies an interval only when its bounds enclose beta on the beta
   scale. Otherwise it blanks the interval and counts it. No repair takes away a precision the
   engine could use: a row it can't use already is kept as it is and counted, and a file where the
   repair would leave a usable row without one is refused. The Neff factor of 2 is fixed by the
-  derivation, not entered in the review.
+  derivation, not entered in the review. Several files are each read by a process of their own:
+  read in threads of one process they serialise on its GIL (8 of OGS-00032's files: 242 s, 22 s).
 
 ### 10. A wrong scale is corrected in the Store, without a rebuild
 

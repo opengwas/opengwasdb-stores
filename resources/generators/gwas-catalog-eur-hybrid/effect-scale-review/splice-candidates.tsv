@@ -1,0 +1,109 @@
+analysis_id	scale	repair	n_cases	n_controls	source	reason
+GCST003766	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST003769	sd	se_from_p			owner's decision, 27 December 2026 (#640)	labelled log odds, but the trait is a depressive symptom score: implied SD is 1.07 in SD units and 0.285 of what log odds would give; rounded SEs, so SE = |beta| / z(P)
+GCST003770	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST004901	log_or	linear_0_1	13811	26325	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: case and control counts published with the dataset	linear on 0/1: implied SD is 0.974 of sqrt(k(1-k)) (ADR 0046 s9)
+GCST004939	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST004940	sd	se_from_p			owner's decision, 27 December 2026 (#640)	rounded SE: SE in steps of 100% of its median; 11 others of the paper already repaired
+GCST004941	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005058	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005059	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005060	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005061	sd	se_from_p			owner's decision, 27 December 2026 (#640)	rounded SE: as GCST004940
+GCST005062	sd	se_from_p			owner's decision, 27 December 2026 (#640)	rounded SE: as GCST004940
+GCST005063	sd	se_from_p			owner's decision, 27 December 2026 (#640)	rounded SE: as GCST004940
+GCST005064	sd	se_from_p			owner's decision, 27 December 2026 (#640)	rounded SE: as GCST004940
+GCST005065	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005066	sd	se_from_p			owner's decision, 27 December 2026 (#640)	rounded SE: as GCST004940
+GCST005067	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005068	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005069	sd	se_from_p			owner's decision, 27 December 2026 (#640)	rounded SE: as GCST004940
+GCST005070	sd	se_from_p			owner's decision, 27 December 2026 (#640)	rounded SE: as GCST004940
+GCST005072	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005073	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005074	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+GCST005527	log_or				PMID 23143594; owner's decision, 27 December 2026 (#643)	admitted as given: logistic per dataset, meta-analysed; file has OR and CI consistent with beta; counts: unknown: the file is a subset of the 10,588/22,806; N k(1-k) from SE ~1734
+GCST005528	log_or				PMID 23603761; owner's decision, 27 December 2026 (#643)	admitted as given: logistic regression with PCs; counts: unknown: the file is a subset of the 2,816/13,056; N k(1-k) from SE ~696
+GCST005529	log_or	linear_0_1	10619	15145	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: case and control counts published with the dataset	linear on 0/1: implied SD is 0.955 of sqrt(k(1-k)) (ADR 0046 s9)
+GCST005626	log_or	blank_chromosome_x			owner's decision, 27 December 2026 (#640)	betas in the odds ratio column on chromosome X: 60,413 of 139,201 rows are negative
+GCST009722	log_or		7947	119318	PMID 31959993; owner's decision, 27 December 2026 (#643)	admitted as given: PLINK logistic glaucoma GWAS combined with IOP and VCDR by MTAG; output on the glaucoma log-odds scale; counts: paper (glaucoma input GWAS); MTAG output carries more information
+GCST009760	log_or	linear_0_1	152302	256015	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: case and control counts published with the dataset	linear on 0/1: implied SD is 0.978 of sqrt(k(1-k)) (ADR 0046 s9)
+GCST90000512	log_or		10104	440995	PMID 34111113; owner's decision, 27 December 2026 (#643)	admitted as given: BOLT-LMM on 0/1, converted by the authors to log odds; counts: paper (10,104 cases) and the issue
+GCST90000513	log_or	reverse_effects			PMID 34111113; owner's decision, 27 December 2026 (#643)	METAL inverse-variance meta-analysis of UKB (log odds) and FinnGen R4
+GCST90012115	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele, against FinnGen
+GCST90016587	log_or		21077	179689	PMID 33106845; owner's decision, 27 December 2026 (#643)	admitted as given: logistic regression, SNP x smoking interaction term (1-df test); counts: paper (whole sample)
+GCST90016592	log_or		21077	179689	PMID 33106845; owner's decision, 27 December 2026 (#643)	admitted as given: logistic regression, SNP x smoking interaction term (1-df test); counts: paper (whole sample)
+GCST90020034	log_hazard				PMID 34528705; owner's decision, 27 December 2026 (#643)	admitted as given: cause-specific Cox, meta-analysed by inverse variance; counts: deaths not in paper: ~661 estimated from the SE of GCST90020034, of 1,520 patients
+GCST90020035	log_hazard				PMID 34528705; owner's decision, 27 December 2026 (#643)	admitted as given: cause-specific Cox, meta-analysed by inverse variance; interaction term; counts: deaths not in paper: ~661 estimated from the SE of GCST90020034, of 1,520 patients
+GCST90020190	sd	per_genotype_sd			PMID 35079123; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear per wave on residual volumes, METAL inverse-variance; deposited beta and SE per SD of genotype and trait
+GCST90020191	sd	per_genotype_sd			PMID 35079123; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear per wave on residual volumes, METAL inverse-variance; deposited beta and SE per SD of genotype and trait
+GCST90020192	sd	per_genotype_sd			PMID 35079123; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear per wave on residual volumes, METAL inverse-variance; deposited beta and SE per SD of genotype and trait
+GCST90020193	sd	per_genotype_sd			PMID 35079123; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear per wave on residual volumes, METAL inverse-variance; deposited beta and SE per SD of genotype and trait
+GCST90020194	sd	per_genotype_sd			PMID 35079123; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear per wave on residual volumes, METAL inverse-variance; deposited beta and SE per SD of genotype and trait
+GCST90020195	sd	per_genotype_sd			PMID 35079123; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear per wave on residual volumes, METAL inverse-variance; deposited beta and SE per SD of genotype and trait
+GCST90020196	sd	per_genotype_sd			PMID 35079123; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear per wave on residual volumes, METAL inverse-variance; deposited beta and SE per SD of genotype and trait
+GCST90020197	sd	per_genotype_sd			PMID 35079123; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear per wave on residual volumes, METAL inverse-variance; deposited beta and SE per SD of genotype and trait
+GCST90026609	log_hazard		269	770	PMID 34616010; owner's decision, 27 December 2026 (#643)	admitted as given: cause-specific Cox, time to first grade >=2 toxicity, adjusted for age and sex; counts: paper Table 1, grade >=2 events summed over trials (proteinuria and composite: 3 trials, CALGB 40502 had no proteinuria data)
+GCST90026610	log_hazard		78	495	PMID 34616010; owner's decision, 27 December 2026 (#643)	admitted as given: cause-specific Cox, time to first grade >=2 toxicity, adjusted for age and sex; counts: paper Table 1, grade >=2 events summed over trials (proteinuria and composite: 3 trials, CALGB 40502 had no proteinuria data)
+GCST90026611	log_hazard		169	404	PMID 34616010; owner's decision, 27 December 2026 (#643)	admitted as given: cause-specific Cox, time to first grade >=2 toxicity, adjusted for age and sex; counts: paper Table 1, grade >=2 events summed over trials (proteinuria and composite: 3 trials, CALGB 40502 had no proteinuria data)
+GCST90095079	log_hazard				PMID 34353775; owner's decision, 27 December 2026 (#643)	admitted as given: Cox proportional hazards per cohort, meta-analysed; counts: events not in abstract: ~1,344 estimated from SE, of 3,400 patients
+GCST90095080	log_hazard				PMID 34353775; owner's decision, 27 December 2026 (#643)	admitted as given: Cox proportional hazards per cohort, meta-analysed; counts: events not in abstract: ~428 estimated from SE, of 3,400 patients
+GCST90239748	sd	reverse_common_allele			owner's decision, 27 December 2026 (#640)	effects are for the minor allele; reverse where panel ALT frequency > 0.52, drop 0.48 to 0.52
+GCST90239749	sd	reverse_common_allele			owner's decision, 27 December 2026 (#640)	effects are for the minor allele; reverse where panel ALT frequency > 0.52, drop 0.48 to 0.52
+GCST90244103	sd				PMID 36656851; owner's decision, 27 December 2026 (#643)	admitted as given: linear regression on degree of hearing loss, a 0-4 score; counts: quantitative: N 36,507 (1,110 HL 2-4, 35,397 HL 0-1)
+GCST90255613	log_or	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for not being vaccinated: r -0.19 with household income and -0.16 with education; the paper finds income the strongest predictor of vaccination
+GCST90256681	sd	beta_in_odds_ratio			owner's decision, 27 December 2026 (#640)	beta in the odds_ratio column: half the values are negative; intervals are symmetric
+GCST90256683	sd	beta_in_odds_ratio			owner's decision, 27 December 2026 (#640)	beta in the odds_ratio column: as GCST90256681
+GCST90264121	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264122	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264123	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264124	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264125	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264126	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264127	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264128	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264129	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264130	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264131	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264132	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264133	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264134	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264135	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264136	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264137	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264138	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264139	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264140	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264141	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264142	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264143	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264144	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264145	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264146	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264147	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264148	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264149	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90264150	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267270	log_or	linear_0_1	22445	260589	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.0793, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267276	log_or	linear_0_1	32013	250789	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.1132, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267278	log_or	linear_0_1	13425	269802	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.0474, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267279	log_or	linear_0_1	5122	96901	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.0502, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267288	log_or	linear_0_1	49438	230503	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.1766, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267289	log_or	linear_0_1	20529	80399	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.2034, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267298	log_or	linear_0_1	71544	202993	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.2606, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267299	log_or	linear_0_1	28867	70196	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.2914, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267300	log_or	linear_0_1	129276	154473	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.4556, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267301	log_or	linear_0_1	50740	51475	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: cohort prevalence 0.4964, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267347	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267348	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267349	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267350	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267351	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267352	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267353	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267354	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267355	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267356	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267358	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267359	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele
+GCST90267360	sd	reverse_effects			owner's decision, 27 December 2026 (#640)	effects are for the other allele

@@ -426,6 +426,9 @@ def record_for(row: dict, options: dict, outcome: dict) -> dict:
             "warnings": [],
             "metrics": _metrics(),
         }
+    if row.get("original_sd_method") == "declared_standardised":
+        # As the engine reports a tier that declares its scale: nothing to estimate.
+        outcome = {**outcome, "sd_status": "skipped", "sd_reason": "scale_already_declared"}
     ancestry, phenotype_sd = ancestry_payload(outcome), phenotype_sd_payload(outcome)
     if row.get("eaf_source") == "reference_panel":
         # No fit: the publication's super-population stands (opengwasdb ADR 0123), and an
