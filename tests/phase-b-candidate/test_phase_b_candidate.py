@@ -4454,6 +4454,58 @@ class EntryPointStageTests(unittest.TestCase):
         code, said = checked()
         self.assertNotEqual(code, 0)
         self.assertIn(f"row '{target}' was rendered under release_policy.reviewed_exclusions", said)
+        # CI has no /data: with no resolution root on the host, bundle-check names the check it did not run
+        # and passes; release and emit still run it (F2 review, round 3).
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = check_bundles.main(["--registry-root", str(self.fixture.registry_root),
+                                       "--resolution-root", str(self.fixture.root / "no-resolution-root")])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn(f"UNCHECKED {STORE_ID}: the resolution root does not exist on this host, so these were not "
+                      "run: the candidate release's rows against the reviewed decisions now in force", out.getvalue())
+
+        # `pixi run release` runs the same gate before Snakemake starts: a first build, a dry run, a forced
+        # run and one sized by --cores are refused alike, and nothing reaches workflow/release.py.
+        from manifest_generation import render_gate
+        from ogstores import release as release_module
+
+        handed: list[list[str]] = []
+        registry = f"registry_root={self.fixture.registry_root}"
+
+        def release(*args: str) -> tuple[int, str]:
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                code = render_gate.main(["release", *args],
+                                        hand_over=lambda route, argv: handed.append([route, *argv]) or 0)
+            return code, errors.getvalue()
+
+        for args in ((STORE_ID, "--config", registry), (STORE_ID, "--dry-run", "--config", registry),
+                     (STORE_ID, "--cores", "4", "--config", registry), ("all", "--config", registry),
+                     (STORE_ID, "--config", "force=1", registry), ("--config", registry)):
+            with self.subTest(args=args):
+                code, said = release(*args)
+                self.assertEqual(code, 1, said)
+                self.assertIn(f"{STORE_ID}: row '{target}' was rendered under release_policy.reviewed_exclusions",
+                              said)
+        self.assertEqual(handed, [])
+        pixi = (REPO_ROOT / "pixi.toml").read_text(encoding="utf-8").splitlines()
+        self.assertIn('release = { cmd = "python3 -m manifest_generation.render_gate release" }', pixi)
+        self.assertIn('release-dry = { cmd = "python3 -m manifest_generation.render_gate release --dry-run" }', pixi)
+        # A recovery finishes what the Store holds, unchecked.
+        self.assertEqual(release(STORE_ID, "--recover-publication", "--config", registry), (0, ""))
+        self.assertEqual(release(STORE_ID, "--resolve-snapshot", "restore", "--config", registry), (0, ""))
+        # Every documented invocation is handed over as it was given, and still parses, on the real registry.
+        handed.clear()
+        documented = ([], ["all"], ["OGS-00015"], ["--dry-run", "OGS-00015"], ["OGS-00003", "OGS-00004"],
+                      ["OGS-00005", "--config", "force=1"], ["OGS-00011", "--recover-publication"],
+                      ["OGS-00011", "--resolve-snapshot", "restore"], ["OGS-00011", "--resolve-snapshot", "delete"],
+                      ["OGS-00042", "--config", "artifact_root=/path"], ["OGS-00015", "--cores", "8"],
+                      ["OGS-00015", "--cores=all", "--keep-going", "--rerun-incomplete"], ["--stage"])
+        for words in documented:
+            with self.subTest(words=words):
+                self.assertEqual(release(*words), (0, ""))
+                self.assertEqual(handed[-1], ["release", *words])
+                release_module.parse_invocation(handed[-1][1:])
 
         # A receipt made before every decision table was recorded cannot be compared: said, not passed.
         loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
@@ -4465,12 +4517,15 @@ class EntryPointStageTests(unittest.TestCase):
         self.assertIn("was made before its receipt recorded the reviewed decisions", older[0])
         self.assertIn("render it again", older[0])
         # A built release is history: its tables may move on after it.
-        release = loaded.root / "release.yaml"
-        built = yaml.safe_load(release.read_text())
-        release.write_text(yaml.safe_dump({**built, "status": "built"}, sort_keys=False))
+        release_yaml = loaded.root / "release.yaml"
+        built = yaml.safe_load(release_yaml.read_text())
+        release_yaml.write_text(yaml.safe_dump({**built, "status": "built"}, sort_keys=False))
         self.assertEqual(generation_rules.release_freshness(
             bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root),
             resolution_root=self.fixture.resolution_root), [])
+        # So a forced rebuild of it, from its own published rows, passes the gate.
+        self.assertEqual(release(STORE_ID, "--config", "force=1", registry), (0, ""))
+        self.assertEqual(handed[-1], ["release", STORE_ID, "--config", "force=1", registry])
 
     def test_all_stages_then_a_rerun_reuses_the_frozen_inventory(self) -> None:
         self.stage("all")

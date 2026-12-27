@@ -59,7 +59,11 @@
   and counts), hits decision and direction check, as its receipt recorded them, with the current tables of
   the release config that generated it, and ask for a fresh render where they differ. This holds a
   one-source candidate as well as an open Increment, and an accepted Increment at publication, fresh or
-  retried, before anything is written. A receipt now records the resolved config path and the tables it
+  retried, before anything is written. `pixi run release` runs the same gate
+  (`manifest_generation.render_gate`) before Snakemake starts, for a first build and `--config force=1`
+  alike; a built release passes. On a host with no resolution root, as in CI, `bundle-check` prints
+  `UNCHECKED` for the receipt checks it could not run and passes; `emit`, `publish-increment` and
+  `release` run them. A receipt now records the resolved config path and the tables it
   recorded; one from before cannot be compared and asks for a fresh render. A built release, a published
   Increment and a publication whose Store is already swapped are not compared.
 - **A panel-filled Analysis needs a reviewed direction check** (ADR 0046 §8). `release_policy.direction_checks`

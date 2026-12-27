@@ -98,8 +98,10 @@ Each row's recorded entries are compared with the ones the release config now
 gives (`manifest_generation.render_decisions`) before `emit --from` stages a saved
 render (a one-source candidate's or an Increment's), while `bundle-check` meets a
 candidate or accepted Store Release or an open Increment, and before
-`pixi run publish-increment` publishes an accepted Increment, fresh or on a staged
-retry. The config is the resolved path the receipt records as `resolver.config`
+`pixi run publish-increment` publishes an accepted Increment or `pixi run release`
+builds a candidate or accepted release, fresh, dry, forced or on a staged retry
+(`manifest_generation.render_gate`). With no resolution root on the host, as in CI,
+`bundle-check` reports these checks `UNCHECKED` and passes; the others run them. The config is the resolved path the receipt records as `resolver.config`
 (relative to the checkout when inside it), so a path holding a space is found again;
 a receipt from before that names the `--config` and `--collection-config` of its
 `invocation`. A difference, or a config that cannot be loaded, refuses the render

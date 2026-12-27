@@ -52,20 +52,62 @@ MAF_THRESHOLD_COLUMN: str = "maf_threshold"
 
 
 def check_with_contract(
-    bundle: Bundle, *, registry_root: Path, resolution_root: Path | str | None = None
+    bundle: Bundle, *, registry_root: Path, resolution_root: Path | str | None = None,
+    unchecked: list[str] | None = None,
 ) -> CheckResult:
     """The contract's errors and these rules', with the contract's tolerated gaps.
 
     A generated bundle is held to both at once, so no caller can run one and
     forget the other. ``resolution_root`` is where kept receipts are looked for
     (``resolution_agreement.resolution_areas``); ``None`` is the configured root.
+
+    The receipt checks (``release_freshness``, ``increment_agreement``) need the Resolution
+    Receipts. ``emit`` passes no ``unchecked`` and always runs them, refusing what it cannot read.
+    ``bundle-check`` passes a list: on a host with no resolution root at all, as in CI, which has no
+    ``/data``, the checks that would have run are named in it instead of run, and ``emit``,
+    ``publish-increment`` and ``release`` run them later. Where the root exists they run as ever,
+    and a missing or altered receipt fails (#643 F2 review).
     """
     contract = check_contract(bundle, registry_root=registry_root)
-    return CheckResult(
-        [*contract, *check(bundle), *release_freshness(bundle, resolution_root=resolution_root),
-         *increment_agreement(bundle, resolution_root=resolution_root)],
-        contract.tolerated,
-    )
+    due = receipt_checks_due(bundle)
+    if unchecked is not None and due and not resolution_root_exists(resolution_root):
+        unchecked += due
+        receipts: list[str] = []
+    else:
+        receipts = [*release_freshness(bundle, resolution_root=resolution_root),
+                    *increment_agreement(bundle, resolution_root=resolution_root)]
+    return CheckResult([*contract, *check(bundle), *receipts], contract.tolerated)
+
+
+def resolution_root_exists(resolution_root: Path | str | None = None) -> bool:
+    """Whether the resolution root (``resolution_root``, else the configured one) is a directory here."""
+    from manifest_generation.resolution_area import ResolutionAreaError, resolution_root as configured
+
+    try:
+        return (Path(resolution_root) if resolution_root is not None else configured()).is_dir()
+    except (ResolutionAreaError, OSError):
+        return False
+
+
+def receipt_checks_due(bundle: Bundle) -> list[str]:
+    """The receipt checks ``bundle`` is held to, by what they compare; ``[]`` when none apply."""
+    from ogstores import increment
+
+    due: list[str] = []
+    release = bundle.release if isinstance(bundle.release, dict) else {}
+    snapshot = release.get("source_snapshot") if isinstance(release.get("source_snapshot"), dict) else {}
+    if bundle.status in UNPUBLISHED_RELEASE_STATUSES and snapshot.get("resolver_receipt"):
+        due.append(f"the {bundle.status} release's rows against the reviewed decisions now in force")
+    try:
+        increments = increment.load(bundle)
+    except increment.IncrementError:
+        increments = []
+    due += [
+        f"increment {increment.directory_name(inc.number)}'s receipts against the Store's, and its rows "
+        "against the reviewed decisions now in force"
+        for inc in increments if inc.is_open and inc.adds_rows
+    ]
+    return due
 
 
 #: The Release Statuses of a Store Release not yet built: its rows are still a render, held to the
@@ -275,4 +317,6 @@ __all__ = [
     "REQUIRED_COLUMNS",
     "check",
     "check_with_contract",
+    "receipt_checks_due",
+    "resolution_root_exists",
 ]

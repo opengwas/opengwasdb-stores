@@ -862,7 +862,19 @@ class SharedHybridIncrementTests(unittest.TestCase):
         decisions.write_text("analysis_id\tsource\treason\n", encoding="utf-8")
         self.assertTrue(any("row 'ieu-a-1' was rendered under release_policy.reviewed_exclusions" in e
                             for e in bundle_check()), bundle_check())
-        from manifest_generation import increment_gate
+        # CI has no /data: with no resolution root on the host, bundle-check says what it did not run and
+        # passes; publication still runs the check (F2 review, round 3).
+        from manifest_generation import check_bundles, render_gate
+
+        nowhere = self.fixture.root / "no-resolution-root"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = check_bundles.main(["--registry-root", str(self.fixture.registry_root),
+                                       "--resolution-root", str(nowhere)])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn(f"UNCHECKED {STORE_ID}: the resolution root does not exist on this host", out.getvalue())
+        self.assertIn("increment 0001's receipts against the Store's", out.getvalue())
+        self.assertIn("emit, publish-increment and release run them", out.getvalue())
         from ogstores import paths as paths_module
 
         artifacts = self.fixture.root / "artifacts"
@@ -880,8 +892,8 @@ class SharedHybridIncrementTests(unittest.TestCase):
         def publish(*args: str) -> tuple[int, str]:
             errors = io.StringIO()
             with contextlib.redirect_stderr(errors):
-                code = increment_gate.main([STORE_ID, *args, *roots],
-                                           hand_over=lambda argv: handed.append(list(argv)) or 0)
+                code = render_gate.main(["publish-increment", STORE_ID, *args, *roots],
+                                        hand_over=lambda route, argv: handed.append([route, *argv]) or 0)
             return code, errors.getvalue()
 
         # `pixi run publish-increment` refuses it, fresh, dry or as a staged retry: nothing reaches the publisher.
@@ -889,17 +901,17 @@ class SharedHybridIncrementTests(unittest.TestCase):
             with self.subTest(extra=extra):
                 code, said = publish(*extra)
                 self.assertEqual(code, 1, said)
-                self.assertIn("accepted Increment is stale; nothing was written", said)
+                self.assertIn("a render is stale; nothing was written", said)
                 self.assertIn("row 'ieu-a-1' was rendered under release_policy.reviewed_exclusions", said)
         self.assertEqual(handed, [])
-        self.assertIn('publish-increment = { cmd = "python3 -m manifest_generation.increment_gate" }',
+        self.assertIn('publish-increment = { cmd = "python3 -m manifest_generation.render_gate publish-increment" }',
                       (REPO_ROOT / "pixi.toml").read_text(encoding="utf-8").splitlines())
         # A publication already swapped into the Store finishes, whatever the tables now say.
         marker = paths_module.publication_marker(STORE_ID, artifacts)
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text("pending", encoding="utf-8")
         self.assertEqual(publish("--increment", "1"), (0, ""))
-        self.assertEqual(handed, [[STORE_ID, "--increment", "1", *roots[:4]]])
+        self.assertEqual(handed, [["publish-increment", STORE_ID, "--increment", "1", *roots[:4]]])
         marker.unlink()
         # The current tables again: handed over with the publisher's own arguments.
         decisions.write_text("analysis_id\tsource\treason\nieu-a-1\towner decision\tjoint test\n", encoding="utf-8")

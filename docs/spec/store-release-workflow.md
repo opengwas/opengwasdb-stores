@@ -624,11 +624,20 @@ Generation and `emit` (also `emit --increment --from`) look in the same Areas.
 It refuses a candidate or accepted Store Release, and an open Increment, whose
 rows were rendered under reviewed decisions (exclusions, scale, hits, direction)
 that the release config has since changed; a built release and a published
-Increment are history and are not compared. `pixi run publish-increment` runs the
-same check first (`manifest_generation.increment_gate`), before it hands over to
-`ogstores.publish_increment` and before anything is written, so a decision made
-after acceptance, which changes no accepted byte, is not published past. A
-publication whose Store is already swapped is handed over unchecked, to finish.
+Increment are history and are not compared. `pixi run publish-increment` and
+`pixi run release` (and `release-dry`) run the same check first, through one gate
+(`manifest_generation.render_gate`), before they hand over to
+`ogstores.publish_increment` or `workflow/release.py` and before anything is
+written or Snakemake starts: a decision made after acceptance, which changes no
+accepted byte, is not published past, on a first build, a dry run, a staged retry
+or `--config force=1` alike. A built release, which a forced rebuild rebuilds from
+its own published rows, an Increment publication whose Store is already swapped,
+and `--recover-publication` or `--resolve-snapshot` are handed over unchecked.
+These checks need the Resolution Receipts. On a host with no resolution root at
+all, as in CI, which has no `/data`, `bundle-check` does not run them: it prints an
+`UNCHECKED` line naming them for each bundle and passes, since `emit`, the gate and
+publication run them and refuse what they cannot check. Where the root exists, a
+missing or altered receipt fails `bundle-check` as before.
 
 `summarise` reads only the loaded bundle's `analyses.tsv` and derives admission
 counts (manifest, admitted, excluded) plus first author, publication PMID,
