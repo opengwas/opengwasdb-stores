@@ -399,6 +399,7 @@ min). A Hybrid checkpoint was format 9 here; it is format 12 now (#542, #543), a
 | #542 | `hm_unplaced_verified` | Rules `admission/18`. A GWAS Catalog `hm_code` 14, 15 or 16 row from a GRCh38 source is kept where its raw position and alleles form a CPRA dbSNP names and its rsid is dbSNP's for it; any other such row is still dropped as `hm_unplaced`. Hybrid checkpoint format 11. |
 | #543 | `lift_rsid_disagrees` | Rules `admission/18`. A lifted site whose source rsid dbSNP places 100 kb or more away, or only on another chromosome, is dropped (the owner's ruling, 2 Dec 2026). Dense and Hybrid judge a site by its first-ranked hg19 source's rsid. Hybrid checkpoint format 12. |
 | #545 | `completion.recorded_total` | `complete-hybrid` records the imputed total after the Overflow fold. The rule checks it against the mask: a warning on a 0.3.x Store, an error from 0.4.0. |
+| #613 | `associations.every_analysis` | opengwasdb v0.46.0 (#615). A Dense or Hybrid build, and a splice's recorded routing, refuse an Analysis Admission left with no row, naming each and why its rows went; `validate` fails a Dense or Hybrid GWAS release holding one. Ragged releases are exempt. Every published Dense and Hybrid Store has at least one association per Analysis (27 Dec 2026). |
 | #544 | `rsid_absent`, `cpra_absent` | Not Admission reasons: a 0.4.0 query names each miss and alias on stderr and exits 1 on a miss (see the [query walkthrough](reports/query-walkthrough.qmd)). |
 
 `opengwasdb convert-variant-reference SOURCE OUTPUT --byte-genome GENOME` (stores#577)

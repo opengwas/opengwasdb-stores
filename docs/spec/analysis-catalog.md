@@ -317,6 +317,12 @@ once at build (`analysis_catalog.policy.outcome_type`, `trait_class` and
   the contract defines but `case_control`, such as (`sd`, `variant_level`)
   (#362), because an SD effect is standardised whatever the sample size's
   granularity; `NULL` otherwise, including a blank. Never a guess.
+  An Analysis an effect-scale correction divided by the SD its own SEs imply
+  (`divide_sd`, opengwasdb ADR 0122; OGS-00009's ordered and count traits) is
+  `continuous`. Its row reads `stored_effect_scale` `sd`, `original_sd_method`
+  `estimated_from_source_maf` and `original_effect_scale` the unit its source
+  measured it in ("ordered category code"): per SD, estimated from the study's
+  SEs, never the trait's own SD.
 - `trait_class`: `molecular` when any of `context`, `tissue` or `trait_chr` is
   set, `phenotype` otherwise. A Store whose bundle lacks the three columns is
   `phenotype`.

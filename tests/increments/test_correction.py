@@ -1766,6 +1766,8 @@ RESCALE_SCHEMA = "ogstores-effect-rescale-acceptance-v1"
 SCALE_BUNDLE_COLUMNS = (*COLUMNS, "original_sd", "n_cases", "n_controls", REASON_COLUMN)
 #: `opengwasdb rescale-effects`' reviewed table (engine `effect_rescale.TABLE_COLUMNS`).
 RESCALE_TABLE_HEADER = ("analysis_id", "basis", "stored_effect_scale", "n_cases", "n_controls", "source", "reason")
+#: The table with a `divide_sd` row: the unit its source measured the trait in, last (`UNIT_TABLE_COLUMNS`).
+UNIT_TABLE_HEADER = (*RESCALE_TABLE_HEADER, "source_unit")
 #: The engine's own analyses.tsv: some of the bundle's columns, and one the bundle has not.
 STORE_COLUMNS = ("analysis_id", "analysis_index", "stored_effect_scale", "original_effect_scale", "original_sd",
                  "original_sd_method", "sample_size_kind", "sample_size_scope", "sample_size", "n_cases",
@@ -1780,6 +1782,23 @@ A1_BEFORE = {"stored_effect_scale": "sd", "original_effect_scale": "sd", "origin
 A1_AFTER = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or", "original_sd": "",
             "original_sd_method": "binary_trait", "original_sd_dispersion": "",
             "sample_size_kind": "case_control", "n_cases": "300", "n_controls": "700"}
+#: A1 as OGS-00009's ordered traits were: declared standardised, on its own unit, no build divided it.
+#: `divide_sd` measured an implied SD of 0.4 from its SEs, so its factor is 1/0.4 = 2.5 (engine ADR 0122).
+DIVIDE_BEFORE = {"stored_effect_scale": "sd", "original_effect_scale": "sd", "original_sd": "",
+                 "original_sd_method": "declared_standardised", "original_sd_dispersion": "",
+                 "sample_size_kind": "total", "n_cases": "", "n_controls": ""}
+UNIT = "ordered category code"
+DIVIDE_AFTER = {**DIVIDE_BEFORE, "original_effect_scale": UNIT, "original_sd": "0.4",
+                "original_sd_method": "estimated_from_source_maf", "original_sd_dispersion": "0.0005"}
+IMPLIED = {"sd": 0.4, "dispersion": 0.0005, "cells": 20000}
+DIVIDE_LINE = {"analysis_id": "A1", "basis": "divide_sd", "factor": 2.5, "from": dict(DIVIDE_BEFORE),
+               "to": dict(DIVIDE_AFTER), "source": "UK Biobank Showcase", "reason": "ordered codes labelled SD",
+               "opengwasdb_version": "0.47.0", "at": "2026-12-27T12:00:00+00:00", "implied_sd": dict(IMPLIED),
+               "source_unit": UNIT}
+DIVIDE_ROW = {"analysis_id": "A1", "basis": "divide_sd", "stored_effect_scale": "sd", "n_cases": "", "n_controls": "",
+              "source": "UK Biobank Showcase", "reason": "ordered codes labelled SD", "source_unit": UNIT}
+DIVIDE_ERRATUM = ("A1 held ordered category codes labelled SD units; it is now per SD, estimated from the study's SEs, "
+                  "of the trait in its own coding.")
 
 
 #: Where the fixture Store keeps each copy of its SEs, as the engine lays a Hybrid out: the Dense plane, the
@@ -1925,6 +1944,9 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
     its parent's, and reads a sample back; the bundle rows take the corrected scale columns.
     """
 
+    #: A1's scale columns in the parent and the bundle; `divide` sets those of an Analysis declared standardised.
+    A1_FROM: dict[str, str] = A1_BEFORE
+
     def setUp(self) -> None:
         import json
         from ogstores import engine, paths, runtime, store_info
@@ -1933,7 +1955,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.scratch = Path(temporary.name)
         self.registry = self.scratch / "stores"
         self.registry.mkdir()
-        a1 = {**row("A1"), **{k: v for k, v in A1_BEFORE.items() if k != "original_sd_dispersion"}}
+        a1 = {**row("A1"), **{k: v for k, v in self.A1_FROM.items() if k != "original_sd_dispersion"}}
         a2 = {**row("A2"), "original_sd": "", "n_cases": "", "n_controls": ""}
         self.root = write_hybrid_bundle(self.registry, rows=[a1, a2, row("X1", excluded="no_build_eligible_rows")],
                                         columns=SCALE_BUNDLE_COLUMNS)
@@ -1990,7 +2012,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         import json
         parent_lineage = [{"tool": "opengwasdb complete-hybrid", "source_release_id": "OGS-00091",
                            "added": [], "dropped": [], "n_analyses_before": 2, "n_analyses_after": 2}]
-        parent_rows = [store_row("A1", 0, **{k: v for k, v in A1_BEFORE.items() if k != "original_sd_dispersion"}),
+        parent_rows = [store_row("A1", 0, **{k: v for k, v in self.A1_FROM.items() if k != "original_sd_dispersion"}),
                        store_row("A2", 1, **A2_STORE)]
         self.write_store(self.live, PARENT_ID, parent_rows, STORE_COLUMNS, parent_cells,
                          {"lineage": parent_lineage, "n_variants": 2}, overflow=parent_overflow,
@@ -2002,7 +2024,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         if after_copy is not None:
             after_copy()
         parent_fp = _store_fingerprint(self.live)
-        default_line = {"analysis_id": "A1", "basis": "undo_sd", "factor": 2.5, "from": dict(A1_BEFORE),
+        default_line = {"analysis_id": "A1", "basis": "undo_sd", "factor": 2.5, "from": dict(self.A1_FROM),
                         "to": dict(A1_AFTER), "source": "paper", "reason": REASON, "opengwasdb_version": "0.44.0",
                         "at": "2026-12-27T12:00:00+00:00"}
         recorded = lines if lines is not None else [line if line is not None else default_line]
@@ -2028,7 +2050,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
              "n_controls": "700", "source": "paper", "reason": REASON}]
         self.table = self.root / "corrections" / "effect-scale-20261227.tsv"
         self.table.parent.mkdir(exist_ok=True)
-        self.table.write_text(store_table(table, RESCALE_TABLE_HEADER), encoding="utf-8")
+        header = UNIT_TABLE_HEADER if any("source_unit" in r for r in table) else RESCALE_TABLE_HEADER
+        self.table.write_text(store_table(table, header), encoding="utf-8")
         document = {
             "schema": RESCALE_SCHEMA, "store_id": STORE_ID, "reason": "OGS-00091's mislabelled effect scales (#643)",
             "approved": {"by": "explodecomputer", "at": "2026-12-27", "where": "opengwasdb-stores#643"},
@@ -2264,6 +2287,98 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                 self.setUp()
                 self.build(line={**line, **change})
                 self.refused(field)
+
+    # -- the engine's two other line shapes (engine ADR 0122, decisions 8-15): `linear_0_1` and `divide_sd`
+    # measured from the Analysis's own SEs --
+
+    def divide(self, *, line: dict[str, Any] | None = None, row: dict[str, str] | None = None,
+               erratum: str = DIVIDE_ERRATUM, after: dict[str, str] | None = None) -> None:
+        """A1 declared standardised and divided by the SD its SEs imply; each keyword breaks one thing."""
+        self.A1_FROM = DIVIDE_BEFORE
+        self.setUp()
+        line = line if line is not None else DIVIDE_LINE
+        self.build(line=line, table_rows=[row if row is not None else DIVIDE_ROW],
+                   candidate_rows=[store_row("A1", 0, **(after or line["to"])), store_row("A2", 1, **A2_STORE)],
+                   accept={"erratum": erratum})
+
+    def test_a_divide_sd_correction_is_published_and_says_per_sd_estimated_from_the_studys_ses(self) -> None:
+        self.divide()
+        record = self.assert_published() if self.publish() else None
+        rescaled = record["correction"]["rescaled"]
+        self.assertEqual([(a["analysis_id"], a["basis"], a["factor"]) for a in rescaled], [("A1", "divide_sd", 2.5)])
+        self.assertEqual(rescaled[0]["implied_sd"], IMPLIED, "the record keeps what the factor was measured from")
+        self.assertEqual(rescaled[0]["source_unit"], UNIT)
+        a1 = self.bundle_rows()["A1"]
+        # The Catalog reads these cells: SD units, an SD estimated from the study's SEs, of a trait in its own unit.
+        self.assertEqual((a1["stored_effect_scale"], a1["original_effect_scale"], a1["original_sd"],
+                          a1["original_sd_method"]), ("sd", UNIT, "0.4", "estimated_from_source_maf"))
+        self.assertIn("per SD, estimated from the study's SEs", record["correction"]["erratum"])
+
+    def test_a_linear_0_1_line_with_the_implied_sd_its_guard_read_is_accepted(self) -> None:
+        from ogstores import correction_review
+        line = {**DIVIDE_LINE, "basis": "linear_0_1", "factor": 70.5, "to": dict(A1_AFTER)}
+        del line["source_unit"]
+        parent: dict[str, Any] = {"provenance": {}}
+        candidate = {"provenance": {"effect_rescale": {"command": "opengwasdb rescale-effects", "analyses": [line]}}}
+        self.assertEqual(correction_review.rescale_lines(candidate, parent), [line])
+
+    def test_a_line_in_no_shape_the_engine_writes_is_refused_for_its_own_reason(self) -> None:
+        from ogstores import correction_review
+        bare = {k: v for k, v in DIVIDE_LINE.items() if k not in ("implied_sd", "source_unit")}
+        linear = {**bare, "basis": "linear_0_1", "to": dict(A1_AFTER)}
+        cases = {
+            "divide_sd needs implied_sd and source_unit": [
+                bare, {**bare, "implied_sd": dict(IMPLIED)}, {**bare, "source_unit": UNIT}],
+            "implied_sd is stated for": [{**bare, "basis": "undo_sd", "implied_sd": dict(IMPLIED)}],
+            "source_unit is stated for divide_sd only": [{**linear, "implied_sd": dict(IMPLIED), "source_unit": UNIT}],
+            "implied_sd.sd": [{**DIVIDE_LINE, "implied_sd": {**IMPLIED, "sd": bad}}
+                              for bad in (0.0, -0.4, float("inf"), float("nan"), True, "0.4")],
+            "implied_sd.dispersion": [{**DIVIDE_LINE, "implied_sd": {**IMPLIED, "dispersion": bad}}
+                                      for bad in (-0.1, float("inf"), float("nan"), None)],
+            "implied_sd.cells": [{**DIVIDE_LINE, "implied_sd": {**IMPLIED, "cells": bad}}
+                                 for bad in (99, 0, 20000.0, True, "20000")],
+            "implied_sd is not": [{**DIVIDE_LINE, "implied_sd": {**IMPLIED, "median": 0.4}}, {**DIVIDE_LINE, "implied_sd": 0.4}],
+            "says the trait was standardised": [{**DIVIDE_LINE, "source_unit": unit, "to": {**DIVIDE_AFTER,
+                                                                                           "original_effect_scale": unit}}
+                                                for unit in ("SD units", "sd", "standard deviations", "z-score",
+                                                             "rank-normalised", "inverse normal", "standardised score")],
+            "source_unit is": [{**DIVIDE_LINE, "source_unit": unit} for unit in ("", None, 3)],
+        }
+        for reason, lines in cases.items():
+            for line in lines:
+                with self.subTest(reason=reason, line=line.get("implied_sd"), unit=line.get("source_unit")):
+                    candidate = {"provenance": {"effect_rescale": {"command": "opengwasdb rescale-effects",
+                                                                   "analyses": [line]}}}
+                    with self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+                        correction_review.rescale_lines(candidate, {"provenance": {}})
+                    self.assertIn(reason, str(caught.exception))
+
+    def test_a_divide_sd_line_that_reads_as_the_traits_own_sd_is_refused(self) -> None:
+        from ogstores import correction_review
+        cases = {
+            "original_sd_method": {"to": {**DIVIDE_AFTER, "original_sd_method": "source_provided"}},
+            "stored_effect_scale": {"to": {**DIVIDE_AFTER, "stored_effect_scale": "log_or"}},
+            "original_effect_scale": {"to": {**DIVIDE_AFTER, "original_effect_scale": "sd"}},
+            "original_sd": {"to": {**DIVIDE_AFTER, "original_sd": "0.41"}},
+            "factor": {"factor": 2.4},
+        }
+        for field, change in cases.items():
+            with self.subTest(field=field):
+                candidate = {"provenance": {"effect_rescale": {"command": "opengwasdb rescale-effects",
+                                                               "analyses": [{**DIVIDE_LINE, **change}]}}}
+                with self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+                    correction_review.rescale_lines(candidate, {"provenance": {}})
+                self.assertIn(field, str(caught.exception))
+
+    def test_a_divide_sd_table_and_record_that_disagree_on_the_unit_are_refused(self) -> None:
+        self.divide(row={**DIVIDE_ROW, "source_unit": "days per week"})
+        self.refused("source_unit")
+
+    def test_a_divide_sd_erratum_that_does_not_say_per_sd_estimated_from_the_studys_ses_is_refused(self) -> None:
+        for erratum in ("A1 is now in SD units.", "A1 is now per SD, estimated from the study's SEs: the trait's own SD."):
+            with self.subTest(erratum=erratum):
+                self.divide(erratum=erratum)
+                self.refused("per SD, estimated from the study's SEs")
 
     def test_a_table_that_is_not_the_accepted_one_is_refused(self) -> None:
         self.build()

@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 from collections import Counter
@@ -995,10 +996,40 @@ RESCALE_RECORD: str = "effect_rescale"
 RESCALE_TABLE_COLUMNS: tuple[str, ...] = (
     "analysis_id", "basis", "stored_effect_scale", "n_cases", "n_controls", "source", "reason",
 )
-_RESCALE_BASES: frozenset[str] = frozenset({"undo_sd", "linear_0_1", "label_only"})
+#: The column a table with a `divide_sd` row adds after them: the unit its source measured the trait in
+#: (engine `effect_rescale.SOURCE_UNIT`, `UNIT_TABLE_COLUMNS`).
+SOURCE_UNIT: str = "source_unit"
+RESCALE_UNIT_TABLE_COLUMNS: tuple[str, ...] = (*RESCALE_TABLE_COLUMNS, SOURCE_UNIT)
+_RESCALE_BASES: frozenset[str] = frozenset({"undo_sd", "linear_0_1", "label_only", "divide_sd"})
 _RESCALE_LINE_KEYS: frozenset[str] = frozenset({
     "analysis_id", "basis", "factor", "from", "to", "source", "reason", "opengwasdb_version", "at",
 })
+#: On a line whose factor or guard read the Analysis's own cells: the SD they implied, its dispersion and how
+#: many cells it is a median of (engine `effect_rescale.IMPLIED_KEY`, `store.implied_sd`).
+IMPLIED_SD: str = "implied_sd"
+_IMPLIED_KEYS: frozenset[str] = frozenset({"sd", "dispersion", "cells"})
+#: The fewest cells the engine takes an implied SD from (engine `effect_rescale.MIN_IMPLIED_CELLS`).
+MIN_IMPLIED_CELLS: int = 100
+#: The keys a line holds beyond `_RESCALE_LINE_KEYS`, by basis: the three shapes the engine writes, a bare line,
+#: a `linear_0_1` line whose guard read the cells, and a `divide_sd` line (engine `effect_rescale._EXTRA_KEYS`).
+_EXTRA_LINE_KEYS: Mapping[str, frozenset[frozenset[str]]] = {
+    "linear_0_1": frozenset({frozenset(), frozenset({IMPLIED_SD})}),
+    "divide_sd": frozenset({frozenset({IMPLIED_SD, SOURCE_UNIT})}),
+}
+#: A `source_unit` that says the trait was standardised already (engine `effect_rescale._SAYS_STANDARDISED`).
+_SAYS_STANDARDISED = re.compile(
+    r"\bs\.?d\.?s?\b|standard[\s_-]*deviation|standardi[sz]|z[\s_-]*score|\brank|normali[sz]"
+    r"|inverse[\s_-]*normal",
+    re.IGNORECASE,
+)
+#: What a `divide_sd` Analysis's scale columns say after the rescale: SD units, the SD the build's estimator
+#: measured from the Analysis's own SEs (`estimated_from_source_maf`), never a trait's own SD
+#: (`source_provided`), and the source's unit as `original_effect_scale` (engine `effect_rescale._estimated_columns`).
+DIVIDE_SD_METHOD: str = "estimated_from_source_maf"
+#: The words a Release Erratum uses for a `divide_sd` Analysis's new scale: its SD is the one the study's SEs
+#: imply, not the trait's own (engine ADR 0122, decision 15).
+DIVIDE_SD_WORDS: str = "per SD, estimated from the study's SEs"
+_TRAITS_OWN_SD = re.compile(r"trait'?s\s+own\s+(?:sd|standard\s+deviation)", re.IGNORECASE)
 #: The longest region the read-back asks the engine for at once: a longer window is read in bands of this
 #: span, so what one band holds in memory stays bounded.
 READ_BACK_BAND_BP: int = 25_000
@@ -1129,12 +1160,13 @@ def rescale_table(table: File) -> dict[str, dict[str, str]]:
     except UnicodeDecodeError as exc:
         raise CorrectionReviewRefused(f"the table {table.path} is not UTF-8: {exc}") from exc
     reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
-    if tuple(reader.fieldnames or ()) != RESCALE_TABLE_COLUMNS:
+    if tuple(reader.fieldnames or ()) not in (RESCALE_TABLE_COLUMNS, RESCALE_UNIT_TABLE_COLUMNS):
         raise CorrectionReviewRefused(
-            f"the table {table.path} has columns {reader.fieldnames}, not {list(RESCALE_TABLE_COLUMNS)}")
+            f"the table {table.path} has columns {reader.fieldnames}, not {list(RESCALE_TABLE_COLUMNS)}, then "
+            f"optionally {SOURCE_UNIT}")
     rows: dict[str, dict[str, str]] = {}
     for row in reader:
-        values = {key: (value or "").strip() for key, value in row.items()}
+        values = {SOURCE_UNIT: "", **{key: (value or "").strip() for key, value in row.items()}}
         if not values["analysis_id"] or values["analysis_id"] in rows:
             raise CorrectionReviewRefused(f"the table {table.path} has a blank id or names {values['analysis_id']!r} twice")
         rows[values["analysis_id"]] = values
@@ -1161,15 +1193,40 @@ class RescaleReview:
         """Each rescaled Analysis, its basis, factor and scale columns before and after, in physical order."""
         order = {aid: i for i, aid in enumerate(self.map)}
         return [{"analysis_id": aid, "basis": line["basis"], "factor": float(line["factor"]),
-                 "from": dict(line["from"]), "to": dict(line["to"])}
+                 "from": dict(line["from"]), "to": dict(line["to"]),
+                 **{key: (dict(line[key]) if key == IMPLIED_SD else line[key])
+                    for key in (IMPLIED_SD, SOURCE_UNIT) if key in line}}
                 for aid, line in sorted(self.lines.items(), key=lambda item: order[item[0]])]
+
+    def divided(self) -> list[str]:
+        """The Analyses divided by the SD their own SEs imply (`divide_sd`), in physical order."""
+        return [item["analysis_id"] for item in self.summary() if item["basis"] == "divide_sd"]
 
 
 def _rescale_line_problems(line: Any) -> list[str]:
-    """Why `line` is not one `rescale-effects` writes; empty when it is (engine `effect_rescale._is_line`)."""
-    if not isinstance(line, Mapping) or set(line) != _RESCALE_LINE_KEYS:
-        return [f"{line!r:.160} is not a line {RESCALE_COMMAND} writes, with exactly {sorted(_RESCALE_LINE_KEYS)}"]
+    """Why `line` is not one `rescale-effects` writes; empty when it is (engine `effect_rescale._is_line`).
+
+    Three shapes and no other: a bare line; a `linear_0_1` line whose guard read the cells, with
+    `implied_sd`; a `divide_sd` line, with `implied_sd` and the `source_unit` its table stated.
+    """
+    if not isinstance(line, Mapping) or not _RESCALE_LINE_KEYS <= set(line):
+        return [f"{line!r:.160} is not a line {RESCALE_COMMAND} writes, with at least {sorted(_RESCALE_LINE_KEYS)}"]
+    extra = frozenset(line) - _RESCALE_LINE_KEYS
+    allowed = _EXTRA_LINE_KEYS.get(str(line["basis"]), frozenset({frozenset()}))
+    if extra not in allowed:
+        unknown = sorted(extra - {IMPLIED_SD, SOURCE_UNIT})
+        if unknown:
+            return [f"{line!r:.160} is not a line {RESCALE_COMMAND} writes: it adds {unknown}"]
+        if line["basis"] == "divide_sd":
+            return [f"divide_sd needs implied_sd and source_unit, and the line holds {sorted(extra) or 'neither'}"]
+        if SOURCE_UNIT in extra:
+            return [f"source_unit is stated for divide_sd only, not {line['basis']!r}"]
+        return [f"implied_sd is stated for linear_0_1 and divide_sd only, not {line['basis']!r}"]
     problems: list[str] = []
+    if IMPLIED_SD in extra:
+        problems += _implied_problems(line[IMPLIED_SD])
+    if SOURCE_UNIT in extra:
+        problems += _unit_problems(line[SOURCE_UNIT])
     factor = line["factor"]
     if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not 0 < factor < float("inf"):
         problems.append(f"its factor {factor!r} is not a positive finite number")
@@ -1183,7 +1240,59 @@ def _rescale_line_problems(line: Any) -> list[str]:
     for key in ("analysis_id", "source", "reason", "opengwasdb_version", "at"):
         if not isinstance(line[key], str) or not line[key]:
             problems.append(f"its {key} is {line[key]!r}, not a non-empty string")
+    if line["basis"] == "divide_sd" and not problems:
+        problems += _divided_problems(line)
     return problems
+
+
+def _implied_problems(implied: Any) -> list[str]:
+    """Why `implied` is not the engine's `implied_sd`: `sd` finite and positive, `dispersion` finite and not
+    negative, `cells` a whole number of at least `MIN_IMPLIED_CELLS` (engine `effect_rescale._is_implied`)."""
+    if not isinstance(implied, Mapping) or set(implied) != _IMPLIED_KEYS:
+        return [f"implied_sd is not {{{', '.join(sorted(_IMPLIED_KEYS))}}}: {implied!r:.120}"]
+    found: list[str] = []
+    sd, dispersion, cells = implied["sd"], implied["dispersion"], implied["cells"]
+    if type(sd) is not float or not 0 < sd < math.inf:
+        found.append(f"implied_sd.sd {sd!r} is not a finite positive number")
+    if type(dispersion) is not float or not 0 <= dispersion < math.inf:
+        found.append(f"implied_sd.dispersion {dispersion!r} is not a finite number of at least 0")
+    if type(cells) is not int or cells < MIN_IMPLIED_CELLS:
+        found.append(f"implied_sd.cells {cells!r} is not a whole number of at least {MIN_IMPLIED_CELLS}")
+    return found
+
+
+def _unit_problems(unit: Any) -> list[str]:
+    """Why `unit` is not a raw unit a source measured a trait in: blank, not text, or one that says the trait was
+    standardised before its model, which leaves no SD to divide by."""
+    if not isinstance(unit, str) or not unit.strip() or any(ord(char) < 32 for char in unit):
+        return [f"source_unit is {unit!r}, not the unit the source measured the trait in"]
+    if _SAYS_STANDARDISED.search(unit):
+        return [f"source_unit {unit!r} says the trait was standardised before its model: divide_sd has no SD to "
+                "divide by"]
+    return []
+
+
+def _divided_problems(line: Mapping[str, Any]) -> list[str]:
+    """Where a `divide_sd` line's corrected columns would read as anything but SD units per the SD the Analysis's
+    own SEs imply, of a trait in the stated unit: its `original_sd` is that SD as `analyses.tsv` holds it (six
+    significant figures), its factor exactly one over it, and its method the estimator's, never a trait's own SD."""
+    after, implied, aid = line["to"], line[IMPLIED_SD], line["analysis_id"]
+    found: list[str] = []
+    if after["stored_effect_scale"] != "sd":
+        found.append(f"{aid}: divide_sd gives stored_effect_scale 'sd', not {after['stored_effect_scale']!r}")
+    if after["original_sd_method"] != DIVIDE_SD_METHOD:
+        found.append(f"{aid}: divide_sd records original_sd_method {DIVIDE_SD_METHOD!r}, an SD estimated from the "
+                     f"study's SEs, not {after['original_sd_method']!r}: it is never the trait's own SD")
+    if after["original_effect_scale"] != line[SOURCE_UNIT]:
+        found.append(f"{aid}: divide_sd records its source_unit {line[SOURCE_UNIT]!r} as original_effect_scale, "
+                     f"not {after['original_effect_scale']!r}")
+    sd_text = f"{implied['sd']:.6g}"
+    if after["original_sd"] != sd_text:
+        found.append(f"{aid}: divide_sd records original_sd {sd_text!r}, the implied SD it divided by, not "
+                     f"{after['original_sd']!r}")
+    elif not math.isclose(line["factor"], 1.0 / float(sd_text), rel_tol=1e-12):
+        found.append(f"{aid}: divide_sd's factor {line['factor']!r} is not one over its original_sd {sd_text}")
+    return found
 
 
 def rescale_lines(candidate: Mapping[str, Any], parent: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -1238,6 +1347,7 @@ def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str
             "n_controls": (after["n_controls"], row["n_controls"] or line["from"]["n_controls"]),
             "source": (line["source"], row["source"]),
             "reason": (line["reason"], row["reason"]),
+            SOURCE_UNIT: (line.get(SOURCE_UNIT, ""), row.get(SOURCE_UNIT, "")),
         }
         found += [f"{aid}: the engine's record has {field} {recorded!r}, the accepted table {accepted!r}"
                   for field, (recorded, accepted) in expected.items() if recorded != accepted]
@@ -1321,6 +1431,8 @@ def review_rescale(acceptance: RescaleAcceptance, table: File, *, live: Path, st
     unheld = sorted(set(accepted) - set(ids))
     if unheld:
         found.append(f"the accepted table names {unheld[:10]}, which the live Store does not hold")
+    found += divided_erratum_errors(acceptance.erratum, [str(line["analysis_id"]) for line in lines
+                                                         if line["basis"] == "divide_sd"])
     unsettled = set(acceptance.unsettled)
     if unsettled - set(ids) or unsettled & set(accepted):
         found.append(f"the erratum's unsettled Analyses {sorted(unsettled)[:10]} must be held by the Store and left "
@@ -1330,6 +1442,23 @@ def review_rescale(acceptance: RescaleAcceptance, table: File, *, live: Path, st
     return RescaleReview(candidate=candidate, identity=acceptance.candidate.identity(), map=ids,
                          infos={"parent": parent, "candidate": candidate},
                          lines={str(line["analysis_id"]): line for line in lines})
+
+
+def divided_erratum_errors(erratum: str, divided: Sequence[str]) -> list[str]:
+    """Where the Release Erratum of a correction that divides by an SD the SEs imply (`divide_sd`) does not say so.
+
+    It must call the new scale `DIVIDE_SD_WORDS`, and never the trait's own SD: the SD is the one a build that
+    estimated it from these SEs would use (engine ADR 0122).
+    """
+    if not divided:
+        return []
+    found: list[str] = []
+    if DIVIDE_SD_WORDS.casefold() not in erratum.casefold():
+        found.append(f"the erratum does not say the divide_sd Analyses {list(divided)[:10]} are now "
+                     f"{DIVIDE_SD_WORDS!r}")
+    if _TRAITS_OWN_SD.search(erratum):
+        found.append(f"the erratum calls the divide_sd Analyses' SD the trait's own: it is {DIVIDE_SD_WORDS!r}")
+    return found
 
 
 #: A release's own `analyses.tsv`: its header, and its rows by Analysis id (`publish_correction.physical_table`).
@@ -2001,4 +2130,5 @@ __all__ = [
     "Inventory", "RescaleAcceptance", "RescaleReview", "carried_exclusions", "effect_scale_history", "history_entry",
     "inventory", "inventory_errors", "read_back", "rescale_lines", "rescale_record_errors", "rescale_row_errors",
     "rescale_table", "rescale_writes", "rescaled_bundle_text", "rescaled_columns", "review_rescale",
+    "DIVIDE_SD_METHOD", "DIVIDE_SD_WORDS", "IMPLIED_SD", "SOURCE_UNIT", "divided_erratum_errors",
 ]
