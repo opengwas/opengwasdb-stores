@@ -277,8 +277,30 @@ class TestIncrementExecution(unittest.TestCase):
 
     def test_a_replacement_is_built_only_from_the_source_it_declares(self) -> None:
         self.configure_replacement(b"the original bytes\n", b"the repaired bytes\n")
-        with self.assertRaisesRegex(IncrementExecutionRefused, "the replacement of 'A1' declares its repaired "
+        with self.assertRaisesRegex(IncrementExecutionRefused, "the replacement of 'A1' declares its "
                                     "source .* as sha256 .*, but it hashes to"):
+            self.stage()
+        self.assertFalse(paths.record_path(STORE_ID, "increment-0001-build", self.artifacts).exists())
+
+    def test_a_scale_only_replacement_is_built_only_from_the_bytes_accepted(self) -> None:
+        """A repair that keeps its source's checksum: the file at the accepted path changes after acceptance."""
+        from shutil import rmtree
+
+        self.configure_addition()
+        rmtree(self.change)
+        source = self.artifacts.parent / "A1-rescaled.tsv"
+        source.write_bytes(b"aA1")  # the bytes the bundle's A1 checksum names (`row`)
+        a1 = {**row("A1"), "source_file": str(source), "original_sd_method": "estimated_from_source_maf"}
+        self.change = write_increment(self.bundle_root, rows=[row("N1"), a1], erratum=ERRATUM, replacements=[
+            {**FAULT, "repaired": ["original_sd_method"], "analysis_ids": ["A1"]}])
+        b = bundle.load(STORE_ID, registry_root=self.registry)
+        write_texts(self.change, increment.superseded(b, increment.get(b, 1)))
+        accept(self.change)
+        self.assertEqual(bundle.check(bundle.load(STORE_ID, registry_root=self.registry),
+                                      registry_root=self.registry), [])
+        source.write_bytes(b"the superseded source, restored at the same path\n")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "the replacement of 'A1' declares its source .* as "
+                                    "sha256 .*, but it hashes to"):
             self.stage()
         self.assertFalse(paths.record_path(STORE_ID, "increment-0001-build", self.artifacts).exists())
 

@@ -208,37 +208,39 @@ def _sha256_of(path: Path) -> str | OSError:
         return exc
 
 
-def _require_repaired_sources(change: increment.Increment) -> None:
-    """Each replacement repaired at its source is read from the file its declaration names, those bytes.
+def _hashed_sources(change: increment.Increment) -> list[tuple[str, dict[str, str]]]:
+    """The rows whose source staging hashes before the build, each with what it is: every replacement's."""
+    return [("replacement", row) for row, _ in _declared_replacements(change)]
 
-    The engine reads `source_file` and does not hash it, so a replacement whose
-    declared checksum is not its file's would be built from another input than
-    the one reviewed (#643). Each replaced source is read once, before any step
-    runs, on as many threads as there are files or CPUs (hashing releases the GIL).
+
+def _require_declared_sources(change: increment.Increment) -> None:
+    """Each hashed row's source is, at build time, the bytes its accepted row names (`checksum`).
+
+    The engine reads `source_file` and does not hash it. A source re-acquired or
+    restored at its path after acceptance would be built under the accepted
+    checksum, whatever the repair named (#643). Each source is read once,
+    before any step runs, on as many threads as there are files or CPUs this
+    process may use (hashing releases the GIL).
     """
-    checked = [(row, Path(row.get("source_file", ""))) for row, repaired in _declared_replacements(change)
-               if "checksum" in repaired]
+    rows = _hashed_sources(change)
     errors = [
-        f"the replacement of {row.get('analysis_id')!r} declares a {row.get('checksum_algorithm')!r} checksum, "
+        f"the {kind} of {row.get('analysis_id')!r} declares a {row.get('checksum_algorithm')!r} checksum, "
         "and only sha256 is checked"
-        for row, _ in checked if (row.get("checksum_algorithm") or "sha256") != "sha256"
+        for kind, row in rows if (row.get("checksum_algorithm") or "sha256") != "sha256"
     ]
-    checked = [(row, path) for row, path in checked if (row.get("checksum_algorithm") or "sha256") == "sha256"]
-    if checked:
-        with ThreadPoolExecutor(max_workers=min(len(checked), os.cpu_count() or 1)) as pool:
-            digests = list(pool.map(_sha256_of, [path for _, path in checked]))
-    else:
-        digests = []
-    for (row, path), digest in zip(checked, digests):
-        analysis_id = row.get("analysis_id", "")
+    rows = [(kind, row) for kind, row in rows if (row.get("checksum_algorithm") or "sha256") == "sha256"]
+    digests: list[str | OSError] = []
+    if rows:
+        with ThreadPoolExecutor(max_workers=min(len(rows), len(os.sched_getaffinity(0)))) as pool:
+            digests = list(pool.map(_sha256_of, [Path(row.get("source_file", "")) for _, row in rows]))
+    for (kind, row), digest in zip(rows, digests):
+        analysis_id, path = row.get("analysis_id", ""), row.get("source_file", "")
         if isinstance(digest, OSError):
-            errors.append(f"the replacement of {analysis_id!r} declares its repaired source {path}, which cannot "
-                          f"be read: {digest}")
+            errors.append(f"the {kind} of {analysis_id!r} declares its source {path}, which cannot be read: {digest}")
         elif digest != row.get("checksum"):
             errors.append(
-                f"the replacement of {analysis_id!r} declares its repaired source {path} as sha256 "
-                f"{row.get('checksum')}, but it hashes to {digest}: the Increment would not be built from the "
-                "declared input"
+                f"the {kind} of {analysis_id!r} declares its source {path} as sha256 {row.get('checksum')}, but it "
+                f"hashes to {digest}: the Increment would not be built from the accepted input"
             )
     if errors:
         raise IncrementExecutionRefused("\n".join(errors))
@@ -260,7 +262,7 @@ def _require_built_as_declared(change: increment.Increment, staged: Path) -> Non
     """The staged Store holds each replaced Analysis once, with the scale and counts its repair declared.
 
     Reads the staged Store's own `analyses.tsv` once. A source repair is held
-    to its bytes before the build (`_require_repaired_sources`); the columns
+    to its bytes before the build (`_require_declared_sources`); the columns
     the Store records are held here, so the replacement in the release is the
     one the declaration reviewed (#643).
     """
@@ -496,7 +498,7 @@ def _run(
     parent = paths.store_path(store_id, root)
     register_path = paths.record_path(store_id, "completion-register", root)
     declared = _require_accepted_content(ready.release, number, accepted)
-    _require_repaired_sources(declared)
+    _require_declared_sources(declared)
     preflight, records = _run_increment_steps(
         ready.release, root, ready.plan, identity, number=number, accepted=accepted, timeout=timeout,
         lock_fds=private.fds(),
