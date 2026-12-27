@@ -250,6 +250,10 @@ def compute_fingerprints(row: dict, options: dict) -> dict:
         })
     if row.get("maf_threshold") not in (None, "", "NaN"):
         fingerprints["resolution_config"]["maf_threshold"] = float(row["maf_threshold"])
+    if row.get("eaf_source") == "reference_panel":
+        # opengwasdb ADR 0123: bound only for the LD panel's frequencies.
+        fingerprints["resolution_config"]["eaf_source"] = "reference_panel"
+        fingerprints["resolution_config"]["declared_ancestry"] = row.get("assigned_ancestry") or None
     if row.get("source_probe_id"):
         fingerprints["source_member_files"] = besd_member_stats(row["source_file"])
         fingerprints["resolution_config"]["source_probe_id"] = row["source_probe_id"]
@@ -374,6 +378,16 @@ def scan_diagnostics(row: dict, options: dict, outcome: dict) -> dict:
     else:
         diagnostics["build_eligible_rows_on_variant_reference"] = None
         diagnostics["build_eligible_rows_off_variant_reference"] = None
+    if "hits_disagree" in outcome:
+        # opengwasdb ADR 0124's exact counts, as the resolver records them beside the medians.
+        diagnostics["effect_consistency"] = {
+            "n_rows_considered": rows_read, "n_rows_compared": rows_read, "sampled": False,
+            "median_abs_delta": 0.01, "median_delta": 0.0, "skip_reason": None,
+            "refused": False, "refused_by": None,
+            "n_hits_z": 4610, "n_hits_p": 596, "n_z_only_far": 4014, "n_p_only_far": 0,
+            "n_rows_scanned": rows_read, "hits_disagree": outcome["hits_disagree"],
+            "se_from_p_value": 0.0,
+        }
     if outcome.get("effect_consistency_refused"):
         # The record's measurement as opengwasdb#510's resolver writes it for an
         # Analysis whose stored z contradicts its source's own p-value.
@@ -404,14 +418,24 @@ def record_for(row: dict, options: dict, outcome: dict) -> dict:
             "warnings": [],
             "metrics": _metrics(),
         }
+    ancestry, phenotype_sd = ancestry_payload(outcome), phenotype_sd_payload(outcome)
+    if row.get("eaf_source") == "reference_panel":
+        # No fit: the publication's super-population stands (opengwasdb ADR 0123), and an
+        # SD is estimated from the frequencies the file holds, which are the panel's.
+        declared = row.get("assigned_ancestry") or None
+        ancestry.update(assigned_ancestry=declared, dominant_superpop=None, gate_reason="panel_frequencies",
+                        eaf_orientation="unverified", eaf_orientation_r=None, af_overlap=0,
+                        superpop_composition={})
+        if phenotype_sd["estimate"] is not None:
+            phenotype_sd["estimate"]["method"] = row.get("original_sd_method")
     return {
         "record_schema_version": RECORD_SCHEMA_VERSION,
         "analysis_id": row["analysis_id"],
         "status": "success",
         "fingerprints": fingerprints,
         "diagnostics": scan_diagnostics(row, options, outcome),
-        "ancestry": ancestry_payload(outcome),
-        "phenotype_sd": phenotype_sd_payload(outcome),
+        "ancestry": ancestry,
+        "phenotype_sd": phenotype_sd,
         "error": None,
         "warnings": [],
         "metrics": _metrics(),

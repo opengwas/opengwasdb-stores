@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Manifest Generation applies the reviewed effect-scale table, the hits decisions and the
+LD panel's frequencies (ADR 0046 §8 and §9; opengwasdb ADR 0123 and 0124; #643).
+
+- ``release_policy.effect_scale_decisions`` builds a listed Analysis on its decided scale,
+  through the method tier that stores it, with the decided counts, and only from a source
+  whose Acquisition Manifest row carries the decided repair. A rebuild from source then
+  gives what ``opengwasdb rescale-effects`` gave the published Store.
+- ``release_policy.hits_decisions`` admits an Analysis whose Resolution Record says
+  ``hits_disagree``; without a row it is held, with its counts.
+- A file the LD panel's frequencies were filled into (#640) is resolved as the panel's:
+  ``eaf_source``, the publication's ancestry, ``estimated_from_reference_maf`` and a 1%
+  floor; it is never emitted as the study's.
+
+Run from the repository root through the runner:
+    pixi run test --suite phase-b-candidate
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import shutil
+import tempfile
+import unittest
+from dataclasses import fields
+from pathlib import Path
+
+import yaml
+
+from manifest_generation import effect_scale_screen
+from manifest_generation.candidate_workflow import (
+    PANEL_RESOLVER_COLUMNS,
+    RESOLVER_MANIFEST_COLUMNS,
+    CandidateError,
+    derive_resolver_manifest,
+    load_candidate_configuration,
+    read_analysis_metadata,
+)
+from manifest_generation.freeze import freeze as freeze_connectors
+from manifest_generation.freeze import write_frozen_inventory
+from manifest_generation.p_value_tests import EFFECT_SCALE_DECISION_COLUMNS, read_effect_scale_decisions
+from manifest_generation.selection import parse_selection
+from manifest_generation.source_inventory import read_inventory
+from manifest_generation.source_repair import REPAIRS
+
+from test_phase_b_candidate import (  # sibling suite's fixture helpers
+    FROZEN_AT,
+    OUTCOMES,
+    REPO_ROOT,
+    SELECTION,
+    SNAPSHOT_ID,
+    STORE_ID,
+    FixtureBuilder,
+    _read_tsv,
+    _run_cli,
+)
+
+DECISIONS_HEADER = "\t".join(EFFECT_SCALE_DECISION_COLUMNS) + "\n"
+#: The scale columns ``rescale-effects`` sets (opengwasdb ``effect_rescale.SCALE_COLUMNS``) that
+#: a bundle carries: a rebuild under a decision must emit what the correction wrote.
+SCALE_COLUMNS = ("stored_effect_scale", "original_effect_scale", "original_sd", "original_sd_method",
+                 "sample_size_kind", "n_cases", "n_controls")
+PANEL_ID = "OGL-00007"
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class DecisionFixture:
+    """The candidate fixture, with repaired files in its Acquisition Manifest, panel records
+    beside chosen files, and reviewed tables in its release config."""
+
+    def __init__(self, root: Path, *, repairs: dict[str, str] | None = None,
+                 panel: tuple[str, ...] = (), no_ancestry: tuple[str, ...] = (),
+                 outcomes: dict[str, dict] | None = None) -> None:
+        self.fixture = FixtureBuilder(root).build(freeze=False)
+        acq = self.fixture.acquisition_manifest_path
+        with acq.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle, delimiter="\t")
+            columns, rows = list(reader.fieldnames or ()), list(reader)
+        if repairs:
+            columns += ["original_location", "original_sha256", "reformat_tool", "fault", "repair"]
+            for row in rows:
+                repair = repairs.get(row["source_analysis_id"])
+                if repair:
+                    row.update(original_location=row["location"] + ".original", original_sha256="a" * 64,
+                               reformat_tool="manifest_generation.source_repair 3",
+                               fault=REPAIRS[repair], repair=repair)
+        with acq.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, columns, delimiter="\t", lineterminator="\n")
+            writer.writeheader()
+            writer.writerows({c: row.get(c) or "" for c in columns} for row in rows)
+        for row in rows:
+            if row["source_analysis_id"] in panel:
+                data = Path(row["location"])
+                record = {"analysis_id": row["source_analysis_id"], "frequency_source": PANEL_ID,
+                          "panel_id": PANEL_ID, "output_file": str(data), "output_sha256": _sha256(data)}
+                data.with_name(data.name.removesuffix(".h.tsv.gz") + ".frequency.json").write_text(
+                    json.dumps(record), encoding="utf-8")
+        if no_ancestry:
+            table = self.fixture.source_metadata_table_path
+            with table.open(newline="", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle, delimiter="\t")
+                header, metadata = list(reader.fieldnames or ()), list(reader)
+            for row in metadata:
+                if row["source_analysis_id"] in no_ancestry:
+                    row["source_superpopulation"] = ""
+            with table.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, header, delimiter="\t", lineterminator="\n")
+                writer.writeheader()
+                writer.writerows(metadata)
+        frozen = freeze_connectors(
+            snapshot_id=SNAPSHOT_ID, source_collection_id="gwas-catalog-ssf",
+            metadata_table=self.fixture.source_metadata_table_path, acquisition_manifest=acq,
+            selection=parse_selection(SELECTION), frozen_at=FROZEN_AT,
+        )
+        write_frozen_inventory(frozen, self.fixture.inventory_path, self.fixture.provenance_path)
+        if outcomes:
+            self.fixture.outcomes_path.write_text(json.dumps({**OUTCOMES, **outcomes}), encoding="utf-8")
+
+    def policy(self, key: str, header: str, rows: str) -> Path:
+        path = self.fixture.root / f"{key}.tsv"
+        path.write_text(header + rows, encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"][key] = str(path)
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+        return path
+
+    def decide(self, rows: str) -> Path:
+        return self.policy("effect_scale_decisions", DECISIONS_HEADER, rows)
+
+    def derived(self) -> dict:
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(self.fixture.inventory_path)
+        metadata = read_analysis_metadata(self.fixture.provenance_path,
+                                          (row.analysis_id for row in rows if row.ready))
+        return {row.analysis_id: row for row in derive_resolver_manifest(rows, config, metadata)}
+
+    def receipt(self) -> dict:
+        return json.loads((self.fixture.work_root / STORE_ID / "resolver" / "resolution_receipt.json").read_text())
+
+    def again(self) -> None:
+        """Clear the emitted bundle and the run's Work Root, keeping the Resolution Area."""
+        shutil.rmtree(self.fixture.registry_root / STORE_ID)
+        shutil.rmtree(self.fixture.work_root / STORE_ID)
+
+    def run(self) -> tuple[dict[str, dict[str, str]], list[str], list[dict[str, str]]]:
+        """The emitted ``analyses.tsv`` by id, the resolver manifest's header and its rows."""
+        result = _run_cli(self.fixture)
+        if result.returncode != 0:
+            raise AssertionError(result.stderr + result.stdout)
+        analyses = {r["analysis_id"]: r for r in _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")}
+        manifest = self.fixture.work_root / STORE_ID / "resolver" / "analyses.tsv"
+        with manifest.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle, delimiter="\t")
+            return analyses, list(reader.fieldnames or ()), list(reader)
+
+
+def _rescaled(held: dict[str, str], target: str, counts: tuple[str, str]) -> dict[str, str]:
+    """What ``rescale-effects`` writes over a held row for a log scale (engine ``_judged``)."""
+    after = {key: held[key] for key in SCALE_COLUMNS}
+    after.update(n_cases=counts[0], n_controls=counts[1], stored_effect_scale=target,
+                 original_effect_scale=target, original_sd="", original_sd_method="binary_trait")
+    if held["sample_size_kind"] in ("", "total"):
+        after["sample_size_kind"] = "case_control"
+    return after
+
+
+class EffectScaleDecisionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="effect-scale-decisions-")
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def fixture(self, name: str = "f", **kwargs) -> DecisionFixture:
+        return DecisionFixture(self.root / name, **kwargs)
+
+    # -- one fixture per decision kind -------------------------------------------------
+
+    def test_undo_sd_builds_log_odds_with_no_sd_as_the_rescale_left_the_published_row(self) -> None:
+        decided = self.fixture()
+        held, _, _ = decided.run()
+        decided.again()
+        decided.decide("GCST90000002\tlog_or\t\t300\t5700\tPMID 1\tPLINK logistic; counts estimated from SE\n")
+        analyses, _, manifest = decided.run()
+        request = {r["analysis_id"]: r for r in manifest}["GCST90000002"]
+        self.assertEqual((request["stored_effect_scale"], request["original_sd_method"], request["sample_size"]),
+                         ("log_or", "binary_trait", "6000"))
+        row = analyses["GCST90000002"]
+        self.assertEqual(held["GCST90000002"]["stored_effect_scale"], "sd")
+        self.assertNotEqual(held["GCST90000002"]["original_sd"], "")
+        self.assertEqual({k: row[k] for k in SCALE_COLUMNS},
+                         _rescaled(held["GCST90000002"], "log_or", ("300", "5700")))
+        self.assertEqual(row["sample_size"], held["GCST90000002"]["sample_size"])
+        self.assertEqual(row["exclude_from_build"], "")
+        # Every other Analysis is emitted as it was.
+        for analysis_id, other in held.items():
+            if analysis_id != "GCST90000002":
+                self.assertEqual(analyses[analysis_id], other, analysis_id)
+
+    def test_linear_0_1_needs_its_repaired_copy_and_builds_log_odds_with_the_decided_counts(self) -> None:
+        decided = self.fixture(repairs={"GCST90000004": "linear_0_1"})
+        decided.decide("GCST90000004\tlog_or\tlinear_0_1\t3000\t5000\tPMID 2\tBOLT-LMM on 0/1\n")
+        analyses, _, manifest = decided.run()
+        request = {r["analysis_id"]: r for r in manifest}["GCST90000004"]
+        self.assertEqual((request["stored_effect_scale"], request["original_sd_method"]), ("log_or", "binary_trait"))
+        row = analyses["GCST90000004"]
+        self.assertEqual((row["n_cases"], row["n_controls"], row["sample_size"], row["sample_size_kind"]),
+                         ("3000", "5000", "8000", "case_control"))
+
+    def test_each_source_repair_keeps_the_decided_scale_and_its_tier(self) -> None:
+        cases = (
+            ("se_from_p", "GCST90000001", "sd\tse_from_p\t\t", ("sd", "estimated_from_source_maf")),
+            ("se_from_p_single_cohort", "GCST90000004", "log_or\tse_from_p_single_cohort\t\t",
+             ("log_or", "binary_trait")),
+            ("neff_z_to_log_or", "GCST90000004", "log_or\tneff_z_to_log_or\t4000\t4000",
+             ("log_or", "binary_trait")),
+            ("per_genotype_sd", "GCST90000002", "sd\tper_genotype_sd\t\t", ("sd", "estimated_from_source_maf")),
+        )
+        for repair, analysis_id, cells, expected in cases:
+            with self.subTest(repair=repair):
+                decided = self.fixture(repair, repairs={analysis_id: repair})
+                decided.decide(f"{analysis_id}\t{cells}\tPMID 3\treviewed\n")
+                analyses, _, manifest = decided.run()
+                request = {r["analysis_id"]: r for r in manifest}[analysis_id]
+                self.assertEqual((request["stored_effect_scale"], request["original_sd_method"]), expected)
+                self.assertEqual(analyses[analysis_id]["stored_effect_scale"], expected[0])
+                self.assertEqual(analyses[analysis_id]["exclude_from_build"], "")
+
+    def test_the_decisions_are_recorded_in_the_receipt_contract_not_the_settings_digest(self) -> None:
+        decided = self.fixture()
+        decided.run()
+        receipts = [decided.receipt()]
+        decided.again()
+        decided.decide("GCST90000002\tlog_or\t\t300\t5700\tPMID 1\tcounts estimated\n")
+        decided.run()
+        receipts.append(decided.receipt())
+        self.assertNotIn("effect_scale_decisions", receipts[0]["contract"])
+        self.assertEqual(receipts[1]["contract"]["effect_scale_decisions"]["GCST90000002"]["scale"], "log_or")
+        # The routing key is the settings', so the Resolution Area's checkpoint is the same, and
+        # only the decided Analysis's fingerprint changes.
+        self.assertEqual(*(r["resolver"]["settings_digest"] for r in receipts))
+        digests = [{a: json.loads((Path(r["resolution_area"]) / e["record"]).read_text())["fingerprints"]
+                    ["fingerprint_digest"] for a, e in r["records"].items()} for r in receipts]
+        self.assertEqual({a for a in digests[0] if digests[0][a] != digests[1][a]}, {"GCST90000002"})
+
+    # -- hits disagreements --------------------------------------------------------------
+
+    def test_an_unreviewed_hits_disagreement_is_held_with_its_counts_and_a_decision_admits_it(self) -> None:
+        outcomes = {"GCST90000002": {"sd": 0.8, "sd_dispersion": 0.05, "hits_disagree": True}}
+        held = self.fixture("held", outcomes=outcomes)
+        analyses, _, _ = held.run()
+        row = analyses["GCST90000002"]
+        self.assertEqual(row["exclude_from_build"], "true")
+        self.assertIn("hits_disagree_unreviewed", row["inclusion_reason"])
+        for count in ("n_hits_z=4610", "n_hits_p=596", "n_z_only_far=4014", "n_p_only_far=0"):
+            self.assertIn(count, row["inclusion_reason"])
+        exclusions = {r["analysis_id"]: r for r in _read_tsv(held.fixture.registry_root / STORE_ID
+                                                              / "sidecars/exclusions.tsv")}
+        self.assertEqual((exclusions["GCST90000002"]["reason"], exclusions["GCST90000002"]["category"]),
+                         ("hits_disagree_unreviewed", "resolution"))
+        admitted = self.fixture("admitted", outcomes=outcomes)
+        admitted.policy("hits_decisions", "analysis_id\tsource\treason\n",
+                        "GCST90000002\tPMID 4\tP is a saddlepoint test; the Wald beta/SE is right\n")
+        analyses, _, _ = admitted.run()
+        self.assertEqual(analyses["GCST90000002"]["exclude_from_build"], "")
+        quiet = self.fixture("quiet", outcomes={"GCST90000002": {"sd": 0.8, "sd_dispersion": 0.05,
+                                                                 "hits_disagree": False}})
+        analyses, _, _ = quiet.run()
+        self.assertEqual(analyses["GCST90000002"]["exclude_from_build"], "")
+
+    # -- the LD panel's frequencies --------------------------------------------------------
+
+    def test_a_panel_filled_source_is_resolved_and_emitted_as_the_panels(self) -> None:
+        panel = self.fixture(panel=("GCST90000001", "GCST90000004"))
+        analyses, header, manifest = panel.run()
+        self.assertEqual(header, [*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS])
+        requests = {r["analysis_id"]: r for r in manifest}
+        quantitative, case_control, study = (requests[a] for a in ("GCST90000001", "GCST90000004", "GCST90000002"))
+        self.assertEqual((quantitative["eaf_source"], quantitative["assigned_ancestry"],
+                          quantitative["original_sd_method"], quantitative["maf_threshold"]),
+                         ("reference_panel", "EUR", "estimated_from_reference_maf", "0.01"))
+        self.assertEqual((case_control["eaf_source"], case_control["original_sd_method"]),
+                         ("reference_panel", "binary_trait"))
+        self.assertEqual((study["eaf_source"], study["assigned_ancestry"], study["original_sd_method"]),
+                         ("", "", "estimated_from_source_maf"))
+        row = analyses["GCST90000001"]
+        self.assertEqual((row["eaf_source"], row["assigned_ancestry"], row["ancestry_assignment_method"],
+                          row["original_sd_method"], row["exclude_from_build"]),
+                         ("reference_panel", "EUR", "source_trusted_no_af", "estimated_from_reference_maf", ""))
+        self.assertEqual(analyses["GCST90000002"]["eaf_source"], "")
+        self.assertEqual(analyses["GCST90000002"]["ancestry_assignment_method"], "af_assigned")
+        ancestry = {r["analysis_id"]: r for r in _read_tsv(panel.fixture.registry_root / STORE_ID
+                                                            / "sidecars/ancestry.tsv")}
+        self.assertEqual(ancestry["GCST90000001"]["gate_reason"], "panel_frequencies")
+
+    # -- refusals --------------------------------------------------------------------------
+
+    def test_a_decided_repair_the_acquisition_manifest_does_not_carry_is_refused(self) -> None:
+        missing = self.fixture("missing")
+        missing.decide("GCST90000004\tlog_or\tlinear_0_1\t3000\t5000\tPMID 2\tBOLT-LMM on 0/1\n")
+        with self.assertRaisesRegex(CandidateError, r"GCST90000004.*linear_0_1.*carries no repair"):
+            missing.derived()
+        other = self.fixture("other", repairs={"GCST90000004": "se_from_p"})
+        other.decide("GCST90000004\tlog_or\tlinear_0_1\t3000\t5000\tPMID 2\tBOLT-LMM on 0/1\n")
+        with self.assertRaisesRegex(CandidateError, r"GCST90000004.*carries the repair se_from_p.*names linear_0_1"):
+            other.derived()
+        undecided = self.fixture("undecided", repairs={"GCST90000001": "se_from_p"})
+        with self.assertRaisesRegex(CandidateError, r"GCST90000001.*se_from_p.*no release_policy"):
+            undecided.derived()
+
+    def test_a_decision_for_an_analysis_the_release_does_not_hold_is_refused(self) -> None:
+        for key, header, row in (
+            ("effect_scale_decisions", DECISIONS_HEADER, "GCST99999999\tlog_or\t\t\t\tPMID 1\tr\n"),
+            ("hits_decisions", "analysis_id\tsource\treason\n", "GCST99999999\tPMID 1\tr\n"),
+        ):
+            with self.subTest(table=key):
+                unknown = self.fixture(key)
+                unknown.policy(key, header, row)
+                with self.assertRaisesRegex(CandidateError, rf"GCST99999999: release_policy.{key}.*does not include"):
+                    unknown.derived()
+
+    def test_a_table_that_cannot_stand_is_refused_by_row(self) -> None:
+        for rows, expected in (
+            ("GCST90000004\tlinear_0_1\t\t\t\tPMID\tr\n", "scale must be one of"),
+            ("GCST90000004\tlog_or\tround_it\t\t\tPMID\tr\n", "repair must be blank or one of"),
+            ("GCST90000004\tsd\tlinear_0_1\t3\t5\tPMID\tr\n", "gives log odds, so its scale is log_or"),
+            ("GCST90000004\tlog_or\tneff_z_to_log_or\t\t\tPMID\tr\n", "needs the case and control counts"),
+            ("GCST90000004\tlog_or\t\t30\t\tPMID\tr\n", "both blank or both given"),
+            ("GCST90000004\tlog_or\t\t0\t5\tPMID\tr\n", "n_cases must be a positive whole number"),
+            ("GCST90000004\tlog_or\t\t\t\t\tr\n", "source must be non-empty"),
+            ("GCST90000004\tlog_hazard\t\t\t\tPMID\tr\n", "no distinct method tier"),
+        ):
+            with self.subTest(rows=rows):
+                bad = self.fixture(f"bad{abs(hash(rows))}")
+                bad.decide(rows)
+                with self.assertRaisesRegex(CandidateError, expected):
+                    load_candidate_configuration(bad.fixture.config_path, REPO_ROOT)
+
+    def test_counts_from_both_reviewed_tables_are_refused(self) -> None:
+        both = self.fixture()
+        both.policy("sample_size_column_exclusions", "analysis_id\treason\n", "GCST90000004\tn is cases\n")
+        both.policy("case_count_overrides", "analysis_id\tn_cases\treason\n", "GCST90000004\t555\tn is cases\n")
+        both.decide("GCST90000004\tlog_or\t\t300\t5700\tPMID 1\tcounts estimated\n")
+        with self.assertRaisesRegex(CandidateError, "both give its case count"):
+            load_candidate_configuration(both.fixture.config_path, REPO_ROOT)
+
+    def test_a_panel_source_with_no_publication_ancestry_is_refused(self) -> None:
+        panel = self.fixture(panel=("GCST90000001",), no_ancestry=("GCST90000001",))
+        with self.assertRaisesRegex(CandidateError, r"GCST90000001.*LD panel's.*source_superpopulation"):
+            panel.derived()
+
+    def test_a_panel_record_that_names_other_bytes_is_refused(self) -> None:
+        panel = self.fixture(panel=("GCST90000001",))
+        record = panel.fixture.root / "mirror" / "GCST90000001.frequency.json"
+        record.write_text(json.dumps({**json.loads(record.read_text()), "output_sha256": "b" * 64}))
+        with self.assertRaisesRegex(CandidateError, r"GCST90000001.*names other bytes"):
+            panel.derived()
+
+    # -- no table, no panel: nothing changes -------------------------------------------------
+
+    def test_with_no_table_and_no_panel_source_the_manifest_and_contract_are_unchanged(self) -> None:
+        plain = self.fixture()
+        analyses, header, _ = plain.run()
+        self.assertEqual(header, list(RESOLVER_MANIFEST_COLUMNS))
+        self.assertNotIn("eaf_source", next(iter(analyses.values())))
+        contract = json.loads((plain.fixture.work_root / STORE_ID / "resolver" / "resolution_receipt.json")
+                              .read_text())["contract"]
+        self.assertFalse({"effect_scale_decisions", "hits_decisions"} & set(contract))
+
+
+class ScreenReadsTheSameTableTests(unittest.TestCase):
+    """The screen's ``--decisions`` is the release's table, so the two cannot disagree."""
+
+    def _screened(self, row: dict[str, str]) -> effect_scale_screen.Screened:
+        held = effect_scale_screen.Screened(**{
+            **{f.name: "" for f in fields(effect_scale_screen.Screened)},
+            "analysis_id": "A", "status": "hold", "scale_status": "hold", "hits_status": "pass",
+        })
+        return effect_scale_screen.apply_decision(held, row)
+
+    def test_a_release_decision_row_is_a_screen_decision(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "decisions.tsv"
+            path.write_text(
+                DECISIONS_HEADER
+                + "U\tlog_or\t\t300\t5700\tPMID 1\tlogistic\n"
+                + "L\tlog_or\tlinear_0_1\t92068\t155263\tPMID 2\tBOLT-LMM on 0/1\n"
+                + "G\tsd\tper_genotype_sd\t\t\tPMID 3\tper SD of genotype\n"
+                + "N\tlog_or\tneff_z_to_log_or\t100\t900\tPMID 4\tz over sqrt(2pq Neff)\n",
+                encoding="utf-8")
+            release = read_effect_scale_decisions(path)
+            screen = {row["analysis_id"]: row for row in effect_scale_screen.read_table(
+                path, ("analysis_id", "scale", "source", "reason"))}
+        self.assertEqual(set(release), set(screen))
+        verdicts = {a: self._screened(row) for a, row in screen.items()}
+        self.assertEqual((verdicts["U"].status, verdicts["U"].likely_scale, verdicts["U"].multiply_by),
+                         ("pass", "log_or", ""))
+        self.assertEqual((verdicts["L"].status, verdicts["L"].likely_scale), ("convert", "linear_0_1"))
+        self.assertAlmostEqual(float(verdicts["L"].multiply_by), 4.279, places=3)  # GCST90029005's factor
+        self.assertEqual((verdicts["G"].status, verdicts["G"].multiply_by),
+                         ("convert", effect_scale_screen.PER_VARIANT))
+        self.assertEqual((verdicts["N"].status, verdicts["N"].multiply_by), ("convert", "2"))
+
+
+if __name__ == "__main__":
+    unittest.main()

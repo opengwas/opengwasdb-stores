@@ -22,6 +22,15 @@ new release cannot take the ``wald_1df`` reading by silence.
 ``release_policy.maf_threshold_overrides`` replaces ``defaults.maf_threshold``
 for the Analyses it lists. Each value is the one #371's whole-file measurement
 chose, and each reason records it.
+
+``release_policy.effect_scale_decisions`` (ADR 0046 §9, #643) records, for each
+Analysis whose scale a reviewer settled, its true Stored Effect Scale, the source
+repair that puts its file on that scale, the case and control counts and the
+source and reason. It is the same file ``effect-scale-screen --decisions`` reads,
+so the screen and the generator cannot disagree about an Analysis's scale.
+``release_policy.hits_decisions`` (opengwasdb ADR 0124) is the file
+``effect-scale-screen --hits-decisions`` reads: a reviewer read the paper of an
+Analysis whose Top Hits by beta/SE and by P disagree, and admits it.
 """
 
 from __future__ import annotations
@@ -29,11 +38,18 @@ from __future__ import annotations
 import csv
 import re
 from collections.abc import Callable
+from typing import Any
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 __all__ = [
+    "EFFECT_SCALE_DECISION_COLUMNS",
+    "EFFECT_SCALE_DECISION_SCALES",
+    "EffectScaleDecision",
+    "HITS_DECISION_COLUMNS",
+    "read_effect_scale_decisions",
+    "read_hits_decisions",
     "MAF_THRESHOLD_OVERRIDE_COLUMNS",
     "P_VALUE_TEST_COLUMNS",
     "P_VALUE_TESTS",
@@ -52,6 +68,15 @@ UNLISTED_P_VALUE_TEST = "wald_1df"
 P_VALUE_TEST_COLUMNS: tuple[str, ...] = ("analysis_id", "p_value_test", "reason")
 MAF_THRESHOLD_OVERRIDE_COLUMNS: tuple[str, ...] = ("analysis_id", "maf_threshold", "reason")
 CASE_COUNT_OVERRIDE_COLUMNS: tuple[str, ...] = ("analysis_id", "n_cases", "reason")
+EFFECT_SCALE_DECISION_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "scale", "repair", "n_cases", "n_controls", "source", "reason",
+)
+#: The Stored Effect Scales a decision may name (opengwasdb ``StoredEffectScale``).
+EFFECT_SCALE_DECISION_SCALES: tuple[str, ...] = ("sd", "log_or", "log_hazard")
+#: The repairs that convert a source to log odds, from its case fraction: the decision
+#: must name log odds and the counts the repair used (``source_repair``).
+_LOG_ODDS_REPAIRS: frozenset[str] = frozenset({"linear_0_1", "neff_z_to_log_or"})
+HITS_DECISION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
 
 #: A Source Trait Label that names a test other than a 1-df Wald test: "(2df test)",
 #: "(2df)", "2-df", "(MR-MEGA)".
@@ -70,6 +95,29 @@ class ReviewedValue:
     reason: str
 
 
+@dataclass(frozen=True)
+class EffectScaleDecision:
+    """One Analysis's reviewed scale (ADR 0046 §9).
+
+    ``scale`` is the Stored Effect Scale the Analysis is built on. ``repair`` is the
+    ``source_repair`` repair its source must carry, blank for none: the original is
+    already on ``scale`` (as for an ``undo_sd`` rescale, log odds that no SD should
+    have divided). ``n_cases`` and ``n_controls`` are both blank, keeping the study
+    metadata's, or both whole and positive.
+    """
+
+    scale: str
+    repair: str
+    n_cases: str
+    n_controls: str
+    source: str
+    reason: str
+
+    @property
+    def counts(self) -> tuple[str, str] | None:
+        return (self.n_cases, self.n_controls) if self.n_cases else None
+
+
 def read_p_value_tests(path: Path | None) -> dict[str, ReviewedValue]:
     """``analysis_id -> (p_value_test, reason)``, or ``{}`` when the release names no table."""
     return _read(path, P_VALUE_TEST_COLUMNS, "p-value test", _p_value_test)
@@ -83,6 +131,16 @@ def read_maf_threshold_overrides(path: Path | None) -> dict[str, ReviewedValue]:
 def read_case_count_overrides(path: Path | None) -> dict[str, ReviewedValue]:
     """``analysis_id -> (n_cases, reason)``, or ``{}`` when the release names no table."""
     return _read(path, CASE_COUNT_OVERRIDE_COLUMNS, "case count override", _case_count)
+
+
+def read_effect_scale_decisions(path: Path | None) -> dict[str, EffectScaleDecision]:
+    """``analysis_id -> EffectScaleDecision``, or ``{}`` when the release names no table."""
+    return _read_rows(path, EFFECT_SCALE_DECISION_COLUMNS, "effect scale decision", _effect_scale_decision)
+
+
+def read_hits_decisions(path: Path | None) -> dict[str, ReviewedValue]:
+    """``analysis_id -> (source, reason)``, or ``{}`` when the release names no table."""
+    return _read(path, HITS_DECISION_COLUMNS, "hits decision", _non_empty_source)
 
 
 def declared_p_value_test(
@@ -127,14 +185,59 @@ def _maf_threshold(raw: str) -> str:
     return raw
 
 
+def _non_empty_source(raw: str) -> str:
+    if not raw:
+        raise ValueError("source must be non-empty: where the decision was read")
+    return raw
+
+
+def _effect_scale_decision(cells: dict[str, str]) -> EffectScaleDecision:
+    # Imported here: the repair vocabulary is the repair tool's, which needs nothing of this module.
+    from manifest_generation.source_repair import REPAIRS
+
+    decision = EffectScaleDecision(**{name: cells[name] for name in EFFECT_SCALE_DECISION_COLUMNS[1:]})
+    if decision.scale not in EFFECT_SCALE_DECISION_SCALES:
+        raise ValueError(
+            f"scale must be one of {', '.join(EFFECT_SCALE_DECISION_SCALES)}, not {decision.scale!r}"
+        )
+    if decision.repair and decision.repair not in REPAIRS:
+        raise ValueError(f"repair must be blank or one of {', '.join(REPAIRS)}, not {decision.repair!r}")
+    if not decision.source:
+        raise ValueError("source must be non-empty: where the decision was read")
+    if bool(decision.n_cases) != bool(decision.n_controls):
+        raise ValueError("n_cases and n_controls are both blank or both given")
+    if decision.n_cases:
+        _case_count(decision.n_cases)
+        if not re.fullmatch(r"[1-9][0-9]*", decision.n_controls):
+            raise ValueError(f"n_controls must be a positive whole number, not {decision.n_controls!r}")
+    if decision.repair in _LOG_ODDS_REPAIRS:
+        if decision.scale != "log_or":
+            raise ValueError(f"repair {decision.repair} gives log odds, so its scale is log_or, not {decision.scale!r}")
+        if not decision.n_cases:
+            raise ValueError(f"repair {decision.repair} needs the case and control counts it converted with")
+    return decision
+
+
 def _read(
     path: Path | None, columns: tuple[str, ...], what: str, check: Callable[[str], str]
 ) -> dict[str, ReviewedValue]:
+    value_column, reason_column = columns[1], columns[2]
+    return _read_rows(
+        path, columns, what,
+        lambda cells: ReviewedValue(check(cells[value_column]), cells[reason_column]),
+    )
+
+
+def _read_rows(
+    path: Path | None, columns: tuple[str, ...], what: str, check: Callable[[dict[str, str]], Any]
+) -> dict[str, Any]:
+    """Every reviewed table's rules: exact headers, one row per non-empty ``analysis_id``,
+    a non-empty ``reason`` (the last column), and ``check`` on the stripped cells."""
     if path is None:
         return {}
     if not path.is_file():
         raise ReviewedTableError(f"{what} table not found: {path}")
-    found: dict[str, ReviewedValue] = {}
+    found: dict[str, Any] = {}
     with path.open(newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh, delimiter="\t")
         if reader.fieldnames != list(columns):
@@ -142,16 +245,16 @@ def _read(
         for number, row in enumerate(reader, 2):
             if None in row or any(value is None for value in row.values()):
                 raise ReviewedTableError(f"{path}:{number}: malformed {what} row")
-            analysis_id, raw, reason = (row[name].strip() for name in columns)
-            if not analysis_id or not reason:
+            cells = {name: row[name].strip() for name in columns}
+            analysis_id = cells["analysis_id"]
+            if not analysis_id or not cells[columns[-1]]:
                 raise ReviewedTableError(
                     f"{path}:{number}: analysis_id and reason must be non-empty"
                 )
             if analysis_id in found:
                 raise ReviewedTableError(f"{path}:{number}: duplicate analysis_id {analysis_id!r}")
             try:
-                value = check(raw)
+                found[analysis_id] = check(cells)
             except ValueError as exc:
                 raise ReviewedTableError(f"{path}:{number}: {analysis_id}: {exc}") from exc
-            found[analysis_id] = ReviewedValue(value, reason)
     return found

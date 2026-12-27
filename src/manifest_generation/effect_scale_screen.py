@@ -542,9 +542,20 @@ def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Scre
         raise ScreenError(
             f"{result.analysis_id}: a decision needs a scale ({', '.join(SCALES)}), a source and a reason"
         )
+    # The release's `effect_scale_decisions` table names the scale the Analysis is built on and
+    # the repair that puts its source there (ADR 0046 §9); a source still to be repaired is on
+    # the repair's own scale.
+    repair = (decision.get("repair") or "").strip()
+    if repair in ("linear_0_1", "per_genotype_sd"):
+        scale = repair
     factor, status = "", "pass"
+    if repair == "neff_z_to_log_or":
+        factor, status = "2", "convert"
     if scale == "linear_0_1":
         k = _number(result.case_fraction)
+        cases, controls = _number(decision.get("n_cases") or ""), _number(decision.get("n_controls") or "")
+        if cases > 0 and controls > 0:
+            k = cases / (cases + controls)
         if not 0 < k < 1:
             raise ScreenError(f"{result.analysis_id}: linear_0_1 needs case and control counts")
         factor, status = _format(1 / (k * (1 - k))), "convert"
