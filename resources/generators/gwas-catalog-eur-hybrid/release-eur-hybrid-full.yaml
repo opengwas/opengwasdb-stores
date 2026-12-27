@@ -40,6 +40,11 @@ release_config_version: 1
 label: eur-hybrid-full
 association_coverage: gwas
 access_posture: public
+# OGS-00011 is a shared Hybrid (ADR 0046 §1, §2): its Increments may take
+# Analyses from other Source Collections that declare its shared policy word for
+# word. The owner agreed on 27 December 2026:
+# https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8130426184
+shared_hybrid: true
 description: >
   Every ready Analysis in the hybrid__European candidate pool of the EBI GWAS
   Catalog harmonised GWAS-SSF Source Collection, resolved through AF-based
