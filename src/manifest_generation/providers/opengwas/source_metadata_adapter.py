@@ -16,13 +16,15 @@ intent; the study facts come from three of the data session's tables, in this or
 | splice list ``trait`` | ``source_trait_label`` (the data session's, e.g. the iCOGS relabels) |
 | ``ontology`` | ``source_trait_ontology_id``: ``;`` or ``,`` lists joined by ``, ``, ``EFO_0004465`` written ``EFO:0004465`` |
 | ``population`` | ``source_ancestry_label``, and its tracked-map translation as ``source_superpopulation`` |
-| ``ncase``, ``ncontrol`` | ``study_design`` ``case-control`` with both counts when both are positive, else ``quantitative`` with none |
+| ``ncase``, ``ncontrol`` | ``study_design`` ``case-control`` when both are positive or the scale is log odds, with the positive counts; else ``quantitative`` with none |
 | ``sample_size`` | ``sample_size``; else the two counts' sum |
-| splice list, then legacy ``unit`` | ``declared_effect_scale``: ``log_or`` for log odds, ``sd`` for SD units, blank otherwise |
+| splice list, then legacy ``unit`` | ``declared_effect_scale``: ``log_or`` for log odds, ``sd`` for SD units; else the screen's ``declared_scale`` |
 | ``pmid``, ``doi``, ``author``, ``consortium`` | ``publication_pmid`` (``0`` is none), ``publication_doi`` (percent-decoded), ``first_author``, ``consortium`` |
 
-The study design follows the counts, as the data session's effect-scale screen did, so the
-scale a study is screened on is the scale its method tier stores. Missing values stay missing:
+The study design follows the scale the data session's effect-scale screen tested, so the scale
+a study is screened on is the scale its method tier stores: a log-odds study with no counts is
+``case-control`` without them, listed under ``case_control_counts``, and OGS-00011's policy
+excludes it until a reviewed row gives them. Missing values stay missing:
 ``NA``, ``\\N``, ``0`` for a PubMed ID and a blank cell are all "the source gives none", never a
 default. Year, sex and unit have no canonical column; they are written beside the table in
 ``<table stem>.facts.tsv``, and every field's coverage and every study missing it in
@@ -42,7 +44,7 @@ import yaml
 
 from manifest_generation import REPO_ROOT
 from manifest_generation.connector_tsv import write_connector
-from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, sha256_file
+from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, repository_path, sha256_file
 from manifest_generation.source_ancestry import (
     SourceLabelTranslation,
     UnknownSourceAncestryLabel,
@@ -121,6 +123,7 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
     legacy = {row["id"]: row for row in snapshot.tables["ieu-ab-legacy-metadata.tsv"]}
     catalogue = {row["id"]: row for row in snapshot.tables["ieu-ab-triage.tsv"]}
     papers = {row["id"]: row for row in snapshot.tables["ieu-b-papers.tsv"]}
+    screened = {row["analysis_id"]: row for row in snapshot.tables.get("effect-scale-screen.tsv", [])}
     problems: list[str] = []
     result = LegacyMetadata(rows=[], facts=[])
     for planned in splice:
@@ -142,9 +145,6 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
         except ValueError as exc:
             problems.append(f"{analysis_id}: {exc}")
             continue
-        case_control = bool(cases and controls and int(cases) > 0 and int(controls) > 0)
-        if case_control and not sample_size:
-            sample_size = str(int(cases) + int(controls))
         label = present(own.get("population")) or present(listed.get("population"))
         try:
             superpopulation = translation.superpopulation(label)
@@ -166,6 +166,16 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
             unit_from, unit = ("ieu-ab-legacy-metadata.tsv", present(own.get("unit")))
         if not unit:
             unit_from, unit = ("ieu-ab-triage.tsv", present(listed.get("unit")))
+        # The scale the unit names, else the one the data session screened it on; a study on
+        # log odds is case-control, with whatever counts the source gives.
+        scale = declared_scale(unit) or (screened.get(analysis_id, {}).get("declared_scale", "")
+                                         if screened.get(analysis_id, {}).get("declared_scale") in ("log_or", "sd") else "")
+        both_counts = bool(cases and controls and int(cases) > 0 and int(controls) > 0)
+        case_control = both_counts or scale == "log_or"
+        if both_counts and not sample_size:
+            sample_size = str(int(cases) + int(controls))
+        if case_control and not both_counts:
+            result.missing.setdefault("case_control_counts", []).append(analysis_id)
         row = {
             "source_analysis_id": analysis_id,
             "source_trait_label": present(planned.get("trait")) or fact("trait"),
@@ -173,10 +183,10 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
             "source_ancestry_label": label,
             "source_superpopulation": superpopulation,
             "study_design": "case-control" if case_control else "quantitative",
-            "declared_effect_scale": declared_scale(unit),
+            "declared_effect_scale": scale,
             "sample_size": sample_size,
-            "n_cases": cases if case_control else "",
-            "n_controls": controls if case_control else "",
+            "n_cases": cases if case_control and cases and int(cases) > 0 else "",
+            "n_controls": controls if case_control and controls and int(controls) > 0 else "",
             "publication_pmid": pmid,
             "publication_doi": unquote(present(own.get("doi"))),
             "first_author": fact("author"),
@@ -217,7 +227,7 @@ def write_source_metadata_table(
     )
     provenance: dict[str, Any] = {
         "written_by": "manifest_generation.providers.opengwas.source_metadata_adapter",
-        "snapshot": {"directory": str(snapshot.directory), "taken_on": snapshot.taken_on,
+        "snapshot": {"directory": repository_path(snapshot.directory), "taken_on": snapshot.taken_on,
                      "record_sha256": snapshot.record_sha256},
         "table": {"path": out.name, "sha256": sha256_file(out), "rows": len(derived.rows)},
         "facts": {"path": facts_path.name, "sha256": sha256_file(facts_path)},

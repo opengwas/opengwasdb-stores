@@ -36,8 +36,8 @@ source_collection:
     snapshot_id: opengwas-ieu-ab-2026-12-27
     directory: resources/inventories
   connectors:
-    source_metadata_table: /data/opengwasdb/work/opengwas-ieu-ab/connectors/2026-12-27/opengwas-ieu-ab.source-metadata.tsv
-    acquisition_manifest: /data/opengwasdb/work/opengwas-ieu-ab/connectors/2026-12-27/opengwas-ieu-ab.acquisition-manifest.tsv
+    source_metadata_table: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/2026-12-27/opengwas-ieu-ab.source-metadata.tsv
+    acquisition_manifest: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/2026-12-27/opengwas-ieu-ab.acquisition-manifest.tsv
   # ADR 0046 §6. Only `permitted` enters a public Store.
   redistribution:
     terms: >-

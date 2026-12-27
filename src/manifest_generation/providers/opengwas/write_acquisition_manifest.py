@@ -51,7 +51,7 @@ from manifest_generation.acquisition_manifest import (
     pass_lineage_path,
 )
 from manifest_generation.connector_tsv import write_connector
-from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, sha256_file
+from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, repository_path, sha256_file
 from ogstores.bundle import REPAIR_PARAMETERS, repair_parameters_text
 
 #: Where the legacy GWAS-VCFs and their legacy JSON sidecars are.
@@ -282,7 +282,7 @@ def write_acquisition_manifest(
         "rows": len(manifest.entries),
         "readiness_counts": manifest.readiness_counts,
         "written_by": "manifest_generation.providers.opengwas.write_acquisition_manifest",
-        "snapshot": {"directory": str(snapshot.directory), "taken_on": snapshot.taken_on,
+        "snapshot": {"directory": repository_path(snapshot.directory), "taken_on": snapshot.taken_on,
                      "record_sha256": snapshot.record_sha256},
         "rule": "each step's recorded input is the output its producer records; the file read is hashed here "
                 "and is the last record's output; drop_frequency, which has no record, is read and compared",

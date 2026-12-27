@@ -60,7 +60,7 @@ ieu-a-1079	ieu	in		Zinc	Evans	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-fr
 ieu-a-108	ieu	in		Waist-to-hip ratio	Randall JC	study, gaps from panel				SD (ratio)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-108.h.tsv.gz
 ieu-a-1081	ieu	in		IgA nephropathy	Feehally J	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1081.h.tsv.gz
 ieu-a-1082	ieu	in		Thyroid cancer	Kohler A	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1082.h.tsv.gz
-ieu-a-1085	ieu	in		Amyotrophic lateral sclerosis	van Rheenen	study		linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1085.h.tsv.gz
+ieu-a-1085	ieu	in		Amyotrophic lateral sclerosis	van Rheenen	study	linear_0_1	linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1085.h.tsv.gz
 ieu-a-109	ieu	in		Waist-to-hip ratio	Randall JC	study, gaps from panel				SD (ratio)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-109.h.tsv.gz
 ieu-a-1093	ieu	in		Mother's age at death	Pilling	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1093.h.tsv.gz
 ieu-a-1095	ieu	in		Age at menarche	Perry JR	study				years	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1095.h.tsv.gz
@@ -280,8 +280,8 @@ ieu-b-4851	ieu	in		Wellbeing	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/p
 ieu-b-4852	ieu	in		Wellbeing	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4852.h.tsv.gz
 ieu-b-4853	ieu	in		Forced expiratory volume in 1-second	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4853.h.tsv.gz
 ieu-b-4854	ieu	in		Forced expiratory volume in 1-second	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4854.h.tsv.gz
-ieu-b-4855	ieu	in		FEV1/FVC	Howe LJ	panel		reverse_effects		NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4855.h.tsv.gz
-ieu-b-4856	ieu	in		FEV1/FVC	Howe LJ	panel		reverse_effects		NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4856.h.tsv.gz
+ieu-b-4855	ieu	in		FEV1/FVC	Howe LJ	panel	reverse_effects	reverse_effects		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4855.h.tsv.gz
+ieu-b-4856	ieu	in		FEV1/FVC	Howe LJ	panel	reverse_effects	reverse_effects		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4856.h.tsv.gz
 ieu-b-4857	ieu	hold	scale unresolved (#643)	Ever smoked	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4857.h.tsv.gz
 ieu-b-4858	ieu	hold	scale unresolved (#643)	Ever smoked	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4858.h.tsv.gz
 ieu-b-4859	ieu	in		Physical activity	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4859.h.tsv.gz
@@ -486,22 +486,22 @@ GCST004824	ebi	out	only significant variants: owner, 27 December 2026	P wave ter
 GCST004826	ebi	out	only significant variants: owner, 27 December 2026	P wave duration	Christophersen IE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004826.h.tsv.gz
 GCST004901	ebi	in		Amyotrophic lateral sclerosis (sporadic)	Benyamin B	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST004901.h.tsv.gz
 GCST004939	ebi	in		Glycated hemoglobin levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST004939.h.tsv.gz
-GCST004940	ebi	in		Alanine transaminase levels	Prins BP	panel		se_from_p			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004940.h.tsv.gz
+GCST004940	ebi	in		Alanine transaminase levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST004940.h.tsv.gz
 GCST004941	ebi	in		Dehydroepiandrosterone sulphate levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST004941.h.tsv.gz
 GCST005047	ebi	in		Type 2 diabetes	Morris AP	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005047.h.tsv.gz
 GCST005058	ebi	in		HDL cholesterol	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005058.h.tsv.gz
 GCST005059	ebi	in		Serum albumin levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005059.h.tsv.gz
 GCST005060	ebi	in		Hemoglobin levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005060.h.tsv.gz
-GCST005061	ebi	in		Serum alkaline phosphatase levels	Prins BP	panel		se_from_p			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005061.h.tsv.gz
-GCST005062	ebi	in		Fibrinogen levels	Prins BP	panel		se_from_p			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005062.h.tsv.gz
-GCST005063	ebi	in		Glomerular filtration rate	Prins BP	panel		se_from_p			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005063.h.tsv.gz
-GCST005064	ebi	in		Aspartate aminotransferase levels	Prins BP	panel		se_from_p			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005064.h.tsv.gz
+GCST005061	ebi	in		Serum alkaline phosphatase levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005061.h.tsv.gz
+GCST005062	ebi	in		Fibrinogen levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005062.h.tsv.gz
+GCST005063	ebi	in		Glomerular filtration rate	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005063.h.tsv.gz
+GCST005064	ebi	in		Aspartate aminotransferase levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005064.h.tsv.gz
 GCST005065	ebi	in		Cholesterol, total	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005065.h.tsv.gz
-GCST005066	ebi	in		Creatinine levels	Prins BP	panel		se_from_p			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005066.h.tsv.gz
+GCST005066	ebi	in		Creatinine levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005066.h.tsv.gz
 GCST005067	ebi	in		C-reactive protein levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005067.h.tsv.gz
 GCST005068	ebi	in		LDL cholesterol	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005068.h.tsv.gz
-GCST005069	ebi	in		Gamma glutamyl transferase levels	Prins BP	panel		se_from_p			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005069.h.tsv.gz
-GCST005070	ebi	in		Urea levels	Prins BP	panel		se_from_p			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005070.h.tsv.gz
+GCST005069	ebi	in		Gamma glutamyl transferase levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005069.h.tsv.gz
+GCST005070	ebi	in		Urea levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005070.h.tsv.gz
 GCST005071	ebi	in		Insulin-like growth factor 1 levels	Prins BP	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005071.h.tsv.gz
 GCST005072	ebi	in		Ferritin levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005072.h.tsv.gz
 GCST005073	ebi	in		Triglyceride levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005073.h.tsv.gz
@@ -814,11 +814,11 @@ GCST90239748	ebi	in		Cardiovascular delta age (difference between cardiac MRI-pr
 GCST90239749	ebi	in		Cardiovascular delta age (difference between ECG-predicted and chronological age)	Shah M	panel	reverse_common_allele	reverse_where_alt_common			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90239749.h.tsv.gz
 GCST90239856	ebi	in		Uterine leiomyomata	Sliz E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90239856.h.tsv.gz
 GCST90244103	ebi	in		Hearing loss	Hui D	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90244103.h.tsv.gz
-GCST90255613	ebi	in		COVID-19 vaccination	Hartonen T	panel		reverse_effects			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90255613.h.tsv.gz
+GCST90255613	ebi	in		COVID-19 vaccination	Hartonen T	panel	reverse_effects	reverse_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90255613.h.tsv.gz
 GCST90255676	ebi	in		Colorectal cancer	Fernandez-Rozadilla C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90255676.h.tsv.gz
 GCST90255677	ebi	in		Colorectal cancer	Fernandez-Rozadilla C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90255677.h.tsv.gz
-GCST90256681	ebi	in		Response to BNT162b2 vaccine (anti-SARS-CoV-2 Spike antibody levels at two months after first dose)	Magri C	panel		beta_in_odds_ratio			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256681.h.tsv.gz
-GCST90256683	ebi	in		Response to BNT162b2 vaccine (percentage decrease of anti-SARS-CoV-2 Spike antibody levels from two to four months after first dose)	Magri C	panel		beta_in_odds_ratio			/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256683.h.tsv.gz
+GCST90256681	ebi	in		Response to BNT162b2 vaccine (anti-SARS-CoV-2 Spike antibody levels at two months after first dose)	Magri C	panel	beta_in_odds_ratio	beta_in_odds_ratio			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90256681.h.tsv.gz
+GCST90256683	ebi	in		Response to BNT162b2 vaccine (percentage decrease of anti-SARS-CoV-2 Spike antibody levels from two to four months after first dose)	Magri C	panel	beta_in_odds_ratio	beta_in_odds_ratio			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90256683.h.tsv.gz
 GCST90256686	ebi	in		Response to BNT162b2 vaccine (chills)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256686.h.tsv.gz
 GCST90256689	ebi	in		Response to BNT162b2 vaccine (fever)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256689.h.tsv.gz
 GCST90256690	ebi	in		Response to BNT162b2 vaccine (headache)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256690.h.tsv.gz

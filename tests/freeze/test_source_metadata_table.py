@@ -381,6 +381,15 @@ class LegacyOpenGwasAdapterTest(unittest.TestCase):
         self.assertEqual([(row["study_design"], row["sample_size"], row["n_cases"]) for row in derived.rows],
                          [("case-control", "40", "10"), ("quantitative", "50", "")])
 
+    def test_a_log_odds_study_without_counts_is_case_control_and_listed(self) -> None:
+        """The screen tested it on log odds, so the tier that stores it must be case-control's."""
+        derived = self.derive([{"analysis_id": "ieu-b-1", "unit": "log odds"}, {"analysis_id": "ieu-b-2"}],
+                              [{"id": "ieu-b-1", "sample_size": "900"}, {"id": "ieu-b-2", "sample_size": "800"}])
+        self.assertEqual([(row["study_design"], row["declared_effect_scale"], row["n_cases"], row["sample_size"])
+                          for row in derived.rows],
+                         [("case-control", "log_or", "", "900"), ("quantitative", "", "", "800")])
+        self.assertEqual(derived.missing["case_control_counts"], ["ieu-b-1"])
+
     def test_a_study_without_json_takes_the_catalogue_and_one_in_neither_is_named(self) -> None:
         derived = self.derive([{"analysis_id": "ieu-b-9"}], [],
                               triage=[{"id": "ieu-b-9", "population": "European", "author": "Doe J",

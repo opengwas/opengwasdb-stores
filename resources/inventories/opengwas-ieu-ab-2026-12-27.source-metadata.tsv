@@ -2,9 +2,9 @@ source_analysis_id	source_trait_label	source_trait_ontology_id	source_ancestry_l
 ieu-a-10	Crohn's disease		European	EUR	case-control	log_or	30740	14763	15977	23128233		Jostins L	IIBDGC
 ieu-a-100	Hip circumference		European	EUR	quantitative	sd	60586			23754948		Randall JC	GIANT
 ieu-a-1001	Years of schooling		European	EUR	quantitative	sd	293723			27225129		Okbay	SSGAC
-ieu-a-1004	Age at menopause		European	EUR	quantitative		69360			26414677		Day	ReproGen
-ieu-a-1006	Mean platelet volume		European	EUR	quantitative		66867			22139419		Gieger C	HaemGen
-ieu-a-1008	Platelet count		European	EUR	quantitative		66867			22139419		Gieger C	HaemGen
+ieu-a-1004	Age at menopause		European	EUR	quantitative	sd	69360			26414677		Day	ReproGen
+ieu-a-1006	Mean platelet volume		European	EUR	quantitative	sd	66867			22139419		Gieger C	HaemGen
+ieu-a-1008	Platelet count		European	EUR	quantitative	sd	66867			22139419		Gieger C	HaemGen
 ieu-a-101	Hip circumference		European	EUR	quantitative	sd	73137			23754948		Randall JC	GIANT
 ieu-a-1010	Years of schooling		European	EUR	quantitative	sd	146631			27225129		Okbay	SSGAC
 ieu-a-1011	Years of schooling		European	EUR	quantitative	sd	182286			27225129		Okbay	SSGAC
@@ -12,8 +12,8 @@ ieu-a-1012	Plasma cortisol		European	EUR	quantitative	sd	12597			25010111		Bolto
 ieu-a-1018	Subjective well being		European	EUR	quantitative	sd	197174			27089181		Okbay	SSGAC
 ieu-a-1019	Migraine in bipolar disorder		European	EUR	case-control	log_or	1374	460	924	25451450		Jacobsen KK	
 ieu-a-102	Waist circumference		European	EUR	quantitative	sd	60586			23754948		Randall JC	GIANT
-ieu-a-1022	Percent emphysema		European	EUR	quantitative		2431			24383474		Manichaikul A	MESA
-ieu-a-1029	Internalizing problems		European	EUR	quantitative		4596			24839885		Benke	EAGLE
+ieu-a-1022	Percent emphysema		European	EUR	quantitative	sd	2431			24383474		Manichaikul A	MESA
+ieu-a-1029	Internalizing problems		European	EUR	quantitative	sd	4596			24839885		Benke	EAGLE
 ieu-a-103	Waist circumference		European	EUR	quantitative	sd	73137			23754948		Randall JC	GIANT
 ieu-a-1032	Height		European	EUR	quantitative	sd	6974			23449627		Cousminer	EGG
 ieu-a-1033	Height		European	EUR	quantitative	sd	6986			23449627		Cousminer	EGG
@@ -25,14 +25,14 @@ ieu-a-1038	Difference in height between adolescence and adulthood		European	EUR	
 ieu-a-1039	Difference in height between adolescence and adulthood		European	EUR	quantitative	sd	4282			23449627		Cousminer	EGG
 ieu-a-104	Waist circumference		European	EUR	quantitative	sd	60586			23754948		Randall JC	GIANT
 ieu-a-1040	Difference in height between adolescence and adulthood		European	EUR	quantitative	sd	9228			23449627		Cousminer	EGG
-ieu-a-1041	Intracranial volume		European	EUR	quantitative		30717			25607358		Hibar	ENIGMA
-ieu-a-1042	Nucleus accumbens volume		European	EUR	quantitative		30717			25607358		Hibar	ENIGMA
-ieu-a-1043	Amygdala volume		European	EUR	quantitative		30717			25607358		Hibar	ENIGMA
-ieu-a-1044	Caudate volume		European	EUR	quantitative		30717			25607358		Hibar	ENIGMA
-ieu-a-1045	Hippocampus volume		European	EUR	quantitative		30717			25607358		Hibar	ENIGMA
-ieu-a-1046	Pallidum volume		European	EUR	quantitative		30717			25607358		Hibar	ENIGMA
-ieu-a-1047	Putamen volume		European	EUR	quantitative		30717			25607358		Hibar	ENIGMA
-ieu-a-1048	Thalamus volume		European	EUR	quantitative		30717			25607358		Hibar	ENIGMA
+ieu-a-1041	Intracranial volume		European	EUR	quantitative	sd	30717			25607358		Hibar	ENIGMA
+ieu-a-1042	Nucleus accumbens volume		European	EUR	quantitative	sd	30717			25607358		Hibar	ENIGMA
+ieu-a-1043	Amygdala volume		European	EUR	quantitative	sd	30717			25607358		Hibar	ENIGMA
+ieu-a-1044	Caudate volume		European	EUR	quantitative	sd	30717			25607358		Hibar	ENIGMA
+ieu-a-1045	Hippocampus volume		European	EUR	quantitative	sd	30717			25607358		Hibar	ENIGMA
+ieu-a-1046	Pallidum volume		European	EUR	quantitative	sd	30717			25607358		Hibar	ENIGMA
+ieu-a-1047	Putamen volume		European	EUR	quantitative	sd	30717			25607358		Hibar	ENIGMA
+ieu-a-1048	Thalamus volume		European	EUR	quantitative	sd	30717			25607358		Hibar	ENIGMA
 ieu-a-1049	Iron		European	EUR	quantitative	sd	23986			25352340		Benyamin	GIS
 ieu-a-105	Waist circumference		European	EUR	quantitative	sd	73137			23754948		Randall JC	GIANT
 ieu-a-1050	Ferritin		European	EUR	quantitative	sd	23986			25352340		Benyamin	GIS
@@ -61,12 +61,12 @@ ieu-a-1082	Thyroid cancer		European	EUR	case-control	log_or	1080	649	431	2389415
 ieu-a-1085	Amyotrophic lateral sclerosis		European	EUR	case-control	log_or	36052	12577	23475	27455348		van Rheenen	Project MinE
 ieu-a-109	Waist-to-hip ratio		European	EUR	quantitative	sd	73137			23754948		Randall JC	GIANT
 ieu-a-1093	Mother's age at death		European	EUR	quantitative	sd	75244			27015805		Pilling	UK Biobank
-ieu-a-1095	Age at menarche		European	EUR	quantitative		182416			25231870		Perry JR	ReproGen
-ieu-a-1097	Microalbuminuria		European	EUR	quantitative	log_or	54116			26631737		Teumer	CKDGen
+ieu-a-1095	Age at menarche		European	EUR	quantitative	sd	182416			25231870		Perry JR	ReproGen
+ieu-a-1097	Microalbuminuria		European	EUR	case-control	log_or	54116			26631737		Teumer	CKDGen
 ieu-a-110	Waist-to-hip ratio		European	EUR	quantitative	sd	60586			23754948		Randall JC	GIANT
-ieu-a-1100	Urinary albumin-to-creatinine ratio		European	EUR	quantitative		5825			26631737		Teumer	CKDGen
-ieu-a-1101	Urinary albumin-to-creatinine ratio		European	EUR	quantitative		46061			26631737		Teumer	CKDGen
-ieu-a-1107	Urinary albumin-to-creatinine ratio		European	EUR	quantitative		54450			26631737		Teumer	CKDGen
+ieu-a-1100	Urinary albumin-to-creatinine ratio		European	EUR	quantitative	sd	5825			26631737		Teumer	CKDGen
+ieu-a-1101	Urinary albumin-to-creatinine ratio		European	EUR	quantitative	sd	46061			26631737		Teumer	CKDGen
+ieu-a-1107	Urinary albumin-to-creatinine ratio		European	EUR	quantitative	sd	54450			26631737		Teumer	CKDGen
 ieu-a-111	Waist-to-hip ratio		European	EUR	quantitative	sd	73137			23754948		Randall JC	GIANT
 ieu-a-1120	Ovarian cancer		European	EUR	case-control	log_or	66450	25509	40941	28346442		Phelan	OCAC
 ieu-a-1121	High grade serous ovarian cancer		European	EUR	case-control	log_or	53978	13037	40941	28346442		Phelan	OCAC
@@ -76,7 +76,7 @@ ieu-a-1124	Clear cell ovarian cancer		European	EUR	case-control	log_or	42307	136
 ieu-a-1125	Endometrioid ovarian cancer		European	EUR	case-control	log_or	43751	2810	40941	28346442		Phelan	OCAC
 ieu-a-1127	ER+ Breast cancer (Combined Oncoarray; iCOGS; GWAS meta analysis)		European	EUR	case-control	log_or	175475	69501	105974	29059683		Michailidou K	BCAC
 ieu-a-1129	Breast cancer (Oncoarray)		European	EUR	case-control	log_or	106776	61282	45494	29059683		Michailidou K	BCAC
-ieu-a-113	Neo-agreeableness		European	EUR	quantitative		17375			21173776		de Moor MH	GPC
+ieu-a-113	Neo-agreeableness		European	EUR	quantitative	sd	17375			21173776		de Moor MH	GPC
 ieu-a-1130	Breast cancer (iCOGS)		European	EUR	case-control	log_or	89677	46785	42892	29059683		Michailidou K	BCAC
 ieu-a-1131	Breast cancer (GWAS)		European	EUR	case-control	log_or	32498	14910	17588	29059683		Michailidou K	BCAC
 ieu-a-1132	ER+ Breast cancer (Oncoarray)		European	EUR	case-control	log_or	83691	38197	45494	29059683		Michailidou K	BCAC
@@ -85,35 +85,35 @@ ieu-a-1134	ER+ Breast cancer (GWAS)		European	EUR	case-control	log_or	21814	4226
 ieu-a-1135	ER- Breast cancer (Oncoarray)		European	EUR	case-control	log_or	55149	9655	45494	29059683		Michailidou K	BCAC
 ieu-a-1136	ER- Breast cancer (iCOGS)		European	EUR	case-control	log_or	50225	7333	42892	29059683		Michailidou K	BCAC
 ieu-a-1137	ER- Breast cancer (GWAS)		European	EUR	case-control	log_or	22068	4480	17588	29059683		Michailidou K	BCAC
-ieu-a-114	Neo-conscientiousness		European	EUR	quantitative		17375			21173776		de Moor MH	GPC
-ieu-a-115	Neo-extraversion		European	EUR	quantitative		17375			21173776		de Moor MH	GPC
-ieu-a-116	Neo-neuroticism		European	EUR	quantitative		17375			21173776		de Moor MH	GPC
-ieu-a-1163	ER- Breast cancer (Survival)		European	EUR	case-control		6881	920	5961	25890600		Guo Q	BCAC
-ieu-a-1164	ER+ Breast cancer (Survival)		European	EUR	case-control		23059	1333	21726	25890600		Guo Q	BCAC
-ieu-a-1165	Breast cancer (Survival)		European	EUR	case-control		37954	2900	35054	25890600		Guo Q	BCAC
+ieu-a-114	Neo-conscientiousness		European	EUR	quantitative	sd	17375			21173776		de Moor MH	GPC
+ieu-a-115	Neo-extraversion		European	EUR	quantitative	sd	17375			21173776		de Moor MH	GPC
+ieu-a-116	Neo-neuroticism		European	EUR	quantitative	sd	17375			21173776		de Moor MH	GPC
+ieu-a-1163	ER- Breast cancer (Survival)		European	EUR	case-control	log_or	6881	920	5961	25890600		Guo Q	BCAC
+ieu-a-1164	ER+ Breast cancer (Survival)		European	EUR	case-control	log_or	23059	1333	21726	25890600		Guo Q	BCAC
+ieu-a-1165	Breast cancer (Survival)		European	EUR	case-control	log_or	37954	2900	35054	25890600		Guo Q	BCAC
 ieu-a-1166	ER- Breast cancer (iCOGS)		European	EUR	case-control	log_or	50225	7333	42892	25751625		Michailidou K	BCAC
 ieu-a-1167	ER+ Breast cancer (iCOGS)		European	EUR	case-control	log_or	69970	27078	42892	25751625		Michailidou K	BCAC
-ieu-a-1169	Hip osteoarthritis		European	EUR	case-control		14275	3266	11009	22763110		Zeggini	arcOGEN
-ieu-a-117	Neo-openness to experience		European	EUR	quantitative		17375			21173776		de Moor MH	GPC
-ieu-a-1171	Knee osteoarthritis		European	EUR	case-control		11655	646	11009	22763110		Zeggini	arcOGEN
-ieu-a-1183	ADHD		European	EUR	case-control		55374	20183	35191			Demontis	PGC
-ieu-a-1185	Autism Spectrum Disorder		European	EUR	case-control		46351	18382	27969				iPSYCH-PGC
-ieu-a-1186	Anorexia Nervosa		European	EUR	case-control		14477	3495	10982	28494655		Duncan	PGC-ED
-ieu-a-1188	Major Depressive Disorder		European	EUR	case-control		173005	59851	113154	29700475		Wray	PGC
-ieu-a-1189	Obsessive Compulsive Disorder		European	EUR	case-control		33925	26888	7037				PGC
+ieu-a-1169	Hip osteoarthritis		European	EUR	case-control	log_or	14275	3266	11009	22763110		Zeggini	arcOGEN
+ieu-a-117	Neo-openness to experience		European	EUR	quantitative	sd	17375			21173776		de Moor MH	GPC
+ieu-a-1171	Knee osteoarthritis		European	EUR	case-control	log_or	11655	646	11009	22763110		Zeggini	arcOGEN
+ieu-a-1183	ADHD		European	EUR	case-control	log_or	55374	20183	35191			Demontis	PGC
+ieu-a-1185	Autism Spectrum Disorder		European	EUR	case-control	log_or	46351	18382	27969				iPSYCH-PGC
+ieu-a-1186	Anorexia Nervosa		European	EUR	case-control	log_or	14477	3495	10982	28494655		Duncan	PGC-ED
+ieu-a-1188	Major Depressive Disorder		European	EUR	case-control	log_or	173005	59851	113154	29700475		Wray	PGC
+ieu-a-1189	Obsessive Compulsive Disorder		European	EUR	case-control	log_or	33925	26888	7037				PGC
 ieu-a-1228	High grade and low grade serous ovarian cancer		European	EUR	case-control	log_or	54990	14049	40941	28346442		Phelan	OCAC
 ieu-a-1229	Serous ovarian cancer: low grade and low malignant potential		European	EUR	case-control	log_or	43907	2966	40941	28346442		Phelan	OCAC
 ieu-a-1230	Serous ovarian cancer: low malignant potential		European	EUR	case-control	log_or	42895	1954	40941	28346442		Phelan	OCAC
 ieu-a-1231	Mucinous ovarian cancer: invasive and low malignant potential		European	EUR	case-control	log_or	43507	2566	40941	28346442		Phelan	OCAC
 ieu-a-1232	Low malignant potential mucinous ovarian cancer		European	EUR	case-control	log_or	42090	1149	40941	28346442		Phelan	OCAC
 ieu-a-1233	Low malignant potential ovarian cancer		European	EUR	case-control	log_or	47147	3103	40941	28346442		Phelan	OCAC
-ieu-a-1239	Years of schooling		European	EUR	quantitative		766345			30038396		Lee	SSGAC
-ieu-a-1283	Alcohol consumption		European	EUR	quantitative		112117			28937693		Clarke	UK Biobank
+ieu-a-1239	Years of schooling		European	EUR	quantitative	sd	766345			30038396		Lee	SSGAC
+ieu-a-1283	Alcohol consumption		European	EUR	quantitative	sd	112117			28937693		Clarke	UK Biobank
 ieu-a-26	Type 2 diabetes		European	EUR	case-control	log_or	69033	12171	56862	22885922		Morris	DIAGRAM
-ieu-a-27	Birth weight		European	EUR	quantitative		26836			23202124		Horikoshi M	EGG
+ieu-a-27	Birth weight		European	EUR	quantitative	sd	26836			23202124		Horikoshi M	EGG
 ieu-a-28	Infant head circumference		European	EUR	quantitative	sd	10768			22504419		Taal HR	EGG
 ieu-a-29	Birth length		European	EUR	quantitative	sd	28459			25281659		van der Valk RJ	EGG
-ieu-a-292	Inflammatory bowel disease		European	EUR	quantitative	log_or	75000			23128233		Jostins L	IIBDGC
+ieu-a-292	Inflammatory bowel disease		European	EUR	case-control	log_or	75000			23128233		Jostins L	IIBDGC
 ieu-a-298	Alzheimer's disease		European	EUR	case-control	log_or	74046	25580	48466	24162737		Lambert	IGAP
 ieu-a-30	Crohn's disease		European	EUR	case-control	log_or	20883	5956	14927	26192919		Liu	IIBDGC
 ieu-a-31	Inflammatory bowel disease		European	EUR	case-control	log_or	34652	12882	21770	26192919		Liu	IIBDGC
@@ -175,10 +175,10 @@ ieu-a-93	Overweight		European	EUR	case-control	log_or	158855	93015	65840	2356360
 ieu-a-94	Body mass index		European	EUR	quantitative	sd	60586			23754948		Randall JC	GIANT
 ieu-a-95	Body mass index		European	EUR	quantitative	sd	73137			23754948		Randall JC	GIANT
 ieu-a-96	Height		European	EUR	quantitative	sd	60586			23754948		Randall JC	GIANT
-ieu-a-961	Cigarettes smoked per day		European	EUR	quantitative		68028			20418890		Furberg	TAG
+ieu-a-961	Cigarettes smoked per day		European	EUR	quantitative	sd	68028			20418890		Furberg	TAG
 ieu-a-962	Ever vs never smoked		European	EUR	case-control	log_or	74035	41969	32066	20418890		Furberg	TAG
 ieu-a-963	Former vs current smoker		European	EUR	case-control	log_or	41969	23554	18415	20418890		Furberg	TAG
-ieu-a-964	Age of smoking initiation		European	EUR	quantitative		47961			20418890		Furberg	TAG
+ieu-a-964	Age of smoking initiation		European	EUR	quantitative	sd	47961			20418890		Furberg	TAG
 ieu-a-965	Lung adenocarcinoma		European	EUR	case-control	log_or	18336	3442	14894	24880342		Wang Y	ILCCO
 ieu-a-966	Lung cancer		European	EUR	case-control	log_or	27209	11348	15861	24880342		Wang Y	ILCCO
 ieu-a-967	Squamous cell lung cancer		European	EUR	case-control	log_or	18313	3275	15038	24880342		Wang Y	ILCCO
@@ -188,70 +188,70 @@ ieu-a-973	Ulcerative colitis		European	EUR	case-control	log_or	26405	6687	19718	
 ieu-a-974	Body mass index		European	EUR	quantitative	sd	171977			25673413		Locke AE	GIANT
 ieu-a-975	Paget's disease		European	EUR	case-control	log_or	3440	741	2699	21623375		Albagha OM	
 ieu-a-98	Hip circumference		European	EUR	quantitative	sd	60586			23754948		Randall JC	GIANT
-ieu-a-984	Lung adenocarcinoma		European	EUR	case-control		65864	11245	54619				TRICL
-ieu-a-985	Lung cancer		European	EUR	case-control		40453	23848	16605				TRICL
-ieu-a-986	Lung cancer		European	EUR	case-control		9298	2303	6995				TRICL
-ieu-a-987	Lung cancer		European	EUR	case-control		85449	29863	55586				TRICL
-ieu-a-988	Small cell lung carcinoma		European	EUR	case-control		23371	2791	20580				TRICL
-ieu-a-989	Squamous cell lung cancer		European	EUR	case-control		62467	7704	54763				TRICL
+ieu-a-984	Lung adenocarcinoma		European	EUR	case-control	log_or	65864	11245	54619				TRICL
+ieu-a-985	Lung cancer		European	EUR	case-control	log_or	40453	23848	16605				TRICL
+ieu-a-986	Lung cancer		European	EUR	case-control	log_or	9298	2303	6995				TRICL
+ieu-a-987	Lung cancer		European	EUR	case-control	log_or	85449	29863	55586				TRICL
+ieu-a-988	Small cell lung carcinoma		European	EUR	case-control	log_or	23371	2791	20580				TRICL
+ieu-a-989	Squamous cell lung cancer		European	EUR	case-control	log_or	62467	7704	54763				TRICL
 ieu-a-99	Hip circumference		European	EUR	quantitative	sd	73137			23754948		Randall JC	GIANT
 ieu-a-996	Eczema		European	EUR	case-control	log_or	40835	10788	30047	26482879		Paternoster	EAGLE
 ieu-b-102	Major depression	EFO:0003761, MONDO:0002009	European	EUR	case-control	log_or	500199	170756	329443	30718901		Howard DM	PGC
-ieu-b-103	HbA1C	EFO:0004541	European	EUR	quantitative		46368			20858683		Soranzo N	MAGIC
-ieu-b-105	FVC	EFO:0004314	European	EUR	quantitative		353315					Higbee D	
-ieu-b-106	FEV1/FVC < 0.7	HP:0006536	European	EUR	case-control		353315	55907	297408			Higbee D	
+ieu-b-103	HbA1C	EFO:0004541	European	EUR	quantitative	sd	46368			20858683		Soranzo N	MAGIC
+ieu-b-105	FVC	EFO:0004314	European	EUR	quantitative	sd	353315					Higbee D	
+ieu-b-106	FEV1/FVC < 0.7	HP:0006536	European	EUR	case-control	log_or	353315	55907	297408			Higbee D	
 ieu-b-107	apolipoprotein A-I		European	EUR	quantitative	sd	393193			32203549	10.1371/journal.pmed.1003062	Richardson, Tom	UK Biobank
 ieu-b-108	apolipoprotein B		European	EUR	quantitative	sd	439214			32203549	10.1371/journal.pmed.1003062	Richardson, Tom	UK Biobank
 ieu-b-109	HDL cholesterol		European	EUR	quantitative	sd	403943			32203549	10.1371/journal.pmed.1003062	Richardson, Tom	UK Biobank
 ieu-b-110	LDL cholesterol		European	EUR	quantitative	sd	440546			32203549	10.1371/journal.pmed.1003062	Richardson, Tom	UK Biobank
 ieu-b-111	triglycerides		European	EUR	quantitative	sd	441016			32203549	10.1371/journal.pmed.1003062	Richardson, Tom	UK Biobank
-ieu-b-113	Fasting glucose	EFO:0004465	European	EUR	quantitative		58074			22581228		Manning AK	MAGIC
-ieu-b-114	Fasting glucose	EFO:0004465	European	EUR	quantitative		133010			22885924		Scott	MAGIC
-ieu-b-115	Fasting insulin	EFO:0004466	European	EUR	quantitative		51750			22581228		Manning AK	MAGIC
-ieu-b-116	Fasting insulin	EFO:0004466	European	EUR	quantitative		108557			22885924		Scott	MAGIC
-ieu-b-117	HOMA-B	EFO:0004469	European	EUR	quantitative		36466			20081858		Dupuis J	MAGIC
-ieu-b-118	HOMA-IR	EFO:0004501	European	EUR	quantitative		37037			20081858		Dupuis J	MAGIC
+ieu-b-113	Fasting glucose	EFO:0004465	European	EUR	quantitative	sd	58074			22581228		Manning AK	MAGIC
+ieu-b-114	Fasting glucose	EFO:0004465	European	EUR	quantitative	sd	133010			22885924		Scott	MAGIC
+ieu-b-115	Fasting insulin	EFO:0004466	European	EUR	quantitative	sd	51750			22581228		Manning AK	MAGIC
+ieu-b-116	Fasting insulin	EFO:0004466	European	EUR	quantitative	sd	108557			22885924		Scott	MAGIC
+ieu-b-117	HOMA-B	EFO:0004469	European	EUR	quantitative	sd	36466			20081858		Dupuis J	MAGIC
+ieu-b-118	HOMA-IR	EFO:0004501	European	EUR	quantitative	sd	37037			20081858		Dupuis J	MAGIC
 ieu-b-18	multiple sclerosis		European	EUR	case-control	log_or	115803	47429	68374	31604244	10.1126/science.aav7188	Patsopoulos NA	International Multiple Sclerosis Genetics Consortium
 ieu-b-2	Alzheimer's disease		European	EUR	case-control	log_or	63926	21982	41944	30820047	10.1038/s41588-019-0358-2	Kunkle BW	Alzheimer Disease Genetics Consortium (ADGC), European Alzheimer's Disease Initiative (EADI), Cohorts for Heart and Aging Research in Genomic Epidemiology Consortium (CHARGE), Genetic and Environmental Risk in AD/Defining Genetic, Polygenic and Environmental Risk for Alzheimer's Disease Consortium (GERAD/PERADES),
 ieu-b-24	Age Of Smoking Initiation		European	EUR	quantitative	sd	341427			30643251	10.1038/s41588-018-0307-5	Liu, M	GWAS and Sequencing Consortium of Alcohol and Nicotine use
 ieu-b-25	Cigarettes per Day		European	EUR	quantitative	sd	337334			30643251	10.1038/s41588-018-0307-5	Liu, M	GWAS and Sequencing Consortium of Alcohol and Nicotine use
-ieu-b-35	C-Reactive protein level		European	EUR	quantitative		204402			30388399	10.1016/j.ajhg.2018.09.009	Ligthart, S	
-ieu-b-38	systolic blood pressure		European	EUR	quantitative		757601			30224653	10.1038/s41588-018-0205-x	Evangelou, E	International Consortium of Blood Pressure
-ieu-b-39	diastolic blood pressure		European	EUR	quantitative		757601			30224653	10.1038/s41588-018-0205-x	Evangelou, E	International Consortium of Blood Pressure
+ieu-b-35	C-Reactive protein level		European	EUR	quantitative	sd	204402			30388399	10.1016/j.ajhg.2018.09.009	Ligthart, S	
+ieu-b-38	systolic blood pressure		European	EUR	quantitative	sd	757601			30224653	10.1038/s41588-018-0205-x	Evangelou, E	International Consortium of Blood Pressure
+ieu-b-39	diastolic blood pressure		European	EUR	quantitative	sd	757601			30224653	10.1038/s41588-018-0205-x	Evangelou, E	International Consortium of Blood Pressure
 ieu-b-40	body mass index		European	EUR	quantitative	sd	681275			30124842	10.1093/hmg/ddy271	Yengo, L	GIANT
 ieu-b-41	bipolar disorder		European	EUR	case-control	log_or	51710	20352	31358	31043756	10.1038/s41588-019-0397-8	Stahl, E	Bipolar Disorder Working Group of the Psychiatric Genomics Consortium
 ieu-b-42	schizophrenia		European	EUR	case-control	log_or	77096	33640	43456	25056061	10.1038/nature13595	Ripke, S	Schizophrenia Working Group of the Psychiatric Genomics Consortium
 ieu-b-43	frontotemporal dementia (TDP subtype)		European	EUR	case-control	log_or	3024	515	2509	20154673	10.1038/ng.536	Van Deerlin,V	
-ieu-b-44	Fresh fruit intake		European	EUR	quantitative		223014					Lyon	
-ieu-b-45	Fresh fruit intake		European	EUR	quantitative		222722					Lyon	
-ieu-b-46	Urinary sodium-potassium ratio		European	EUR	quantitative		223014					Lyon	
+ieu-b-44	Fresh fruit intake		European	EUR	quantitative	sd	223014					Lyon	
+ieu-b-45	Fresh fruit intake		European	EUR	quantitative	sd	222722					Lyon	
+ieu-b-46	Urinary sodium-potassium ratio		European	EUR	quantitative	sd	223014					Lyon	
 ieu-b-4760	Number of children		European	EUR	quantitative	sd	460654					Clare Horscroft	MRC-IEU
 ieu-b-4763	C-reactive protein	EFO:0004458	European	EUR	quantitative	sd	20623					Howe LJ	Within family GWAS consortium
 ieu-b-4764	C-reactive protein	EFO:0004458	European	EUR	quantitative	sd	61308					Howe LJ	Within family GWAS consortium
-ieu-b-4809	Prostate cancer	EFO:0001663	European	EUR	case-control		182625	9132	173493		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4810	Breast cancer	EFO:0000305	European	EUR	case-control		212402	13879	198523		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4813	Height	EFO:0004339	European	EUR	quantitative		75030			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4814	Height	EFO:0004339	European	EUR	quantitative		99997			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4815	Body mass index	EFO:0004340	European	EUR	quantitative		51852			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4816	Body mass index	EFO:0004340	European	EUR	quantitative		99998			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4817	Systolic blood pressure	EFO:0006335	European	EUR	quantitative		38434			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4818	Systolic blood pressure	EFO:0006335	European	EUR	quantitative		97656			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4819	Age at first birth	EFO:0009101	European	EUR	quantitative		9999			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4820	Age at first birth	EFO:0009101	European	EUR	quantitative		32696			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4821	Age at menarche	EFO:0004703	European	EUR	quantitative		9653			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4822	Age at menarche	EFO:0004703	European	EUR	quantitative		29346			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4823	Age at menopause	EFO:0004704	European	EUR	quantitative		4476			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4824	Age at menopause	EFO:0004704	European	EUR	quantitative		11859			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4825	Cigarettes smoked per day	EFO:0006525	European	EUR	quantitative		9000			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4826	Cigarettes smoked per day	EFO:0006525	European	EUR	quantitative		24784			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4827	Number of children ever born measurement	EFO:0009102	European	EUR	quantitative		20095			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4828	Number of children ever born measurement	EFO:0009102	European	EUR	quantitative		60430			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4829	Waist-hip ratio	EFO:0004343	European	EUR	quantitative		31740			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4830	Waist-hip ratio	EFO:0004343	European	EUR	quantitative		85978			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4831	Estimated glomerular filtration rate	EFO:0005208	European	EUR	quantitative		31287			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4832	Estimated glomerular filtration rate	EFO:0005208	European	EUR	quantitative		76511			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4833	Alcohol consumption	EFO:0007878	European	EUR	quantitative		29540			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4834	Alcohol consumption	EFO:0007878	European	EUR	quantitative		83626			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4809	Prostate cancer	EFO:0001663	European	EUR	case-control	log_or	182625	9132	173493		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4810	Breast cancer	EFO:0000305	European	EUR	case-control	log_or	212402	13879	198523		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4813	Height	EFO:0004339	European	EUR	quantitative	sd	75030			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4814	Height	EFO:0004339	European	EUR	quantitative	sd	99997			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4815	Body mass index	EFO:0004340	European	EUR	quantitative	sd	51852			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4816	Body mass index	EFO:0004340	European	EUR	quantitative	sd	99998			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4817	Systolic blood pressure	EFO:0006335	European	EUR	quantitative	sd	38434			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4818	Systolic blood pressure	EFO:0006335	European	EUR	quantitative	sd	97656			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4819	Age at first birth	EFO:0009101	European	EUR	quantitative	sd	9999			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4820	Age at first birth	EFO:0009101	European	EUR	quantitative	sd	32696			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4821	Age at menarche	EFO:0004703	European	EUR	quantitative	sd	9653			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4822	Age at menarche	EFO:0004703	European	EUR	quantitative	sd	29346			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4823	Age at menopause	EFO:0004704	European	EUR	quantitative	sd	4476			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4824	Age at menopause	EFO:0004704	European	EUR	quantitative	sd	11859			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4825	Cigarettes smoked per day	EFO:0006525	European	EUR	quantitative	sd	9000			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4826	Cigarettes smoked per day	EFO:0006525	European	EUR	quantitative	sd	24784			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4827	Number of children ever born measurement	EFO:0009102	European	EUR	quantitative	sd	20095			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4828	Number of children ever born measurement	EFO:0009102	European	EUR	quantitative	sd	60430			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4829	Waist-hip ratio	EFO:0004343	European	EUR	quantitative	sd	31740			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4830	Waist-hip ratio	EFO:0004343	European	EUR	quantitative	sd	85978			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4831	Estimated glomerular filtration rate	EFO:0005208	European	EUR	quantitative	sd	31287			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4832	Estimated glomerular filtration rate	EFO:0005208	European	EUR	quantitative	sd	76511			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4833	Alcohol consumption	EFO:0007878	European	EUR	quantitative	sd	29540			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4834	Alcohol consumption	EFO:0007878	European	EUR	quantitative	sd	83626			35534559		Howe LJ	Within family GWAS consortium
 ieu-b-4835	Years of schooling	EFO:0011015	European	EUR	quantitative	sd	54986			35534559		Howe LJ	Within family GWAS consortium
 ieu-b-4836	Years of schooling	EFO:0011015	European	EUR	quantitative	sd	99970			35534559		Howe LJ	Within family GWAS consortium
 ieu-b-4837	Cognitive function	EFO:0008354	European	EUR	quantitative	sd	9997			35534559		Howe LJ	Within family GWAS consortium
@@ -274,8 +274,8 @@ ieu-b-4853	Forced expiratory volume in 1-second	EFO:0004314	European	EUR	quantit
 ieu-b-4854	Forced expiratory volume in 1-second	EFO:0004314	European	EUR	quantitative	sd	44671			35534559		Howe LJ	Within family GWAS consortium
 ieu-b-4855	FEV1/FVC	EFO:0004713	European	EUR	quantitative	sd	15946			35534559		Howe LJ	Within family GWAS consortium
 ieu-b-4856	FEV1/FVC	EFO:0004713	European	EUR	quantitative	sd	51396			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4859	Physical activity	EFO:0008002	European	EUR	quantitative		24264			35534559		Howe LJ	Within family GWAS consortium
-ieu-b-4860	Physical activity	EFO:0008002	European	EUR	quantitative		78007			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4859	Physical activity	EFO:0008002	European	EUR	quantitative	sd	24264			35534559		Howe LJ	Within family GWAS consortium
+ieu-b-4860	Physical activity	EFO:0008002	European	EUR	quantitative	sd	78007			35534559		Howe LJ	Within family GWAS consortium
 ieu-b-4861	Chronotype	EFO:0008328	European	EUR	quantitative	sd	244207					Samuel Jones	
 ieu-b-4862	Chronotype	EFO:0008328	European	EUR	quantitative	sd	205527					Samuel Jones	
 ieu-b-4864	Total Testosterone	NCIT:C74793	European	EUR	quantitative	sd	199569					Rebecca Richmond	
@@ -286,106 +286,106 @@ ieu-b-4870	Sex hormone binding globulin (SHBG)	EFO:0004696	European	EUR	quantita
 ieu-b-4871	Sex hormone binding globulin (SHBG)	EFO:0004696	European	EUR	quantitative	sd	185221					Rebecca Richmond	
 ieu-b-4872	Oestradiol	CHEBI:23965	European	EUR	quantitative	sd	53391					Rebecca Richmond	
 ieu-b-4873	Oestradiol	CHEBI:23965	European	EUR	quantitative	sd	17134					Rebecca Richmond	
-ieu-b-4874	Bladder cancer	MONDO:0004986	European	EUR	case-control		373295	1279	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	
-ieu-b-4875	brain cancer	MONDO:0001657, EFO:0003833	European	EUR	case-control		372622	606	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	
-ieu-b-4876	cervical cancer	MONDO:0002974, EFO:0001061	European	EUR	case-control		199086	563	198523		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	
-ieu-b-4877	smoking initiation	EFO:0005670	European	EUR	case-control		607291	311629	321173	30643251		Liu M	GSCAN
-ieu-b-4878	haemotological cancer		European	EUR	case-control		376568	4552	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	
-ieu-b-4879	telomere length	EFO:0004505	European	EUR	quantitative		472174			34611362	10.1101/2021.03.23.21253516	Codd	
-ieu-b-4898	Anti-Alpha-casein protein IgG levels		European	EUR	quantitative		683					Chong A	
-ieu-b-4899	Anti-Beta-casein protein IgG levels		European	EUR	quantitative		683					Chong A	
-ieu-b-4900	Anti-Cytomegalovirus IgG levels		European	EUR	quantitative		5010					Chong A	
-ieu-b-4901	Anti-Epstein-Barr virus IgG levels		European	EUR	quantitative		5010					Chong A	
-ieu-b-4902	Anti-Feline herpes virus IgG levels		European	EUR	quantitative		2764					Chong A	
-ieu-b-4903	Anti-Influenza virus subtype H1N1 IgG levels		European	EUR	quantitative		683					Chong A	
-ieu-b-4904	Anti-Influenza virus subtype H3N2 IgG levels		European	EUR	quantitative		683					Chong A	
-ieu-b-4905	Anti-Helicobacter pylori IgG levels		European	EUR	quantitative		4683					Chong A	
-ieu-b-4906	Anti-Herpes simplex virus 1 IgG levels		European	EUR	quantitative		683					Chong A	
-ieu-b-4907	Anti-Measles virus IgG levels		European	EUR	quantitative		683					Chong A	
-ieu-b-4908	Anti-Saccharomyces cerevisiae IgA levels		European	EUR	quantitative		357					Chong A	
-ieu-b-4909	Anti-SAG1 protein domain IgG levels		European	EUR	quantitative		1288					Chong A	
-ieu-b-4910	Anti-Toxoplasma gondii IgG levels		European	EUR	quantitative		5010					Chong A	
-ieu-b-4911	Anti-Theiler's virus IgG levels		European	EUR	quantitative		683					Chong A	
-ieu-b-4912	Head and neck cancer	EFO:0006859	European	EUR	case-control		373122	1106	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4913	Laryngeal cancer	EFO:1000354	European	EUR	case-control		372289	273	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4914	Leukaemia		European	EUR	case-control		373276	1260	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4915	Liver & bile duct cancer	MONDO:0024477	European	EUR	case-control		372366	350	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4953	Liver cell carcinoma	EFO:0000182	European	EUR	case-control		372184	168	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4954	Lung cancer	MONDO:0008903	European	EUR	case-control		374687	2671	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4955	Lung cancer	MONDO:0008903	European	EUR	case-control		374687	2671	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4956	Lymphoid leukaemia	EFO:0004289	European	EUR	case-control		372776	760	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4957	Multiple myeloma	EFO:0001378	European	EUR	case-control		372617	601	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4958	Myeloid leukaemia	MONDO:0004643	European	EUR	case-control		372478	462	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4959	Malignant non-melanoma skin cancer	EFO:0009260	European	EUR	case-control		395710	23694	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4960	Oesophageal cancer	MONDO:0007576	European	EUR	case-control		372756	740	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4961	Oral cavity cancer	EFO:0005570	European	EUR	case-control		372373	357	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4962	Oral and oropharyngeal cancer	EFO:0005570, MONDO:0044926, EFO:1001931	European	EUR	case-control		372855	839	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4963	Ovarian cancer	MONDO:0008170	European	EUR	case-control		199741	1218	198523		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4964	Pan cancer		European	EUR	case-control		422659	50643	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4965	Colorectal cancer	EFO:0005842, EFO:1001951	European	EUR	case-control		377673	5657	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4966	Pan cancer	EFO:0000311	European	EUR	case-control		442239	70223	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4968	Oropharyngeal cancer	MONDO:0044926, EFO:1001931	European	EUR	case-control		372510	494	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
-ieu-b-4969	Melanoma skin cancer	EFO:0000389	European	EUR	case-control		375767	3751	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4874	Bladder cancer	MONDO:0004986	European	EUR	case-control	log_or	373295	1279	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	
+ieu-b-4875	brain cancer	MONDO:0001657, EFO:0003833	European	EUR	case-control	log_or	372622	606	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	
+ieu-b-4876	cervical cancer	MONDO:0002974, EFO:0001061	European	EUR	case-control	log_or	199086	563	198523		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	
+ieu-b-4877	smoking initiation	EFO:0005670	European	EUR	case-control	log_or	607291	311629	321173	30643251		Liu M	GSCAN
+ieu-b-4878	haemotological cancer		European	EUR	case-control	log_or	376568	4552	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	
+ieu-b-4879	telomere length	EFO:0004505	European	EUR	quantitative	sd	472174			34611362	10.1101/2021.03.23.21253516	Codd	
+ieu-b-4898	Anti-Alpha-casein protein IgG levels		European	EUR	quantitative	sd	683					Chong A	
+ieu-b-4899	Anti-Beta-casein protein IgG levels		European	EUR	quantitative	sd	683					Chong A	
+ieu-b-4900	Anti-Cytomegalovirus IgG levels		European	EUR	quantitative	sd	5010					Chong A	
+ieu-b-4901	Anti-Epstein-Barr virus IgG levels		European	EUR	quantitative	sd	5010					Chong A	
+ieu-b-4902	Anti-Feline herpes virus IgG levels		European	EUR	quantitative	sd	2764					Chong A	
+ieu-b-4903	Anti-Influenza virus subtype H1N1 IgG levels		European	EUR	quantitative	sd	683					Chong A	
+ieu-b-4904	Anti-Influenza virus subtype H3N2 IgG levels		European	EUR	quantitative	sd	683					Chong A	
+ieu-b-4905	Anti-Helicobacter pylori IgG levels		European	EUR	quantitative	sd	4683					Chong A	
+ieu-b-4906	Anti-Herpes simplex virus 1 IgG levels		European	EUR	quantitative	sd	683					Chong A	
+ieu-b-4907	Anti-Measles virus IgG levels		European	EUR	quantitative	sd	683					Chong A	
+ieu-b-4908	Anti-Saccharomyces cerevisiae IgA levels		European	EUR	quantitative	sd	357					Chong A	
+ieu-b-4909	Anti-SAG1 protein domain IgG levels		European	EUR	quantitative	sd	1288					Chong A	
+ieu-b-4910	Anti-Toxoplasma gondii IgG levels		European	EUR	quantitative	sd	5010					Chong A	
+ieu-b-4911	Anti-Theiler's virus IgG levels		European	EUR	quantitative	sd	683					Chong A	
+ieu-b-4912	Head and neck cancer	EFO:0006859	European	EUR	case-control	log_or	373122	1106	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4913	Laryngeal cancer	EFO:1000354	European	EUR	case-control	log_or	372289	273	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4914	Leukaemia		European	EUR	case-control	log_or	373276	1260	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4915	Liver & bile duct cancer	MONDO:0024477	European	EUR	case-control	log_or	372366	350	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4953	Liver cell carcinoma	EFO:0000182	European	EUR	case-control	log_or	372184	168	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4954	Lung cancer	MONDO:0008903	European	EUR	case-control	log_or	374687	2671	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4955	Lung cancer	MONDO:0008903	European	EUR	case-control	log_or	374687	2671	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4956	Lymphoid leukaemia	EFO:0004289	European	EUR	case-control	log_or	372776	760	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4957	Multiple myeloma	EFO:0001378	European	EUR	case-control	log_or	372617	601	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4958	Myeloid leukaemia	MONDO:0004643	European	EUR	case-control	log_or	372478	462	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4959	Malignant non-melanoma skin cancer	EFO:0009260	European	EUR	case-control	log_or	395710	23694	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4960	Oesophageal cancer	MONDO:0007576	European	EUR	case-control	log_or	372756	740	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4961	Oral cavity cancer	EFO:0005570	European	EUR	case-control	log_or	372373	357	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4962	Oral and oropharyngeal cancer	EFO:0005570, MONDO:0044926, EFO:1001931	European	EUR	case-control	log_or	372855	839	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4963	Ovarian cancer	MONDO:0008170	European	EUR	case-control	log_or	199741	1218	198523		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4964	Pan cancer		European	EUR	case-control	log_or	422659	50643	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4965	Colorectal cancer	EFO:0005842, EFO:1001951	European	EUR	case-control	log_or	377673	5657	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4966	Pan cancer	EFO:0000311	European	EUR	case-control	log_or	442239	70223	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4968	Oropharyngeal cancer	MONDO:0044926, EFO:1001931	European	EUR	case-control	log_or	372510	494	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
+ieu-b-4969	Melanoma skin cancer	EFO:0000389	European	EUR	case-control	log_or	375767	3751	372016		10.5523/bris.aed0u12w0ede20olb0m77p4b9	Burrows	UK Biobank
 ieu-b-4977	Pneumonia (28 day death in critical care)	EFO:0003106	European	EUR	case-control	log_or	31365	803	30562	36716318		Hamilton F	UK Biobank
 ieu-b-4981	Sepsis (28 day death in critical care)	HP:0100806	European	EUR	case-control	log_or	431365	347	431018	36716318		Hamilton F	UK Biobank
-ieu-b-5067	Alzheimer's disease	EFO:0006514, MONDO:0004975	European	EUR	case-control		488285	954	487331	35565667	10.3390/nu14091697	Benjamin Woolf	
+ieu-b-5067	Alzheimer's disease	EFO:0006514, MONDO:0004975	European	EUR	case-control	log_or	488285	954	487331	35565667	10.3390/nu14091697	Benjamin Woolf	
 ieu-b-5089	LDL cholesterol	EFO:0004195	European	EUR	quantitative	sd	201678			36595504		Si Fang	UK Biobank
 ieu-b-5102	Schizophrenia	MONDO:0005090	European	EUR	case-control	log_or	127906	52017	75889	35396580		Trubetskoy V	PGC
-ieu-b-5106	Age at menarche	EFO:0004703	European	EUR	quantitative		252514			28436984	10.1038/ng.3841	Day	
+ieu-b-5106	Age at menarche	EFO:0004703	European	EUR	quantitative	sd	252514			28436984	10.1038/ng.3841	Day	
 ieu-b-5107	Comparative body size at age 10, Males and Females	EFO:0009819	European	EUR	quantitative	sd	453169			32376654	10.1136/bmj.m1203	Richardson	
 ieu-b-5108	Comparative body size at age 10, Females	EFO:0009819	European	EUR	quantitative	sd	246511			32376654	10.1136/bmj.m1203	Richardson	
 ieu-b-5109	Comparative body size at age 10, Males	EFO:0009819	European	EUR	quantitative	sd	206658			32376654	10.1136/bmj.m1203	Richardson	
-ieu-b-5110	Bipolar disorder bip2021		European	EUR	case-control		413466	41917	371549	34002096		Niamh Mullins	PGC Bipolar Disorder Working Group of the Psychiatric Genomics Consortium
-ieu-b-5113	Forced Expiratory Volume (FEV1), adjusted for sex	EFO:0004314	European	EUR	quantitative		353315					Higbee D	
+ieu-b-5110	Bipolar disorder bip2021		European	EUR	case-control	log_or	413466	41917	371549	34002096		Niamh Mullins	PGC Bipolar Disorder Working Group of the Psychiatric Genomics Consortium
+ieu-b-5113	Forced Expiratory Volume (FEV1), adjusted for sex	EFO:0004314	European	EUR	quantitative	sd	353315					Higbee D	
 ieu-b-5115	ferritin		European	EUR	quantitative	sd	246139			33536631		Bell	
-ieu-b-5117	Adult BMI females		European	EUR	quantitative		246511			32376654		Richardson	
-ieu-b-5118	Adult BMI sex-combined		European	EUR	quantitative		453169			32376654		Richardson	
-ieu-b-5120	Left ventricular ejection fraction		European	EUR	quantitative		19467			38237596		Q Yang	MRC-IEU
-ieu-b-5121	Left ventricular ejection fraction		European	EUR	quantitative		17899			38237596		Q Yang	MRC-IEU
-ieu-b-5122	Number of Children ever Born (NEB)		European	EUR	quantitative		785604			36864135		Mathieson	eQTLGen; BIOS
-ieu-b-5123	Head and neck cancer (excl. UKB)		European	EUR	quantitative		31523					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5124	Hypopharyngeal cancer (excl. UKB)		European	EUR	quantitative		18652					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5125	Laryngeal cancer (excl. UKB)		European	EUR	quantitative		20668					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5126	Oral cavity cancer (excl. UKB)		European	EUR	quantitative		21269					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5129	Head and neck cancer		European	EUR	quantitative		46468					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5130	Hypopharyngeal cancer		European	EUR	quantitative		32399					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5131	Laryngeal cancer		European	EUR	quantitative		34620					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5132	Oral cavity cancer		European	EUR	quantitative		35344					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5133	HPV negative oropharyngeal cancer		European	EUR	quantitative		19114					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5134	HPV positive oropharyngeal cancer		European	EUR	quantitative		20146					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
-ieu-b-5136	Age at menarche		European	EUR	quantitative		632955			38951643		Kentistou	
+ieu-b-5117	Adult BMI females		European	EUR	quantitative	sd	246511			32376654		Richardson	
+ieu-b-5118	Adult BMI sex-combined		European	EUR	quantitative	sd	453169			32376654		Richardson	
+ieu-b-5120	Left ventricular ejection fraction		European	EUR	quantitative	sd	19467			38237596		Q Yang	MRC-IEU
+ieu-b-5121	Left ventricular ejection fraction		European	EUR	quantitative	sd	17899			38237596		Q Yang	MRC-IEU
+ieu-b-5122	Number of Children ever Born (NEB)		European	EUR	quantitative	sd	785604			36864135		Mathieson	eQTLGen; BIOS
+ieu-b-5123	Head and neck cancer (excl. UKB)		European	EUR	case-control	log_or	31523					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5124	Hypopharyngeal cancer (excl. UKB)		European	EUR	case-control	log_or	18652					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5125	Laryngeal cancer (excl. UKB)		European	EUR	case-control	log_or	20668					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5126	Oral cavity cancer (excl. UKB)		European	EUR	case-control	log_or	21269					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5129	Head and neck cancer		European	EUR	case-control	log_or	46468					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5130	Hypopharyngeal cancer		European	EUR	case-control	log_or	32399					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5131	Laryngeal cancer		European	EUR	case-control	log_or	34620					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5132	Oral cavity cancer		European	EUR	case-control	log_or	35344					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5133	HPV negative oropharyngeal cancer		European	EUR	case-control	log_or	19114					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5134	HPV positive oropharyngeal cancer		European	EUR	case-control	log_or	20146					Dudding, T; Ebrahimi, E; Virani, S	HEADSpAcE
+ieu-b-5136	Age at menarche		European	EUR	quantitative	sd	632955			38951643		Kentistou	
 ieu-b-5137	Urate		European	EUR	quantitative	sd	440466					Tang H	
-ieu-b-5138	Systolic Blood Pressure (SBP)		European	EUR	quantitative		435859					Tang H	UK Biobank
-ieu-b-5139	Diastolic Blood Pressure (DBP)		European	EUR	quantitative		436083					Tang H	UK Biobank
-ieu-b-5140	Pulse Pressure (PP)		European	EUR	quantitative		435478					Tang H	UK Biobank
-ieu-b-5141	Nephrotic syndrome		European	EUR	quantitative		460036					Tang H	UK Biobank
-ieu-b-5142	Early-onset hypertension		European	EUR	quantitative		336080					Tang H	UK Biobank
-ieu-b-5143	Late-onset hypertension		European	EUR	quantitative		424729					Tang H	UK Biobank
-ieu-b-5144	Hypertension		European	EUR	quantitative		462826					Tang H	UK Biobank
-ieu-b-5146	MZ twin differences on ADHD symptoms score in adolescents		European	EUR	quantitative		7840			40494901		Assary E	Within Families Consortium
-ieu-b-5147	MZ twin differences on ADHDsymptoms score in children		European	EUR	quantitative		13738			40494901		Assary E	Within Families Consortium
-ieu-b-5148	MZ twin differences on Anxiety symptoms score		European	EUR	quantitative		12354			40494901		Assary E	Within Families Consortium
-ieu-b-5149	MZ twin differences on Anxiety symptoms score in adults		European	EUR	quantitative		7932			40494901		Assary E	Within Families Consortium
-ieu-b-5150	MZ twin differences on Anxiety symptoms score in children		European	EUR	quantitative		10494			40494901		Assary E	Within Families Consortium
-ieu-b-5151	MZ twin differences on autism spectrum disorder symptom score		European	EUR	quantitative		12354			40494901		Assary E	Within Families Consortium
-ieu-b-5152	MZ twin differences on autism spectrum disorder symptom score in adults		European	EUR	quantitative		6050			40494901		Assary E	Within Families Consortium
-ieu-b-5153	MZ twin differences on autism spectrum disorder symptom score in children		European	EUR	quantitative		10494			40494901		Assary E	Within Families Consortium
-ieu-b-5154	MZ twin differences on depression symptoms score		European	EUR	quantitative		21792			40494901		Assary E	Within Families Consortium
-ieu-b-5155	MZ twin differences on depression symptoms score in adults		European	EUR	quantitative		18074			40494901		Assary E	Within Families Consortium
-ieu-b-5156	MZ twin differences on depression symptoms score in children		European	EUR	quantitative		10510			40494901		Assary E	Within Families Consortium
-ieu-b-5157	MZ twin differences on neuroticism score		European	EUR	quantitative		8900			40494901		Assary E	Within Families Consortium
-ieu-b-5158	MZ twin differences on psychotic-like experiences score		European	EUR	quantitative		3636			40494901		Assary E	Within Families Consortium
-ieu-b-5159	MZ twin differences on subjective wellbeing score		European	EUR	quantitative		13740			40494901		Assary E	Within Families Consortium
-ieu-b-5160	Systolic blood pressure, automated and manual reading, medication unadjusted		European	EUR	quantitative		407960			42937089		Yap AJY	UK Biobank
-ieu-b-5161	Systolic blood pressure, automated and manual reading, medication adjusted (add constant +10mmHg)		European	EUR	quantitative		407960			42937089		Yap AJY	UK Biobank
-ieu-b-5162	Systolic blood pressure, automated and manual reading, medication adjusted (add class-specific constant)		European	EUR	quantitative		407960			42937089		Yap AJY	UK Biobank
-ieu-b-5163	Systolic blood pressure, automated and manual reading, medication adjusted (censored normal regression)		European	EUR	quantitative		407960			42937089		Yap AJY	UK Biobank
-ieu-b-5164	Systolic blood pressure, automated and manual reading, medication adjusted (restrict to untreated)		European	EUR	quantitative		314510			42937089		Yap AJY	UK Biobank
-ieu-b-5165	Systolic blood pressure, automated and manual reading, restrict to treated		European	EUR	quantitative		93450			42937089		Yap AJY	UK Biobank
-ieu-b-5166	Systolic blood pressure, automated and manual reading, medication adjusted (restrict to 38-49 years)		European	EUR	quantitative		88772			42937089		Yap AJY	UK Biobank
-ieu-b-5167	Systolic blood pressure, automated and manual reading, restrict to 50-59 years		European	EUR	quantitative		134297			42937089		Yap AJY	UK Biobank
-ieu-b-5168	Systolic blood pressure, automated and manual reading, restrict to 60-73 years		European	EUR	quantitative		184891			42937089		Yap AJY	UK Biobank
-ieu-b-5169	Antihypertensive use		European	EUR	quantitative	log_or	407960			42937089		Yap AJY	UK Biobank
-ieu-b-69	sepsis		European	EUR	case-control		462918	10154	454764		10.1101/2020.06.18.20134676		
-ieu-b-72	Urinary sodium-potassium ratio		European	EUR	quantitative		326938			32008434	10.1161/hypertensionaha.119.14028	Zanetti	
-ieu-b-73	Alcoholic drinks per week		European	EUR	quantitative		335394			30643251	10.1038/s41588-018-0307-5	Liu, M	GWAS and Sequencing Consortium of Alcohol and Nicotine use
+ieu-b-5138	Systolic Blood Pressure (SBP)		European	EUR	quantitative	sd	435859					Tang H	UK Biobank
+ieu-b-5139	Diastolic Blood Pressure (DBP)		European	EUR	quantitative	sd	436083					Tang H	UK Biobank
+ieu-b-5140	Pulse Pressure (PP)		European	EUR	quantitative	sd	435478					Tang H	UK Biobank
+ieu-b-5141	Nephrotic syndrome		European	EUR	case-control	log_or	460036					Tang H	UK Biobank
+ieu-b-5142	Early-onset hypertension		European	EUR	case-control	log_or	336080					Tang H	UK Biobank
+ieu-b-5143	Late-onset hypertension		European	EUR	case-control	log_or	424729					Tang H	UK Biobank
+ieu-b-5144	Hypertension		European	EUR	case-control	log_or	462826					Tang H	UK Biobank
+ieu-b-5146	MZ twin differences on ADHD symptoms score in adolescents		European	EUR	quantitative	sd	7840			40494901		Assary E	Within Families Consortium
+ieu-b-5147	MZ twin differences on ADHDsymptoms score in children		European	EUR	quantitative	sd	13738			40494901		Assary E	Within Families Consortium
+ieu-b-5148	MZ twin differences on Anxiety symptoms score		European	EUR	quantitative	sd	12354			40494901		Assary E	Within Families Consortium
+ieu-b-5149	MZ twin differences on Anxiety symptoms score in adults		European	EUR	quantitative	sd	7932			40494901		Assary E	Within Families Consortium
+ieu-b-5150	MZ twin differences on Anxiety symptoms score in children		European	EUR	quantitative	sd	10494			40494901		Assary E	Within Families Consortium
+ieu-b-5151	MZ twin differences on autism spectrum disorder symptom score		European	EUR	quantitative	sd	12354			40494901		Assary E	Within Families Consortium
+ieu-b-5152	MZ twin differences on autism spectrum disorder symptom score in adults		European	EUR	quantitative	sd	6050			40494901		Assary E	Within Families Consortium
+ieu-b-5153	MZ twin differences on autism spectrum disorder symptom score in children		European	EUR	quantitative	sd	10494			40494901		Assary E	Within Families Consortium
+ieu-b-5154	MZ twin differences on depression symptoms score		European	EUR	quantitative	sd	21792			40494901		Assary E	Within Families Consortium
+ieu-b-5155	MZ twin differences on depression symptoms score in adults		European	EUR	quantitative	sd	18074			40494901		Assary E	Within Families Consortium
+ieu-b-5156	MZ twin differences on depression symptoms score in children		European	EUR	quantitative	sd	10510			40494901		Assary E	Within Families Consortium
+ieu-b-5157	MZ twin differences on neuroticism score		European	EUR	quantitative	sd	8900			40494901		Assary E	Within Families Consortium
+ieu-b-5158	MZ twin differences on psychotic-like experiences score		European	EUR	quantitative	sd	3636			40494901		Assary E	Within Families Consortium
+ieu-b-5159	MZ twin differences on subjective wellbeing score		European	EUR	quantitative	sd	13740			40494901		Assary E	Within Families Consortium
+ieu-b-5160	Systolic blood pressure, automated and manual reading, medication unadjusted		European	EUR	quantitative	sd	407960			42937089		Yap AJY	UK Biobank
+ieu-b-5161	Systolic blood pressure, automated and manual reading, medication adjusted (add constant +10mmHg)		European	EUR	quantitative	sd	407960			42937089		Yap AJY	UK Biobank
+ieu-b-5162	Systolic blood pressure, automated and manual reading, medication adjusted (add class-specific constant)		European	EUR	quantitative	sd	407960			42937089		Yap AJY	UK Biobank
+ieu-b-5163	Systolic blood pressure, automated and manual reading, medication adjusted (censored normal regression)		European	EUR	quantitative	sd	407960			42937089		Yap AJY	UK Biobank
+ieu-b-5164	Systolic blood pressure, automated and manual reading, medication adjusted (restrict to untreated)		European	EUR	quantitative	sd	314510			42937089		Yap AJY	UK Biobank
+ieu-b-5165	Systolic blood pressure, automated and manual reading, restrict to treated		European	EUR	quantitative	sd	93450			42937089		Yap AJY	UK Biobank
+ieu-b-5166	Systolic blood pressure, automated and manual reading, medication adjusted (restrict to 38-49 years)		European	EUR	quantitative	sd	88772			42937089		Yap AJY	UK Biobank
+ieu-b-5167	Systolic blood pressure, automated and manual reading, restrict to 50-59 years		European	EUR	quantitative	sd	134297			42937089		Yap AJY	UK Biobank
+ieu-b-5168	Systolic blood pressure, automated and manual reading, restrict to 60-73 years		European	EUR	quantitative	sd	184891			42937089		Yap AJY	UK Biobank
+ieu-b-5169	Antihypertensive use		European	EUR	case-control	log_or	407960			42937089		Yap AJY	UK Biobank
+ieu-b-69	sepsis		European	EUR	case-control	log_or	462918	10154	454764		10.1101/2020.06.18.20134676		
+ieu-b-72	Urinary sodium-potassium ratio		European	EUR	quantitative	sd	326938			32008434	10.1161/hypertensionaha.119.14028	Zanetti	
+ieu-b-73	Alcoholic drinks per week		European	EUR	quantitative	sd	335394			30643251	10.1038/s41588-018-0307-5	Liu, M	GWAS and Sequencing Consortium of Alcohol and Nicotine use

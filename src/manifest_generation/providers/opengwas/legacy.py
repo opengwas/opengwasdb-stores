@@ -65,7 +65,7 @@ from manifest_generation.source_inventory import InventoryError
 
 SOURCE_COLLECTION_ID = "opengwas-ieu-ab"
 CONFIG = GENERATOR_DIR / "release-legacy-eur-hybrid.yaml"
-DEFAULT_CONNECTORS = Path("/data/opengwasdb/work/opengwas-ieu-ab/connectors")
+DEFAULT_CONNECTORS = Path("/data/opengwasdb/raw/opengwas-ieu-ab/connectors")
 #: Below this many rows a file is listed for the not-imputed decision when the table does not
 #: name it. A listing, never a decision: the data session decides what is sparse.
 SPARSE_ROWS = 1_000_000
@@ -229,10 +229,16 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
                 notes.append("excluded by release_policy.reviewed_exclusions")
             hits = screen.get(row.analysis_id, {})
             if hits.get("hits_status") == "hold" and row.analysis_id not in config.hits_decisions:
-                notes.append(
-                    f"predicted: the screen holds its Top Hits ({hits.get('hits_disagree_beta_se')} by beta/SE only, "
-                    f"{hits.get('hits_disagree_p')} by P only), and no hits_decisions row admits it, so resolution "
-                    "excludes it as hits_disagree_unreviewed if the engine agrees")
+                holds.append(
+                    f"a hits decision (release_policy.hits_decisions): the screen holds its Top Hits "
+                    f"({hits.get('hits_disagree_beta_se')} by beta/SE only, {hits.get('hits_disagree_p')} by P only), "
+                    "and resolution excludes such a file as effect_consistency_refused or hits_disagree_unreviewed")
+            decision = config.effect_scale_decisions.get(row.analysis_id)
+            if (row.study_design == "case-control" and resolved is not None
+                    and not (decision is not None and decision.counts)
+                    and not (resolved.n_cases and resolved.n_controls)):
+                holds.append("case and control counts (n_cases and n_controls on its effect_scale_decisions row): "
+                             "its metadata gives none, so it is excluded as missing_case_control_counts")
             if mapped[row.analysis_id].method == TraitOntologyMappingMethod.UNMAPPED:
                 notes.append("trait ontology: unmapped (no legacy term, no exact label in the canonical table)")
             written = _rows_written(derivations.get(row.analysis_id, []))

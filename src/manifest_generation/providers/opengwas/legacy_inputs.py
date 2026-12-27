@@ -92,6 +92,12 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def repository_path(path: Path) -> str:
+    """`path` relative to the checkout when it is inside it, so a record names no checkout (#300)."""
+    resolved = Path(path).resolve()
+    return str(resolved.relative_to(REPO_ROOT)) if resolved.is_relative_to(REPO_ROOT) else str(resolved)
+
+
 def read_rows(path: Path) -> tuple[tuple[str, ...], list[dict[str, str]]]:
     """A tab-separated file's header and rows, as written (no quoting, nothing trimmed)."""
     with Path(path).open(newline="", encoding="utf-8") as handle:

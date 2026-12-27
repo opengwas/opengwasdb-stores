@@ -4,10 +4,10 @@ origin: /data/opengwasdb/work/legacy-migration
 files:
   splice-list.tsv:
     origin: /data/opengwasdb/work/legacy-migration/splice-list.tsv
-    sha256: 11ba0d6b5f0aeccbbb9c0b96038c60afca70958b6ea3a3fc012f2715241190ba
-    bytes: 156207
+    sha256: 7040884586166bed49a97dfb9d77241e3a8116e781d1b418001da88fa6141d7f
+    bytes: 156223
     rows: 1012
-    modified: '2026-12-27T20:57:11Z'
+    modified: '2026-12-27T21:17:12Z'
   pilot-20.tsv:
     origin: /data/opengwasdb/work/legacy-migration/pilot-20.tsv
     sha256: 1dad5dbcf5ec482d8236c8b0419a822d7729719fddbe1aba5a494f537474f03f
