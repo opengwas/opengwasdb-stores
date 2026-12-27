@@ -800,9 +800,41 @@ pixi run effect-scale-screen analyses.tsv --out effect-scale.tsv --decisions dec
 ```
 
 `analyses.tsv` has `analysis_id`, `source_file`, `trait`, `stored_effect_scale`, `sample_size`,
-`n_cases`, `n_controls` and optionally `trait_uri`. Leave `hold` and `untested` Analyses off the
+`n_cases`, `n_controls` and optionally `trait_uri` and `p_value_test`. Leave `hold` and `untested` Analyses off the
 roster until a reviewer has read the paper and added a row to `decisions.tsv` (`analysis_id`,
 `scale`, `source`, `reason`). `convert` gives the factor for beta and SE; it does not rewrite the file.
 Two holds are not about the scale's name: an SE that ignores allele frequency (`per_genotype_sd`,
 whose factor differs by variant), and an SE rounded so coarsely that its z is better taken from the
 P-value.
+
+The same file read also compares whole-file hits by `abs(beta/SE)` with hits by P. A variant disagrees
+far when one measure passes 5e-8 and the other fails 5e-7. At least five on one side, making more
+than 5% of that side's hits, holds the Analysis. `hits_beta_se`, `hits_p`, `hits_both`,
+`hits_disagree_beta_se` and `hits_disagree_p` report the two sides separately. Rare variants (MAF
+below 0.005), unusable statistics and SEs derived from P are not compared. No comparable rows gives
+`hits_status: untested`; an Analysis whose `p_value_test` is `joint_2df` gives `skipped`.
+`scale_status` and `hits_status` keep both findings visible: a hits hold does not erase a scale
+conversion or hold, and a reviewed scale decision does not settle a hits hold.
+
+## Repairing a reviewed source fault
+
+ADR 0046 §9's three source repairs run before resolution:
+
+```sh
+pixi run repair-source reviewed-repairs.tsv --out-dir <new directory> --jobs 4
+```
+
+The reviewed table has exactly `analysis_id`, `source_file`, `repair`, `n_cases`, `n_controls`,
+`source` and `reason`. One Analysis occurs once, so repairs cannot be combined. `repair` is
+`se_from_p` for a rounded SE, `per_genotype_sd` for an effect per SD of genotype, or `linear_0_1`
+for the case-fraction conversion. The command keeps the original and writes `<analysis_id>.h.tsv.gz`
+plus `<analysis_id>.repair.json`; the JSON records the fault, review, tool version, both checksums
+and row counts. An Acquisition Manifest for the corrected file carries `fault`, `repair`, its own
+`sha256` and the source's `original_sha256`.
+
+For `se_from_p`, the SE and both interval bounds are blanked only where beta and P can replace
+the SE. They are kept where P is zero or underflows, beta is zero, or P or the effect is unusable;
+no row is dropped, and the record counts each outcome. For `per_genotype_sd`, a row without a usable
+frequency has its effect and precision blanked rather than left on the old scale. The two
+scale-changing repairs refuse an effect held as an odds ratio. `linear_0_1` requires positive
+case and control counts.

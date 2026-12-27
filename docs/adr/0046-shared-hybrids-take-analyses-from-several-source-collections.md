@@ -153,11 +153,20 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   `1/(k(1-k))`, with `k` the proportion of cases. The conversion is approximate, and is recorded.
 - The generator reads the same table, so a later rebuild from source gives the same scale.
 - **A source with a known fault is repaired in a copy, during acquisition,** and the Acquisition
-  Manifest records the fault, the repair and both checksums. Three repairs are allowed (#643):
+  Manifest records the fault, the repair and both checksums. Five repairs are allowed (#643):
   - an SE its source rounded to a few values is blanked, except where P is 0, so the engine derives
     it from the published beta and P (owner, 27 December 2026);
   - effects per standard deviation of genotype are divided by `sqrt(2p(1-p))`, variant by variant;
-  - the linear 0/1 conversion above.
+  - the linear 0/1 conversion above;
+  - an effect written as `z/sqrt(2pq Neff)`, with `Neff = 4Nk(1-k)`, is doubled to log odds;
+    the repair refuses a file whose SE-implied Neff differs from the reviewed counts by over 15%
+    (owner, 27 December 2026);
+  - where METAL's `HetPVal` is 1, an SE beside a single cohort's Firth P is blanked as in the
+    first repair; every other row keeps its precision (owner, 27 December 2026).
+
+  A scale-changing repair multiplies an interval only when its bounds enclose beta on the beta
+  scale. Otherwise it blanks the interval and counts it, retaining a usable SE; a row left with
+  neither is refused. The Neff factor of 2 is fixed by the derivation, not entered in the review.
 
 ### 10. A wrong scale is corrected in the Store, without a rebuild
 
