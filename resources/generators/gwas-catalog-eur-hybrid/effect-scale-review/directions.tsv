@@ -1,0 +1,31 @@
+analysis_id	owner_decision	decided	reason
+GCST010777	remove_until_settled	2026-12-27	holds the data of GCST010778 (tested positive), not of hospitalised cases: the same beta, SE and P, and its n column peaks at 127,879, the sample GCST010778 lists
+GCST90129599	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90129600	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134626	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134627	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134628	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134629	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134630	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134631	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134632	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134633	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90244092	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90244093	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90244094	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90244095	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90267408	remove	2026-12-27	linked variants agree in sign within each side of an allele frequency of 0.5 and hardly across it: probably cohorts combined on different alleles, which this file cannot undo
+GCST90267409	remove	2026-12-27	linked variants agree in sign within each side of an allele frequency of 0.5 and hardly across it: probably cohorts combined on different alleles, which this file cannot undo
+GCST90267410	remove	2026-12-27	linked variants agree in sign within each side of an allele frequency of 0.5 and hardly across it: probably cohorts combined on different alleles, which this file cannot undo
+GCST90267411	remove	2026-12-27	linked variants agree in sign within each side of an allele frequency of 0.5 and hardly across it: probably cohorts combined on different alleles, which this file cannot undo
+GCST90435387	remove	2026-12-27	effect signs of linked variants agree no better than chance (49% disagree)
+GCST90624173	remove	2026-12-27	holds the same beta, SE and P as GCST90624179, which the owner removed: an interaction coefficient, not a variant effect
+GCST90624174	remove	2026-12-27	holds the same beta, SE and P as GCST90624180, which the owner removed: an interaction coefficient, not a variant effect
+GCST90624175	remove	2026-12-27	holds the same beta, SE and P as GCST90624181, which the owner removed: an interaction coefficient, not a variant effect
+GCST90624176	remove	2026-12-27	holds the same beta, SE and P as GCST90624182, which the owner removed: an interaction coefficient, not a variant effect
+GCST90624177	remove	2026-12-27	holds the same beta, SE and P as GCST90624183, which the owner removed: an interaction coefficient, not a variant effect
+GCST90624178	remove	2026-12-27	holds the same beta, SE and P as GCST90624184, which the owner removed: an interaction coefficient, not a variant effect
+GCST90624705	remove_until_settled	2026-12-27	labelled men, but the same file as GCST90624704 (women): its z-scores correlate at 0.89 with the both-sexes GCST90624700, as a sample of the women's size would and the men's would not
+GCST90809877	remove	2026-12-27	effect signs of linked variants agree no better than chance (49% disagree)
+GCST90838684	rebuild:reverse_common_allele	2026-12-27	effects are for the minor allele: 99% of linked pairs disagree where one stated allele is the commoner and the other the rarer
+GCST90838685	rebuild:reverse_common_allele	2026-12-27	effects are for the minor allele: 99% of linked pairs disagree where one stated allele is the commoner and the other the rarer
