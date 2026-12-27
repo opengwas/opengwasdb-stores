@@ -2375,10 +2375,20 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.refused("source_unit")
 
     def test_a_divide_sd_erratum_that_does_not_say_per_sd_estimated_from_the_studys_ses_is_refused(self) -> None:
-        for erratum in ("A1 is now in SD units.", "A1 is now per SD, estimated from the study's SEs: the trait's own SD."):
+        for erratum in ("A1 is now in SD units.", "A1 is now per SD, estimated from the study's SEs: the trait's own SD.",
+                        "A1 is not mislabelled; it is now per SD, estimated from the study's SEs, the trait's own SD."):
             with self.subTest(erratum=erratum):
                 self.divide(erratum=erratum)
                 self.refused("per SD, estimated from the study's SEs")
+
+    def test_a_divide_sd_erratum_may_say_it_is_not_the_traits_own_sd(self) -> None:
+        for erratum in ("A1 is now per SD, estimated from the study's SEs; this is not the trait's own SD.",
+                        "A1 is now per SD, estimated from the study's SEs, never the trait's own standard deviation.",
+                        "A1 is now per SD, estimated from the study's SEs, rather than the trait's own SD."):
+            with self.subTest(erratum=erratum):
+                self.divide(erratum=erratum)
+                self.assertTrue(self.publish())
+                self.assert_published()
 
     def test_a_table_that_is_not_the_accepted_one_is_refused(self) -> None:
         self.build()

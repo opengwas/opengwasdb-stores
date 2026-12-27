@@ -1030,6 +1030,9 @@ DIVIDE_SD_METHOD: str = "estimated_from_source_maf"
 #: imply, not the trait's own (engine ADR 0122, decision 15).
 DIVIDE_SD_WORDS: str = "per SD, estimated from the study's SEs"
 _TRAITS_OWN_SD = re.compile(r"trait'?s\s+own\s+(?:sd|standard\s+deviation)", re.IGNORECASE)
+#: A clause that denies it ("this is not the trait's own SD") says what the erratum must, so it is allowed.
+_DENIED = re.compile(r"\b(?:not|never|no|isn't|nor|neither|rather\s+than|instead\s+of)\b", re.IGNORECASE)
+_CLAUSE_END = re.compile(r"[.;:!?\n]")
 #: The longest region the read-back asks the engine for at once: a longer window is read in bands of this
 #: span, so what one band holds in memory stays bounded.
 READ_BACK_BAND_BP: int = 25_000
@@ -1450,7 +1453,8 @@ def divided_erratum_errors(erratum: str, divided: Sequence[str]) -> list[str]:
     """Where the Release Erratum of a correction that divides by an SD the SEs imply (`divide_sd`) does not say so.
 
     It must call the new scale `DIVIDE_SD_WORDS`, and never the trait's own SD: the SD is the one a build that
-    estimated it from these SEs would use (engine ADR 0122).
+    estimated it from these SEs would use (engine ADR 0122). A clause that denies it is the trait's own SD
+    ("this is not the trait's own SD") is allowed.
     """
     if not divided:
         return []
@@ -1458,7 +1462,8 @@ def divided_erratum_errors(erratum: str, divided: Sequence[str]) -> list[str]:
     if DIVIDE_SD_WORDS.casefold() not in erratum.casefold():
         found.append(f"the erratum does not say the divide_sd Analyses {list(divided)[:10]} are now "
                      f"{DIVIDE_SD_WORDS!r}")
-    if _TRAITS_OWN_SD.search(erratum):
+    if any(not _DENIED.search(_CLAUSE_END.split(erratum[:match.start()])[-1])
+           for match in _TRAITS_OWN_SD.finditer(erratum)):
         found.append(f"the erratum calls the divide_sd Analyses' SD the trait's own: it is {DIVIDE_SD_WORDS!r}")
     return found
 
