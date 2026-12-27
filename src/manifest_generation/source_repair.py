@@ -29,14 +29,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Sequence
 
-REPAIR_TOOL_VERSION = "2"
-REPAIRS = {"se_from_p": "rounded_se", "per_genotype_sd": "per_genotype_sd", "linear_0_1": "linear_0_1"}
+REPAIR_TOOL_VERSION = "3"
+REPAIRS = {
+    "se_from_p": "rounded_se",
+    "se_from_p_single_cohort": "single_cohort_firth_p_with_wald_se",
+    "per_genotype_sd": "per_genotype_sd",
+    "linear_0_1": "linear_0_1",
+    "neff_z_to_log_or": "effect_written_as_z_over_sqrt_2pq_neff",
+}
 REVIEW_COLUMNS = ("analysis_id", "source_file", "repair", "n_cases", "n_controls", "source", "reason")
 COUNT_NAMES = (
     "rows_read", "rows_written", "rows_lost", "se_blanked", "se_retained_p_zero",
     "se_retained_beta_zero", "se_retained_p_one", "se_retained_missing_p",
     "se_retained_invalid_p", "se_retained_no_effect", "rows_scaled",
     "rows_blanked_no_frequency", "intervals_blanked_not_beta_scale",
+    "se_retained_multiple_cohorts", "neff_precision_rows",
 )
 
 
@@ -80,10 +87,10 @@ def read_reviewed(path: Path) -> list[ReviewedRepair]:
             raise RepairError(f"{row.analysis_id}: unknown repair {row.repair!r}")
         if not row.source.strip() or not row.reason.strip():
             raise RepairError(f"{row.analysis_id}: the review needs a source and a reason")
-        if row.repair == "linear_0_1":
+        if row.repair in ("linear_0_1", "neff_z_to_log_or"):
             cases, controls = _number(row.n_cases), _number(row.n_controls)
             if not cases > 0 or not controls > 0:
-                raise RepairError(f"{row.analysis_id}: linear_0_1 needs positive case and control counts")
+                raise RepairError(f"{row.analysis_id}: {row.repair} needs positive case and control counts")
     return rows
 
 
@@ -126,13 +133,14 @@ function scale_effects(factor,   beta_valid,se_valid,interval_present,interval_v
 BEGIN { RS="\r?\n"; FS=OFS="\t"; failed=0 }
 NR == 1 {
   header_fields=NF
-  split("beta odds_ratio standard_error ci_lower ci_upper effect_allele_frequency p_value", names, " ")
+  split("beta odds_ratio standard_error ci_lower ci_upper effect_allele_frequency p_value HetPVal", names, " ")
   for (i=1; i<=NF; i++) for (j in names) if ($i == names[j]) at[names[j]] = (names[j] in at) ? "many" : i
   for (j in names) one(names[j])
-  if (repair == "se_from_p") {
+  if (repair ~ /^se_from_p/) {
     need("standard_error"); need("p_value")
+    if (repair == "se_from_p_single_cohort") need("HetPVal")
     if (!at["beta"] && !at["odds_ratio"]) { print "the source has neither beta nor odds_ratio" > "/dev/stderr"; failed=1; exit 1 }
-  } else if (repair == "per_genotype_sd") {
+  } else if (repair == "per_genotype_sd" || repair == "neff_z_to_log_or") {
     need("beta"); need("standard_error"); need("effect_allele_frequency")
   } else { need("beta"); need("standard_error") }
   printf "%s%s", $0, RT; next
@@ -140,7 +148,10 @@ NR == 1 {
 {
   if (NF != header_fields) { print "line " NR " has " NF " fields, expected " header_fields > "/dev/stderr"; failed=1; exit 1 }
   rows_read++
-  if (repair == "se_from_p") {
+  if (repair == "se_from_p_single_cohort" && (!numeric($at["HetPVal"]) || strtonum($at["HetPVal"]) != 1)) {
+    se_retained_multiple_cohorts++; printf "%s%s", $0, RT; rows_written++; next
+  }
+  if (repair ~ /^se_from_p/) {
     p_valid = numeric($at["p_value"]); p = p_valid ? strtonum($at["p_value"]) : -1
     effect_valid = at["beta"] && numeric($at["beta"]); effect = effect_valid ? strtonum($at["beta"]) : 0
     if (!effect_valid && at["odds_ratio"] && numeric($at["odds_ratio"]) && strtonum($at["odds_ratio"]) > 0) {
@@ -156,6 +167,14 @@ NR == 1 {
       $at["standard_error"]=""; if (at["ci_lower"]) $at["ci_lower"]=""; if (at["ci_upper"]) $at["ci_upper"]=""
       se_blanked++
     }
+  } else if (repair == "neff_z_to_log_or") {
+    # beta=z/sqrt(2pq*Neff), Neff=4Nk(1-k), is half a log odds.
+    # The factor is therefore fixed at 2; Z=beta/SE does not change.
+    if (numeric($at["effect_allele_frequency"]) && numeric($at["standard_error"])) {
+      p=strtonum($at["effect_allele_frequency"]); se=strtonum($at["standard_error"])
+      if (p > 0 && p < 1 && se > 0) { printf "%.17g\n", 2*p*(1-p)*se*se > variances; neff_precision_rows++ }
+    }
+    scale_effects(2); rows_scaled++
   } else if (repair == "per_genotype_sd") {
     refuse_ratio()
     p_valid = numeric($at["effect_allele_frequency"]); p = p_valid ? strtonum($at["effect_allele_frequency"]) : -1
@@ -190,6 +209,8 @@ END {
   print "rows_scaled=" rows_scaled+0 > counts
   print "rows_blanked_no_frequency=" rows_blanked_no_frequency+0 > counts
   print "intervals_blanked_not_beta_scale=" intervals_blanked_not_beta_scale+0 > counts
+  print "se_retained_multiple_cohorts=" se_retained_multiple_cohorts+0 > counts
+  print "neff_precision_rows=" neff_precision_rows+0 > counts
 }
 """
 
@@ -214,6 +235,34 @@ def _pump(source: Path, destination: BinaryIO, digest, failure: list[Exception])
 def _diagnostic(handle: BinaryIO) -> str:
     handle.seek(0)
     return handle.read().decode("utf-8", errors="replace").strip()[-500:]
+
+
+def _check_neff(review: ReviewedRepair, rows: int, values: Path, work: Path, gawk: str) -> dict[str, float | int]:
+    if rows == 0:
+        raise RepairError(f"{review.analysis_id}: no usable frequency and SE for the Neff guard")
+    sorter = shutil.which("sort")
+    if not sorter:
+        raise RepairError("neff_z_to_log_or needs sort on PATH")
+    sorted_values = work / "neff-variances.sorted.tsv"
+    subprocess.run(
+        [sorter, "-g", "-S", "64M", "-T", str(work), "-o", str(sorted_values), str(values)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    program = 'NR==int((n+1)/2){a=$1} NR==int(n/2)+1{print (a+$1)/2; exit}'
+    median = float(subprocess.check_output([gawk, "-v", f"n={rows}", program, str(sorted_values)], text=True))
+    cases, controls = _number(review.n_cases), _number(review.n_controls)
+    expected = 4 * cases * controls / (cases + controls)
+    observed = 1 / median
+    difference = abs(observed - expected) / expected
+    if difference > 0.15:
+        raise RepairError(
+            f"{review.analysis_id}: 1/median(2pq SE^2) is {observed:.6g}, more than 15% "
+            f"from 4Nk(1-k) = {expected:.6g}"
+        )
+    return {
+        "neff_precision_rows": rows, "neff_observed": observed,
+        "neff_expected": expected, "neff_relative_difference": difference,
+    }
 
 
 def _completed_record(record_path: Path, output: Path) -> dict | None:
@@ -247,13 +296,15 @@ def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
     work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
     partial = work / output.name
     counts_path = work / "counts.tsv"
+    variances_path = work / "neff-variances.tsv"
     record_partial = work / record_path.name
     case_fraction = math.nan
     factor = ""
-    if review.repair == "linear_0_1":
+    if review.repair in ("linear_0_1", "neff_z_to_log_or"):
         cases, controls = _number(review.n_cases), _number(review.n_controls)
         case_fraction = cases / (cases + controls)
-        factor = format(1 / (case_fraction * (1 - case_fraction)), ".17g")
+        if review.repair == "linear_0_1":
+            factor = format(1 / (case_fraction * (1 - case_fraction)), ".17g")
     processes: list[subprocess.Popen] = []
     errors: list[BinaryIO] = []
     failure: list[Exception] = []
@@ -269,7 +320,8 @@ def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
         else:
             transform_input = subprocess.PIPE
         transform = subprocess.Popen(
-            [gawk, "-v", f"repair={review.repair}", "-v", f"factor={factor}", "-v", f"counts={counts_path}", AWK],
+            [gawk, "-v", f"repair={review.repair}", "-v", f"factor={factor}",
+             "-v", f"counts={counts_path}", "-v", f"variances={variances_path}", AWK],
             stdin=transform_input, stdout=subprocess.PIPE, stderr=error_files[1],
         )
         processes.append(transform)
@@ -303,6 +355,8 @@ def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
             counts[name] = int(value)
         if set(counts) != set(COUNT_NAMES) or counts["rows_read"] != counts["rows_written"]:
             raise RepairError(f"{review.analysis_id}: the repaired row counts do not account for every input row")
+        neff_record = _check_neff(review, counts["neff_precision_rows"], variances_path, work, gawk) \
+            if review.repair == "neff_z_to_log_or" else {}
         record = {
             "analysis_id": review.analysis_id,
             "fault": REPAIRS[review.repair], "repair": review.repair,
@@ -312,7 +366,8 @@ def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
             "source_file": str(source), "source_sha256": source_digest.hexdigest(),
             "output_file": str(output), "output_sha256": output_digest.hexdigest(),
             "output_bytes": partial.stat().st_size,
-            **({"case_fraction": case_fraction} if review.repair == "linear_0_1" else {}), **counts,
+            **({"case_fraction": case_fraction} if review.repair in ("linear_0_1", "neff_z_to_log_or") else {}),
+            **neff_record, **counts,
         }
         record_partial.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         # Unique staging keeps concurrent writers apart. Only this short publication

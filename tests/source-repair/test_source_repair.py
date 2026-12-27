@@ -213,6 +213,60 @@ class SourceRepair(unittest.TestCase):
         self.assertIn(f"expected {len(COLUMNS)}", error)
         self.assertFalse((self.dir / "out" / "A1.h.tsv.gz").exists())
 
+    def test_neff_z_to_log_or_doubles_effects_and_checks_the_effective_sample_size(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="200", z_score="2.5", p_value="0.01", HetPVal="")
+        rows = [dict(common, beta="0.25", odds_ratio="", standard_error="0.1",
+                     ci_lower="0", ci_upper="0.5", effect_allele_frequency="0.5") for _ in range(4)]
+        source = self.write_source(rows, "neff.h.tsv.gz")
+        record, repaired = self.repair(source, "neff_z_to_log_or", "100", "100")
+        # N=200 and k=1/2 give Neff=200. With p=1/2 and SE=1/10,
+        # 2p(1-p)SE^2=1/200, so the guard passes. Beta=2x and Z is unchanged.
+        self.assertAlmostEqual(float(repaired[0]["beta"]), 0.5)
+        self.assertAlmostEqual(float(repaired[0]["standard_error"]), 0.2)
+        self.assertAlmostEqual(float(repaired[0]["ci_lower"]), 0.0)
+        self.assertAlmostEqual(float(repaired[0]["ci_upper"]), 1.0)
+        self.assertEqual(record["neff_precision_rows"], 4)
+        self.assertAlmostEqual(record["neff_observed"], 200.0)
+        self.assertAlmostEqual(record["neff_expected"], 200.0)
+        bad = self.write_source([dict(rows[0], standard_error="0.2")], "neff-bad.h.tsv.gz")
+        table = self.write_review([("A1", bad, "neff_z_to_log_or", "100", "100", "PMID 1", "reviewed")])
+        code, error = self.invoke(table, self.dir / "neff-refused")
+        self.assertEqual(code, 2)
+        self.assertIn("more than 15%", error)
+        self.assertFalse((self.dir / "neff-refused" / "A1.h.tsv.gz").exists())
+
+    def test_se_from_p_single_cohort_changes_only_hetpval_one_rows(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      beta="1.959963984540054", odds_ratio="", standard_error="0.1",
+                      ci_lower="-0.1", ci_upper="0.1", effect_allele_frequency="0.5",
+                      rsid="rs1", n="200", z_score="19.6")
+        source = self.write_source([
+            dict(common, p_value="0.05", HetPVal="1"),
+            dict(common, p_value="0.05", HetPVal="0.2"),
+            dict(common, p_value="0", HetPVal="1"),
+        ], "cohort.h.tsv.gz")
+        record, rows = self.repair(source, "se_from_p_single_cohort")
+        self.assertEqual((rows[0]["standard_error"], rows[0]["ci_lower"], rows[0]["ci_upper"]), ("", "", ""))
+        for index in (1, 2):
+            self.assertEqual(rows[index]["standard_error"], "0.1")
+            self.assertEqual(rows[index]["ci_lower"], "-0.1")
+        self.assertEqual(record["se_blanked"], 1)
+        self.assertEqual(record["se_retained_multiple_cohorts"], 1)
+        self.assertEqual(record["se_retained_p_zero"], 1)
+
+    def test_se_from_p_single_cohort_refuses_a_file_without_hetpval(self) -> None:
+        path = self.dir / "no-het.h.tsv.gz"
+        columns = tuple(column for column in COLUMNS if column != "HetPVal")
+        with gzip.open(path, "wt", newline="") as handle:
+            handle.write("\t".join(columns) + "\n")
+            handle.write("\t".join("0.5" if column == "p_value" else "" for column in columns) + "\n")
+        table = self.write_review([("A1", path, "se_from_p_single_cohort", "", "", "PMID 1", "reviewed")])
+        code, error = self.invoke(table, self.dir / "refused")
+        self.assertEqual(code, 2)
+        self.assertIn("HetPVal", error)
+        self.assertFalse((self.dir / "refused" / "A1.h.tsv.gz").exists())
+
     def test_one_publication_wins_and_concurrent_runs_leave_a_matching_copy_and_record(self) -> None:
         common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")
