@@ -312,7 +312,7 @@ class TestTheContract(IncrementTestCase):
         (directory / "analyses.tsv").write_text("\n".join(swapped) + "\n", encoding="utf-8")
         self.assert_refused("columns are not the bundle's columns")
 
-    def test_a_replace_or_readmission_is_refused_until_a_ticket_needs_one(self) -> None:
+    def test_an_undeclared_replace_or_readmission_is_refused(self) -> None:
         for existing in ("A1", "X1"):
             with self.subTest(existing=existing):
                 shutil.rmtree(self.registry / STORE_ID, ignore_errors=True)
@@ -1088,6 +1088,161 @@ class TestTheAttestationWriterRoundTwo(AttestationTestCase):
         code, err = self.run_writer(*self.ATTESTED)
         self.assertEqual(code, 1)
         self.assertIn("completion-indexed-subset-hm3", err)
+
+
+class TestAnIncrementWithNeitherDeclarationIsUnchanged(IncrementTestCase):
+    """An Increment that neither replaces nor re-admits is read, digested and emitted as before (#643)."""
+
+    def test_its_acceptance_digest_is_the_one_it_had(self) -> None:
+        root = write_hybrid_bundle(self.registry)
+        directory = write_increment(root, drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}])
+        # Computed on 6ea25bd9, before replacements and re-admissions existed.
+        self.assertEqual(increment.content_sha256(directory),
+                         "95bd63c7197e599063ef68e0887d158e8089e9a342e369a12891ff066807791e")
+        self.assertEqual(self.errors(), [])
+
+    def test_the_emit_writes_the_bytes_it_wrote(self) -> None:
+        write_hybrid_bundle(self.registry)
+        emitted = emitter.emit_increment(increment_candidate(), self.registry)
+        self.assertEqual(increment.content_sha256(emitted),
+                         "73713c5490b47e49bf9921a2ba8245bffded76ab52e93c575278d6703d556838")
+        self.assertEqual(sorted(p.name for p in emitted.iterdir()), ["analyses.tsv", "increment.yaml", "sidecars"])
+
+
+#: OGS-00011's case (#643, ADR 0046 §8, §11): A1 is replaced, X1 re-admitted, N1 added and A2 dropped.
+FAULT = {"fault": "SE rounded to two figures in the source; repaired from beta and P (ADR 0046 §9)",
+         "issue": "opengwas/opengwasdb-stores#643"}
+CHANGE = {"changed": "the EUR panel's frequencies stand in for the missing EAF (ADR 0046 §8)",
+          "evidence": "opengwas/opengwasdb-stores#640"}
+ERRATUM = {"issue": "opengwas/opengwasdb-stores#643", "text": "A1's SE was rounded by its source"}
+
+
+def repaired(analysis_id: str, **changes: str) -> dict[str, str]:
+    """`analysis_id`'s row from a repaired source: a new file and checksum, the same Analysis."""
+    return {**row(analysis_id, seed="repaired"), "source_file": f"/data/repaired/{analysis_id}.tsv", **changes}
+
+
+def write_mixed_increment(root: Path, *, rows: list[dict[str, str]] | None = None,
+                          replacements: list[dict[str, Any]] | None = None,
+                          readmissions: list[dict[str, Any]] | None = None,
+                          drops: list[dict[str, Any]] | None = None, superseded: bool = True,
+                          **declaration: Any) -> Path:
+    """An increment that adds N1, replaces A1, re-admits X1 and drops A2, with its superseded rows kept."""
+    declaration.setdefault("erratum", ERRATUM)
+    directory = write_increment(
+        root, rows=rows if rows is not None else [row("N1"), repaired("A1"), repaired("X1")],
+        drops=drops if drops is not None else [
+            {"analysis_id": "A2", "reason": "P is a joint test (joint_2df), not the 1-df Wald test", "defect": True}],
+        replacements=replacements if replacements is not None else [{**FAULT, "analysis_ids": ["A1"]}],
+        readmissions=readmissions if readmissions is not None else [{**CHANGE, "analysis_ids": ["X1"]}],
+        qc_result="passed", ancestry="EUR", **declaration,
+    )
+    if superseded:
+        b = bundle.load(root.name, registry_root=root.parent)
+        write_texts(directory, increment.superseded(b, increment.get(b, 1)))
+    return directory
+
+
+class TestReplacementsAndReadmissions(IncrementTestCase):
+    """`bundle-check` on an increment that replaces, re-admits, adds and drops (ADR 0046 §8, §11; #643)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+            row("X2", excluded="ancestry_unassigned"),
+        ])
+
+    def test_an_increment_that_adds_replaces_readmits_and_drops_is_accepted(self) -> None:
+        directory = write_mixed_increment(self.root)
+        self.assertTrue((directory / "superseded" / "analyses.tsv").is_file())
+        self.assertEqual(self.errors(), [])
+        accept(directory)
+        self.assertEqual(self.errors(), [])
+        reviewed = yaml.safe_load((directory / "increment.yaml").read_text())["acceptance"]["reviewed_analysis_ids"]
+        self.assertEqual(reviewed, ["A1", "A2", "N1", "X1"])
+
+    def test_the_superseded_rows_are_the_bundles_rows_as_they_stand(self) -> None:
+        directory = write_mixed_increment(self.root)
+        kept = read_rows(directory / "superseded" / "analyses.tsv")
+        self.assertEqual([(r["analysis_id"], r["source_file"]) for r in kept],
+                         [("A1", "/data/source/A1.tsv"), ("X1", "/data/source/X1.tsv")])
+        self.assertEqual([r["analysis_id"] for r in read_rows(directory / "superseded/sidecars/exclusions.tsv")],
+                         ["X1"])
+        (directory / "superseded" / "analyses.tsv").write_text(
+            (directory / "superseded" / "analyses.tsv").read_text().replace("/data/source/A1.tsv", "/elsewhere"))
+        self.assert_refused("superseded/analyses.tsv is not the bundle's row for 'A1'")
+        shutil.rmtree(directory / "superseded")
+        self.assert_refused("keeps no superseded/analyses.tsv")
+
+    def test_each_refusal_is_named(self) -> None:
+        cases = (
+            ("an undeclared held id", dict(replacements=[], readmissions=[]),
+             "analysis_id 'A1' is already in the bundle"),
+            ("a replacement of an excluded row", dict(
+                rows=[row("N1"), repaired("X2")], replacements=[{**FAULT, "analysis_ids": ["X2"]}], readmissions=[]),
+             "replaces 'X2', which the bundle does not admit"),
+            ("a replacement of an id the bundle never held", dict(
+                rows=[row("N1"), repaired("Z9")],
+                replacements=[{**FAULT, "analysis_ids": ["Z9"]}], readmissions=[]),
+             "replaces 'Z9', which the bundle does not hold; a new id is an add"),
+            ("a re-admission of an admitted row", dict(
+                rows=[row("N1"), repaired("A1")], replacements=[], readmissions=[{**CHANGE, "analysis_ids": ["A1"]}]),
+             "re-admits 'A1', which the bundle admits"),
+            ("a declaration with no row", dict(rows=[row("N1"), repaired("A1")]),
+             "declares 'X1' but carries no row for it"),
+            ("a replacement refused at resolution", dict(
+                rows=[row("N1"), repaired("A1", inclusion_reason="excluded: ancestry_not_eur: fixture",
+                                           exclude_from_build="true"), repaired("X1")]),
+             "the replacement of 'A1' is refused at resolution"),
+            ("a re-admission refused again", dict(
+                rows=[row("N1"), repaired("A1"), repaired("X1", inclusion_reason="excluded: ancestry_not_eur: f",
+                                                           exclude_from_build="true")]),
+             "the re-admission of 'X1' is refused at resolution"),
+            ("a changed sample", dict(rows=[row("N1"), repaired("A1", sample_size="2000"), repaired("X1")]),
+             "the replacement of 'A1' changes sample_size (sample)"),
+            ("a changed case count kind, undeclared", dict(
+                rows=[row("N1"), repaired("A1", sample_size_kind="case_control"), repaired("X1")]),
+             "changes sample_size_kind, a case count its declaration does not say was corrected"),
+            ("a changed column off the list", dict(
+                rows=[row("N1"), repaired("A1", source_genome_build="GRCh37"), repaired("X1")]),
+             "changes source_genome_build, which is not on the list of columns a replacement may change"),
+            ("a replaced id also dropped", dict(drops=[{"analysis_id": "A1", "reason": "x", "defect": False}]),
+             "declares 'A1' both a replacement and a drop"),
+            ("an id declared twice", dict(readmissions=[{**CHANGE, "analysis_ids": ["X1", "A1"]}]),
+             "declares 'A1' twice"),
+            ("a replacement with no fault", dict(replacements=[{"issue": "#643", "analysis_ids": ["A1"]}]),
+             "each replacement needs `fault`, `issue` and `analysis_ids`"),
+            ("a re-admission with no evidence", dict(readmissions=[{"changed": "x", "analysis_ids": ["X1"]}]),
+             "each re-admission needs `changed`, `evidence` and `analysis_ids`"),
+            ("a replacement with no erratum", dict(erratum=None, drops=[]),
+             "every replacement is listed in a Release Erratum"),
+        )
+        for name, changes, fragment in cases:
+            with self.subTest(name):
+                shutil.rmtree(self.root / "increments", ignore_errors=True)
+                write_mixed_increment(self.root, superseded=False, **changes)
+                self.assert_refused(fragment)
+
+    def test_corrected_case_counts_are_allowed_where_declared(self) -> None:
+        write_mixed_increment(
+            self.root, rows=[row("N1"), repaired("A1", sample_size_kind="case_control"), repaired("X1")],
+            replacements=[{**FAULT, "case_counts_corrected": True, "analysis_ids": ["A1"]}])
+        self.assertEqual(self.errors(), [])
+
+    def test_a_dropped_analysis_never_comes_back_by_re_admission(self) -> None:
+        accept(write_increment(self.root, rows=[], drops=[{"analysis_id": "A3", "reason": "z", "defect": True}],
+                               erratum=ERRATUM))
+        publish(self.root, 1, self.artifacts)
+        directory = write_increment(self.root, 2, rows=[repaired("A3")],
+                                    readmissions=[{**CHANGE, "analysis_ids": ["A3"]}])
+        self.assert_refused("'A3' was dropped by increment 0001; a dropped Analysis never comes back")
+        del directory
+
+    def test_a_correction_beside_them_is_refused_as_now(self) -> None:
+        write_mixed_increment(self.root, corrections=[
+            {"analysis_id": "A3", "outcome": "imputation_corrected", "reason": "x"}])
+        self.assert_refused("declares a correction")
 
 
 if __name__ == "__main__":

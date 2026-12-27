@@ -998,6 +998,9 @@ stores/OGS-00011/increments/0001/
   increment.yaml       the declaration, the owner's acceptance, the publication
   analyses.tsv         the rows it adds, in the bundle's columns and order (absent when it only drops)
   sidecars/*.tsv       their evidence, each with the bundle's sidecar header
+  superseded/          the bundle's rows its replacements and re-admissions take the place of
+    analyses.tsv         byte for byte as the bundle held them, with its header
+    sidecars/*.tsv       their sidecar rows, likewise (only sidecars that held one)
   source-record.json   the owner-attested facts the published release did not record
 ```
 
@@ -1036,7 +1039,9 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `selection` | When it adds rows | The roster its rows are reconciled to: `path`, `sha256` and `n`. |
 | `require_added` | No | Ids the increment must admit; ruling 6 names GCST90132314 for OGS-00011's first. |
 | `drops` | No | Each `{analysis_id, reason, defect}`: an Analysis the bundle admits, to remove. |
-| `erratum` | When a drop has `defect: true` | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005). |
+| `replacements` | No | Published Analyses rebuilt from a repaired source under their own ids (ADR 0046 §11). Each entry is `{fault, issue, analysis_ids}`, with `case_counts_corrected: true` where the repair also corrects `sample_size_kind`, `n_cases` or `n_controls`. One entry names one fault, so 70 replacements of two faults are two entries. Absent, not empty, when there are none. |
+| `readmissions` | No | Excluded audit rows the bundle never admitted, admitted now under their own ids (ADR 0046 §8). Each entry is `{changed, evidence, analysis_ids}`: what changed since the exclusion, and where its new evidence is. Absent, not empty, when there are none. |
+| `erratum` | When a drop has `defect: true`, or it replaces | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005), and every replacement is listed in one (ADR 0046 §11). |
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
 | `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). |
@@ -1103,14 +1108,39 @@ one open increment, on a validated Reference-Completed Hybrid; with the previous
 bundle given, a legal transition for each increment and none removed; at least
 one row in its `analyses.tsv`, in the bundle's columns, passing the bundle's
 Analysis and Quality Check rules, with strictly read `exclude_from_build` flags
-and ids new to the bundle and every earlier increment (a replace or re-admission
-is refused for now); its own `quality_checks.tsv` and `exclusions.tsv` where the
+and ids new to the bundle and every earlier increment, unless declared as a
+replacement or re-admission; its own `quality_checks.tsv` and `exclusions.tsv` where the
 bundle carries them; non-blank ancestry evidence for every row when the bundle
 carries `sidecars/ancestry.tsv`; drops of admitted Analyses only; `require_added`
 admitted; the acceptance bound to its ids and bytes; an attested
 `source-record.json` from `accepted` on; and, once published, its rows folded
 into `analyses.tsv` in its order, after every earlier increment's rows, and its
 drops excluded.
+
+**Replacements and re-admissions** (ADR 0046 §8, §11; #643). While the increment
+is open, each declared id has exactly one admitted row in its `analyses.tsv`,
+and is declared once, never also dropped. A replacement names an Analysis the
+bundle admits; a re-admission names an excluded audit row that was never
+admitted, so a row an increment dropped never comes back this way. A row refused
+at resolution fails the increment by name: a replacement never turns into a
+drop. A replacement keeps the Analysis: its identity (`analysis_id`,
+`source_analysis_id`), Trait (`source_label`, `analysis_label`,
+`trait_ontology_label`, `trait_ontology_id`, `trait_ontology_mapping_method`),
+publication (`publication_doi`, `publication_pmid`, `consortium`,
+`first_author`) and sample (`source_ancestry_label`, `sample_size_scope`,
+`sample_size`, `analysis_group_id`) refuse, naming the column. `sample_size_kind`,
+`n_cases` and `n_controls` change only under `case_counts_corrected: true`. The
+repair may change the source file and its checksums (`source_file`,
+`source_reader_capability`, `source_url`, `source_bundle_id`, `downloaded_file`,
+`checksum`, `checksum_algorithm`, `size_bytes`), the resolution
+(`assigned_ancestry`, `ancestry_assignment_method`, `info_score_threshold`,
+`imputation_score_*`, `maf_threshold`, `inclusion_reason`) and the scale and SD
+columns (`original_effect_scale`, `original_sd`, `original_sd_method`,
+`stored_effect_scale`). Any other column refuses until it is placed on one of
+these lists, `license`, `source_genome_build`, `p_value_test` and
+`sample_size_column_exclusion_reason` among them. `superseded/` must hold
+exactly the bundle's current rows for the declared ids (`ogstores.increment.superseded`).
+An increment that also declares `corrections` is refused.
 
 ADR 0045's amendment of 17 December 2026 (#625) records the conditions under which a future correction may keep its Store and Analysis IDs. Until #626 and #627 implement them, an increment with a `corrections` key fails the contract, whatever the key's value, and the checks above are otherwise unchanged. #627 adds one check here: the staged release's `release_id` is one the Store has never served, archived releases included.
 

@@ -47,6 +47,46 @@ SIDECARS_DIRNAME: str = "sidecars"
 #: whatever its value, refuses the contract and the fold: only `ogstores.correction` reads it, and
 #: folds it in memory; no route applies one yet (#626).
 CORRECTIONS_KEY: str = "corrections"
+#: Published Analyses the increment rebuilds from a repaired source, under their own ids (ADR 0046 §11).
+#: Each entry is ``{fault, issue, analysis_ids[, case_counts_corrected]}``: one fault, many ids.
+REPLACEMENTS_KEY: str = "replacements"
+#: Excluded audit rows the increment admits, under their own ids (ADR 0046 §8).
+#: Each entry is ``{changed, evidence, analysis_ids}``.
+READMISSIONS_KEY: str = "readmissions"
+#: The fields each entry of a declaration needs beside `analysis_ids`, and the ones it may add.
+DECLARED_FIELDS: dict[str, tuple[str, ...]] = {
+    REPLACEMENTS_KEY: ("fault", "issue"), READMISSIONS_KEY: ("changed", "evidence"),
+}
+OPTIONAL_DECLARED_FIELDS: dict[str, tuple[str, ...]] = {
+    REPLACEMENTS_KEY: ("case_counts_corrected",), READMISSIONS_KEY: (),
+}
+#: Where an increment keeps the bundle's rows its replacements and re-admissions supersede:
+#: ``superseded/analyses.tsv`` and ``superseded/sidecars/*.tsv``, byte for byte as the bundle held
+#: them when the increment was emitted (ADR 0046 §11). They are never folded.
+SUPERSEDED_DIRNAME: str = "superseded"
+#: The columns a replacement keeps, by what they describe: a change to any is a new Analysis with
+#: its own id (ADR 0046 §11, #643).
+REPLACEMENT_KEPT_COLUMNS: dict[str, tuple[str, ...]] = {
+    "identity": ("analysis_id", "source_analysis_id"),
+    "trait": ("source_label", "analysis_label", "trait_ontology_label", "trait_ontology_id",
+              "trait_ontology_mapping_method"),
+    "publication": ("publication_doi", "publication_pmid", "consortium", "first_author"),
+    "sample": ("source_ancestry_label", "sample_size_scope", "sample_size", "analysis_group_id"),
+}
+#: The case counts, which a replacement changes only where its declaration says
+#: ``case_counts_corrected: true`` (#643: counts estimated or read from the paper).
+REPLACEMENT_CASE_COUNT_COLUMNS: tuple[str, ...] = ("sample_size_kind", "n_cases", "n_controls")
+#: What a source's repair, and its resolution, may change: the file and its checksums, the
+#: resolution's outcome, and the scale and SD columns (ADR 0046 §9, §11). Any column on none of
+#: these lists refuses, so a column added to the schema is kept until someone places it.
+REPLACEMENT_CHANGEABLE_COLUMNS: frozenset[str] = frozenset({
+    "analysis_index", "source_file", "source_reader_capability", "source_url", "source_bundle_id",
+    "downloaded_file", "checksum", "checksum_algorithm", "size_bytes",
+    "assigned_ancestry", "ancestry_assignment_method",
+    "original_effect_scale", "original_sd", "original_sd_method", "stored_effect_scale",
+    "info_score_threshold", "imputation_score_column", "imputation_score_kind", "imputation_score_provenance",
+    "maf_threshold", "inclusion_reason",
+})
 
 STATUSES: tuple[str, ...] = ("candidate", "accepted", "published", "withdrawn")
 OPEN_STATUSES: frozenset[str] = frozenset({"candidate", "accepted"})
@@ -156,6 +196,39 @@ class Increment:
     @property
     def drop_ids(self) -> list[str]:
         return [str(d.get("analysis_id")) for d in self.drops]
+
+    def _declared(self, key: str) -> list[Mapping[str, Any]]:
+        value = self.document.get(key) or []
+        return [e for e in value if isinstance(e, Mapping)] if isinstance(value, list) else []
+
+    def _declared_ids(self, key: str) -> list[str]:
+        return [
+            str(a) for entry in self._declared(key)
+            for a in (entry.get("analysis_ids") if isinstance(entry.get("analysis_ids"), list) else [])
+        ]
+
+    @property
+    def replacements(self) -> list[Mapping[str, Any]]:
+        """The declared replacements, each a fault with its ids (ADR 0046 §11)."""
+        return self._declared(REPLACEMENTS_KEY)
+
+    @property
+    def replaced_ids(self) -> list[str]:
+        return self._declared_ids(REPLACEMENTS_KEY)
+
+    @property
+    def readmissions(self) -> list[Mapping[str, Any]]:
+        """The declared re-admissions, each a change with its ids (ADR 0046 §8)."""
+        return self._declared(READMISSIONS_KEY)
+
+    @property
+    def readmitted_ids(self) -> list[str]:
+        return self._declared_ids(READMISSIONS_KEY)
+
+    @property
+    def superseding_ids(self) -> frozenset[str]:
+        """Every id whose bundle row the increment's own row takes the place of."""
+        return frozenset([*self.replaced_ids, *self.readmitted_ids])
 
     @property
     def declares_correction(self) -> bool:
@@ -457,8 +530,18 @@ def _check_declaration(b: Bundle, inc: Increment) -> list[str]:
         if not isinstance(item.get("defect"), bool):
             errors.append(f"{where}: the drop of {analysis_id!r} must say `defect: true` or `false`")
         defect = defect or item.get("defect") is True
+    errors += _check_superseding_declaration(where, doc, seen)
     erratum = doc.get("erratum")
-    if defect and not (
+    replaces = bool(doc.get(REPLACEMENTS_KEY))
+    if replaces and not (
+        isinstance(erratum, Mapping)
+        and all(isinstance(erratum.get(k), str) and erratum[k].strip() for k in ("issue", "text"))
+    ):
+        errors.append(
+            f"{where}: every replacement is listed in a Release Erratum; `erratum` needs `issue` and `text` "
+            "(ADR 0046 §11)"
+        )
+    elif defect and not (
         isinstance(erratum, Mapping)
         and all(isinstance(erratum.get(k), str) and erratum[k].strip() for k in ("issue", "text"))
     ):
@@ -503,6 +586,196 @@ def _check_declaration(b: Bundle, inc: Increment) -> list[str]:
                 ]
     elif published not in (None, {}):
         errors.append(f"{where}: only a published increment carries a `published` block")
+    return errors
+
+
+def _check_superseding_declaration(where: str, doc: Mapping[str, Any], dropped: set[str]) -> list[str]:
+    """`replacements` and `readmissions` are lists of entries, each naming its ids once (ADR 0046 §8, §11)."""
+    errors: list[str] = []
+    named: dict[str, str] = {}
+    for key, noun in ((REPLACEMENTS_KEY, "replacement"), (READMISSIONS_KEY, "re-admission")):
+        value = doc.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, list):
+            errors.append(f"{where}: `{key}` must be a list")
+            continue
+        required = DECLARED_FIELDS[key]
+        allowed = {*required, *OPTIONAL_DECLARED_FIELDS[key], "analysis_ids"}
+        shape = f"each {noun} needs " + ", ".join(f"`{f}`" for f in required) + " and `analysis_ids`"
+        for entry in value:
+            ids = entry.get("analysis_ids") if isinstance(entry, Mapping) else None
+            if (
+                not isinstance(entry, Mapping)
+                or not all(isinstance(entry.get(f), str) and entry[f].strip() for f in required)
+                or not isinstance(ids, list) or not ids
+                or not all(isinstance(a, str) and a for a in ids)
+            ):
+                errors.append(f"{where}: {shape}, a non-empty list of analysis ids")
+                continue
+            if extra := sorted(set(entry) - allowed):
+                errors.append(f"{where}: a {noun} has unknown keys {extra}")
+            if "case_counts_corrected" in entry and not isinstance(entry["case_counts_corrected"], bool):
+                errors.append(f"{where}: `case_counts_corrected` must be true or false")
+            for analysis_id in ids:
+                if analysis_id in named:
+                    errors.append(f"{where}: declares {analysis_id!r} twice")
+                elif analysis_id in dropped:
+                    errors.append(
+                        f"{where}: declares {analysis_id!r} both a {noun} and a drop; "
+                        "a replaced or re-admitted Analysis is not dropped"
+                    )
+                named[analysis_id] = noun
+    return errors
+
+
+def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], before: Mapping[str, str],
+                           after: Mapping[str, str], case_counts_corrected: bool) -> list[str]:
+    """Why a replacement's row is not the same Analysis corrected (ADR 0046 §11); empty when it is."""
+    kept = {column: kind for kind, columns in REPLACEMENT_KEPT_COLUMNS.items() for column in columns}
+    errors: list[str] = []
+    for column in header:
+        if before.get(column, "") == after.get(column, ""):
+            continue
+        if column in kept:
+            errors.append(
+                f"{where}: the replacement of {analysis_id!r} changes {column} ({kept[column]}): a different "
+                "trait, sample or publication is a new Analysis with its own id (ADR 0046 §11)"
+            )
+        elif column in REPLACEMENT_CASE_COUNT_COLUMNS:
+            if not case_counts_corrected:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes {column}, a case count its declaration "
+                    "does not say was corrected (`case_counts_corrected: true`)"
+                )
+        elif column not in REPLACEMENT_CHANGEABLE_COLUMNS:
+            errors.append(
+                f"{where}: the replacement of {analysis_id!r} changes {column}, which is not on the list of "
+                "columns a replacement may change (ADR 0046 §11)"
+            )
+    return errors
+
+
+_REMOVED_RE = re.compile(r"excluded: removed_in_increment_(\d{4}):")
+
+
+def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[dict[str, str]],
+                       bundle_rows: Mapping[str, list[dict[str, str]]], admitted_in_bundle: set[str],
+                       drop_owner: Mapping[str, int]) -> list[str]:
+    """An open increment replaces only admitted Analyses and re-admits only never-admitted audit rows.
+
+    Each with its own admitted row, and the bundle's rows it supersedes kept in
+    `superseded/` as they stand (ADR 0046 §8, §11). A replacement that fails
+    resolution fails the increment: it never becomes a drop.
+    """
+    where = f"increment {directory_name(inc.number)}"
+    errors: list[str] = []
+    by_id = {r.get("analysis_id", ""): (i, r) for i, r in enumerate(rows)}
+    corrected = {
+        a for entry in inc.replacements if entry.get("case_counts_corrected") is True
+        for a in entry.get("analysis_ids") or []
+    }
+    for kind, ids in (("replacement", inc.replaced_ids), ("re-admission", inc.readmitted_ids)):
+        verb = "replaces" if kind == "replacement" else "re-admits"
+        for analysis_id in ids:
+            held = bundle_rows.get(analysis_id) or []
+            if not held:
+                errors.append(f"{where}: {verb} {analysis_id!r}, which the bundle does not hold; a new id is an add")
+                continue
+            if analysis_id not in by_id:
+                errors.append(f"{where}: declares {analysis_id!r} but carries no row for it")
+                continue
+            if kind == "replacement" and analysis_id not in admitted_in_bundle:
+                errors.append(
+                    f"{where}: replaces {analysis_id!r}, which the bundle does not admit; an excluded audit row "
+                    "is re-admitted, not replaced"
+                )
+                continue
+            if kind == "re-admission":
+                if analysis_id in admitted_in_bundle:
+                    errors.append(f"{where}: re-admits {analysis_id!r}, which the bundle admits; that is a replacement")
+                    continue
+                removed = _REMOVED_RE.match(held[0].get("inclusion_reason") or "")
+                owner = drop_owner.get(analysis_id) or (int(removed.group(1)) if removed else None)
+                if owner is not None:
+                    errors.append(
+                        f"{where}: {analysis_id!r} was dropped by increment {directory_name(owner)}; a dropped "
+                        "Analysis never comes back by re-admission (ADR 0046 §8)"
+                    )
+                    continue
+            index, new = by_id[analysis_id]
+            if _excluded(new, index):
+                errors.append(
+                    f"{where}: the {kind} of {analysis_id!r} is refused at resolution ({new.get('inclusion_reason')}); "
+                    "it fails the increment, and never becomes a drop (ADR 0046 §11)"
+                )
+                continue
+            if kind == "replacement":
+                errors += _changed_column_errors(where, analysis_id, header, held[0], new, analysis_id in corrected)
+    if not errors and inc.superseding_ids:
+        errors += _check_superseded_copies(b, inc)
+    return errors
+
+
+def superseded(b: Bundle, inc: Increment) -> dict[str, str]:
+    """The bundle's rows `inc` supersedes, as its `superseded/` files hold them, by path relative to the increment.
+
+    ``superseded/analyses.tsv`` with the bundle's header and each replaced or
+    re-admitted Analysis's line, and ``superseded/sidecars/<name>`` for each
+    sidecar holding a row of one of them: every line byte for byte, in the
+    bundle's order. Pure; the emit writes them before the owner accepts the
+    increment, so the acceptance digest covers them (ADR 0046 §11).
+    """
+    ids = inc.superseding_ids
+    texts: dict[str, str] = {}
+    for relative, path in [(ANALYSES_FILE, b.analyses_path),
+                           *((f"{SIDECARS_DIRNAME}/{n}", p) for n, p in _sidecar_paths(b.root).items())]:
+        lines = _lines(path)
+        header = lines[0].split("\t")
+        if "analysis_id" not in header:
+            continue
+        at = header.index("analysis_id")
+        kept = [line for line in lines[1:] if line.split("\t")[at] in ids]
+        if kept or relative == ANALYSES_FILE:
+            texts[f"{SUPERSEDED_DIRNAME}/{relative}"] = "\n".join([lines[0], *kept]) + "\n"
+    return texts
+
+
+def _check_superseded_copies(b: Bundle, inc: Increment) -> list[str]:
+    where = f"increment {directory_name(inc.number)}"
+    try:
+        expected = superseded(b, inc)
+    except (IncrementError, OSError, ValueError) as exc:
+        return [f"{where}: the rows it supersedes cannot be read: {exc}"]
+    root = inc.root / SUPERSEDED_DIRNAME
+    present = {
+        p.relative_to(inc.root).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink()
+    } if root.is_dir() else set()
+    errors = [f"{where}: {r} is not a row the bundle holds for what it supersedes" for r in sorted(present - set(expected))]
+    for relative, text in expected.items():
+        path = inc.root / relative
+        if relative not in present:
+            errors.append(
+                f"{where}: keeps no {relative}: the bundle's rows a replacement or re-admission takes the place "
+                "of stay in its increment (ADR 0046 §11)"
+            )
+            continue
+        if path.is_symlink():
+            errors.append(f"{where}: {relative} is a symbolic link")
+            continue
+        actual = path.read_text(encoding="utf-8")
+        if actual == text:
+            continue
+        lines = text.split("\n")
+        header = lines[0].split("\t")
+        at = header.index("analysis_id")
+        found = {line.split("\t")[at]: line for line in actual.split("\n")[1:] if line}
+        wrong = [line.split("\t")[at] for line in lines[1:] if line and found.get(line.split("\t")[at]) != line]
+        target = "row" if relative.endswith(ANALYSES_FILE) and "sidecars" not in relative else "rows"
+        errors.append(
+            f"{where}: {relative} is not the bundle's {target} for "
+            + (", ".join(map(repr, wrong)) if wrong else "what it supersedes, in the bundle's order")
+        )
     return errors
 
 
@@ -805,10 +1078,11 @@ def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered:
     duplicates = sorted({a for a in ids if ids.count(a) > 1})
     errors += [f"{where}: analysis_id {a!r} appears twice" for a in duplicates]
     if inc.status != "published":
+        declared = inc.superseding_ids
         errors += [
-            f"{where}: analysis_id {a!r} is already in the bundle; a replace or a re-admission is not "
-            "supported yet (ADR 0045 §2)"
-            for a in ids if a in registered
+            f"{where}: analysis_id {a!r} is already in the bundle; a replace or a re-admission is declared "
+            f"in `{REPLACEMENTS_KEY}` or `{READMISSIONS_KEY}` (ADR 0046 §8, §11)"
+            for a in ids if a in registered and a not in declared
         ]
     for i, r in enumerate(rows):
         if _excluded(r, i) and not (r.get("inclusion_reason") or "").strip():
@@ -951,6 +1225,11 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
     last_position = -1
     for inc in increments:
         errors += _check_declaration(b, inc)
+        if inc.declares_correction and inc.superseding_ids:
+            errors.append(
+                f"increment {directory_name(inc.number)} declares a correction beside replacements or "
+                "re-admissions; a correction stands alone (ADR 0045, 17 December amendment)"
+            )
         if corrections is None and inc.declares_correction:
             errors.append(
                 f"increment {directory_name(inc.number)} declares a correction (`{CORRECTIONS_KEY}`); no route "
@@ -967,17 +1246,26 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
         row_errors, ids, added = _check_rows(b, inc, header, others - replacing, admitted)
         errors += row_errors
         errors += _check_drops(inc, ids, admitted)
+        if inc.is_open and ids:
+            try:
+                _, inc_rows = inc.rows()
+            except IncrementError:
+                inc_rows = []
+            errors += _check_superseding(b, inc, header, inc_rows, bundle_rows, admitted, drop_owner)
         errors += _check_sidecars(b, inc, ids)
         errors += _check_tied_sidecars(b, inc, ids, [a for a in ids if a not in added])
         errors += _check_acceptance(inc, ids)
         errors += _check_source_record(b, inc)
         if inc.status == "published":
             later = {a: n for a, n in drop_owner.items() if n > inc.number}
-            superseded = {
+            superseded_ids = {
                 a for n, replaced in (corrections or {}).items() if n > inc.number and n in published_numbers
                 for a in replaced
+            } | {
+                a for other in increments if other.number > inc.number and other.status == "published"
+                for a in other.superseding_ids
             }
-            fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later, superseded)
+            fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later, superseded_ids)
             errors += fold_errors
             if positions and positions[0] <= last_position:
                 errors.append(
@@ -1297,6 +1585,9 @@ def _sidecar_ids(path: Path) -> list[str]:
 __all__ = [
     "ACCEPTANCE_KEYS",
     "CORRECTIONS_KEY",
+    "READMISSIONS_KEY",
+    "REPLACEMENTS_KEY",
+    "SUPERSEDED_DIRNAME",
     "INCREMENTS_DIRNAME",
     "INCREMENT_FILE",
     "Increment",
@@ -1322,6 +1613,7 @@ __all__ = [
     "removal_code",
     "removed_reason",
     "scan",
+    "superseded",
     "transition_errors",
     "validate_transition",
 ]
