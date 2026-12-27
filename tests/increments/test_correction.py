@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import functools
 import io
+import os
 import re
 import shutil
 import subprocess
@@ -33,12 +35,15 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import yaml
+
 from manifest_generation import candidate_workflow, check_bundles
 from ogstores import amendment, bundle, correction, correction_review, increment, manifest
 from test_increments import (
     COLUMNS, STORE_ID, accept, code_of, edit_increment, materialise_work, row, write_hybrid_bundle,
     write_increment, write_texts,
 )
+from test_increments import publish as publish_increment
 
 REASON_COLUMN = "sample_size_column_exclusion_reason"
 #: The two reviewed exclusions #618 already carries: an `n` column of fractions, not a sample size.
@@ -548,6 +553,16 @@ class TestTheRightToReplace(CorrectionTestCase):
         self.rewrite(rows=[{**row("A1"), "original_sd_method": "estimated"}], corrections=[imputation("A1")])
         message = self.refused("changes original_sd_method, which no correction outcome changes")
         self.assertNotIn("new Store ID", message)
+
+    def test_an_effect_scale_correction_is_never_an_increments(self) -> None:
+        # ADR 0046 §10: a rescale is its own release, made by the engine and published alone.
+        scaled = {**row("A1"), "stored_effect_scale": "log_or", "original_effect_scale": "log_or"}
+        self.rewrite(rows=[scaled], corrections=[{**imputation("A1"), "outcome": "effect_scale_corrected"}])
+        self.refused("an effect-scale correction is its own release: `opengwasdb rescale-effects` makes it and "
+                     "`publish-correction` publishes it, never an Increment (ADR 0046 §10)")
+        # The two existing outcomes still refuse every scale and headline sample-size change.
+        self.rewrite(rows=[scaled], corrections=[imputation("A1")])
+        self.refused("changes stored_effect_scale, which no correction outcome changes")
 
 
 class TestSidecarsAgreeById(CorrectionTestCase):
@@ -1737,6 +1752,1003 @@ class TestAPostStepDeclaredAfterACorrection(TestACorrectedCompletionPhase):
         self.assertEqual(publish_correction.post_steps_held(steps, candidate), ["completion-overview", "completion-rho"])
         (candidate / "dense" / "data.zarr" / "rho").rmdir()
         self.assertEqual(publish_correction.post_steps_held(steps, candidate), ["completion-overview"])
+
+
+# ---------------------------------------------------------------------------
+# An effect-scale correction (ADR 0046 §10): `opengwasdb rescale-effects` makes the release,
+# and `publish-correction` publishes it as the third same-ID outcome, `effect_scale_corrected`.
+
+PARENT_ID = "OGS-00091-c"
+RESCALED_ID = "OGS-00091-s-20261227T120000Z"
+RESCALE_SCHEMA = "ogstores-effect-rescale-acceptance-v1"
+#: The bundle carries seven of the engine's eight scale columns; it has no `original_sd_dispersion`.
+SCALE_BUNDLE_COLUMNS = (*COLUMNS, "original_sd", "n_cases", "n_controls", REASON_COLUMN)
+#: `opengwasdb rescale-effects`' reviewed table (engine `effect_rescale.TABLE_COLUMNS`).
+RESCALE_TABLE_HEADER = ("analysis_id", "basis", "stored_effect_scale", "n_cases", "n_controls", "source", "reason")
+#: The engine's own analyses.tsv: some of the bundle's columns, and one the bundle has not.
+STORE_COLUMNS = ("analysis_id", "analysis_index", "stored_effect_scale", "original_effect_scale", "original_sd",
+                 "original_sd_method", "sample_size_kind", "sample_size_scope", "sample_size", "n_cases",
+                 "n_controls", "n_hits_5e8")
+SCALE_COLUMNS = ("stored_effect_scale", "original_effect_scale", "original_sd", "original_sd_method",
+                 "original_sd_dispersion", "sample_size_kind", "n_cases", "n_controls")
+REASON = "log odds divided by a phenotype SD the trait does not have (#643)"
+#: A1 was log odds divided by an SD of 2.5: its row before and after, as the engine writes them.
+A1_BEFORE = {"stored_effect_scale": "sd", "original_effect_scale": "sd", "original_sd": "2.5",
+             "original_sd_method": "estimated_from_source_maf", "original_sd_dispersion": "",
+             "sample_size_kind": "total", "n_cases": "", "n_controls": ""}
+A1_AFTER = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or", "original_sd": "",
+            "original_sd_method": "binary_trait", "original_sd_dispersion": "",
+            "sample_size_kind": "case_control", "n_cases": "300", "n_controls": "700"}
+
+
+#: Where the fixture Store keeps each copy of its SEs, as the engine lays a Hybrid out: the Dense plane, the
+#: Overflow by variant, one Top-Hit tier and one Indexed Variant Subset. The fixture engine answers from them.
+PLANE = "dense/data.zarr/se/c/0"
+OVERFLOW = "data.zarr/ragged/by_variant/se/c/0"
+TOP_HITS = "data.zarr/top_hits/p_5e_08/se/c/0"
+#: The 5e-8 tiers a Hybrid holds: its Overflow's, at the root, and its Dense Component's.
+TIERS = ("data.zarr/top_hits/p_5e_08", "dense/data.zarr/top_hits/p_5e_08")
+SUBSET = "dense/data.zarr/indexed_subsets/hm3/se/c/0"
+SUBSET_ATTRS = "dense/data.zarr/indexed_subsets/hm3/zarr.json"
+WINDOWS = ["1:1-1600000"]
+
+
+def _store_fingerprint(store: Path) -> dict[str, Any]:
+    """Like the engine's (opengwasdb ADR 0112 §9): what the files are and their sizes, never the plane bytes."""
+    import hashlib
+    seen = "".join(f"{f.relative_to(store)}:{f.stat().st_size};" for f in sorted(store.rglob("*")) if f.is_file())
+    meta = (store / "manifest.json").read_bytes() + (store / "analyses.tsv").read_bytes()
+    return {"algorithm": "fixture-fingerprint-v1", "n_files": len(list(store.rglob("*"))),
+            "sha256": hashlib.sha256(seen.encode() + meta).hexdigest()}
+
+
+@functools.lru_cache(maxsize=None)
+def _offsets_files(counts: tuple[int, ...]) -> tuple[tuple[str, bytes], ...]:
+    """The Overflow's `ragged/offsets` array as the engine writes it: where each Analysis's cells start."""
+    import numpy as np
+    import zarr
+    scratch = Path(tempfile.mkdtemp())
+    try:
+        data = np.concatenate([[0], np.cumsum(counts)]).astype("int64")
+        zarr.create_array(str(scratch), data=data, chunks=(len(data),))
+        return tuple((str(f.relative_to(scratch)), f.read_bytes()) for f in sorted(scratch.rglob("*")) if f.is_file())
+    finally:
+        shutil.rmtree(scratch)
+
+
+@functools.lru_cache(maxsize=None)
+def _tier_files(hits: tuple[tuple[int, int, float, float, float], ...]) -> tuple[tuple[str, bytes], ...]:
+    """A top-hit tier's files as the engine writes one: Zarr arrays in Analysis order, with `analysis_offsets`."""
+    import numpy as np
+    import zarr
+    ordered = sorted(hits, key=lambda c: (c[1], c[0]))
+    scratch = Path(tempfile.mkdtemp())
+    try:
+        group = zarr.open_group(str(scratch), mode="w")
+        columns = {"variant_index": ("uint32", [c[0] for c in ordered]), "z": ("float32", [c[2] for c in ordered]),
+                   "se": ("float32", [c[3] for c in ordered]), "eaf": ("float32", [c[4] for c in ordered]),
+                   "analysis_index": ("uint32", [c[1] for c in ordered]),
+                   "analysis_offsets": ("uint64", np.concatenate(
+                       [[0], np.cumsum(np.bincount([c[1] for c in ordered], minlength=2))]))}
+        for name, (dtype, values) in columns.items():
+            group.create_array(name, data=np.asarray(values, dtype=dtype), chunks=(max(len(values), 1),))
+        return tuple((str(f.relative_to(scratch)), f.read_bytes())
+                     for f in sorted(scratch.rglob("*")) if f.is_file())
+    finally:
+        shutil.rmtree(scratch)
+
+
+def _cells(root: Path, part: str) -> list[list[Any]]:
+    import json
+    path = root / part
+    return json.loads(path.read_text()) if path.is_file() else []
+
+
+@contextlib.contextmanager
+def rescale_stream(argv: list[str]) -> Any:
+    """The fixture engine's answer as the stream `store_info.stream_engine` reads; a failure refuses."""
+    result = rescale_engine(argv)
+    if result.returncode != 0:
+        raise ValueError(result.stderr)
+    yield io.StringIO(result.stdout)
+
+
+def rescale_engine(argv: Any) -> subprocess.CompletedProcess[str]:
+    """`opengwasdb info` and the read-back queries for a fake Hybrid; a whole-store digest is refused.
+
+    The digest is refused because the route must read no whole plane (the budget): any call for one fails.
+    A Hybrid's regional PheWAS is its plane's cells and its Overflow's; its Dense Component's is the plane's.
+    """
+    import json
+    argv = list(argv)
+    command, store = argv[1], Path(argv[2])
+    root = store.parent if store.name == "dense" else store
+
+    def answer(cells: list[list[Any]]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, json.dumps(phewas([tuple(c) for c in cells])), "")
+
+    if command == "query-range-phewas":
+        return answer(_cells(root, PLANE) + ([] if store.name == "dense" else _cells(root, OVERFLOW)))
+    if command == "query-analysis":
+        subset = argv[argv.index("--indexed-subset") + 1]
+        mapped = json.loads((root / "manifest.json").read_text())["analysis_map"]
+        index = next(e["analysis_index"] for e in mapped if e["analysis_id"] == argv[3])
+        return answer([c for c in _cells(root, f"dense/data.zarr/indexed_subsets/{subset}/se/c/0") if c[1] == index])
+    if command != "info" or "--content-digest" in argv:
+        return subprocess.CompletedProcess(argv, 2, "", f"the fixture engine does not run {argv[1:]}")
+    payload = json.loads((store / "manifest.json").read_text())
+    analysis_map = payload.pop("analysis_map")
+    if "--fingerprint" in argv:
+        payload["fingerprint"] = _store_fingerprint(store)
+    if "--analysis-map" in argv:
+        payload["analysis_map"] = analysis_map
+    return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
+
+
+def store_row(analysis_id: str, index: int, **scale: str) -> dict[str, str]:
+    """An Analysis's row in the engine's analyses.tsv."""
+    return {"analysis_id": analysis_id, "analysis_index": str(index), "sample_size_scope": "analysis_level",
+            "sample_size": "1000", "n_hits_5e8": "3", **scale}
+
+
+def store_table(rows: list[dict[str, str]], columns: tuple[str, ...]) -> str:
+    return "\t".join(columns) + "\n" + "".join("\t".join(r.get(c, "") for c in columns) + "\n" for r in rows)
+
+
+def phewas(rows: list[tuple[int, int, float, float, float]]) -> list[dict[str, Any]]:
+    """`query-range-phewas --format json` rows: (variant_index, analysis_index, z, se, eaf); beta is z times se."""
+    return [{"variant_index": v, "analysis_index": a, "z": z, "se": se, "beta": z * se, "pval": 0.01,
+             "log10_p": -2.0, "eaf": eaf, "association_status": "observed"} for v, a, z, se, eaf in rows]
+
+
+A2_STORE = {**{k: v for k, v in A1_BEFORE.items() if k != "original_sd_dispersion"}, "original_sd": "",
+            "original_sd_method": "declared_standardised"}
+#: Stored SEs, (variant_index, analysis_index, z, se, eaf): A1's times its factor of 2.5 (0.125 to 0.3125, 0.25
+#: to 0.625, 0.5 to 1.25) are exactly representable in float16; A2's are unchanged.
+PARENT_CELLS = [(0, 0, 4.0, 0.125, 0.3), (0, 1, -2.0, 0.25, 0.3), (1, 0, 1.0, 0.5, 0.6), (1, 1, 0.5, 0.25, 0.6)]
+RESCALED_CELLS = [(0, 0, 4.0, 0.3125, 0.3), (0, 1, -2.0, 0.25, 0.3), (1, 0, 1.0, 1.25, 0.6), (1, 1, 0.5, 0.25, 0.6)]
+PARENT_OVERFLOW = [(2, 0, 3.0, 0.25, 0.4), (2, 1, 1.0, 0.5, 0.4)]
+RESCALED_OVERFLOW = [(2, 0, 3.0, 0.625, 0.4), (2, 1, 1.0, 0.5, 0.4)]
+PARENT_TOP_HITS = [(0, 0, 4.0, 0.125, 0.3), (0, 1, -2.0, 0.25, 0.3)]
+RESCALED_TOP_HITS = [(0, 0, 4.0, 0.3125, 0.3), (0, 1, -2.0, 0.25, 0.3)]
+PARENT_SUBSET = [(0, 0, 4.0, 0.125, 0.3), (1, 0, 1.0, 0.5, 0.6), (0, 1, -2.0, 0.25, 0.3)]
+RESCALED_SUBSET = [(0, 0, 4.0, 0.3125, 0.3), (1, 0, 1.0, 1.25, 0.6), (0, 1, -2.0, 0.25, 0.3)]
+
+
+class TestAnEffectScaleCorrection(unittest.TestCase):
+    """`publish-correction` publishes a rescaled release (ADR 0046 §10) through the correction route.
+
+    The producer is `opengwasdb rescale-effects` instead of a completion and its splices. The owner
+    accepts the reviewed table the command read, kept in the bundle, by its checksum. The registry
+    holds the engine's own record (`provenance.effect_rescale`) to that table, the release's rows to
+    its parent's, and reads a sample back; the bundle rows take the corrected scale columns.
+    """
+
+    def setUp(self) -> None:
+        import json
+        from ogstores import engine, paths, runtime, store_info
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(temporary.cleanup)
+        self.scratch = Path(temporary.name)
+        self.registry = self.scratch / "stores"
+        self.registry.mkdir()
+        a1 = {**row("A1"), **{k: v for k, v in A1_BEFORE.items() if k != "original_sd_dispersion"}}
+        a2 = {**row("A2"), "original_sd": "", "n_cases": "", "n_controls": ""}
+        self.root = write_hybrid_bundle(self.registry, rows=[a1, a2, row("X1", excluded="no_build_eligible_rows")],
+                                        columns=SCALE_BUNDLE_COLUMNS)
+        self.artifacts = self.scratch / "artifacts"
+        materialise_work(self.root, self.artifacts)
+        self.records = paths.record_path(STORE_ID, "correction", root=self.artifacts).parent
+        self.records.mkdir(parents=True, exist_ok=True)
+        complete = self.records / "complete.json"
+        complete.write_text(json.dumps({"step": "complete", "success": True}))
+        from ogstores.plan import plan
+        build = next(s for s in plan(self.load(), artifact_root=self.artifacts) if s.name == "build")
+        (self.records / "build.json").write_text(json.dumps(
+            {"step": "build", "success": True, "exit_code": 0, "planned_argv": list(build.argv)}))
+        (self.records / "register.json").write_text(json.dumps(
+            {"step": "register", "success": True, "inputs": [str(self.records / "build.json")]}))
+        (self.records / "completion-validate.json").write_text(json.dumps({"step": "completion-validate"}))
+        (self.records / "completion-register.json").write_text(json.dumps(
+            {"step": "completion-register", "success": True, "exit_code": 0, "inputs": [str(complete)]}))
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(
+            {"status": "passed", "checks": {"store": "passed"}, "warnings": [],
+             "observed": {"release_id": PARENT_ID}}), encoding="utf-8")
+        self.live = paths.store_path(STORE_ID, root=self.artifacts)
+        self.staged = self.live.parent / "store.opengwasdb.rescaled"
+        self.marker = paths.publication_marker(STORE_ID, root=self.artifacts)
+        identity = engine.EngineIdentity(executable="/fake/bin/opengwasdb", commit="c" * 40, version="0.44.0")
+        for patcher in (mock.patch.object(store_info, "_default_runner", rescale_engine),
+                        mock.patch.object(store_info, "_default_stream", rescale_stream),
+                        mock.patch.object(engine, "identify", return_value=identity),
+                        mock.patch.object(runtime, "verify_runtime_for_releases", return_value=None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    # -- the fixture: a parent, the engine's rescaled copy of it, the table and the acceptance --
+
+    def build(self, *, line: dict[str, Any] | None = None, lines: list[dict[str, Any]] | None = None,
+              table_rows: list[dict[str, str]] | None = None, record: Any = "engine",
+              entry: dict[str, Any] | None = None, extra_entries: list[dict[str, Any]] = (),
+              candidate_rows: list[dict[str, str]] | None = None, candidate_columns: tuple[str, ...] | None = None,
+              cells: list[tuple[int, int, float, float, float]] = RESCALED_CELLS,
+              parent_cells: list[tuple[int, int, float, float, float]] = PARENT_CELLS,
+              overflow: list[tuple[int, int, float, float, float]] = RESCALED_OVERFLOW,
+              parent_overflow: list[tuple[int, int, float, float, float]] = PARENT_OVERFLOW,
+              top_hits: list[tuple[int, int, float, float, float]] = RESCALED_TOP_HITS,
+              parent_top_hits: list[tuple[int, int, float, float, float]] = PARENT_TOP_HITS,
+              dense_top_hits: list[tuple[int, int, float, float, float]] | None = None,
+              overflow_counts: tuple[int, int] | None = None,
+              subset: list[tuple[int, int, float, float, float]] = RESCALED_SUBSET,
+              parent_subset: list[tuple[int, int, float, float, float]] = PARENT_SUBSET,
+              parent_state: str = "reference_completed", candidate_state: str = "reference_completed",
+              after_copy: Any = None, drop: tuple[str, ...] = (),
+              provenance: dict[str, Any] | None = None, accept: dict[str, Any] | None = None) -> None:
+        """Write both releases, the bundle's table and the acceptance; each keyword breaks one thing."""
+        import hashlib
+        import json
+        parent_lineage = [{"tool": "opengwasdb complete-hybrid", "source_release_id": "OGS-00091",
+                           "added": [], "dropped": [], "n_analyses_before": 2, "n_analyses_after": 2}]
+        parent_rows = [store_row("A1", 0, **{k: v for k, v in A1_BEFORE.items() if k != "original_sd_dispersion"}),
+                       store_row("A2", 1, **A2_STORE)]
+        self.write_store(self.live, PARENT_ID, parent_rows, STORE_COLUMNS, parent_cells,
+                         {"lineage": parent_lineage, "n_variants": 2}, overflow=parent_overflow,
+                         top_hits=parent_top_hits, dense_top_hits=parent_top_hits, subset=parent_subset,
+                         state=parent_state, overflow_counts=overflow_counts)
+        # The engine copies the live release, then stamps the copy with the live release's fingerprint.
+        shutil.rmtree(self.staged, ignore_errors=True)
+        shutil.copytree(self.live, self.staged, copy_function=shutil.copy2)
+        if after_copy is not None:
+            after_copy()
+        parent_fp = _store_fingerprint(self.live)
+        default_line = {"analysis_id": "A1", "basis": "undo_sd", "factor": 2.5, "from": dict(A1_BEFORE),
+                        "to": dict(A1_AFTER), "source": "paper", "reason": REASON, "opengwasdb_version": "0.44.0",
+                        "at": "2026-12-27T12:00:00+00:00"}
+        recorded = lines if lines is not None else [line if line is not None else default_line]
+        rescale_entry = {"source_release_id": PARENT_ID, "source_fingerprint": parent_fp,
+                         "increment_release_id": None, "added": [], "dropped": [], "n_analyses_before": 2,
+                         "n_analyses_after": 2, "source_record": None,
+                         "reason": f"effect scale corrected for {len(recorded)} Analyses",
+                         "tool": "opengwasdb rescale-effects", "opengwasdb_version": "0.44.0",
+                         "opengwasdb_git_hash": "e" * 40, "at": "2026-12-27T12:00:00+00:00", **(entry or {})}
+        candidate_provenance: dict[str, Any] = {"lineage": [*parent_lineage, *extra_entries, rescale_entry],
+                                                "n_variants": 2, **(provenance or {})}
+        if record == "engine":
+            candidate_provenance["effect_rescale"] = {"command": "opengwasdb rescale-effects", "analyses": recorded}
+        elif record is not None:
+            candidate_provenance["effect_rescale"] = record
+        columns = candidate_columns or (*STORE_COLUMNS, "original_sd_dispersion")
+        rows = candidate_rows or [store_row("A1", 0, **A1_AFTER), store_row("A2", 1, **A2_STORE)]
+        self.write_store(self.staged, RESCALED_ID, rows, columns, cells, candidate_provenance, overflow=overflow,
+                         top_hits=top_hits, dense_top_hits=top_hits if dense_top_hits is None else dense_top_hits,
+                         subset=subset, state=candidate_state, overflow_counts=overflow_counts)
+        table = table_rows if table_rows is not None else [
+            {"analysis_id": "A1", "basis": "undo_sd", "stored_effect_scale": "log_or", "n_cases": "300",
+             "n_controls": "700", "source": "paper", "reason": REASON}]
+        self.table = self.root / "corrections" / "effect-scale-20261227.tsv"
+        self.table.parent.mkdir(exist_ok=True)
+        self.table.write_text(store_table(table, RESCALE_TABLE_HEADER), encoding="utf-8")
+        document = {
+            "schema": RESCALE_SCHEMA, "store_id": STORE_ID, "reason": "OGS-00091's mislabelled effect scales (#643)",
+            "approved": {"by": "explodecomputer", "at": "2026-12-27", "where": "opengwasdb-stores#643"},
+            "registered": {"release_id": PARENT_ID, "fingerprint": parent_fp},
+            "parent": {"release_id": PARENT_ID, "fingerprint": parent_fp},
+            "candidate": {"release_id": RESCALED_ID, "fingerprint": _store_fingerprint(self.staged)},
+            "table": {"path": "corrections/effect-scale-20261227.tsv",
+                      "sha256": hashlib.sha256(self.table.read_bytes()).hexdigest()},
+            "erratum": "A1 was stored divided by an SD it does not have; it is now on the log odds scale.",
+            "unsettled": [], "read_back": list(WINDOWS),
+            **(accept or {}),
+        }
+        for key in drop:
+            del document[key]
+        self.acceptance = self.scratch / "rescale-acceptance.yaml"
+        self.acceptance.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        self.bundle_before = (self.root / "analyses.tsv").read_bytes()
+        self.validation_before = (self.root / "validation.yaml").read_bytes()
+
+    @staticmethod
+    def write_store(path: Path, release_id: str, rows: list[dict[str, str]], columns: tuple[str, ...],
+                    cells: list[tuple[int, int, float, float, float]], provenance: dict[str, Any], *,
+                    overflow: list[tuple[int, int, float, float, float]],
+                    top_hits: list[tuple[int, int, float, float, float]],
+                    dense_top_hits: list[tuple[int, int, float, float, float]],
+                    subset: list[tuple[int, int, float, float, float]], state: str,
+                    overflow_counts: tuple[int, int] | None = None) -> None:
+        """A fixture Hybrid. A file whose content is already there is left alone, keeping its time, as the engine
+        leaves every file it does not rewrite."""
+        import json
+
+        import numpy as np
+
+        def put(part: str, text: str | bytes) -> None:
+            target = path / part
+            data = text.encode("utf-8") if isinstance(text, str) else text
+            if target.is_file() and target.read_bytes() == data:
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+        def tier(part: str, hits: list[tuple[int, int, float, float, float]]) -> None:
+            for name, data in _tier_files(tuple(hits)):
+                put(f"{part}/{name}", data)
+
+        manifest = json.dumps({
+            "store_id": STORE_ID, "release_id": release_id, "format_version": "0.3.0", "n_analyses": 2,
+            "completion_state": state, "provenance": provenance,
+            "analysis_map": [{"analysis_id": "A1", "analysis_index": 0}, {"analysis_id": "A2", "analysis_index": 1}],
+        })
+        put("manifest.json", manifest)
+        put("dense/manifest.json", manifest)
+        put("analyses.tsv", store_table(rows, columns))
+        put(PLANE, json.dumps(cells))
+        put(OVERFLOW, json.dumps(overflow))
+        # The variant axis: the plane's variants 0 and 1 and the Overflow's 2, at three positions on chromosome 1.
+        for name, array in (("variant_position.npy", np.array([100, 200, 300], dtype="uint32")),
+                            ("variant_position_chromosomes.npy", np.array([b"1"], dtype="S2")),
+                            ("variant_position_chromosome_offsets.npy", np.array([0, 3], dtype="uint64")),
+                            ("dense/dense_to_shared.npy", np.array([0, 1], dtype="int32"))):
+            buffer = io.BytesIO()
+            np.save(buffer, array)
+            put(name, buffer.getvalue())
+        counts = overflow_counts or tuple(sum(1 for c in overflow if c[1] == a) for a in (0, 1))
+        for name, data in _offsets_files(tuple(counts)):
+            put(f"data.zarr/ragged/offsets/{name}", data)
+        tier(TIERS[0], top_hits)
+        tier(TIERS[1], dense_top_hits)
+        put(SUBSET, json.dumps(subset))
+        put(SUBSET_ATTRS, json.dumps({"attributes": {"release_id": release_id}}))
+        put("dense/data.zarr/eaf/c/0", "frequencies")
+        put("overview.html", f"<html>{release_id}</html>")
+
+    # -- the route, and what a refusal must leave --
+
+    def publish(self, **options: Any) -> dict[str, Any]:
+        from ogstores import publish_correction
+        return publish_correction.publish_correction(STORE_ID, self.staged, self.acceptance,
+                                                     registry_root=self.registry, artifact_root=self.artifacts,
+                                                     **options)
+
+    def refused(self, fragment: str, **options: Any) -> str:
+        from ogstores import publish_correction
+        with self.assertRaises(publish_correction.CorrectionPublicationRefused) as caught:
+            self.publish(**options)
+        self.assertIn(fragment, str(caught.exception))
+        self.assert_nothing_published()
+        return str(caught.exception)
+
+    def assert_nothing_published(self) -> None:
+        import json
+        self.assertEqual(json.loads((self.live / "manifest.json").read_text())["release_id"], PARENT_ID)
+        self.assertTrue(self.staged.is_dir(), "the staged release is back at its path")
+        self.assertFalse(self.marker.exists())
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), self.bundle_before, "bundle rows untouched")
+        self.assertEqual((self.root / "validation.yaml").read_bytes(), self.validation_before)
+
+    def bundle_rows(self) -> dict[str, dict[str, str]]:
+        return {r["analysis_id"]: r for r in table((self.root / "analyses.tsv").read_text(encoding="utf-8"))}
+
+    def assert_published(self) -> dict[str, Any]:
+        import json
+        self.assertEqual(json.loads((self.live / "manifest.json").read_text())["release_id"], RESCALED_ID)
+        self.assertFalse(self.staged.exists() or self.marker.exists())
+        archived = list((self.live.parent / "replaced").glob("*/store.opengwasdb/manifest.json"))
+        self.assertEqual([json.loads(a.read_text())["release_id"] for a in archived], [PARENT_ID])
+        record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(record["observed"]["release_id"], RESCALED_ID)
+        return record
+
+    # -- seam 1: published --
+
+    def test_a_rescaled_release_is_published_archived_registered_and_its_erratum_recorded(self) -> None:
+        import json
+        self.build()
+        before = self.bundle_rows()
+        self.assertEqual(before["A1"]["stored_effect_scale"], "sd", "the bundle describes the parent")
+        record = self.assert_published() if self.publish() else None
+        block = record["correction"]
+        self.assertEqual(block["outcome"], "effect_scale_corrected")
+        self.assertEqual(block["producer"], "correction")
+        self.assertEqual(block["erratum"], "A1 was stored divided by an SD it does not have; it is now on the log "
+                                           "odds scale.")
+        self.assertEqual(block["replaced_release_id"], PARENT_ID)
+        self.assertEqual([(a["analysis_id"], a["factor"]) for a in block["rescaled"]], [("A1", 2.5)])
+        self.assertEqual(block["table"]["path"], str(self.table))
+        register = json.loads((self.records / "completion-register.json").read_text())
+        self.assertEqual(register["correction"]["producer"], "correction")
+        self.assertEqual([Path(i).name for i in register["inputs"]], ["correction.json"])
+        self.assertFalse((self.records / "completion-validate.json").exists(),
+                         "the replaced release's validate record went to the archive with it")
+        # Later work reads it as current: the amendment check, the post steps, a catalogue's view of membership.
+        from ogstores import post_additions
+        self.assertTrue(amendment.correction_current(self.load(), self.artifacts))
+        self.assertEqual(amendment.published_store_changes(self.load(), self.artifacts), [])
+        self.assertEqual(amendment.membership_changes(self.load(), self.artifacts), [])
+        self.assertEqual(post_additions.uncovered_post_steps(self.load(), self.artifacts), [])
+        self.assertIsNone(post_additions.assess(self.load(), self.artifacts))
+
+    def test_the_bundle_rows_change_only_in_the_scale_columns(self) -> None:
+        self.build()
+        before = self.bundle_rows()
+        self.publish()
+        after = self.bundle_rows()
+        self.assertEqual(after["A2"], before["A2"])
+        self.assertEqual(after["X1"], before["X1"])
+        changed = {c: (before["A1"][c], after["A1"][c]) for c in before["A1"] if before["A1"][c] != after["A1"][c]}
+        self.assertEqual(changed, {
+            "stored_effect_scale": ("sd", "log_or"), "original_effect_scale": ("sd", "log_or"),
+            "original_sd": ("2.5", ""), "original_sd_method": ("estimated_from_source_maf", "binary_trait"),
+            "sample_size_kind": ("total", "case_control"), "n_cases": ("", "300"), "n_controls": ("", "700"),
+        })
+        self.assertEqual(list(table((self.root / "analyses.tsv").read_text())[0]), list(SCALE_BUNDLE_COLUMNS),
+                         "the bundle's header is unchanged: it gains no original_sd_dispersion")
+
+    def test_a_bundle_that_already_describes_the_rescaled_rows_is_published_as_it_stands(self) -> None:
+        # Rows edited by hand before the run, or written by a run killed before its marker.
+        self.build()
+        rows = list(csv.DictReader(io.StringIO((self.root / "analyses.tsv").read_text()), delimiter="\t"))
+        rows[0].update({k: v for k, v in A1_AFTER.items() if k in rows[0]})
+        (self.root / "analyses.tsv").write_text(store_table(rows, SCALE_BUNDLE_COLUMNS), encoding="utf-8")
+        edited = (self.root / "analyses.tsv").read_bytes()
+        self.assertEqual(self.bundle_rows()["A1"]["n_cases"], "300", "the fixture edits A1's row")
+        self.publish()
+        self.assert_published()
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), edited)
+
+    def test_a_bundle_row_that_describes_neither_release_is_refused(self) -> None:
+        self.build()
+        rows = list(csv.DictReader(io.StringIO((self.root / "analyses.tsv").read_text()), delimiter="\t"))
+        rows[0]["original_sd"] = "3.1"
+        (self.root / "analyses.tsv").write_text(store_table(rows, SCALE_BUNDLE_COLUMNS), encoding="utf-8")
+        self.bundle_before = (self.root / "analyses.tsv").read_bytes()
+        self.refused("A1's original_sd")
+
+    def test_the_route_reads_no_whole_store(self) -> None:
+        # The fixture engine refuses `--content-digest`: a read of every byte fails the run.
+        self.build()
+        self.publish()
+        self.assert_published()
+
+    # -- seam 2: each refusal --
+
+    def test_a_changed_column_outside_the_scale_columns_is_refused(self) -> None:
+        rows = [store_row("A1", 0, **A1_AFTER, sample_size="1200"), store_row("A2", 1, **A2_STORE)]
+        self.build(candidate_rows=rows)
+        self.refused("A1's sample_size")
+
+    def test_an_undeclared_analysis_whose_row_changed_is_refused(self) -> None:
+        rows = [store_row("A1", 0, **A1_AFTER), store_row("A2", 1, **{**A2_STORE, "stored_effect_scale": "log_or"})]
+        self.build(candidate_rows=rows)
+        self.refused("A2's stored_effect_scale")
+
+    def test_a_column_the_engine_does_not_write_appearing_in_the_header_is_refused(self) -> None:
+        self.build(candidate_columns=(*STORE_COLUMNS, "original_sd_dispersion", "n_hits_5e6"))
+        self.refused("n_hits_5e6")
+
+    def test_an_analysis_the_record_names_and_the_table_does_not_is_refused(self) -> None:
+        a2_line = {"analysis_id": "A2", "basis": "label_only", "factor": 1.0, "from": {**A2_STORE, "original_sd_dispersion": ""},
+                   "to": {**A2_STORE, "original_sd_dispersion": "", "stored_effect_scale": "log_or"},
+                   "source": "paper", "reason": "label", "opengwasdb_version": "0.44.0", "at": "2026-12-27T12:00:00+00:00"}
+        base = {"analysis_id": "A1", "basis": "undo_sd", "factor": 2.5, "from": dict(A1_BEFORE), "to": dict(A1_AFTER),
+                "source": "paper", "reason": REASON, "opengwasdb_version": "0.44.0", "at": "2026-12-27T12:00:00+00:00"}
+        self.build(lines=[base, a2_line])
+        self.refused("A2")
+
+    def test_an_analysis_the_table_names_and_the_record_does_not_is_refused(self) -> None:
+        rows = [{"analysis_id": "A1", "basis": "undo_sd", "stored_effect_scale": "log_or", "n_cases": "300",
+                 "n_controls": "700", "source": "paper", "reason": REASON},
+                {"analysis_id": "A2", "basis": "label_only", "stored_effect_scale": "sd", "n_cases": "",
+                 "n_controls": "", "source": "paper", "reason": "label"}]
+        self.build(table_rows=rows)
+        self.refused("A2")
+
+    def test_a_release_without_the_engines_record_is_refused(self) -> None:
+        self.build(record=None)
+        self.refused("provenance.effect_rescale")
+
+    def test_a_record_that_is_not_the_engines_shape_is_refused(self) -> None:
+        self.build(record={"command": "opengwasdb rescale-effects", "analyses": [{"analysis_id": "A1"}]})
+        self.refused("effect_rescale")
+
+    def test_a_table_that_differs_from_the_engines_record_is_refused(self) -> None:
+        line = {"analysis_id": "A1", "basis": "undo_sd", "factor": 2.5, "from": dict(A1_BEFORE),
+                "to": dict(A1_AFTER), "source": "paper", "reason": REASON, "opengwasdb_version": "0.44.0",
+                "at": "2026-12-27T12:00:00+00:00"}
+        for field, change in (("basis", {"basis": "linear_0_1"}), ("reason", {"reason": "another reason"}),
+                              ("source", {"source": "estimated from SE"}),
+                              ("stored_effect_scale", {"to": {**A1_AFTER, "stored_effect_scale": "log_hazard",
+                                                              "original_effect_scale": "log_hazard"}}),
+                              ("n_cases", {"to": {**A1_AFTER, "n_cases": "301"}})):
+            with self.subTest(field=field):
+                self.setUp()
+                self.build(line={**line, **change})
+                self.refused(field)
+
+    def test_a_table_that_is_not_the_accepted_one_is_refused(self) -> None:
+        self.build()
+        self.table.write_text(self.table.read_text().replace("paper", "papers"), encoding="utf-8")
+        self.refused("not the file accepted")
+
+    def test_a_table_outside_the_bundle_is_refused(self) -> None:
+        self.build(accept={"table": {"path": "/elsewhere/table.tsv", "sha256": "0" * 64}})
+        self.refused("the bundle")
+
+    def test_a_live_store_that_is_not_the_accepted_parent_is_refused(self) -> None:
+        self.build(accept={"parent": {"release_id": "OGS-00091-other", "fingerprint": {
+            "algorithm": "fixture-fingerprint-v1", "n_files": 4, "sha256": "f" * 64}}})
+        self.refused("live Store")
+
+    def test_a_release_rescaled_from_another_parent_is_refused(self) -> None:
+        self.build(entry={"source_release_id": "OGS-00091-elsewhere"})
+        self.refused("OGS-00091-elsewhere")
+
+    def test_a_rescale_mixed_with_an_increments_adds_or_drops_is_refused(self) -> None:
+        for change in ({"added": ["B1"]}, {"dropped": ["A2"]}, {"increment_release_id": "OGS-00091-i1"}):
+            with self.subTest(change=change):
+                self.setUp()
+                self.build(entry=change)
+                self.refused("stands alone")
+
+    def test_a_rescale_after_another_unaccepted_change_is_refused(self) -> None:
+        repair = {"tool": "opengwasdb repair-sample-sizes", "source_release_id": PARENT_ID, "added": [],
+                  "dropped": [], "n_analyses_before": 2, "n_analyses_after": 2}
+        self.build(extra_entries=[repair])
+        self.refused("lineage")
+
+    def test_a_rescale_carrying_another_outcomes_provenance_is_refused(self) -> None:
+        self.build(provenance={"sample_size_repair": {"flagged": ["A2"]}})
+        self.refused("sample_size_repair")
+
+    def test_a_declared_cell_that_is_not_its_parents_times_the_factor_is_refused(self) -> None:
+        cells = [(0, 0, 4.0, 0.25, 0.3), *RESCALED_CELLS[1:]]
+        self.build(cells=cells)
+        self.refused("read-back")
+
+    def test_an_undeclared_cell_that_moved_is_refused(self) -> None:
+        cells = [RESCALED_CELLS[0], (0, 1, -2.0, 0.5, 0.3), *RESCALED_CELLS[2:]]
+        self.build(cells=cells)
+        self.refused("read-back")
+
+    def test_a_read_back_with_no_compared_cell_of_a_declared_analysis_is_refused_by_name(self) -> None:
+        # Every probe holds only A2's cells: the sample says nothing of A1's rescale.
+        only_a2 = {name: [c for c in cells if c[1] == 1] for name, cells in (
+            ("cells", RESCALED_CELLS), ("parent_cells", PARENT_CELLS), ("overflow", RESCALED_OVERFLOW),
+            ("parent_overflow", PARENT_OVERFLOW), ("top_hits", RESCALED_TOP_HITS),
+            ("parent_top_hits", PARENT_TOP_HITS), ("subset", RESCALED_SUBSET), ("parent_subset", PARENT_SUBSET))}
+        self.assertTrue(all(c[1] == 1 for cells in only_a2.values() for c in cells))
+        self.build(**only_a2)
+        self.refused("no compared cell of the declared ['A1']")
+
+    def test_the_read_back_covers_each_stored_copy_of_the_se(self) -> None:
+        def without_a1(cells: list[tuple[int, int, float, float, float]]) -> list[tuple[int, int, float, float, float]]:
+            return [c for c in cells if c[0:2] != (0, 0) and c[1] != 0]
+
+        cases = {
+            # Without A1's plane cells its tier rows would copy nothing, a refusal of its own: take those too.
+            "the Dense plane": {"cells": without_a1(RESCALED_CELLS), "parent_cells": without_a1(PARENT_CELLS),
+                                "top_hits": without_a1(RESCALED_TOP_HITS), "parent_top_hits": without_a1(PARENT_TOP_HITS)},
+            # The Overflow holds A1's cells (its offsets say so), but no window reaches one.
+            "the Overflow": {"overflow": without_a1(RESCALED_OVERFLOW), "parent_overflow": without_a1(PARENT_OVERFLOW),
+                             "overflow_counts": (1, 1)},
+        }
+        for copy, breaks in cases.items():
+            with self.subTest(copy=copy):
+                self.build(**breaks)
+                self.refused(f"no compared cell of a declared Analysis in {copy}")
+        with self.subTest(copy="the subset"):
+            # The subset's copy of A1 was not rescaled: the regional answer cannot show it.
+            self.build(subset=PARENT_SUBSET)
+            self.refused("Indexed Variant Subset hm3")
+
+    def test_a_dense_only_analysis_is_rescaled_alone_and_the_empty_copy_is_named(self) -> None:
+        # Two of OGS-00011's Analyses hold no Overflow cell: no window can reach one there.
+        self.build(overflow=[c for c in RESCALED_OVERFLOW if c[1] != 0],
+                   parent_overflow=[c for c in PARENT_OVERFLOW if c[1] != 0])
+        read = self.publish()["correction"]["read_back"]
+        self.assertEqual(read["held_none"], ["the Overflow"])
+        self.assertNotIn("the Overflow", read["copies"])
+
+    def test_a_top_hit_tier_with_no_row_of_a_rescaled_analysis_is_named_not_required(self) -> None:
+        self.build(top_hits=[c for c in RESCALED_TOP_HITS if c[1] != 0],
+                   parent_top_hits=[c for c in PARENT_TOP_HITS if c[1] != 0])
+        self.assertEqual(self.publish()["correction"]["read_back"]["held_none"], ["the Top-Hit tier"])
+
+    def test_a_subset_answer_is_compared_in_bounded_batches(self) -> None:
+        # query-analysis takes no region; its answer is decoded as a stream, both releases in step, a batch at a time.
+        from ogstores import correction_review
+        seen: list[int] = []
+        real = correction_review._columns
+
+        def columns(rows: Any, where: str) -> Any:
+            if "Indexed Variant Subset" in where:
+                seen.append(len(rows))
+            return real(rows, where)
+
+        self.build()
+        with mock.patch.object(correction_review, "READ_BACK_BATCH_ROWS", 1), \
+                mock.patch.object(correction_review, "_columns", columns):
+            self.publish()
+        self.assertEqual(seen, [1, 1, 1, 1], "A1's two subset rows, from each release, one row a batch")
+        with self.subTest("a subset row that was not rescaled, in its own batch"):
+            self.build(subset=PARENT_SUBSET)
+            with mock.patch.object(correction_review, "READ_BACK_BATCH_ROWS", 1):
+                self.refused("Indexed Variant Subset hm3")
+
+    def test_a_tier_row_must_copy_its_association_in_the_candidate(self) -> None:
+        # 0.3126 sits within 2**-10 of its predecessor's 0.125 times 2.5, but not within the engine's 1e-6 of
+        # the plane's 0.3125 it copies: the two copies would drift apart.
+        drifted = [(0, 0, 4.0, 0.3126, 0.3), (0, 1, -2.0, 0.25, 0.3)]
+        self.build()
+        # A1's one row in each tier, held to the plane's 0.3125.
+        self.assertEqual(self.publish()["correction"]["read_back"]["tier_rows_copying_their_association"], 2)
+        self.build(top_hits=drifted)
+        self.refused("does not copy its association")
+        self.build(top_hits=RESCALED_TOP_HITS, dense_top_hits=drifted)
+        self.refused("does not copy its association")
+
+    def test_each_top_hit_tier_is_read_back_for_the_rescaled_analyses(self) -> None:
+        # The engine's query-top-hits cannot ask for one Analysis, so each 5e-8 tier is read by its offsets.
+        for which, breaks in (("data.zarr/top_hits/p_5e_08", {"top_hits": PARENT_TOP_HITS,
+                                                              "dense_top_hits": RESCALED_TOP_HITS}),
+                              ("dense/data.zarr/top_hits/p_5e_08", {"dense_top_hits": PARENT_TOP_HITS})):
+            with self.subTest(tier=which):
+                self.build(**breaks)
+                self.refused(f"the read-back of A1 in the Top-Hit tier {which}")
+
+    def test_an_acceptance_must_name_its_read_back_windows_and_its_unsettled_analyses(self) -> None:
+        for key in ("read_back", "unsettled"):
+            with self.subTest(key=key):
+                self.build(drop=(key,))
+                self.refused(f"missing keys ['{key}']")
+        with self.subTest(empty="read_back"):
+            self.build(accept={"read_back": []})
+            self.refused("read_back")
+
+    def test_read_back_regions_wider_than_64_bands_of_25_kb_are_refused(self) -> None:
+        # Each band is one engine query of each release, about 2 s of start-up on OGS-00011 alone.
+        self.build(accept={"read_back": ["1:1-1000000", "2:1-625000"]})
+        self.refused("span 65 bands of 25 kb")
+
+    def test_an_unsettled_analysis_must_be_named_in_the_erratum(self) -> None:
+        self.build(accept={"unsettled": ["A2"]})
+        self.refused("does not name the unsettled A2")
+        self.build(accept={"unsettled": ["A2"], "erratum": "A1 is now log odds; A2's scale is unsettled and unchanged."})
+        self.assertEqual(self.publish()["correction"]["unsettled"], ["A2"])
+
+    def test_an_observed_only_release_is_refused(self) -> None:
+        for which in ("parent_state", "candidate_state"):
+            with self.subTest(which=which):
+                self.build(**{which: "observed_only"})
+                self.refused("not Reference-Completed")
+
+    def test_a_file_the_live_store_gained_after_the_copy_is_refused(self) -> None:
+        def add_subset() -> None:
+            (self.live / "dense/data.zarr/indexed_subsets/gwas_hits").mkdir(parents=True)
+            (self.live / "dense/data.zarr/indexed_subsets/gwas_hits/zarr.json").write_text("{}")
+
+        self.build(after_copy=add_subset)
+        self.refused("the candidate lacks 1 file(s) the live Store holds: ['dense/data.zarr/indexed_subsets/gwas_hits/zarr.json']")
+
+    def test_a_file_rescale_effects_never_writes_that_changed_is_refused(self) -> None:
+        self.build(after_copy=lambda: (self.staged / "dense/data.zarr/eaf/c/0").write_text("other frequencies"))
+        self.refused("files rescale-effects never writes: ['dense/data.zarr/eaf/c/0']")
+
+    def test_a_rescale_acceptance_carrying_a_completions_links_is_refused(self) -> None:
+        self.build(accept={"links": []})
+        self.refused("unknown keys ['links']")
+
+    # -- seam 3: interruption --
+
+    def test_a_run_killed_before_its_marker_leaves_the_bundle_describing_the_live_store(self) -> None:
+        from ogstores import run, staged_publication
+
+        class Killed(BaseException):
+            pass
+
+        def kill(name: str) -> None:
+            if name == "publication-started":
+                raise Killed(name)
+
+        self.build()
+        # A kill runs no rollback: whatever was written before the marker stays written.
+        with mock.patch.object(run, "fault_boundary", side_effect=kill), \
+                mock.patch.object(staged_publication, "_roll_back", return_value=[]), self.assertRaises(Killed):
+            self.publish()
+        self.assertFalse(self.marker.exists())
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), self.bundle_before,
+                         "the bundle still describes the Store that serves")
+        self.assertEqual((self.root / "validation.yaml").read_bytes(), self.validation_before)
+
+    def test_a_run_stopped_after_the_swap_ends_with_the_bundle_and_the_store_agreeing(self) -> None:
+        from ogstores import release, run
+
+        class Stopped(Exception):
+            pass
+
+        def stop(name: str) -> None:
+            if name == "store-published":
+                raise Stopped(name)
+
+        self.build()
+        with mock.patch.object(run, "fault_boundary", side_effect=stop), self.assertRaises(Stopped):
+            self.publish()
+        invocation = self.serving_invocation()
+        release.recover_publication(invocation, STORE_ID, self.artifacts)
+        self.assert_published()
+        self.assertEqual(self.bundle_rows()["A1"]["stored_effect_scale"], "log_or")
+        self.assertEqual(self.bundle_rows()["A2"]["stored_effect_scale"], "sd")
+
+    def crlf(self) -> bytes:
+        """Respell the bundle's rows with CRLF, as Python's csv writer writes them by default; bundle-check accepts it."""
+        path = self.root / "analyses.tsv"
+        data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        path.write_bytes(data)
+        materialise_work(self.root, self.artifacts)
+        self.bundle_before = data
+        self.assertEqual(data.count(b"\r\n"), data.count(b"\n"), "every line ends CRLF")
+        return data
+
+    def assert_crlf_rescaled(self, before: bytes) -> None:
+        after = (self.root / "analyses.tsv").read_bytes()
+        self.assertEqual(after.count(b"\r\n"), after.count(b"\n"), "the rows keep the file's own line endings")
+        self.assertEqual(self.bundle_rows()["A1"]["stored_effect_scale"], "log_or")
+        a2 = [line for line in before.split(b"\r\n") if line.startswith(b"A2\t")]
+        self.assertEqual([line for line in after.split(b"\r\n") if line.startswith(b"A2\t")], a2)
+        kept = list((self.live.parent / "replaced").glob("*/bundle/analyses.tsv"))
+        self.assertEqual([k.read_bytes() for k in kept], [before], "the archive keeps the original bytes")
+
+    def test_a_crlf_bundle_is_published_with_its_own_line_endings(self) -> None:
+        self.build()
+        before = self.crlf()
+        self.publish()
+        self.assert_published()
+        self.assert_crlf_rescaled(before)
+
+    def test_a_crlf_bundle_stopped_after_the_swap_is_finished_by_recovery(self) -> None:
+        from ogstores import release, run
+
+        class Stopped(Exception):
+            pass
+
+        def stop(name: str) -> None:
+            if name == "store-published":
+                raise Stopped(name)
+
+        self.build()
+        before = self.crlf()
+        with mock.patch.object(run, "fault_boundary", side_effect=stop), self.assertRaises(Stopped):
+            self.publish()
+        release.recover_publication(self.serving_invocation(), STORE_ID, self.artifacts)
+        self.assert_published()
+        self.assert_crlf_rescaled(before)
+
+    def test_a_crlf_bundle_killed_before_its_marker_agrees_with_the_store_after_a_snapshot_restore(self) -> None:
+        import json
+        from ogstores import paths, release, run, staged_publication
+
+        class Killed(BaseException):
+            pass
+
+        def kill(name: str) -> None:
+            if name == "publication-started":
+                raise Killed(name)
+
+        self.build()
+        before = self.crlf()
+        with mock.patch.object(run, "fault_boundary", side_effect=kill), \
+                mock.patch.object(staged_publication, "_roll_back", return_value=[]), self.assertRaises(Killed):
+            self.publish()
+        release.resolve_snapshot(self.serving_invocation(), STORE_ID, self.artifacts, "restore")
+        self.assertEqual(json.loads((self.live / "manifest.json").read_text())["release_id"], PARENT_ID)
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), before, "the bundle describes the Store that serves")
+        for leftover in paths.work_dir(STORE_ID, root=self.artifacts).glob("correction-*"):
+            shutil.rmtree(leftover)
+        paths.partial_store_path(STORE_ID, root=self.artifacts).rename(self.staged)
+        self.publish()
+        self.assert_published()
+        self.assert_crlf_rescaled(before)
+
+    def test_a_recorded_unrecorded_opt_out_of_per_variant_n_is_carried_through(self) -> None:
+        import csv
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        rows = list(csv.DictReader(io.StringIO(text), delimiter="\t"))
+        for r in rows:
+            if r["analysis_id"] == "A2":
+                r[REASON_COLUMN] = "n column is a placeholder"
+        (self.root / "analyses.tsv").write_text(store_table(rows, SCALE_BUNDLE_COLUMNS), encoding="utf-8")
+        materialise_work(self.root, self.artifacts)
+        exception = {"analysis_id": "A2", "sample_size": "1000", "reason": "n column is a placeholder"}
+        record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8"))
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(
+            {**record, "correction": {"producer": "correction", "unrecorded_exclusions": [exception]}}))
+        self.build()
+        published = self.publish()["correction"]
+        self.assertEqual(published["unrecorded_exclusions"], [exception])
+        self.assertTrue(any("A2" in d for d in published["deviations"]), published["deviations"])
+
+    def test_an_opt_out_the_previous_record_never_accepted_is_refused(self) -> None:
+        import csv
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        rows = list(csv.DictReader(io.StringIO(text), delimiter="\t"))
+        for r in rows:
+            if r["analysis_id"] == "A2":
+                r[REASON_COLUMN] = "n column is a placeholder"
+        (self.root / "analyses.tsv").write_text(store_table(rows, SCALE_BUNDLE_COLUMNS), encoding="utf-8")
+        materialise_work(self.root, self.artifacts)
+        self.build()
+        self.refused("A2's opt-out of per-variant N")
+
+    def test_the_increment_history_is_carried_and_the_rescale_is_the_latest_publisher(self) -> None:
+        import json
+        entry = {"increment": 1, "release_id": "OGS-00091-i1", "manifest_sha256": "a" * 64,
+                 "exclusions_sha256": "b" * 64, "erratum": {"text": "X2 was removed"}}
+        record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8"))
+        (self.root / "validation.yaml").write_text(yaml.safe_dump({**record, "increments": [entry]}))
+        self.build()
+        published = self.publish()
+        register = json.loads((self.records / "completion-register.json").read_text())
+        self.assertEqual(published["increments"], [entry])
+        self.assertEqual(register["increments"], [entry])
+        self.assertEqual(published["correction"]["after_increments"], 1)
+        self.assertEqual(amendment.membership_changes(self.load(), self.artifacts), [])
+
+    def test_a_forced_rebuild_of_a_rescaled_release_is_refused_by_name(self) -> None:
+        self.build()
+        amendment.refuse_changed_bundles([STORE_ID], registry_root=self.registry, artifact_root=self.artifacts,
+                                         forced=[STORE_ID])
+        self.publish()
+        with self.assertRaises(amendment.AmendmentError) as caught:
+            amendment.refuse_changed_bundles([STORE_ID], registry_root=self.registry, artifact_root=self.artifacts,
+                                             forced=[STORE_ID])
+        self.assertIn(RESCALED_ID, str(caught.exception))
+        self.assertIn("corrections/effect-scale-20261227.tsv", str(caught.exception))
+
+    def serving_invocation(self) -> Any:
+        from ogstores import paths, release
+        serving = self.scratch / "serving"
+        (serving / "stores" / STORE_ID).mkdir(parents=True, exist_ok=True)
+        (serving / "artifacts" / STORE_ID).mkdir(parents=True, exist_ok=True)
+        (serving / "stores" / STORE_ID / "validation.yaml").write_text(self.validation_before.decode())
+        environment = mock.patch.dict(os.environ, {paths.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
+                                                   paths.SERVING_REGISTRY_ROOT_ENV: str(serving / "stores")})
+        environment.start()
+        self.addCleanup(environment.stop)
+        return release.Invocation(stage=True, config={"registry_root": str(self.registry),
+                                                      "artifact_root": str(self.artifacts)})
+
+    def test_a_run_stopped_before_its_marker_rolls_back_with_nothing_published(self) -> None:
+        from ogstores import publish_correction, staged_publication
+        self.build()
+        with mock.patch.object(publish_correction, "_stage_work", side_effect=KeyboardInterrupt), \
+                self.assertRaises(staged_publication.Interrupted) as caught:
+            self.publish()
+        self.assertEqual(caught.exception.state, staged_publication.ROLLED_BACK)
+        self.assert_nothing_published()
+
+    def test_a_run_stopped_after_its_marker_is_finished_by_the_operators_recovery(self) -> None:
+        from ogstores import release, run
+
+        class Stopped(Exception):
+            pass
+
+        def stop(name: str) -> None:
+            if name == "marker-written":
+                raise Stopped(name)
+
+        self.build()
+        with mock.patch.object(run, "fault_boundary", side_effect=stop), self.assertRaises(Stopped):
+            self.publish()
+        self.assertTrue(self.marker.is_file())
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), self.bundle_before,
+                         "the bundle rows wait in the marker's staged work until the Store is swapped")
+        serving = self.scratch / "serving"
+        (serving / "stores" / STORE_ID).mkdir(parents=True)
+        (serving / "artifacts" / STORE_ID).mkdir(parents=True)
+        (serving / "stores" / STORE_ID / "validation.yaml").write_text(self.validation_before.decode())
+        invocation = release.Invocation(stage=True, config={"registry_root": str(self.registry),
+                                                            "artifact_root": str(self.artifacts)})
+        from ogstores import paths
+        environment = mock.patch.dict(os.environ, {paths.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
+                                                   paths.SERVING_REGISTRY_ROOT_ENV: str(serving / "stores")})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.assertEqual(release.recover_publication(invocation, STORE_ID, self.artifacts),
+                         f"release: completed the interrupted publication of {STORE_ID}")
+        self.assertEqual(self.assert_published()["correction"]["outcome"], "effect_scale_corrected")
+        self.assertEqual(self.bundle_rows()["A1"]["stored_effect_scale"], "log_or")
+
+    def load(self) -> bundle.Bundle:
+        return bundle.load(STORE_ID, registry_root=self.registry)
+
+
+class TestTheTopHitTierRead(unittest.TestCase):
+    """A Top-Hit tier is read once per shard it touches, whatever the number of rescaled Analyses in it."""
+
+    def test_each_shard_of_each_array_is_read_once(self) -> None:
+        import numpy as np
+        import zarr
+        from ogstores import correction_review
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as scratch:
+            group = zarr.open_group(scratch, mode="w")
+            # Three Analyses' hits over six rows, in shards of four: rows 0-3 and 4-5.
+            columns = {"analysis_offsets": np.array([0, 1, 3, 6], dtype="uint64"),
+                       "variant_index": np.arange(6, dtype="uint32"), "z": np.arange(6, dtype="float32") + 5,
+                       "se": np.arange(6, dtype="float32") / 8 + 0.125, "eaf": np.full(6, 0.25, dtype="float32")}
+            for name, data in columns.items():
+                if name == "analysis_offsets":
+                    group.create_array(name, data=data, chunks=(4,))
+                else:
+                    group.create_array(name, data=data, chunks=(2,), shards=(4,))
+            reads: list[str] = []
+            real = zarr.Array.__getitem__
+
+            def counted(array: Any, selection: Any) -> Any:
+                reads.append(array.basename)
+                return real(array, selection)
+
+            with mock.patch.object(zarr.Array, "__getitem__", counted):
+                got = correction_review._tier_columns(Path(scratch), [0, 1, 2], "the fixture tier")
+        self.assertEqual(got["variant_index"].tolist(), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(got["analysis_index"].tolist(), [0, 1, 1, 2, 2, 2])
+        self.assertEqual(got["se"].tolist(), [0.125, 0.25, 0.375, 0.5, 0.625, 0.75])
+        self.assertEqual({name: reads.count(name) for name in set(reads)},
+                         {"analysis_offsets": 1, "variant_index": 2, "z": 2, "se": 2, "eaf": 2})
+
+
+class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
+    """An Analysis a published Increment admitted keeps its declared row there; an accepted effect-scale correction
+    may change that row's scale columns in the bundle, and nothing else (ADR 0046 §10)."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(temporary.cleanup)
+        self.registry = Path(temporary.name) / "stores"
+        self.registry.mkdir()
+        artifacts = Path(temporary.name) / "artifacts"
+        blank = {"original_sd": "", "n_cases": "", "n_controls": "", REASON_COLUMN: ""}
+        self.root = write_hybrid_bundle(self.registry, rows=[{**row(a), **blank} for a in ("A1", "A2")],
+                                        columns=SCALE_BUNDLE_COLUMNS)
+        directory = write_increment(self.root, rows=[{**row("N1"), **blank}], columns=SCALE_BUNDLE_COLUMNS)
+        accept(directory)
+        publish_increment(self.root, 1, artifacts)
+
+    def errors(self) -> list[str]:
+        return list(bundle.check(bundle.load(STORE_ID, registry_root=self.registry), registry_root=self.registry))
+
+    def edit_n1(self, **cells: str) -> None:
+        import csv
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        reader = csv.DictReader(io.StringIO(text), delimiter="\t")
+        rows = [{**r, **cells} if r["analysis_id"] == "N1" else r for r in reader]
+        (self.root / "analyses.tsv").write_text(store_table(rows, tuple(reader.fieldnames or ())), encoding="utf-8")
+
+    def record_rescale(self, to: dict[str, str]) -> None:
+        record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8")) or {}
+        record["effect_scale_corrections"] = [{
+            "release_id": RESCALED_ID, "table": {"path": "corrections/effect-scale-20261227.tsv", "sha256": "c" * 64},
+            "rescaled": [{"analysis_id": "N1", "basis": "undo_sd", "factor": 2.5, "from": {}, "to": to}]}]
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")
+
+    def test_the_fixture_publishes_n1_through_an_increment(self) -> None:
+        self.assertEqual(self.errors(), [])
+
+    def test_its_scale_columns_follow_the_accepted_correction(self) -> None:
+        corrected = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or",
+                     "original_sd_method": "binary_trait", "sample_size_kind": "case_control", "n_cases": "300",
+                     "n_controls": "700"}
+        self.edit_n1(**corrected)
+        self.assertTrue(any("'N1' is not folded" in e for e in self.errors()), "no correction is recorded yet")
+        self.record_rescale({**corrected, "original_sd": "", "original_sd_dispersion": ""})
+        self.assertEqual(self.errors(), [])
+
+    def test_any_other_column_still_holds_to_the_increments_row(self) -> None:
+        corrected = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or",
+                     "original_sd_method": "binary_trait", "sample_size_kind": "case_control", "n_cases": "300",
+                     "n_controls": "700"}
+        self.edit_n1(**corrected, sample_size="2000")
+        self.record_rescale(corrected)
+        self.assertTrue(any("'N1' is not folded" in e for e in self.errors()))
+
 
 if __name__ == "__main__":
     unittest.main()
