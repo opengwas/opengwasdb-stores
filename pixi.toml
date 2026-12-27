@@ -22,9 +22,6 @@ pip = "*"
 numpy = ">=1.26,<2.5"
 scipy = ">=1.11"
 pyyaml = "*"
-# repair-source streams through these executables; its task and tests both use the python feature.
-gawk = "*"
-gzip = "*"
 
 [feature.python.pypi-dependencies]
 # This repository's own Python code, installed editable (pyproject.toml, #257),

@@ -11,9 +11,11 @@ import json
 import math
 import tempfile
 import unittest
+import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from opengwasdb.stats import MISSING_STATISTICS
 from opengwasdb.readers.effect_source import RowCells, resolve_effect_source, row_statistics
 
 from manifest_generation import source_repair
@@ -236,6 +238,168 @@ class SourceRepair(unittest.TestCase):
         self.assertIn("more than 15%", error)
         self.assertFalse((self.dir / "neff-refused" / "A1.h.tsv.gz").exists())
 
+    def test_the_neff_guard_takes_its_median_over_frequencies_from_005_to_095(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="200", z_score="2.5", p_value="0.01", HetPVal="", odds_ratio="",
+                      ci_lower="", ci_upper="", beta="0.25")
+        # Four common rows give 2pq SE^2 = 1/200, which is Neff for 100 cases and 100 controls.
+        # Five rare rows (p=0.01, SE=0.1) give 0.000198: over all nine rows the median is theirs
+        # and the implied Neff is 5,051, far from 200. The rule reads only 0.05 <= p <= 0.95.
+        rows = [dict(common, standard_error="0.1", effect_allele_frequency="0.5") for _ in range(4)]
+        rows += [dict(common, standard_error="0.1", effect_allele_frequency="0.01") for _ in range(5)]
+        source = self.write_source(rows, "neff-rare.h.tsv.gz")
+        record, repaired = self.repair(source, "neff_z_to_log_or", "100", "100")
+        self.assertEqual(record["neff_precision_rows"], 4)
+        self.assertAlmostEqual(record["neff_observed"], 200.0)
+        self.assertEqual(len(repaired), 9)
+
+    def test_one_confidence_bound_is_blanked_alone_and_the_row_keeps_its_association(self) -> None:
+        path = self.dir / "one-bound.h.tsv.gz"
+        header = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "beta",
+                  "standard_error", "ci_lower", "effect_allele_frequency", "p_value")
+        with gzip.open(path, "wt", newline="") as handle:
+            handle.write("\t".join(header) + "\n")
+            handle.write("1\t10\tA\tG\t0.15\t0.3\t-0.15\t0.2\t0.05\n")
+        record, rows = self.repair(path, "linear_0_1", "25", "75")
+        # k=1/4: beta and SE times 16/3 are 0.8 and 1.6; the lone bound is no interval, so it goes.
+        self.assertAlmostEqual(float(rows[0]["beta"]), 0.8)
+        self.assertAlmostEqual(float(rows[0]["standard_error"]), 1.6)
+        self.assertEqual(rows[0]["ci_lower"], "")
+        self.assertEqual((rows[0]["chromosome"], rows[0]["p_value"]), ("1", "0.05"))
+        self.assertEqual(record["intervals_blanked_not_beta_scale"], 1)
+        statistics = row_statistics(resolve_effect_source(header), RowCells(
+            effect=float(rows[0]["beta"]), standard_error=float(rows[0]["standard_error"])))
+        self.assertAlmostEqual(statistics.se, 1.6)
+
+    def test_padded_numbers_are_numbers_and_engine_missing_tokens_are_missing(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="200", z_score="", odds_ratio="", HetPVal="", ci_lower="", ci_upper="")
+        source = self.write_source([
+            dict(common, beta=" 0.5 ", standard_error="0.1", effect_allele_frequency=" 0.5 ", p_value="0.05"),
+            dict(common, beta="0.5", standard_error="0.1", effect_allele_frequency=".", p_value="0.05"),
+        ], "padded-af.h.tsv.gz")
+        record, rows = self.repair(source, "per_genotype_sd")
+        # At p=1/2, sqrt(2p(1-p)) = sqrt(1/2): 0.5 and 0.1 become 0.7071... and 0.1414...
+        self.assertAlmostEqual(float(rows[0]["beta"]), 0.7071067811865476)
+        self.assertAlmostEqual(float(rows[0]["standard_error"]), 0.14142135623730953)
+        self.assertEqual(rows[0]["effect_allele_frequency"], " 0.5 ")
+        self.assertEqual((rows[1]["beta"], rows[1]["standard_error"]), ("", ""))
+        self.assertEqual((record["rows_scaled"], record["rows_blanked_no_frequency"]), (1, 1))
+
+        source = self.write_source([
+            dict(common, beta="1.959963984540054", standard_error="0.1", effect_allele_frequency="0.5",
+                 p_value=" 0.05 "),
+            dict(common, beta="0.5", standard_error="0.1", effect_allele_frequency="0.5", p_value="."),
+            dict(common, beta="0.5", standard_error="0.1", effect_allele_frequency="0.5", p_value="None"),
+            dict(common, beta=" 0 ", standard_error="0.1", effect_allele_frequency="0.5", p_value="0.5"),
+        ], "padded-p.h.tsv.gz")
+        record, rows = self.repair(source, "se_from_p")
+        self.assertEqual(rows[0]["standard_error"], "")
+        self.assertEqual([row["standard_error"] for row in rows[1:]], ["0.1", "0.1", "0.1"])
+        self.assertEqual(record["se_blanked"], 1)
+        self.assertEqual(record["se_retained_missing_p"], 2)
+        self.assertEqual(record["se_retained_invalid_p"], 0)
+        self.assertEqual(record["se_retained_beta_zero"], 1)
+
+    def test_unchanged_cells_and_rows_keep_their_bytes_and_line_endings(self) -> None:
+        path = self.dir / "crlf.h.tsv.gz"
+        lines = [
+            "\t".join(COLUMNS),
+            "1\t10\tA\tG\t1.959963984540054\t0.100\t1.7\t2.2\t0.20\t0.05\trs1\t1000\t19.6\t\t",
+            "2\t20\tC\tT\t0.30\t0.20\t0.10\t0.50\t0.30\t0\trs2\t1001\t1.5\t\t",
+            "3\t30\tA\tC\t0.40\t0.30\t0.20\t0.60\t0.40\t1\trs3\t1002\t1.3\t\t",
+        ]
+        raw = "\r\n".join(lines).encode() + b"\r\n"
+        with gzip.open(path, "wb") as handle:
+            handle.write(raw)
+        self.repair(path)
+        with gzip.open(self.dir / "out-se_from_p" / "A1.h.tsv.gz", "rb") as handle:
+            written = handle.read()
+        before, after = raw.split(b"\r\n"), written.split(b"\r\n")
+        self.assertEqual(len(after), len(before))
+        self.assertEqual(after[0], before[0])
+        self.assertEqual(after[1], b"1\t10\tA\tG\t1.959963984540054\t\t\t\t0.20\t0.05\trs1\t1000\t19.6\t\t")
+        self.assertEqual(after[2:], before[2:])
+
+    def test_a_repeat_with_another_review_fails_and_names_what_differs(self) -> None:
+        source = self.write_source([
+            dict(beta="0.15", standard_error="0.3", ci_lower="", ci_upper="",
+                 effect_allele_frequency="0.2", p_value="0.05", rsid="rs1", n="100", z_score="0.5",
+                 chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G"),
+        ])
+        out = self.dir / "repeat"
+        first = self.write_review([("A1", source, "linear_0_1", "25", "75", "PMID 1", "reviewed")])
+        self.assertEqual(self.invoke(first, out), (0, ""))
+        copy = sha256(out / "A1.h.tsv.gz")
+        self.assertEqual(self.invoke(first, out), (0, ""), "the same review again is already done")
+        revised = self.write_review([("A1", source, "linear_0_1", "50", "50", "PMID 1", "reviewed")])
+        code, error = self.invoke(revised, out)
+        self.assertEqual(code, 2)
+        self.assertIn("case_fraction", error)
+        reason = self.write_review([("A1", source, "linear_0_1", "25", "75", "PMID 1", "re-reviewed")])
+        code, error = self.invoke(reason, out)
+        self.assertEqual(code, 2)
+        self.assertIn("reason", error)
+        other = self.write_source([
+            dict(beta="0.25", standard_error="0.3", ci_lower="", ci_upper="",
+                 effect_allele_frequency="0.2", p_value="0.05", rsid="rs1", n="100", z_score="0.5",
+                 chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G"),
+        ], "other.h.tsv.gz")
+        moved = self.write_review([("A1", other, "linear_0_1", "25", "75", "PMID 1", "reviewed")])
+        code, error = self.invoke(moved, out)
+        self.assertEqual(code, 2)
+        self.assertIn("source_sha256", error)
+        self.assertEqual(sha256(out / "A1.h.tsv.gz"), copy)
+
+    def test_a_genome_wide_source_is_read_once_and_banded_across_processes(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="", odds_ratio="",
+                      ci_lower="", ci_upper="", effect_allele_frequency="0.5")
+        rows = [dict(common, beta=str(index / 1000), standard_error="0.02") for index in range(20_000)]
+        source = self.write_source(rows, "wide.h.tsv.gz")
+        opened: list[int] = []
+        original_open = source_repair._open_source
+
+        class Counting(io.RawIOBase):
+            def __init__(self, raw) -> None:
+                self.raw = raw
+
+            def readinto(self, buffer) -> int:
+                count = self.raw.readinto(buffer)
+                opened[-1] += count
+                return count
+
+            def readable(self) -> bool:
+                return True
+
+            def close(self) -> None:
+                self.raw.close()
+                super().close()
+
+        def counting(path):
+            opened.append(0)
+            return Counting(original_open(path))
+
+        # 2pq SE^2 = 0.5 * 0.0004 = 1/5000 is Neff for 2,500 cases and 2,500 controls.
+        table = self.write_review([("A1", source, "neff_z_to_log_or", "2500", "2500", "PMID 1", "reviewed")])
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(unittest.mock.patch.object(source_repair, "_open_source", counting))
+            stack.enter_context(unittest.mock.patch.object(source_repair, "BAND_BYTES", 8192))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            code = source_repair.main([str(table), "--out-dir", str(self.dir / "wide"), "--jobs", "4"])
+        self.assertEqual(code, 0)
+        self.assertEqual(opened, [source.stat().st_size], "one open, every byte read once")
+        summary = json.loads(output.getvalue().splitlines()[0])
+        self.assertGreater(summary["bands"], 50)
+        self.assertGreater(summary["processes"], 1)
+        with gzip.open(self.dir / "wide" / "A1.h.tsv.gz", "rt", newline="") as handle:
+            repaired = list(csv.DictReader(handle, delimiter="\t"))
+        self.assertEqual([float(row["beta"]) for row in repaired], [index / 500 for index in range(20_000)])
+
+    def test_missing_tokens_are_the_engines(self) -> None:
+        self.assertEqual(set(source_repair.MISSING_TOKENS), {token.encode() for token in MISSING_STATISTICS})
+
     def test_se_from_p_single_cohort_changes_only_hetpval_one_rows(self) -> None:
         common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
                       beta="1.959963984540054", odds_ratio="", standard_error="0.1",
@@ -272,23 +436,40 @@ class SourceRepair(unittest.TestCase):
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")
         rows = [dict(common, beta="0.1", odds_ratio="", standard_error="0.02",
                      ci_lower="-0.1", ci_upper="0.1", effect_allele_frequency="0.5") for _ in range(100_000)]
-        first, second = self.write_source(rows, "first.h.tsv.gz"), self.write_source(rows, "second.h.tsv.gz")
+        source = self.write_source(rows, "first.h.tsv.gz")
         out = self.dir / "shared"
-        reviews = [
-            source_repair.ReviewedRepair("A1", path, "per_genotype_sd", "", "", "PMID 1", "reviewed")
-            for path in (first, second)
-        ]
+        review = source_repair.ReviewedRepair("A1", source, "per_genotype_sd", "", "", "PMID 1", "reviewed")
         with ThreadPoolExecutor(2) as pool:
-            records = list(pool.map(lambda review: source_repair.repair_file(review, out), reviews))
+            records = list(pool.map(lambda review: source_repair.repair_file(review, out), [review, review]))
         record = json.loads((out / "A1.repair.json").read_text())
         self.assertEqual(record["output_sha256"], sha256(out / "A1.h.tsv.gz"))
-        self.assertIn(record["source_sha256"], {sha256(first), sha256(second)})
-        self.assertEqual(record["source_sha256"], records[0]["source_sha256"] if records[0]["source_sha256"] == record["source_sha256"] else records[1]["source_sha256"])
+        self.assertEqual(records, [record, record])
         complete = sha256(out / "A1.h.tsv.gz")
-        other = source_repair.ReviewedRepair("A1", second, "per_genotype_sd", "", "", "PMID 2", "another review")
-        outcome = source_repair.repair_file(other, out)
-        self.assertEqual(outcome["source_sha256"], record["source_sha256"])
+
+        # A copy made for another review, or from other source bytes, is not this one.
+        second = self.write_source(rows, "second.h.tsv.gz")
+        other = source_repair.ReviewedRepair("A1", source, "per_genotype_sd", "", "", "PMID 2", "another review")
+        with self.assertRaises(source_repair.RepairError) as raised:
+            source_repair.repair_file(other, out)
+        self.assertIn("source", str(raised.exception))
+        self.assertIn("reason", str(raised.exception))
+        moved = source_repair.ReviewedRepair("A1", second, "per_genotype_sd", "", "", "PMID 1", "reviewed")
+        with self.assertRaises(source_repair.RepairError) as raised:
+            source_repair.repair_file(moved, out)
+        self.assertIn("source_sha256", str(raised.exception))
         self.assertEqual(sha256(out / "A1.h.tsv.gz"), complete)
+
+        racing = self.dir / "racing"
+        outcomes = []
+        with ThreadPoolExecutor(2) as pool:
+            for future in [pool.submit(source_repair.repair_file, each, racing) for each in (review, moved)]:
+                try:
+                    outcomes.append(future.result()["source_sha256"])
+                except source_repair.RepairError as error:
+                    outcomes.append(str(error))
+        won = json.loads((racing / "A1.repair.json").read_text())["source_sha256"]
+        self.assertIn(won, outcomes, "the winner returns its own record")
+        self.assertEqual(sum("source_sha256" in outcome for outcome in outcomes), 1, "the loser fails")
 
     def test_se_from_p_keeps_rows_it_cannot_derive_and_records_every_kind(self) -> None:
         source = self.write_source([
