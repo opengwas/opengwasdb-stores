@@ -1148,10 +1148,13 @@ def split_roster(pipeline: Pipeline, sources: Sequence[Pipeline]) -> dict[str, t
     """
     listed = read_selection(pipeline.args.selection)
     holders: dict[str, list[str]] = {}
+    checksums: dict[tuple[str, str], str] = {}
     for source in sources:
         collection = source.config.base.source_collection_id
         for row in read_inventory(source.inventory_path):
             holders.setdefault(row.analysis_id, []).append(collection)
+            if row.sha256:
+                checksums[(collection, row.analysis_id)] = row.sha256
     declared = {
         a for entry in (*increment_declarations(pipeline, "replacements"), *increment_declarations(pipeline, "readmissions"))
         for a in entry["analysis_ids"]
@@ -1163,6 +1166,17 @@ def split_roster(pipeline: Pipeline, sources: Sequence[Pipeline]) -> dict[str, t
         problems.append(f"held by two Source Collections, so their source is ambiguous: {twice[:10]}")
     if off_roster := sorted(declared - set(listed)):
         problems.append(f"declared but not in the selection: {off_roster[:10]}")
+    # One file under two ids is one study twice, whichever collections hold it: alias review.
+    by_sum: dict[str, list[str]] = {}
+    for analysis_id in listed:
+        for collection in holders.get(analysis_id, ()):
+            if (collection, analysis_id) in checksums:
+                by_sum.setdefault(checksums[(collection, analysis_id)], []).append(f"{analysis_id} ({collection})")
+    if twins := [" and ".join(named) for named in by_sum.values() if len(named) > 1]:
+        problems.append(
+            f"whose files are the same bytes under two ids, which go to alias review, not in as two Analyses: "
+            f"{twins[:10]}"
+        )
     if problems:
         raise CandidateError(f"{pipeline.store_id}: the selection lists Analyses " + "; ".join(problems))
     return {

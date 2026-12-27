@@ -108,14 +108,18 @@ class SharedHybridIncrementTests(unittest.TestCase):
     def configure(self) -> None:
         """The parent's release config, before its base run: the fixture's own."""
 
-    def legacy_collection(self) -> Path:
-        """A second Source Collection, frozen, with a release config sharing the bundle's policy."""
+    def legacy_collection(self, twins: dict[str, Path] | None = None) -> Path:
+        """A second Source Collection, frozen, with a release config sharing the bundle's policy.
+
+        ``twins`` adds Analyses whose files are copies of the bytes they name."""
+        twins = twins or {}
         root = self.fixture.root / "legacy"
+        shutil.rmtree(root, ignore_errors=True)
         mirror = root / "mirror"
         mirror.mkdir(parents=True)
         acquired, described = [], []
-        for analysis_id in (*LEGACY_IDS, BOTH):
-            body = f"legacy-body-{analysis_id}\n".encode()
+        for analysis_id in (*LEGACY_IDS, BOTH, *twins):
+            body = twins[analysis_id].read_bytes() if analysis_id in twins else f"legacy-body-{analysis_id}\n".encode()
             data = mirror / f"{analysis_id}.h.tsv.gz"
             data.write_bytes(body)
             meta = mirror / f"{analysis_id}.h.tsv.gz-meta.yaml"
@@ -424,6 +428,14 @@ class SharedHybridIncrementTests(unittest.TestCase):
     def test_an_analysis_id_two_collections_hold_is_refused_naming_both(self) -> None:
         self.assertRefused(self.shared(("ieu-a-1", BOTH)), f"{BOTH} (gwas-catalog-ssf and {LEGACY})")
 
+    def test_the_same_bytes_under_two_ids_go_to_alias_review(self) -> None:
+        """A legacy copy of a GWAS Catalog file is one study, not two Analyses (review blocker 6)."""
+        acquired = {r["source_analysis_id"]: r for r in _read_tsv(self.fixture.acquisition_manifest_path)}
+        self.legacy_config = self.legacy_collection(twins={"ieu-a-9": Path(acquired["GCST90000005"]["location"])})
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-9")),
+                           "same bytes under two ids, which go to alias review, not in as two Analyses: "
+                           f"['GCST90000005 (gwas-catalog-ssf) and ieu-a-9 ({LEGACY})']")
+
     def test_an_id_no_collection_holds_and_a_collection_with_no_row_are_refused(self) -> None:
         self.assertRefused(self.shared((*self.ADDED, "ieu-a-99")), "not in any frozen Source Inventory: ['ieu-a-99']")
         self.assertRefused(self.shared(self.ADDED), "takes no Analysis from release-legacy.yaml")
@@ -569,6 +581,16 @@ class SharedHybridIncrementTests(unittest.TestCase):
         # Declaring the Store shared changes neither its resolver settings digest nor its routing.
         own = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
         self.assertEqual(candidate_workflow.release_settings_digest(own), receipt["resolver"]["settings_digest"])
+
+
+class TwinChecksumTests(unittest.TestCase):
+    """Emit refuses one file under two ids among an Increment's own rows, as among its bundle's."""
+
+    def test_rows_sharing_a_checksum_under_two_ids_are_named(self) -> None:
+        from manifest_generation.emit import _twin_checksums
+        table = "analysis_id\tchecksum\nA\tx\nB\ty\nC\tx\n"
+        self.assertEqual(_twin_checksums(table), ["A and C"])
+        self.assertEqual(_twin_checksums("analysis_id\tchecksum\nA\tx\nB\ty\n"), [])
 
 
 class MergeTablesTests(unittest.TestCase):
