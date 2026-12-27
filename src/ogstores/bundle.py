@@ -398,6 +398,13 @@ SPARSE_REGIONS_SIDECAR: str = "sidecars/sparse_regions.tsv"
 #: Analyses a completion fills. A completion phase is given its staged copy
 #: (``paths.not_imputed_path``) as ``--not-imputed``; the build phase never reads it.
 NOT_IMPUTED_SIDECAR: str = "sidecars/not_imputed.json"
+#: ``sidecars/source_repairs.tsv`` (ADR 0046 §9, #643): the repaired copies the bundle's rows read,
+#: one row per Analysis, each copy's checksum its row's ``checksum``. Manifest Generation writes it
+#: when any row reads one; an Increment's replacement from a repaired copy carries its row, and the
+#: fold creates the file in a bundle that has none. A forced rebuild of a release corrected by
+#: ``linear_0_1`` goes ahead only from the copy it names (``ogstores.amendment``).
+SOURCE_REPAIRS_SIDECAR: str = "sidecars/source_repairs.tsv"
+SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = ("analysis_id", "repair", "fault", "original_sha256", "sha256")
 #: The Build Recipe key binding it: ``not_imputed: {sha256: <64 lower-case hex>}``.
 NOT_IMPUTED_KEY: str = "not_imputed"
 #: How many row-level errors one sidecar reports before summarising the rest.
@@ -2102,6 +2109,48 @@ def _exclusion_reasons(bundle: Bundle) -> dict[str, str] | None:
     return {row[id_at]: row[reason_at] for row in body}
 
 
+def source_repairs_errors(
+    where: str, header: Sequence[str], body: Sequence[Sequence[str]], checksums: Mapping[str, str], scope: str
+) -> list[str]:
+    """Why a ``source_repairs.tsv`` table does not describe the rows whose checksums are `checksums`.
+
+    Exactly :data:`SOURCE_REPAIRS_COLUMNS`; one row per Analysis, each one of `scope` (the rows that
+    table's checksums come from), naming a repair, and naming its row's ``checksum`` as the copy.
+    """
+    if tuple(header) != SOURCE_REPAIRS_COLUMNS:
+        return [f"{where} has columns {list(header)}, not {list(SOURCE_REPAIRS_COLUMNS)}"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for cells in body:
+        record = dict(zip(header, cells))
+        analysis_id = record["analysis_id"]
+        if analysis_id in seen:
+            errors.append(f"{where}: {analysis_id!r} is named twice")
+        seen.add(analysis_id)
+        if analysis_id not in checksums:
+            errors.append(f"{where}: {analysis_id!r} is not {scope}")
+        elif record["sha256"] != checksums[analysis_id]:
+            errors.append(f"{where}: {analysis_id!r} names the copy {record['sha256']!r}, not its row's checksum "
+                          f"{checksums[analysis_id]!r}")
+        if not record["repair"].strip() or not record["original_sha256"].strip():
+            errors.append(f"{where}: {analysis_id!r} names no repair or no original checksum")
+    return errors
+
+
+def _check_source_repairs(bundle: Bundle) -> list[str]:
+    """Validate ``sidecars/source_repairs.tsv`` against ``analyses.tsv`` when the bundle carries one (#643)."""
+    path = bundle.root / SOURCE_REPAIRS_SIDECAR
+    if not path.is_file():
+        return []
+    header, body = read_sidecar_rows(path)
+    rows_header, rows = read_sidecar_rows(bundle.analyses_path)
+    if "analysis_id" not in rows_header or "checksum" not in rows_header:
+        return [f"{SOURCE_REPAIRS_SIDECAR}: analyses.tsv has no analysis_id and checksum to hold it to"]
+    id_at, checksum_at = rows_header.index("analysis_id"), rows_header.index("checksum")
+    checksums = {r[id_at]: r[checksum_at] for r in rows}
+    return source_repairs_errors(SOURCE_REPAIRS_SIDECAR, header, body, checksums, "an analyses.tsv row")
+
+
 def _check_quality_checks(
     bundle: Bundle, analyses: Callable[[], opengwasdb_analyses.AnalysesTable]
 ) -> list[str]:
@@ -2694,6 +2743,7 @@ def check(
         (QUALITY_CHECKS_SIDECAR, lambda: (_check_quality_checks(bundle, analyses), [])),
         (SPARSE_REGIONS_SIDECAR, lambda: (_check_sparse_regions(bundle), [])),
         (NOT_IMPUTED_SIDECAR, lambda: (_check_not_imputed(bundle), [])),
+        (SOURCE_REPAIRS_SIDECAR, lambda: (_check_source_repairs(bundle), [])),
         ("Column Map", lambda: _check_column_map(bundle, analyses)),
         ("increments", lambda: (_check_increments(bundle, registry_root), [])),
         ("increment transitions", lambda: (_check_increment_transitions(bundle, previous_status), [])),
@@ -2738,6 +2788,9 @@ __all__ = [
     "NotBuildableError",
     "RELEASE_REQUIRED_KEYS",
     "SPARSE_REGIONS_SIDECAR",
+    "SOURCE_REPAIRS_COLUMNS",
+    "SOURCE_REPAIRS_SIDECAR",
+    "source_repairs_errors",
     "NOT_IMPUTED_SIDECAR",
     "NOT_IMPUTED_KEY",
     "render_not_imputed",

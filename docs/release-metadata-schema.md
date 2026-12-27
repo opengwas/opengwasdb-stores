@@ -1509,7 +1509,17 @@ the shared filter does not write, so the same files give the same bytes.
 
 Path: `sidecars/source_repairs.tsv` (ADR 0046 §9, #643). One row per Analysis
 of the Selection whose file is a repaired copy, from its Acquisition Manifest
-lineage; written only when one is, so every other bundle carries what it did.
+lineage, named by the Store's `analysis_id`; written only when one is, so every
+other bundle carries what it did. `bundle.check()` holds each row to
+`analyses.tsv`: the Analysis is a row, named once, with a repair and the
+original's checksum, and `sha256` is that row's `checksum`.
+
+An Increment carries the rows of its own Analyses that read a repaired copy,
+held to its rows the same way. Its fold appends them, and creates the file in a
+bundle that has none; a replaced Analysis's old row goes, so a replacement from
+an unrepaired source takes its Analysis out of the record. A repair published
+through an Increment therefore leaves the bundle as rebuildable as a fresh
+generation.
 A forced rebuild of a release that `opengwasdb rescale-effects` corrected by
 `linear_0_1` goes ahead only when the corrected Analysis's row reads the copy
 this sidecar names (`ogstores.amendment`): its file holds the 0/1 effects

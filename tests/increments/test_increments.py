@@ -1675,5 +1675,125 @@ class TestCandidateGenerationCarriesReplacementsAndReadmissions(IncrementTestCas
         self.assertIn("declared but not in the selection: ['X1']", str(raised.exception))
 
 
+#: A repaired copy's record, as Manifest Generation writes it beside the rows (ADR 0046 §9).
+SOURCE_REPAIRS_HEADER = "analysis_id\trepair\tfault\toriginal_sha256\tsha256\n"
+
+
+def source_repairs(*analysis_ids: str, repair: str = "linear_0_1", seed: str = "repaired") -> str:
+    """``sidecars/source_repairs.tsv`` for `analysis_ids`, each read from its `repaired` copy."""
+    return SOURCE_REPAIRS_HEADER + "".join(
+        f"{a}\t{repair}\tlinear_0_1\t{row(a)['checksum']}\t{row(a, seed=seed)['checksum']}\n" for a in analysis_ids)
+
+
+class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
+    """A replacement from a repaired copy carries its `source_repairs.tsv` row into the bundle (#643).
+
+    The bundle's record of the repaired copies its rows read is what lets a forced rebuild of a release
+    `rescale-effects` corrected by `linear_0_1` go ahead (`amendment._rescaled_releases`), so a repair
+    published through an Increment must leave it there, as a fresh generation would.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.root = write_hybrid_bundle(self.registry, rows=[row("A1"), row("A2"), row("A3")])
+
+    def repair(self, number: int, analysis_id: str, sidecar: str | None = None) -> Path:
+        directory = write_increment(self.root, number, rows=[repaired(analysis_id)], erratum=ERRATUM,
+                                    replacements=[{**FAULT, "analysis_ids": [analysis_id]}])
+        (directory / "sidecars" / "source_repairs.tsv").write_text(
+            sidecar if sidecar is not None else source_repairs(analysis_id), encoding="utf-8")
+        b = self.load()
+        write_texts(directory, increment.superseded(b, increment.get(b, number)))
+        return directory
+
+    def rescaled(self, analysis_id: str) -> list[str]:
+        """The forced-rebuild refusal, with `analysis_id` recorded as rescaled by linear_0_1."""
+        held = next(r for r in read_rows(self.root / "analyses.tsv") if r["analysis_id"] == analysis_id)
+        before = (self.root / "validation.yaml").read_text(encoding="utf-8")
+        record = yaml.safe_load(before)
+        record["effect_scale_corrections"] = [{"release_id": "R1", "table": {"path": "t.tsv"}, "rescaled": [
+            {"analysis_id": analysis_id, "basis": "linear_0_1", "factor": 4.279,
+             "to": {k: held[k] for k in ("stored_effect_scale", "original_effect_scale", "sample_size_kind")}}]}]
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")
+        try:
+            return amendment._rescaled_releases(self.load())
+        finally:  # the history is the question's, not the bundle's
+            (self.root / "validation.yaml").write_text(before, encoding="utf-8")
+
+    def test_a_repair_replacement_creates_the_sidecar_and_leaves_the_bundle_rebuildable(self) -> None:
+        self.assertIn("names no linear_0_1 copy", " ".join(self.rescaled("A1")))
+        directory = self.repair(1, "A1")
+        self.assertEqual(self.errors(), [])
+        accept(directory)
+        publish(self.root, 1, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        self.assertEqual((self.root / "sidecars" / "source_repairs.tsv").read_text(), source_repairs("A1"))
+        self.assertEqual(self.rescaled("A1"), [])
+
+    def test_a_later_repair_adds_its_row_and_a_second_repair_of_one_analysis_takes_its_place(self) -> None:
+        accept(self.repair(1, "A1"))
+        publish(self.root, 1, self.artifacts)
+        accept(self.repair(2, "A3"))
+        publish(self.root, 2, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        self.assertEqual((self.root / "sidecars" / "source_repairs.tsv").read_text(),
+                         source_repairs("A1") + source_repairs("A3").removeprefix(SOURCE_REPAIRS_HEADER))
+        directory = write_increment(self.root, 3, rows=[repaired("A1", checksum=row("A1", seed="again")["checksum"])],
+                                    erratum=ERRATUM, replacements=[{**FAULT, "analysis_ids": ["A1"]}])
+        again = source_repairs("A1", seed="again").replace(row("A1")["checksum"], row("A1", seed="repaired")["checksum"])
+        (directory / "sidecars" / "source_repairs.tsv").write_text(again, encoding="utf-8")
+        b = self.load()
+        write_texts(directory, increment.superseded(b, increment.get(b, 3)))
+        accept(directory)
+        publish(self.root, 3, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        held = read_rows(self.root / "sidecars" / "source_repairs.tsv")
+        self.assertEqual([(r["analysis_id"], r["sha256"]) for r in held],
+                         [("A3", row("A3", seed="repaired")["checksum"]), ("A1", row("A1", seed="again")["checksum"])])
+
+    def test_a_replacement_from_an_unrepaired_source_takes_its_row_out_of_the_record(self) -> None:
+        accept(self.repair(1, "A1"))
+        accept_and_publish = (lambda n: (accept(self.root / "increments" / f"{n:04d}"), publish(self.root, n, self.artifacts)))
+        publish(self.root, 1, self.artifacts)
+        accept(self.repair(2, "A3"))
+        publish(self.root, 2, self.artifacts)
+        directory = write_increment(self.root, 3, rows=[repaired("A1", checksum=row("A1", seed="upstream")["checksum"])],
+                                    erratum=ERRATUM, replacements=[{**FAULT, "analysis_ids": ["A1"]}])
+        b = self.load()
+        write_texts(directory, increment.superseded(b, increment.get(b, 3)))
+        accept_and_publish(3)
+        self.assertEqual(self.errors(), [])
+        self.assertEqual([r["analysis_id"] for r in read_rows(self.root / "sidecars" / "source_repairs.tsv")], ["A3"])
+
+    def test_a_record_with_another_header_or_for_other_bytes_is_refused(self) -> None:
+        cases = (
+            ("analysis_id\trepair\tsha256\nA1\tlinear_0_1\tx\n", "source_repairs.tsv"),
+            (source_repairs("A1", seed="other"), "not its row's checksum"),
+            (source_repairs("A1") + source_repairs("Z9").removeprefix(SOURCE_REPAIRS_HEADER), "'Z9'"),
+        )
+        for text, fragment in cases:
+            with self.subTest(fragment=fragment):
+                shutil.rmtree(self.root / "increments", ignore_errors=True)
+                self.repair(1, "A1", text)
+                self.assert_refused(fragment)
+
+    def test_the_bundles_own_record_is_checked_against_its_rows(self) -> None:
+        (self.root / "sidecars" / "source_repairs.tsv").write_text(source_repairs("A2"), encoding="utf-8")
+        self.assert_refused("sidecars/source_repairs.tsv: 'A2'")
+        (self.root / "sidecars" / "source_repairs.tsv").write_text(
+            source_repairs("A2", seed="a"), encoding="utf-8")
+        self.assertEqual(self.errors(), [])
+
+    def test_the_emit_carries_the_record_into_a_bundle_that_has_none(self) -> None:
+        texts = table_texts([repaired("A1")])
+        sidecars = {k.removeprefix("sidecars/"): v for k, v in texts.items() if k.startswith("sidecars/")}
+        candidate = increment_candidate(
+            analyses_tsv=texts["analyses.tsv"], sidecars={**sidecars, "source_repairs.tsv": source_repairs("A1")},
+            selection=("A1",), require_added=(), replacements=({**FAULT, "analysis_ids": ["A1"]},), erratum=ERRATUM)
+        emitted = emitter.emit_increment(candidate, self.registry)
+        self.assertEqual((emitted / "sidecars" / "source_repairs.tsv").read_text(), source_repairs("A1"))
+        self.assertEqual(self.errors(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

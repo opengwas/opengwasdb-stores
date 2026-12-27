@@ -93,6 +93,7 @@ from manifest_generation.candidate_workflow import (
     CandidateTables,
     account_records,
     acquisition_evidence,
+    bundle_source_repairs,
     apply_release_policy,
     build_candidate_tables,
     build_resolution_receipt,
@@ -733,7 +734,8 @@ def stage_render(
             reason=pipeline.args.reason,
             commands=tuple(commands),
             analyses_tsv=tables.analyses_tsv,
-            sidecars=sidecars,
+            # A replacement from a repaired copy carries its record, so the bundle stays rebuildable (#643).
+            sidecars=sidecars | bundle_source_repairs(tables.acquisition_evidence, tables.analyses_tsv),
             generator_version=generator_version,
             source_snapshot={
                 "inventory_snapshot_id": pipeline.config.base.inventory_snapshot_id,
@@ -790,6 +792,7 @@ def stage_render(
             completion=pipeline.config.completion,
         ),
         sidecars=sidecars | dict(tables.acquisition_evidence)
+        | bundle_source_repairs(tables.acquisition_evidence, tables.analyses_tsv)
         | render_not_imputed_sidecar(pipeline.config, tables.analyses_tsv),
     )
     write_rendered(candidate, pipeline.rendered_path)

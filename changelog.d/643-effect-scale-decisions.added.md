@@ -16,4 +16,7 @@
 - **A forced rebuild of a rescaled release goes ahead once its bundle applies the correction.**
   Each rescaled row must carry the corrected scale columns. A `linear_0_1` row must also read
   the repaired copy that the bundle's new `sidecars/source_repairs.tsv` names. GCST90029005 is
-  refused when built from its original file (x4.279).
+  refused when built from its original file (x4.279). `bundle-check` holds that record to
+  `analyses.tsv`. An Increment's replacement from a repaired copy carries its row, and the fold
+  adds it, creating the file if the bundle has none, so a repair published as an Increment leaves
+  the bundle rebuildable.

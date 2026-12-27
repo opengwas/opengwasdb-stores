@@ -420,6 +420,21 @@ class EffectScaleDecisionTests(unittest.TestCase):
         self.assertFalse((plain.fixture.registry_root / STORE_ID / amendment.SOURCE_REPAIRS_SIDECAR).exists())
 
 
+class BundleSourceRepairsTests(unittest.TestCase):
+    """The record a bundle or Increment carries: its own Analyses, by the Store's ids (#643)."""
+
+    def test_it_keeps_the_emitted_analyses_under_their_store_ids(self) -> None:
+        from manifest_generation.candidate_workflow import SOURCE_REPAIRS_COLUMNS, bundle_source_repairs
+        head = "\t".join(SOURCE_REPAIRS_COLUMNS) + "\n"
+        evidence = {"source_repairs.tsv": head + "S1\tlinear_0_1\tf\t" + "a" * 64 + "\t" + "b" * 64 + "\n"
+                    + "S2\tse_from_p\tf\t" + "c" * 64 + "\t" + "d" * 64 + "\n"}
+        analyses = "analysis_index\tanalysis_id\tsource_analysis_id\n0\tOGS-A\tS1\n1\tOGS-B\tS3\n"
+        self.assertEqual(bundle_source_repairs(evidence, analyses),
+                         {"source_repairs.tsv": head + "OGS-A\tlinear_0_1\tf\t" + "a" * 64 + "\t" + "b" * 64 + "\n"})
+        self.assertEqual(bundle_source_repairs(evidence, analyses.replace("S1", "S4")), {})
+        self.assertEqual(bundle_source_repairs({}, analyses), {})
+
+
 class CommittedTablesTests(unittest.TestCase):
     """OGS-00011's tables are the owner's review, and a rebuild under them is what the rescale gave."""
 
