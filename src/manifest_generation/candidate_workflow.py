@@ -60,7 +60,7 @@ from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 import yaml
 
@@ -111,9 +111,11 @@ from manifest_generation.source_inventory import (
     duplicate_content_groups,
 )
 from manifest_generation.p_value_tests import (
+    AncestryAdmission,
     DirectionCheck,
     EffectScaleDecision,
     ScaleScreen,
+    read_ancestry_admissions,
     read_direction_checks,
     read_scale_screen,
     ReviewedTableError,
@@ -379,6 +381,9 @@ POLICY_EXCLUSION_CATEGORIES: Mapping[str, str] = {
     # The owner ordered it out (release_policy.reviewed_exclusions, #643): a paper review's
     # removal, or a joint test, whose record cannot be trusted to hold it back.
     "reviewed_exclusion": "review",
+    # Its Source Ancestry Label is mixed or names another ancestry, and no
+    # release_policy.ancestry_admissions row admits the file (ADR 0046 §5, #647).
+    "ancestry_label_unreviewed": "ancestry",
 }
 
 
@@ -581,6 +586,11 @@ class CandidateConfiguration:
     #: DirectionCheck``. A panel-filled Analysis is admitted only on its row's comparison.
     direction_checks_path: Path | None = None
     direction_checks: Mapping[str, DirectionCheck] = field(default_factory=dict)
+    #: ``release_policy.ancestry_admissions`` and its rows (ADR 0046 §5): ``analysis_id ->
+    #: AncestryAdmission``. An Analysis whose source label disagrees enters a single-ancestry
+    #: Hybrid only on a row for the file it is read from.
+    ancestry_admissions_path: Path | None = None
+    ancestry_admissions: Mapping[str, AncestryAdmission] = field(default_factory=dict)
     #: ``release_policy.effect_scale_screen`` (ADR 0046 §9): ``analysis_id -> ScaleScreen``, the
     #: screen's verdict for the file it read, which a new Analysis needs before it is resolved.
     effect_scale_screen_path: Path | None = None
@@ -693,6 +703,8 @@ def candidate_configuration(base: ReleaseConfig, repo_root: Path) -> CandidateCo
         reviewed_exclusions=_reviewed(read_reviewed_exclusions, base.reviewed_exclusions_path),
         direction_checks_path=base.direction_checks_path,
         direction_checks=_reviewed(read_direction_checks, base.direction_checks_path),
+        ancestry_admissions_path=base.ancestry_admissions_path,
+        ancestry_admissions=_reviewed(read_ancestry_admissions, base.ancestry_admissions_path),
         effect_scale_screen_path=base.effect_scale_screen_path,
         effect_scale_screen=_reviewed(read_scale_screen, base.effect_scale_screen_path),
     )
@@ -1088,6 +1100,10 @@ class AnalysisMetadata:
     context: str = ""
     #: The probe the Analysis reads in a BESD file set (``source_probe_id``, #291).
     source_probe_id: str = ""
+    #: The unit the source states its effects in (``original_effect_scale``, #647): ``None`` when
+    #: the table does not carry the column, so the method tier's says it; blank when it does and
+    #: the source states none.
+    original_effect_scale: str | None = None
     #: The Store's Analysis id, when the table declares one (``analysis_id``,
     #: #288). Blank means the pipeline's default, ``analysis_id`` above: a Source
     #: Collection whose ids are namespaced, or otherwise not its source's, says
@@ -1171,6 +1187,8 @@ def read_analysis_metadata(
             tissue=row.get("tissue", ""),
             context=row.get("context", ""),
             source_probe_id=row.get("source_probe_id", ""),
+            original_effect_scale=(row.get("original_effect_scale", "")
+                                   if "original_effect_scale" in table.columns else None),
             acquisition_repair=_acquisition_repair(acquired, analysis_id),
             acquisition_lineage=acquired.entry(analysis_id).lineage if analysis_id in acquired else None,
             **{column: row.get(column, "") for column in ANALYSIS_TARGETS_COLUMNS[1:]},
@@ -1563,6 +1581,7 @@ def source_keyed_policy(
         ("hits_decisions", config.hits_decisions),
         ("reviewed_exclusions", config.reviewed_exclusions),
         ("direction_checks", config.direction_checks),
+        ("ancestry_admissions", config.ancestry_admissions),
     ):
         unknown = sorted(set(listed) - set(by_registry))
         if unknown and refuse_unknown:
@@ -1584,6 +1603,7 @@ def source_keyed_policy(
         hits_decisions=rekey(config.hits_decisions),
         reviewed_exclusions=rekey(config.reviewed_exclusions),
         direction_checks=rekey(config.direction_checks),
+        ancestry_admissions=rekey(config.ancestry_admissions),
         # A screen covers more than a release reads: rows outside it are dropped, never refused.
         effect_scale_screen=rekey(config.effect_scale_screen),
     )
@@ -1745,6 +1765,35 @@ def scale_verdict_refusal(
     )
 
 
+def original_effect_scale(analysis_id: str, resolved: Any, tier: Any, config: CandidateConfiguration) -> str:
+    """The unit of the source's effects as ``analyses.tsv`` reports it (#647).
+
+    A reviewed effect-scale decision's (its tier says it); else the Source Metadata Table's
+    ``original_effect_scale``, when the collection carries that column; else the method tier's.
+    """
+    if analysis_id in config.effect_scale_decisions:
+        return tier.original_effect_scale
+    stated = getattr(resolved, "original_effect_scale", None)
+    return tier.original_effect_scale if stated is None else stated
+
+
+def original_unit_refusal(analysis_id: str, resolved: Any, config: CandidateConfiguration) -> str:
+    """Why an Analysis cannot be resolved without the unit of its effects, else blank (#647).
+
+    A collection whose Source Metadata Table carries ``original_effect_scale`` says each
+    Analysis's unit; a blank one is not filled with the method tier's default, which would
+    state a unit no source gave, so the Analysis is not resolved until a unit or a reviewed
+    effect-scale decision is recorded.
+    """
+    if analysis_id in config.effect_scale_decisions or resolved is None:
+        return ""
+    if getattr(resolved, "original_effect_scale", None) == "":
+        return (f"{analysis_id}: its source states no readable unit for its effects (original_effect_scale is "
+                "blank), and no release_policy.effect_scale_decisions row decides it; the unit is never a "
+                "default (#647)")
+    return ""
+
+
 def derive_resolver_manifest(
     rows: Sequence[SourceInventoryRow],
     config: CandidateConfiguration,
@@ -1794,6 +1843,7 @@ def derive_resolver_manifest(
         tier = decided_tier(row.analysis_id, tier, config)
         if gated:
             refusal = refusal or scale_verdict_refusal(row, tier.stored_effect_scale, config, published or {})
+        refusal = refusal or original_unit_refusal(row.analysis_id, resolved, config)
         sample_size, _, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
         fill = analysis_panel_fill(row, resolved)
@@ -2360,8 +2410,11 @@ COLLECTION_TABLES: tuple[str, ...] = (
     "effect_placeholder_exclusions", "p_value_tests", "sample_size_column_exclusions",
     "maf_threshold_overrides", "case_count_overrides", "not_imputed",
     "effect_scale_decisions", "hits_decisions", "reviewed_exclusions", "direction_checks",
-    "effect_scale_screen",
+    "effect_scale_screen", "ancestry_admissions",
 )
+#: Collection tables newer than the receipts already published: recorded only where a release names
+#: one, so the digest of a collection that names none is the one its receipts already carry.
+RECORDED_WHEN_NAMED: tuple[str, ...] = ("ancestry_admissions",)
 
 
 def _plain(value: Any) -> Any:
@@ -2501,12 +2554,14 @@ def collection_policy(config: CandidateConfiguration) -> dict[str, Any]:
         "reviewed_exclusions": base.reviewed_exclusions_path,
         "direction_checks": base.direction_checks_path,
         "effect_scale_screen": base.effect_scale_screen_path,
+        "ancestry_admissions": base.ancestry_admissions_path,
     }
     column_map = column_map_binding(config)
     return _plain({
         "tables": {
             name: {"path": paths[name], "sha256": sha256_file(paths[name])} if paths[name] else None
             for name in COLLECTION_TABLES
+            if paths[name] or name not in RECORDED_WHEN_NAMED
         },
         "column_map": column_map,
         "defaults": dict(sorted(config.defaults.items())),
@@ -3725,6 +3780,39 @@ class AnalysisOutcome:
         return self.maf_threshold != "NaN"
 
 
+#: Imprecise Source Ancestry Labels that say nothing about the sample (it was not reported, or
+#: fell in no named category): no disagreement with any fit. Every other imprecise label is
+#: mixed or spans several super-populations (ADR 0046 §5).
+UNREPORTED_SOURCE_LABELS: frozenset[str] = frozenset({"NR/Unknown", "Other"})
+
+
+@dataclass(frozen=True)
+class SourceLabelRule:
+    """ADR 0046 §5 for a single-ancestry Hybrid: which source labels a fit alone does not overrule."""
+
+    target: str
+    imprecise: frozenset[str]
+
+    def disagreement(self, resolved: "AnalysisMetadata") -> str:
+        """How `resolved`'s source label disagrees with the Selection's ancestry, or blank."""
+        label = resolved.source_ancestry_label
+        named = resolved.source_superpopulation
+        if named and named != self.target:
+            return f"{label!r} names {named}"
+        if not named and label in self.imprecise and label not in UNREPORTED_SOURCE_LABELS:
+            return f"{label!r} is mixed"
+        return ""
+
+
+def source_label_rule(config: CandidateConfiguration) -> SourceLabelRule | None:
+    """The §5 rule of a single-ancestry Hybrid, or ``None`` for any other Store (ADR 0046 §5)."""
+    if config.base.build.layout != "hybrid" or config.target_ancestry == quality_checks.MULTI_ANCESTRY_SELECTION:
+        return None
+    from manifest_generation.source_ancestry import load_imprecise_source_labels
+
+    return SourceLabelRule(config.target_ancestry, frozenset(load_imprecise_source_labels(REPO_ROOT)))
+
+
 def apply_release_policy(
     rows: Sequence[SourceInventoryRow],
     config: CandidateConfiguration,
@@ -3732,6 +3820,7 @@ def apply_release_policy(
     records: Mapping[str, Mapping[str, Any]],
     manifest_rows: Sequence[ResolverRow] = (),
     admitted_on: Mapping[str, str] | None = None,
+    published: Collection[str] = (),
 ) -> list[AnalysisOutcome]:
     """Decide membership for every selected ready Analysis, with a reason.
 
@@ -3763,6 +3852,9 @@ def apply_release_policy(
     ``fingerprint_digest`` of the Resolution Record it was admitted on
     (:func:`manifest_generation.generate_candidate.admitted_fingerprints`). Only
     that record may stand without the Top Hits counts (#643).
+
+    ``published`` names the Analyses the published Store admits: a published row is not judged
+    again by a rule newer than it, the source-label rule of ADR 0046 §5 (#647).
     """
     if config.require_maf_filtered and not manifest_rows:
         raise CandidateError(
@@ -3774,6 +3866,8 @@ def apply_release_policy(
     # Increment's roster is narrower than the tables, which also name its parent's Analyses.
     config = source_keyed_policy(rows, config, metadata, refuse_unknown=False)
     declaration_by_id = {row.analysis_id: row for row in manifest_rows}
+    published = set(published) | set(admitted_on or {})
+    label_rule = source_label_rule(config)
     outcomes: list[AnalysisOutcome] = []
     for row in rows:
         if not row.ready:
@@ -3787,6 +3881,7 @@ def apply_release_policy(
                 config=config,
                 declaration=declaration_by_id.get(row.analysis_id),
                 admitted_on=(admitted_on or {}).get(row.analysis_id),
+                label_rule=None if row.analysis_id in published else label_rule,
             )
         except quality_checks.QualityCheckError as exc:
             raise CandidateError(str(exc)) from exc
@@ -3840,6 +3935,7 @@ def _decide(
     config: CandidateConfiguration,
     declaration: ResolverRow | None = None,
     admitted_on: str | None = None,
+    label_rule: "SourceLabelRule | None" = None,
 ) -> AnalysisOutcome:
     """One Analysis's membership: release policy, with Quality Checks in its slots.
 
@@ -3986,6 +4082,21 @@ def _decide(
                 failed, assigned=assigned, method=SOURCE_TRUSTED_NO_AF if panel else "af_assigned"
             )
         return excluded_by(failed)
+    # ADR 0046 §5: a fit to the Selection's ancestry does not admit an Analysis whose source label
+    # is mixed or names another ancestry; a reviewer's row for the file read does.
+    disagreeing = label_rule.disagreement(resolved) if label_rule is not None else ""
+    if disagreeing:
+        admission = config.ancestry_admissions.get(row.analysis_id)
+        if admission is None or admission.source_sha256 != row.sha256:
+            why = ("no release_policy.ancestry_admissions row names it" if admission is None else
+                   f"its release_policy.ancestry_admissions row is for {admission.source_sha256}, not the file read, "
+                   f"{row.sha256}")
+            return make(
+                included=False, reason="ancestry_label_unreviewed",
+                detail=f"its source label {disagreeing}, so its fit to {config.target_ancestry} alone does not admit "
+                       f"it, and {why} (ADR 0046 §5)",
+                assigned=assigned, method=SOURCE_TRUSTED_NO_AF if panel else "af_assigned",
+            )
     # A warning-level Assigned Ancestry result is a declared policy that keeps
     # the Analysis: #287's source-trusted assignment takes the Source Metadata
     # Table's super-population, while #290's keeps it unassigned. A
@@ -4620,7 +4731,7 @@ def _analyses_row(
         "source_ancestry_label": resolved.source_ancestry_label,
         "assigned_ancestry": outcome.assigned_ancestry,
         "ancestry_assignment_method": outcome.ancestry_assignment_method,
-        "original_effect_scale": tier.original_effect_scale,
+        "original_effect_scale": original_effect_scale(row.analysis_id, resolved, tier, config),
         "original_sd": outcome.original_sd,
         "original_sd_method": outcome.original_sd_method,
         "stored_effect_scale": outcome.stored_effect_scale,

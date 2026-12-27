@@ -390,6 +390,16 @@ class LegacyOpenGwasAdapterTest(unittest.TestCase):
                          [("case-control", "log_or", "", "900"), ("quantitative", "", "", "800")])
         self.assertEqual(derived.missing["case_control_counts"], ["ieu-b-1"])
 
+    def test_the_unit_of_the_original_effects_is_the_sources_and_never_a_default(self) -> None:
+        """ieu-b-38 is in mm Hg: its original effects are not SD, whatever is stored (#647 review)."""
+        units = {"ieu-b-1": "mm Hg", "ieu-b-2": "SD (cm)", "ieu-b-3": "log odds", "ieu-b-4": "",
+                 "ieu-b-5": "arbitrary score", "ieu-b-6": "years", "ieu-b-7": "beta_bolt"}
+        derived = self.derive([{"analysis_id": a} for a in units], [{"id": a, "unit": u} for a, u in units.items()])
+        self.assertEqual({row["source_analysis_id"]: row["original_effect_scale"] for row in derived.rows},
+                         {"ieu-b-1": "mmHg", "ieu-b-2": "sd", "ieu-b-3": "log_or", "ieu-b-4": "",
+                          "ieu-b-5": "", "ieu-b-6": "years", "ieu-b-7": ""})
+        self.assertEqual(derived.missing["original_effect_scale"], ["ieu-b-4", "ieu-b-5", "ieu-b-7"])
+
     def test_a_study_without_json_takes_the_catalogue_and_one_in_neither_is_named(self) -> None:
         derived = self.derive([{"analysis_id": "ieu-b-9"}], [],
                               triage=[{"id": "ieu-b-9", "population": "European", "author": "Doe J",

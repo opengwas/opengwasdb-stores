@@ -136,12 +136,17 @@ class SharedHybridIncrementTests(unittest.TestCase):
     def configure(self) -> None:
         """The parent's release config, before its base run: the fixture's own."""
 
-    def legacy_collection(self, twins: dict[str, Path] | None = None, lifted: tuple[str, ...] = ()) -> Path:
+    def legacy_collection(self, twins: dict[str, Path] | None = None, lifted: tuple[str, ...] = (),
+                          labels: dict[str, tuple[str, str]] | None = None,
+                          units: dict[str, str] | None = None) -> Path:
         """A second Source Collection, frozen, with a release config sharing the bundle's policy.
 
         ``twins`` adds Analyses whose files are copies of the bytes they name; ``lifted`` names
-        Analyses whose files were converted from GRCh37, each with its conversion receipt."""
+        Analyses whose files were converted from GRCh37, each with its conversion receipt; ``labels``
+        gives an Analysis another Source Ancestry Label and super-population; ``units`` writes the
+        ``original_effect_scale`` column, each Analysis's unit (blank where not given)."""
         twins = twins or {}
+        labels = labels or {}
         root = self.fixture.root / "legacy"
         shutil.rmtree(root, ignore_errors=True)
         mirror = root / "mirror"
@@ -162,8 +167,10 @@ class SharedHybridIncrementTests(unittest.TestCase):
             described.append({
                 "source_analysis_id": analysis_id, "source_trait_label": f"Legacy trait {analysis_id}",
                 "source_trait_ontology_id": "http://purl.obolibrary.org/obo/MONDO_0005148",
-                "source_trait_ontology_label": f"mapped {analysis_id}", "source_ancestry_label": "European",
-                "source_superpopulation": "EUR", "study_design": "quantitative", "sample_size": "20000",
+                "source_trait_ontology_label": f"mapped {analysis_id}",
+                "source_ancestry_label": labels.get(analysis_id, ("European", "EUR"))[0],
+                "source_superpopulation": labels.get(analysis_id, ("European", "EUR"))[1],
+                "study_design": "quantitative", "sample_size": "20000",
                 "n_cases": "", "n_controls": "", "genotyping_technology": "", "publication_pmid": "23456789",
                 "first_author": "Author B", "store_key": STORE_KEY,
             })
@@ -180,7 +187,11 @@ class SharedHybridIncrementTests(unittest.TestCase):
         # JSON cells are written as they are: the connector reads no quoting.
         acquisition.write_text("".join("\t".join(r) + "\n" for r in [
             columns, *([row.get(c, "") for c in columns] for row in acquired)]), encoding="utf-8")
-        _write_tsv(metadata, list(SOURCE_METADATA_HEADER), described)
+        if units is not None:
+            for row in described:
+                row["original_effect_scale"] = units.get(row["source_analysis_id"], "")
+        _write_tsv(metadata, list(SOURCE_METADATA_HEADER) + (["original_effect_scale"] if units is not None else []),
+                   described)
         inventory = root / "inventory"
         inventory.mkdir()
         frozen = freeze_connectors(
@@ -332,6 +343,55 @@ class SharedHybridIncrementTests(unittest.TestCase):
         complete = next(step for step in planned.steps if step.name.endswith("-complete"))
         self.assertEqual(complete.argv[complete.argv.index("--not-imputed") + 1], str(carried))
         self.assertIn(carried, complete.inputs)
+
+    def test_a_disagreeing_source_label_needs_a_reviewers_admission_of_its_file(self) -> None:
+        """ADR 0046 §5: a fit to EUR does not admit a Mixed or an East Asian label on its own (#647)."""
+        self.legacy_config = self.legacy_collection(labels={"ieu-a-1": ("Mixed", ""), "ieu-a-3": ("East Asian", "EAS")})
+        outcomes = json.loads(self.fixture.outcomes_path.read_text(encoding="utf-8"))
+        outcomes["ieu-a-3"] = {"assigned_ancestry": "EUR"}
+        self.fixture.outcomes_path.write_text(json.dumps(outcomes), encoding="utf-8")
+        result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-3"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "analyses.tsv")}
+        excluded = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "sidecars" / "exclusions.tsv")}
+        for analysis_id, said in (("ieu-a-1", "'Mixed' is mixed"), ("ieu-a-3", "'East Asian' names EAS")):
+            self.assertEqual(rows[analysis_id]["exclude_from_build"], "true")
+            self.assertEqual(excluded[analysis_id]["reason"], "ancestry_label_unreviewed")
+            self.assertIn(said, excluded[analysis_id]["detail"])
+        shutil.rmtree(self.bundle_dir / "increments")
+
+        # A row for the file read admits it; a row for other bytes does not.
+        sha = {r.analysis_id: r.sha256 for r in read_inventory(
+            self.fixture.root / "legacy" / "inventory" / f"{LEGACY_SNAPSHOT}.tsv")}
+        table = self.fixture.root / "legacy" / "ancestry-admissions.tsv"
+        _write_tsv(table, ["analysis_id", "source_sha256", "source", "reason"], [
+            {"analysis_id": "ieu-a-1", "source_sha256": sha["ieu-a-1"], "source": "owner (fixture)",
+             "reason": "the paper analysed its non-European samples apart"},
+            {"analysis_id": "ieu-a-3", "source_sha256": "0" * 64, "source": "owner (fixture)",
+             "reason": "another file"}])
+        _edit_config(self.legacy_config, lambda d: d["release_policy"].update(ancestry_admissions=str(table)))
+        result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-3"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "analyses.tsv")}
+        self.assertEqual(rows["ieu-a-1"]["exclude_from_build"], "")
+        self.assertEqual(rows["ieu-a-1"]["assigned_ancestry"], "EUR")
+        self.assertEqual(rows["ieu-a-3"]["exclude_from_build"], "true")
+        detail = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "sidecars" / "exclusions.tsv")}
+        self.assertIn("is for " + "0" * 64, detail["ieu-a-3"]["detail"])
+
+    def test_the_sources_own_unit_is_reported_and_a_blank_one_is_never_defaulted(self) -> None:
+        """ieu-b-38's effects are in mm Hg, not SD: the source's unit is reported apart from the stored scale (#647)."""
+        self.legacy_config = self.legacy_collection(units={"ieu-a-1": "mmHg", "ieu-a-3": ""})
+        result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-3"))
+        self.assertRefused(result, "ieu-a-3: its source states no readable unit")
+        self.assertNotIn("ieu-a-1:", result.stderr)
+
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "analyses.tsv")}
+        self.assertEqual((rows["ieu-a-1"]["original_effect_scale"], rows["ieu-a-1"]["stored_effect_scale"]), ("mmHg", "sd"))
+        # A collection that does not carry the column reports its method tier's, as before.
+        self.assertEqual(rows["GCST90000004"]["original_effect_scale"], "log_or")
 
     def test_a_lifted_source_carries_its_conversion_into_the_increment_and_the_fold(self) -> None:
         """The conversion receipt is bound in acquisition and its lift reaches the bundle (ADR 0046 §3, blocker 7)."""
@@ -1173,6 +1233,7 @@ class SharedPolicyCoverageTests(unittest.TestCase):
         "maf_threshold_overrides_path": "tables", "case_count_overrides_path": "tables", "not_imputed_path": "tables",
         "effect_scale_decisions_path": "tables", "hits_decisions_path": "tables", "reviewed_exclusions_path": "tables",
         "direction_checks_path": "tables", "effect_scale_screen_path": "tables",
+        "ancestry_admissions_path": "tables",
     }
     #: field -> why it is no admission rule.
     NOT_ADMISSION = {
@@ -1222,7 +1283,15 @@ class SharedPolicyCoverageTests(unittest.TestCase):
         for name, key in self.COLLECTION.items():
             with self.subTest(field=name):
                 self.assertIn(key, own)
-        self.assertEqual(set(own["tables"]), set(candidate_workflow.COLLECTION_TABLES))
+        # A table newer than the published receipts is recorded only where a release names one, so
+        # the digest of a collection that names none is unchanged (#647).
+        self.assertEqual(set(own["tables"]),
+                         set(candidate_workflow.COLLECTION_TABLES) - set(candidate_workflow.RECORDED_WHEN_NAMED))
+        table = self.fixture.root / "ancestry-admissions.tsv"
+        table.write_text("analysis_id\tsource_sha256\tsource\treason\n", encoding="utf-8")
+        named = candidate_workflow.collection_policy(candidate_workflow.candidate_configuration(
+            dataclasses.replace(self.base, ancestry_admissions_path=table), REPO_ROOT))
+        self.assertEqual(set(named["tables"]), set(candidate_workflow.COLLECTION_TABLES))
 
 
 class SharedHybridConfigTests(unittest.TestCase):
@@ -1385,7 +1454,7 @@ class LegacyReviewedRowsTests(unittest.TestCase):
         (self.origin / "effect-scale-screen.tsv").write_text(self.SCREEN, encoding="utf-8")
         record = self.place()
         self.assertEqual(list(record["tables"]), ["effect-scale-decisions.tsv"])
-        self.assertFalse(record["checked_not_placed"]["effect-scale-screen.tsv"]["placed"])
+        self.assertFalse(record["checked_not_placed"][str(self.origin / "effect-scale-screen.tsv")]["placed"])
         self.assertEqual((self.generator / "effect-scale-decisions.tsv").read_text(encoding="utf-8"), self.SCALE)
         self.assertIn(f"  effect_scale_decisions: {self.generator.resolve()}/effect-scale-decisions.tsv\n",
                       self.config.read_text(encoding="utf-8"))
@@ -1404,7 +1473,7 @@ class LegacyReviewedRowsTests(unittest.TestCase):
     def test_a_screen_copy_that_disagrees_with_the_snapshot_asks_for_a_new_snapshot(self) -> None:
         (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
         (self.origin / "effect-scale-screen.tsv").write_text(self.SCREEN.replace("pass", "hold"), encoding="utf-8")
-        self.refused("disagrees with the snapshot's screen for ieu-a-1", "take a new snapshot")
+        self.refused("disagrees with the snapshot's screen for ieu-a-1", "refresh the snapshot first")
 
 
 if __name__ == "__main__":

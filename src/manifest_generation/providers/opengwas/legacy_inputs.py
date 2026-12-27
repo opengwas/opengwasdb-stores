@@ -216,76 +216,94 @@ CONFIG_MARKER = "  # tests) are named here once `opengwas-legacy place-reviewed`
 
 
 def place_reviewed_rows(
-    origin: Path, generator_dir: Path, splice_ids: Sequence[str], *, today: date | None = None,
+    origins: Path | Sequence[Path], generator_dir: Path, splice_ids: Sequence[str], *, today: date | None = None,
     screen: Sequence[Mapping[str, str]] = (), config: Path | None = None,
 ) -> dict[str, Any]:
-    """Check the reviewed tables in `origin` and copy them into `generator_dir`; return the record.
+    """Check the reviewed tables in each of `origins` and place them in `generator_dir`; return the record.
 
     Each ``*.tsv`` must be one of :data:`REVIEWED_TABLES`, with exactly its columns, parse with
     the release config's reader, and name only Analyses in `splice_ids`; or be a copy of the
     snapshot's screen (:data:`SCREEN_COPY`) whose every row equals the snapshot's (`screen`).
-    When `origin` holds a ``SHA256SUMS``, every table must be listed in it with its checksum.
-    Nothing is copied unless every table passes. `config`, when given, gains a
-    ``release_policy`` line for each placed table it does not name yet.
+    When a folder holds a ``SHA256SUMS``, every table in it must be listed with its checksum. A
+    table several folders hold is placed as one: their rows in folder order, a later folder's
+    row replacing an earlier one for the same Analysis, each replacement recorded. Nothing is
+    placed unless every table passes. `config`, when given, gains a ``release_policy`` line for
+    each placed table it does not name yet.
     """
-    origin, generator_dir = Path(origin), Path(generator_dir)
-    if not origin.is_dir():
-        raise LegacyInputError(f"no reviewed rows at {origin}")
-    sums = _sha256sums(origin)
+    origins = [Path(origins)] if isinstance(origins, (str, Path)) else [Path(o) for o in origins]
+    generator_dir = Path(generator_dir)
     wanted = set(splice_ids)
     problems: list[str] = []
-    placed: dict[str, Any] = {}
-    tables = sorted(origin.glob("*.tsv"))
-    if not tables:
-        raise LegacyInputError(f"{origin} holds no reviewed table")
     snapshot_screen = {row["analysis_id"]: row for row in screen}
     checked_copies: dict[str, Any] = {}
-    for path in tables:
-        if path.name == SCREEN_COPY:
+    found: dict[str, list[tuple[Path, str, tuple[str, ...], list[dict[str, str]]]]] = {}
+    for origin in origins:
+        if not origin.is_dir():
+            raise LegacyInputError(f"no reviewed rows at {origin}")
+        sums = _sha256sums(origin)
+        tables = sorted(origin.glob("*.tsv"))
+        if not tables:
+            raise LegacyInputError(f"{origin} holds no reviewed table")
+        for path in tables:
             header, rows = read_rows(path)
-            differ = [row.get("analysis_id", "?") for row in rows
-                      if {k: v for k, v in row.items() if k in header} != {
-                          k: v for k, v in snapshot_screen.get(row.get("analysis_id", ""), {}).items() if k in header}]
-            if differ:
-                problems.append(f"{path.name} disagrees with the snapshot's screen for {', '.join(differ[:10])}: "
-                                "take a new snapshot first")
-            else:
-                checked_copies[path.name] = {"origin": str(path), "sha256": sha256_file(path), "rows": len(rows),
-                                             "placed": False, "why": "equal to the snapshot's screen, which is read"}
-            continue
-        if path.name not in REVIEWED_TABLES:
-            problems.append(f"{path.name} is not a reviewed table this collection reads ({', '.join(REVIEWED_TABLES)})")
-            continue
-        columns, reader = REVIEWED_TABLES[path.name]
-        header, rows = read_rows(path)
-        if header != columns:
-            problems.append(f"{path.name} has columns {list(header)}, not {list(columns)}")
-            continue
-        digest = sha256_file(path)
-        if sums and sums.get(path.name) != digest:
-            problems.append(f"{path.name} is {'not in' if path.name not in sums else 'not the file named by'} SHA256SUMS")
-            continue
-        try:
-            parsed = reader(path)
-        except (ReviewedTableError, ValueError) as exc:
-            problems.append(f"{path.name}: {exc}")
-            continue
-        outside = sorted(set(parsed) - wanted)
-        if outside:
-            problems.append(f"{path.name} names Analyses the splice list does not take: {', '.join(outside[:10])}")
-            continue
-        placed[path.name] = {"origin": str(path), "sha256": digest, "rows": len(rows)}
+            if path.name == SCREEN_COPY:
+                differ = [row.get("analysis_id", "?") for row in rows
+                          if {k: v for k, v in row.items() if k in header} != {
+                              k: v for k, v in snapshot_screen.get(row.get("analysis_id", ""), {}).items() if k in header}]
+                if differ:
+                    problems.append(f"{path} disagrees with the snapshot's screen for {', '.join(differ[:10])}: "
+                                    "refresh the snapshot first")
+                else:
+                    checked_copies[str(path)] = {"sha256": sha256_file(path), "rows": len(rows), "placed": False,
+                                                 "why": "equal to the snapshot's screen, which is read"}
+                continue
+            if path.name not in REVIEWED_TABLES:
+                problems.append(f"{path} is not a reviewed table this collection reads ({', '.join(REVIEWED_TABLES)})")
+                continue
+            columns, reader = REVIEWED_TABLES[path.name]
+            if header != columns:
+                problems.append(f"{path} has columns {list(header)}, not {list(columns)}")
+                continue
+            digest = sha256_file(path)
+            if sums and sums.get(path.name) != digest:
+                problems.append(f"{path} is {'not in' if path.name not in sums else 'not the file named by'} SHA256SUMS")
+                continue
+            try:
+                parsed = reader(path)
+            except (ReviewedTableError, ValueError) as exc:
+                problems.append(f"{path}: {exc}")
+                continue
+            outside = sorted(set(parsed) - wanted)
+            if outside:
+                problems.append(f"{path} names Analyses the splice list does not take: {', '.join(outside[:10])}")
+                continue
+            found.setdefault(path.name, []).append((path, digest, header, rows))
     if problems:
-        raise LegacyInputError(f"reviewed rows in {origin} refused:\n  - " + "\n  - ".join(problems))
-    for name in placed:
-        shutil.copyfile(origin / name, generator_dir / name)
-        if sha256_file(generator_dir / name) != placed[name]["sha256"]:
-            raise LegacyInputError(f"{name} changed while it was copied; place the rows again")
+        raise LegacyInputError("reviewed rows refused:\n  - " + "\n  - ".join(problems))
+    placed: dict[str, Any] = {}
+    for name, sources in found.items():
+        merged: dict[str, dict[str, str]] = {}
+        replaced: dict[str, str] = {}
+        for path, _, _, rows in sources:
+            for row in rows:
+                if row["analysis_id"] in merged:
+                    replaced[row["analysis_id"]] = str(path)
+                merged[row["analysis_id"]] = row
+        header = sources[0][2]
+        staged = generator_dir / f".{name}.partial"
+        staged.write_text("\t".join(header) + "\n" + "".join(
+            "\t".join(row[c] for c in header) + "\n" for row in merged.values()), encoding="utf-8")
+        REVIEWED_TABLES[name][1](staged)  # the placed table parses as the release reads it
+        staged.replace(generator_dir / name)
+        placed[name] = {
+            "sha256": sha256_file(generator_dir / name), "rows": len(merged),
+            "from": [{"origin": str(path), "sha256": digest, "rows": len(rows)} for path, digest, _, rows in sources],
+            **({"replaced_by_later_folder": dict(sorted(replaced.items()))} if replaced else {}),
+        }
     record = {
         "placed_on": (today or date.today()).isoformat(),
         "placed_by": "manifest_generation.providers.opengwas.legacy place-reviewed",
-        "origin": str(origin),
-        "checksums_listed": bool(sums),
+        "origins": [str(origin) for origin in origins],
         "tables": placed,
         "checked_not_placed": checked_copies,
     }

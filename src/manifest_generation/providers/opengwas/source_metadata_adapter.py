@@ -19,6 +19,7 @@ intent; the study facts come from three of the data session's tables, in this or
 | ``ncase``, ``ncontrol`` | ``study_design`` ``case-control`` when both are positive or the scale is log odds, with the positive counts; else ``quantitative`` with none |
 | ``sample_size`` | ``sample_size``; else the two counts' sum |
 | splice list, then legacy ``unit`` | ``declared_effect_scale``: ``log_or`` for log odds, ``sd`` for SD units; else the screen's ``declared_scale`` |
+| the same ``unit`` | ``original_effect_scale``, the unit of the source's effects (``original_unit``): ``log_or``, ``sd`` (``SD (cm)`` too), ``mmHg``, or the unit as given; blank, and listed, where it is missing or unreadable |
 | ``pmid``, ``doi``, ``author``, ``consortium`` | ``publication_pmid`` (``0`` is none), ``publication_doi`` (percent-decoded), ``first_author``, ``consortium`` |
 
 The study design follows the scale the data session's effect-scale screen tested, so the scale
@@ -57,14 +58,16 @@ MISSING = frozenset({"", "NA", "\\N", "\\\\N", "nan", "NaN", "None"})
 #: The columns this adapter writes.
 COLUMNS: tuple[str, ...] = (
     "source_analysis_id", "source_trait_label", "source_trait_ontology_id", "source_ancestry_label",
-    "source_superpopulation", "study_design", "declared_effect_scale", "sample_size", "n_cases",
+    "source_superpopulation", "study_design", "declared_effect_scale", "original_effect_scale", "sample_size", "n_cases",
     "n_controls", "publication_pmid", "publication_doi", "first_author", "consortium",
 )
 FACT_COLUMNS: tuple[str, ...] = ("analysis_id", "publication_year", "sex", "unit", "unit_from")
-#: The fields whose absence is listed, by name: the canonical ones and the three facts.
+#: The fields whose absence is listed, by name: the canonical ones and the three facts. A unit the
+#: source gives but :func:`original_unit` cannot read is listed under ``original_effect_scale``.
 LISTED_FIELDS: tuple[str, ...] = (
     "source_trait_label", "source_trait_ontology_id", "source_ancestry_label", "source_superpopulation",
     "sample_size", "publication_pmid", "first_author", "consortium", "publication_year", "sex", "unit",
+    "original_effect_scale",
 )
 #: ``ieu-b-papers.tsv`` confidences that are taken as the study's PubMed ID.
 PAPER_CONFIDENCES = ("sure", "likely")
@@ -97,6 +100,33 @@ def declared_scale(unit: str) -> str:
     if _SD.match(unit):
         return "sd"
     return ""
+
+
+#: Units that say what the effects are not: a score of no stated scale, a tool's name, a
+#: standardisation of something unstated, a bare "ratio".
+_UNREADABLE_UNIT = re.compile(r"arbitrary|beta_bolt|\Astandardi[sz]ed\b|\Aratio\Z", re.IGNORECASE)
+_MM_HG = re.compile(r"\Amm ?hg\Z", re.IGNORECASE)
+
+
+def original_unit(unit: str) -> str:
+    """The unit of a study's effects as the source states it, for ``original_effect_scale``.
+
+    ``log_or`` and ``sd`` where it names log odds or standard deviations (``SD (cm)``: per SD,
+    measured in cm), ``mmHg`` for either spelling, the unit as given otherwise, and blank where
+    the source gives none or one that cannot be read (:data:`_UNREADABLE_UNIT`) -- never a default.
+    """
+    unit = present(unit)
+    if not unit or _UNREADABLE_UNIT.search(unit):
+        return ""
+    if declared_scale(unit) == "log_or" or unit.lower() in ("logor", "log(or)"):
+        return "log_or"
+    lowered = unit.lower()
+    if (declared_scale(unit) == "sd" or lowered.startswith("sd (") or lowered.startswith("1 sd =")
+            or lowered.startswith("standard deviation")):
+        return "sd"
+    if _MM_HG.match(unit):
+        return "mmHg"
+    return unit
 
 
 def ontology_terms(value: str) -> str:
@@ -184,6 +214,7 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
             "source_superpopulation": superpopulation,
             "study_design": "case-control" if case_control else "quantitative",
             "declared_effect_scale": scale,
+            "original_effect_scale": original_unit(unit),
             "sample_size": sample_size,
             "n_cases": cases if case_control and cases and int(cases) > 0 else "",
             "n_controls": controls if case_control and controls and int(controls) > 0 else "",
