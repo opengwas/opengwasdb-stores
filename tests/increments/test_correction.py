@@ -42,6 +42,7 @@ from test_increments import (
     COLUMNS, STORE_ID, accept, code_of, edit_increment, materialise_work, row, write_hybrid_bundle,
     write_increment, write_texts,
 )
+from test_increments import publish as publish_increment
 
 REASON_COLUMN = "sample_size_column_exclusion_reason"
 #: The two reviewed exclusions #618 already carries: an `n` column of fractions, not a sample size.
@@ -1779,28 +1780,58 @@ A1_AFTER = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or", 
             "sample_size_kind": "case_control", "n_cases": "300", "n_controls": "700"}
 
 
+#: Where the fixture Store keeps each copy of its SEs, as the engine lays a Hybrid out: the Dense plane, the
+#: Overflow by variant, one Top-Hit tier and one Indexed Variant Subset. The fixture engine answers from them.
+PLANE = "dense/data.zarr/se/c/0"
+OVERFLOW = "data.zarr/ragged/by_variant/se/c/0"
+TOP_HITS = "data.zarr/top_hits/p_5e_08/se/c/0"
+SUBSET = "dense/data.zarr/indexed_subsets/hm3/se/c/0"
+SUBSET_ATTRS = "dense/data.zarr/indexed_subsets/hm3/zarr.json"
+WINDOWS = ["1:1-2000000"]
+
+
 def _store_fingerprint(store: Path) -> dict[str, Any]:
     """Like the engine's (opengwasdb ADR 0112 §9): what the files are and their sizes, never the plane bytes."""
     import hashlib
     seen = "".join(f"{f.relative_to(store)}:{f.stat().st_size};" for f in sorted(store.rglob("*")) if f.is_file())
-    meta = (store / "info.json").read_bytes() + (store / "analyses.tsv").read_bytes()
+    meta = (store / "manifest.json").read_bytes() + (store / "analyses.tsv").read_bytes()
     return {"algorithm": "fixture-fingerprint-v1", "n_files": len(list(store.rglob("*"))),
             "sha256": hashlib.sha256(seen.encode() + meta).hexdigest()}
 
 
+def _cells(root: Path, part: str) -> list[list[Any]]:
+    import json
+    path = root / part
+    return json.loads(path.read_text()) if path.is_file() else []
+
+
 def rescale_engine(argv: Any) -> subprocess.CompletedProcess[str]:
-    """`opengwasdb info` and `opengwasdb query-range-phewas` for a fake Store; a whole-store digest is refused.
+    """`opengwasdb info` and the read-back queries for a fake Hybrid; a whole-store digest is refused.
 
     The digest is refused because the route must read no whole plane (the budget): any call for one fails.
+    A Hybrid's regional PheWAS is its plane's cells and its Overflow's; its Dense Component's is the plane's.
     """
     import json
     argv = list(argv)
-    store = Path(argv[2])
-    if argv[1] == "query-range-phewas":
-        return subprocess.CompletedProcess(argv, 0, (store / "phewas.json").read_text(), "")
-    if argv[1] != "info" or "--content-digest" in argv:
+    command, store = argv[1], Path(argv[2])
+    root = store.parent if store.name == "dense" else store
+
+    def answer(cells: list[list[Any]]) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, json.dumps(phewas([tuple(c) for c in cells])), "")
+
+    if command == "query-range-phewas":
+        return answer(_cells(root, PLANE) + ([] if store.name == "dense" else _cells(root, OVERFLOW)))
+    if command == "query-top-hits":
+        limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else None
+        return answer(_cells(root, TOP_HITS)[:limit])
+    if command == "query-analysis":
+        subset = argv[argv.index("--indexed-subset") + 1]
+        mapped = json.loads((root / "manifest.json").read_text())["analysis_map"]
+        index = next(e["analysis_index"] for e in mapped if e["analysis_id"] == argv[3])
+        return answer([c for c in _cells(root, f"dense/data.zarr/indexed_subsets/{subset}/se/c/0") if c[1] == index])
+    if command != "info" or "--content-digest" in argv:
         return subprocess.CompletedProcess(argv, 2, "", f"the fixture engine does not run {argv[1:]}")
-    payload = json.loads((store / "info.json").read_text())
+    payload = json.loads((store / "manifest.json").read_text())
     analysis_map = payload.pop("analysis_map")
     if "--fingerprint" in argv:
         payload["fingerprint"] = _store_fingerprint(store)
@@ -1827,9 +1858,16 @@ def phewas(rows: list[tuple[int, int, float, float, float]]) -> list[dict[str, A
 
 A2_STORE = {**{k: v for k, v in A1_BEFORE.items() if k != "original_sd_dispersion"}, "original_sd": "",
             "original_sd_method": "declared_standardised"}
-#: Stored SEs: A1's 0.125 times its factor of 2.5 is 0.3125, exactly representable in float16.
+#: Stored SEs, (variant_index, analysis_index, z, se, eaf): A1's times its factor of 2.5 (0.125 to 0.3125, 0.25
+#: to 0.625, 0.5 to 1.25) are exactly representable in float16; A2's are unchanged.
 PARENT_CELLS = [(0, 0, 4.0, 0.125, 0.3), (0, 1, -2.0, 0.25, 0.3), (1, 0, 1.0, 0.5, 0.6), (1, 1, 0.5, 0.25, 0.6)]
 RESCALED_CELLS = [(0, 0, 4.0, 0.3125, 0.3), (0, 1, -2.0, 0.25, 0.3), (1, 0, 1.0, 1.25, 0.6), (1, 1, 0.5, 0.25, 0.6)]
+PARENT_OVERFLOW = [(2, 0, 3.0, 0.25, 0.4), (2, 1, 1.0, 0.5, 0.4)]
+RESCALED_OVERFLOW = [(2, 0, 3.0, 0.625, 0.4), (2, 1, 1.0, 0.5, 0.4)]
+PARENT_TOP_HITS = [(0, 0, 4.0, 0.125, 0.3), (0, 1, -2.0, 0.25, 0.3)]
+RESCALED_TOP_HITS = [(0, 0, 4.0, 0.3125, 0.3), (0, 1, -2.0, 0.25, 0.3)]
+PARENT_SUBSET = [(0, 0, 4.0, 0.125, 0.3), (1, 0, 1.0, 0.5, 0.6), (0, 1, -2.0, 0.25, 0.3)]
+RESCALED_SUBSET = [(0, 0, 4.0, 0.3125, 0.3), (1, 0, 1.0, 1.25, 0.6), (0, 1, -2.0, 0.25, 0.3)]
 
 
 class TestAnEffectScaleCorrection(unittest.TestCase):
@@ -1889,6 +1927,14 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
               candidate_rows: list[dict[str, str]] | None = None, candidate_columns: tuple[str, ...] | None = None,
               cells: list[tuple[int, int, float, float, float]] = RESCALED_CELLS,
               parent_cells: list[tuple[int, int, float, float, float]] = PARENT_CELLS,
+              overflow: list[tuple[int, int, float, float, float]] = RESCALED_OVERFLOW,
+              parent_overflow: list[tuple[int, int, float, float, float]] = PARENT_OVERFLOW,
+              top_hits: list[tuple[int, int, float, float, float]] = RESCALED_TOP_HITS,
+              parent_top_hits: list[tuple[int, int, float, float, float]] = PARENT_TOP_HITS,
+              subset: list[tuple[int, int, float, float, float]] = RESCALED_SUBSET,
+              parent_subset: list[tuple[int, int, float, float, float]] = PARENT_SUBSET,
+              parent_state: str = "reference_completed", candidate_state: str = "reference_completed",
+              after_copy: Any = None, drop: tuple[str, ...] = (),
               provenance: dict[str, Any] | None = None, accept: dict[str, Any] | None = None) -> None:
         """Write both releases, the bundle's table and the acceptance; each keyword breaks one thing."""
         import hashlib
@@ -1898,7 +1944,13 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         parent_rows = [store_row("A1", 0, **{k: v for k, v in A1_BEFORE.items() if k != "original_sd_dispersion"}),
                        store_row("A2", 1, **A2_STORE)]
         self.write_store(self.live, PARENT_ID, parent_rows, STORE_COLUMNS, parent_cells,
-                         {"lineage": parent_lineage, "n_variants": 2})
+                         {"lineage": parent_lineage, "n_variants": 2}, overflow=parent_overflow,
+                         top_hits=parent_top_hits, subset=parent_subset, state=parent_state)
+        # The engine copies the live release, then stamps the copy with the live release's fingerprint.
+        shutil.rmtree(self.staged, ignore_errors=True)
+        shutil.copytree(self.live, self.staged, copy_function=shutil.copy2)
+        if after_copy is not None:
+            after_copy()
         parent_fp = _store_fingerprint(self.live)
         default_line = {"analysis_id": "A1", "basis": "undo_sd", "factor": 2.5, "from": dict(A1_BEFORE),
                         "to": dict(A1_AFTER), "source": "paper", "reason": REASON, "opengwasdb_version": "0.44.0",
@@ -1918,7 +1970,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             candidate_provenance["effect_rescale"] = record
         columns = candidate_columns or (*STORE_COLUMNS, "original_sd_dispersion")
         rows = candidate_rows or [store_row("A1", 0, **A1_AFTER), store_row("A2", 1, **A2_STORE)]
-        self.write_store(self.staged, RESCALED_ID, rows, columns, cells, candidate_provenance)
+        self.write_store(self.staged, RESCALED_ID, rows, columns, cells, candidate_provenance, overflow=overflow,
+                         top_hits=top_hits, subset=subset, state=candidate_state)
         table = table_rows if table_rows is not None else [
             {"analysis_id": "A1", "basis": "undo_sd", "stored_effect_scale": "log_or", "n_cases": "300",
              "n_controls": "700", "source": "paper", "reason": REASON}]
@@ -1934,8 +1987,11 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             "table": {"path": "corrections/effect-scale-20261227.tsv",
                       "sha256": hashlib.sha256(self.table.read_bytes()).hexdigest()},
             "erratum": "A1 was stored divided by an SD it does not have; it is now on the log odds scale.",
+            "unsettled": [], "read_back": list(WINDOWS),
             **(accept or {}),
         }
+        for key in drop:
+            del document[key]
         self.acceptance = self.scratch / "rescale-acceptance.yaml"
         self.acceptance.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
         self.bundle_before = (self.root / "analyses.tsv").read_bytes()
@@ -1943,18 +1999,36 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
 
     @staticmethod
     def write_store(path: Path, release_id: str, rows: list[dict[str, str]], columns: tuple[str, ...],
-                    cells: list[tuple[int, int, float, float, float]], provenance: dict[str, Any]) -> None:
+                    cells: list[tuple[int, int, float, float, float]], provenance: dict[str, Any], *,
+                    overflow: list[tuple[int, int, float, float, float]],
+                    top_hits: list[tuple[int, int, float, float, float]],
+                    subset: list[tuple[int, int, float, float, float]], state: str) -> None:
+        """A fixture Hybrid. A file whose content is already there is left alone, keeping its time, as the engine
+        leaves every file it does not rewrite."""
         import json
-        path.mkdir(parents=True, exist_ok=True)
-        (path / "info.json").write_text(json.dumps({
+
+        def put(part: str, text: str) -> None:
+            target = path / part
+            if target.is_file() and target.read_text() == text:
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+
+        manifest = json.dumps({
             "store_id": STORE_ID, "release_id": release_id, "format_version": "0.3.0", "n_analyses": 2,
-            "completion_state": "reference_completed", "provenance": provenance,
+            "completion_state": state, "provenance": provenance,
             "analysis_map": [{"analysis_id": "A1", "analysis_index": 0}, {"analysis_id": "A2", "analysis_index": 1}],
-        }))
-        (path / "analyses.tsv").write_text(store_table(rows, columns), encoding="utf-8")
-        (path / "phewas.json").write_text(json.dumps(phewas(cells)))
-        (path / "data.bin").write_text("planes")
-        (path / "overview.html").write_text("<html></html>")
+        })
+        put("manifest.json", manifest)
+        put("dense/manifest.json", manifest)
+        put("analyses.tsv", store_table(rows, columns))
+        put(PLANE, json.dumps(cells))
+        put(OVERFLOW, json.dumps(overflow))
+        put(TOP_HITS, json.dumps(top_hits))
+        put(SUBSET, json.dumps(subset))
+        put(SUBSET_ATTRS, json.dumps({"attributes": {"release_id": release_id}}))
+        put("dense/data.zarr/eaf/c/0", "frequencies")
+        put("overview.html", f"<html>{release_id}</html>")
 
     # -- the route, and what a refusal must leave --
 
@@ -1974,7 +2048,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
 
     def assert_nothing_published(self) -> None:
         import json
-        self.assertEqual(json.loads((self.live / "info.json").read_text())["release_id"], PARENT_ID)
+        self.assertEqual(json.loads((self.live / "manifest.json").read_text())["release_id"], PARENT_ID)
         self.assertTrue(self.staged.is_dir(), "the staged release is back at its path")
         self.assertFalse(self.marker.exists())
         self.assertEqual((self.root / "analyses.tsv").read_bytes(), self.bundle_before, "bundle rows untouched")
@@ -1985,9 +2059,9 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
 
     def assert_published(self) -> dict[str, Any]:
         import json
-        self.assertEqual(json.loads((self.live / "info.json").read_text())["release_id"], RESCALED_ID)
+        self.assertEqual(json.loads((self.live / "manifest.json").read_text())["release_id"], RESCALED_ID)
         self.assertFalse(self.staged.exists() or self.marker.exists())
-        archived = list((self.live.parent / "replaced").glob("*/store.opengwasdb/info.json"))
+        archived = list((self.live.parent / "replaced").glob("*/store.opengwasdb/manifest.json"))
         self.assertEqual([json.loads(a.read_text())["release_id"] for a in archived], [PARENT_ID])
         record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8"))
         self.assertEqual(record["observed"]["release_id"], RESCALED_ID)
@@ -2164,11 +2238,67 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.build(cells=cells)
         self.refused("read-back")
 
-    def test_a_read_back_that_samples_no_declared_analysis_is_refused(self) -> None:
-        # The windows hold only A2's variants: the sample says nothing of A1's rescale.
-        self.build(parent_cells=[c for c in PARENT_CELLS if c[1] == 1],
-                   cells=[c for c in RESCALED_CELLS if c[1] == 1])
-        self.refused("saw no declared Analysis's stored SE")
+    def test_a_read_back_with_no_compared_cell_of_a_declared_analysis_is_refused_by_name(self) -> None:
+        # Every probe holds only A2's cells: the sample says nothing of A1's rescale.
+        only_a2 = {name: [c for c in cells if c[1] == 1] for name, cells in (
+            ("cells", RESCALED_CELLS), ("parent_cells", PARENT_CELLS), ("overflow", RESCALED_OVERFLOW),
+            ("parent_overflow", PARENT_OVERFLOW), ("top_hits", RESCALED_TOP_HITS),
+            ("parent_top_hits", PARENT_TOP_HITS), ("subset", RESCALED_SUBSET), ("parent_subset", PARENT_SUBSET))}
+        self.assertTrue(all(c[1] == 1 for cells in only_a2.values() for c in cells))
+        self.build(**only_a2)
+        self.refused("no compared cell of the declared ['A1']")
+
+    def test_the_read_back_covers_each_stored_copy_of_the_se(self) -> None:
+        def without_a1(cells: list[tuple[int, int, float, float, float]]) -> list[tuple[int, int, float, float, float]]:
+            return [c for c in cells if c[0:2] != (0, 0) and c[1] != 0]
+
+        cases = {
+            "the Dense plane": {"cells": without_a1(RESCALED_CELLS), "parent_cells": without_a1(PARENT_CELLS)},
+            "the Overflow": {"overflow": without_a1(RESCALED_OVERFLOW), "parent_overflow": without_a1(PARENT_OVERFLOW)},
+            "the Top-Hit tier": {"top_hits": without_a1(RESCALED_TOP_HITS),
+                                 "parent_top_hits": without_a1(PARENT_TOP_HITS)},
+        }
+        for copy, breaks in cases.items():
+            with self.subTest(copy=copy):
+                self.build(**breaks)
+                self.refused(f"no compared cell of a declared Analysis in {copy}")
+        with self.subTest(copy="the subset"):
+            # The subset's copy of A1 was not rescaled: the regional answer cannot show it.
+            self.build(subset=PARENT_SUBSET)
+            self.refused("Indexed Variant Subset hm3")
+
+    def test_an_acceptance_must_name_its_read_back_windows_and_its_unsettled_analyses(self) -> None:
+        for key in ("read_back", "unsettled"):
+            with self.subTest(key=key):
+                self.build(drop=(key,))
+                self.refused(f"missing keys ['{key}']")
+        with self.subTest(empty="read_back"):
+            self.build(accept={"read_back": []})
+            self.refused("read_back")
+
+    def test_an_unsettled_analysis_must_be_named_in_the_erratum(self) -> None:
+        self.build(accept={"unsettled": ["A2"]})
+        self.refused("does not name the unsettled A2")
+        self.build(accept={"unsettled": ["A2"], "erratum": "A1 is now log odds; A2's scale is unsettled and unchanged."})
+        self.assertEqual(self.publish()["correction"]["unsettled"], ["A2"])
+
+    def test_an_observed_only_release_is_refused(self) -> None:
+        for which in ("parent_state", "candidate_state"):
+            with self.subTest(which=which):
+                self.build(**{which: "observed_only"})
+                self.refused("not Reference-Completed")
+
+    def test_a_file_the_live_store_gained_after_the_copy_is_refused(self) -> None:
+        def add_subset() -> None:
+            (self.live / "dense/data.zarr/indexed_subsets/gwas_hits").mkdir(parents=True)
+            (self.live / "dense/data.zarr/indexed_subsets/gwas_hits/zarr.json").write_text("{}")
+
+        self.build(after_copy=add_subset)
+        self.refused("the candidate lacks 1 file(s) the live Store holds: ['dense/data.zarr/indexed_subsets/gwas_hits/zarr.json']")
+
+    def test_a_file_rescale_effects_never_writes_that_changed_is_refused(self) -> None:
+        self.build(after_copy=lambda: (self.staged / "dense/data.zarr/eaf/c/0").write_text("other frequencies"))
+        self.refused("files rescale-effects never writes: ['dense/data.zarr/eaf/c/0']")
 
     def test_a_rescale_acceptance_carrying_a_completions_links_is_refused(self) -> None:
         self.build(accept={"links": []})
@@ -2176,7 +2306,114 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
 
     # -- seam 3: interruption --
 
-    def test_a_run_stopped_before_its_marker_puts_the_bundle_rows_back(self) -> None:
+    def test_a_run_killed_before_its_marker_leaves_the_bundle_describing_the_live_store(self) -> None:
+        from ogstores import run, staged_publication
+
+        class Killed(BaseException):
+            pass
+
+        def kill(name: str) -> None:
+            if name == "publication-started":
+                raise Killed(name)
+
+        self.build()
+        # A kill runs no rollback: whatever was written before the marker stays written.
+        with mock.patch.object(run, "fault_boundary", side_effect=kill), \
+                mock.patch.object(staged_publication, "_roll_back", return_value=[]), self.assertRaises(Killed):
+            self.publish()
+        self.assertFalse(self.marker.exists())
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), self.bundle_before,
+                         "the bundle still describes the Store that serves")
+        self.assertEqual((self.root / "validation.yaml").read_bytes(), self.validation_before)
+
+    def test_a_run_stopped_after_the_swap_ends_with_the_bundle_and_the_store_agreeing(self) -> None:
+        from ogstores import release, run
+
+        class Stopped(Exception):
+            pass
+
+        def stop(name: str) -> None:
+            if name == "store-published":
+                raise Stopped(name)
+
+        self.build()
+        with mock.patch.object(run, "fault_boundary", side_effect=stop), self.assertRaises(Stopped):
+            self.publish()
+        invocation = self.serving_invocation()
+        release.recover_publication(invocation, STORE_ID, self.artifacts)
+        self.assert_published()
+        self.assertEqual(self.bundle_rows()["A1"]["stored_effect_scale"], "log_or")
+        self.assertEqual(self.bundle_rows()["A2"]["stored_effect_scale"], "sd")
+
+    def test_a_recorded_unrecorded_opt_out_of_per_variant_n_is_carried_through(self) -> None:
+        import csv
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        rows = list(csv.DictReader(io.StringIO(text), delimiter="\t"))
+        for r in rows:
+            if r["analysis_id"] == "A2":
+                r[REASON_COLUMN] = "n column is a placeholder"
+        (self.root / "analyses.tsv").write_text(store_table(rows, SCALE_BUNDLE_COLUMNS), encoding="utf-8")
+        materialise_work(self.root, self.artifacts)
+        exception = {"analysis_id": "A2", "sample_size": "1000", "reason": "n column is a placeholder"}
+        record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8"))
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(
+            {**record, "correction": {"producer": "correction", "unrecorded_exclusions": [exception]}}))
+        self.build()
+        published = self.publish()["correction"]
+        self.assertEqual(published["unrecorded_exclusions"], [exception])
+        self.assertTrue(any("A2" in d for d in published["deviations"]), published["deviations"])
+
+    def test_an_opt_out_the_previous_record_never_accepted_is_refused(self) -> None:
+        import csv
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        rows = list(csv.DictReader(io.StringIO(text), delimiter="\t"))
+        for r in rows:
+            if r["analysis_id"] == "A2":
+                r[REASON_COLUMN] = "n column is a placeholder"
+        (self.root / "analyses.tsv").write_text(store_table(rows, SCALE_BUNDLE_COLUMNS), encoding="utf-8")
+        materialise_work(self.root, self.artifacts)
+        self.build()
+        self.refused("A2's opt-out of per-variant N")
+
+    def test_the_increment_history_is_carried_and_the_rescale_is_the_latest_publisher(self) -> None:
+        import json
+        entry = {"increment": 1, "release_id": "OGS-00091-i1", "manifest_sha256": "a" * 64,
+                 "exclusions_sha256": "b" * 64, "erratum": {"text": "X2 was removed"}}
+        record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8"))
+        (self.root / "validation.yaml").write_text(yaml.safe_dump({**record, "increments": [entry]}))
+        self.build()
+        published = self.publish()
+        register = json.loads((self.records / "completion-register.json").read_text())
+        self.assertEqual(published["increments"], [entry])
+        self.assertEqual(register["increments"], [entry])
+        self.assertEqual(published["correction"]["after_increments"], 1)
+        self.assertEqual(amendment.membership_changes(self.load(), self.artifacts), [])
+
+    def test_a_forced_rebuild_of_a_rescaled_release_is_refused_by_name(self) -> None:
+        self.build()
+        amendment.refuse_changed_bundles([STORE_ID], registry_root=self.registry, artifact_root=self.artifacts,
+                                         forced=[STORE_ID])
+        self.publish()
+        with self.assertRaises(amendment.AmendmentError) as caught:
+            amendment.refuse_changed_bundles([STORE_ID], registry_root=self.registry, artifact_root=self.artifacts,
+                                             forced=[STORE_ID])
+        self.assertIn(RESCALED_ID, str(caught.exception))
+        self.assertIn("corrections/effect-scale-20261227.tsv", str(caught.exception))
+
+    def serving_invocation(self) -> Any:
+        from ogstores import paths, release
+        serving = self.scratch / "serving"
+        (serving / "stores" / STORE_ID).mkdir(parents=True, exist_ok=True)
+        (serving / "artifacts" / STORE_ID).mkdir(parents=True, exist_ok=True)
+        (serving / "stores" / STORE_ID / "validation.yaml").write_text(self.validation_before.decode())
+        environment = mock.patch.dict(os.environ, {paths.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
+                                                   paths.SERVING_REGISTRY_ROOT_ENV: str(serving / "stores")})
+        environment.start()
+        self.addCleanup(environment.stop)
+        return release.Invocation(stage=True, config={"registry_root": str(self.registry),
+                                                      "artifact_root": str(self.artifacts)})
+
+    def test_a_run_stopped_before_its_marker_rolls_back_with_nothing_published(self) -> None:
         from ogstores import publish_correction, staged_publication
         self.build()
         with mock.patch.object(publish_correction, "_stage_work", side_effect=KeyboardInterrupt), \
@@ -2199,8 +2436,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         with mock.patch.object(run, "fault_boundary", side_effect=stop), self.assertRaises(Stopped):
             self.publish()
         self.assertTrue(self.marker.is_file())
-        self.assertEqual(self.bundle_rows()["A1"]["stored_effect_scale"], "log_or",
-                         "the bundle rows were written before the marker")
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), self.bundle_before,
+                         "the bundle rows wait in the marker's staged work until the Store is swapped")
         serving = self.scratch / "serving"
         (serving / "stores" / STORE_ID).mkdir(parents=True)
         (serving / "artifacts" / STORE_ID).mkdir(parents=True)
@@ -2215,9 +2452,65 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.assertEqual(release.recover_publication(invocation, STORE_ID, self.artifacts),
                          f"release: completed the interrupted publication of {STORE_ID}")
         self.assertEqual(self.assert_published()["correction"]["outcome"], "effect_scale_corrected")
+        self.assertEqual(self.bundle_rows()["A1"]["stored_effect_scale"], "log_or")
 
     def load(self) -> bundle.Bundle:
         return bundle.load(STORE_ID, registry_root=self.registry)
+
+
+class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
+    """An Analysis a published Increment admitted keeps its declared row there; an accepted effect-scale correction
+    may change that row's scale columns in the bundle, and nothing else (ADR 0046 §10)."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(temporary.cleanup)
+        self.registry = Path(temporary.name) / "stores"
+        self.registry.mkdir()
+        artifacts = Path(temporary.name) / "artifacts"
+        blank = {"original_sd": "", "n_cases": "", "n_controls": "", REASON_COLUMN: ""}
+        self.root = write_hybrid_bundle(self.registry, rows=[{**row(a), **blank} for a in ("A1", "A2")],
+                                        columns=SCALE_BUNDLE_COLUMNS)
+        directory = write_increment(self.root, rows=[{**row("N1"), **blank}], columns=SCALE_BUNDLE_COLUMNS)
+        accept(directory)
+        publish_increment(self.root, 1, artifacts)
+
+    def errors(self) -> list[str]:
+        return list(bundle.check(bundle.load(STORE_ID, registry_root=self.registry), registry_root=self.registry))
+
+    def edit_n1(self, **cells: str) -> None:
+        import csv
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        reader = csv.DictReader(io.StringIO(text), delimiter="\t")
+        rows = [{**r, **cells} if r["analysis_id"] == "N1" else r for r in reader]
+        (self.root / "analyses.tsv").write_text(store_table(rows, tuple(reader.fieldnames or ())), encoding="utf-8")
+
+    def record_rescale(self, to: dict[str, str]) -> None:
+        record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8")) or {}
+        record["effect_scale_corrections"] = [{
+            "release_id": RESCALED_ID, "table": {"path": "corrections/effect-scale-20261227.tsv", "sha256": "c" * 64},
+            "rescaled": [{"analysis_id": "N1", "basis": "undo_sd", "factor": 2.5, "from": {}, "to": to}]}]
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")
+
+    def test_the_fixture_publishes_n1_through_an_increment(self) -> None:
+        self.assertEqual(self.errors(), [])
+
+    def test_its_scale_columns_follow_the_accepted_correction(self) -> None:
+        corrected = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or",
+                     "original_sd_method": "binary_trait", "sample_size_kind": "case_control", "n_cases": "300",
+                     "n_controls": "700"}
+        self.edit_n1(**corrected)
+        self.assertTrue(any("'N1' is not folded" in e for e in self.errors()), "no correction is recorded yet")
+        self.record_rescale({**corrected, "original_sd": "", "original_sd_dispersion": ""})
+        self.assertEqual(self.errors(), [])
+
+    def test_any_other_column_still_holds_to_the_increments_row(self) -> None:
+        corrected = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or",
+                     "original_sd_method": "binary_trait", "sample_size_kind": "case_control", "n_cases": "300",
+                     "n_controls": "700"}
+        self.edit_n1(**corrected, sample_size="2000")
+        self.record_rescale(corrected)
+        self.assertTrue(any("'N1' is not folded" in e for e in self.errors()))
 
 
 if __name__ == "__main__":

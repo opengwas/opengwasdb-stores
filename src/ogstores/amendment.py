@@ -609,7 +609,11 @@ def _recorded_work_files(
         return [f"{b.store_id}: membership cannot be compared: {exc}"]
     entries = (register or {}).get("increments")
     correction = (register or {}).get("correction")
-    if not entries and isinstance(correction, Mapping) and correction.get("producer") == CORRECTION_STEP:
+    # A correction wrote the files last when no Increment was published after it. An effect-scale
+    # correction carries the `increments` list forward and records its length (`after_increments`).
+    latest = isinstance(correction, Mapping) and (
+        not entries or (isinstance(entries, list) and correction.get("after_increments") == len(entries)))
+    if latest and isinstance(correction, Mapping) and correction.get("producer") == CORRECTION_STEP:
         # A correction rewrote both files inside its publication and recorded them (#619).
         found: list[str] = []
         for path, key in ((manifest_p, "manifest_sha256"), (sidecar_p, "exclusions_sha256")):
@@ -965,6 +969,7 @@ def refuse_changed_bundles(
     pending = sorted(set(store_ids))
     seen: set[str] = set()
     changes: list[str] = []
+    rescaled: list[str] = []
     while pending:
         store_id = pending.pop(0)
         if store_id in seen or not paths.is_valid_store_id(store_id):
@@ -973,12 +978,22 @@ def refuse_changed_bundles(
         loaded = bundle_module.load(store_id, registry_root=registry_root)
         if loaded.derived_from and parents:
             pending.append(loaded.derived_from)
+        if store_id in forced_ids:
+            rescaled += _rescaled_releases(loaded)
         if store_id in forced_ids or not bundle_module.is_buildable(loaded) or not loaded.completes_own_store:
             continue
         if store_id in held_ids:
             deferred.add(store_id)
             continue
         changes += bundle_changes(loaded, artifact_root)
+    if rescaled:
+        listed = "\n".join(f"  {line}" for line in rescaled)
+        raise AmendmentError(
+            "Refusing to rebuild: these releases carry an accepted effect-scale correction (ADR 0046 §10), which "
+            "the bundle's rows record but its sources and Build Recipe do not apply. A rebuild would store their "
+            f"effects on the scale the correction undid, under the corrected labels:\n{listed}\n"
+            "Nothing was written. A rebuild waits until the generator applies the reviewed table."
+        )
     if changes:
         listed = "\n".join(f"  {change}" for change in changes)
         raise AmendmentError(
@@ -990,6 +1005,17 @@ def refuse_changed_bundles(
             "now stands (#195)."
         )
     return frozenset(deferred)
+
+
+def _rescaled_releases(b: Bundle) -> list[str]:
+    """Each accepted effect-scale correction the bundle's Validation Record carries, named for a refusal."""
+    from ogstores.correction_review import CorrectionReviewRefused, effect_scale_history
+    try:
+        history = effect_scale_history(b.validation if isinstance(b.validation, Mapping) else None)
+    except CorrectionReviewRefused as exc:
+        return [f"{b.store_id}: {exc}"]
+    return [f"{b.store_id}: {entry.get('release_id')} rescaled {len(entry.get('rescaled') or [])} Analyses from "
+            f"{(entry.get('table') or {}).get('path')}" for entry in history]
 
 
 __all__ = [

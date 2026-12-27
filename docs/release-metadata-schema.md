@@ -957,10 +957,13 @@ workflow specification's "The Release Status a Validation Record gives"). A `can
 | `correction.outcome` | Effect-scale only | `effect_scale_corrected`. |
 | `correction.table` | Effect-scale only | The reviewed table `opengwasdb rescale-effects` read, kept in the bundle, as `{path, sha256}`; the acceptance binds the same sha256. |
 | `correction.rescaled` | Effect-scale only | Each rescaled Analysis, in physical order: `analysis_id`, `basis`, `factor` and its scale columns `from` and `to`, as the engine recorded them in `provenance.effect_rescale`. |
-| `correction.read_back` | Effect-scale only | What the read-back compared: its `windows`, the `cells` of rescaled and unchanged Analyses it saw, and the tolerance `rtol`. |
+| `correction.read_back` | Effect-scale only | What the read-back compared: the acceptance's `windows`, the compared cells of rescaled Analyses by stored copy of the SE (`copies`: the Dense plane, the Overflow, the Top-Hit tier, each Indexed Variant Subset), `rescaled_cells`, `unchanged_cells`, the tolerance `rtol`, and `notes` (a Top-Hit tier no rescaled Analysis reaches). |
 | `correction.validation` | Effect-scale only | Why no `validate` ran: the engine proved what it wrote and the registry checked the inventory, the rows and the record and read a sample back (owner, 12 Dec 2026). `status` and `warnings` are the replaced record's. |
 | `correction.bundle_analyses_sha256` | Effect-scale only | The bundle's `analyses.tsv` sha256 `before` and `after` its rescaled rows were corrected. |
-| `correction.unsettled` | Effect-scale only | Analyses whose scale the review left unsettled, named in the erratum, unchanged. |
+| `correction.unsettled` | Effect-scale only | Analyses whose scale the review left unsettled, named in the erratum, unchanged. The acceptance states it, empty or not. |
+| `correction.unrecorded_exclusions` | No | The reviewed opt-outs of per-variant N the release holds without recording them, each `{analysis_id, sample_size, reason}`. A correction carries the replaced record's through and checks each again. |
+| `correction.after_increments` | Effect-scale only | How many entries `increments` held when it published. While it still holds that many, the correction is the latest publisher of the derived `work/` files. |
+| `effect_scale_corrections` | No | Every effect-scale correction the Store's releases carry, oldest first, each `{release_id, replaced_release_id, table: {path, sha256}, rescaled, erratum, unsettled}`. Also in the completion register record, and carried by every later publication. A later Increment's row of a rescaled Analysis is read with the corrected scale columns it records, and a forced rebuild is refused while it is present. |
 | `acceptance` | No | The accepted bundle's Phase B acceptance evidence, kept apart from this run's findings (#195). See above for when `register` writes it. Absent when there is none to keep. |
 | `acceptance.recorded_at` | Yes, in the block | The candidate record's own `validated_at`. |
 | `acceptance.commit` | Yes, in the block | The commit the candidate record came from, or `null` when the file was untracked or modified since its last commit, so no commit describes it. |
@@ -1006,7 +1009,10 @@ where both tables hold it. The reviewed table the engine read is kept at
 `corrections/<name>.tsv`, with the engine's columns `analysis_id basis
 stored_effect_scale n_cases n_controls source reason`, and the acceptance
 binds it by sha256. `sidecars/sd_estimation.tsv` is left as the build
-recorded it.
+recorded it: it says how each SD was estimated, and no reader takes a scale
+from it. The rows are written only after the corrected Store is in place
+(`register.complete_publication`, from the marker's `correction_work`), so a
+run stopped earlier leaves the bundle describing the release that serves.
 
 ## Increment Bundles
 

@@ -1216,6 +1216,11 @@ def _correction_marker(marker: dict[str, Any], store_id: str, root: Path) -> boo
     staged, files = work.get("staged"), work.get("files")
     if not isinstance(staged, str) or Path(staged).parent.resolve() != paths.work_dir(store_id, root=Path(root)).resolve():
         return False
+    if set(work) - {"staged", "files", CORRECTION_BUNDLE}:
+        return False
+    rows = work.get(CORRECTION_BUNDLE, {"before": "", "after": ""})
+    if not (isinstance(rows, dict) and set(rows) == {"before", "after"}):
+        return False
     return isinstance(files, dict) and bool(files) and all(
         name in CORRECTION_WORK_FILES and isinstance(f, dict) and set(f) == {"before", "after"}
         for name, f in files.items())
@@ -1490,8 +1495,9 @@ def complete_publication(
         except release_identity.ReleaseIdentityError as exc:
             raise stuck(str(exc)) from exc
     if CORRECTION_WORK in marker:
-        # Both `work/` files must be replayable before either Store moves (#619 review 2).
-        _require_correction_work_replayable(marker[CORRECTION_WORK], store_id, resolved_root, stuck)
+        # Both `work/` files, and the bundle's rows, must be replayable before either Store moves (#619 review 2).
+        _require_correction_work_replayable(marker[CORRECTION_WORK], store_id, resolved_root, stuck,
+                                            Path(marker["bundle_validation"]).with_name("analyses.tsv"))
     if "increment" in marker and by != BY_OWN_RUN:
         # An Increment's replay too, with the id its verified record publishes
         # (`increment_recovery.verify_recovery` bound it), before anything moves.
@@ -1582,7 +1588,8 @@ def complete_publication(
     if seal_spec and _exists(store_p):
         release_identity.unseal(store_p, sealed if sealed is not None and by == BY_OWN_RUN else seal_spec)
     if CORRECTION_WORK in marker:
-        _apply_correction_work(marker[CORRECTION_WORK], store_id, resolved_root, Path(marker["archive"]), stuck)
+        _apply_correction_work(marker[CORRECTION_WORK], store_id, resolved_root, Path(marker["archive"]), stuck,
+                               Path(marker["bundle_validation"]).with_name("analyses.tsv"))
     if "increment" in marker:
         increment_recovery.apply_bundle_and_work(
             marker, store_id, resolved_root, staged_registry, exchange_pending=increment_exchange_pending,
@@ -1604,6 +1611,12 @@ def complete_publication(
 CORRECTION_WORK: str = "correction_work"
 # The derived `work/` files a correction refreshes: the build manifest and its exclusion audit.
 CORRECTION_WORK_FILES: frozenset[str] = frozenset({"analyses.tsv", "analyses.exclusions.json"})
+#: The `CORRECTION_WORK` key of the bundle's own `analyses.tsv`, which an effect-scale correction changes
+#: (ADR 0046 §10): its sha256 before and after. The new rows wait in the staged directory as
+#: `CORRECTION_BUNDLE_ROWS` and are written after the Store is swapped, so the bundle never describes
+#: a release that does not serve.
+CORRECTION_BUNDLE: str = "bundle_analyses"
+CORRECTION_BUNDLE_ROWS: str = "bundle-analyses.tsv"
 _CORRECTION_MARKER_KEYS: frozenset[str] = frozenset({release_identity.SEALED, CORRECTION_WORK})
 
 
@@ -1613,8 +1626,25 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _correction_files(work: Mapping[str, Any], store_id: str, root: Path,
+                      bundle_rows: Path | None) -> list[tuple[Path, Path, Mapping[str, Any], str]]:
+    """Each file a correction's marker refreshes: the live path, its staged replacement, its hashes, and its
+    name in the archive."""
+    staged = Path(str(work.get("staged")))
+    files = work.get("files")
+    work_dir = paths.work_dir(store_id, root=root)
+    found = [(work_dir / str(name), staged / str(name), hashes, f"work/{name}")
+             for name, hashes in (files.items() if isinstance(files, Mapping) else [])]
+    if isinstance(work.get(CORRECTION_BUNDLE), Mapping):
+        if bundle_rows is None:
+            raise PublicationError(f"the marker's {CORRECTION_WORK} names the bundle's rows but not where they live")
+        found.append((bundle_rows, staged / CORRECTION_BUNDLE_ROWS, work[CORRECTION_BUNDLE], "bundle/analyses.tsv"))
+    return found
+
+
 def _require_correction_work_replayable(work: Mapping[str, Any], store_id: str, root: Path,
-                                        stuck: Callable[[str], PublicationError]) -> None:
+                                        stuck: Callable[[str], PublicationError],
+                                        bundle_rows: Path | None = None) -> None:
     """Refuse, before anything moves, a correction whose `work/` files a replay could not finish.
 
     Each live file must be the one the correction replaces, with its staged
@@ -1622,48 +1652,42 @@ def _require_correction_work_replayable(work: Mapping[str, Any], store_id: str, 
     other state, such as a live file that is neither or a staging directory a
     crash lost, is refused with both Stores where they are.
     """
-    staged = Path(str(work.get("staged")))
     files = work.get("files")
     if not isinstance(files, Mapping) or not files:
         raise stuck(f"the marker's {CORRECTION_WORK} names no work files")
-    work_dir = paths.work_dir(store_id, root=root)
-    for name, hashes in files.items():
-        live = work_dir / str(name)
+    for live, new, hashes, _ in _correction_files(work, store_id, root, bundle_rows):
         current = _sha256(live) if live.is_file() else None
         if current == hashes.get("after"):
             continue
         if current != hashes.get("before"):
             raise stuck(f"{live} is neither the file the correction replaces nor its replacement (sha256 {current})")
-        new = staged / live.name
         if not new.is_file() or _sha256(new) != hashes.get("after"):
             raise stuck(f"the staged replacement {new} is missing or not the file the marker recorded")
 
 
 def _apply_correction_work(work: Mapping[str, Any], store_id: str, root: Path, archive: Path,
-                           stuck: Callable[[str], PublicationError]) -> None:
+                           stuck: Callable[[str], PublicationError], bundle_rows: Path | None = None) -> None:
     """Put a correction's refreshed derived manifest and exclusion audit in place, from wherever a crash stopped.
 
-    Each live file is the one before (it is copied into the archive's `work/`,
-    then replaced from the staged new file), the one after (done), or neither,
-    which fits no step and is refused. The staged files are removed once both
-    live files are the new ones.
+    And, for an effect-scale correction, the bundle's own `analyses.tsv` (`bundle_rows`, `CORRECTION_BUNDLE`),
+    which is written only here, after the Store was swapped. Each live file is the one before (it is
+    copied into the archive, under `work/` or `bundle/`, then replaced from the staged new file), the
+    one after (done), or neither, which fits no step and is refused. The staged files are removed once
+    every live file is the new one.
     """
     staged = Path(str(work.get("staged")))
     files = work.get("files")
     if not isinstance(files, Mapping) or not files:
         raise stuck(f"the marker's {CORRECTION_WORK} names no work files")
-    work_dir = paths.work_dir(store_id, root=root)
-    for name, hashes in files.items():
-        live = work_dir / str(name)
+    for live, new, hashes, kept_as in _correction_files(work, store_id, root, bundle_rows):
         current = _sha256(live) if live.is_file() else None
         if current == hashes.get("after"):
             continue
         if current != hashes.get("before"):
             raise stuck(f"{live} is neither the file the correction replaces nor its replacement (sha256 {current})")
-        kept = archive / "work" / live.name
+        kept = archive / kept_as
         if not _exists(kept):
             write_text_atomically(live.read_text(encoding="utf-8"), kept)
-        new = staged / live.name
         if not new.is_file() or _sha256(new) != hashes.get("after"):
             raise stuck(f"the staged replacement {new} is missing or not the file the marker recorded")
         write_text_atomically(new.read_text(encoding="utf-8"), live)

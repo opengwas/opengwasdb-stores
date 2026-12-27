@@ -57,9 +57,10 @@ One call, under the release's run lock:
    producer's;
 3. refuses any validation error, any warning the acceptance record does not
    accept by its exact message, and any skip it does not accept by rule. A
-   rescale runs no validate: before the derived `work/` files it writes the
-   bundle's rescaled rows and holds the bundle to the release again
-   (`_write_bundle_rows`), and carries the replaced verdict (`_carried_verdict`);
+   rescale runs no validate: it stages the bundle's rescaled rows beside the
+   derived `work/` files, holds a copy of the bundle with them to the release
+   (`_stage_bundle_rows`), and carries the replaced verdict (`_carried_verdict`).
+   The bundle itself is written only after the Store swap, from the marker;
 4. writes `publication.json`, whose identity binds the candidate's release_id,
    fingerprint and content digest and marks it a correction, sealed, with the
    staged `work/` files, and hands it to `register.complete_publication` with
@@ -91,9 +92,12 @@ import os
 import shutil
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+
+import yaml
 
 from ogstores import (
     bundle, correction_review, engine, manifest, paths, post_additions, register, release_identity, run, runtime,
@@ -131,6 +135,11 @@ class _Publication:
     bundle_text: tuple[str, str] | None = None
     #: An effect-scale correction's: what its read-back compared.
     read_back: Mapping[str, Any] | None = None
+    #: An effect-scale correction's: the reviewed opt-outs of per-variant N the replaced record accepted unrecorded,
+    #: carried through and checked again.
+    unrecorded: tuple[correction_review.UnrecordedExclusion, ...] = ()
+    #: An effect-scale correction's: the candidate's own `analyses.tsv` rows, read once in review.
+    candidate_rows: Mapping[str, Mapping[str, str]] | None = None
 
     @property
     def rescale(self) -> bool:
@@ -164,7 +173,7 @@ def _replaced_register(store_id: str, root: Path) -> dict[str, Any]:
 
 
 def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, lock: Path | None,
-             runner: Any, argv: list[str], windows: Sequence[str] = correction_review.READ_BACK_WINDOWS) -> _Publication:
+             runner: Any, argv: list[str]) -> _Publication:
     store_id = b.store_id
     staged_publication.refuse_leftovers(
         store_id, root, CorrectionPublicationRefused, staged=staged, action="publishing a correction",
@@ -203,7 +212,7 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
         started = time.monotonic()
         if isinstance(acceptance, correction_review.RescaleAcceptance):
             assert table is not None
-            reviewed, agreement, rescale = _review_rescale(b, acceptance, table, store_p, staged, runner, windows)
+            reviewed, agreement, rescale = _review_rescale(b, acceptance, table, store_p, staged, runner)
         else:
             reviewed = correction_review.review(acceptance, live=store_p, staged=staged, runner=runner)
             agreement = correction_review.bundle_agreement(
@@ -235,25 +244,40 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
 
 
 def _review_rescale(b: bundle.Bundle, acceptance: correction_review.RescaleAcceptance, table: correction_review.File,
-                    live: Path, staged: Path, runner: Any, windows: Sequence[str],
+                    live: Path, staged: Path, runner: Any,
                     ) -> tuple[correction_review.RescaleReview, correction_review.Agreement, dict[str, Any]]:
     """An effect-scale correction's review, before anything is written (ADR 0046 §10).
 
-    The releases' identities, maps, lineage and the engine's record against the accepted table
-    (`review_rescale`); the release's `analyses.tsv` against its parent's (`rescale_row_errors`,
-    each table read once); a sample read back from both (`read_back`); the bundle's rows, which
-    must describe the parent or already the corrected release (`rescaled_bundle_text`); and the
-    bundle's agreement with the release by id, before its rows are written. No plane is read.
+    What was written, by the owner's rule of 12 Dec 2026 for a targeted repair, and no plane read:
+    the releases' identities, maps, lineage and the engine's record against the accepted table
+    (`review_rescale`); the file inventory, which may differ only where `rescale-effects` writes
+    (`inventory_errors`); the release's `analyses.tsv` against its parent's (`rescale_row_errors`,
+    each table read once); and a read-back of each stored copy of the SE from both releases
+    (`read_back`). Then the bundle: its rows must describe the parent or already the corrected
+    release (`rescaled_bundle_text`), and as it stands it must describe the live parent, with the
+    reviewed opt-outs of per-variant N the replaced record accepted (`carried_exclusions`) checked
+    again against the parent's own rows.
     """
     reviewed = correction_review.review_rescale(acceptance, table, live=live, staged=staged, runner=runner)
-    rows = correction_review.rescale_row_errors(physical_table(live), physical_table(staged), reviewed)
-    if rows:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        listed = pool.map(correction_review.inventory, (live, staged))
+        tables = pool.map(physical_table, (live, staged))
+        (parent_files, candidate_files), (parent_table, candidate_table) = list(listed), list(tables)
+    found = correction_review.inventory_errors(parent_files, candidate_files)
+    found += correction_review.rescale_row_errors(parent_table, candidate_table, reviewed)
+    if found:
         raise correction_review.CorrectionReviewRefused(
-            "; ".join(rows[:10]) + (f"; and {len(rows) - 10} more" if len(rows) > 10 else ""))
-    read = correction_review.read_back(live, staged, reviewed, windows, runner)
+            "; ".join(found[:10]) + (f"; and {len(found) - 10} more" if len(found) > 10 else ""))
+    read = correction_review.read_back(live, staged, reviewed, acceptance.read_back, inventory=candidate_files,
+                                       physical=candidate_table, runner=runner)
     text = correction_review.rescaled_bundle_text(b, reviewed)
-    agreement = correction_review.bundle_agreement(b, reviewed.candidate)
-    return reviewed, agreement, {"bundle_text": text, "read_back": read}
+    unrecorded = correction_review.carried_exclusions(b.validation)
+    # The bundle as it stands describes the release that serves, or (rows written by hand) already the candidate.
+    described, rows = ((reviewed.infos["parent"], parent_table[1]) if text[0] != text[1]
+                       else (reviewed.candidate, candidate_table[1]))
+    agreement = correction_review.bundle_agreement(b, described, unrecorded=unrecorded, physical_rows=rows)
+    return reviewed, agreement, {"bundle_text": text, "read_back": read, "unrecorded": unrecorded,
+                                 "candidate_rows": candidate_table[1]}
 
 
 def physical_rows(staged: Path) -> dict[str, dict[str, str]]:
@@ -405,7 +429,11 @@ def _stage_work(p: _Publication) -> dict[str, Any]:
         raise register.RegisterError(f"{staging} exists: an earlier correction's staged work files. Look before deleting")
     staging.mkdir(parents=True)
     new_manifest, new_sidecar = (staging / f.name for f in live)
-    materialised = manifest.materialise_build_manifest(p.bundle.analyses_path, new_manifest, new_sidecar)
+    source = p.bundle.analyses_path
+    bundle_rows: dict[str, str] | None = None
+    if getattr(p, "bundle_text", None) is not None:  # an effect-scale correction's
+        source, bundle_rows = _stage_bundle_rows(p, staging)
+    materialised = manifest.materialise_build_manifest(source, new_manifest, new_sidecar)
     audit = {**materialised.to_dict(), "source_manifest": str(p.bundle.analyses_path), "build_manifest": str(live[0])}
     register.write_text_atomically(json.dumps(audit, indent=2) + "\n", new_sidecar)
     files = {}
@@ -416,9 +444,57 @@ def _stage_work(p: _Publication) -> dict[str, Any]:
     # Durable before the marker names them: a crash must not keep the marker and lose these (#619 review 2).
     for path in live:
         _fsync_file(staging / path.name)
+    if bundle_rows is not None:
+        shutil.rmtree(staging / _STAGED_BUNDLE)
+        _fsync_file(staging / register.CORRECTION_BUNDLE_ROWS)
     run.fsync_dir(staging)
     run.fsync_dir(staging.parent)
-    return {"staged": str(staging), "files": files}
+    return {"staged": str(staging), "files": files,
+            **({register.CORRECTION_BUNDLE: bundle_rows} if bundle_rows is not None else {})}
+
+
+#: Where an effect-scale correction stages a copy of the bundle with its corrected rows, to hold it to the
+#: release and derive the `work/` files from it; removed before the marker is written.
+_STAGED_BUNDLE: str = "bundle"
+
+
+def _stage_bundle_rows(p: _Publication, staging: Path) -> tuple[Path, dict[str, str]]:
+    """Stage the bundle's corrected `analyses.tsv` for the marker, and check the bundle it makes.
+
+    The live bundle is not written here: it must keep describing the Store that serves until that
+    Store is swapped. `register.complete_publication` writes the staged rows after the swap, from
+    the marker, which binds their sha256 before and after. Before that, a copy of the bundle with
+    the corrected rows (and this correction in its Validation Record's history, which an Increment's
+    row of a rescaled Analysis is read against) is held to the candidate by id and row, with the
+    carried opt-outs checked again; the derived `work/` files are made from it. Returns the copy's
+    `analyses.tsv` and the bundle file's sha256 before and after.
+    """
+    assert p.bundle_text is not None and isinstance(p.acceptance, correction_review.RescaleAcceptance)
+    assert isinstance(p.review, correction_review.RescaleReview)
+    before, after = p.bundle_text
+    if p.bundle.analyses_path.read_text(encoding="utf-8") != before:
+        raise register.RegisterError(f"{p.bundle.analyses_path} changed after it was reviewed: look before publishing again")
+    register.write_text_atomically(after, staging / register.CORRECTION_BUNDLE_ROWS)
+    registry = staging / _STAGED_BUNDLE
+    copy = registry / p.bundle.store_id
+    shutil.copytree(p.bundle.root, copy, symlinks=True)
+    for sibling in p.bundle.root.parent.iterdir():
+        if sibling.name != p.bundle.store_id:
+            (registry / sibling.name).symlink_to(sibling)
+    (copy / "analyses.tsv").write_text(after, encoding="utf-8")
+    previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
+    pending = {**previous, correction_review.EFFECT_SCALE_HISTORY: [
+        *correction_review.effect_scale_history(previous), correction_review.history_entry(p.acceptance, p.review)]}
+    (copy / "validation.yaml").write_text(yaml.safe_dump(pending, sort_keys=False), encoding="utf-8")
+    agreement = correction_review.bundle_agreement(bundle.load(p.bundle.store_id, registry_root=registry),
+                                                   p.review.candidate, unrecorded=p.unrecorded,
+                                                   physical_rows=p.candidate_rows)
+    if agreement.errors:
+        raise register.RegisterError(
+            "the bundle with its rescaled rows does not describe the release: " + "; ".join(agreement.errors[:10]))
+    digest = hashlib.sha256
+    return copy / "analyses.tsv", {"before": digest(before.encode("utf-8")).hexdigest(),
+                                   "after": digest(after.encode("utf-8")).hexdigest()}
 
 
 def _fsync_file(path: Path) -> None:
@@ -460,17 +536,30 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
         # the inventory, the rows and the record it wrote and read a sample back (owner, 12 Dec 2026).
         assert p.table is not None and p.bundle_text is not None
         before, after = (hashlib.sha256(text.encode("utf-8")).hexdigest() for text in p.bundle_text)
+        previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
+        history = previous.get("increments")
         block.update({
             "table": {"path": str(p.table.path), "sha256": p.table.sha256},
             "rescaled": p.review.summary(),
             "read_back": dict(p.read_back or {}),
             "validation": RESCALE_VALIDATION,
             "bundle_analyses_sha256": {"before": before, "after": after},
+            # Carried for the next correction, which checks each again (`carried_exclusions`).
+            "unrecorded_exclusions": [{"analysis_id": u.analysis_id, "sample_size": u.sample_size,
+                                       "reason": u.reason} for u in p.unrecorded],
+            # How many Increments were published before it: while the `increments` list is this long, this
+            # correction is the latest publisher, and its `work/` hashes are the current ones (`amendment`).
+            "after_increments": len(history) if isinstance(history, list) else 0,
         })
+        blocks = {correction_review.EFFECT_SCALE_HISTORY: [
+            *correction_review.effect_scale_history(previous), correction_review.history_entry(p.acceptance, p.review)]}
+        if isinstance(history, list):
+            blocks["increments"] = list(history)  # the errata history stays with the Store (ADR 0045)
         inputs, validator = [str(correction_p)], engine.identify()
         engines = register.engines_of([(CORRECTION_STEP, correction_record)])
         elapsed = p.review_seconds
     else:
+        blocks = {}
         inputs, validator = [str(correction_p), str(validate_p)], register.recorded_engine(validate_record)
         engines = register.engines_of([(CORRECTION_STEP, correction_record), (p.validate_step.name, validate_record)])
         elapsed = float(validate_record.get("elapsed_seconds") or 0.0)
@@ -478,7 +567,7 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
         b=p.bundle, root=root, phase=COMPLETION_PHASE, stamp=p.stamp, snapshot=snapshot, now=run.utc_timestamp(),
         status=status, warnings=list(warnings), validator=validator, wrote_store=wrote,
         engines=engines, observed=_observed(p, status, elapsed),
-        inputs=inputs, blocks={"correction": block},
+        inputs=inputs, blocks={"correction": block, **blocks},
     )
     # Recovery publishes the staged release only while it is these bytes, and only on its operator's word.
     marker["identity"] = {**p.review.identity, release_identity.CORRECTION: True}
@@ -494,39 +583,6 @@ RESCALE_VALIDATION: str = (
     "(fingerprint and Analysis map), the rows and the record the command wrote, and a sample read back from both "
     "releases. The verdict and warnings are the replaced release's, whose other cells are unchanged."
 )
-
-
-def _write_bundle_rows(p: _Publication) -> None:
-    """Give the bundle's rescaled rows their corrected scale columns, then hold the bundle to the release.
-
-    Before the marker, so a refusal or interruption puts them back (`_put_back_bundle_rows`). The
-    rows must still be the ones reviewed: anything else changed meanwhile refuses. The derived
-    `work/` files are then made from these rows (`_stage_work`).
-    """
-    assert p.bundle_text is not None
-    before, after = p.bundle_text
-    path = p.bundle.analyses_path
-    current = path.read_text(encoding="utf-8")
-    if current not in (before, after):
-        raise register.RegisterError(f"{path} changed after it was reviewed: look before publishing again")
-    if current != after:
-        register.write_text_atomically(after, path)
-    reloaded = bundle.load(p.bundle.store_id, registry_root=p.bundle.root.parent)
-    agreement = correction_review.bundle_agreement(reloaded, p.review.candidate,
-                                                   physical_rows=physical_rows(paths.partial_store_path(
-                                                       p.bundle.store_id, root=p.root)))
-    if agreement.errors:
-        raise register.RegisterError(
-            "the bundle with its rescaled rows does not describe the release: " + "; ".join(agreement.errors[:10]))
-
-
-def _put_back_bundle_rows(p: _Publication) -> None:
-    """Undo `_write_bundle_rows` on a rollback: the rows it wrote go back to the ones reviewed."""
-    assert p.bundle_text is not None
-    before, after = p.bundle_text
-    path = p.bundle.analyses_path
-    if before != after and path.is_file() and path.read_text(encoding="utf-8") == after:
-        register.write_text_atomically(before, path)
 
 
 def _carried_verdict(p: _Publication) -> tuple[str, list[str], list[str]]:
@@ -556,15 +612,14 @@ def _producer_engine(p: _Publication) -> engine.EngineIdentity:
 def publish_correction(
     store_id: str, staged: Path | str, acceptance: Path | str, *, registry_root: Path | str | None = None,
     artifact_root: Path | str | None = None, lock: Path | None = None, runner: Any = None,
-    argv: list[str] | None = None, read_back: Sequence[str] | None = None,
+    argv: list[str] | None = None,
 ) -> dict[str, Any]:
     """Publish the accepted correction staged at `staged` over `store_id`'s published Store.
 
     Returns the Validation Record written. Raises `CorrectionPublicationRefused`,
     having left the published Store, `records/`, `validation.yaml` and the
     bundle's rows as they were and the staged release where it was. The caller
-    holds the release lock. `read_back` names the windows an effect-scale
-    correction's read-back asks (`correction_review.READ_BACK_WINDOWS` by default).
+    holds the release lock.
     """
     paths.require_valid_store_id(store_id)
     root = Path(artifact_root) if artifact_root is not None else paths.artifact_root()
@@ -576,8 +631,7 @@ def publish_correction(
             f"{register.awaiting_operator(store_id)}. Nothing was written.")
     # `_prepare` gives back what its own seal took if it refuses; nothing else here changes a mode.
     p = _prepare(b, staged, Path(acceptance), root, lock, runner,
-                 argv or ["publish-correction", store_id, "--staged", str(staged), "--acceptance", str(acceptance)],
-                 tuple(read_back) if read_back else correction_review.READ_BACK_WINDOWS)
+                 argv or ["publish-correction", store_id, "--staged", str(staged), "--acceptance", str(acceptance)])
     partial = paths.partial_store_path(store_id, root=root)
     validate_p = paths.record_path(store_id, p.validate_step.name, root=root)
     published: dict[str, Any] = {}
@@ -593,14 +647,10 @@ def publish_correction(
         if p.seal is not None:
             release_identity.unseal(staged, p.seal)
         shutil.rmtree(work_staging(store_id, p.stamp, root), ignore_errors=True)
-        if p.bundle_text is not None:
-            _put_back_bundle_rows(p)
 
     def work(snapshot: Path) -> Mapping[str, Any]:
         # The bytes were digested in review, sealed; a rename keeps them, and `complete_publication`
         # checks the seal and the engine's identity before it publishes (`release_identity.verify_sealed`).
-        if p.bundle_text is not None:
-            _write_bundle_rows(p)
         staged_work = _stage_work(p)
         run.write_record_atomically(_correction_record(p), paths.record_path(store_id, CORRECTION_STEP, root=root))
         if isinstance(p.acceptance, correction_review.RescaleAcceptance):
@@ -641,9 +691,6 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--acceptance", required=True, type=Path, help="the owner's acceptance record (YAML)")
     parser.add_argument("--artifact-root", type=Path, help="the Artifact Root (default: the configured one)")
     parser.add_argument("--registry-root", type=Path, help="the registry's stores/ (default: this checkout's)")
-    parser.add_argument("--read-back", action="append", metavar="CHROM:START-END",
-                        help="an effect-scale correction's read-back window, repeatable "
-                             f"(default: {', '.join(correction_review.READ_BACK_WINDOWS)})")
     return parser.parse_args(argv)
 
 
@@ -660,8 +707,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         record = publish_correction(args.store_id, args.staged, args.acceptance, artifact_root=root,
-                                    registry_root=args.registry_root, argv=["publish-correction", *(argv or sys.argv[1:])],
-                                    read_back=args.read_back)
+                                    registry_root=args.registry_root, argv=["publish-correction", *(argv or sys.argv[1:])])
     except register.RegisterError as exc:
         print(f"publish-correction: {exc}", file=sys.stderr)
         return 1
