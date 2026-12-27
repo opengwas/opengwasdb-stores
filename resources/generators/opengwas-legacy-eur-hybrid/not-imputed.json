@@ -1,8 +1,0 @@
-{
-  "ieu-a-10": "a sparse legacy source: sparse: 13,898 variants; name in --not-imputed; marked not imputed on the splice list (#647, inputs taken 2026-12-27), so completion leaves it Observed-Only (ADR 0046 §3)",
-  "ieu-a-292": "a sparse legacy source: sparse: 14,378 variants; name in --not-imputed; marked not imputed on the splice list (#647, inputs taken 2026-12-27), so completion leaves it Observed-Only (ADR 0046 §3)",
-  "ieu-a-298": "a sparse legacy source: sparse: 11,633 variants; name in --not-imputed; marked not imputed on the splice list (#647, inputs taken 2026-12-27), so completion leaves it Observed-Only (ADR 0046 §3)",
-  "ieu-a-968": "a sparse legacy source: sparse: 10,662 variants; name in --not-imputed; marked not imputed on the splice list (#647, inputs taken 2026-12-27), so completion leaves it Observed-Only (ADR 0046 §3)",
-  "ieu-b-114": "a sparse legacy source: sparse: 64,432 variants; name in --not-imputed; marked not imputed on the splice list (#647, inputs taken 2026-12-27), so completion leaves it Observed-Only (ADR 0046 §3)",
-  "ieu-b-116": "a sparse legacy source: sparse: 64,421 variants; name in --not-imputed; marked not imputed on the splice list (#647, inputs taken 2026-12-27), so completion leaves it Observed-Only (ADR 0046 §3)"
-}

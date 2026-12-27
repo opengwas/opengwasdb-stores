@@ -330,9 +330,10 @@ ukb-b-10787         Standing height                        ukb-b-10787         E
 ### The legacy OpenGWAS adapter
 
 `src/manifest_generation/providers/opengwas/source_metadata_adapter.py` writes the
-`opengwas-ieu-ab` table (#647) from the data session's lists, read through a dated,
-checksummed snapshot (`resources/generators/opengwas-legacy-eur-hybrid/inputs/`,
-`pixi run opengwas-legacy snapshot`); it never reads the data session's working
+`opengwas-ieu-ab` table (#647) from the data session's lists, read through a
+checksummed copy named by its content
+(`resources/generators/opengwas-legacy-eur-hybrid/inputs/<digest>/`,
+`pixi run opengwas-legacy refresh`); it never reads the data session's working
 directory directly, which another session is still editing. The splice list's
 `ieu` rows with status `in` are the rows: no other study is written. Each study's
 facts come from the legacy site's own JSON (`ieu-ab-legacy-metadata.tsv`), else the
@@ -347,6 +348,7 @@ refused by name.
 | `population` | `source_ancestry_label`, and its tracked-map translation as `source_superpopulation` |
 | `ncase`, `ncontrol`, `sample_size` | `study_design`, `sample_size`, `n_cases`, `n_controls` |
 | splice list, then legacy `unit` | `declared_effect_scale`: `log_or` for log odds, `sd` for SD units |
+| the same `unit` | `original_effect_scale`: `log_or`, `sd` (`SD (cm)` too), `mmHg`, or the unit as given; blank, and listed, where missing or unreadable |
 | `pmid`, `doi`, `author`, `consortium` | `publication_pmid`, `publication_doi` (percent-decoded), `first_author`, `consortium` |
 
 - **Case-control needs both counts.** Both positive make a `case-control` row; a
@@ -358,8 +360,15 @@ refused by name.
   `ieu-b` study (`ieu-b-papers.tsv`) fills a gap only at confidence `sure` or
   `likely`. `<stem>.provenance.yaml` lists, per field, every study missing it, the
   studies read from the catalogue and the IDs taken from the papers table.
-- **Year, sex and unit have no column.** They go beside the table in
-  `<stem>.facts.tsv`.
+- **The unit of the original effects is the source's.** `original_effect_scale`
+  is an optional Source Metadata Table column: a collection that carries it
+  reports each Analysis's own unit (ieu-b-38's mm Hg), apart from the scale the
+  Store keeps. A blank cell is never filled with the method tier's default:
+  Manifest Generation refuses to resolve that Analysis until an
+  `effect_scale_decisions` row decides it. A unit that states no scale (`arbitrary
+  score`, `beta_bolt`, a bare `ratio`) is blank too; any other is kept as written.
+- **Year, sex and the unit as written have no column.** They go beside the table
+  in `<stem>.facts.tsv`.
 - **The trait ontology** is the legacy term when there is one (about a quarter of
   the studies); otherwise the pipeline's Trait Ontology Mapping looks the label up
   in the canonical table, and a label it does not hold is `unmapped`.
@@ -695,21 +704,30 @@ checked by checksum:
 |---|---|---|
 | lift GRCh37 → GRCh38 | `<id>.conversion.json` | `gwas-ssf/ieu-ab/` |
 | merge an X-chromosome pair | `<id>.merge.json` (both halves' lifts followed) | `gwas-ssf/ieu-ab-merged/` |
-| drop frequencies | none: the copy is compared row by row with its lifted file | `gwas-ssf/frequency-dropped/` |
+| drop frequencies | none: the copy is compared with its lifted file, every column but the frequency, which must be `NA` | `gwas-ssf/frequency-dropped/` |
 | fill frequencies from an LD panel | `<id>.frequency.json` | `gwas-ssf/panel-frequency/ieu-ab/` |
 | repair | `<id>.repair.json` | `gwas-ssf/repaired/` |
 
-A record must name the file as its output and the file's sha256; a step whose
-input changed since its record was written is a `checksum_mismatch` row, and a
-file no record explains an `error` row. The manifest carries one level of lineage
+The records are read first, and each names the files it read and wrote and
+their sha256s. Every distinct file the chains name -- lifted copies, merged
+halves and the original VCFs included -- is then hashed once, across all studies,
+in parallel, and compared with what its records claim: a file that changed since
+a record was written is a `checksum_mismatch` row naming it, a file that is gone a
+`missing_file` row, and a file no record explains an `error` row. Two records
+claiming different checksums for one file are a `checksum_mismatch` too. Hashes
+are kept in a cache keyed by path, size and modification time
+(`/data/opengwasdb/raw/opengwas-ieu-ab/connectors/sha256-cache.tsv`), with each
+frequency drop already compared, so a refresh reads only what changed. The
+frequency-drop comparison streams both files through `pigz` and `cut`, never a
+Python row loop: 100 million rows in about 8 s. The manifest carries one level of lineage
 (the Repaired acquisition and lift cells above): a repaired file names the file it
 repaired, its fault, repair and parameters; a file lifted once and maybe filled
 names its VCF and carries the `lift` cell; a merged file names its first VCF. The
 whole derivation, every step's input and output checksums and its record's
 checksum, is the pass lineage (`<stem>.meta.yaml`), which freeze checksums into
 the inventory. A panel fill recorded before `--fill-gaps` (#649) filled every row.
-`pixi run opengwas-legacy connectors` runs both writers and points the release
-config at their output.
+`pixi run opengwas-legacy refresh` runs both writers and freezes the inventory
+in a staged set, and points the release config at it only once all are written.
 
 ### eQTLGen (BESD)
 

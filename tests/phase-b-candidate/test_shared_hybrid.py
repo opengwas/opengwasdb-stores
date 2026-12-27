@@ -1415,13 +1415,106 @@ class LegacyCollectionConfigTests(unittest.TestCase):
             self.assertEqual(candidate_workflow.shared_policy_differences(mine, theirs), [])
 
 
+class LegacyRefreshTests(unittest.TestCase):
+    """`opengwas-legacy refresh`: a snapshot named by its content, swapped in whole (#647 review)."""
+
+    CONFIG = ("source_collection:\n  inventory:\n    snapshot_id: old\n  connectors:\n"
+              "    source_metadata_table: /old/table.tsv\n    acquisition_manifest: /old/manifest.tsv\n"
+              "release_policy:\n  effect_scale_screen: /old/inputs/effect-scale-screen.tsv\n"
+              "  not_imputed: /old/inputs/not-imputed.json\n")
+
+    def setUp(self) -> None:
+        from manifest_generation.providers.opengwas.legacy_inputs import INPUTS
+
+        self._tmp = tempfile.TemporaryDirectory(prefix="legacy-refresh-")
+        root = Path(self._tmp.name)
+        self.origin, self.inputs, self.connectors = root / "origin", root / "inputs", root / "connectors"
+        self.config = root / "release.yaml"
+        self.config.write_text(self.CONFIG, encoding="utf-8")
+        tables = {
+            "splice-list.tsv": "analysis_id\tset\tstatus\tnot_imputed\nieu-a-1\tieu\tin\t\nieu-a-2\tieu\tin\t\n",
+            "ieu-ab-triage.tsv": "id\treason\tterms_group\tconsortium\n",
+            "ieu-ab-legacy-metadata.tsv": "id\tnote\n",
+        }
+        for name, relative in INPUTS.items():
+            (self.origin / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.origin / relative).write_text(tables.get(name, "analysis_id\n"), encoding="utf-8")
+        self.freezes: list[str] = []
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def refresh(self, *, fail: bool = False):
+        from unittest import mock
+
+        from manifest_generation.providers.opengwas import legacy
+
+        def table(snapshot, out, **_):
+            ids = legacy.splice_ids(snapshot)
+            out.write_text("source_analysis_id\n" + "".join(f"{i}\n" for i in ids), encoding="utf-8")
+            return mock.Mock(rows=[{"source_analysis_id": i} for i in ids], missing={})
+
+        def manifest(snapshot, ids, out, **_):
+            out.write_text("source_analysis_id\n" + "".join(f"{i}\n" for i in ids), encoding="utf-8")
+            return [], None
+
+        def freeze(release):
+            if fail:
+                raise RuntimeError("interrupted")
+            self.freezes.append(self.config.with_name(".release.yaml").name)
+            inventory = Path(self._tmp.name) / "inventories" / f"{release.snapshot_id}.tsv"
+            inventory.parent.mkdir(exist_ok=True)
+            inventory.write_text("", encoding="utf-8")
+            return mock.Mock(inventory_path=inventory)
+
+        with mock.patch.object(legacy, "write_source_metadata_table", table), \
+                mock.patch.object(legacy, "write_acquisition_manifest", manifest), \
+                mock.patch("manifest_generation.inventory.freeze_release", freeze), \
+                mock.patch("manifest_generation.release_config.load_release_config",
+                           lambda path, root: mock.Mock(snapshot_id=yaml.safe_load(
+                               Path(path).read_text())["source_collection"]["inventory"]["snapshot_id"])):
+            return legacy.refresh(self.origin, config=self.config, inputs_root=self.inputs,
+                                  connectors_root=self.connectors, hash_cache=None, workers=1)
+
+    def test_a_same_day_change_is_a_new_snapshot_and_the_same_content_the_same_one(self) -> None:
+        first = self.refresh()
+        self.assertRegex(first["snapshot_id"], r"\Aopengwas-ieu-ab-[0-9a-f]{12}\Z")
+        self.assertEqual(self.refresh()["snapshot_id"], first["snapshot_id"])
+        splice = self.origin / "splice-list.tsv"
+        splice.write_text(splice.read_text(encoding="utf-8").replace("ieu-a-2\tieu\tin", "ieu-a-2\tieu\tout"),
+                          encoding="utf-8")
+        second = self.refresh()
+        self.assertNotEqual(second["snapshot_id"], first["snapshot_id"])
+        self.assertEqual(second["rows"], 1)
+        config = yaml.safe_load(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(config["source_collection"]["inventory"]["snapshot_id"], second["snapshot_id"])
+        self.assertEqual(Path(config["release_policy"]["not_imputed"]).parent, second["inputs"])
+        # The inputs copy the config no longer names is gone; the connectors it names stay.
+        self.assertEqual([p for p in self.inputs.iterdir()], [second["inputs"]])
+        self.assertTrue((self.connectors / first["snapshot_id"]).is_dir())
+
+    def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:
+        first = self.refresh()
+        before = self.config.read_text(encoding="utf-8")
+        splice = self.origin / "splice-list.tsv"
+        splice.write_text(splice.read_text(encoding="utf-8").replace("ieu-a-2\tieu\tin", "ieu-a-2\tieu\tout"),
+                          encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            self.refresh(fail=True)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), before)
+        self.assertTrue(first["inputs"].is_dir())
+        self.assertTrue((self.connectors / first["snapshot_id"]).is_dir())
+        self.assertEqual(sorted(p.name for p in self.config.parent.iterdir() if p.name.startswith(".")), [])
+        self.assertEqual(sorted(p.name for p in self.connectors.iterdir() if p.name.startswith(".")), [])
+
+
 class LegacyReviewedRowsTests(unittest.TestCase):
     """`opengwas-legacy place-reviewed`: the data session's reviewed rows placed beside the config (#647)."""
 
     SCALE = ("analysis_id\tscale\trepair\tn_cases\tn_controls\tsource\treason\n"
              "ieu-a-1\tsd\tse_from_p\t\t\towner's decision, 27 December 2026 (#643)\trounded SEs\n")
     SCREEN = "analysis_id\tdeclared_scale\tstatus\nieu-a-1\tsd\tpass\n"
-    MARKER = "  # tests) are named here once `opengwas-legacy place-reviewed` has placed them.\n"
+    MARKER = "  # has placed them.\n"
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(prefix="legacy-reviewed-")

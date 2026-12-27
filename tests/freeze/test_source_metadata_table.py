@@ -393,12 +393,29 @@ class LegacyOpenGwasAdapterTest(unittest.TestCase):
     def test_the_unit_of_the_original_effects_is_the_sources_and_never_a_default(self) -> None:
         """ieu-b-38 is in mm Hg: its original effects are not SD, whatever is stored (#647 review)."""
         units = {"ieu-b-1": "mm Hg", "ieu-b-2": "SD (cm)", "ieu-b-3": "log odds", "ieu-b-4": "",
-                 "ieu-b-5": "arbitrary score", "ieu-b-6": "years", "ieu-b-7": "beta_bolt"}
+                 "ieu-b-5": "arbitrary score", "ieu-b-6": "years", "ieu-b-7": "beta_bolt",
+                 "ieu-b-8": "standardised rank-transformed difference score", "ieu-b-9": "ratio"}
         derived = self.derive([{"analysis_id": a} for a in units], [{"id": a, "unit": u} for a, u in units.items()])
         self.assertEqual({row["source_analysis_id"]: row["original_effect_scale"] for row in derived.rows},
                          {"ieu-b-1": "mmHg", "ieu-b-2": "sd", "ieu-b-3": "log_or", "ieu-b-4": "",
-                          "ieu-b-5": "", "ieu-b-6": "years", "ieu-b-7": ""})
-        self.assertEqual(derived.missing["original_effect_scale"], ["ieu-b-4", "ieu-b-5", "ieu-b-7"])
+                          "ieu-b-5": "", "ieu-b-6": "years", "ieu-b-7": "",
+                          "ieu-b-8": "standardised rank-transformed difference score", "ieu-b-9": ""})
+        self.assertEqual(derived.missing["original_effect_scale"], ["ieu-b-4", "ieu-b-5", "ieu-b-7", "ieu-b-9"])
+
+    def test_only_a_targeted_array_or_a_marked_subset_is_left_not_imputed(self) -> None:
+        """ADR 0046 §3: Metabochip and the splice list's marks; ieu-b-43's 'not imputed' genotypes are not (#647)."""
+        from manifest_generation.providers.opengwas.legacy import not_imputed_table
+
+        snapshot = self.snapshot(
+            [{"analysis_id": "ieu-a-780"}, {"analysis_id": "ieu-b-114", "not_imputed": "yes"},
+             {"analysis_id": "ieu-b-43"}, {"analysis_id": "ieu-a-1019"}],
+            [{"id": "ieu-a-780", "note": "Metabo-chip"}, {"id": "ieu-b-114"},
+             {"id": "ieu-b-43", "imputation_panel": "not imputed"}, {"id": "ieu-a-1019"}],
+            triage=[{"id": "ieu-b-114", "reason": "sparse: 64,432 variants; name in --not-imputed"},
+                    {"id": "ieu-a-1019", "reason": "sparse: 500,000 variants"}])
+        table = not_imputed_table(snapshot)
+        self.assertEqual(sorted(table), ["ieu-a-780", "ieu-b-114"])
+        self.assertIn("targeted array", table["ieu-a-780"])
 
     def test_a_study_without_json_takes_the_catalogue_and_one_in_neither_is_named(self) -> None:
         derived = self.derive([{"analysis_id": "ieu-b-9"}], [],

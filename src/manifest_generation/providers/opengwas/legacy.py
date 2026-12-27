@@ -1,24 +1,25 @@
 """The legacy OpenGWAS Source Collection (``opengwas-ieu-ab``) for OGS-00011's splice (#647).
 
-One command, four steps, run in order:
+Three commands, run in order:
 
-    pixi run opengwas-legacy snapshot          # copy and checksum the data session's tables
-    pixi run opengwas-legacy connectors        # Source Metadata Table, Acquisition Manifest, derived tables
-    pixi run opengwas-legacy place-reviewed    # check and place the reviewed rows, when they exist
+    pixi run opengwas-legacy refresh           # inputs, connectors and inventory, swapped in whole
+    pixi run opengwas-legacy place-reviewed --from <reviewed-rows folder> [--from ...]
     pixi run opengwas-legacy lacks --registry-root <a registry where OGS-00011 is shared>
 
-``snapshot`` (``legacy_inputs.take_snapshot``) copies the splice list, the pilot, the triage,
-the legacy metadata, the PubMed proposals and the effect-scale screen into the generator
-directory's ``inputs/``, with their checksums.
-
-``connectors`` reads only that snapshot. It writes the Source Metadata Table
-(``source_metadata_adapter``) and the Acquisition Manifest (``write_acquisition_manifest``) of
-every legacy study the splice list takes, into ``<out-dir>/<taken_on>/``, and the two tables the
-snapshot decides into the generator directory: ``not-imputed.json`` (the splice list's
-``not_imputed`` ``yes``) and ``pgc-ssgac.tsv`` (the triage's PGC and SSGAC studies, the
-datasets the owner's ruling of 26 December 2026 named). It then points the release config at the
-new connectors and at snapshot id ``opengwas-ieu-ab-<taken_on>``; the pipeline's ``freeze``
-stage freezes it.
+``refresh`` (:func:`refresh`) builds a complete new set beside the old one and switches to it in
+one step. It copies the data session's tables (``legacy_inputs.take_snapshot``) into
+``inputs/<digest>/``, named by their checksums, with the two tables the copy decides:
+``not-imputed.json`` (:func:`not_imputed_table`) and ``pgc-ssgac.tsv`` (the triage's PGC and
+SSGAC studies, the datasets the owner's ruling of 26 December 2026 named). It writes the Source
+Metadata Table (``source_metadata_adapter``) and the Acquisition Manifest
+(``write_acquisition_manifest``) from that copy, into ``<connectors>/<snapshot id>/``. The
+snapshot id is ``opengwas-ieu-ab-<digest>``, the digest of the inputs and of both connector files,
+so a changed list or a changed file is always a new snapshot and the same content is always the
+same one. It freezes that inventory from a staged copy of the release config pointed at the new
+set, and only then replaces the release config with it (``os.replace``): an interruption at any
+earlier point leaves the release config, and the set it names, as they were. Once switched, the
+inputs copies and frozen inventories the config no longer names are removed; connector
+directories, which a frozen inventory names, are kept.
 
 ``place-reviewed`` (``legacy_inputs.place_reviewed_rows``) checks and copies the data session's
 reviewed tables beside the release config.
@@ -27,20 +28,24 @@ reviewed tables beside the release config.
 and by what, using the pipeline's own checks: the resolver manifest's refusals (a scale
 verdict for its file, a decided repair, a panel-filled study's ancestry, a MAF override), a
 panel-filled file with no direction check for its bytes (``orientation_unreviewed``), a source
-ancestry label ADR 0046 §5 keeps out on its fit alone, and an acquisition that is not ready. It
-also lists what does not stop resolution but is missing or predicted: a Top Hits hold the
-screen found and no ``hits_decisions`` row settles (the engine decides at resolution), an
-unmapped trait, a sparse file the not-imputed table does not name, and absent metadata. It writes
-``lacks.tsv`` (one row per study with anything to say) and ``ready.tsv`` (the roster of studies
-with no hold), and reads no association row.
+ancestry label ADR 0046 §5 excludes without a reviewed admission, Top Hits the screen holds, a
+log-odds study with no counts, and an acquisition that is not ready. It also lists what is
+missing but stops nothing: an unmapped trait, an original effect unit it cannot read, absent
+metadata, and a file with few rows that no source designates not imputed (a low row count alone
+is not a designation: ADR 0046 §3, the orchestrator's ruling of 27 December 2026). It writes ``lacks.tsv`` (one row per study
+with anything to say) and ``ready.tsv`` (the roster of studies with no hold), and reads no
+association row.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
+import os
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import Any, Sequence
@@ -65,16 +70,19 @@ from manifest_generation.source_inventory import InventoryError
 
 SOURCE_COLLECTION_ID = "opengwas-ieu-ab"
 CONFIG = GENERATOR_DIR / "release-legacy-eur-hybrid.yaml"
+INPUTS_ROOT = GENERATOR_DIR / "inputs"
 DEFAULT_CONNECTORS = Path("/data/opengwasdb/raw/opengwas-ieu-ab/connectors")
-#: Below this many rows a file is listed for the not-imputed decision when the table does not
-#: name it. A listing, never a decision: the data session decides what is sparse.
+#: Every file the lineage checks hashes, by path, size and modification time.
+DEFAULT_HASH_CACHE = DEFAULT_CONNECTORS / "sha256-cache.tsv"
+#: Below this many rows ``lacks`` notes a file that no source designates not imputed: a note, not a
+#: hold, since only a targeted array or a published subset is sparse (ADR 0046 §3).
 SPARSE_ROWS = 1_000_000
 #: The triage's terms groups the owner's ruling of 26 December 2026 named (ADR 0046 §6).
 CONSORTIUM_TERMS = ("PGC", "SSGAC")
-
-
-def snapshot_id(snapshot: Snapshot) -> str:
-    return f"{SOURCE_COLLECTION_ID}-{snapshot.taken_on}"
+#: What the data session's triage writes for a study completion must leave alone.
+TRIAGE_NOT_IMPUTED = re.compile(r"\Asparse: .*not-imputed", re.IGNORECASE)
+#: A legacy ``note`` naming a targeted array, whose file covers that array's variants only.
+TARGETED_ARRAY = re.compile(r"\b(?:cardio-?)?metabo-?chip\b|\bimmuno-?chip\b|\bexome[ -]?chip\b", re.IGNORECASE)
 
 
 def splice_ids(snapshot: Snapshot) -> list[str]:
@@ -82,18 +90,32 @@ def splice_ids(snapshot: Snapshot) -> list[str]:
 
 
 def not_imputed_table(snapshot: Snapshot) -> dict[str, str]:
-    """``analysis_id -> reason`` for each legacy study the splice list marks not imputed."""
+    """``analysis_id -> reason`` for each legacy study whose file is sparse (ADR 0046 §3).
+
+    Only a targeted array or a published subset is sparse: a study the splice list marks
+    ``not_imputed``, one the triage tells completion to leave alone, or one whose legacy ``note``
+    names a targeted array (Metabochip). The legacy ``imputation_panel`` ``not imputed`` describes
+    the study's genotypes, not its file, and a low row count alone designates nothing.
+    """
     taken = set(splice_ids(snapshot))
+    splice = {r["analysis_id"]: r for r in snapshot.tables["splice-list.tsv"]}
+    legacy = {r["id"]: r for r in snapshot.tables["ieu-ab-legacy-metadata.tsv"]}
     triage = {r["id"]: r for r in snapshot.tables["ieu-ab-triage.tsv"]}
-    table = {}
-    for row in snapshot.tables["splice-list.tsv"]:
-        if row["analysis_id"] in taken and row["not_imputed"] == "yes":
-            why = triage.get(row["analysis_id"], {}).get("reason", "")
-            table[row["analysis_id"]] = (
-                f"a sparse legacy source{': ' + why if why else ''}; marked not imputed on the splice list "
-                f"(#647, inputs taken {snapshot.taken_on}), so completion leaves it Observed-Only (ADR 0046 §3)"
-            )
-    return dict(sorted(table.items()))
+    table: dict[str, str] = {}
+    for analysis_id in sorted(taken):
+        why: list[str] = []
+        if splice[analysis_id].get("not_imputed") == "yes":
+            why.append("marked not imputed on the splice list")
+        reason = triage.get(analysis_id, {}).get("reason", "")
+        if TRIAGE_NOT_IMPUTED.match(reason):
+            why.append(f"the triage says '{reason}'")
+        note = legacy.get(analysis_id, {}).get("note", "")
+        if TARGETED_ARRAY.search(note):
+            why.append(f"a targeted array (legacy note '{note}')")
+        if why:
+            table[analysis_id] = (f"a sparse legacy source: {'; '.join(why)} (#647, inputs taken "
+                                  f"{snapshot.taken_on}), so completion leaves it Observed-Only (ADR 0046 §3)")
+    return table
 
 
 def consortium_terms_table(snapshot: Snapshot) -> list[dict[str, str]]:
@@ -105,42 +127,117 @@ def consortium_terms_table(snapshot: Snapshot) -> list[dict[str, str]]:
     ]
 
 
-def point_config(config: Path, *, snapshot: str, table: Path, manifest: Path) -> None:
-    """Point the release config's collection at a snapshot and its connectors, changing nothing else."""
-    text = config.read_text(encoding="utf-8")
-    replacements = (
-        (r"(\n    snapshot_id: ).*", rf"\g<1>{snapshot}"),
-        (r"(\n    source_metadata_table: ).*", rf"\g<1>{table}"),
-        (r"(\n    acquisition_manifest: ).*", rf"\g<1>{manifest}"),
-    )
-    for pattern, replacement in replacements:
-        text, found = re.subn(pattern, replacement, text, count=1)
-        if found != 1:
-            raise LegacyInputError(f"{config}: cannot find the line {pattern!r} to point at the new connectors")
-    config.write_text(text, encoding="utf-8")
-
-
-def write_connectors(snapshot: Snapshot, out_dir: Path, *, workers: int, config: Path | None = CONFIG) -> dict[str, Any]:
-    directory = Path(out_dir) / snapshot.taken_on
-    directory.mkdir(parents=True, exist_ok=True)
-    table = directory / f"{SOURCE_COLLECTION_ID}.source-metadata.tsv"
-    manifest = directory / f"{SOURCE_COLLECTION_ID}.acquisition-manifest.tsv"
-    derived = write_source_metadata_table(snapshot, table)
-    ids = [row["source_analysis_id"] for row in derived.rows]
-    acquired, lineage = write_acquisition_manifest(snapshot, ids, manifest, workers=workers)
-    generator = snapshot.directory.parent
-    (generator / "not-imputed.json").write_text(
+def write_derived_tables(snapshot: Snapshot) -> None:
+    """``not-imputed.json`` and ``pgc-ssgac.tsv``, beside the copies they are derived from."""
+    (snapshot.directory / "not-imputed.json").write_text(
         json.dumps(not_imputed_table(snapshot), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    with (generator / "pgc-ssgac.tsv").open("w", encoding="utf-8", newline="") as handle:
+    with (snapshot.directory / "pgc-ssgac.tsv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, ["analysis_id", "terms_group", "consortium"], delimiter="\t",
                                 lineterminator="\n")
         writer.writeheader()
         writer.writerows(consortium_terms_table(snapshot))
-    if config is not None:
-        point_config(config, snapshot=snapshot_id(snapshot), table=table, manifest=manifest)
+
+
+def current_inputs(config: Path = CONFIG) -> Path:
+    """The inputs copy the release config reads: the directory of its effect-scale screen."""
+    document = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
+    screen = Path(document["release_policy"]["effect_scale_screen"])
+    return (screen if screen.is_absolute() else REPO_ROOT / screen).parent
+
+
+def pointed(text: str, *, snapshot: str, table: Path, manifest: Path, inputs: Path) -> str:
+    """The release config's text pointed at a snapshot, its connectors and its inputs, nothing else changed."""
+    relative = legacy_inputs.repository_path(inputs)
+    replacements = (
+        (r"(\n    snapshot_id: ).*", rf"\g<1>{snapshot}"),
+        (r"(\n    source_metadata_table: ).*", rf"\g<1>{table}"),
+        (r"(\n    acquisition_manifest: ).*", rf"\g<1>{manifest}"),
+        (r"(\n  effect_scale_screen: ).*", rf"\g<1>{relative}/effect-scale-screen.tsv"),
+        (r"(\n  not_imputed: ).*", rf"\g<1>{relative}/not-imputed.json"),
+    )
+    for pattern, replacement in replacements:
+        text, found = re.subn(pattern, replacement, text, count=1)
+        if found != 1:
+            raise LegacyInputError(f"cannot find the release config line {pattern!r} to point at the new set")
+    return text
+
+
+def _digest(*parts: str) -> str:
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
+
+def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_ROOT,
+            connectors_root: Path = DEFAULT_CONNECTORS, hash_cache: Path | None = DEFAULT_HASH_CACHE,
+            workers: int = 32, repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    """Refresh the inputs copy, the connectors and the frozen inventory together (module docstring)."""
+    from manifest_generation.inventory import freeze_release
+    from manifest_generation.release_config import load_release_config
+
+    config = Path(config)
+    inputs_root.mkdir(parents=True, exist_ok=True)
+    connectors_root.mkdir(parents=True, exist_ok=True)
+    stage = inputs_root / f".staging-{os.getpid()}"
+    shutil.rmtree(stage, ignore_errors=True)
+    staged_config = config.with_name(f".{config.name}.staging-{os.getpid()}")
+    connectors_stage = connectors_root / f".staging-{os.getpid()}"
+    try:
+        legacy_inputs.take_snapshot(origin, stage)
+        record = load_snapshot(stage).record
+        inputs_key = _digest(*(f"{name} {facts['sha256']}" for name, facts in sorted(record["files"].items())))[:12]
+        inputs = inputs_root / inputs_key
+        if inputs.is_dir():
+            shutil.rmtree(stage)  # the same copies, already there
+        else:
+            stage.rename(inputs)
+        snapshot = load_snapshot(inputs)
+        write_derived_tables(snapshot)
+
+        shutil.rmtree(connectors_stage, ignore_errors=True)
+        connectors_stage.mkdir()
+        table = connectors_stage / f"{SOURCE_COLLECTION_ID}.source-metadata.tsv"
+        manifest = connectors_stage / f"{SOURCE_COLLECTION_ID}.acquisition-manifest.tsv"
+        derived = write_source_metadata_table(snapshot, table)
+        ids = [row["source_analysis_id"] for row in derived.rows]
+        acquired, _ = write_acquisition_manifest(snapshot, ids, manifest, workers=workers, hash_cache=hash_cache)
+        snapshot_id = (f"{SOURCE_COLLECTION_ID}-"
+                       f"{_digest(inputs_key, legacy_inputs.sha256_file(table), legacy_inputs.sha256_file(manifest))[:12]}")
+        connectors = connectors_root / snapshot_id
+        if connectors.is_dir():
+            shutil.rmtree(connectors_stage)  # the same connectors, already written
+        else:
+            connectors_stage.rename(connectors)
+        table, manifest = connectors / table.name, connectors / manifest.name
+
+        old_text = config.read_text(encoding="utf-8")
+        new_text = pointed(old_text, snapshot=snapshot_id, table=table, manifest=manifest, inputs=inputs)
+        changed = new_text != old_text
+        staged_config.write_text(new_text, encoding="utf-8")
+        outcome = freeze_release(load_release_config(staged_config, repo_root))
+        os.replace(staged_config, config)  # the switch: before it, nothing the config names changed
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+        shutil.rmtree(connectors_stage, ignore_errors=True)
+        staged_config.unlink(missing_ok=True)
+    removed = _remove_unnamed(inputs_root, inputs, outcome.inventory_path.parent, snapshot_id)
     not_ready = {a.analysis_id: a.row["error"] for a in acquired if a.row["status"] != "ok"}
-    return {"table": table, "manifest": manifest, "pass_lineage": lineage, "rows": len(ids),
-            "not_ready": not_ready, "missing": {k: len(v) for k, v in derived.missing.items()}}
+    return {"snapshot_id": snapshot_id, "changed": changed, "inputs": inputs, "table": table,
+            "manifest": manifest, "inventory": outcome.inventory_path, "rows": len(ids),
+            "not_ready": not_ready, "missing": {k: len(v) for k, v in derived.missing.items()},
+            "removed": removed}
+
+
+def _remove_unnamed(inputs_root: Path, inputs: Path, inventories: Path, snapshot_id: str) -> list[str]:
+    """The inputs copies and frozen inventories of this collection the release config no longer names."""
+    removed: list[str] = []
+    for directory in inputs_root.iterdir():
+        if directory.is_dir() and directory != inputs and not directory.name.startswith("."):
+            shutil.rmtree(directory)
+            removed.append(str(directory))
+    for path in inventories.glob(f"{SOURCE_COLLECTION_ID}-*"):
+        if not path.name.startswith(f"{snapshot_id}."):
+            path.unlink()
+            removed.append(str(path))
+    return removed
 
 
 # ---------------------------------------------------------------------------
@@ -160,11 +257,11 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
         derive_resolver_manifest,
         load_candidate_configuration,
         read_analysis_metadata,
+        source_label_rule,
         trait_sources,
     )
-    from manifest_generation.generate_candidate import published_sources
+    from manifest_generation.generate_candidate import admitted_ids, published_sources
     from manifest_generation.source_inventory import read_inventory
-    from manifest_generation.source_ancestry import load_source_label_translation
     from manifest_generation.trait_ontology_mapping import (
         TraitOntologyMappingMethod,
         load_canonical_trait_mapping_table,
@@ -177,7 +274,8 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
     ready = [row for row in rows if row.ready]
     metadata = read_analysis_metadata(base.inventory_provenance_path, [row.analysis_id for row in ready])
     published = published_sources(store_id, registry_root)
-    imprecise = load_source_label_translation(repo_root).imprecise
+    label_rule = source_label_rule(config)
+    standing = admitted_ids(store_id, registry_root)
     screen = {}
     if base.effect_scale_screen_path is not None:
         with base.effect_scale_screen_path.open(encoding="utf-8") as handle:
@@ -220,11 +318,15 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
                                  "panel frequencies, so it is excluded as orientation_unreviewed without one")
                 elif check.outcome == "failed":
                     holds.append("its direction check failed: it is excluded as orientation_failure")
-            label = resolved.source_ancestry_label if resolved else ""
-            if label in imprecise and row.analysis_id not in config.reviewed_exclusions:
-                holds.append(f"a reviewer's admission (ADR 0046 §5): its source label is {label!r}, so it does "
-                             "not enter a single-ancestry Hybrid on its fit alone, and the registry has no table "
-                             "that records an admission")
+            disagreeing = (label_rule.disagreement(resolved)
+                           if label_rule is not None and resolved is not None and row.analysis_id not in standing
+                           else "")
+            admission = config.ancestry_admissions.get(row.analysis_id)
+            if (disagreeing and row.analysis_id not in config.reviewed_exclusions
+                    and (admission is None or admission.source_sha256 != row.sha256)):
+                holds.append(f"an ancestry admission for its file (release_policy.ancestry_admissions, ADR 0046 §5): "
+                             f"its source label {disagreeing}, so it is excluded as ancestry_label_unreviewed "
+                             "on its fit alone")
             if row.analysis_id in config.reviewed_exclusions:
                 notes.append("excluded by release_policy.reviewed_exclusions")
             hits = screen.get(row.analysis_id, {})
@@ -298,17 +400,15 @@ def write_lacks(report: Sequence[dict[str, str]], all_ids: Sequence[str], out_di
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    snap = commands.add_parser("snapshot", help="copy and checksum the data session's tables")
-    snap.add_argument("--from", dest="origin", type=Path, default=DEFAULT_ORIGIN)
-    snap.add_argument("--out", type=Path, default=GENERATOR_DIR / "inputs")
-    conn = commands.add_parser("connectors", help="write the connectors from the snapshot")
-    conn.add_argument("--inputs", type=Path, default=GENERATOR_DIR / "inputs")
-    conn.add_argument("--out-dir", type=Path, default=DEFAULT_CONNECTORS)
-    conn.add_argument("--workers", type=int, default=default_workers())
-    conn.add_argument("--config", type=Path, default=CONFIG, help="the release config to point at them")
+    fresh = commands.add_parser("refresh", help="refresh the inputs copy, connectors and inventory together")
+    fresh.add_argument("--from", dest="origin", type=Path, default=DEFAULT_ORIGIN)
+    fresh.add_argument("--config", type=Path, default=CONFIG)
+    fresh.add_argument("--connectors", type=Path, default=DEFAULT_CONNECTORS)
+    fresh.add_argument("--hash-cache", type=Path, default=DEFAULT_HASH_CACHE)
+    fresh.add_argument("--workers", type=int, default=default_workers())
     place = commands.add_parser("place-reviewed", help="check and place the reviewed rows")
-    place.add_argument("--from", dest="origin", type=Path, default=DEFAULT_ORIGIN / "reviewed-rows")
-    place.add_argument("--inputs", type=Path, default=GENERATOR_DIR / "inputs")
+    place.add_argument("--from", dest="origins", type=Path, action="append", required=True,
+                       help="a folder of reviewed tables; repeat it, a later folder's row replacing an earlier one's")
     place.add_argument("--config", type=Path, default=CONFIG, help="the release config to name the tables in")
     report = commands.add_parser("lacks", help="name every study that lacks something the registry needs")
     report.add_argument("--config", type=Path, default=CONFIG)
@@ -317,18 +417,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     report.add_argument("--out-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.command == "snapshot":
-            record = legacy_inputs.take_snapshot(args.origin, args.out)
-            print(f"Snapshot of {args.origin} in {args.out} ({record})")
-        elif args.command == "connectors":
-            snapshot = load_snapshot(args.inputs)
-            written = write_connectors(snapshot, args.out_dir, workers=args.workers, config=args.config)
+        if args.command == "refresh":
+            written = refresh(args.origin, config=args.config, connectors_root=args.connectors,
+                              hash_cache=args.hash_cache, workers=args.workers)
             print(yaml.safe_dump({k: str(v) if isinstance(v, Path) else v for k, v in written.items()},
                                  sort_keys=False))
         elif args.command == "place-reviewed":
-            snapshot = load_snapshot(args.inputs)
+            snapshot = load_snapshot(current_inputs(args.config))
             record = legacy_inputs.place_reviewed_rows(
-                args.origin, args.inputs.parent, splice_ids(snapshot),
+                args.origins, args.config.parent, splice_ids(snapshot),
                 screen=snapshot.tables["effect-scale-screen.tsv"], config=args.config)
             print(yaml.safe_dump(record, sort_keys=False))
         else:

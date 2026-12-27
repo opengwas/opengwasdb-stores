@@ -102,9 +102,10 @@ def declared_scale(unit: str) -> str:
     return ""
 
 
-#: Units that say what the effects are not: a score of no stated scale, a tool's name, a
-#: standardisation of something unstated, a bare "ratio".
-_UNREADABLE_UNIT = re.compile(r"arbitrary|beta_bolt|\Astandardi[sz]ed\b|\Aratio\Z", re.IGNORECASE)
+#: Units that state no scale at all: an arbitrary score, a tool's name, a bare "ratio" (of what?).
+#: A unit that names what the effect is per, however unusual ("standardised rank-transformed
+#: difference score"), is the source's, and is kept as written.
+_UNREADABLE_UNIT = re.compile(r"arbitrary|beta_bolt|\Aratio\Z", re.IGNORECASE)
 _MM_HG = re.compile(r"\Amm ?hg\Z", re.IGNORECASE)
 
 

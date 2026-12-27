@@ -7,11 +7,12 @@ collection's release config:
 
     pixi run opengwas-legacy snapshot
 
-``snapshot`` copies :data:`INPUTS` into ``inputs/`` and writes ``inputs/inputs.meta.yaml``: the
-day it was taken, and for each file its origin, sha256, size, row count and modification time.
-Everything downstream (:func:`load_snapshot`) re-checks every copy against that record before
-it reads a row, so an edited or partial copy is refused by name. A refresh is the same command
-again; the record's ``taken_on`` and the commit history date each copy.
+:func:`take_snapshot` copies :data:`INPUTS` into a directory and writes its ``inputs.meta.yaml``:
+the day it was taken, and for each file its origin, sha256, size, row count and modification
+time. ``opengwas-legacy refresh`` names that directory ``inputs/<digest>/`` by the copies'
+checksums, so the copy is identified by its content, never its date. Everything downstream
+(:func:`load_snapshot`) re-checks every copy against that record before it reads a row, so an
+edited or partial copy is refused by name.
 
 Reviewed rows -- effect direction, effect scale, Top Hits, exclusions, MAF floors, p-value
 tests -- arrive in ``<legacy-migration>/reviewed-rows/`` as TSVs with exactly the columns of the
@@ -36,6 +37,7 @@ import yaml
 
 from manifest_generation import REPO_ROOT
 from manifest_generation.p_value_tests import (
+    ANCESTRY_ADMISSION_COLUMNS,
     DIRECTION_CHECK_COLUMNS,
     EFFECT_SCALE_DECISION_COLUMNS,
     HITS_DECISION_COLUMNS,
@@ -43,6 +45,7 @@ from manifest_generation.p_value_tests import (
     P_VALUE_TEST_COLUMNS,
     REVIEWED_EXCLUSION_COLUMNS,
     ReviewedTableError,
+    read_ancestry_admissions,
     read_direction_checks,
     read_effect_scale_decisions,
     read_hits_decisions,
@@ -64,7 +67,9 @@ INPUTS: Mapping[str, str] = {
     "ieu-ab-triage.tsv": "ieu-ab-triage.tsv",
     "ieu-ab-legacy-metadata.tsv": "ieu-ab-legacy-metadata.tsv",
     "ieu-b-papers.tsv": "ieu-b-papers.tsv",
-    "effect-scale-screen.tsv": "screen-987/screen.tsv",
+    # The data session's screen of every study on the list, at the files it is built from now
+    # (the refilled and repaired copies included).
+    "effect-scale-screen.tsv": "reviewed-rows/legacy/effect-scale-screen.tsv",
 }
 SNAPSHOT_RECORD = "inputs.meta.yaml"
 REVIEWED_RECORD = "reviewed-rows.meta.yaml"
@@ -77,6 +82,7 @@ REVIEWED_TABLES: Mapping[str, tuple[tuple[str, ...], Callable[[Path], Mapping[st
     "reviewed-exclusions.tsv": (REVIEWED_EXCLUSION_COLUMNS, read_reviewed_exclusions),
     "maf-threshold-overrides.tsv": (MAF_THRESHOLD_OVERRIDE_COLUMNS, read_maf_threshold_overrides),
     "p-value-tests.tsv": (P_VALUE_TEST_COLUMNS, read_p_value_tests),
+    "ancestry-admissions.tsv": (ANCESTRY_ADMISSION_COLUMNS, read_ancestry_admissions),
 }
 
 
@@ -168,12 +174,12 @@ class Snapshot:
         return str(self.record["taken_on"])
 
 
-def load_snapshot(directory: Path = GENERATOR_DIR / "inputs") -> Snapshot:
+def load_snapshot(directory: Path) -> Snapshot:
     """The snapshot in `directory`, every copy checked against its record first."""
     directory = Path(directory)
     record_path = directory / SNAPSHOT_RECORD
     if not record_path.is_file():
-        raise LegacyInputError(f"no snapshot record at {record_path}: run `pixi run opengwas-legacy snapshot`")
+        raise LegacyInputError(f"no snapshot record at {record_path}: run `pixi run opengwas-legacy refresh`")
     record = yaml.safe_load(record_path.read_text(encoding="utf-8")) or {}
     files = record.get("files") or {}
     problems = [f"{name} is not in the record" for name in INPUTS if name not in files]
@@ -212,7 +218,7 @@ def _sha256sums(folder: Path) -> dict[str, str]:
 #: release reads is the snapshot's; a copy is checked against it and never placed.
 SCREEN_COPY = "effect-scale-screen.tsv"
 #: Where the release config's reviewed tables are named, and the line they follow.
-CONFIG_MARKER = "  # tests) are named here once `opengwas-legacy place-reviewed` has placed them.\n"
+CONFIG_MARKER = "  # has placed them.\n"
 
 
 def place_reviewed_rows(
