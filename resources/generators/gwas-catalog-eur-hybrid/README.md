@@ -841,15 +841,21 @@ carriage return inside a line, a control byte in a number, a short row) is refus
 a repair changes are rewritten; every other byte is the source's. `--jobs` is the number of
 processes: each source is read once and cut into bands of lines that they repair in parallel.
 
-Running a review again into the same directory reuses the copy. A copy made for another review,
-repair, case fraction, tool version or source checksum is not reused: the command fails and names
-what differs.
+Running a review again into the same directory reuses the copy without repairing again. It first
+checks that the record names the same review, the same case and control counts, the same values
+derived from them, the same tool version and source checksum, and that the copy still has its
+recorded checksum. Any other copy is not reused: the command fails and names what differs. An
+interrupt (Ctrl-C) cancels the files not yet started, stops the running ones and publishes neither;
+the command exits 130.
 
-For `se_from_p`, the SE and both interval bounds are blanked only where beta and P can replace
-the SE. They are kept where P is zero or underflows, beta is zero, or P or the effect is unusable;
-no row is dropped, and the record counts each outcome. For `per_genotype_sd`, a row without a usable
-frequency has its effect and precision blanked rather than left on the old scale. The
-scale-changing repairs refuse an effect held as an odds ratio, scale an interval only when it
-encloses beta, and blank and count any other. `linear_0_1` and `neff_z_to_log_or` require positive
+No repair takes away a precision the engine could use. For `se_from_p`, the SE and both interval
+bounds are blanked only where the engine's own rule then derives a positive, finite SE from beta
+and P. They are kept where P is zero, or so small that halving it gives zero, where beta is zero, or
+where P or the effect is unusable; no row is dropped, and the record counts each outcome. For
+`per_genotype_sd`, a row without a usable frequency has its effect (beta and any odds ratio) and
+precision blanked rather than left on the old scale. The scale-changing repairs keep a row the
+engine cannot use already (no effect, or no SE, interval or P-derived SE) as it is and count it,
+refuse a file where scaling would leave a usable row without a precision, refuse an effect held as
+an odds ratio, scale an interval only when it encloses beta, and blank and count any other. `linear_0_1` and `neff_z_to_log_or` require positive
 case and control counts; `neff_z_to_log_or` refuses a file whose SE-implied Neff, over variants
 with frequency 0.05 to 0.95, is more than 15% from the reviewed counts'.

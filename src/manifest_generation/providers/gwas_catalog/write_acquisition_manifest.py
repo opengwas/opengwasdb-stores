@@ -340,8 +340,10 @@ def _require_repair_of(row: dict[str, str], repair: dict[str, Any]) -> None:
     name = source.name.removesuffix(".gz").removesuffix(".tsv").removesuffix(".h")
     fill_path = source.with_name(f"{name}.frequency.json")
     fill = json.loads(fill_path.read_text(encoding="utf-8")) if fill_path.is_file() else {}
-    if (fill.get("output_file"), fill.get("output_sha256"), fill.get("source_sha256")) == (
-        str(source), repair["source_sha256"], download,
+    # A relative and an absolute spelling of one file are the same copy.
+    filled = Path(fill["output_file"]).resolve() if fill.get("output_file") else None
+    if (filled, fill.get("output_sha256"), fill.get("source_sha256")) == (
+        source.resolve(), repair["source_sha256"], download,
     ):
         return
     raise InventoryError(
