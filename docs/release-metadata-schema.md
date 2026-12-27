@@ -1023,7 +1023,14 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 
 - `python3 -m manifest_generation.generate_candidate <id> --config <the bundle's own release config> --increment --reason … --selection <roster.tsv> [--require-added ID]`
   resolves and renders exactly the roster's Analyses (an `analysis_id` or
-  `accession` column; each a ready inventory row the bundle has never held);
+  `accession` column; each a ready inventory row the bundle has never held,
+  unless `--replacements <table>` or `--readmissions <table>` declares it, with
+  `--erratum-issue`/`--erratum-text` for replacements). A table has one row per
+  id (`analysis_id, fault, issue[, case_counts_corrected]` or
+  `analysis_id, changed, evidence`), and rows that share every field become one
+  entry (`emit.read_declarations`). The emit writes the bundle's superseded rows
+  into `superseded/`, and lets a re-admitted row keep its own bundle row's
+  `checksum`;
 - `python3 -m manifest_generation.emit <id> --increment --from <dir> --selection <roster.tsv>`
   emits one rendered elsewhere, reconciled to the roster. A rendered `increment.yaml` with a
   `corrections` key refuses, and nothing is written (#626);

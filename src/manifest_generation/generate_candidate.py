@@ -127,6 +127,7 @@ from manifest_generation.emit import (
     IncrementCandidate,
     emit,
     emit_increment,
+    read_declarations,
     read_selection,
     render_yaml,
     selection_fields,
@@ -197,6 +198,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--require-added", action="append", default=[],
         help="with --increment: an id the increment must admit (repeat for each)",
     )
+    parser.add_argument(
+        "--replacements",
+        help="with --increment: a table of admitted Analyses to rebuild from a repaired source "
+        "(analysis_id, fault, issue[, case_counts_corrected]; ADR 0046 §11); each is also in --selection",
+    )
+    parser.add_argument(
+        "--readmissions",
+        help="with --increment: a table of excluded audit rows to admit (analysis_id, changed, evidence; "
+        "ADR 0046 §8); each is also in --selection",
+    )
+    parser.add_argument("--erratum-issue", help="with --increment: the issue the Release Erratum cites")
+    parser.add_argument("--erratum-text", help="with --increment: the Release Erratum's text")
     parser.add_argument("--created-at", help=argparse.SUPPRESS)
     parser.add_argument("--frozen-at", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -210,6 +223,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.resolver = str(Path(found).resolve())
     if args.increment and not (args.reason and args.selection):
         parser.error("--increment needs --reason and --selection")
+    if not args.increment and (args.replacements or args.readmissions or args.erratum_issue or args.erratum_text):
+        parser.error("--replacements, --readmissions and --erratum-* apply only with --increment")
     if args.resume:
         parser.error(
             "--resume is no longer an option: reuse is automatic (#284). Every run reuses "
@@ -383,9 +398,16 @@ def increment_selection(pipeline: Pipeline, rows: list, manifest: list) -> list:
     listed = read_selection(pipeline.args.selection)
     inventory = {row.analysis_id: row for row in rows}
     seen = registered_analysis_ids(bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root))
+    # A held id is rendered again only as a declared replacement or re-admission (ADR 0046 §8, §11);
+    # the contract judges which rows each may name.
+    declared = {
+        a for entry in (*increment_declarations(pipeline, "replacements"), *increment_declarations(pipeline, "readmissions"))
+        for a in entry["analysis_ids"]
+    }
     unknown = [a for a in listed if a not in inventory]
     unready = [a for a in listed if a in inventory and not inventory[a].ready]
-    held = [a for a in listed if a in seen]
+    held = [a for a in listed if a in seen and a not in declared]
+    off_roster = sorted(declared - set(listed))
     problems = []
     if unknown:
         problems.append(f"not in the frozen Source Inventory: {unknown[:10]}")
@@ -393,10 +415,18 @@ def increment_selection(pipeline: Pipeline, rows: list, manifest: list) -> list:
         problems.append(f"not ready in it: {unready[:10]}")
     if held:
         problems.append(f"already in the bundle or an increment: {held[:10]}")
+    if off_roster:
+        problems.append(f"declared but not in the selection: {off_roster[:10]}")
     if problems:
         raise CandidateError(f"{pipeline.store_id}: the selection lists Analyses " + "; ".join(problems))
     wanted = set(listed)
     return [row for row in manifest if row.analysis_id in wanted]
+
+
+def increment_declarations(pipeline: Pipeline, key: str) -> tuple[dict, ...]:
+    """The `--replacements` or `--readmissions` table as `increment.yaml`'s entries; none when not given."""
+    path = getattr(pipeline.args, key, None)
+    return read_declarations(path, key) if path else ()
 
 
 def parent_analyses_columns(pipeline: Pipeline) -> tuple[str, ...]:
@@ -720,6 +750,12 @@ def stage_render(
             },
             require_added=tuple(pipeline.args.require_added),
             created_at=created_at,
+            replacements=increment_declarations(pipeline, "replacements"),
+            readmissions=increment_declarations(pipeline, "readmissions"),
+            erratum=(
+                {"issue": pipeline.args.erratum_issue or "", "text": pipeline.args.erratum_text or ""}
+                if pipeline.args.erratum_issue or pipeline.args.erratum_text else None
+            ),
             **selection_fields(pipeline.args.selection),
         )
         write_rendered_increment(increment_candidate, pipeline.rendered_path)
@@ -778,6 +814,11 @@ def write_rendered_increment(candidate: IncrementCandidate, directory: Path) -> 
         "resolver": dict(candidate.resolver or {}),
         "require_added": list(candidate.require_added),
     }
+    for key, declared in (("replacements", candidate.replacements), ("readmissions", candidate.readmissions)):
+        if declared:
+            declaration[key] = [dict(entry) for entry in declared]
+    if candidate.erratum:
+        declaration["erratum"] = dict(candidate.erratum)
     (staging / "increment.yaml").write_text(render_yaml(declaration), encoding="utf-8")
     shutil.rmtree(directory, ignore_errors=True)
     staging.rename(directory)

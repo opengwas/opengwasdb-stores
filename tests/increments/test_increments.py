@@ -1361,5 +1361,104 @@ class TestTheRouteChecksReplacementsApartFromDrops(IncrementTestCase):
         self.assertTrue(any("the splice replaced ['A1'], not the declared []" in c for c in changes), changes)
 
 
+def write_declarations(path: Path, header: tuple[str, ...], rows: list[tuple[str, ...]]) -> Path:
+    path.write_text("\n".join(["\t".join(header), *("\t".join(r) for r in rows)]) + "\n", encoding="utf-8")
+    return path
+
+
+class TestCandidateGenerationCarriesReplacementsAndReadmissions(IncrementTestCase):
+    """The roster and the emit take replacements and re-admissions to a candidate increment (#643)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+            row("X2", excluded="ancestry_unassigned"),
+        ])
+
+    def test_one_entry_per_fault_read_from_a_table_of_ids(self) -> None:
+        table = write_declarations(Path(self._tmp.name) / "replacements.tsv", ("analysis_id", "fault", "issue"), [
+            ("A1", "SE rounded", "#643"), ("A2", "per SD of genotype", "#643"), ("A3", "SE rounded", "#643"),
+        ])
+        self.assertEqual(emitter.read_declarations(table, increment.REPLACEMENTS_KEY), (
+            {"fault": "SE rounded", "issue": "#643", "analysis_ids": ["A1", "A3"]},
+            {"fault": "per SD of genotype", "issue": "#643", "analysis_ids": ["A2"]},
+        ))
+        counted = write_declarations(Path(self._tmp.name) / "counted.tsv",
+                                     ("analysis_id", "fault", "issue", "case_counts_corrected"),
+                                     [("A1", "linear 0/1", "#643", "true"), ("A2", "linear 0/1", "#643", "")])
+        self.assertEqual(emitter.read_declarations(counted, increment.REPLACEMENTS_KEY), (
+            {"fault": "linear 0/1", "issue": "#643", "case_counts_corrected": True, "analysis_ids": ["A1"]},
+            {"fault": "linear 0/1", "issue": "#643", "analysis_ids": ["A2"]},
+        ))
+        for rows, header, fragment in (
+            ([("A1", "", "#643")], ("analysis_id", "fault", "issue"), "blank fault"),
+            ([("A1", "x", "#643"), ("A1", "y", "#643")], ("analysis_id", "fault", "issue"), "lists ['A1'] twice"),
+            ([("A1", "x")], ("analysis_id", "fault"), "names no issue column"),
+        ):
+            with self.subTest(fragment=fragment):
+                bad = write_declarations(Path(self._tmp.name) / "bad.tsv", header, rows)
+                with self.assertRaises(emitter.EmitError) as raised:
+                    emitter.read_declarations(bad, increment.REPLACEMENTS_KEY)
+                self.assertIn(fragment, str(raised.exception))
+
+    def candidate(self, **changes: Any) -> emitter.IncrementCandidate:
+        # X1 is re-admitted from the same file, so its checksum is its own bundle row's.
+        texts = table_texts([row("N1"), repaired("A1"), row("X1")])
+        fields: dict[str, Any] = {
+            "analyses_tsv": texts["analyses.tsv"],
+            "sidecars": {k.removeprefix("sidecars/"): v for k, v in texts.items() if k.startswith("sidecars/")},
+            "selection": ("N1", "A1", "X1"), "require_added": ("N1",),
+            "replacements": ({**FAULT, "analysis_ids": ["A1"]},),
+            "readmissions": ({**CHANGE, "analysis_ids": ["X1"]},),
+            "erratum": ERRATUM,
+        }
+        fields.update(changes)
+        return increment_candidate(**fields)
+
+    def test_the_emit_writes_the_declarations_and_the_superseded_rows(self) -> None:
+        emitted = emitter.emit_increment(self.candidate(), self.registry)
+        document = yaml.safe_load((emitted / "increment.yaml").read_text())
+        self.assertEqual(document["replacements"], [{**FAULT, "analysis_ids": ["A1"]}])
+        self.assertEqual(document["readmissions"], [{**CHANGE, "analysis_ids": ["X1"]}])
+        self.assertEqual([r["analysis_id"] for r in read_rows(emitted / "superseded" / "analyses.tsv")], ["A1", "X1"])
+        self.assertEqual(self.errors(), [])
+
+    def test_the_emit_refuses_a_declared_id_off_the_roster_and_another_ids_checksum(self) -> None:
+        cases = (
+            (self.candidate(selection=("N1", "A1")), "increment rows ['X1'] are not listed in the selection"),
+            (self.candidate(analyses_tsv=self.candidate().analyses_tsv.replace(
+                row("N1")["checksum"], row("A3")["checksum"])), "the checksum of bundle row 'A3'"),
+        )
+        for candidate, fragment in cases:
+            with self.subTest(fragment=fragment):
+                with self.assertRaises(emitter.EmitError) as raised:
+                    emitter.emit_increment(candidate, self.registry)
+                self.assertIn(fragment, str(raised.exception))
+                self.assertFalse((self.root / "increments").exists())
+
+    def test_the_roster_takes_a_held_id_only_when_it_is_declared(self) -> None:
+        from types import SimpleNamespace
+
+        tmp = Path(self._tmp.name)
+        selection = write_selection(tmp / "selection.tsv", ["N1", "A1", "X1"])
+        replacements = write_declarations(tmp / "r.tsv", ("analysis_id", "fault", "issue"), [("A1", "f", "#643")])
+        readmissions = write_declarations(tmp / "x.tsv", ("analysis_id", "changed", "evidence"), [("X1", "c", "#640")])
+        inventory = [SimpleNamespace(analysis_id=a, ready=True) for a in ("N1", "A1", "X1", "A2")]
+
+        def select(replace: Path | None, readmit: Path | None, listed: Path = selection) -> list[str]:
+            pipeline = SimpleNamespace(store_id=STORE_ID, registry_root=self.registry, args=SimpleNamespace(
+                selection=str(listed), replacements=replace and str(replace), readmissions=readmit and str(readmit)))
+            return [r.analysis_id for r in generate_candidate.increment_selection(pipeline, inventory, inventory)]
+
+        with self.assertRaises(generate_candidate.CandidateError) as raised:
+            select(None, None)
+        self.assertIn("already in the bundle or an increment: ['A1', 'X1']", str(raised.exception))
+        self.assertEqual(select(replacements, readmissions), ["N1", "A1", "X1"])
+        with self.assertRaises(generate_candidate.CandidateError) as raised:
+            select(replacements, readmissions, write_selection(tmp / "short.tsv", ["N1", "A1"]))
+        self.assertIn("declared but not in the selection: ['X1']", str(raised.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
