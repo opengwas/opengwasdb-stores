@@ -1803,6 +1803,20 @@ def _store_fingerprint(store: Path) -> dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=None)
+def _offsets_files(counts: tuple[int, ...]) -> tuple[tuple[str, bytes], ...]:
+    """The Overflow's `ragged/offsets` array as the engine writes it: where each Analysis's cells start."""
+    import numpy as np
+    import zarr
+    scratch = Path(tempfile.mkdtemp())
+    try:
+        data = np.concatenate([[0], np.cumsum(counts)]).astype("int64")
+        zarr.create_array(str(scratch), data=data, chunks=(len(data),))
+        return tuple((str(f.relative_to(scratch)), f.read_bytes()) for f in sorted(scratch.rglob("*")) if f.is_file())
+    finally:
+        shutil.rmtree(scratch)
+
+
+@functools.lru_cache(maxsize=None)
 def _tier_files(hits: tuple[tuple[int, int, float, float, float], ...]) -> tuple[tuple[str, bytes], ...]:
     """A top-hit tier's files as the engine writes one: Zarr arrays in Analysis order, with `analysis_offsets`."""
     import numpy as np
@@ -1954,6 +1968,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
               top_hits: list[tuple[int, int, float, float, float]] = RESCALED_TOP_HITS,
               parent_top_hits: list[tuple[int, int, float, float, float]] = PARENT_TOP_HITS,
               dense_top_hits: list[tuple[int, int, float, float, float]] | None = None,
+              overflow_counts: tuple[int, int] | None = None,
               subset: list[tuple[int, int, float, float, float]] = RESCALED_SUBSET,
               parent_subset: list[tuple[int, int, float, float, float]] = PARENT_SUBSET,
               parent_state: str = "reference_completed", candidate_state: str = "reference_completed",
@@ -1969,7 +1984,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.write_store(self.live, PARENT_ID, parent_rows, STORE_COLUMNS, parent_cells,
                          {"lineage": parent_lineage, "n_variants": 2}, overflow=parent_overflow,
                          top_hits=parent_top_hits, dense_top_hits=parent_top_hits, subset=parent_subset,
-                         state=parent_state)
+                         state=parent_state, overflow_counts=overflow_counts)
         # The engine copies the live release, then stamps the copy with the live release's fingerprint.
         shutil.rmtree(self.staged, ignore_errors=True)
         shutil.copytree(self.live, self.staged, copy_function=shutil.copy2)
@@ -1996,7 +2011,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         rows = candidate_rows or [store_row("A1", 0, **A1_AFTER), store_row("A2", 1, **A2_STORE)]
         self.write_store(self.staged, RESCALED_ID, rows, columns, cells, candidate_provenance, overflow=overflow,
                          top_hits=top_hits, dense_top_hits=top_hits if dense_top_hits is None else dense_top_hits,
-                         subset=subset, state=candidate_state)
+                         subset=subset, state=candidate_state, overflow_counts=overflow_counts)
         table = table_rows if table_rows is not None else [
             {"analysis_id": "A1", "basis": "undo_sd", "stored_effect_scale": "log_or", "n_cases": "300",
              "n_controls": "700", "source": "paper", "reason": REASON}]
@@ -2028,7 +2043,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                     overflow: list[tuple[int, int, float, float, float]],
                     top_hits: list[tuple[int, int, float, float, float]],
                     dense_top_hits: list[tuple[int, int, float, float, float]],
-                    subset: list[tuple[int, int, float, float, float]], state: str) -> None:
+                    subset: list[tuple[int, int, float, float, float]], state: str,
+                    overflow_counts: tuple[int, int] | None = None) -> None:
         """A fixture Hybrid. A file whose content is already there is left alone, keeping its time, as the engine
         leaves every file it does not rewrite."""
         import json
@@ -2055,6 +2071,9 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         put("analyses.tsv", store_table(rows, columns))
         put(PLANE, json.dumps(cells))
         put(OVERFLOW, json.dumps(overflow))
+        counts = overflow_counts or tuple(sum(1 for c in overflow if c[1] == a) for a in (0, 1))
+        for name, data in _offsets_files(tuple(counts)):
+            put(f"data.zarr/ragged/offsets/{name}", data)
         tier(TIERS[0], top_hits)
         tier(TIERS[1], dense_top_hits)
         put(SUBSET, json.dumps(subset))
@@ -2286,9 +2305,9 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
 
         cases = {
             "the Dense plane": {"cells": without_a1(RESCALED_CELLS), "parent_cells": without_a1(PARENT_CELLS)},
-            "the Overflow": {"overflow": without_a1(RESCALED_OVERFLOW), "parent_overflow": without_a1(PARENT_OVERFLOW)},
-            "the Top-Hit tier": {"top_hits": without_a1(RESCALED_TOP_HITS),
-                                 "parent_top_hits": without_a1(PARENT_TOP_HITS)},
+            # The Overflow holds A1's cells (its offsets say so), but no window reaches one.
+            "the Overflow": {"overflow": without_a1(RESCALED_OVERFLOW), "parent_overflow": without_a1(PARENT_OVERFLOW),
+                             "overflow_counts": (1, 1)},
         }
         for copy, breaks in cases.items():
             with self.subTest(copy=copy):
@@ -2298,6 +2317,19 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             # The subset's copy of A1 was not rescaled: the regional answer cannot show it.
             self.build(subset=PARENT_SUBSET)
             self.refused("Indexed Variant Subset hm3")
+
+    def test_a_dense_only_analysis_is_rescaled_alone_and_the_empty_copy_is_named(self) -> None:
+        # Two of OGS-00011's Analyses hold no Overflow cell: no window can reach one there.
+        self.build(overflow=[c for c in RESCALED_OVERFLOW if c[1] != 0],
+                   parent_overflow=[c for c in PARENT_OVERFLOW if c[1] != 0])
+        read = self.publish()["correction"]["read_back"]
+        self.assertEqual(read["held_none"], ["the Overflow"])
+        self.assertNotIn("the Overflow", read["copies"])
+
+    def test_a_top_hit_tier_with_no_row_of_a_rescaled_analysis_is_named_not_required(self) -> None:
+        self.build(top_hits=[c for c in RESCALED_TOP_HITS if c[1] != 0],
+                   parent_top_hits=[c for c in PARENT_TOP_HITS if c[1] != 0])
+        self.assertEqual(self.publish()["correction"]["read_back"]["held_none"], ["the Top-Hit tier"])
 
     def test_each_top_hit_tier_is_read_back_for_the_rescaled_analyses(self) -> None:
         # The engine's query-top-hits cannot ask for one Analysis, so each 5e-8 tier is read by its offsets.

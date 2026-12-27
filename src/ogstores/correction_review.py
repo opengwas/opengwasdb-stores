@@ -35,8 +35,11 @@ records, apart from an owner-accepted `UnrecordedExclusion`, returned as a
 named deviation; the exclusion and quality sidecars agree. `judge_findings` accepts a
 validation warning only by its exact accepted message.
 
-It reads no Store file itself, and writes nothing. The physical facts the
-engine does not report, each Analysis's `sample_size` and scope, come from
+It writes nothing, and reads a Store's arrays itself only where the engine
+has no query for what an effect-scale review must see: a release's file
+inventory (`lstat`), a Top-Hit tier's rows for chosen Analyses, the
+Overflow's per-Analysis offsets and the variant positions (`read_back`).
+The physical facts the engine does not report, each Analysis's `sample_size` and scope, come from
 the release's own `analyses.tsv`, which the caller reads once
 (`publish_correction.physical_rows`).
 """
@@ -1455,6 +1458,8 @@ class _Compared:
     declared: Any
     unchanged: int
     problems: list[str]
+    #: How many associations the parent answered: whether the copy holds anything for what was asked.
+    parent_rows: int = 0
 
 
 def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, ids: Sequence[str],
@@ -1472,7 +1477,7 @@ def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, i
         index = cols["analysis_index"]
         if len(index) and (index.min() < 0 or index.max() >= n):
             return _Compared(empty, 0, [f"the read-back of {where} names an analysis_index outside the map "
-                                        f"in the {side}'s answer"])
+                                        f"in the {side}'s answer"], len(before["analysis_index"]))
     order_b = np.lexsort((before["analysis_index"], before["variant_index"]))
     order_a = np.lexsort((after["analysis_index"], after["variant_index"]))
     keys_b = (before["variant_index"][order_b], before["analysis_index"][order_b])
@@ -1480,7 +1485,7 @@ def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, i
     if len(order_a) != len(order_b) or not (np.array_equal(keys_a[0], keys_b[0])
                                             and np.array_equal(keys_a[1], keys_b[1])):
         return _Compared(empty, 0, [f"the read-back of {where} returns {len(order_a)} associations from the "
-                                    f"candidate and {len(order_b)} from its parent, not the same ones"])
+                                    f"candidate and {len(order_b)} from its parent, not the same ones"], len(order_b))
     b = {k: before[k][order_b] for k in _VALUES}
     a = {k: after[k][order_a] for k in _VALUES}
     analysis = keys_a[1]
@@ -1507,7 +1512,8 @@ def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, i
     if int(bad.sum()) > 10:
         problems.append(f"the read-back of {where}: and {int(bad.sum()) - 10} more cells")
     seen = np.isfinite(a["se"]) & ~bad
-    return _Compared(np.bincount(analysis[seen & declared], minlength=n), int((seen & ~declared).sum()), problems)
+    return _Compared(np.bincount(analysis[seen & declared], minlength=n), int((seen & ~declared).sum()), problems,
+                     len(order_b))
 
 
 def _bands(windows: Sequence[str]) -> list[tuple[str, int, int]]:
@@ -1526,7 +1532,7 @@ def _bands(windows: Sequence[str]) -> list[tuple[str, int, int]]:
 
 
 def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence[str], *,
-              inventory: Inventory, physical: PhysicalTable, runner: Runner | None = None) -> dict[str, Any]:
+              inventory: Inventory, runner: Runner | None = None) -> dict[str, Any]:
     """Ask both releases the same questions, and compare every cell they answer.
 
     Each stored copy of the SE the candidate holds is read (its `inventory` says which): the Dense
@@ -1610,24 +1616,32 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
                 if count:
                     counts[position[tier_ids[i]]] = count
             compared.declared = counts
-            return {TOP_HITS: counts, "all": compared}
+            # The parent's rows say whether this tier holds any hit of a rescaled Analysis.
+            return {TOP_HITS: counts, "all": compared, "holds": {TOP_HITS: bool(compared.parent_rows)}}
         tasks.append((f"{TOP_HITS} {tier}", top_hits))
     notes: list[str] = []
-    expects_hits = [aid for aid in review.factors if _hits(physical, aid)]
-    if tiers and not expects_hits:
-        notes.append(f"{TOP_HITS}: no rescaled Analysis has a top hit at {READ_BACK_TOP_HIT_THRESHOLD:g}")
-    subsets = sorted({f.split("/")[-2] for f in inventory if f.endswith("/zarr.json")
-                      and "/indexed_subsets/" in f and len(f.split("/indexed_subsets/")[1].split("/")) == 2})
-    chosen = next(aid for aid in ids if aid in review.factors)
+    subsets = _subset_names(inventory)
+    # An Indexed Variant Subset is the Dense Component's: read it for a rescaled Analysis the Component holds.
+    chosen = next((aid for aid in ids if aid in review.factors and (not hybrid or aid in dense_position)), None)
+    if chosen is None:
+        subsets = []
     for name in subsets:
         def subset(name: str = name) -> dict[str, Any]:
             argv = [chosen, "--indexed-subset", name]
             where = f"{chosen} in {_subset_copy(name)}"
             compared = _compare(query(["opengwasdb", "query-analysis", str(live), *argv], where),
                                 query(["opengwasdb", "query-analysis", str(staged), *argv], where), factor, ids, where)
-            return {_subset_copy(name): compared.declared, "all": compared}
+            return {_subset_copy(name): compared.declared, "all": compared,
+                    "holds": {_subset_copy(name): bool(compared.parent_rows)}}
         tasks.append((_subset_copy(name), subset))
 
+    # A copy is required only where it holds data of a rescaled Analysis: a Hybrid's Dense plane for the
+    # Analyses its Dense Component maps, the Overflow where its per-Analysis offsets hold cells, a tier or
+    # subset where the parent's own rows are found. No window can reach a cell a copy does not hold.
+    holds = {PLANE: not hybrid or any(aid in dense_position for aid in review.factors)}
+    if hybrid:
+        holds[OVERFLOW] = _overflow_holds(live, inventory, [position[aid] for aid in review.factors])
+    holds.update({_subset_copy(n): False for n in ([] if subsets else _subset_names(inventory))})
     copies: dict[str, Any] = {}
     per_analysis = np.zeros(len(ids), dtype=np.int64)
     unchanged = 0
@@ -1635,6 +1649,8 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
     with ThreadPoolExecutor(max_workers=READ_BACK_WORKERS) as pool:
         for result in pool.map(lambda task: task[1](), tasks):
             compared = result.pop("all")
+            for copy, held_here in result.pop("holds", {}).items():
+                holds[copy] = holds.get(copy, False) or held_here
             found += compared.problems
             per_analysis += compared.declared
             unchanged += compared.unchanged
@@ -1642,8 +1658,9 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
                 copies[copy] = copies.get(copy, 0) + int(np.asarray(counts).sum())
     if found:
         raise CorrectionReviewRefused("; ".join(found[:10]) + (f"; and {len(found) - 10} more" if len(found) > 10 else ""))
-    held = [PLANE, *([OVERFLOW] if hybrid else []), *([TOP_HITS] if tiers and expects_hits else []),
-            *(_subset_copy(n) for n in subsets)]
+    if tiers:
+        holds.setdefault(TOP_HITS, False)
+    held = [copy for copy, held_here in holds.items() if held_here]
     for copy in held:
         if not copies.get(copy):
             found.append(f"the read-back saw no compared cell of a declared Analysis in {copy}: name read_back "
@@ -1657,20 +1674,37 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
                      "read_back windows that hold their variants")
     if found:
         raise CorrectionReviewRefused("; ".join(found))
-    return {"windows": list(windows), "copies": copies, "rescaled_cells": int(per_analysis.sum()),
-            "unchanged_cells": unchanged, "rtol": READ_BACK_RTOL, "notes": notes}
+    return {"windows": list(windows), "copies": {copy: n for copy, n in copies.items() if n},
+            "rescaled_cells": int(per_analysis.sum()),
+            "unchanged_cells": unchanged, "rtol": READ_BACK_RTOL, "notes": notes,
+            "held_none": [copy for copy, held_here in holds.items() if not held_here]}
+
+
+def _subset_names(inventory: Inventory) -> list[str]:
+    """The Indexed Variant Subsets a release holds, by the attributes file each keeps."""
+    return sorted({f.split("/")[-2] for f in inventory if f.endswith("/zarr.json")
+                   and "/indexed_subsets/" in f and len(f.split("/indexed_subsets/")[1].split("/")) == 2})
+
+
+def _overflow_holds(store: Path, inventory: Inventory, indexes: Sequence[int]) -> bool:
+    """Whether a Hybrid's Overflow holds any cell of the Analyses at `indexes`, by its per-Analysis offsets.
+
+    Read-only, one small array. A release without the array is taken to hold some, so the Overflow stays required.
+    """
+    import numpy as np
+    import zarr
+
+    if "data.zarr/ragged/offsets/zarr.json" not in inventory:
+        return True
+    try:
+        offsets = np.asarray(zarr.open_array(str(store / "data.zarr/ragged/offsets"), mode="r")[:], dtype=np.int64)
+        return any(offsets[i + 1] > offsets[i] for i in indexes)
+    except (KeyError, IndexError, ValueError, OSError, TypeError) as exc:
+        raise CorrectionReviewRefused(f"the read-back cannot read the Overflow's offsets at {store}: {exc!r}") from exc
 
 
 #: A 5e-8 Top-Hit tier's SE chunks, at the root (a Dense Store's, or a Hybrid's Overflow's) or in a Dense Component.
 _TOP_HIT_TIER = re.compile(r"^(dense/)?data\.zarr/top_hits/p_5e_08/se/c/")
-
-
-def _hits(physical: PhysicalTable, aid: str) -> int:
-    """The candidate's own `n_hits_5e8` of `aid`."""
-    try:
-        return int((physical[1].get(aid) or {}).get("n_hits_5e8") or 0)
-    except ValueError as exc:
-        raise CorrectionReviewRefused(f"{aid}'s n_hits_5e8 in the candidate's analyses.tsv is not a count") from exc
 
 
 def _tier_columns(group: Path, indexes: Sequence[int], where: str) -> dict[str, Any]:

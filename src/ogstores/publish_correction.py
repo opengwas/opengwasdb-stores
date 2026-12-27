@@ -269,7 +269,7 @@ def _review_rescale(b: bundle.Bundle, acceptance: correction_review.RescaleAccep
         raise correction_review.CorrectionReviewRefused(
             "; ".join(found[:10]) + (f"; and {len(found) - 10} more" if len(found) > 10 else ""))
     read = correction_review.read_back(live, staged, reviewed, acceptance.read_back, inventory=candidate_files,
-                                       physical=candidate_table, runner=runner)
+                                       runner=runner)
     text = correction_review.rescaled_bundle_text(b, reviewed)
     unrecorded = correction_review.carried_exclusions(b.validation)
     # The bundle as it stands describes the release that serves, or (rows written by hand) already the candidate.
