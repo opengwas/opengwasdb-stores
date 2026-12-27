@@ -52,8 +52,14 @@ def _review(path: Path, *builds) -> Path:
         "builds": [{"opengwasdb_version": v, "opengwasdb_resolver_sha256": s, "opengwasdb_commit": c * 40}
                    for (v, s), c in zip(builds, "ab")],
         "reviewed": "fixture", "evidence": ["fixture"], "not_covered": ["fixture"], "recorded": "2026-12-27",
+        "confirmed": dict(CONFIRMED),
     }]}), encoding="utf-8")
     return path
+
+
+#: How a review is marked as the owner's: who confirmed it, when, and the public record where.
+CONFIRMED = {"by": "explodecomputer", "at": "2026-12-27",
+             "where": "https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8128429638"}
 
 
 class ReadBackTests(unittest.TestCase):
@@ -166,6 +172,50 @@ class AgreementTests(unittest.TestCase):
         self.assertIn("no reviewed comparison", found[0])
         found, _ = self.errors(copy.deepcopy(self.store), declared=review)
         self.assertEqual(found, ["the Increment declares a resolver.build_review, but no receipt behind it moves the build"])
+
+
+class ReviewedResolversTests(unittest.TestCase):
+    """The reviewed comparisons a build may move under (ADR 0045 §1): only confirmed ones take effect, and a
+    review appended later never shadows one an Increment already recorded."""
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_a_review_not_marked_as_confirmed_is_refused(self) -> None:
+        path = _review(self.root / "reviews.json", OLD, NEW)
+        document = json.loads(path.read_text())
+        for name, confirmed in {"absent": None, "empty": {}, "no where": {**CONFIRMED, "where": ""},
+                                "not a public link": {**CONFIRMED, "where": "/data/notes.md"},
+                                "no one": {**CONFIRMED, "by": " "}, "not a date": {**CONFIRMED, "at": "today"},
+                                "an extra key": {**CONFIRMED, "draft": True}}.items():
+            with self.subTest(confirmed=name):
+                review = dict(document["reviews"][0])
+                review.pop("confirmed")
+                if confirmed is not None:
+                    review["confirmed"] = confirmed
+                path.write_text(json.dumps({**document, "reviews": [review]}), encoding="utf-8")
+                with self.assertRaisesRegex(agreement.AgreementError, "confirmed"):
+                    agreement.build_review(OLD, NEW, what="the Store", path=path)
+
+    def test_the_confirmation_is_not_part_of_what_an_increment_records(self) -> None:
+        path = _review(self.root / "reviews.json", OLD, NEW)
+        review = json.loads(path.read_text())["reviews"][0]
+        bare = {key: value for key, value in review.items() if key != "confirmed"}
+        self.assertEqual(agreement.review_sha256(review), agreement.review_sha256(bare))
+
+    def test_the_owners_reviews_keep_the_recorded_review_and_cover_the_new_pairs(self) -> None:
+        old = ("0.14.1", "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478")
+        mid = ("0.45.0", "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae")
+        new = ("0.47.0", "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae")
+        # OGS-00011's staged Increment 0001 recorded this review, 0.14.1 to 0.45.0, before 0.47.0 was reviewed.
+        recorded = agreement.build_review(old, mid, what="OGS-00011")
+        self.assertEqual(recorded["sha256"], "f8d88a927ce6f2a6a0961304465f9f5bf1b1929b7064fe66ee9479bca6145815")
+        moved = agreement.build_review(old, new, what="OGS-00011")
+        self.assertNotEqual(moved["sha256"], recorded["sha256"])
+        for review in agreement.reviewed_agreements():
+            named = {b["opengwasdb_version"] for b in review["builds"]}
+            if "0.47.0" in named:
+                self.assertEqual(len(named), 2, "a review of 0.47.0 names only the new pair")
 
 
 if __name__ == "__main__":

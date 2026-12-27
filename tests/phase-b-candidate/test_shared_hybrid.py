@@ -662,6 +662,8 @@ class SharedHybridIncrementTests(unittest.TestCase):
             ],
             "reviewed": "fixture comparison", "evidence": ["fixture"], "not_covered": ["fixture"],
             "recorded": "2026-12-27",
+            "confirmed": {"by": "explodecomputer", "at": "2026-12-27",
+                          "where": "https://github.com/opengwas/opengwasdb-stores/issues/643"},
         }]}), encoding="utf-8")
         result = self._moved_build(review)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

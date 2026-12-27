@@ -2239,7 +2239,23 @@ class OutcomeTypeTest(unittest.TestCase):
             analysis_row("B1", stored_effect_scale="log_or", sample_size_kind="case_control",
                          n_cases="10", n_controls="90"),
             analysis_row("N1", stored_effect_scale="", sample_size_kind=""),
+            # Divided by the SD its own SEs imply, and linear on 0/1, by recorded corrections (#643); E1's cells
+            # read as D1's, but no correction records it, so nothing is said of its SD.
+            analysis_row("D1", stored_effect_scale="sd", sample_size_kind="total"),
+            analysis_row("L1", stored_effect_scale="log_or", sample_size_kind="case_control",
+                         n_cases="10", n_controls="90"),
+            analysis_row("E1", stored_effect_scale="sd", sample_size_kind="total"),
         ])
+        validation = registry / "OGS-00001" / "validation.yaml"
+        record = yaml.safe_load(validation.read_text(encoding="utf-8"))
+        record["effect_scale_corrections"] = [
+            {"release_id": "R2", "rescaled": [{"analysis_id": "D1", "basis": "undo_sd", "factor": 2.0}]},
+            {"release_id": "R3", "rescaled": [
+                {"analysis_id": "D1", "basis": "divide_sd", "factor": 2.5, "source_unit": "cups per day",
+                 "to": {"stored_effect_scale": "sd", "original_sd_method": "estimated_from_source_maf"}},
+                {"analysis_id": "L1", "basis": "linear_0_1", "factor": 70.5}]},
+        ]
+        validation.write_text(yaml.safe_dump(record), encoding="utf-8")
         build_catalog(registry, cls.root)
 
     @classmethod
@@ -2252,6 +2268,9 @@ class OutcomeTypeTest(unittest.TestCase):
             [
                 ("OGS-00001:B1", "binary"),
                 ("OGS-00001:C1", "binary"),
+                ("OGS-00001:D1", "continuous"),
+                ("OGS-00001:E1", "continuous"),
+                ("OGS-00001:L1", "binary"),
                 ("OGS-00001:N1", None),
                 ("OGS-00001:T1", "continuous"),
                 ("OGS-00001:V1", "continuous"),
@@ -2262,7 +2281,14 @@ class OutcomeTypeTest(unittest.TestCase):
         self.assertEqual(
             query(self.root, "SELECT value, n_analyses FROM counts WHERE dimension = 'outcome_type' "
                              "ORDER BY value"),
-            [(None, 1), ("binary", 2), ("continuous", 2)],
+            [(None, 1), ("binary", 3), ("continuous", 4)],
+        )
+
+    def test_a_divide_sd_row_says_per_sd_estimated_from_the_studys_ses(self) -> None:
+        # From the recorded correction, the latest for each Analysis, never from the cells alone.
+        self.assertEqual(
+            query(self.root, "SELECT id, effect_scale_note FROM listed_analyses WHERE effect_scale_note IS NOT NULL"),
+            [("OGS-00001:D1", "per SD, estimated from the study's SEs")],
         )
 
 

@@ -36,11 +36,12 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from manifest_generation import REPO_ROOT
+from ogstores.engine import CONFIRMED, confirmation_problem
 
 #: The reviewed comparisons that let a resolver build move (ADR 0045 §1, owner 27 Dec 2026).
 REVIEWED_RESOLVERS: Path = REPO_ROOT / "docs" / "data" / "reviewed-resolvers.json"
 REVIEWED_RESOLVERS_SCHEMA: str = "ogstores-reviewed-resolvers-v1"
-_REVIEW_KEYS = frozenset({"builds", "reviewed", "evidence", "not_covered", "recorded"})
+_REVIEW_KEYS = frozenset({"builds", "reviewed", "evidence", "not_covered", "recorded", CONFIRMED})
 _BUILD_KEYS = frozenset({"opengwasdb_version", "opengwasdb_resolver_sha256", "opengwasdb_commit"})
 
 #: The receipt contract's settings that admit an Analysis, which every Increment keeps from
@@ -253,6 +254,10 @@ def reviewed_agreements(path: Path | None = None) -> list[dict[str, Any]]:
             and document["schema"] == REVIEWED_RESOLVERS_SCHEMA and isinstance(document["reviews"], list)):
         raise AgreementError(f"the reviewed resolvers file {path} is not a {REVIEWED_RESOLVERS_SCHEMA} document")
     for index, review in enumerate(document["reviews"]):
+        problem = confirmation_problem(review.get(CONFIRMED)) if isinstance(review, dict) else None
+        if problem:
+            raise AgreementError(f"the reviewed resolvers file {path} has a review {index} that {problem}; a review "
+                                 "not confirmed by the owner may not move a build, so none does")
         builds = review.get("builds") if isinstance(review, dict) else None
         if not (isinstance(review, dict) and set(review) == _REVIEW_KEYS
                 and _stated(review["reviewed"]) and _stated(review["recorded"])
@@ -274,7 +279,9 @@ def build_label(build: tuple[str, str | None]) -> str:
 
 
 def review_sha256(review: Mapping[str, Any]) -> str:
-    return hashlib.sha256(json.dumps(review, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    """The sha256 an Increment records for the review it moved under; the owner's mark is not part of it."""
+    reviewed = {key: value for key, value in review.items() if key != CONFIRMED}
+    return hashlib.sha256(json.dumps(reviewed, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def build_review(

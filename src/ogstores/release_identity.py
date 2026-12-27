@@ -63,6 +63,7 @@ from typing import Any
 import yaml
 
 from ogstores import engine, paths
+from ogstores.engine import CONFIRMED, confirmation_problem
 from ogstores.bundle import (
     COMPLETED_RELEASE_SUFFIX,
     NOT_IMPUTED_SIDECAR,
@@ -101,7 +102,7 @@ INTENDED_RULES: Mapping[str, str] = {"complete-hybrid": REFERENCE_N_RULE}
 #: review names leaves every gated completion refused until its review is recorded.
 REVIEW_RECEIPT: Path = paths.REPO_ROOT / "docs" / "data" / "reviewed-producers.json"
 REVIEW_RECEIPT_SCHEMA: str = "ogstores-reviewed-producers-v1"
-_REVIEW_KEYS: frozenset[str] = frozenset({"rule", "engine_commit", "reviewed", "evidence", "recorded"})
+_REVIEW_KEYS: frozenset[str] = frozenset({"rule", "engine_commit", "reviewed", "evidence", "recorded", CONFIRMED})
 #: A Store's directory name ends so (`paths.store_path`).
 STORE_SUFFIX: str = ".opengwasdb"
 #: The engine's digest of every byte of a Store (`info --content-digest`, opengwasdb #579).
@@ -595,8 +596,12 @@ def reviewed_producers() -> dict[str, frozenset[str]]:
         raise unreadable("lists no review")
     reviewed: dict[str, set[str]] = {}
     for index, review in enumerate(reviews):
+        problem = confirmation_problem(review.get(CONFIRMED)) if isinstance(review, dict) else None
+        if problem:
+            raise unreadable(f"has a review {index} that {problem}; a review not confirmed by the owner names "
+                             "no engine")
         if not (isinstance(review, dict) and set(review) == _REVIEW_KEYS
-                and all(_stated(review[key]) for key in _REVIEW_KEYS - {"evidence"})
+                and all(_stated(review[key]) for key in _REVIEW_KEYS - {"evidence", CONFIRMED})
                 and isinstance(review["evidence"], list) and review["evidence"]
                 and all(_stated(item) for item in review["evidence"])
                 and engine.is_exact_commit_hash(review["engine_commit"])):

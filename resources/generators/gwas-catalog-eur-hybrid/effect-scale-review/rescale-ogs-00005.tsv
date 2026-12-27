@@ -1,0 +1,2 @@
+analysis_id	basis	stored_effect_scale	n_cases	n_controls	source	reason
+GCST009236	undo_sd	log_hazard	1039	2148	PMID 31379025	Cox, time to asthma onset in ELTS-exposed children; counts: paper, Table S1A

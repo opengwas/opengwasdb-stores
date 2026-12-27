@@ -1,0 +1,13 @@
+analysis_id	basis	stored_effect_scale	n_cases	n_controls	source	reason
+GCST006093	undo_sd	log_or	1153	2788	PMID 29895819	PLINK2 logistic; counts: GWAS Catalog
+GCST006094	undo_sd	log_or	2532	2346	PMID 29895819	PLINK2 logistic; counts: GWAS Catalog
+GCST90435439	undo_sd	log_or	1325	3773	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435440	undo_sd	log_or	440	4658	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435441	undo_sd	log_or	317	4781	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435442	undo_sd	log_or	153	4945	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435443	undo_sd	log_or	417	4681	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435444	undo_sd	log_or	1776	4786	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435445	undo_sd	log_or	580	5982	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435446	undo_sd	log_or	460	6102	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435447	undo_sd	log_or	197	6365	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE
+GCST90435448	undo_sd	log_or	521	6041	PMID 40226751	GCTA fastGWA-GLMM logistic, per cohort; counts: estimated from SE

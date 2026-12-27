@@ -12,7 +12,13 @@ This is the one place that answers "which opengwasdb" for the repository:
   place the commit is written: `pixi.toml` follows opengwasdb's `main`, and
   `pixi run engine-update` moves the lock;
 * `mismatch(identity)` is the refusal both workflows give an engine that is not
-  the locked one, in the same words.
+  the locked one, in the same words;
+* `confirmation_problem(value)` is whether a review of an engine build, in the
+  review receipts `docs/data/reviewed-producers.json` and
+  `docs/data/reviewed-resolvers.json`, is marked as the owner's (#643): each
+  review there carries ``confirmed: {by, at, where}``, the owner's GitHub login,
+  the date and the public comment, and a loader refuses a receipt holding a
+  review without it, so a review prepared for the owner never takes effect.
 
 An identity that cannot be proven is `UNAVAILABLE`, never a guess.
 """
@@ -299,4 +305,34 @@ __all__ = [
     "lock_pin_revisions",
     "locked_commit",
     "mismatch",
+    "CONFIRMED",
+    "CONFIRMED_KEYS",
+    "PUBLIC_RECORD",
+    "confirmation_problem",
 ]
+
+
+# ---------------------------------------------------------------------------
+# The owner's confirmation of a review of an engine build (#643)
+# ---------------------------------------------------------------------------
+
+CONFIRMED: str = "confirmed"
+CONFIRMED_KEYS: frozenset[str] = frozenset({"by", "at", "where"})
+#: Where an owner's confirmation may be recorded: a public page of the opengwas organisation.
+PUBLIC_RECORD = re.compile(r"https://github\.com/opengwas/[^\s]+")
+_CONFIRMED_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def confirmation_problem(value: Any) -> str | None:
+    """``None`` when ``value`` marks a review as the owner's; else why it does not."""
+    if not (isinstance(value, dict) and set(value) == CONFIRMED_KEYS
+            and all(isinstance(value[key], str) for key in CONFIRMED_KEYS)):
+        return f"is not marked as confirmed by the owner ({CONFIRMED} must state exactly {sorted(CONFIRMED_KEYS)})"
+    if not value["by"].strip():
+        return "is not marked as confirmed by anyone (confirmed.by is empty)"
+    if not _CONFIRMED_DATE.fullmatch(value["at"]):
+        return f"is marked as confirmed at {value['at']!r}, which is not a date (YYYY-MM-DD)"
+    if not PUBLIC_RECORD.fullmatch(value["where"]):
+        return (f"is marked as confirmed at {value['where']!r}, which is not a public record of the owner's "
+                "confirmation (https://github.com/opengwas/...)")
+    return None
