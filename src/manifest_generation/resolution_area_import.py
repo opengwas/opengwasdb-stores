@@ -47,7 +47,7 @@ from typing import Iterable, Mapping, Sequence
 from manifest_generation.candidate_workflow import (
     load_candidate_configuration,
     recompute_fingerprint_digest,
-    release_settings_digest,
+    release_checkpoint_digest,
 )
 from manifest_generation.freeze import CollectionIntent, FreezeError, load_collection_intent
 from manifest_generation.resolution_area import (
@@ -463,7 +463,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         # The chain a release declares need not be on every host: its
         # declaration, not its bytes, composes this routing key (#292).
-        digest = release_settings_digest(config)
+        digest = release_checkpoint_digest(config)
         total_imported = total_skipped = 0
         for source in args.source:
             result = import_records(

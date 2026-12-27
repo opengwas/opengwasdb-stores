@@ -20,14 +20,16 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 from manifest_generation import candidate_workflow
 from manifest_generation.candidate_workflow import (
     load_candidate_configuration,
-    release_settings_digest,
+    release_checkpoint_digest,
     resolver_settings,
 )
 
@@ -73,19 +75,55 @@ class SettingsDigestCompatibilityTests(unittest.TestCase):
                 with mock.patch.object(
                     candidate_workflow, "_opengwasdb_tool_identity", return_value=FIXED_IDENTITY
                 ):
-                    self.assertEqual(release_settings_digest(config), expected)
+                    self.assertEqual(release_checkpoint_digest(config), expected)
 
     def test_finngen_r13_full_keeps_its_real_digest_under_its_engine(self) -> None:
         if candidate_workflow._opengwasdb_tool_identity() != FINNGEN_R13_FULL_ENGINE:
             self.skipTest("the installed engine is not the one the literal digest was computed under")
         config = self._config("finngen-r13/release-r13-full.yaml")
-        self.assertEqual(release_settings_digest(config), FINNGEN_R13_FULL_DIGEST)
+        self.assertEqual(release_checkpoint_digest(config), FINNGEN_R13_FULL_DIGEST)
 
     def test_ogs_00011_routes_to_its_0_3_0_checkpoint_through_the_block(self) -> None:
         if not OGS_00011_RESOLVER.is_file():
             self.skipTest(f"host lacks {OGS_00011_RESOLVER}")
         config = self._config("gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml")
-        self.assertEqual(release_settings_digest(config), OGS_00011_DIGEST)
+        self.assertEqual(release_checkpoint_digest(config), OGS_00011_DIGEST)
+
+
+#: OGS-00011's registered receipt, which stores 79e2d2c3... by formula 1 (settings and build).
+OGS_00011_RECEIPT = Path("/data/opengwasdb/work/ogs00011-557-20261204/OGS-00011/resolver/resolution_receipt.json")
+
+
+class SettingsFormulaTests(unittest.TestCase):
+    """The settings digest no longer binds the build; old receipts keep theirs (ADR 0045 §1, 27 Dec 2026)."""
+
+    def test_ogs_00011s_receipt_still_verifies_by_its_own_formula_without_its_install(self) -> None:
+        if not OGS_00011_RECEIPT.is_file():
+            self.skipTest(f"host lacks {OGS_00011_RECEIPT}")
+        receipt = json.loads(OGS_00011_RECEIPT.read_text(encoding="utf-8"))
+        self.assertEqual(receipt["resolver"]["settings_digest"], OGS_00011_DIGEST)
+        self.assertNotIn("settings_formula", receipt["resolver"])
+        config = load_candidate_configuration(GENERATORS / "gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml", REPO_ROOT)
+        missing = _files_present(config)
+        if missing:
+            self.skipTest(f"host lacks {missing[0]}")
+        # The install the config declares is deleted: formula 1 takes the build the receipt records.
+        self.assertFalse(OGS_00011_RESOLVER.is_file())
+        self.assertIsNone(candidate_workflow.receipt_settings_difference(receipt, config))
+        changed = replace(config, ancestry_block={**config.ancestry_block, "maf_floor": 0.02})
+        self.assertIn("are not the ones it was resolved under",
+                      candidate_workflow.receipt_settings_difference(receipt, changed) or "")
+
+    def test_the_settings_digest_does_not_change_with_the_build(self) -> None:
+        config = load_candidate_configuration(GENERATORS / "finngen-r13/release-r13-full.yaml", REPO_ROOT)
+        if _files_present(config):
+            self.skipTest("host lacks a settings file")
+        digests = set()
+        for identity in (FIXED_IDENTITY, FINNGEN_R13_FULL_ENGINE):
+            with mock.patch.object(candidate_workflow, "_opengwasdb_tool_identity", return_value=identity):
+                digests.add((candidate_workflow.release_settings_digest(config), release_checkpoint_digest(config)))
+        self.assertEqual(len({settings for settings, _ in digests}), 1)
+        self.assertEqual(len({checkpoint for _, checkpoint in digests}), 2)
 
 
 if __name__ == "__main__":

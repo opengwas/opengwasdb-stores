@@ -99,7 +99,8 @@ import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
-from typing import Sequence
+from datetime import date
+from typing import Any, Mapping, Sequence
 
 from manifest_generation import REPO_ROOT
 from manifest_generation.candidate_workflow import (
@@ -128,7 +129,10 @@ from manifest_generation.candidate_workflow import (
     render_validation_yaml,
     resolver_argv,
     resolver_executable,
-    release_settings_digest,
+    receipt_build,
+    receipt_settings_difference,
+    release_checkpoint_digest,
+    require_build_agreement,
     resolver_tool_identity,
     EAF_SOURCE_COLUMN,
     collection_policy_digest,
@@ -308,6 +312,9 @@ class Pipeline:
         # resolver argv is appended when it actually runs.
         self.commands: list[str] = [operator_command]
 
+        #: The reviewed comparison that lets this run's resolver build differ from its bundle's, if any.
+        self.build_review: dict[str, Any] | None = None
+
     def _config_path(self) -> Path:
         path = self._config_file if self._config_file is not None else Path(self.args.config)
         return path if path.is_absolute() else self.repo_root / path
@@ -431,13 +438,34 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
     if not receipt_path:
         raise CandidateError(f"{pipeline.store_id}: release.yaml records no resolver receipt to compare settings with")
     bundle_receipt = read_resolution_receipt(Path(receipt_path))
-    recorded_digest = (bundle_receipt.get("resolver") or {}).get("settings_digest")
-    current_digest = release_settings_digest(pipeline.config)
-    if recorded_digest != current_digest:
+    difference = receipt_settings_difference(bundle_receipt, pipeline.config)
+    if difference is not None:
         raise CandidateError(
-            f"{pipeline.store_id}: the release config's resolver settings ({current_digest}) are not the ones "
-            f"the bundle was resolved under ({recorded_digest!r}); a new setting is a new Store id (ADR 0045 §1)"
+            f"{pipeline.store_id}: {difference.replace('it was resolved under', 'the bundle was resolved under')}; "
+            "a new setting is a new Store id (ADR 0045 §1)"
         )
+    # The settings match exactly; the build may move only under a reviewed comparison
+    # naming both builds (ADR 0045 §1, owner 27 Dec 2026).
+    recorded_build = receipt_build(bundle_receipt)
+    if recorded_build is not None:
+        pipeline.build_review = require_build_agreement(
+            recorded_build, resolver_tool_identity(pipeline.config), what=f"{pipeline.store_id}'s bundle"
+        )
+
+
+def declared_resolver(pipeline: Pipeline, resolver_block: Mapping[str, Any]) -> dict[str, Any]:
+    """An Increment's ``resolver``: the receipt's settings, their formula, its build, and any reviewed move."""
+    declared = {
+        "argv": resolver_block.get("argv"),
+        "settings_digest": resolver_block["settings_digest"],
+        "opengwasdb_version": resolver_block["opengwasdb_version"],
+        "opengwasdb_git_hash": resolver_block.get("opengwasdb_git_hash"),
+    }
+    if "settings_formula" in resolver_block:
+        declared["settings_formula"] = resolver_block["settings_formula"]
+    if pipeline.build_review:
+        declared["build_review"] = pipeline.build_review
+    return declared
 
 
 def increment_selection(pipeline: Pipeline, rows: list, manifest: list, listed: Sequence[str] | None = None) -> list:
@@ -546,8 +574,8 @@ def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
     verify_liftover_chain(pipeline.config)
     # Each set of resolver settings has its own checkpoint, so a Selection
     # resolved under other settings never evicts this one's records (#284).
-    settings_digest = release_settings_digest(pipeline.config)
-    checkpoint = area.checkpoint_dir(settings_digest)
+    checkpoint_digest = release_checkpoint_digest(pipeline.config)
+    checkpoint = area.checkpoint_dir(checkpoint_digest)
     argv = resolver_argv(
         resolver_bin=resolver_bin,
         manifest_path=pipeline.resolver_manifest_path,
@@ -591,7 +619,7 @@ def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
             area=area,
             kept=kept,
             argv=argv,
-            settings_digest=settings_digest,
+            checkpoint_digest=checkpoint_digest,
             index=index,
             override=resolver_override(pipeline.args.resolver),
             invocation=pipeline.commands[0],
@@ -804,12 +832,7 @@ def render_candidate(
                 "resolver_receipt": str(pipeline.receipt_path),
                 "resolver_receipt_sha256": receipt_sha256,
             },
-            resolver={
-                "argv": resolver_block.get("argv"),
-                "settings_digest": resolver_block["settings_digest"],
-                "opengwasdb_version": resolver_block["opengwasdb_version"],
-                "opengwasdb_git_hash": resolver_block.get("opengwasdb_git_hash"),
-            },
+            resolver=declared_resolver(pipeline, resolver_block),
             require_added=tuple(pipeline.args.require_added),
             created_at=created_at,
             replacements=increment_declarations(pipeline, "replacements"),
@@ -976,10 +999,12 @@ def run(pipeline: Pipeline) -> Path | None:
     every = stage == "all"
     if pipeline.args.increment:
         require_bundle_release_config(pipeline)
-        if pipeline.args.collection_config:
+        # Every Increment of a shared Hybrid names its Source Collections and their terms,
+        # one or several (ADR 0046 §2, §6); the bundle, not the config, says it is one.
+        if pipeline.args.collection_config or destination_ancestry(pipeline):
             return run_shared_increment(pipeline)
     if pipeline.config.base.redistribution is not None:
-        refusal = redistribution_refusal(pipeline.config)
+        refusal = redistribution_refusal(pipeline.config, destination_posture(pipeline))
         if refusal:
             raise CandidateError(refusal)
     if every or stage == "freeze":
@@ -1007,11 +1032,26 @@ def run(pipeline: Pipeline) -> Path | None:
 # ---------------------------------------------------------------------------
 
 
-def redistribution_refusal(config: CandidateConfiguration) -> str | None:
-    """Why a Source Collection's rows may not enter this Store under its recorded terms, or ``None``.
+def destination_posture(pipeline: Pipeline) -> str:
+    """The access posture of the Store the rows enter: an Increment's bundle's, else the config's."""
+    if not pipeline.args.increment:
+        return pipeline.config.access_posture
+    b = bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root)
+    return str(b.release.get("access_posture", "public"))
 
-    Only ``permitted`` enters a public Store (ADR 0046 §6). A collection that records no
-    terms has none to admit it by.
+
+def destination_ancestry(pipeline: Pipeline) -> str | None:
+    """The one ancestry an Increment's bundle declares it a shared Hybrid of, or ``None`` (ADR 0046 §1)."""
+    b = bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root)
+    return bundle_module.shared_hybrid_ancestry(b)
+
+
+def redistribution_refusal(config: CandidateConfiguration, posture: str) -> str | None:
+    """Why a Source Collection's rows may not enter a Store of ``posture`` under its recorded terms, or ``None``.
+
+    Only ``permitted`` enters a public Store (ADR 0046 §6), judged by the Store the rows
+    enter, not the collection's config. A collection that records no terms has none to
+    admit it by, and terms dated after today were not read before the rows they admit.
     """
     base = config.base
     terms = base.redistribution
@@ -1021,7 +1061,12 @@ def redistribution_refusal(config: CandidateConfiguration) -> str | None:
             "(source_collection.redistribution): its terms, their URL, the date read and permitted, refused or "
             "unknown (ADR 0046 §6)"
         )
-    if config.access_posture == "public" and terms.status != "permitted":
+    if terms.read_on > date.today().isoformat():
+        return (
+            f"Source Collection {base.source_collection_id!r}'s redistribution terms record read_on "
+            f"{terms.read_on}, a date still to come: terms are read before the rows they admit (ADR 0046 §6)"
+        )
+    if posture == "public" and terms.status != "permitted":
         return (
             f"Source Collection {base.source_collection_id!r}'s redistribution terms are {terms.status!r} "
             f"({terms.url}, read {terms.read_on}); only permitted enters a public Store, and having been in "
@@ -1039,6 +1084,18 @@ def shared_increment_sources(pipeline: Pipeline) -> list[Pipeline]:
     collection's config declares differently from the bundle's.
     """
     own = pipeline.config
+    ancestry = destination_ancestry(pipeline)
+    if ancestry is None:
+        raise CandidateError(
+            f"{pipeline.store_id} is not a shared Hybrid: its bundle's release.yaml declares no shared_hybrid, so "
+            f"it keeps the one-source rule and an Increment takes Analyses only from "
+            f"{own.base.source_collection_id!r}; --collection-config names another Source Collection (ADR 0046 §1)"
+        )
+    if own.base.shared_hybrid and own.base.selection_superpopulation != ancestry:
+        raise CandidateError(
+            f"{pipeline.store_id} is a shared Hybrid of {ancestry}, and its release config selects "
+            f"{own.base.selection_superpopulation!r} (ADR 0046 §1)"
+        )
     if not own.base.shared_hybrid:
         raise CandidateError(
             f"{pipeline.store_id} is not a shared Hybrid: its release config {pipeline.args.config} does not "
@@ -1171,7 +1228,8 @@ def run_shared_increment(pipeline: Pipeline) -> Path | None:
             f"{pipeline.store_id}: the selection takes no Analysis from {', '.join(idle)}; name only the "
             "Source Collections the Increment takes rows from"
         )
-    refusals = [refusal for source in taking if (refusal := redistribution_refusal(source.config))]
+    posture = destination_posture(pipeline)
+    refusals = [refusal for source in taking if (refusal := redistribution_refusal(source.config, posture))]
     if refusals:
         raise CandidateError(f"{pipeline.store_id}: " + "; ".join(refusals))
     prepared = [
@@ -1243,7 +1301,9 @@ def render_shared_increment(
             "preflight_report": str(source.preflight_report_path),
             "resolver_receipt": str(source.receipt_path),
             "resolver_receipt_sha256": sha256_file(source.receipt_path),
-            "resolver": {"argv": resolver_block.get("argv"), "settings_digest": resolver_block["settings_digest"]},
+            "resolver": {"argv": resolver_block.get("argv"), "settings_digest": resolver_block["settings_digest"],
+                         **({"settings_formula": resolver_block["settings_formula"]}
+                            if "settings_formula" in resolver_block else {})},
             "collection_policy_digest": collection_policy_digest(source.config),
             "redistribution": base.redistribution.as_dict() if base.redistribution is not None else None,
             "rows": tables.included_rows + tables.excluded_rows,
@@ -1259,7 +1319,8 @@ def render_shared_increment(
             "shared_policy_digest": shared_policy_digest(pipeline.config),
             "sources": sources,
         },
-        resolver={"opengwasdb_version": version, "opengwasdb_git_hash": git_hash},
+        resolver={"opengwasdb_version": version, "opengwasdb_git_hash": git_hash,
+                  **({"build_review": pipeline.build_review} if pipeline.build_review else {})},
         require_added=tuple(pipeline.args.require_added),
         created_at=pipeline.args.created_at or now_utc(),
         replacements=increment_declarations(pipeline, "replacements"),

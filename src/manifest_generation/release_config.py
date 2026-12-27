@@ -1002,6 +1002,13 @@ def _shared_hybrid(document: Mapping[str, Any], path: Path, layout: str) -> bool
             f"{_where(path, 'shared_hybrid')}: only a Hybrid may be shared, and build.layout is "
             f"{layout!r}; every other Store keeps the one-source rule (ADR 0046 §1)"
         )
+    ancestry = (document.get("release_policy") or {}).get("selection_superpopulation")
+    if value and ancestry not in SUPERPOPULATIONS:
+        raise ReleaseConfigError(
+            f"{_where(path, 'shared_hybrid')}: a shared Hybrid has one ancestry, and "
+            f"{document.get('label') or path.name}'s release_policy.selection_superpopulation is {ancestry!r}, "
+            "so it is not shared (ADR 0046 §1)"
+        )
     return value
 
 

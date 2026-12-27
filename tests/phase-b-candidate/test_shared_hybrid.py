@@ -22,6 +22,7 @@ Run from the repository root through the runner:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 import tempfile
@@ -29,6 +30,7 @@ import time
 import unittest
 from pathlib import Path
 from typing import Sequence
+from unittest import mock
 
 import yaml
 
@@ -81,6 +83,14 @@ def _share(document: dict) -> None:
     document["source_collection"]["redistribution"] = dict(PERMITTED)
 
 
+def _declare_on_bundle(bundle_dir: Path, ancestry: str = "EUR") -> None:
+    """The owner's declaration on the bundle itself (ADR 0046 §1): release.yaml shared_hybrid."""
+    path = bundle_dir / "release.yaml"
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    document["shared_hybrid"] = {"ancestry": ancestry}
+    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+
 class SharedHybridIncrementTests(unittest.TestCase):
     """Two Source Collections, one Increment: generated, checked, folded and planned."""
 
@@ -92,6 +102,7 @@ class SharedHybridIncrementTests(unittest.TestCase):
         sibling.IncrementEndToEndTests.setUp(self)  # type: ignore[arg-type]
         # Declared shared after its bundle was emitted, as OGS-00011's owner would.
         _edit_config(self.fixture.config_path, _share)
+        _declare_on_bundle(self.bundle_dir)
         self.legacy_config = self.legacy_collection()
 
     def configure(self) -> None:
@@ -231,8 +242,10 @@ class SharedHybridIncrementTests(unittest.TestCase):
         loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
         self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
         self.assertEqual(
-            [(s["source_collection_id"], s["increment"]) for s in increment_module.store_sources(loaded)],
-            [(None, None)], "an unpublished increment adds no source to the Store",
+            [(s["source_collection_id"], s["increment"]) for s in increment_module.store_sources(
+                loaded, inventory_dirs=[Path(yaml.safe_load(self.fixture.config_path.read_text())
+                                             ["source_collection"]["inventory"]["directory"])])],
+            [("gwas-catalog-ssf", None)], "an unpublished increment adds no source to the Store",
         )
 
         self.accept()
@@ -281,18 +294,53 @@ class SharedHybridIncrementTests(unittest.TestCase):
         loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
         inc = increment_module.get(loaded, 1)
         published = increment_module.Increment(inc.number, inc.root, {**inc.document, "status": "published"})
+        inventories = [Path(yaml.safe_load(self.fixture.config_path.read_text())["source_collection"]["inventory"]["directory"])]
         self.assertEqual(
             [(s["source_collection_id"], s["inventory_snapshot_id"], s["increment"])
-             for s in increment_module.store_sources(loaded, [published])],
-            [(None, loaded.release["source_snapshot_id"], None), ("gwas-catalog-ssf", "fixture-snapshot", 1),
+             for s in increment_module.store_sources(loaded, [published], inventory_dirs=inventories)],
+            [("gwas-catalog-ssf", loaded.release["source_snapshot_id"], None), ("gwas-catalog-ssf", "fixture-snapshot", 1),
              (LEGACY, LEGACY_SNAPSHOT, 1)],
         )
+        # A collection that cannot be named from its frozen inventory is refused, never returned blank.
+        with self.assertRaisesRegex(increment_module.IncrementError, "cannot be named"):
+            increment_module.store_sources(loaded, [published], inventory_dirs=[self.fixture.root / "nowhere"])
 
     # -- seam 2: refusals --------------------------------------------------------------------
 
     def test_a_store_that_is_not_shared_may_not_name_a_second_collection(self) -> None:
         _edit_config(self.fixture.config_path, lambda d: d.pop("shared_hybrid"))
-        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "is not a shared Hybrid")
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "does not declare shared_hybrid")
+
+    def test_the_bundle_not_the_config_says_a_store_is_shared(self) -> None:
+        """A config's declaration alone admits no second collection: the bundle carries it (ADR 0046 §1)."""
+        release = self.bundle_dir / "release.yaml"
+        document = yaml.safe_load(release.read_text(encoding="utf-8"))
+        document.pop("shared_hybrid")
+        release.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")),
+                           "its bundle's release.yaml declares no shared_hybrid")
+
+    def test_bundle_check_refuses_sources_in_a_store_not_declared_shared(self) -> None:
+        """Standalone emit can't bypass the rule: the Increment contract reads the bundle's declaration."""
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        release = self.bundle_dir / "release.yaml"
+        document = yaml.safe_load(release.read_text(encoding="utf-8"))
+        document.pop("shared_hybrid")
+        release.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        found = list(bundle_module.check(loaded, registry_root=self.fixture.registry_root))
+        self.assertTrue(any("is not a shared Hybrid: release.yaml declares no shared_hybrid" in e for e in found), found)
+
+    def test_a_shared_hybrid_has_one_ancestry(self) -> None:
+        release = self.bundle_dir / "release.yaml"
+        document = yaml.safe_load(release.read_text(encoding="utf-8"))
+        document["shared_hybrid"] = {"ancestry": "multi-ancestry"}
+        release.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        found = list(bundle_module.check(loaded, registry_root=self.fixture.registry_root))
+        self.assertTrue(any(f"{STORE_ID}: release.yaml shared_hybrid.ancestry is 'multi-ancestry': a shared Hybrid "
+                            "has one ancestry" in e for e in found), found)
 
     def test_a_collection_config_that_does_not_declare_itself_shared_is_refused(self) -> None:
         _edit_config(self.legacy_config, lambda d: d.pop("shared_hybrid"))
@@ -305,6 +353,9 @@ class SharedHybridIncrementTests(unittest.TestCase):
             (lambda d: d["release_policy"].update(selection_superpopulation="EAS"),
              "release_policy.selection_superpopulation"),
             (lambda d: d.update(quality_checks={"build_eligible_rows": 2}), "quality_checks"),
+            # The build reads every row with the parent's Column Map, so another map is refused.
+            (lambda d: (d["build"]["options"].update({"source-reader-capability": "opengwasdb.column-map"}),
+                        d.update(column_map={"builtin": "finngen-r13"})), "resolver --column-map"),
         )
         original = self.legacy_config.read_text(encoding="utf-8")
         for edit, setting in cases:
@@ -330,6 +381,32 @@ class SharedHybridIncrementTests(unittest.TestCase):
         self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")),
                            "records no redistribution terms (source_collection.redistribution)")
         self.assertFalse((self.fixture.resolution_root / LEGACY).exists())
+
+    def test_terms_are_judged_by_the_bundles_posture_not_the_configs(self) -> None:
+        """A config saying controlled does not let refused terms into a public bundle (ADR 0046 §6)."""
+        for config in (self.fixture.config_path, self.legacy_config):
+            _edit_config(config, lambda d: d.update(access_posture="controlled"))
+        _edit_config(self.legacy_config, lambda d: d["source_collection"]["redistribution"].update(status="refused"))
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "redistribution terms are 'refused'")
+
+    def test_terms_read_on_a_date_to_come_are_refused(self) -> None:
+        _edit_config(self.legacy_config, lambda d: d["source_collection"]["redistribution"].update(read_on="2099-01-01"))
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "read_on 2099-01-01, a date still to come")
+
+    def test_a_one_source_increment_into_a_public_shared_hybrid_needs_permitted_terms(self) -> None:
+        for status in ("unknown", None):
+            with self.subTest(status=status):
+                def terms(d, status=status):
+                    d["access_posture"] = "controlled"
+                    if status is None:
+                        d["source_collection"].pop("redistribution", None)
+                    else:
+                        d["source_collection"]["redistribution"] = {**PERMITTED, "status": status}
+                _edit_config(self.fixture.config_path, terms)
+                result = _run_cli(self.fixture, "--increment", "--reason", "one source", "--selection",
+                                  str(self.selection(self.ADDED)))
+                self.assertRefused(result, "redistribution terms are 'unknown'" if status else
+                                   "records no redistribution terms")
 
     def test_a_controlled_store_takes_a_collection_whose_terms_are_unknown(self) -> None:
         """Only a public Store needs `permitted` (ADR 0046 §6); the terms are still recorded."""
@@ -383,6 +460,9 @@ class SharedHybridIncrementTests(unittest.TestCase):
                                                  encoding="utf-8"),
              "redistribution terms are 'unknown'"),
             (lambda: sidecar.unlink(), "carries no sidecars/source_collections.tsv"),
+            (lambda: declaration_path.write_text(declaration_text.replace("read_on: '2026-12-27'", "read_on: '2099-01-01'", 1),
+                                                 encoding="utf-8"),
+             "were read on 2099-01-01, after the Increment was made"),
         )
         for damage, fragment in cases:
             with self.subTest(fragment=fragment):
@@ -393,9 +473,69 @@ class SharedHybridIncrementTests(unittest.TestCase):
         restore()
         self.assertEqual(errors(), [])
 
+    # -- the resolver build moves only under a reviewed comparison (ADR 0045 §1, 27 Dec 2026) --
+
+    def _moved_build(self, review: Path | None = None):
+        moved = ("9.9.9", "f" * 64)
+        patches = [mock.patch.object(candidate_workflow, "_opengwasdb_tool_identity", return_value=moved)]
+        if review is not None:
+            patches.append(mock.patch.object(candidate_workflow, "REVIEWED_RESOLVERS", review))
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            return _run_cli(self.fixture, "--increment", "--reason", "a later build", "--selection",
+                            str(self.selection(self.ADDED)), extra_env={"FAKE_RESOLVER_VERSION": "9.9.9"})
+
+    def test_another_build_is_refused_naming_both_without_a_reviewed_comparison(self) -> None:
+        recorded = json.loads(self.receipt_bytes)["contract"]["opengwasdb_version"]
+        self.assertRefused(self._moved_build(), f"was resolved by opengwasdb {recorded} (resolver ")
+        self.assertRefused(self._moved_build(), "this release config resolves with opengwasdb 9.9.9 (resolver ffffffffffff)")
+
+    def test_another_build_resolves_under_a_reviewed_comparison_and_records_it(self) -> None:
+        contract = json.loads(self.receipt_bytes)["contract"]
+        review = self.fixture.root / "reviewed-resolvers.json"
+        review.write_text(json.dumps({"schema": candidate_workflow.REVIEWED_RESOLVERS_SCHEMA, "reviews": [{
+            "builds": [
+                {"opengwasdb_version": contract["opengwasdb_version"],
+                 "opengwasdb_resolver_sha256": contract["opengwasdb_resolver_sha256"], "opengwasdb_commit": "a" * 40},
+                {"opengwasdb_version": "9.9.9", "opengwasdb_resolver_sha256": "f" * 64, "opengwasdb_commit": "b" * 40},
+            ],
+            "reviewed": "fixture comparison", "evidence": ["fixture"], "recorded": "2026-12-27",
+        }]}), encoding="utf-8")
+        result = self._moved_build(review)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        declaration = yaml.safe_load((self.increment_dir() / "increment.yaml").read_text(encoding="utf-8"))
+        moved = declaration["resolver"]["build_review"]
+        self.assertEqual((moved["from"]["opengwasdb_version"], moved["to"]["opengwasdb_version"], moved["recorded"]),
+                         (contract["opengwasdb_version"], "9.9.9", "2026-12-27"))
+        # The new receipt stores the settings alone (formula 2), and they are the bundle's.
+        bundle_receipt = json.loads(self.receipt_bytes)
+        self.assertIsNone(candidate_workflow.receipt_settings_difference(
+            bundle_receipt, load_candidate_configuration(self.fixture.config_path, REPO_ROOT)))
+
+    def test_a_changed_setting_is_still_refused_whatever_the_build(self) -> None:
+        _edit_config(self.fixture.config_path, lambda d: d["ancestry_assignment"]["gates"].update(tau=0.4))
+        self.assertRefused(_run_cli(self.fixture, "--increment", "--reason", "x", "--selection",
+                                    str(self.selection(self.ADDED))),
+                           "are not the ones the bundle was resolved under")
+
     # -- seam 3: one source, as before -------------------------------------------------------
 
-    def test_a_one_source_increment_of_a_shared_hybrid_is_generated_as_before(self) -> None:
+    def test_a_one_source_increment_of_a_shared_hybrid_names_its_collection_and_terms(self) -> None:
+        result = _run_cli(self.fixture, "--increment", "--reason", "one source", "--selection",
+                          str(self.selection(self.ADDED)))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        declaration = yaml.safe_load((self.increment_dir() / "increment.yaml").read_text(encoding="utf-8"))
+        [source] = declaration["source_snapshot"]["sources"]
+        self.assertEqual((source["source_collection_id"], source["redistribution"]["status"]),
+                         ("gwas-catalog-ssf", "permitted"))
+
+    def test_a_one_source_increment_of_a_store_that_is_not_shared_is_generated_as_before(self) -> None:
+        release = self.bundle_dir / "release.yaml"
+        document = yaml.safe_load(release.read_text(encoding="utf-8"))
+        document.pop("shared_hybrid")
+        release.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        _edit_config(self.fixture.config_path, lambda d: d.pop("shared_hybrid"))
         result = _run_cli(self.fixture, "--increment", "--reason", "one source", "--selection",
                           str(self.selection(self.ADDED)))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -495,6 +635,8 @@ class SharedHybridConfigTests(unittest.TestCase):
         cases = (
             (lambda d: d.update(shared_hybrid="yes"), "must be a YAML boolean"),
             (lambda d: (d.update(shared_hybrid=True), d["build"].update(layout="dense")), "only a Hybrid may be shared"),
+            (lambda d: (d.update(shared_hybrid=True), d["release_policy"].update(selection_superpopulation="multi-ancestry")),
+             "a shared Hybrid has one ancestry, and .*'multi-ancestry'"),
             (lambda d: d["source_collection"].update(redistribution={**PERMITTED, "status": "maybe"}),
              "'maybe' is not one of permitted, refused, unknown"),
             (lambda d: d["source_collection"].update(redistribution={**PERMITTED, "read_on": "last week"}),

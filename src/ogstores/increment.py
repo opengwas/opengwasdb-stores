@@ -29,6 +29,7 @@ import json
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date as _date
 from pathlib import Path
 from typing import Any
 
@@ -1231,7 +1232,7 @@ def _check_sidecars(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     return errors
 
 
-def _source_entry_errors(label: str, entry: Any, public: bool) -> list[str]:
+def _source_entry_errors(label: str, entry: Any, public: bool, made_on: str | None = None) -> list[str]:
     """One `source_snapshot.sources` entry's own errors: its keys, digests and terms."""
     if not isinstance(entry, Mapping):
         return [f"{label} is not a mapping"]
@@ -1262,6 +1263,17 @@ def _source_entry_errors(label: str, entry: Any, public: bool) -> list[str]:
             f"{label}'s redistribution terms are {terms['status']!r} ({terms['url']}, read {terms['read_on']}); "
             "only permitted enters a public Store (ADR 0046 §6)"
         )
+    if isinstance(terms, Mapping) and _nonblank(terms.get("read_on")):
+        try:
+            read_on = _date.fromisoformat(str(terms["read_on"]))
+        except ValueError:
+            errors.append(f"{label} redistribution read_on {terms['read_on']!r} is not a date (YYYY-MM-DD)")
+        else:
+            if made_on is not None and read_on.isoformat() > made_on:
+                errors.append(
+                    f"{label}'s redistribution terms were read on {read_on}, after the Increment was made "
+                    f"({made_on}): terms are read before the rows they admit (ADR 0046 §6)"
+                )
     return errors
 
 
@@ -1279,10 +1291,23 @@ def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     snapshot = inc.document.get("source_snapshot")
     sidecar = inc.root / SIDECARS_DIRNAME / SOURCE_COLLECTIONS_SIDECAR
     sources = snapshot.get("sources") if isinstance(snapshot, Mapping) else None
+    shared = bundle_module.shared_hybrid_ancestry(b)
     if sources is None:
         if sidecar.exists():
             return [f"{where}: carries {SIDECARS_DIRNAME}/{SOURCE_COLLECTIONS_SIDECAR} but `source_snapshot` lists no `sources`"]
+        if shared and ids:
+            return [
+                f"{where}: {b.store_id} is a shared Hybrid (release.yaml {bundle_module.SHARED_HYBRID_KEY}), so an "
+                "Increment admitting rows names each Source Collection and its redistribution terms in "
+                "`source_snapshot.sources` (ADR 0046 §2, §6)"
+            ]
         return []
+    if not shared:
+        return [
+            f"{where}: lists `source_snapshot.sources`, but {b.store_id} is not a shared Hybrid: release.yaml "
+            f"declares no {bundle_module.SHARED_HYBRID_KEY}, so an Increment takes Analyses only from its one "
+            "Source Collection (ADR 0046 §1)"
+        ]
     if not isinstance(sources, list) or not sources:
         return [f"{where}: `source_snapshot.sources` must list each Source Collection the increment takes rows from"]
     errors: list[str] = []
@@ -1292,7 +1317,7 @@ def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     declared: dict[str, int] = {}
     for position, entry in enumerate(sources):
         label = f"{where}: source_snapshot.sources[{position}]"
-        errors += _source_entry_errors(label, entry, public)
+        errors += _source_entry_errors(label, entry, public, str(inc.document.get("created_at") or "")[:10] or None)
         collection = entry.get("source_collection_id") if isinstance(entry, Mapping) else None
         if isinstance(collection, str) and collection:
             if collection in declared:
@@ -1336,16 +1361,40 @@ def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     return errors
 
 
-def store_sources(b: Bundle, increments: Sequence[Increment] | None = None) -> list[dict[str, Any]]:
+#: Where frozen Source Inventories are kept: ``<snapshot_id>.meta.yaml`` names its collection.
+INVENTORY_DIRS: tuple[Path, ...] = (Path(__file__).resolve().parents[2] / "resources" / "inventories",)
+
+
+def inventory_collection(snapshot_id: str, inventory_dirs: Sequence[Path] = INVENTORY_DIRS) -> str:
+    """The Source Collection a frozen Source Inventory records (``source_collection_id`` in its meta.yaml)."""
+    for directory in inventory_dirs:
+        meta = Path(directory) / f"{snapshot_id}.meta.yaml"
+        if meta.is_file():
+            document = yaml.safe_load(meta.read_text(encoding="utf-8")) or {}
+            collection = document.get("source_collection_id") if isinstance(document, Mapping) else None
+            if _nonblank(collection):
+                return str(collection)
+            raise IncrementError(f"{meta} names no source_collection_id")
+    raise IncrementError(
+        f"no frozen Source Inventory {snapshot_id!r} in {', '.join(str(d) for d in inventory_dirs)}, so its "
+        "Source Collection cannot be named"
+    )
+
+
+def store_sources(
+    b: Bundle, increments: Sequence[Increment] | None = None, *, inventory_dirs: Sequence[Path] = INVENTORY_DIRS
+) -> list[dict[str, Any]]:
     """The sources a Store holds Analyses from: its bundle's, then each published increment's (ADR 0046 §2).
 
     Each is ``{source_collection_id, inventory_snapshot_id, increment}``, with ``increment``
-    ``None`` for the bundle's own Source Inventory, whose collection ``release.yaml`` does
-    not name (``source_collection_id`` is then ``None``). An increment from one Source
-    Collection records only its snapshot.
+    ``None`` for the bundle's own Source Inventory. A collection a declaration does not name
+    (the bundle's own, and a one-source Increment's) is named from its frozen inventory;
+    one that cannot be named is refused, never returned blank.
     """
+    snapshot_id = b.release.get("source_snapshot_id")
     found: list[dict[str, Any]] = [{
-        "source_collection_id": None, "inventory_snapshot_id": b.release.get("source_snapshot_id"), "increment": None,
+        "source_collection_id": inventory_collection(str(snapshot_id), inventory_dirs),
+        "inventory_snapshot_id": snapshot_id, "increment": None,
     }]
     for inc in load(b) if increments is None else increments:
         if inc.status != "published":
@@ -1356,8 +1405,10 @@ def store_sources(b: Bundle, increments: Sequence[Increment] | None = None) -> l
         listed = snapshot.get("sources")
         for entry in listed if isinstance(listed, list) else [snapshot]:
             if isinstance(entry, Mapping):
+                collection = entry.get("source_collection_id")
                 found.append({
-                    "source_collection_id": entry.get("source_collection_id"),
+                    "source_collection_id": collection if _nonblank(collection)
+                    else inventory_collection(str(entry.get("inventory_snapshot_id")), inventory_dirs),
                     "inventory_snapshot_id": entry.get("inventory_snapshot_id"),
                     "increment": inc.number,
                 })

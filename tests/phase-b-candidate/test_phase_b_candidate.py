@@ -541,7 +541,7 @@ def _checkpoint(fixture: Fixture) -> Path:
     """The resolver records directory the candidate's run resolved into (#284)."""
     receipt = _receipt_of(fixture)
     return (
-        Path(receipt["resolution_area"]) / "checkpoint" / receipt["resolver"]["settings_digest"]
+        Path(receipt["resolution_area"]) / "checkpoint" / receipt["resolver"]["checkpoint_digest"]
     )
 
 
@@ -4764,7 +4764,7 @@ class SharedResolutionRecordsTests(unittest.TestCase):
         # The resolver's own records directory is the collection's checkpoint for
         # these resolver settings.
         receipt = self._receipt()
-        checkpoint = self.area.checkpoint_dir(receipt["resolver"]["settings_digest"])
+        checkpoint = self.area.checkpoint_dir(receipt["resolver"]["checkpoint_digest"])
         self.assertEqual(checkpoint.parent, self.area.root / "checkpoint")
         self.assertIn(str(checkpoint), receipt["resolver"]["argv"])
 
@@ -5017,7 +5017,7 @@ class SharedResolutionRecordsTests(unittest.TestCase):
         entry = receipt["records"]["GCST90000001"]
         kept = self.area.root / entry["record"]
         kept.write_bytes(kept.read_bytes() + b" ")
-        checkpoint = self.area.checkpoint_dir(receipt["resolver"]["settings_digest"])
+        checkpoint = self.area.checkpoint_dir(receipt["resolver"]["checkpoint_digest"])
         with self.assertRaisesRegex(ResolutionAreaError, "differ"):
             self.area.keep(checkpoint, "GCST90000001")
 

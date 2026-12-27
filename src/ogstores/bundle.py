@@ -1242,6 +1242,39 @@ def _check_identity(bundle: Bundle) -> list[str]:
     return errors
 
 
+#: ``release.yaml`` ``shared_hybrid: {ancestry: <one superpopulation>}`` (ADR 0046 §1): the
+#: Store is a shared Hybrid, whose Increments may take Analyses from several Source
+#: Collections. A bundle without it keeps the one-source rule, whatever a config says.
+SHARED_HYBRID_KEY: str = "shared_hybrid"
+
+
+def shared_hybrid_ancestry(bundle: Bundle) -> str | None:
+    """The one ancestry a shared Hybrid's ``release.yaml`` declares, or ``None`` for any other Store."""
+    value = bundle.release.get(SHARED_HYBRID_KEY)
+    if isinstance(value, Mapping) and value.get("ancestry") in SUPERPOPULATIONS:
+        return value["ancestry"]
+    return None
+
+
+def _check_shared_hybrid(bundle: Bundle) -> list[str]:
+    """A shared Hybrid declaration names one ancestry, on a Hybrid (ADR 0046 §1)."""
+    if SHARED_HYBRID_KEY not in bundle.release:
+        return []
+    value = bundle.release[SHARED_HYBRID_KEY]
+    where = f"{bundle.store_id}: release.yaml {SHARED_HYBRID_KEY}"
+    errors = []
+    if not (isinstance(value, Mapping) and set(value) == {"ancestry"}):
+        errors.append(f"{where} must be {{ancestry: <one superpopulation>}}, not {value!r}")
+    elif value["ancestry"] not in SUPERPOPULATIONS:
+        errors.append(
+            f"{where}.ancestry is {value['ancestry']!r}: a shared Hybrid has one ancestry, one of "
+            f"{', '.join(SUPERPOPULATIONS)}, so a multi-ancestry Store is not shared (ADR 0046 §1)"
+        )
+    if bundle.layout != "hybrid":
+        errors.append(f"{where}: only a Hybrid may be shared, and build.yaml layout is {bundle.layout!r}")
+    return errors
+
+
 def _check_release(bundle: Bundle) -> list[str]:
     release, errors = _document_errors(bundle.release, "release.yaml")
     if release is None:
@@ -2810,6 +2843,7 @@ def check(
     ] = (
         ("bundle identity", lambda: (_check_identity(bundle), [])),
         ("release.yaml", lambda: (_check_release(bundle), [])),
+        (SHARED_HYBRID_KEY, lambda: (_check_shared_hybrid(bundle), [])),
         ("build.yaml", lambda: (_check_build(bundle), [])),
         ("Release Status transition", lambda: (_check_previous_status(bundle, previous_status), [])),
         ("Release Lineage", lambda: (_check_lineage(bundle, registry_root), [])),
@@ -2862,6 +2896,8 @@ __all__ = [
     "QUALITY_CHECK_RESULTS",
     "NotBuildableError",
     "RELEASE_REQUIRED_KEYS",
+    "SHARED_HYBRID_KEY",
+    "shared_hybrid_ancestry",
     "SPARSE_REGIONS_SIDECAR",
     "SOURCE_REPAIRS_COLUMNS",
     "COUNTED_REPAIRS",
