@@ -9,6 +9,7 @@ import io
 import hashlib
 import json
 import math
+import os
 import signal
 import tempfile
 import time
@@ -644,6 +645,27 @@ class SourceRepair(unittest.TestCase):
         with gzip.open(self.dir / "wide" / "A1.h.tsv.gz", "rt", newline="") as handle:
             repaired = list(csv.DictReader(handle, delimiter="\t"))
         self.assertEqual([float(row["beta"]) for row in repaired], [index / 500 for index in range(20_000)])
+
+    def test_several_files_are_each_read_by_a_process_of_their_own_and_repaired_alike(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="", odds_ratio="",
+                      ci_lower="", ci_upper="", effect_allele_frequency="0.25")
+        rows = [dict(common, beta=str(index / 1000), standard_error="0.02") for index in range(3_000)]
+        sources = [self.write_source(rows, f"F{index}.h.tsv.gz") for index in range(3)]
+        table = self.write_review([(f"F{index}", path, "per_genotype_sd", "", "", "PMID 1", "reviewed")
+                                   for index, path in enumerate(sources)])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = source_repair.main([str(table), "--out-dir", str(self.dir / "many"), "--jobs", "12"])
+        self.assertEqual(code, 0)
+        summaries = [json.loads(line) for line in output.getvalue().splitlines()[:3]]
+        # Threads of one process would serialise the files' reading on its GIL.
+        self.assertEqual(len({summary["reader_pid"] for summary in summaries} | {os.getpid()}), 4)
+        code, _ = self.invoke(table, self.dir / "one")
+        self.assertEqual(code, 0)
+        for index in range(3):
+            with gzip.open(self.dir / "many" / f"F{index}.h.tsv.gz") as many, gzip.open(self.dir / "one" / f"F{index}.h.tsv.gz") as one:
+                self.assertEqual(many.read(), one.read())
 
     def test_missing_tokens_are_the_engines(self) -> None:
         self.assertEqual(set(source_repair.MISSING_TOKENS), {token.encode() for token in MISSING_STATISTICS})

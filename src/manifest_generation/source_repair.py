@@ -22,7 +22,10 @@ cells -- the file is refused rather than repaired on a guess.
 bytes as it decompresses them, and cuts the text into bands of whole lines. A
 pool of processes transforms each band with numpy and compresses it as a gzip
 member of its own; the parent writes the members in order, so memory is bounded
-by the bands in flight. Only the cells a repair changes are rewritten: every
+by the bands in flight. Several files are each read by a process of their own,
+with their own share of the band workers: reading files in threads of one
+process serialises them on its GIL (8 of OGS-00032's files took 242 s in
+threads, 22 s in processes). Only the cells a repair changes are rewritten: every
 other byte, line endings included, is the source's.
 """
 
@@ -137,7 +140,9 @@ BAND_BYTES = 8 << 20
 READ_BYTES = 4 << 20
 #: A numeric cell longer than this is gathered cell by cell rather than as a fixed-width array.
 WIDE_CELL = 48
-COMPRESS_LEVEL = 6
+#: Level 1: a band's numbers rewritten to 17 digits compress at 6 times level 6's speed for 10% more
+#: bytes (measured on GCST90278651's copy), and compression was 73% of a band's time.
+COMPRESS_LEVEL = 1
 
 
 class RepairError(ValueError):
@@ -1218,6 +1223,58 @@ def start_pool(jobs: int) -> ProcessPoolExecutor:
     return pool
 
 
+def _summary(review: ReviewedRepair, record: dict, streamed: Streamed | None, began: float) -> dict[str, object]:
+    summary: dict[str, object] = {"analysis_id": review.analysis_id, "reused": streamed is None,
+                                  "reader_pid": os.getpid()}
+    if streamed is not None:
+        summary.update(
+            rows=record["rows_read"], bands=streamed.bands, processes=len(streamed.pids),
+            source_bytes_read=streamed.source_bytes, seconds=round(time.monotonic() - began, 2),
+        )
+    return summary
+
+
+_CANCELLED: object = None
+
+
+def _keep_cancelled(cancelled: object) -> None:
+    """Each file process's initializer: the run's cancellation, shared with the parent."""
+    global _CANCELLED
+    _CANCELLED = cancelled
+
+
+def _repair_alone(review: ReviewedRepair, out_dir: Path, jobs: int) -> tuple[dict, dict[str, object]]:
+    """Repair one file in this process, with ``jobs`` band workers of its own."""
+    began = time.monotonic()
+    pool = None if jobs == 1 else start_pool(jobs)
+    try:
+        record, streamed = repair_with_summary(review, out_dir, pool, max(2, 2 * jobs), _CANCELLED)  # type: ignore[arg-type]
+    finally:
+        if pool is not None:
+            pool.shutdown(cancel_futures=True)
+    return record, _summary(review, record, streamed, began)
+
+
+def _wait(futures: list[Future], cancelled, on_result) -> list[dict]:
+    """Each future's record, in order; on an interrupt, nothing queued starts and running copies publish nothing."""
+    records = []
+    try:
+        for future in futures:
+            # Timed waits let the main thread run its SIGINT handler promptly.
+            while True:
+                try:
+                    records.append(on_result(future.result(timeout=0.25)))
+                    break
+                except TimeoutError:
+                    continue
+    except KeyboardInterrupt:
+        cancelled.set()
+        for future in futures:
+            future.cancel()
+        raise
+    return records
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("reviewed", type=Path)
@@ -1233,42 +1290,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         reviews = read_reviewed(args.reviewed)
         files = max(1, min(len(reviews), args.jobs // 4))
-        in_flight = max(2, 2 * args.jobs // files)
-        pool = None if args.jobs == 1 else start_pool(args.jobs)
-        try:
-            def run(review: ReviewedRepair) -> dict:
-                began = time.monotonic()
-                record, streamed = repair_with_summary(review, args.out_dir, pool, in_flight, cancelled)
-                summary: dict[str, object] = {"analysis_id": review.analysis_id, "reused": streamed is None}
-                if streamed is not None:
-                    summary.update(
-                        rows=record["rows_read"], bands=streamed.bands, processes=len(streamed.pids),
-                        source_bytes_read=streamed.source_bytes, seconds=round(time.monotonic() - began, 2),
-                    )
-                print(json.dumps(summary), flush=True)
-                return record
 
-            with ThreadPoolExecutor(files) as threads:
-                futures = [threads.submit(run, review) for review in reviews]
-                records = []
-                try:
-                    for future in futures:
-                        # Timed waits let the main thread run its SIGINT handler promptly.
-                        while True:
-                            try:
-                                records.append(future.result(timeout=0.25))
-                                break
-                            except TimeoutError:
-                                continue
-                except KeyboardInterrupt:
-                    # Files not yet started never start; running ones stop and publish nothing.
-                    cancelled.set()
-                    for future in futures:
-                        future.cancel()
-                    raise
-        finally:
-            if pool is not None:
-                pool.shutdown(cancel_futures=True)
+        def printed(result: tuple[dict, dict[str, object]]) -> dict:
+            print(json.dumps(result[1]), flush=True)
+            return result[0]
+
+        if files > 1:
+            context = multiprocessing.get_context("forkserver")
+            cancelled = context.Event()
+            with ProcessPoolExecutor(files, mp_context=context, initializer=_keep_cancelled,
+                                     initargs=(cancelled,)) as processes:
+                futures = [processes.submit(_repair_alone, review, args.out_dir, args.jobs // files)
+                           for review in reviews]
+                records = _wait(futures, cancelled, printed)
+        else:
+            pool = None if args.jobs == 1 else start_pool(args.jobs)
+            try:
+                def run(review: ReviewedRepair) -> tuple[dict, dict[str, object]]:
+                    began = time.monotonic()
+                    record, streamed = repair_with_summary(review, args.out_dir, pool, max(2, 2 * args.jobs), cancelled)
+                    return record, _summary(review, record, streamed, began)
+
+                with ThreadPoolExecutor(1) as threads:
+                    records = _wait([threads.submit(run, review) for review in reviews], cancelled, printed)
+            finally:
+                if pool is not None:
+                    pool.shutdown(cancel_futures=True)
     except KeyboardInterrupt:
         cancelled.set()
         print("repair-source: interrupted; files not finished were not published", file=sys.stderr)

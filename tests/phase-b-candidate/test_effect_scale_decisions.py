@@ -1109,7 +1109,9 @@ class ScreenReadsTheSameTableTests(unittest.TestCase):
                 + "G\tsd\tper_genotype_sd\t\t\tPMID 3\tper SD of genotype\n"
                 + "N\tlog_or\tneff_z_to_log_or\t100\t900\tPMID 4\tz over sqrt(2pq Neff)\n"
                 + "S\tlog_or\tper_genotype_sd_standardised\t29475\t63482\tPMID 5\tdoubly standardised\n"
-                + "C\tlog_or\tper_genotype_sd_lmor\t29475\t63482\tPMID 6\tLMOR of a standardised effect\n",
+                + "C\tlog_or\tper_genotype_sd_lmor\t29475\t63482\tPMID 6\tLMOR of a standardised effect\n"
+                + "Z\tsd\tz_to_beta\t\t\tPMID 7\tZ-score meta-analysis\n"
+                + "O\tlog_or\tor_to_log_or\t\t\tPMID 8\todds ratio written as beta\n",
                 encoding="utf-8")
             release = read_effect_scale_decisions(path)
             screen = {row["analysis_id"]: row for row in effect_scale_screen.read_table(
@@ -1127,6 +1129,11 @@ class ScreenReadsTheSameTableTests(unittest.TestCase):
         self.assertEqual((verdicts["S"].status, verdicts["S"].likely_scale, verdicts["S"].multiply_by),
                          ("convert", "per_genotype_sd", "2.14897/sqrt(2p(1-p))"))
         self.assertEqual((verdicts["C"].status, verdicts["C"].multiply_by), ("convert", "0.46534/sqrt(2p(1-p))"))
+        # Formulas, not factors: the screen says what the repair writes.
+        self.assertEqual((verdicts["Z"].status, verdicts["Z"].likely_scale, verdicts["Z"].multiply_by),
+                         ("convert", "z_score", "z/sqrt(2p(1-p)(n+z^2))"))
+        self.assertEqual((verdicts["O"].status, verdicts["O"].likely_scale, verdicts["O"].multiply_by),
+                         ("convert", "odds_ratio", "sign(beta) ln|beta|"))
 
 
 if __name__ == "__main__":
