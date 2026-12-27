@@ -616,7 +616,14 @@ a registered parent needed for lineage resolution), never opens a Store, never
 stats a source path, and never inspects any Release Artifact. The
 `pixi run bundle-check` task discovers and checks every directory under
 `stores/`, and CI runs that gate explicitly so a newly committed bundle cannot
-bypass the contract.
+bypass the contract. For an open Increment it also reads the Resolution
+Receipts behind its rows, by their recorded sha256, and finds a receipt the
+Work Root no longer holds in the Resolution Areas under the resolution root:
+`--resolution-root`, else `OPENGWASDB_RESOLUTION_ROOT`, else `ogstores.yaml`.
+Generation and `emit` (also `emit --increment --from`) look in the same Areas.
+It refuses an open Increment whose rows were rendered under reviewed decisions
+(exclusions, scale, hits, direction) that the release config has since changed;
+a published Increment is history and is not compared.
 
 `summarise` reads only the loaded bundle's `analyses.tsv` and derives admission
 counts (manifest, admitted, excluded) plus first author, publication PMID,
