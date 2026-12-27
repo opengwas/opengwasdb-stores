@@ -2072,7 +2072,9 @@ class CandidateWorkflowTests(unittest.TestCase):
         self.assertEqual(
             {key: found.value for key, found in config.maf_threshold_overrides.items()},
             {"GCST90572747": "0.1", "GCST90243957": "0.075", "GCST90243956": "0.075",
-             "GCST90002238": "0.025", "GCST90002227": "0.04"},
+             "GCST90002238": "0.025", "GCST90002227": "0.04",
+             # MAGIC's own beta and SE, on 1000 Genomes frequencies (owner, 27 December 2026, #643)
+             "GCST90002232": "0.01", "GCST90002244": "0.01"},
         )
 
     def test_declared_analysis_with_no_usable_scores_is_included_with_nan_info(self) -> None:

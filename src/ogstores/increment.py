@@ -49,7 +49,8 @@ SIDECARS_DIRNAME: str = "sidecars"
 #: folds it in memory; no route applies one yet (#626).
 CORRECTIONS_KEY: str = "corrections"
 #: Published Analyses the increment rebuilds from a repaired source, under their own ids (ADR 0046 §11).
-#: Each entry is ``{fault, issue, repaired, analysis_ids[, filter_evidence]}``: one fault, many ids.
+#: Each entry is ``{fault, issue, repaired, analysis_ids[, filter_evidence, moved_filters]}``: one fault,
+#: many ids.
 REPLACEMENTS_KEY: str = "replacements"
 #: Excluded audit rows the increment admits, under their own ids (ADR 0046 §8).
 #: Each entry is ``{changed, evidence, analysis_ids[, never_admitted]}``.
@@ -58,10 +59,12 @@ READMISSIONS_KEY: str = "readmissions"
 DECLARED_FIELDS: dict[str, tuple[str, ...]] = {
     REPLACEMENTS_KEY: ("fault", "issue", "repaired"), READMISSIONS_KEY: ("changed", "evidence"),
 }
+#: A replacement's reviewed floors, ``{filter column: new floor}`` (`REPLACEMENT_FILTER_COLUMNS`).
+MOVED_FILTERS_KEY: str = "moved_filters"
 #: Optional text: a replacement's `filter_evidence` says why whether its MAF or INFO filter applies
 #: changed; a re-admission's `never_admitted` says why release.yaml's mention of it is no removal.
 OPTIONAL_DECLARED_FIELDS: dict[str, tuple[str, ...]] = {
-    REPLACEMENTS_KEY: ("filter_evidence",), READMISSIONS_KEY: ("never_admitted",),
+    REPLACEMENTS_KEY: ("filter_evidence", "moved_filters"), READMISSIONS_KEY: ("never_admitted",),
 }
 #: The declared fields that hold a list of names rather than text: a replacement's `repaired`,
 #: the build inputs its repair changed (`REPLACEMENT_BUILD_INPUTS`).
@@ -90,7 +93,10 @@ REPLACEMENT_BUILD_INPUTS: dict[str, tuple[str, ...]] = {
     "counts": ("sample_size_kind", "n_cases", "n_controls", "sample_size"),
 }
 #: The resolved filters the build applies. A repair keeps their values; a change in whether one
-#: applies (a number to `NaN` or back) needs the declaration's `filter_evidence`.
+#: applies (a number to `NaN` or back) needs the declaration's `filter_evidence`. A floor moves only
+#: upwards, and only as the entry's `moved_filters` declares it, `{column: new floor}`, with its
+#: reason in `filter_evidence`: the owner's reviewed floor (27 December 2026, ADR 0046 §11). Such a
+#: move is itself the change a replacement makes, so one may rebuild from its published source.
 REPLACEMENT_FILTER_COLUMNS: tuple[str, ...] = ("maf_threshold", "info_score_threshold")
 #: Where an Analysis's EAF comes from, which the engine records. A re-admission may set it (an
 #: Analysis admitted because a panel's frequencies now stand in for its missing EAF); a
@@ -669,7 +675,9 @@ def _check_superseding_declaration(where: str, doc: Mapping[str, Any], dropped: 
             if extra := sorted(set(entry) - allowed):
                 errors.append(f"{where}: a {noun} has unknown keys {extra}")
             for optional in OPTIONAL_DECLARED_FIELDS[key]:
-                if optional in entry and not _declared_value_ok(optional, entry[optional]):
+                if optional == MOVED_FILTERS_KEY:
+                    errors += _moved_filters_errors(where, entry)
+                elif optional in entry and not _declared_value_ok(optional, entry[optional]):
                     errors.append(f"{where}: a {noun}'s `{optional}` must be non-empty text")
             for name in entry.get("repaired") or []:
                 if name not in inputs:
@@ -691,8 +699,32 @@ def _check_superseding_declaration(where: str, doc: Mapping[str, Any], dropped: 
 
 def _declared_value_ok(field_name: str, value: object) -> bool:
     if field_name in LIST_DECLARED_FIELDS:
-        return isinstance(value, list) and bool(value) and all(isinstance(v, str) and v for v in value)
+        # Empty only where the replacement moves a reviewed floor instead (`_moved_filters_errors`).
+        return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
     return isinstance(value, str) and bool(value.strip())
+
+
+def _moved_filters_errors(where: str, entry: Mapping[str, Any]) -> list[str]:
+    """`moved_filters` is ``{filter column: new floor}`` with its reason in `filter_evidence`, and an
+    entry that names no repaired build input moves at least one filter (ADR 0046 §11)."""
+    moved = entry.get(MOVED_FILTERS_KEY)
+    if moved is None:
+        return [] if entry.get("repaired") else [
+            f"{where}: a replacement names no build input in `repaired` and moves no filter in `moved_filters`"]
+    if not isinstance(moved, Mapping) or not moved:
+        return [f"{where}: a replacement's `moved_filters` must map a filter column to its new floor"]
+    errors = [
+        f"{where}: `moved_filters` names {column!r}, which is not a resolved filter "
+        f"({', '.join(REPLACEMENT_FILTER_COLUMNS)})"
+        for column in moved if column not in REPLACEMENT_FILTER_COLUMNS
+    ]
+    errors += [
+        f"{where}: `moved_filters` gives {column} {value!r}, which is not a floor"
+        for column, value in moved.items() if not (isinstance(value, str) and _numeric_filter(value))
+    ]
+    if not _declared_value_ok("filter_evidence", entry.get("filter_evidence")):
+        errors.append(f"{where}: a replacement that moves a filter says why in `filter_evidence`")
+    return errors
 
 
 def _whole(cell: str) -> int | None:
@@ -725,9 +757,17 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
         )
     ]
     named = set(entry.get("repaired") or [])
+    moved = entry.get(MOVED_FILTERS_KEY) if isinstance(entry.get(MOVED_FILTERS_KEY), Mapping) else {}
     errors: list[str] = []
     changed_inputs = set(changed) & inputs
-    if not changed_inputs:
+    errors += [
+        f"{where}: the replacement of {analysis_id!r} declares {column} moved to {moved[column]!r} in "
+        f"`moved_filters`, but its row keeps {before.get(column, '')!r}"
+        for column in sorted(set(moved) - set(changed)) if column in REPLACEMENT_FILTER_COLUMNS
+    ]
+    if not changed_inputs and moved and set(moved) & set(changed):
+        pass  # the reviewed floor's move is the change (ADR 0046 §11, owner's decision of 27 December 2026)
+    elif not changed_inputs:
         errors.append(
             f"{where}: the replacement of {analysis_id!r} changes none of its build inputs (its source's checksum, "
             "scale or case counts): a repair that changes nothing would publish the same Analysis (ADR 0046 §11)"
@@ -774,10 +814,22 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
                     f"its case counts' sum (n_cases + n_controls = {cases + controls})"
                 )
         elif column in REPLACEMENT_FILTER_COLUMNS:
-            if _numeric_filter(old) and _numeric_filter(new):
+            if _numeric_filter(old) and _numeric_filter(new) and column in moved:
+                target = moved[column]
+                if not (isinstance(target, str) and _numeric_filter(target) and float(target) == float(new)):
+                    errors.append(
+                        f"{where}: the replacement of {analysis_id!r} moves {column} to {new!r}, not the "
+                        f"{target!r} its `moved_filters` declares"
+                    )
+                elif not float(new) > float(old):
+                    errors.append(
+                        f"{where}: the replacement of {analysis_id!r} moves {column} from {old!r} down to {new!r}: "
+                        "a reviewed floor moves only upwards (ADR 0046 §11)"
+                    )
+            elif _numeric_filter(old) and _numeric_filter(new):
                 errors.append(
                     f"{where}: the replacement of {analysis_id!r} changes {column} from {old!r} to {new!r}: a "
-                    "repair keeps the resolved filter"
+                    "repair keeps the resolved filter, unless `moved_filters` declares a reviewed floor"
                 )
             elif not entry.get("filter_evidence"):
                 errors.append(
@@ -2274,6 +2326,7 @@ def _sidecar_ids(path: Path) -> list[str]:
 
 
 __all__ = [
+    "MOVED_FILTERS_KEY",
     "admitted_later",
     "ACCEPTANCE_KEYS",
     "CORRECTIONS_KEY",

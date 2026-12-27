@@ -233,7 +233,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--replacements",
         help="with --increment: a table of admitted Analyses to rebuild from a repaired source "
-        "(analysis_id, fault, issue, repaired[, filter_evidence]; ADR 0046 §11); each is also in --selection",
+        "(analysis_id, fault, issue, repaired[, filter_evidence, maf_threshold, info_score_threshold]; "
+        "ADR 0046 §11); each is also in --selection. A floor column moves a reviewed floor upwards",
     )
     parser.add_argument(
         "--readmissions",

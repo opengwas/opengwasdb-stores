@@ -148,6 +148,10 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   floor. A file `panel-frequency --fill-gaps` completed, which keeps the frequencies it reports and
   takes the panel's for the rest, keeps the release's ordinary floor (0.5% for OGS-00011). The
   frequency record's `fill_gaps` tells the two apart; both are `reference_panel`.
+  **Owner's decision, 27 December 2026 (MAGIC):** a source whose own frequencies are a reference
+  panel's, as MAGIC's GCST90002227, 232, 238 and 244 carry 1000 Genomes', takes the same 1% observed
+  floor through `release_policy.maf_threshold_overrides`, unless a higher reviewed floor already
+  stands (4% and 2.5% for 227 and 238, opengwasdb#371).
 - A repaired copy of a filled file keeps the panel's marker. Its record sits beside the filled
   original, so generation follows the repair's lineage checksum by checksum: the copy's checksum,
   the original's that its Acquisition Manifest lineage names, and the record that names that one.
@@ -240,6 +244,13 @@ because two rows would then share an `analysis_id`.
   owner then decides whether the published one is dropped as a defect or left as it is. It never
   vanishes because its replacement failed.
 - Every replacement is listed in the Release Erratum.
+- **A reviewed floor may rise.** A replacement keeps its resolved MAF and INFO floors, except where a
+  reviewed table names the Analysis, the new floor and the reason, and the floor rises. The
+  declaration records it (`moved_filters`, with `filter_evidence` the reason), and that move is the
+  replacement's change: it may keep its published source. **Owner's decision, 27 December 2026:**
+  MAGIC's SE-from-P repair is withdrawn. Its four keep the study's own beta and SE from the original
+  file and stay among the 84 replacements; GCST90002232 and 244 move from 0.5% to 1%.
+
 
 ## Considered options
 

@@ -843,6 +843,24 @@ written from those files and each record's `output_sha256`:
 closest published trait, which is not shown to be the same trait. Recording each is the owner's
 review, not generation's.
 
+## MAGIC keeps its own beta and SE
+
+The owner withdrew the SE-from-P repair of MAGIC's GCST90002227, 232, 238 and 244 on 27 December
+2026 (#643): the source takes beta and SE from the raw trait and P from a separate inverse-normal
+analysis, and the study's own beta and SE are kept, from the original file, with an observed MAF
+floor of 1%, its frequencies being 1000 Genomes'. `effect-scale-review/published.tsv` records
+`rebuild:original`, so `effect-scale-decisions.tsv` decides `sd` with no repair and they stay among
+the 84 rebuilds. `maf-threshold-overrides.tsv` raises 232 and 244 from 0.5% to 1%; 227 and 238 keep
+their reviewed 4% and 2.5% (opengwasdb#371), since a replacement's floor only rises. The splice's
+`--replacements` table declares 232 and 244 with `maf_threshold` 0.01 and its reason. The hits screen
+still holds 227 and 238 on the original file, so each has a `hits-decisions.tsv` row: about 1,535
+beta/SE-only hits above 0.5% across the four, 533 above 1% (`tmp/O1/magic.py`). OGS-00032's
+GCST90002237 and 243 are unchanged.
+
+**The four repaired copies in `/data/opengwasdb/raw/gwas-ssf/repaired/` (`GCST90002227.h.tsv.gz` and
+the others, with their `.repair.json`) stay on disk, unused.** An Acquisition Manifest must not name
+them: a repair no decision names is refused.
+
 ## Repairing a reviewed source fault
 
 ADR 0046 §9's seven source repairs run before resolution:

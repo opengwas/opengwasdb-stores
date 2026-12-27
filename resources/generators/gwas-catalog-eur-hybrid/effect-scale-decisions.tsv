@@ -24,10 +24,10 @@ GCST009982	log_or	per_genotype_sd_lmor	35269	63451	PMID 31969693; owner review, 
 GCST009983	log_or	per_genotype_sd_lmor	13393	9487	PMID 31969693; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_lmor: BGenie linear regression, phenotype and genotype standardised; beta then turned into an OR by LMOR with the observed sample prevalence; SE from P and OR; counts file n_cas/n_con (= GWAS Catalog sample; paper Table 1 for MDD rows)
 GCST009984	log_or	per_genotype_sd_lmor	10701	39677	PMID 31969693; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_lmor: BGenie linear regression, phenotype and genotype standardised; beta then turned into an OR by LMOR with the observed sample prevalence; SE from P and OR; counts file n_cas/n_con (= GWAS Catalog sample; paper Table 1 for MDD rows)
 GCST012486	log_or		571	1772	PMID 26806518	rescale undo_sd: logistic regression; counts: estimated from SE
-GCST90002227	sd	se_from_p			PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:se_from_p: METAL fixed-effect IVW, double genomic control
-GCST90002232	sd	se_from_p			PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:se_from_p: METAL fixed-effect IVW, double genomic control
-GCST90002238	sd	se_from_p			PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:se_from_p: METAL fixed-effect IVW, double genomic control
-GCST90002244	sd	se_from_p			PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:se_from_p: METAL fixed-effect IVW, double genomic control
+GCST90002227	sd				PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:original: METAL fixed-effect IVW, double genomic control
+GCST90002232	sd				PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:original: METAL fixed-effect IVW, double genomic control
+GCST90002238	sd				PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:original: METAL fixed-effect IVW, double genomic control
+GCST90002244	sd				PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:original: METAL fixed-effect IVW, double genomic control
 GCST90006884	log_or		8316	419	PMID 33204752	rescale undo_sd: case-control; counts: paper, percent seropositive
 GCST90006886	log_or		1654	7081	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
 GCST90006893	log_or		3286	5449	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE

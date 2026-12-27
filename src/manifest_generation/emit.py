@@ -116,7 +116,7 @@ class IncrementCandidate:
     #: Where the roster was read from, and its bytes' sha256, recorded in `increment.yaml`.
     selection_path: str | None = None
     selection_sha256: str | None = None
-    #: Each `{fault, issue, repaired, analysis_ids[, filter_evidence]}`: Analyses the bundle admits,
+    #: Each `{fault, issue, repaired, analysis_ids[, filter_evidence, moved_filters]}`: Analyses the bundle admits,
     #: rebuilt from a repaired source under their own ids (ADR 0046 §11). Each id is also a row.
     replacements: Sequence[Mapping[str, Any]] = ()
     #: Each `{changed, evidence, analysis_ids[, never_admitted]}`: excluded audit rows admitted now (ADR 0046 §8).
@@ -155,7 +155,10 @@ def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
     fields (`fault`, `issue` and `repaired` for `replacements`, `repaired`
     naming its build inputs separated by commas; `changed` and `evidence` for
     `readmissions`), and may add the optional text fields
-    (`filter_evidence`; `never_admitted`), blank where an id has none. Rows
+    (`filter_evidence`; `never_admitted`), blank where an id has none. A
+    replacements table may add `maf_threshold` or `info_score_threshold`: the
+    reviewed floor the replacement moves to, declared as `moved_filters` with
+    `filter_evidence` its reason; `repaired` may then be blank. Rows
     that share every field become one entry naming their ids in the table's
     order, so 70 replacements of two faults are two entries. Refuses a missing
     column, a blank field and a repeated id.
@@ -174,13 +177,17 @@ def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
     for field_name in required:
         if field_name not in header:
             raise EmitError(f"{key} {path} names no {field_name} column")
-    optional = [f for f in increment.OPTIONAL_DECLARED_FIELDS[key] if f in header]
+    optional = [f for f in increment.OPTIONAL_DECLARED_FIELDS[key]
+                if f in header and f != increment.MOVED_FILTERS_KEY]
+    # A replacement's reviewed floor: a filter column, its new value (ADR 0046 §11).
+    moving = [c for c in increment.REPLACEMENT_FILTER_COLUMNS if key == increment.REPLACEMENTS_KEY and c in header]
     entries: dict[tuple[Any, ...], dict[str, Any]] = {}
     seen: list[str] = []
     for values in body:
         cells = dict(zip(header, values))
         analysis_id = cells[column].strip()
-        blank = [f for f in (column, *required) if not cells[f].strip()]
+        blank = [f for f in (column, *required) if not cells[f].strip()
+                 and not (f == "repaired" and any(cells[c].strip() for c in moving))]
         if blank:
             raise EmitError(f"{key} {path} has a blank {blank[0]}" + (f" for {analysis_id!r}" if analysis_id else ""))
         fields: dict[str, Any] = {
@@ -189,7 +196,12 @@ def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
             for f in required
         }
         fields |= {f: cells[f].strip() for f in optional if cells[f].strip()}
-        grouping = tuple(sorted((f, tuple(v) if isinstance(v, list) else v) for f, v in fields.items()))
+        moved = {c: cells[c].strip() for c in moving if cells[c].strip()}
+        if moved:
+            fields[increment.MOVED_FILTERS_KEY] = moved
+        grouping = tuple(sorted(
+            (f, tuple(v) if isinstance(v, list) else tuple(sorted(v.items())) if isinstance(v, dict) else v)
+            for f, v in fields.items()))
         entry = entries.setdefault(grouping, {**fields, "analysis_ids": []})
         entry["analysis_ids"].append(analysis_id)
         seen.append(analysis_id)
