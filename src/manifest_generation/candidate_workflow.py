@@ -3115,6 +3115,9 @@ class AnalysisOutcome:
     #: Every registered Quality Check's result for this Analysis (#285), in
     #: registry order, whether or not one of them decided its membership.
     check_results: tuple[quality_checks.Finding, ...] = ()
+    #: Whose allele frequencies the source holds (opengwasdb ADR 0123): read once, when the
+    #: resolver manifest is derived, and rendered from here (:func:`analysis_eaf_source`).
+    eaf_source: str = ""
 
     @property
     def analysis_id(self) -> str:
@@ -3315,6 +3318,7 @@ def _decide(
             info_score_provenance=emitted_info[3],
             maf_threshold=emitted_maf,
             check_results=findings,
+            eaf_source=eaf_source,
         )
 
     def excluded_by(finding: quality_checks.Finding, **carried: str) -> AnalysisOutcome:
@@ -3997,7 +4001,7 @@ def _analyses_row(
         "sample_size_column_exclusion_reason": config.sample_size_column_exclusions.get(
             row.analysis_id, ""
         ),
-        EAF_SOURCE_COLUMN: analysis_eaf_source(row),
+        EAF_SOURCE_COLUMN: outcome.eaf_source,
         "inclusion_reason": inclusion_reason,
         "exclude_from_build": exclude,
         "trait_chr": resolved.target_chromosome,
