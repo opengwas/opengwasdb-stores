@@ -853,12 +853,20 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
     except IncrementError as exc:
         return [f"{where}: {exc}"], []
     positions: list[int] = []
+    # An accepted effect-scale correction gives a row its corrected scale columns in the bundle, and changes
+    # no other cell: the increment's row keeps the values it declared (ADR 0046 §10).
+    from ogstores.correction_review import CorrectionReviewRefused, rescaled_columns
+    try:
+        rescaled = rescaled_columns(b.validation if isinstance(b.validation, Mapping) else None)
+    except CorrectionReviewRefused as exc:
+        return [f"{where}: {exc}"], []
     for r in rows:
         analysis_id = r.get("analysis_id", "")
         if analysis_id in superseded:
             continue
         found = bundle_rows.get(analysis_id) or []
         expected = {k: v for k, v in r.items() if k != "analysis_index"}
+        expected.update({k: v for k, v in rescaled.get(analysis_id, {}).items() if k in expected})
         if analysis_id in later_drops:
             expected["exclude_from_build"] = "true"
             expected.pop("inclusion_reason", None)
