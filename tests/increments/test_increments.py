@@ -1296,6 +1296,26 @@ class TestTheFoldOfReplacementsAndReadmissions(IncrementTestCase):
             row("X2", excluded="ancestry_unassigned"),
         ])
 
+    def test_a_correction_rehearses_after_a_published_replacement_of_an_added_analysis(self) -> None:
+        from ogstores import correction
+
+        accept(write_increment(self.root, rows=[row("N1")]))
+        publish(self.root, 1, self.artifacts)
+        # 0002 replaces N1 with a new Quality Check measurement: its evidence supersedes 0001's.
+        second = write_increment(self.root, 2, rows=[repaired("N1")], qc_result="not_applicable",
+                                 replacements=[{**FAULT, "analysis_ids": ["N1"]}], erratum=ERRATUM)
+        b = self.load()
+        write_texts(second, increment.superseded(b, increment.get(b, 2)))
+        accept(second)
+        publish(self.root, 2, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        write_increment(self.root, 3, rows=[row("A3")], qc_result="unmeasured", ancestry="EUR unmeasured",
+                        corrections=[{"analysis_id": "A3", "outcome": "imputation_corrected", "reason": "A3: fix"}])
+
+        folded = correction.rehearse(self.load(), 3)
+
+        self.assertIn("A3", folded["analyses.tsv"])
+
     def test_one_row_per_id_in_the_spliced_order_and_the_old_rows_kept(self) -> None:
         directory = write_mixed_increment(self.root)
         accept(directory)

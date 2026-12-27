@@ -451,7 +451,8 @@ def _history_errors(b: Bundle, increments: list[increment.Increment],
     """Each published increment's active rows still carry its own sidecar evidence in the bundle.
 
     A row a later published correction actually replaced (`_replacements`),
-    or a later published increment dropped, is history: it is not looked for.
+    or a later published increment dropped, replaced or re-admitted, is
+    history: it is not looked for.
     """
     published = [inc for inc in increments if inc.status == "published"]
     found: list[str] = []
@@ -461,6 +462,8 @@ def _history_errors(b: Bundle, increments: list[increment.Increment],
             later = [other for other in published if other.number > inc.number]
             retired = {a for other in later for a in replacing.get(other.number, frozenset())}
             retired |= {a for other in later for a in other.drop_ids}
+            # A later published replacement or re-admission carries the evidence now (#643).
+            retired |= {a for other in later for a in other.superseding_ids}
             _, rows = inc.rows()
             active = [r.get("analysis_id", "") for r in rows if r.get("analysis_id", "") not in retired]
             for name, own in _tables(inc.root).items():
