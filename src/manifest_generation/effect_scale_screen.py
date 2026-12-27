@@ -33,8 +33,15 @@ Every status is one of:
 - ``hold``     contradicted or doubtful: a reviewer reads the paper;
 - ``untested`` no usable rows, sample size or case counts. It is not a pass.
 
+A second, whole-file test compares Top Hits by beta/SE with the source's own P. A variant
+disagrees far when one passes 5e-8 and the other fails 5e-7. Five such variants, more than
+5% of that side's hits, hold the Analysis. Rows below 0.005 MAF, without usable statistics,
+or whose SE came from P are not compared. A declared ``joint_2df`` is skipped. The two
+verdicts stay separate in ``scale_status`` and ``hits_status``; either hold sets ``status``
+to ``hold`` without hiding the other reason.
+
 A reviewed ``--decisions`` table (analysis_id, scale, source, reason) settles held and
-untested Analyses. The screen reads and writes files only.
+untested scale verdicts. It cannot hide a hits hold. The screen reads and writes files only.
 """
 
 from __future__ import annotations
@@ -51,6 +58,11 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from statistics import NormalDist, StatisticsError, linear_regression, median
 
+import numpy as np
+import pandas as pd
+from pandas.api.types import is_numeric_dtype
+from scipy.special import ndtri
+
 #: Common rows an estimate is a median over, and the rows read looking for them. The
 #: rows are the file's first, not a genome-wide sample.
 EVIDENCE_ROWS = 50_000
@@ -61,6 +73,13 @@ Z95 = 1.959963984540054
 #: Below this |z|, an SE taken from a P-value is mostly rounding.
 MIN_Z = 0.1
 NORMAL = NormalDist()
+SIGNIFICANT_P = 5e-8
+FAR_P = 5e-7
+Z_SIGNIFICANT = -NORMAL.inv_cdf(SIGNIFICANT_P / 2)
+Z_FAR = -NORMAL.inv_cdf(FAR_P / 2)
+MIN_HIT_DISAGREEMENTS = 5
+MIN_HIT_DISAGREEMENT_FRACTION = 0.05
+HITS_CHUNK_ROWS = 1_000_000
 
 #: Measured SD over the SD log odds predicts. Above 1 is ordinary: imputation loss and
 #: unequal case fractions across a meta-analysis both raise it.
@@ -140,6 +159,26 @@ class Screened:
     evidence_rows: int
     ratio_columns: str
     reason: str
+    scale_status: str = ""
+    hits_status: str = "untested"
+    hits_comparable_rows: int | None = 0
+    hits_beta_se: int | None = 0
+    hits_p: int | None = 0
+    hits_both: int | None = 0
+    hits_disagree_beta_se: int | None = 0
+    hits_disagree_p: int | None = 0
+
+
+@dataclass(frozen=True)
+class HitsEvidence:
+    """Whole-file significant-variant counts; a zero-row default is untested."""
+
+    comparable_rows: int = 0
+    beta_se: int = 0
+    p: int = 0
+    both: int = 0
+    disagree_beta_se: int = 0
+    disagree_p: int = 0
 
 
 def _number(text: str) -> float:
@@ -210,6 +249,136 @@ def measure(path: Path, evidence_rows: int = EVIDENCE_ROWS, max_rows: int = MAX_
         len(scales), median(scales), columns, _slope(points),
         median(abs(se - centre) for se in ses) / centre, _step(reported) / centre,
     )  # fmt: skip
+
+
+def _numeric(frame: pd.DataFrame) -> pd.DataFrame:
+    """Keep the CSV engine's direct numeric parse; coerce only irregular columns."""
+    irregular = {
+        name: pd.to_numeric(frame[name], errors="coerce")
+        for name in frame.columns if not is_numeric_dtype(frame[name])
+    }
+    return frame.assign(**irregular) if irregular else frame
+
+
+def _column(frame: pd.DataFrame, name: str) -> pd.Series:
+    return frame[name] if name in frame else pd.Series(np.nan, index=frame.index, dtype=float)
+
+
+def _scale_arrays(frame: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Frequency, SE and direct-SE arrays with exactly ``measure``'s fallbacks."""
+    frequency = _column(frame, "effect_allele_frequency").to_numpy()
+    direct = _column(frame, "standard_error").to_numpy()
+    low, high = _column(frame, "ci_lower").to_numpy(), _column(frame, "ci_upper").to_numpy()
+    beta, ratio = _column(frame, "beta").to_numpy(), _column(frame, "odds_ratio").to_numpy()
+    effect = beta.copy()
+    fallback = np.isnan(effect) & (ratio > 0)
+    effect[fallback] = np.log(ratio[fallback])
+    p = _column(frame, "p_value").to_numpy()
+    se = np.where(direct > 0, direct, np.nan)
+    from_ci = np.isnan(se) & (low > 0) & (low < high)
+    se[from_ci] = (np.log(high[from_ci]) - np.log(low[from_ci])) / (2 * Z95)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        from_p = np.isnan(se) & (effect != 0) & np.isfinite(effect) & (p > 0) & (p < 1)
+        z = np.full(len(frame), np.nan)
+        z[from_p] = -ndtri(p[from_p] / 2)
+        from_p &= z >= MIN_Z
+        se[from_p] = np.abs(effect[from_p]) / z[from_p]
+    return frequency, se, direct
+
+
+def _hits_counts(frame: pd.DataFrame) -> HitsEvidence:
+    """Compare reported (or interval) precision with P, never an SE derived from P."""
+    beta, ratio = _column(frame, "beta").to_numpy(), _column(frame, "odds_ratio").to_numpy()
+    effect = beta.copy()
+    from_ratio = np.isnan(effect) & (ratio > 0)
+    effect[from_ratio] = np.log(ratio[from_ratio])
+    se = np.where(_column(frame, "standard_error").to_numpy() > 0,
+                  _column(frame, "standard_error").to_numpy(), np.nan)
+    low, high = _column(frame, "ci_lower").to_numpy(), _column(frame, "ci_upper").to_numpy()
+    finite_ci = np.isnan(se) & np.isfinite(low) & np.isfinite(high) & (low < high)
+    linear = finite_ci & ~from_ratio & (low <= effect) & (effect <= high)
+    log_scale = finite_ci & from_ratio & (low > 0) & (low <= ratio) & (ratio <= high)
+    se[linear] = (high[linear] - low[linear]) / (2 * Z95)
+    se[log_scale] = (np.log(high[log_scale]) - np.log(low[log_scale])) / (2 * Z95)
+    p = _column(frame, "p_value").to_numpy()
+    comparable = np.isfinite(effect) & np.isfinite(se) & (se > 0) & np.isfinite(p) & (p >= 0) & (p <= 1)
+    if "effect_allele_frequency" in frame:
+        frequency = frame["effect_allele_frequency"].to_numpy()
+        maf = np.minimum(frequency, 1 - frequency)
+        comparable &= np.isfinite(maf) & (maf >= 0.005)
+    if not comparable.any():
+        return HitsEvidence()
+    with np.errstate(invalid="ignore", divide="ignore"):
+        z = np.abs(effect[comparable] / se[comparable])
+    p = p[comparable]
+    by_z, by_p = z > Z_SIGNIFICANT, p < SIGNIFICANT_P
+    return HitsEvidence(
+        int(comparable.sum()), int(by_z.sum()), int(by_p.sum()), int((by_z & by_p).sum()),
+        int((by_z & (p > FAR_P)).sum()), int((by_p & (z < Z_FAR)).sum()),
+    )
+
+
+def _add_hits(total: HitsEvidence, chunk: HitsEvidence) -> HitsEvidence:
+    return HitsEvidence(*(getattr(total, f.name) + getattr(chunk, f.name) for f in fields(HitsEvidence)))
+
+
+def measure_and_hits(path: Path) -> tuple[Evidence, HitsEvidence]:
+    """Read a source once, gathering the existing scale evidence and whole-file hit counts."""
+    header = list(pd.read_csv(path, sep="\t", nrows=0).columns)
+    wanted = {"beta", "standard_error", "p_value", "odds_ratio", "effect_allele_frequency",
+              "ci_lower", "ci_upper"}
+    selected = [name for name in header if name.strip() in wanted or _RATIO_COLUMN.match(name)]
+    normalized = [name.strip() for name in selected]
+    repeated = sorted({name for name in normalized if normalized.count(name) > 1})
+    if repeated:
+        raise ScreenError(f"{path}: duplicate source column after trimming: {', '.join(repeated)}")
+    scales: list[float] = []
+    points: list[tuple[float, float]] = []
+    reported: set[float] = set()
+    filled: dict[str, int] = {}
+    hits = HitsEvidence()
+    read = 0
+    scale_done = not selected
+    for raw in pd.read_csv(path, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS):
+        raw.columns = [name.strip() for name in raw.columns]
+        frame = _numeric(raw)
+        hits = _add_hits(hits, _hits_counts(frame))
+        if scale_done:
+            continue
+        frequency, se, direct = _scale_arrays(frame)
+        usable = (frequency >= MIN_MAF) & (frequency <= 1 - MIN_MAF) & np.isfinite(se)
+        remaining = EVIDENCE_ROWS - len(scales)
+        take = len(frame)
+        if int(usable.sum()) >= remaining:
+            take = int(np.flatnonzero(usable)[remaining - 1]) + 1
+        take = min(take, MAX_ROWS - read)
+        if take < len(frame):
+            frame = frame.iloc[:take]
+            frequency, se, direct, usable = frequency[:take], se[:take], direct[:take], usable[:take]
+        for name in (name for name in raw.columns if _RATIO_COLUMN.match(name)):
+            count = int((frame[name] > 0).sum())
+            if count:
+                filled[name] = filled.get(name, 0) + count
+        read += take
+        spread = np.sqrt(2 * frequency[usable] * (1 - frequency[usable]))
+        chosen_se = se[usable]
+        scales.extend((chosen_se * spread).tolist())
+        points.extend(zip(np.log(spread).tolist(), np.log(chosen_se).tolist()))
+        direct_reported = usable & (direct == se)
+        for value in direct[direct_reported]:
+            if len(reported) <= FEW_VALUES:
+                reported.add(float(value))
+        scale_done = len(scales) >= EVIDENCE_ROWS or read >= MAX_ROWS
+    columns = tuple(sorted(name for name, n in filled.items() if n > read / 2))
+    if not scales:
+        return Evidence(0, math.nan, columns), hits
+    ses = [math.exp(log_se) for _, log_se in points]
+    centre = median(ses)
+    evidence = Evidence(
+        len(scales), median(scales), columns, _slope(points),
+        median(abs(se - centre) for se in ses) / centre, _step(reported) / centre,
+    )
+    return evidence, hits
 
 
 def _step(reported: set[float]) -> float:
@@ -326,6 +495,44 @@ def read_table(path: Path, required: Iterable[str]) -> list[dict[str, str]]:
     return rows
 
 
+def _hits_reason(hits: HitsEvidence) -> str:
+    return (
+        f"hits disagree far: {hits.disagree_beta_se} past by beta/SE only "
+        f"({hits.disagree_beta_se}/{hits.beta_se}); {hits.disagree_p} past by P only "
+        f"({hits.disagree_p}/{hits.p})"
+    )
+
+
+def _combined_status(scale_status: str, hits_status: str) -> str:
+    return "hold" if hits_status == "hold" else scale_status
+
+
+def with_hits(result: Screened, hits: HitsEvidence | None) -> Screened:
+    """Keep the scale verdict and the significant-variant verdict visible independently."""
+    scale_status = result.scale_status or result.status
+    if hits is None:
+        return Screened(**{**asdict(result), "scale_status": scale_status, "hits_status": "skipped",
+                           "status": _combined_status(scale_status, "skipped"),
+                           "hits_comparable_rows": None, "hits_beta_se": None, "hits_p": None,
+                           "hits_both": None, "hits_disagree_beta_se": None, "hits_disagree_p": None,
+                           "reason": result.reason + "; hits not compared: declared joint_2df"})
+    disagree_z = hits.disagree_beta_se >= MIN_HIT_DISAGREEMENTS and (
+        hits.disagree_beta_se > MIN_HIT_DISAGREEMENT_FRACTION * hits.beta_se
+    )
+    disagree_p = hits.disagree_p >= MIN_HIT_DISAGREEMENTS and (
+        hits.disagree_p > MIN_HIT_DISAGREEMENT_FRACTION * hits.p
+    )
+    hits_status = "untested" if hits.comparable_rows == 0 else "hold" if disagree_z or disagree_p else "pass"
+    reason = result.reason + ("; " + _hits_reason(hits) if hits_status == "hold" else "")
+    return Screened(**{
+        **asdict(result), "scale_status": scale_status, "hits_status": hits_status,
+        "status": _combined_status(scale_status, hits_status), "reason": reason,
+        "hits_comparable_rows": hits.comparable_rows, "hits_beta_se": hits.beta_se, "hits_p": hits.p,
+        "hits_both": hits.both, "hits_disagree_beta_se": hits.disagree_beta_se,
+        "hits_disagree_p": hits.disagree_p,
+    })
+
+
 def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Screened:
     """A reviewed decision settles a held or untested Analysis; it cannot hide a conversion."""
     if decision is None:
@@ -343,24 +550,50 @@ def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Scre
         factor, status = _format(1 / (k * (1 - k))), "convert"
     elif scale == "per_genotype_sd":
         factor, status = PER_VARIANT, "convert"
-    return Screened(
-        **{
-            **asdict(result), "status": status, "likely_scale": scale, "multiply_by": factor,
-            "reason": f"reviewed: {decision['reason'].strip()} ({source})",
-        }
-    )  # fmt: skip
+    reason = f"reviewed: {decision['reason'].strip()} ({source})"
+    if result.hits_status == "hold":
+        hits = HitsEvidence(
+            result.hits_comparable_rows or 0, result.hits_beta_se or 0, result.hits_p or 0,
+            result.hits_both or 0, result.hits_disagree_beta_se or 0, result.hits_disagree_p or 0,
+        )
+        reason += "; " + _hits_reason(hits)
+    return Screened(**{
+        **asdict(result), "status": _combined_status(status, result.hits_status),
+        "scale_status": status, "likely_scale": scale, "multiply_by": factor, "reason": reason,
+    })
+
+
+def apply_hits_decision(result: Screened, decision: Mapping[str, str] | None) -> Screened:
+    """Settle a reviewed hits hold while preserving its counts and the scale verdict."""
+    if decision is None:
+        return result
+    source, reason = decision["source"].strip(), decision["reason"].strip()
+    if not source or not reason:
+        raise ScreenError(f"{result.analysis_id}: a hits decision needs a source and a reason")
+    if result.hits_status != "hold":
+        raise ScreenError(f"{result.analysis_id}: a hits decision was given without a hits hold")
+    scale_status = result.scale_status or result.status
+    return Screened(**{
+        **asdict(result), "hits_status": "pass", "status": _combined_status(scale_status, "pass"),
+        "scale_status": scale_status,
+        "reason": result.reason + f"; hits reviewed: {reason} ({source})",
+    })
 
 
 def screen(row: Mapping[str, str]) -> Screened:
-    return judge(row, measure(Path(row["source_file"])))
+    evidence, hits = measure_and_hits(Path(row["source_file"]))
+    result = judge(row, evidence)
+    return with_hits(result, None if row.get("p_value_test") == "joint_2df" else hits)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("analyses", type=Path, help="TSV: analysis_id, source_file, trait, "
-                        "stored_effect_scale, sample_size, n_cases, n_controls[, trait_uri]")  # fmt: skip
+                        "stored_effect_scale, sample_size, n_cases, n_controls[, trait_uri, p_value_test]")  # fmt: skip
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--decisions", type=Path, help="reviewed TSV: analysis_id, scale, source, reason")
+    parser.add_argument("--hits-decisions", type=Path,
+                        help="reviewed TSV settling hits holds: analysis_id, source, reason")
     parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args(argv)
     try:
@@ -374,12 +607,22 @@ def main(argv: list[str] | None = None) -> int:
                 else ()
             )
         }
-        unknown = sorted(set(decided) - {row["analysis_id"] for row in rows})
-        if unknown:
-            raise ScreenError(f"decisions for Analyses not screened: {', '.join(unknown[:5])}")
+        hits_decided = {
+            row["analysis_id"]: row
+            for row in (read_table(args.hits_decisions, ("analysis_id", "source", "reason"))
+                        if args.hits_decisions else ())
+        }
+        ids = {row["analysis_id"] for row in rows}
+        for label, table in (("scale", decided), ("hits", hits_decided)):
+            unknown = sorted(set(table) - ids)
+            if unknown:
+                raise ScreenError(f"{label} decisions for Analyses not screened: {', '.join(unknown[:5])}")
         with ProcessPoolExecutor(args.jobs) as pool:
             results = [
-                apply_decision(result, decided.get(result.analysis_id))
+                apply_hits_decision(
+                    apply_decision(result, decided.get(result.analysis_id)),
+                    hits_decided.get(result.analysis_id),
+                )
                 for result in pool.map(screen, rows, chunksize=4)
             ]
     except (ScreenError, OSError) as error:

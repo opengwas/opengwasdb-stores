@@ -300,6 +300,8 @@ inventory-freeze = { cmd = "python3 -m manifest_generation.inventory freeze" }
 preflight = { cmd = "python3 -m manifest_generation.inventory preflight" }
 # Test declared effect scales against the sources' own SEs, before resolution. Reads and writes files only.
 effect-scale-screen = { cmd = "python3 -m manifest_generation.effect_scale_screen" }
+# Repair a reviewed source fault into a new GWAS-SSF copy (ADR 0046 §9). The original is kept.
+repair-source = { cmd = "python3 -m manifest_generation.source_repair" }
 concordance-sample = { cmd = "python3 -m manifest_generation.sample_concordance" }
 
 [feature.dev.tasks]

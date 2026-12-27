@@ -346,6 +346,7 @@ file for that Analysis -- an explained absence (see Freeze).
 | `error` | No | The acquisition error, when there was one. |
 | `original_location`, `original_sha256`, `reformat_tool` | No; all three or none | Lineage of a file acquisition changed: the original's path and sha256 and the tool, with its version, that changed it. Only on a ready row. Acquisition changes a file in two cases: a structural change no reader or Column Map can cope with, such as splitting one file into one per Analysis, and filtering it to a release's region policy (#300, below). |
 | `original_bytes` | No; only with lineage | The original's size. It stands in for `original_sha256` only for an original filtered before acquisition checksummed it, and since deleted: Chen 2023's files, filtered by the retired R generator, whose `filter_summary.tsv` recorded each original's size and no checksum. |
+| `fault`, `repair` | No; both or neither, only with lineage | The reviewed source defect and the correction acquisition made in this copy (ADR 0046 §9). `original_sha256` is the input's checksum and `sha256` the corrected copy's; both are required. The original is kept. |
 | `region_policy` | No; only with lineage | The region policy a region-filtered file was filtered to: one JSON object with sorted keys and no spaces, naming `region_policy_id` and `association_coverage` (`signals_only` or `cis_and_signals`), `trans_flank_bp` and `suggestive_lead_min_distance_bp` (whole bases), `significant_p` and `suggestive_p` (in (0, 1]), the QC panel's `resource_id` and `sha256` (every policy keeps one, ADR 0036), and for a cis policy `cis_flank_bp` and the `target` span used (`chromosome`, `start`, `end`). A policy missing any of them, or a cis flank or target on a signals-only one, is refused. |
 | `source_probe_id`, `members` | No; both or neither, only on a ready row | A BESD file set several Analyses share (#291): `location` is the file set's prefix, `source_probe_id` the `.epi` probe this Analysis reads, and `members` one JSON object with sorted keys and no spaces naming exactly `.besd`, `.epi` and `.esi`, each with its `bytes` and lower-case `sha256`. The `bytes` and `sha256` columns are the `.besd` member's and are refused if they are not. Identity and verification are defined once, in the [release metadata schema](../release-metadata-schema.md#besd-file-sets). |
 
@@ -358,6 +359,18 @@ only when every claimant records identical `members` and each `source_probe_id`
 is claimed once in the file set; a member whose size or sha256 differs between
 claimants, or a probe claimed twice, is refused by name. A plain file is still
 one Analysis's, and a file set's prefix may not also be a plain row's `location`.
+
+### Repaired acquisition
+
+A source whose reviewed effect-scale fault cannot be repaired in the Store is corrected in a copy before resolution (ADR 0046 §9):
+
+```sh
+pixi run repair-source reviewed-repairs.tsv --out-dir <repaired files> --jobs 4
+```
+
+The table has exactly `analysis_id`, `source_file`, `repair`, `n_cases`, `n_controls`, `source` and `reason`, with no Analysis twice. `repair` is `se_from_p`, `per_genotype_sd` or `linear_0_1`. Each row writes `<analysis_id>.h.tsv.gz` and `<analysis_id>.repair.json`. The JSON names the fault, repair, review source and reason, both checksums, the tool version and its row counts. The Acquisition Manifest row for the copy carries the same fault and repair beside its ordinary lineage. The source is never changed or deleted, and an output directory that would overwrite it is refused.
+
+`se_from_p` blanks the reported SE and both interval bounds where beta and a P-value in `(0, 1)` can supply a new SE. It keeps all three where P is zero (including a value that underflows to zero), beta is zero or has no usable effect, or P is missing or invalid; the record counts each case, and no association row is dropped. `per_genotype_sd` divides beta, SE and interval by `sqrt(2p(1-p))` using the row's frequency, and blanks those values where no frequency is usable. `linear_0_1` multiplies them by `1/(k(1-k))`, where `k` comes from positive reviewed case and control counts. The scale-changing repairs refuse a row whose effect is held as an odds ratio.
 
 ### Region-filtered acquisition
 
