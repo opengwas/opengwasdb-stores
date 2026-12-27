@@ -54,3 +54,7 @@
 - The owner's 33 joint-test removals are frozen in `effect-scale-review/joint-tests.tsv`, so a
   published drop no longer makes the reviewed tables look stale. The three counted-repair lists are
   one: `ogstores.bundle.COUNTED_REPAIRS`.
+- **A saved render is refused once a reviewed decision its rows carry has changed.** `emit --increment --from`
+  and `bundle-check` compare each row's reviewed exclusion, scale (with repair and counts) and hits decision,
+  as its receipt recorded them, with the current tables of the release config that generated it, and ask
+  for a fresh render where they differ. A published Increment is not compared.

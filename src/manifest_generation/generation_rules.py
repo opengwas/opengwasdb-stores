@@ -88,11 +88,34 @@ def increment_agreement(bundle: Bundle, *, resolution_root: Path | str | None = 
         areas = resolution_agreement.resolution_areas(resolution_root)
     except (ResolutionAreaError, OSError) as exc:
         return [f"the resolution root cannot be read to find kept receipts: {exc}"]
-    return [
-        f"increment {increment.directory_name(inc.number)}: {error}"
-        for inc in open_adding
-        for error in resolution_agreement.increment_agreement_errors(bundle.release, inc.document, areas=areas)
-    ]
+    errors = []
+    for inc in open_adding:
+        found = resolution_agreement.increment_agreement_errors(bundle.release, inc.document, areas=areas)
+        found += stale_render(bundle, inc, areas)
+        errors += [f"increment {increment.directory_name(inc.number)}: {error}" for error in found]
+    return errors
+
+
+def stale_render(bundle: Bundle, inc, areas) -> list[str]:
+    """Each row of an open Increment whose reviewed decisions moved since it was rendered (``render_decisions``).
+
+    Nothing to compare for a Store whose ``release.yaml`` names no receipt, as for the agreement;
+    a receipt that cannot be read is the agreement's error.
+    """
+    from manifest_generation import render_decisions, resolution_agreement
+    from ogstores import increment
+
+    snapshot = inc.document.get("source_snapshot")
+    if not isinstance(snapshot, dict):
+        return []
+    try:
+        if resolution_agreement.destination_receipt(bundle.release, areas=areas) is None:
+            return []
+        receipts = resolution_agreement.increment_receipts(snapshot, areas=areas)
+        _, rows = inc.rows()
+    except (resolution_agreement.AgreementError, increment.IncrementError):
+        return []
+    return render_decisions.stale_decisions(receipts, rows)
 
 
 def check(bundle: Bundle) -> CheckResult:

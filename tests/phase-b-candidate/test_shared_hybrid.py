@@ -796,6 +796,60 @@ class SharedHybridIncrementTests(unittest.TestCase):
         self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")),
                            f"the bundle's resolver receipt: {self.receipt} holds other bytes than its recorded sha256")
 
+    def test_a_saved_render_is_refused_once_the_owner_has_changed_a_decision_its_rows_carry(self) -> None:
+        """A reviewed exclusion added after a render refuses that render at emit and at bundle-check (#643 review).
+
+        The fresh render excluded ieu-a-1; standalone ``emit --increment --from`` used to accept the
+        untouched earlier one with ieu-a-1 admitted, and ``bundle-check`` passed it.
+        """
+        from manifest_generation import generation_rules
+
+        ids = (*self.ADDED, "ieu-a-1")
+        for stage in ("resolve", "render"):
+            made = self.shared(ids, "--stage", stage)
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        rendered = self.fixture.work_root / STORE_ID / "increment" / "bundle"
+        stale = self.fixture.root / "stale-render"
+        shutil.copytree(rendered, stale)
+        decisions = self.legacy_config.with_name("reviewed-exclusions.tsv")
+        decisions.write_text("analysis_id\tsource\treason\nieu-a-1\towner decision\tjoint test\n", encoding="utf-8")
+        _edit_config(self.legacy_config,
+                     lambda d: d["release_policy"].update(reviewed_exclusions=str(decisions)))
+        for stage in ("resolve", "render"):
+            made = self.shared(ids, "--stage", stage)
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        fresh = {r["analysis_id"]: r["exclude_from_build"] for r in _read_tsv(rendered / "analyses.tsv")}
+        self.assertEqual(fresh["ieu-a-1"], "true")
+
+        emitted = self.emit_from(stale, ids)
+        self.assertEqual(emitted.returncode, 1, emitted.stdout + emitted.stderr)
+        self.assertIn("row 'ieu-a-1' was rendered under release_policy.reviewed_exclusions None", emitted.stderr)
+        self.assertIn("render the Increment again", emitted.stderr)
+        self.assertFalse((self.bundle_dir / "increments").exists())
+
+        # The fresh render is accepted, and bundle-check holds it to the tables while it is open.
+        emitted = self.emit_from(rendered, ids)
+        self.assertEqual(emitted.returncode, 0, emitted.stdout + emitted.stderr)
+
+        def bundle_check() -> list[str]:
+            loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+            return list(generation_rules.check_with_contract(
+                loaded, registry_root=self.fixture.registry_root, resolution_root=self.fixture.resolution_root))
+
+        self.assertEqual(bundle_check(), [])
+        decisions.write_text("analysis_id\tsource\treason\n", encoding="utf-8")
+        self.assertTrue(any("row 'ieu-a-1' was rendered under release_policy.reviewed_exclusions" in e
+                            for e in bundle_check()), bundle_check())
+        # A published Increment is history: the table may move on after it.
+        self.accept()
+        path = self.increment_dir() / "increment.yaml"
+        declaration = yaml.safe_load(path.read_text(encoding="utf-8"))
+        declaration["status"] = "published"
+        path.write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(generation_rules.increment_agreement(loaded, resolution_root=self.fixture.resolution_root),
+                         [])
+
     def test_emit_and_bundle_check_find_the_kept_receipt_once_the_work_root_is_gone(self) -> None:
         """Generation, emit and bundle-check read the Store's receipt through one lookup (#643 final review).
 

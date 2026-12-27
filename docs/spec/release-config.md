@@ -87,8 +87,18 @@ itself, and is recorded by `collection_policy_digest`: its `source_collection`,
 per-Analysis tables (`imputation_score_declarations`, `maf_filter_exempt_analyses`,
 `effect_placeholder_exclusions`, `p_value_tests`, `sample_size_column_exclusions`,
 `maf_threshold_overrides`, `case_count_overrides`, `not_imputed`,
-`effect_scale_decisions`, `hits_decisions`). Its `label`, `description`, `notes`
+`effect_scale_decisions`, `hits_decisions`, `reviewed_exclusions`). Its `label`, `description`, `notes`
 and `output` are not read by an Increment.
+
+A render is bound to the reviewed decisions its rows were rendered under: each
+Resolution Receipt's contract records every row's `reviewed_exclusions`,
+`effect_scale_decisions` (scale, repair and counts) and `hits_decisions` entry.
+Before `emit --increment --from` stages a saved render, and while `bundle-check`
+meets it as an open Increment, each row's recorded entries are compared with the
+ones the release config now gives (`manifest_generation.render_decisions`); the
+configs are the `--config` and `--collection-config` the receipt's `invocation`
+names. A difference, or a config that cannot be loaded, refuses the render and
+asks for a fresh one. A published Increment is history and is not compared.
 
 The pipeline's `freeze` stage writes the inventory from the connectors when it
 does not exist, and otherwise checks that the existing one was frozen for this

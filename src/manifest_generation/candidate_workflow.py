@@ -3151,6 +3151,36 @@ def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
     return identity.version, sha256_file(modules.pop())
 
 
+#: The reviewed decisions that decide one Analysis's admission and scale, as a receipt's contract
+#: records them (#643): a render is bound to these, row by row (``render_decisions``).
+DECISION_TABLES: tuple[str, ...] = ("reviewed_exclusions", "effect_scale_decisions", "hits_decisions")
+
+
+def reviewed_decisions(config: CandidateConfiguration) -> dict[str, dict[str, Any]]:
+    """Each reviewed decision table the release names, ``analysis_id -> entry``, as plain JSON data.
+
+    A table the release does not name is absent, so "no table" and "not listed" both read as no
+    decision. The receipt's contract records exactly this, and the check that a saved render is
+    still current recomputes it from the config as it now stands.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    if config.effect_scale_decisions_path is not None:
+        found["effect_scale_decisions"] = {
+            analysis_id: asdict(entry) for analysis_id, entry in config.effect_scale_decisions.items()
+        }
+    if config.hits_decisions_path is not None:
+        found["hits_decisions"] = {
+            analysis_id: {"source": entry.value, "reason": entry.reason}
+            for analysis_id, entry in config.hits_decisions.items()
+        }
+    if config.reviewed_exclusions_path is not None:
+        found["reviewed_exclusions"] = {
+            analysis_id: {"source": entry.value, "reason": entry.reason}
+            for analysis_id, entry in config.reviewed_exclusions.items()
+        }
+    return found
+
+
 def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any]:
     """The registry-recomputable slice of what a resolution run depends on.
 
@@ -3292,20 +3322,7 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     # ADR 0046 §9 (#643): each reviewed scale, repair and count, and each reviewed
     # hits disagreement. Recorded, never in the settings digest: a decision changes
     # only its own Analysis's resolver row, and so only its own record's fingerprint.
-    if config.effect_scale_decisions_path is not None:
-        contract["effect_scale_decisions"] = {
-            analysis_id: asdict(found) for analysis_id, found in config.effect_scale_decisions.items()
-        }
-    if config.hits_decisions_path is not None:
-        contract["hits_decisions"] = {
-            analysis_id: {"source": found.value, "reason": found.reason}
-            for analysis_id, found in config.hits_decisions.items()
-        }
-    if config.reviewed_exclusions_path is not None:
-        contract["reviewed_exclusions"] = {
-            analysis_id: {"source": found.value, "reason": found.reason}
-            for analysis_id, found in config.reviewed_exclusions.items()
-        }
+    contract.update(reviewed_decisions(config))
     # The effective Quality Check thresholds, defaults included, and the
     # release's overrides (#285): changing a shared default or an override makes
     # the receipt stale. A receipt written before #285 lacks the key and is
@@ -5167,6 +5184,7 @@ def _int_or_empty(value: Any) -> str:
 
 
 __all__ = [
+    "DECISION_TABLES",
     "ACQUISITION_EVIDENCE_SIDECARS",
     "ANALYSIS_TARGETS_COLUMNS",
     "besd_source_snapshot",
@@ -5230,6 +5248,7 @@ __all__ = [
     "read_maf_filter_exempt_analyses",
     "read_resolution_receipt",
     "recompute_fingerprint_digest",
+    "reviewed_decisions",
     "render_build_yaml",
     "render_column_maps",
     "render_release_yaml",
