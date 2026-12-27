@@ -181,37 +181,14 @@ def _admit(
 
 
 def _registered_release_id(bundle: release_bundle.Bundle) -> str:
-    """The release a main-branch Validation Record served, for the physical-table check.
+    """The release the Validation Record served, for the physical-table check.
 
-    Newer records state it directly; post-publication additions and Increments
-    supersede the original observation. Older records imply the first identity
-    from the published completion state. This is only the reader #616 needs,
-    not #627's additional Catalog stores.release_id column.
+    The one reader of a record's releases, `bundle.record_release_ids`, which also names the
+    Store row's `release_id`: identity and measurements cannot disagree. Every publication route
+    states its release in `observed.release_id`, so a correction that carries an older
+    Increment's history forward is still read as the current release (#643, #616).
     """
-    record = bundle.validation or {}
-    observed = _mapping(record.get("observed"))
-    rewrite = _mapping(record.get("rewrite"))
-    # Newest first. Increments (`published_at`) and post-publication additions
-    # (`added_at`) each append in order and carry a UTC ISO time, so sorting both
-    # kinds together by time (list position breaking ties or undated entries)
-    # puts the current physical release first.
-    dated: list[tuple[str, int, object]] = []
-    for key, stamp in (("increments", "published_at"), ("post_additions", "added_at")):
-        for position, entry in enumerate(record.get(key) or []):
-            if isinstance(entry, Mapping):
-                when = entry.get(stamp)
-                dated.append((when if isinstance(when, str) else "", position, entry.get("release_id")))
-    dated.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    candidates = [
-        *(release_id for _, _, release_id in dated),
-        rewrite.get("release_id"), observed.get("release_id"),
-    ]
-    for release_id in candidates:
-        if isinstance(release_id, str) and release_id:
-            return release_id
-    if observed.get("completion_state") == "reference_completed" and bundle.completes_own_store:
-        return f"{bundle.store_id}-completed"
-    return bundle.store_id
+    return release_bundle.record_release_ids(bundle, _mapping(bundle.validation))[0]
 
 
 def _parse_store_analyses(snapshot: StoreSnapshot, release_id: str | None) -> dict[str, dict[str, Any]]:

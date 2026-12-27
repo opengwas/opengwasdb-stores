@@ -34,6 +34,8 @@ from pathlib import Path
 from ogstores import bundle as bundle_module
 from ogstores import increment
 from ogstores.bundle import EXCLUSIONS_SIDECAR, Bundle
+# The publication side owns the third outcome's name; the rehearsal only refuses it.
+from ogstores.correction_review import EFFECT_SCALE_CORRECTED
 
 #: The column the generator emits for a reviewed sample-size-column exclusion (#618, opengwasdb
 #: ADR 0117): the durable per-ID reason a build stores no per-variant N for the Analysis.
@@ -49,10 +51,12 @@ OUTCOMES: dict[str, frozenset[str]] = {
     # OGS-00011's study-count N: the ID is kept and its per-variant N excluded, with its reviewed reason.
     "study_count_n_excluded": frozenset({SAMPLE_SIZE_EXCLUSION_COLUMN}),
 }
-#: Outcomes the correction route never carries, and where each goes instead.
+#: Outcomes an Increment's correction never carries, and where each goes instead.
 REFUSED_OUTCOMES: dict[str, str] = {
     "material_change": "a change of source, Trait, selection or Build Recipe takes a new Store ID (ADR 0004)",
     "defect_removal": "a defect removal is ADR 0045 §2's drop, with a Release Erratum",
+    EFFECT_SCALE_CORRECTED: "an effect-scale correction is its own release: `opengwasdb rescale-effects` makes it "
+                            "and `publish-correction` publishes it, never an Increment (ADR 0046 §10)",
 }
 #: `analyses.tsv` columns whose change is a material change (ADR 0004): the source, the Trait and the
 #: selection. Any other column a correction may not change is refused as unsupported.
