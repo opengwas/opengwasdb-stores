@@ -308,7 +308,7 @@ def _float(cell: bytes) -> float:
 
 
 class _Edits:
-    """Replacement cells for one band, spliced into its bytes in one vectorised gather."""
+    """Replacement cells for one band, spliced between the bytes they leave as they were."""
 
     def __init__(self, lines: _Lines) -> None:
         self.lines = lines
@@ -335,27 +335,20 @@ class _Edits:
         self.values.extend([b"%.17g" % value for value in scaled.tolist()])
 
     def apply(self) -> bytes:
+        """The band with each replaced cell spliced in, every other byte as it was."""
         band = self.lines.band
         if not self.values:
             return band
         starts, ends = np.concatenate(self.starts), np.concatenate(self.ends)
         order = np.argsort(starts, kind="stable")
-        starts, ends = starts[order], ends[order]
-        values = [self.values[i] for i in order.tolist()]
-        lengths = np.fromiter(map(len, values), np.int64, len(values))
-        count = len(values)
-        # Pieces alternate: original bytes up to a cell, then its replacement, then the rest.
-        piece_start = np.empty(2 * count + 1, np.int64)
-        piece_length = np.empty(2 * count + 1, np.int64)
-        piece_start[0::2] = np.concatenate(([0], ends))
-        piece_length[0::2] = np.concatenate((starts, [len(band)])) - piece_start[0::2]
-        piece_start[1::2] = len(band) + np.concatenate(([0], np.cumsum(lengths)[:-1]))
-        piece_length[1::2] = lengths
-        total = int(piece_length.sum())
-        written = np.concatenate(([0], np.cumsum(piece_length)[:-1]))
-        index = np.repeat(piece_start - written, piece_length) + np.arange(total, dtype=np.int64)
-        source = np.frombuffer(band + b"".join(values), np.uint8)
-        return source[index].tobytes()
+        # Pieces alternate: the original bytes up to a cell, then its replacement.
+        kept_from = np.concatenate(([0], ends[order])).tolist()
+        kept_to = np.concatenate((starts[order], [len(band)])).tolist()
+        view = memoryview(band)
+        pieces: list[bytes | memoryview] = [b""] * (2 * len(order) + 1)
+        pieces[0::2] = [view[a:b] for a, b in zip(kept_from, kept_to)]
+        pieces[1::2] = [self.values[i] for i in order.tolist()]
+        return b"".join(pieces)
 
 
 def _effect(lines: _Lines, plan: Plan) -> tuple[np.ndarray, np.ndarray]:
