@@ -116,10 +116,10 @@ class IncrementCandidate:
     #: Where the roster was read from, and its bytes' sha256, recorded in `increment.yaml`.
     selection_path: str | None = None
     selection_sha256: str | None = None
-    #: Each `{fault, issue, analysis_ids[, case_counts_corrected]}`: Analyses the bundle admits,
+    #: Each `{fault, issue, repaired, analysis_ids[, filter_evidence]}`: Analyses the bundle admits,
     #: rebuilt from a repaired source under their own ids (ADR 0046 §11). Each id is also a row.
     replacements: Sequence[Mapping[str, Any]] = ()
-    #: Each `{changed, evidence, analysis_ids}`: excluded audit rows admitted now (ADR 0046 §8).
+    #: Each `{changed, evidence, analysis_ids[, never_admitted]}`: excluded audit rows admitted now (ADR 0046 §8).
     readmissions: Sequence[Mapping[str, Any]] = ()
 
 
@@ -152,11 +152,13 @@ def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
     """A table of replacements or re-admissions, one row per id, as `increment.yaml`'s entries (#643).
 
     The table has an `analysis_id` (or `accession`) column and the entry's
-    fields (`fault` and `issue` for `replacements`; `changed` and `evidence`
-    for `readmissions`), and a replacement may add `case_counts_corrected`
-    (`true`, or blank for false). Rows that share every field become one entry
-    naming their ids in the table's order, so 70 replacements of two faults
-    are two entries. Refuses a missing column, a blank field and a repeated id.
+    fields (`fault`, `issue` and `repaired` for `replacements`, `repaired`
+    naming its build inputs separated by commas; `changed` and `evidence` for
+    `readmissions`), and may add the optional text fields
+    (`filter_evidence`; `never_admitted`), blank where an id has none. Rows
+    that share every field become one entry naming their ids in the table's
+    order, so 70 replacements of two faults are two entries. Refuses a missing
+    column, a blank field and a repeated id.
     """
     path = Path(path)
     if key not in increment.DECLARED_FIELDS:
@@ -181,15 +183,14 @@ def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
         blank = [f for f in (column, *required) if not cells[f].strip()]
         if blank:
             raise EmitError(f"{key} {path} has a blank {blank[0]}" + (f" for {analysis_id!r}" if analysis_id else ""))
-        flags = {}
-        for flag in optional:
-            text = cells[flag].strip().lower()
-            if text not in ("", "true", "false"):
-                raise EmitError(f"{key} {path}: {flag} {cells[flag]!r} for {analysis_id!r} is not true, false or blank")
-            if text == "true":
-                flags[flag] = True
-        fields = {f: cells[f].strip() for f in required} | flags
-        entry = entries.setdefault(tuple(sorted(fields.items())), {**fields, "analysis_ids": []})
+        fields: dict[str, Any] = {
+            f: [n.strip() for n in cells[f].split(",") if n.strip()] if f in increment.LIST_DECLARED_FIELDS
+            else cells[f].strip()
+            for f in required
+        }
+        fields |= {f: cells[f].strip() for f in optional if cells[f].strip()}
+        grouping = tuple(sorted((f, tuple(v) if isinstance(v, list) else v) for f, v in fields.items()))
+        entry = entries.setdefault(grouping, {**fields, "analysis_ids": []})
         entry["analysis_ids"].append(analysis_id)
         seen.append(analysis_id)
     if not seen:

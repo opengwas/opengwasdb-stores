@@ -308,8 +308,8 @@ def _superseding_entries(change: increment.Increment) -> dict[str, list[dict[str
     """
     entries: dict[str, list[dict[str, Any]]] = {}
     for key, declared, fields in (
-        ("replaced", change.replacements, ("fault", "issue", "case_counts_corrected")),
-        ("readmitted", change.readmissions, ("changed", "evidence")),
+        ("replaced", change.replacements, ("fault", "issue", "repaired", "filter_evidence")),
+        ("readmitted", change.readmissions, ("changed", "evidence", "never_admitted")),
     ):
         listed = [
             {"analysis_id": analysis_id, **{f: entry[f] for f in fields if f in entry}}

@@ -48,18 +48,23 @@ SIDECARS_DIRNAME: str = "sidecars"
 #: folds it in memory; no route applies one yet (#626).
 CORRECTIONS_KEY: str = "corrections"
 #: Published Analyses the increment rebuilds from a repaired source, under their own ids (ADR 0046 §11).
-#: Each entry is ``{fault, issue, analysis_ids[, case_counts_corrected]}``: one fault, many ids.
+#: Each entry is ``{fault, issue, repaired, analysis_ids[, filter_evidence]}``: one fault, many ids.
 REPLACEMENTS_KEY: str = "replacements"
 #: Excluded audit rows the increment admits, under their own ids (ADR 0046 §8).
-#: Each entry is ``{changed, evidence, analysis_ids}``.
+#: Each entry is ``{changed, evidence, analysis_ids[, never_admitted]}``.
 READMISSIONS_KEY: str = "readmissions"
 #: The fields each entry of a declaration needs beside `analysis_ids`, and the ones it may add.
 DECLARED_FIELDS: dict[str, tuple[str, ...]] = {
-    REPLACEMENTS_KEY: ("fault", "issue"), READMISSIONS_KEY: ("changed", "evidence"),
+    REPLACEMENTS_KEY: ("fault", "issue", "repaired"), READMISSIONS_KEY: ("changed", "evidence"),
 }
+#: Optional text: a replacement's `filter_evidence` says why whether its MAF or INFO filter applies
+#: changed; a re-admission's `never_admitted` says why release.yaml's mention of it is no removal.
 OPTIONAL_DECLARED_FIELDS: dict[str, tuple[str, ...]] = {
-    REPLACEMENTS_KEY: ("case_counts_corrected",), READMISSIONS_KEY: (),
+    REPLACEMENTS_KEY: ("filter_evidence",), READMISSIONS_KEY: ("never_admitted",),
 }
+#: The declared fields that hold a list of names rather than text: a replacement's `repaired`,
+#: the build inputs its repair changed (`REPLACEMENT_BUILD_INPUTS`).
+LIST_DECLARED_FIELDS: frozenset[str] = frozenset({"repaired"})
 #: Where an increment keeps the bundle's rows its replacements and re-admissions supersede:
 #: ``superseded/analyses.tsv`` and ``superseded/sidecars/*.tsv``, byte for byte as the bundle held
 #: them when the increment was emitted (ADR 0046 §11). They are never folded.
@@ -71,11 +76,21 @@ REPLACEMENT_KEPT_COLUMNS: dict[str, tuple[str, ...]] = {
     "trait": ("source_label", "analysis_label", "trait_ontology_label", "trait_ontology_id",
               "trait_ontology_mapping_method"),
     "publication": ("publication_doi", "publication_pmid", "consortium", "first_author"),
-    "sample": ("source_ancestry_label", "sample_size_scope", "sample_size", "analysis_group_id"),
+    "sample": ("source_ancestry_label", "sample_size_scope", "analysis_group_id"),
 }
-#: The case counts, which a replacement changes only where its declaration says
-#: ``case_counts_corrected: true`` (#643: counts estimated or read from the paper).
-REPLACEMENT_CASE_COUNT_COLUMNS: tuple[str, ...] = ("sample_size_kind", "n_cases", "n_controls")
+#: The build inputs a repair changes, by what they are. A replacement changes at least one, names
+#: each it changes in `repaired`, and changes each it names: an unchanged source under an
+#: unchanged scale and count would publish the same Analysis as a repair (#643). The counts are
+#: case-count semantics only: `sample_size_kind` becomes `case_control` with corrected counts, and
+#: `sample_size` changes only to their sum, for the same sample (`sample_size_scope` is kept).
+REPLACEMENT_BUILD_INPUTS: dict[str, tuple[str, ...]] = {
+    "source": ("checksum",),
+    "scale": ("original_effect_scale", "original_sd", "original_sd_method", "stored_effect_scale"),
+    "counts": ("sample_size_kind", "n_cases", "n_controls", "sample_size"),
+}
+#: The resolved filters the build applies. A repair keeps their values; a change in whether one
+#: applies (a number to `NaN` or back) needs the declaration's `filter_evidence`.
+REPLACEMENT_FILTER_COLUMNS: tuple[str, ...] = ("maf_threshold", "info_score_threshold")
 #: Where an Analysis's EAF comes from, which the engine records. A re-admission may set it (an
 #: Analysis admitted because a panel's frequencies now stand in for its missing EAF); a
 #: replacement keeps it, since a repaired source does not change where its EAF comes from.
@@ -85,11 +100,9 @@ EAF_SOURCE_COLUMN: str = "eaf_source"
 #: these lists refuses, so a column added to the schema is kept until someone places it.
 REPLACEMENT_CHANGEABLE_COLUMNS: frozenset[str] = frozenset({
     "analysis_index", "source_file", "source_reader_capability", "source_url", "source_bundle_id",
-    "downloaded_file", "checksum", "checksum_algorithm", "size_bytes",
+    "downloaded_file", "checksum_algorithm", "size_bytes",
     "assigned_ancestry", "ancestry_assignment_method",
-    "original_effect_scale", "original_sd", "original_sd_method", "stored_effect_scale",
-    "info_score_threshold", "imputation_score_column", "imputation_score_kind", "imputation_score_provenance",
-    "maf_threshold", "inclusion_reason",
+    "imputation_score_column", "imputation_score_kind", "imputation_score_provenance", "inclusion_reason",
 })
 
 STATUSES: tuple[str, ...] = ("candidate", "accepted", "published", "withdrawn")
@@ -607,11 +620,12 @@ def _check_superseding_declaration(where: str, doc: Mapping[str, Any], dropped: 
         required = DECLARED_FIELDS[key]
         allowed = {*required, *OPTIONAL_DECLARED_FIELDS[key], "analysis_ids"}
         shape = f"each {noun} needs " + ", ".join(f"`{f}`" for f in required) + " and `analysis_ids`"
+        inputs = {c for columns in REPLACEMENT_BUILD_INPUTS.values() for c in columns}
         for entry in value:
             ids = entry.get("analysis_ids") if isinstance(entry, Mapping) else None
             if (
                 not isinstance(entry, Mapping)
-                or not all(isinstance(entry.get(f), str) and entry[f].strip() for f in required)
+                or not all(_declared_value_ok(f, entry.get(f)) for f in required)
                 or not isinstance(ids, list) or not ids
                 or not all(isinstance(a, str) and a for a in ids)
             ):
@@ -619,8 +633,15 @@ def _check_superseding_declaration(where: str, doc: Mapping[str, Any], dropped: 
                 continue
             if extra := sorted(set(entry) - allowed):
                 errors.append(f"{where}: a {noun} has unknown keys {extra}")
-            if "case_counts_corrected" in entry and not isinstance(entry["case_counts_corrected"], bool):
-                errors.append(f"{where}: `case_counts_corrected` must be true or false")
+            for optional in OPTIONAL_DECLARED_FIELDS[key]:
+                if optional in entry and not _declared_value_ok(optional, entry[optional]):
+                    errors.append(f"{where}: a {noun}'s `{optional}` must be non-empty text")
+            for name in entry.get("repaired") or []:
+                if name not in inputs:
+                    errors.append(
+                        f"{where}: `repaired` names {name!r}, which is not a build input "
+                        f"({', '.join(sorted(inputs))})"
+                    )
             for analysis_id in ids:
                 if analysis_id in named:
                     errors.append(f"{where}: declares {analysis_id!r} twice")
@@ -633,13 +654,97 @@ def _check_superseding_declaration(where: str, doc: Mapping[str, Any], dropped: 
     return errors
 
 
+def _declared_value_ok(field_name: str, value: object) -> bool:
+    if field_name in LIST_DECLARED_FIELDS:
+        return isinstance(value, list) and bool(value) and all(isinstance(v, str) and v for v in value)
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _whole(cell: str) -> int | None:
+    """A recorded count read exactly, or ``None`` if it is not a non-negative whole number."""
+    try:
+        number = float(cell)
+    except ValueError:
+        return None
+    return int(number) if number >= 0 and number == int(number) else None
+
+
+def _numeric_filter(cell: str) -> bool:
+    """Whether a resolved filter cell holds a floor (a number) rather than no filter (blank or ``NaN``)."""
+    try:
+        return float(cell) == float(cell)
+    except ValueError:
+        return False
+
+
 def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], before: Mapping[str, str],
-                           after: Mapping[str, str], case_counts_corrected: bool) -> list[str]:
-    """Why a replacement's row is not the same Analysis corrected (ADR 0046 §11); empty when it is."""
+                           after: Mapping[str, str], entry: Mapping[str, Any]) -> list[str]:
+    """Why a replacement's row is not the same Analysis repaired (ADR 0046 §11, #643); empty when it is."""
     kept = {column: kind for kind, columns in REPLACEMENT_KEPT_COLUMNS.items() for column in columns}
+    inputs = {column for columns in REPLACEMENT_BUILD_INPUTS.values() for column in columns}
+    changed = [column for column in header if before.get(column, "") != after.get(column, "")]
+    named = set(entry.get("repaired") or [])
     errors: list[str] = []
-    for column in header:
-        if before.get(column, "") == after.get(column, ""):
+    changed_inputs = set(changed) & inputs
+    if not changed_inputs:
+        errors.append(
+            f"{where}: the replacement of {analysis_id!r} changes none of its build inputs (its source's checksum, "
+            "scale or case counts): a repair that changes nothing would publish the same Analysis (ADR 0046 §11)"
+        )
+    else:
+        errors += [
+            f"{where}: the replacement of {analysis_id!r} names {column} in `repaired`, but leaves it unchanged"
+            for column in sorted(named - set(changed))
+        ]
+        errors += [
+            f"{where}: the replacement of {analysis_id!r} changes {column}, a build input its declaration does "
+            "not name in `repaired`"
+            for column in sorted(changed_inputs - named)
+        ]
+    corrected = {"n_cases", "n_controls"} & set(changed)
+    for column in changed:
+        old, new = before.get(column, ""), after.get(column, "")
+        if column == "sample_size_kind":
+            if not corrected:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size_kind to {new!r} with no "
+                    "corrected case count; only corrected counts make a sample case-control"
+                )
+            elif new != "case_control":
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size_kind to {new!r}; corrected "
+                    "case counts make it case_control"
+                )
+        elif column == "sample_size":
+            cases, controls = _whole(after.get("n_cases", "")), _whole(after.get("n_controls", ""))
+            if not corrected:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size with no corrected case "
+                    "count; a total changes only to the sum of corrected counts for the same sample"
+                )
+            elif after.get("sample_size_kind") != "case_control" or cases is None or controls is None:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size to {new!r}, but its case "
+                    "counts are not whole numbers of a case_control sample"
+                )
+            elif _whole(new) != cases + controls:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size to {new!r}, which is not "
+                    f"its case counts' sum (n_cases + n_controls = {cases + controls})"
+                )
+        elif column in REPLACEMENT_FILTER_COLUMNS:
+            if _numeric_filter(old) and _numeric_filter(new):
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes {column} from {old!r} to {new!r}: a "
+                    "repair keeps the resolved filter"
+                )
+            elif not entry.get("filter_evidence"):
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes whether its {column} filter applies "
+                    f"({old!r} to {new!r}); its declaration's `filter_evidence` says why"
+                )
+    for column in changed:
+        if column in inputs or column in REPLACEMENT_FILTER_COLUMNS:
             continue
         if column in kept:
             errors.append(
@@ -651,12 +756,6 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
                 f"{where}: the replacement of {analysis_id!r} changes {column}, where its EAF comes from: a "
                 "replacement keeps it, and only a re-admission sets it (ADR 0046 §8, §11)"
             )
-        elif column in REPLACEMENT_CASE_COUNT_COLUMNS:
-            if not case_counts_corrected:
-                errors.append(
-                    f"{where}: the replacement of {analysis_id!r} changes {column}, a case count its declaration "
-                    "does not say was corrected (`case_counts_corrected: true`)"
-                )
         elif column not in REPLACEMENT_CHANGEABLE_COLUMNS:
             errors.append(
                 f"{where}: the replacement of {analysis_id!r} changes {column}, which is not on the list of "
@@ -681,10 +780,10 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
     errors: list[str] = []
     by_id = {r.get("analysis_id", ""): (i, r) for i, r in enumerate(rows)}
     failed = _failed_quality_checks(inc)
-    corrected = {
-        a for entry in inc.replacements if entry.get("case_counts_corrected") is True
-        for a in entry.get("analysis_ids") or []
+    entries = {
+        a: entry for entry in (*inc.replacements, *inc.readmissions) for a in entry.get("analysis_ids") or []
     }
+    named_in_release = _named_in_release(b, inc.readmitted_ids)
     for kind, ids in (("replacement", inc.replaced_ids), ("re-admission", inc.readmitted_ids)):
         verb = "replaces" if kind == "replacement" else "re-admits"
         for analysis_id in ids:
@@ -713,6 +812,14 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
                         "Analysis never comes back by re-admission (ADR 0046 §8)"
                     )
                     continue
+                if analysis_id in named_in_release and not entries[analysis_id].get("never_admitted"):
+                    errors.append(
+                        f"{where}: re-admits {analysis_id!r}, which release.yaml names; a removal made before "
+                        "increments existed is recorded only there, and a removed Analysis never comes back by "
+                        "re-admission (ADR 0046 §8). If it was never admitted, its declaration's `never_admitted` "
+                        "says so"
+                    )
+                    continue
             index, new = by_id[analysis_id]
             if _excluded(new, index):
                 errors.append(
@@ -728,10 +835,27 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
                 )
                 continue
             if kind == "replacement":
-                errors += _changed_column_errors(where, analysis_id, header, held[0], new, analysis_id in corrected)
+                errors += _changed_column_errors(where, analysis_id, header, held[0], new, entries[analysis_id])
     if not errors and inc.superseding_ids:
         errors += _check_superseded_copies(b, inc)
     return errors
+
+
+def _named_in_release(b: Bundle, ids: Collection[str]) -> set[str]:
+    """The ids among `ids` that the bundle's release.yaml names, as whole ids anywhere in its text.
+
+    Before increments existed, an Analysis was removed by a forced rebuild, and only release.yaml's
+    notes record it (OGS-00033's GCST90278111). Notes also name ids for other reasons, so a
+    mention is a question the declaration answers (`never_admitted`), never proof of a removal.
+    """
+    try:
+        text = (b.root / "release.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    return {
+        a for a in ids
+        if re.search(r"(?<![A-Za-z0-9._:-])" + re.escape(a) + r"(?![A-Za-z0-9_:-])", text)
+    }
 
 
 def _failed_quality_checks(inc: Increment) -> dict[str, list[str]]:

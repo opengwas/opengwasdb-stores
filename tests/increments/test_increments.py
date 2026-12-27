@@ -1111,7 +1111,7 @@ class TestAnIncrementWithNeitherDeclarationIsUnchanged(IncrementTestCase):
 
 #: OGS-00011's case (#643, ADR 0046 §8, §11): A1 is replaced, X1 re-admitted, N1 added and A2 dropped.
 FAULT = {"fault": "SE rounded to two figures in the source; repaired from beta and P (ADR 0046 §9)",
-         "issue": "opengwas/opengwasdb-stores#643"}
+         "issue": "opengwas/opengwasdb-stores#643", "repaired": ["checksum"]}
 CHANGE = {"changed": "the EUR panel's frequencies stand in for the missing EAF (ADR 0046 §8)",
           "evidence": "opengwas/opengwasdb-stores#640"}
 ERRATUM = {"issue": "opengwas/opengwasdb-stores#643", "text": "A1's SE was rounded by its source"}
@@ -1200,10 +1200,24 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
                                                            exclude_from_build="true")]),
              "the re-admission of 'X1' is refused at resolution"),
             ("a changed sample", dict(rows=[row("N1"), repaired("A1", sample_size="2000"), repaired("X1")]),
-             "the replacement of 'A1' changes sample_size (sample)"),
-            ("a changed case count kind, undeclared", dict(
-                rows=[row("N1"), repaired("A1", sample_size_kind="case_control"), repaired("X1")]),
-             "changes sample_size_kind, a case count its declaration does not say was corrected"),
+             "the replacement of 'A1' changes sample_size with no corrected case count"),
+            ("a changed sample scope", dict(
+                rows=[row("N1"), repaired("A1", sample_size_scope="study_level"), repaired("X1")]),
+             "the replacement of 'A1' changes sample_size_scope (sample)"),
+            ("a replacement that changes no build input", dict(rows=[row("N1"), row("A1"), repaired("X1")]),
+             "the replacement of 'A1' changes none of its build inputs"),
+            ("a named input left unchanged", dict(
+                replacements=[{**FAULT, "repaired": ["checksum", "stored_effect_scale"], "analysis_ids": ["A1"]}]),
+             "the replacement of 'A1' names stored_effect_scale in `repaired`, but leaves it unchanged"),
+            ("a changed input it does not name", dict(
+                rows=[row("N1"), repaired("A1", stored_effect_scale="log_or"), repaired("X1")]),
+             "the replacement of 'A1' changes stored_effect_scale, a build input its declaration does not name "
+             "in `repaired`"),
+            ("a repair naming no build input", dict(
+                replacements=[{**FAULT, "repaired": ["license"], "analysis_ids": ["A1"]}]),
+             "`repaired` names 'license', which is not a build input"),
+            ("a repair naming nothing", dict(replacements=[{**FAULT, "repaired": [], "analysis_ids": ["A1"]}]),
+             "each replacement needs `fault`, `issue`, `repaired` and `analysis_ids`"),
             ("a changed column off the list", dict(
                 rows=[row("N1"), repaired("A1", source_genome_build="GRCh37"), repaired("X1")]),
              "changes source_genome_build, which is not on the list of columns a replacement may change"),
@@ -1211,8 +1225,9 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
              "declares 'A1' both a replacement and a drop"),
             ("an id declared twice", dict(readmissions=[{**CHANGE, "analysis_ids": ["X1", "A1"]}]),
              "declares 'A1' twice"),
-            ("a replacement with no fault", dict(replacements=[{"issue": "#643", "analysis_ids": ["A1"]}]),
-             "each replacement needs `fault`, `issue` and `analysis_ids`"),
+            ("a replacement with no fault", dict(
+                replacements=[{"issue": "#643", "repaired": ["checksum"], "analysis_ids": ["A1"]}]),
+             "each replacement needs `fault`, `issue`, `repaired` and `analysis_ids`"),
             ("a re-admission with no evidence", dict(readmissions=[{"changed": "x", "analysis_ids": ["X1"]}]),
              "each re-admission needs `changed`, `evidence` and `analysis_ids`"),
             ("a replacement with no erratum", dict(erratum=None, drops=[]),
@@ -1235,10 +1250,71 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
         self.assert_refused("the replacement of 'A1' is admitted, but its Quality Check eaf_orientation failed")
         self.assert_refused("the re-admission of 'X1' is admitted, but its Quality Check eaf_orientation failed")
 
-    def test_corrected_case_counts_are_allowed_where_declared(self) -> None:
-        write_mixed_increment(
-            self.root, rows=[row("N1"), repaired("A1", sample_size_kind="case_control"), repaired("X1")],
-            replacements=[{**FAULT, "case_counts_corrected": True, "analysis_ids": ["A1"]}])
+    def counted_bundle(self) -> tuple[str, ...]:
+        """The bundle with count and filter columns: A1 a total N, A2 case-control, both MAF-filtered."""
+        columns = (*COLUMNS, "n_cases", "n_controls", "maf_threshold", "info_score_threshold")
+        shutil.rmtree(self.root)
+        none = {"maf_threshold": "NaN", "info_score_threshold": "NaN"}
+        maf = {**none, "maf_threshold": "0.005"}
+        self.root = write_hybrid_bundle(self.registry, columns=columns, rows=[
+            {**row("A1"), **maf}, {**row("A2"), "sample_size_kind": "case_control", "n_cases": "100",
+                                   "n_controls": "900", **maf},
+            {**row("A3"), **none}, {**row("X1", excluded="no_build_eligible_rows"), **none},
+            {**row("X2", excluded="ancestry_unassigned"), **none},
+        ])
+        return columns
+
+    def replace(self, analysis_id: str, repaired_inputs: list[str], columns: tuple[str, ...],
+                **entry: Any) -> None:
+        shutil.rmtree(self.root / "increments", ignore_errors=True)
+        held = {r["analysis_id"]: r for r in read_rows(self.root / "analyses.tsv")}
+        changes = entry.pop("changes")
+        new = {**held[analysis_id], "checksum": "f" * 64, "source_file": f"/data/repaired/{analysis_id}.tsv",
+               **changes}
+        directory = write_increment(self.root, rows=[new], columns=columns, erratum=ERRATUM, replacements=[
+            {**FAULT, "repaired": ["checksum", *repaired_inputs], "analysis_ids": [analysis_id], **entry}])
+        b = self.load()
+        write_texts(directory, increment.superseded(b, increment.get(b, 1)))
+
+    def test_case_counts_change_only_as_counts_and_a_total_only_as_their_sum(self) -> None:
+        columns = self.counted_bundle()
+        accepted = (
+            ("a total N read as case-control from its counts (Wen)", "A1",
+             ["sample_size_kind", "n_cases", "n_controls", "stored_effect_scale", "original_effect_scale"],
+             {"sample_size_kind": "case_control", "n_cases": "80", "n_controls": "920",
+              "stored_effect_scale": "log_or", "original_effect_scale": "log_or"}),
+            ("a corrected count with the total its counts sum to", "A2", ["n_cases", "sample_size"],
+             {"n_cases": "120", "sample_size": "1020"}),
+        )
+        for name, analysis_id, inputs, changes in accepted:
+            with self.subTest(name):
+                self.replace(analysis_id, inputs, columns, changes=changes)
+                self.assertEqual(self.errors(), [])
+        refused = (
+            ("a total that is not the counts' sum", "A2", ["n_cases", "sample_size"],
+             {"n_cases": "120", "sample_size": "1100"},
+             "the replacement of 'A2' changes sample_size to '1100', which is not its case counts' sum "
+             "(n_cases + n_controls = 1020)"),
+            ("a total changed with no count corrected", "A2", ["sample_size"], {"sample_size": "1200"},
+             "the replacement of 'A2' changes sample_size with no corrected case count"),
+            ("a total N read as an effective N", "A1", ["sample_size_kind"], {"sample_size_kind": "effective"},
+             "the replacement of 'A1' changes sample_size_kind to 'effective' with no corrected case count"),
+        )
+        for name, analysis_id, inputs, changes, fragment in refused:
+            with self.subTest(name):
+                self.replace(analysis_id, inputs, columns, changes=changes)
+                self.assert_refused(fragment)
+
+    def test_a_repair_keeps_its_resolved_filters(self) -> None:
+        columns = self.counted_bundle()
+        self.replace("A1", [], columns, changes={"maf_threshold": "0.01"})
+        self.assert_refused("the replacement of 'A1' changes maf_threshold from '0.005' to '0.01': a repair keeps "
+                            "the resolved filter")
+        self.replace("A1", [], columns, changes={"maf_threshold": "NaN"})
+        self.assert_refused("the replacement of 'A1' changes whether its maf_threshold filter applies ('0.005' to "
+                            "'NaN'); its declaration's `filter_evidence` says why")
+        self.replace("A1", [], columns, changes={"maf_threshold": "NaN"},
+                     filter_evidence="the repaired source reports no allele frequency, so no MAF floor applies")
         self.assertEqual(self.errors(), [])
 
     def test_eaf_source_is_set_by_a_readmission_and_never_changed_by_a_replacement(self) -> None:
@@ -1281,6 +1357,20 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
                 accept(directory)
                 self.assert_refused("increment 0001: declares 'A1' but carries no row for it")
                 self.assert_refused("increment 0001: declares 'X1' but carries no row for it")
+
+    def test_a_removal_release_yaml_records_never_comes_back_without_evidence_it_was_never_admitted(self) -> None:
+        # A removal made before Increments existed is recorded only in release.yaml (OGS-00033's GCST90278111).
+        release = yaml.safe_load((self.root / "release.yaml").read_text())
+        release["notes"] = "2026-11-26: X1 excluded and the release rebuilt from source with force (#532)."
+        (self.root / "release.yaml").write_text(yaml.safe_dump(release))
+        write_mixed_increment(self.root)
+        self.assert_refused("increment 0001: re-admits 'X1', which release.yaml names; a removal made before "
+                            "increments existed is recorded only there")
+        shutil.rmtree(self.root / "increments")
+        write_mixed_increment(self.root, readmissions=[
+            {**CHANGE, "never_admitted": "release.yaml names X1 as refused at resolution, never published",
+             "analysis_ids": ["X1"]}])
+        self.assertEqual(self.errors(), [])
 
     def test_a_dropped_analysis_never_comes_back_by_re_admission(self) -> None:
         accept(write_increment(self.root, rows=[], drops=[{"analysis_id": "A3", "reason": "z", "defect": True}],
@@ -1453,24 +1543,32 @@ class TestCandidateGenerationCarriesReplacementsAndReadmissions(IncrementTestCas
         ])
 
     def test_one_entry_per_fault_read_from_a_table_of_ids(self) -> None:
-        table = write_declarations(Path(self._tmp.name) / "replacements.tsv", ("analysis_id", "fault", "issue"), [
-            ("A1", "SE rounded", "#643"), ("A2", "per SD of genotype", "#643"), ("A3", "SE rounded", "#643"),
+        table = write_declarations(Path(self._tmp.name) / "replacements.tsv",
+                                   ("analysis_id", "fault", "issue", "repaired"), [
+            ("A1", "SE rounded", "#643", "checksum"), ("A2", "per SD of genotype", "#643", "original_sd"),
+            ("A3", "SE rounded", "#643", "checksum"),
         ])
         self.assertEqual(emitter.read_declarations(table, increment.REPLACEMENTS_KEY), (
-            {"fault": "SE rounded", "issue": "#643", "analysis_ids": ["A1", "A3"]},
-            {"fault": "per SD of genotype", "issue": "#643", "analysis_ids": ["A2"]},
+            {"fault": "SE rounded", "issue": "#643", "repaired": ["checksum"], "analysis_ids": ["A1", "A3"]},
+            {"fault": "per SD of genotype", "issue": "#643", "repaired": ["original_sd"], "analysis_ids": ["A2"]},
         ))
         counted = write_declarations(Path(self._tmp.name) / "counted.tsv",
-                                     ("analysis_id", "fault", "issue", "case_counts_corrected"),
-                                     [("A1", "linear 0/1", "#643", "true"), ("A2", "linear 0/1", "#643", "")])
+                                     ("analysis_id", "fault", "issue", "repaired", "filter_evidence"),
+                                     [("A1", "linear 0/1", "#643", "stored_effect_scale, n_cases", ""),
+                                      ("A2", "linear 0/1", "#643", "stored_effect_scale,n_cases", ""),
+                                      ("A3", "linear 0/1", "#643", "checksum", "the source now has INFO")])
         self.assertEqual(emitter.read_declarations(counted, increment.REPLACEMENTS_KEY), (
-            {"fault": "linear 0/1", "issue": "#643", "case_counts_corrected": True, "analysis_ids": ["A1"]},
-            {"fault": "linear 0/1", "issue": "#643", "analysis_ids": ["A2"]},
+            {"fault": "linear 0/1", "issue": "#643", "repaired": ["stored_effect_scale", "n_cases"],
+             "analysis_ids": ["A1", "A2"]},
+            {"fault": "linear 0/1", "issue": "#643", "repaired": ["checksum"],
+             "filter_evidence": "the source now has INFO", "analysis_ids": ["A3"]},
         ))
         for rows, header, fragment in (
-            ([("A1", "", "#643")], ("analysis_id", "fault", "issue"), "blank fault"),
-            ([("A1", "x", "#643"), ("A1", "y", "#643")], ("analysis_id", "fault", "issue"), "lists ['A1'] twice"),
-            ([("A1", "x")], ("analysis_id", "fault"), "names no issue column"),
+            ([("A1", "", "#643", "checksum")], ("analysis_id", "fault", "issue", "repaired"), "blank fault"),
+            ([("A1", "x", "#643", "checksum"), ("A1", "y", "#643", "checksum")],
+             ("analysis_id", "fault", "issue", "repaired"), "lists ['A1'] twice"),
+            ([("A1", "x", "checksum")], ("analysis_id", "fault", "repaired"), "names no issue column"),
+            ([("A1", "x", "#643")], ("analysis_id", "fault", "issue"), "names no repaired column"),
         ):
             with self.subTest(fragment=fragment):
                 bad = write_declarations(Path(self._tmp.name) / "bad.tsv", header, rows)
@@ -1518,7 +1616,8 @@ class TestCandidateGenerationCarriesReplacementsAndReadmissions(IncrementTestCas
 
         tmp = Path(self._tmp.name)
         selection = write_selection(tmp / "selection.tsv", ["N1", "A1", "X1"])
-        replacements = write_declarations(tmp / "r.tsv", ("analysis_id", "fault", "issue"), [("A1", "f", "#643")])
+        replacements = write_declarations(tmp / "r.tsv", ("analysis_id", "fault", "issue", "repaired"),
+                                          [("A1", "f", "#643", "checksum")])
         readmissions = write_declarations(tmp / "x.tsv", ("analysis_id", "changed", "evidence"), [("X1", "c", "#640")])
         inventory = [SimpleNamespace(analysis_id=a, ready=True) for a in ("N1", "A1", "X1", "A2")]
 

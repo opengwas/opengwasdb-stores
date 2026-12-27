@@ -1026,8 +1026,9 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
   `accession` column; each a ready inventory row the bundle has never held,
   unless `--replacements <table>` or `--readmissions <table>` declares it, with
   `--erratum-issue`/`--erratum-text` for replacements). A table has one row per
-  id (`analysis_id, fault, issue[, case_counts_corrected]` or
-  `analysis_id, changed, evidence`), and rows that share every field become one
+  id (`analysis_id, fault, issue, repaired[, filter_evidence]`, `repaired`
+  naming build inputs separated by commas, or
+  `analysis_id, changed, evidence[, never_admitted]`), and rows that share every field become one
   entry (`emit.read_declarations`). The emit writes the bundle's superseded rows
   into `superseded/`, and lets a re-admitted row keep its own bundle row's
   `checksum`;
@@ -1052,8 +1053,8 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `selection` | When it adds rows | The roster its rows are reconciled to: `path`, `sha256` and `n`. |
 | `require_added` | No | Ids the increment must admit; ruling 6 names GCST90132314 for OGS-00011's first. |
 | `drops` | No | Each `{analysis_id, reason, defect}`: an Analysis the bundle admits, to remove. |
-| `replacements` | No | Published Analyses rebuilt from a repaired source under their own ids (ADR 0046 §11). Each entry is `{fault, issue, analysis_ids}`, with `case_counts_corrected: true` where the repair also corrects `sample_size_kind`, `n_cases` or `n_controls`. One entry names one fault, so 70 replacements of two faults are two entries. Absent, not empty, when there are none. |
-| `readmissions` | No | Excluded audit rows the bundle never admitted, admitted now under their own ids (ADR 0046 §8). Each entry is `{changed, evidence, analysis_ids}`: what changed since the exclusion, and where its new evidence is. Absent, not empty, when there are none. |
+| `replacements` | No | Published Analyses rebuilt from a repaired source under their own ids (ADR 0046 §11). Each entry is `{fault, issue, repaired, analysis_ids}`: `repaired` names the build inputs the repair changed (`checksum`, a scale column, or a count column; see below), and `filter_evidence` says why whether a MAF or INFO filter applies changed, where it did. One entry names one fault, so 70 replacements of two faults are two entries. Absent, not empty, when there are none. |
+| `readmissions` | No | Excluded audit rows the bundle never admitted, admitted now under their own ids (ADR 0046 §8). Each entry is `{changed, evidence, analysis_ids}`: what changed since the exclusion, and where its new evidence is. `never_admitted` says why release.yaml's mention of an id is not a removal, where it names one. Absent, not empty, when there are none. |
 | `erratum` | When a drop has `defect: true`, or it replaces | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005), and every replacement is listed in one (ADR 0046 §11). |
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
@@ -1134,7 +1135,11 @@ drops excluded.
 is open, each declared id has exactly one admitted row in its `analyses.tsv`,
 and is declared once, never also dropped. A replacement names an Analysis the
 bundle admits; a re-admission names an excluded audit row that was never
-admitted, so a row an increment dropped never comes back this way. A row refused
+admitted, so a row an increment dropped never comes back this way. Before
+increments existed, a published Analysis was removed by a forced rebuild, and
+only release.yaml's notes record it (OGS-00033's GCST90278111); a re-admission
+of an id release.yaml names is refused unless its entry's `never_admitted` says
+why the mention is no removal. A row refused
 at resolution fails the increment by name: a replacement never turns into a
 drop. So does an admitted replacement or re-admission whose own row in the
 increment's `sidecars/quality_checks.tsv` reports a failed check, whoever
@@ -1143,15 +1148,22 @@ rendered it. A replacement keeps the Analysis: its identity (`analysis_id`,
 `trait_ontology_label`, `trait_ontology_id`, `trait_ontology_mapping_method`),
 publication (`publication_doi`, `publication_pmid`, `consortium`,
 `first_author`) and sample (`source_ancestry_label`, `sample_size_scope`,
-`sample_size`, `analysis_group_id`) refuse, naming the column. `sample_size_kind`,
-`n_cases` and `n_controls` change only under `case_counts_corrected: true`. The
-repair may change the source file and its checksums (`source_file`,
+`analysis_group_id`) refuse, naming the column. A repair changes at least one
+build input, names each it changes in `repaired`, and changes each it names, so
+an unchanged source under an unchanged scale never publishes as a repair
+(`increment.REPLACEMENT_BUILD_INPUTS`): the source's `checksum`; the scale
+(`original_effect_scale`, `original_sd`, `original_sd_method`,
+`stored_effect_scale`); and the case counts (`n_cases`, `n_controls`,
+`sample_size_kind`, `sample_size`). The counts are case-count semantics only:
+`sample_size_kind` changes only to `case_control` with a corrected count, and
+`sample_size` only to the sum `n_cases + n_controls` of corrected counts, for
+the same sample. The resolved filters (`maf_threshold`,
+`info_score_threshold`) keep their values; a change in whether one applies (a
+number to `NaN`, or back) needs the entry's `filter_evidence`. The repair may
+also change the source file's other columns (`source_file`,
 `source_reader_capability`, `source_url`, `source_bundle_id`, `downloaded_file`,
-`checksum`, `checksum_algorithm`, `size_bytes`), the resolution
-(`assigned_ancestry`, `ancestry_assignment_method`, `info_score_threshold`,
-`imputation_score_*`, `maf_threshold`, `inclusion_reason`) and the scale and SD
-columns (`original_effect_scale`, `original_sd`, `original_sd_method`,
-`stored_effect_scale`). Any other column refuses until it is placed on one of
+`checksum_algorithm`, `size_bytes`) and the resolution's (`assigned_ancestry`,
+`ancestry_assignment_method`, `imputation_score_*`, `inclusion_reason`). Any other column refuses until it is placed on one of
 these lists, `license`, `source_genome_build`, `p_value_test` and
 `sample_size_column_exclusion_reason` among them. `eaf_source`, where the
 Analysis's EAF comes from, is never changed by a replacement; a re-admission may
