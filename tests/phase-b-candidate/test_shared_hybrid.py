@@ -316,14 +316,33 @@ class SharedHybridIncrementTests(unittest.TestCase):
                 self.assertIn("does not share the bundle's policy", result.stderr)
 
     def test_a_collection_whose_terms_are_not_permitted_gives_no_row_to_a_public_store(self) -> None:
+        """Refused before anything is resolved: no record of either collection is made."""
         for status in ("unknown", "refused"):
             with self.subTest(status=status):
                 _edit_config(self.legacy_config,
                              lambda d: d["source_collection"]["redistribution"].update(status=status))
                 self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")),
-                                   f"redistribution terms are {status!r}")
+                                   f"redistribution terms are {status!r} (https://example.invalid/terms, read "
+                                   "2026-12-27); only permitted enters a public Store, and having been in legacy "
+                                   "OpenGWAS is not evidence")
+                self.assertFalse((self.fixture.resolution_root / LEGACY).exists())
         _edit_config(self.legacy_config, lambda d: d["source_collection"].pop("redistribution"))
-        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "records no redistribution terms")
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")),
+                           "records no redistribution terms (source_collection.redistribution)")
+        self.assertFalse((self.fixture.resolution_root / LEGACY).exists())
+
+    def test_a_controlled_store_takes_a_collection_whose_terms_are_unknown(self) -> None:
+        """Only a public Store needs `permitted` (ADR 0046 §6); the terms are still recorded."""
+        for config in (self.fixture.config_path, self.legacy_config):
+            _edit_config(config, lambda d: d.update(access_posture="controlled"))
+        _edit_config(self.legacy_config, lambda d: d["source_collection"]["redistribution"].update(status="unknown"))
+        release = self.bundle_dir / "release.yaml"
+        release.write_text(release.read_text(encoding="utf-8").replace("access_posture: public", "access_posture: controlled"),
+                           encoding="utf-8")
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        declaration = yaml.safe_load((self.increment_dir() / "increment.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(declaration["source_snapshot"]["sources"][1]["redistribution"]["status"], "unknown")
 
     def test_an_analysis_id_two_collections_hold_is_refused_naming_both(self) -> None:
         self.assertRefused(self.shared(("ieu-a-1", BOTH)), f"{BOTH} (gwas-catalog-ssf and {LEGACY})")
