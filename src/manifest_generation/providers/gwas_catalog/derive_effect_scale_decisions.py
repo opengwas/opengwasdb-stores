@@ -31,8 +31,8 @@ gives what ``opengwasdb rescale-effects`` gave the published Store:
   ``per_genotype_sd``;
 - the 16 published Analyses with rounded SEs (:data:`ROUNDED_SE`): their published scale, through
   ``se_from_p``, the owner's decision on #643;
-- every row of ``directions.tsv``, the published Analyses whose effects are for the wrong allele
-  or are another study's (:data:`DIRECTIONS`): a rebuild keeps the published scale, through its reversal, and a removal
+- every row of ``directions.tsv``, the published Analyses whose effects are for the wrong
+  allele or none, or whose file is another study's or holds only significant variants (:data:`DIRECTIONS`): a rebuild keeps the published scale, through its reversal, and a removal
   overrides any earlier scale or hits decision;
 - a hits decision for every published Analysis whose disposition was a hits disagreement
   and which the owner kept, rescaled, or rebuilt from single-cohort SEs with the residual
@@ -98,9 +98,9 @@ JOINT_TESTS = "joint_2df"
 #: The owner's 33, frozen as decided: the Analyses declared joint_2df the Store admitted then.
 JOINT_REVIEW = REVIEW / "joint-tests.tsv"
 JOINT_SOURCE = "owner's decision, 27 December 2026 (#643): every Analysis declared joint_2df leaves the Store"
-#: Effects for the wrong allele, found by the signs of variants in strong LD, and files holding another study's data (#652).
+#: Effects for the wrong allele or none, and files holding another study's data or only significant variants (#652).
 DIRECTIONS = REVIEW / "directions.tsv"
-DIRECTIONS_SOURCE = "owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)"
+DIRECTIONS_SOURCE = "owner's decision, 27 December 2026 (#643): effect directions, copied files and files of significant variants only (#652)"
 #: The review's ``true_scale`` -> the Stored Effect Scale it is built on. Standardised effects
 #: are SD units; an effect written as ``z/sqrt(2pq Neff)`` is half a log odds, doubled by its repair.
 SCALES = {"sd": "sd", "standardised": "sd", "log_or": "log_or"}

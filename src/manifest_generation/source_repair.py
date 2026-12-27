@@ -73,6 +73,7 @@ REPAIRS = {
     "reverse_effects": "effects_for_the_other_allele",
     "reverse_common_allele": "effects_for_the_minor_allele",
     "reverse_swapped_z": "z_kept_its_sign_when_alleles_were_swapped",
+    "beta_in_odds_ratio": "beta_in_the_odds_ratio_column",
     "z_to_beta": "effect_is_a_z_score",
     "or_to_log_or": "odds_ratio_written_as_beta",
 }
@@ -81,7 +82,7 @@ REPAIRS = {
 REVERSALS = ("reverse_effects", "reverse_common_allele", "reverse_swapped_z")
 #: The earlier tool versions whose copies a repeat run takes as this version's, by repair (#643).
 #: Version 6 added ``z_to_beta`` and ``or_to_log_or`` and changed no other repair's rows, so a
-#: version 5 copy of the ten others stands; a reversal's rows are the same at every version
+#: version 5 copy of the eleven others stands; a reversal's rows are the same at every version
 #: (#653). Every other check of the receipt still applies, and its recorded version is kept.
 EARLIER_VERSIONS: dict[str, tuple[str, ...]] = {
     repair: ("5",) for repair in REPAIRS if repair not in ("z_to_beta", "or_to_log_or")
@@ -91,6 +92,14 @@ EARLIER_VERSIONS: dict[str, tuple[str, ...]] = {
 def version_stands(repair: str, version: object) -> bool:
     """Whether a copy that `version` of this tool made by `repair` is this version's copy."""
     return version == REPAIR_TOOL_VERSION or repair in REVERSALS or version in EARLIER_VERSIONS.get(repair, ())
+
+
+#: ``beta_in_odds_ratio`` renames the column. The GWAS Catalog's harmonisation took the values for
+#: ratios, so where it swapped the alleles it inverted them: there the beta for the stated allele is
+#: -1/value. Two things must show the values are betas (#640): some are negative, which no ratio is,
+#: and |beta/SE| is the P-value's |z| to within the tolerance on all but this share of rows.
+BETA_Z_TOLERANCE = 0.05
+BETA_Z_MAX_SHARE = 0.01
 #: Repairs whose factor or guard reads the reviewed case and control counts: the copies'
 #: contract's, whose receipts record the case fraction (``ogstores.bundle.COUNTED_REPAIRS``).
 COUNTED = tuple(COUNTED_REPAIRS)
@@ -105,7 +114,7 @@ COUNT_NAMES = (
     "se_retained_multiple_cohorts", "neff_precision_rows", "se_retained_no_derived_se",
     "rows_kept_unusable", "rows_reversed", "rows_blanked_near_half",
     "rows_blanked_no_sample_size", "z_p_rows_compared", "z_p_rows_disagree", "rows_blanked_zero_ratio",
-    "rows_blanked_no_z",
+    "rows_blanked_no_z", "rows_negative_in_ratio_column",
 )
 #: The engine's missing cells (``opengwasdb.stats.MISSING_STATISTICS``), after trimming.
 MISSING_TOKENS = (b"", b".", b"NA", b"NaN", b"nan", b"None")
@@ -313,6 +322,15 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
             raise RepairError("the source has neither beta nor odds_ratio")
         if repair == "reverse_common_allele":
             need("effect_allele_frequency")
+    elif repair == "beta_in_odds_ratio":
+        need("odds_ratio", "standard_error", "p_value")
+        if beta is not None:
+            raise RepairError("the source has a beta column already")
+        found = [index for index, cell in enumerate(names) if cell == "hm_code"]
+        if len(found) != 1:
+            raise RepairError(f"the source has {'no' if not found else 'more than one'} hm_code column")
+        columns["hm_code"] = found[0]
+        return Plan(repair, len(names), factor, columns, rename=((columns["odds_ratio"], "beta"),))
     else:
         need("beta", "standard_error")
     return Plan(repair, len(names), factor, columns)
@@ -339,15 +357,16 @@ def _z_plan(names: list[str], columns: dict[str, int], factor: float) -> Plan:
                 rename=((z, "beta"),), form="z_score_with_se_blank")
 
 
-def renamed_header(header: bytes, plan: Plan) -> bytes:
-    """The header line with the plan's renamed cells; every other byte, line ending included, as it was."""
+def output_header(header: bytes, plan: Plan) -> bytes:
+    """The copy's header: the source's, but for the cells the plan renames (``beta_in_odds_ratio``'s
+    odds_ratio, ``z_to_beta``'s z-score column). A renamed cell keeps the bytes around its name, so
+    every other byte, line ending included, is the source's."""
     if not plan.rename:
         return header
-    body = header.rstrip(b"\r\n")
-    cells = body.split(b"\t")
+    cells = header.split(b"\t")
     for index, name in plan.rename:
-        cells[index] = name.encode("utf-8")
-    return b"\t".join(cells) + header[len(body):]
+        cells[index] = cells[index].replace(cells[index].strip(), name.encode("utf-8"))
+    return b"\t".join(cells)
 
 
 # --- One band -----------------------------------------------------------------------------
@@ -355,7 +374,10 @@ def renamed_header(header: bytes, plan: Plan) -> bytes:
 
 @dataclass
 class Band:
-    """One band's compressed copy, its counts and a guard's sample (2pq SE^2 for Neff, else SE)."""
+    """One band's compressed copy, its counts and a guard's sample.
+
+    The sample is 2pq SE^2 for Neff, ``||beta/SE| - |z(P)||`` for ``beta_in_odds_ratio``, else SE.
+    """
 
     member: bytes
     counts: dict[str, int]
@@ -823,6 +845,34 @@ def _or_to_log_or(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, in
     return np.abs(beta[rows])
 
 
+def _beta_from_ratio_column(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> np.ndarray:
+    """Undo the inversion of swapped rows; return how far each row's |beta/SE| is from its P-value's |z|."""
+    value, _ = lines.numbers(plan.columns["odds_ratio"])
+    se, _ = lines.numbers(plan.columns["standard_error"])
+    p, _ = lines.numbers(plan.columns["p_value"])
+    code, _ = lines.numbers(plan.columns["hm_code"])
+    unknown = np.flatnonzero(np.isfinite(value) & ~np.isfinite(code))
+    if unknown.size:
+        raise RepairError(f"line {lines.first_line + int(unknown[0])} has an effect and no hm_code")
+    counts["rows_negative_in_ratio_column"] = int((np.isfinite(value) & (value < 0)).sum())
+    swapped = np.isin(code, SWAPPED_CODES)
+    if (swapped & (value == 0)).any():
+        raise RepairError(f"line {lines.first_line + int(np.flatnonzero(swapped & (value == 0))[0])} holds 0 for an inverted beta")
+    inverted = swapped & ~np.isnan(value)
+    beta = np.where(inverted, -1.0 / np.where(inverted, value, 1.0), value)
+    edits.write(plan.columns["odds_ratio"], inverted, beta)
+    counts["rows_reversed"] = int(inverted.sum())
+    # The bounds changed places when they were inverted; -1/bound puts each back on its own side.
+    for name in ("ci_lower", "ci_upper"):
+        if plan.at(name) is not None:
+            bound, _ = lines.numbers(plan.at(name))
+            usable = swapped & np.isfinite(bound) & (bound != 0)
+            edits.write(plan.at(name), usable, -1.0 / np.where(usable, bound, 1.0))
+            edits.blank(plan.at(name), swapped & ~usable)
+    rows = np.isfinite(beta) & np.isfinite(se) & (se > 0) & (p > 1e-300) & (p < 1)
+    return np.abs(np.abs(beta[rows] / se[rows]) + ndtri(p[rows] / 2.0))
+
+
 def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
     """Repair one band of whole data lines and compress it as one gzip member."""
     lines = _Lines(band, plan, first_line)
@@ -835,6 +885,8 @@ def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
             _se_from_p(lines, plan, edits, counts)
         elif plan.repair in REVERSALS:
             _reverse(lines, plan, edits, counts)
+        elif plan.repair == "beta_in_odds_ratio":
+            variances = _beta_from_ratio_column(lines, plan, edits, counts)
         elif plan.repair == "z_to_beta":
             variances = _z_to_beta(lines, plan, edits, counts)
         elif plan.repair == "or_to_log_or":
@@ -972,10 +1024,10 @@ def stream(source: Path, partial: Path, repair: str, factor: float,
         try:
             for band, line in _bands(_text(raw, source_digest, source.suffix == ".gz", streamed)):
                 if plan is None:
-                    # The header passes through as it is, in a member of its own.
+                    # The header is a member of its own.
                     plan = plan_for(band, repair, factor)
                     streamed.form = plan.form
-                    member = zlib.compress(renamed_header(band, plan), COMPRESS_LEVEL, wbits=31)
+                    member = zlib.compress(output_header(band, plan), COMPRESS_LEVEL, wbits=31)
                     output.write(member)
                     output_digest.update(member)
                     streamed.output_bytes += len(member)
@@ -1092,6 +1144,21 @@ def _check_odds_ratios(review: ReviewedRepair, streamed: Streamed) -> dict[str, 
     return {"median_abs_beta": float(np.median(ratios)), "abs_beta_under_0_1": small}
 
 
+def _check_beta_z(review: ReviewedRepair, differences: np.ndarray, negative: int) -> dict[str, float | int]:
+    """Refuse a file whose ``odds_ratio`` column could hold ratios: none negative, or beta/SE not P's z."""
+    if not negative:
+        raise RepairError(f"{review.analysis_id}: no value in odds_ratio is negative, so nothing shows they are betas")
+    if differences.size == 0:
+        raise RepairError(f"{review.analysis_id}: no row has a value, a positive SE and a P-value to compare")
+    observed = float((differences > BETA_Z_TOLERANCE).mean())
+    if observed > BETA_Z_MAX_SHARE:
+        raise RepairError(
+            f"{review.analysis_id}: |beta/SE| is over {BETA_Z_TOLERANCE} from the P-value's |z| on {observed:.1%} "
+            f"of rows, more than {BETA_Z_MAX_SHARE:.0%}, so the values are not betas on the SE's scale"
+        )
+    return {"beta_z_rows": int(differences.size), "beta_z_share_apart": observed}
+
+
 def _identity(review: ReviewedRepair) -> dict[str, object]:
     """What makes a finished copy this review's, apart from the source checksum.
 
@@ -1205,6 +1272,9 @@ def stage(
         neff_record = _check_z_p(review, streamed)
     elif review.repair == "or_to_log_or":
         neff_record = _check_odds_ratios(review, streamed)
+    elif review.repair == "beta_in_odds_ratio":
+        neff_record = _check_beta_z(review, np.concatenate([np.empty(0), *streamed.variances]),
+                                    counts["rows_negative_in_ratio_column"])
     record = {
         "analysis_id": review.analysis_id,
         "fault": REPAIRS[review.repair], "repair": review.repair,
