@@ -5847,6 +5847,15 @@ class IncrementAnalysesColumnsTests(unittest.TestCase):
             candidate_workflow.increment_analyses_columns(
                 candidate_workflow.ANALYSES_COLUMNS, [], [self.BLANK | {"sample_size_column_exclusion_reason": "fractions"}])
 
+    def test_eaf_source_its_rows_set_is_added_last_to_a_parent_without_it(self) -> None:
+        """OGS-00011 predates `eaf_source`: its first panel-frequency row brings the column (opengwasdb ADR 0123)."""
+        parent = candidate_workflow.ANALYSES_COLUMNS
+        panel = self.BLANK | {"eaf_source": "reference_panel"}
+        self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK, panel]),
+                         (*parent, "eaf_source"))
+        self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK]), parent)
+        self.assertEqual(candidate_workflow.analyses_columns([], [panel]), (*parent, "eaf_source"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

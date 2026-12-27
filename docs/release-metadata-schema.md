@@ -324,7 +324,7 @@ rows, was tolerated by name until #478 re-emitted it with CURIEs.
 
 | Field | Required | Description |
 |---|---:|---|
-| `analysis_id` | Yes | Stable registry Analysis ID. Usually source-derived unless the source lacks stable IDs. It is one path segment matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`: the Analysis Catalog ([ADR 0039](adr/0039-analysis-catalog.md)) names an Analysis `<store_id>:<analysis_id>`, so the value must never contain `:`, and it is also the filename of the resolver's per-Analysis record (issue #319). |
+| `analysis_id` | Yes | Stable registry Analysis ID. Usually source-derived unless the source lacks stable IDs. It is one path segment matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`: the Analysis Catalog ([ADR 0039](adr/0039-analysis-catalog.md)) names an Analysis `<store_id>:<analysis_id>`, so the value must never contain `:`, and it is also the filename of the resolver's per-Analysis record (issue #319). Each id is on one row only, excluded rows included: `bundle.check()` names the rows of an id listed twice (#643). |
 | `source_analysis_id` | No | Upstream analysis identifier, such as a GCST accession or OpenGWAS ID, when the Source Collection provides one. |
 | `source_label` | Yes | Upstream trait or phenotype label preserved as source provenance. Registry-only; kept separate from `analysis_label` even when both hold the same source text. |
 | `analysis_label` | Yes | Free-text, non-unique display label for the Analysis, carried into the built store. Typically the same source text as `source_label`; for a single-target gene-centric Analysis it is the resolved gene symbol, and for an aggregate assay it is the SomaScan SeqId, SomaLogic's stable assay identifier (issue #141). |
@@ -1026,6 +1026,9 @@ stores/OGS-00011/increments/0001/
   increment.yaml       the declaration, the owner's acceptance, the publication
   analyses.tsv         the rows it adds, in the bundle's columns and order (absent when it only drops)
   sidecars/*.tsv       their evidence, each with the bundle's sidecar header
+  superseded/          the bundle's rows its replacements and re-admissions take the place of
+    analyses.tsv         byte for byte as the bundle held them, with its header
+    sidecars/*.tsv       their sidecar rows, likewise (only sidecars that held one)
   source-record.json   the owner-attested facts the published release did not record
 ```
 
@@ -1035,14 +1038,28 @@ it and folds it in (#560): its rows are appended to `analyses.tsv` (with
 becomes `exclude_from_build: true` with `inclusion_reason`
 `excluded: removed_in_increment_<nnnn>: <reason>`. `quality_checks.tsv` sets the
 drop's exclusion columns to `true` and `removed_in_increment_<nnnn>`, and
-`exclusions.tsv` gains its row. `source_readiness.tsv` is inventory-scoped and
+`exclusions.tsv` gains its row. A replaced or re-admitted Analysis's bundle row,
+and its rows in every sidecar, are taken out and its increment rows put in their
+place, after the kept rows in the increment's order, with `analysis_index`
+renumbered: one row per id, and a re-admitted row's exclusion reason never left
+beside it. Its old rows stay in the increment's `superseded/`. The not-imputed
+table keeps a replaced Analysis's entry, since it is still built, and a
+re-admitted one never had one. `source_readiness.tsv` is inventory-scoped and
 stays in the increment's directory, unfolded. `ogstores.increment.fold` is that
 fold, and is pure. Manifest Generation writes an increment, never over one past
 `candidate`:
 
 - `python3 -m manifest_generation.generate_candidate <id> --config <the bundle's own release config> --increment --reason … --selection <roster.tsv> [--require-added ID]`
   resolves and renders exactly the roster's Analyses (an `analysis_id` or
-  `accession` column; each a ready inventory row the bundle has never held);
+  `accession` column; each a ready inventory row the bundle has never held,
+  unless `--replacements <table>` or `--readmissions <table>` declares it, with
+  `--erratum-issue`/`--erratum-text` for replacements). A table has one row per
+  id (`analysis_id, fault, issue, repaired[, filter_evidence]`, `repaired`
+  naming build inputs separated by commas, or
+  `analysis_id, changed, evidence[, never_admitted]`), and rows that share every field become one
+  entry (`emit.read_declarations`). The emit writes the bundle's superseded rows
+  into `superseded/`, and lets a re-admitted row keep its own bundle row's
+  `checksum`;
 - `python3 -m manifest_generation.emit <id> --increment --from <dir> --selection <roster.tsv>`
   emits one rendered elsewhere, reconciled to the roster. A rendered `increment.yaml` with a
   `corrections` key refuses, and nothing is written (#626);
@@ -1055,7 +1072,7 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 |---|---|---|
 | `increment` | Yes | Its number, equal to the directory's. |
 | `store_id` | Yes | The bundle's id. |
-| `status` | Yes | `candidate` → `accepted` → `published`; `candidate` or `accepted` → `withdrawn`. A bundle has at most one open (`candidate` or `accepted`) increment, and its own Release Status stays `validated`. |
+| `status` | Yes | `candidate` → `accepted` → `published`; `candidate` or `accepted` → `withdrawn`. A bundle has at most one open (`candidate` or `accepted`) increment, and its own Release Status stays `validated`. An open increment's drops must be admitted Analyses, and each replacement or re-admission it declares must be carried as a row, whether or not it has an `analyses.tsv`. A withdrawn one keeps its shape checks, and its ids stay held, except the replacements and re-admissions it declared and carried and the adds a later verified publication admitted (`increment.admitted_later`); its drops are history. So a retry of it can publish (#626, #643). |
 | `reason` | Yes | Why the increment is made. |
 | `created_at` | Yes | When it was emitted. |
 | `generator` | When it adds rows | `commands` that produced it, in order, and the generator's `version`. |
@@ -1064,7 +1081,9 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `selection` | When it adds rows | The roster its rows are reconciled to: `path`, `sha256` and `n`. |
 | `require_added` | No | Ids the increment must admit; ruling 6 names GCST90132314 for OGS-00011's first. |
 | `drops` | No | Each `{analysis_id, reason, defect}`: an Analysis the bundle admits, to remove. |
-| `erratum` | When a drop has `defect: true` | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005). |
+| `replacements` | No | Published Analyses rebuilt from a repaired source under their own ids (ADR 0046 §11). Each entry is `{fault, issue, repaired, analysis_ids}`: `repaired` names the build inputs the repair changed (`checksum`, a scale column, or a count column; see below), and `filter_evidence` says why whether a MAF or INFO filter applies changed, where it did. One entry names one fault, so 70 replacements of two faults are two entries. Absent, not empty, when there are none. |
+| `readmissions` | No | Excluded audit rows the bundle never admitted, admitted now under their own ids (ADR 0046 §8). Each entry is `{changed, evidence, analysis_ids}`: what changed since the exclusion, and where its new evidence is. `never_admitted` says why release.yaml's mention of an id is not a removal, where it names one. Absent, not empty, when there are none. |
+| `erratum` | When a drop has `defect: true`, or it replaces | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005), and every replacement is listed in one (ADR 0046 §11). |
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
 | `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). The third outcome, `effect_scale_corrected`, is never declared here: it is its own release (ADR 0046 §10), published by `publish-correction` from a table kept under the bundle's `corrections/`. |
@@ -1131,14 +1150,67 @@ one open increment, on a validated Reference-Completed Hybrid; with the previous
 bundle given, a legal transition for each increment and none removed; at least
 one row in its `analyses.tsv`, in the bundle's columns, passing the bundle's
 Analysis and Quality Check rules, with strictly read `exclude_from_build` flags
-and ids new to the bundle and every earlier increment (a replace or re-admission
-is refused for now); its own `quality_checks.tsv` and `exclusions.tsv` where the
+and ids new to the bundle and every earlier increment, unless declared as a
+replacement or re-admission; its own `quality_checks.tsv` and `exclusions.tsv` where the
 bundle carries them; non-blank ancestry evidence for every row when the bundle
 carries `sidecars/ancestry.tsv`; drops of admitted Analyses only; `require_added`
 admitted; the acceptance bound to its ids and bytes; an attested
 `source-record.json` from `accepted` on; and, once published, its rows folded
 into `analyses.tsv` in its order, after every earlier increment's rows, and its
 drops excluded.
+
+**Replacements and re-admissions** (ADR 0046 §8, §11; #643). While the increment
+is open, each declared id has exactly one admitted row in its `analyses.tsv`,
+and is declared once, never also dropped. A replacement names an Analysis the
+bundle admits; a re-admission names an excluded audit row that was never
+admitted, so a row an increment dropped never comes back this way. Before
+increments existed, a published Analysis was removed by a forced rebuild, and
+only release.yaml's notes record it (OGS-00033's GCST90278111); a re-admission
+of an id release.yaml names is refused unless its entry's `never_admitted` says
+why the mention is no removal. A row refused
+at resolution fails the increment by name: a replacement never turns into a
+drop. So does an admitted replacement or re-admission whose own row in the
+increment's `sidecars/quality_checks.tsv` reports a failed check, whoever
+rendered it. A replacement keeps the Analysis: its identity (`analysis_id`,
+`source_analysis_id`), Trait (`source_label`, `analysis_label`,
+`trait_ontology_label`, `trait_ontology_id`, `trait_ontology_mapping_method`),
+publication (`publication_doi`, `publication_pmid`, `consortium`,
+`first_author`) and sample (`source_ancestry_label`, `sample_size_scope`,
+`analysis_group_id`) refuse, naming the column. A repair changes at least one
+build input, names each it changes in `repaired`, and changes each it names, so
+an unchanged source under an unchanged scale never publishes as a repair
+(`increment.REPLACEMENT_BUILD_INPUTS`): the source's `checksum`; the scale
+(`original_effect_scale`, `original_sd`, `original_sd_method`,
+`stored_effect_scale`); and the case counts (`n_cases`, `n_controls`,
+`sample_size_kind`, `sample_size`). The counts are case-count semantics only:
+`sample_size_kind` changes only to `case_control` with a corrected count, and
+`sample_size` only to the sum `n_cases + n_controls` of corrected counts, for
+the same sample. The resolved filters (`maf_threshold`,
+`info_score_threshold`) keep their values; a change in whether one applies (a
+number to `NaN`, or back) needs the entry's `filter_evidence`. The repair may
+also change the source file's other columns (`source_file`,
+`source_reader_capability`, `source_url`, `source_bundle_id`, `downloaded_file`,
+`checksum_algorithm`, `size_bytes`) and the resolution's (`assigned_ancestry`,
+`ancestry_assignment_method`, `imputation_score_*`, `inclusion_reason`). Any other column refuses until it is placed on one of
+these lists, `license`, `source_genome_build`, `p_value_test` and
+`sample_size_column_exclusion_reason` among them. `eaf_source`, whose allele
+frequencies the Analysis holds, is never changed by a replacement; a re-admission
+may set it. A blank cell, and a bundle without the column, mean the study's own
+(opengwasdb ADR 0123), so a replacement that writes `study` over a blank keeps
+it. The generator renders `reference_panel` for a source the LD panel's
+frequencies were filled into (#640), read from the `<id>.frequency.json` record
+beside it, and blank otherwise; the column appears when any row has the panel's.
+A bundle older than the column gains it from the first increment that carries
+it, last in that increment's header: the fold adds it to the bundle, blank for
+every older row, and increments published before it still check without it
+(`ogstores.increment.header_fits`). Publication reads a kept Analysis blank
+there as the published one (`amendment.increment_changes`). Every later increment carries it. Staging holds the build to the declaration: before any step runs, each
+replacement whose `repaired` names `checksum` has its `source_file` hashed
+against the declared sha256 (the engine reads the file and does not hash it),
+and after the splice the staged Store's own `analyses.tsv` must hold each
+replaced Analysis once, with the scale and count columns its repair named. `superseded/` must hold
+exactly the bundle's current rows for the declared ids (`ogstores.increment.superseded`).
+An increment that also declares `corrections` is refused.
 
 ADR 0045's amendment of 17 December 2026 (#625) records the conditions under which a future correction may keep its Store and Analysis IDs. Until #626 and #627 implement them, an increment with a `corrections` key fails the contract, whatever the key's value, and the checks above are otherwise unchanged. #627 adds one check here: the staged release's `release_id` is one the Store has never served, archived releases included.
 
@@ -1157,8 +1229,12 @@ The fold moves the replacement after the kept rows, renumbers `analysis_index`, 
 The increment route's republication carries every block the replaced record
 had, and appends to an `increments` list, one entry per publication:
 `increment`, `bundle`, `reason`, `release_id`, `source_release_id`,
-`source_fingerprint`, `increment_release_id`, `added`, `dropped` (each id and
-reason), `erratum`, `n_analyses_before`, `n_analyses_after`,
+`source_fingerprint`, `increment_release_id`, `added` (the splice's, as the
+Store's own lineage records it: replaced and re-admitted ids are in it, since
+the engine adds each anew), `dropped` (each declared drop's id and reason; a
+replaced id is not one), `erratum` (with `replaced`, every replaced id, when the increment
+replaces), `replaced` (each `{analysis_id, fault, issue}`) and `readmitted`
+(each `{analysis_id, changed, evidence}`) when declared, `n_analyses_before`, `n_analyses_after`,
 `n_variants_before`, `n_variants_after`, the count of rsID and `source_alid`
 changes, `accepted_warnings`, `steps` (each `{step, record, elapsed_s}`),
 `elapsed_s`, the splice's phase timings, `manifest_sha256`,

@@ -143,7 +143,7 @@ def _check(b: Bundle) -> _Checked:
     A withdrawn increment's well-formed declaration is audited history: the
     ids it names and its rows actually carry, and the ordinary adds it
     carried that a later verified ordinary publication admitted
-    (`_admitted_later`), are spared only §2's collision check (`withdrawn`),
+    (`increment.admitted_later`), are spared only §2's collision check (`withdrawn`),
     so a later increment can be opened (ADR 0045 §3). It is never rehearsed,
     replaces nothing and supersedes nothing.
     """
@@ -159,7 +159,7 @@ def _check(b: Bundle) -> _Checked:
             errors += malformed
             if found and inc.status == "withdrawn":
                 carried = frozenset(_row_ids(inc))
-                withdrawn[inc.number] = (frozenset(c.analysis_id for c in found) & carried) | _admitted_later(
+                withdrawn[inc.number] = (frozenset(c.analysis_id for c in found) & carried) | increment.admitted_later(
                     b, increments, inc.number, carried)
             elif found:
                 declared[inc.number] = found
@@ -172,40 +172,6 @@ def _check(b: Bundle) -> _Checked:
     errors += contract.errors
     errors += _history_errors(b, increments, replacing)
     return _Checked(errors, contract, declared)
-
-
-def _admitted_later(b: Bundle, increments: list[increment.Increment], number: int,
-                    carried: frozenset[str]) -> frozenset[str]:
-    """The ids withdrawn increment `number` carried that the bundle holds only from a later ordinary publication.
-
-    Withdrawal is the remedy for a mixture, so its ordinary new add stays
-    free once a later published increment admits or refuses that id. The admission is
-    proved here: the later increment declares no correction, and the
-    bundle's one row for the id is that increment's row, apart from
-    `analysis_index` and, after a later published drop, its two exclusion
-    columns. An id the bundle held before, or holds by any other row, frees nothing.
-    """
-    try:
-        header, body = increment._read_table(b.analyses_path)
-    except (increment.IncrementError, OSError):
-        return frozenset()
-    held: dict[str, list[dict[str, str]]] = {}
-    for values in body:
-        held.setdefault(dict(zip(header, values)).get("analysis_id", ""), []).append(dict(zip(header, values)))
-    published = [inc for inc in increments if inc.status == "published"]
-    freed: set[str] = set()
-    for later in (inc for inc in published if inc.number > number and not inc.declares_correction):
-        try:
-            rows = {r.get("analysis_id", ""): r for r in later.rows()[1]} if later.adds_rows else {}
-        except increment.IncrementError:
-            continue
-        for analysis_id in carried & rows.keys():
-            found = held.get(analysis_id) or []
-            dropped = any(analysis_id in inc.drop_ids for inc in published if inc.number > later.number)
-            ignored = {"analysis_index", *(("exclude_from_build", "inclusion_reason") if dropped else ())}
-            if len(found) == 1 and all(found[0].get(k) == v for k, v in rows[analysis_id].items() if k not in ignored):
-                freed.add(analysis_id)
-    return frozenset(freed)
 
 
 def _row_ids(inc: increment.Increment) -> list[str]:
@@ -489,7 +455,8 @@ def _history_errors(b: Bundle, increments: list[increment.Increment],
     """Each published increment's active rows still carry its own sidecar evidence in the bundle.
 
     A row a later published correction actually replaced (`_replacements`),
-    or a later published increment dropped, is history: it is not looked for.
+    or a later published increment dropped, replaced or re-admitted, is
+    history: it is not looked for.
     """
     published = [inc for inc in increments if inc.status == "published"]
     found: list[str] = []
@@ -499,6 +466,8 @@ def _history_errors(b: Bundle, increments: list[increment.Increment],
             later = [other for other in published if other.number > inc.number]
             retired = {a for other in later for a in replacing.get(other.number, frozenset())}
             retired |= {a for other in later for a in other.drop_ids}
+            # A later published replacement or re-admission carries the evidence now (#643).
+            retired |= {a for other in later for a in other.superseding_ids}
             _, rows = inc.rows()
             active = [r.get("analysis_id", "") for r in rows if r.get("analysis_id", "") not in retired]
             for name, own in _tables(inc.root).items():

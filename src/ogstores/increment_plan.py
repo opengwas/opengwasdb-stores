@@ -35,6 +35,11 @@ class IncrementPlan:
     build_manifest: Path | None
     build_exclusions: Path | None
     steps: list[plan.Step]
+    #: The membership change, each list apart: a replacement is never read as a drop and an
+    #: unrelated add, though the splice is told to drop it (ADR 0046 §11).
+    drops: tuple[str, ...] = ()
+    replaced: tuple[str, ...] = ()
+    readmitted: tuple[str, ...] = ()
 
     @property
     def splice_plan_argv(self) -> list[str]:
@@ -97,6 +102,12 @@ def plan_increment(
         # them completes without it; one admitting a name it holds is refused, never given
         # the parent's decision for an Analysis it builds anew (#618).
         overlap = sorted(set(parent_not_imputed) - set(bundle.not_imputed_unbuilt(parent_not_imputed, change.rows()[1])))
+        if replacing := [a for a in overlap if a in set(change.replaced_ids)]:
+            raise ValueError(
+                f"{release.store_id} increment {number_label} replaces {', '.join(replacing)}, which the parent's "
+                f"{bundle.NOT_IMPUTED_SIDECAR} leaves Observed-Only; the Increment's completion is not given that "
+                "decision, so the replacement would be completed where the published one was not (#618, #643)"
+            )
         if overlap:
             raise ValueError(
                 f"{release.store_id} increment {number_label} admits {', '.join(overlap)}, which the parent's "
@@ -113,7 +124,10 @@ def plan_increment(
     for path in destinations:
         paths.require_stage_path(path, root)
         paths.require_unlinked_stage_path(path, root)
-    return IncrementPlan(source_manifest, build_manifest, exclusions, steps)
+    return IncrementPlan(
+        source_manifest, build_manifest, exclusions, steps,
+        drops=tuple(change.drop_ids), replaced=tuple(change.replaced_ids), readmitted=tuple(change.readmitted_ids),
+    )
 
 
 def _increment_steps(
@@ -215,7 +229,8 @@ def _splice_step(
     if completed is not None:
         argv.extend(("--add", str(completed)))
         inputs.append(completed)
-    for analysis_id in change.drop_ids:
+    # A replacement is an add the splice is also told to drop (ADR 0112 §1), after the drops.
+    for analysis_id in [*change.drop_ids, *change.replaced_ids]:
         if "," in analysis_id:
             raise ValueError(f"splice --drop cannot represent analysis_id {analysis_id!r}")
         argv.extend(("--drop", analysis_id))

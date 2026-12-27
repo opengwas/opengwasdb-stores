@@ -206,6 +206,32 @@ def analysis_id(path: Path) -> str:
     return path.name.removesuffix(".h.tsv.gz")
 
 
+def eaf_source(path: Path, sha256: str) -> str:
+    """`reference_panel` when `path`, with digest `sha256`, is a file filled from the panel; blank otherwise.
+
+    What a release renders as the Analysis's `eaf_source`, where a blank cell is the
+    study's own frequencies (opengwasdb ADR 0123). The record beside a filled file
+    names its digest and where its frequencies came from, so a file with no record,
+    or one filled from its own column under another name, is blank. A record that
+    names other bytes is refused: the file is not the one it describes.
+    """
+    suffix = ".h.tsv.gz"
+    if not path.name.endswith(suffix):
+        return ""
+    record_path = path.with_name(path.name[: -len(suffix)] + ".frequency.json")
+    try:
+        text = record_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+    try:
+        record = json.loads(text)
+    except ValueError as exc:
+        raise FrequencyError(f"{record_path} is not a frequency record: {exc}") from exc
+    if not isinstance(record, dict) or record.get("output_sha256") != sha256:
+        raise FrequencyError(f"{record_path.name} names other bytes than {path} (sha256 {sha256})")
+    return "reference_panel" if record.get("frequency_source") == record.get("panel_id") else ""
+
+
 def read_inputs(path: Path) -> list[tuple[str, Path]]:
     with open(path, newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
