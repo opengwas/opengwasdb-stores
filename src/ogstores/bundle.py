@@ -1880,6 +1880,18 @@ EFFECT_SCALE_HISTORY: str = "effect_scale_corrections"
 #: What a `divide_sd` Analysis's new scale is, in the words every reader is given: its SD is the one the
 #: study's SEs imply, never the trait's own (opengwasdb ADR 0122, decision 15; #643).
 DIVIDE_SD_WORDS: str = "per SD, estimated from the study's SEs"
+#: What a `z_to_beta` Analysis's scale is, in the words every reader is given: its source held a
+#: Z-score, whose per-SD beta and SE were estimated from each row's frequency and n (ADR 0046 §9;
+#: #643). Taken from its repair record (`SOURCE_REPAIRS_SIDECAR`), never from its cells.
+Z_TO_BETA_WORDS: str = "per SD, estimated from Z-scores"
+
+
+def z_to_beta_ids(header: Sequence[str], body: Iterable[Sequence[str]]) -> list[str]:
+    """The Analyses a `source_repairs.tsv` table records as read from a `z_to_beta` copy."""
+    if "analysis_id" not in header or "repair" not in header:
+        return []
+    id_at, repair_at = header.index("analysis_id"), header.index("repair")
+    return [row[id_at] for row in body if len(row) > max(id_at, repair_at) and row[repair_at] == "z_to_beta"]
 
 #: The suffix of the release a release that completes its own Store publishes second (ADR 0037).
 COMPLETED_RELEASE_SUFFIX: str = "-completed"

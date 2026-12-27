@@ -1520,15 +1520,26 @@ def _check_source_lifts(where: str, inc: Increment, path: Path) -> list[str]:
 
 
 def _check_source_repairs(where: str, inc: Increment, path: Path) -> list[str]:
-    """An increment's `source_repairs.tsv` describes its own rows: each named row's checksum is the copy."""
+    """An increment's `source_repairs.tsv` describes its own rows: each named row's checksum is the copy.
+
+    Its Release Erratum says what a row read from a `z_to_beta` copy now is, in
+    `bundle.Z_TO_BETA_WORDS` (#643).
+    """
     try:
         header, body = _read_table(path)
         rows_header, rows = inc.rows()
     except IncrementError as exc:
         return [f"{where}: {exc}"]
     checksums = {r.get("analysis_id", ""): r.get("checksum", "") for r in rows}
-    return bundle_module.source_repairs_errors(
+    errors = bundle_module.source_repairs_errors(
         f"{where}: {SIDECARS_DIRNAME}/{path.name}", header, body, checksums, "one of its rows")
+    converted = bundle_module.z_to_beta_ids(header, body)
+    erratum = inc.document.get("erratum")
+    text = erratum.get("text") if isinstance(erratum, Mapping) else None
+    if converted and isinstance(text, str) and bundle_module.Z_TO_BETA_WORDS.casefold() not in text.casefold():
+        errors.append(f"{where}: the erratum does not say the z_to_beta Analyses {converted[:10]} are now "
+                      f"{bundle_module.Z_TO_BETA_WORDS!r}")
+    return errors
 
 
 def own_not_imputed(inc: Increment) -> dict[str, str]:

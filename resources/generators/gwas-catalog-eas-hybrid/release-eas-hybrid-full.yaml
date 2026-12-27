@@ -58,6 +58,15 @@ build:
     top_hits: false
     overview: true
 
+# The axis an Increment's resolution reads (#643). Left to the build's, the
+# resolver reads the format-2 CPRA list above, which the pinned engine's
+# resolver refuses before it scans a row. OGS-00032's 0.3.0 records came from
+# opengwasdb 0.3.3 against the unmarked EAS list, which it refuses too, so an
+# Increment resolves against the marked format-1 EAS list of the same
+# resource, as OGS-00011's does with its EUR one.
+resolver:
+  variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz
+
 defaults:
   source_genome_build: GRCh38
   license: EBI GWAS Catalog terms of use

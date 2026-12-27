@@ -9,7 +9,10 @@ import io
 import hashlib
 import json
 import math
+import os
 import signal
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -143,6 +146,52 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual([row["standard_error"] for row in rows], ["0.1", "0.1", "", "", "", "0.1", "0.1", "", ""])
         self.assertEqual((record["rows_reversed"], record["rows_blanked_near_half"], record["rows_blanked_no_frequency"]), (2, 3, 2))
 
+    def test_beta_in_odds_ratio_undoes_the_inversion_of_swapped_rows(self) -> None:
+        # P is 2 Phi(-|beta/SE|): 0.05 at 1.959964, 0.3173105 at 1. The third row's beta was -0.05 for the
+        # other allele, with an interval of -0.246 to 0.146, before harmonisation swapped and inverted it.
+        betas = [dict(odds_ratio="0.1959964", standard_error="0.1", p_value="0.05", hm_code="10"),
+                 dict(odds_ratio="-0.10", standard_error="0.1", p_value="0.3173105", hm_code="5",
+                      ci_lower="-0.296", ci_upper="0.096"),
+                 dict(odds_ratio="-20", standard_error="0.1", p_value="0.6170751", hm_code="11",
+                      ci_lower=str(1 / 0.146), ci_upper=str(1 / -0.246)),
+                 dict(odds_ratio="NA", standard_error="NA", p_value="NA", hm_code="11")]
+        columns = [name for name in COLUMNS if name != "beta"] + ["hm_code"]
+
+        def write(rows: list[dict[str, str]], columns=columns) -> Path:
+            path = self.dir / "A1.h.tsv.gz"
+            with gzip.open(path, "wt", newline="") as handle:
+                writer = csv.DictWriter(handle, columns, delimiter="\t", lineterminator="\n", restval="")
+                writer.writeheader()
+                writer.writerows([self.reversal_row(**row) for row in rows])
+            return path
+
+        record, rows = self.repair(write(betas), "beta_in_odds_ratio")
+        self.assertNotIn("odds_ratio", rows[0])
+        self.assertEqual([row["beta"] for row in rows], ["0.1959964", "-0.10", "0.050000000000000003", "NA"])
+        self.assertEqual((rows[1]["ci_lower"], rows[1]["ci_upper"]), ("-0.296", "0.096"))
+        self.assertAlmostEqual(float(rows[2]["ci_lower"]), -0.146)
+        self.assertAlmostEqual(float(rows[2]["ci_upper"]), 0.246)
+        self.assertEqual([row["standard_error"] for row in rows], ["0.1", "0.1", "0.1", "NA"])
+        self.assertEqual((record["fault"], record["rows_negative_in_ratio_column"], record["rows_reversed"],
+                          record["beta_z_rows"], record["beta_z_share_apart"]),
+                         ("beta_in_the_odds_ratio_column", 2, 1, 3, 0.0))
+        ratio = dict(odds_ratio="1.05", standard_error="0.1", p_value="0.6256", hm_code="10")
+        for rows, names, message in (
+            (betas[:1], columns, "no value in odds_ratio is negative"),
+            # One row in 21 is a true odds ratio: a median would not see it.
+            ([ratio, *betas[:2] * 10], columns, "not betas on the SE's scale"),
+            (betas, [*COLUMNS, "hm_code"], "has a beta column already"),
+            ([{**row, "hm_code": ""} for row in betas], columns, "has an effect and no hm_code"),
+            ([{k: v for k, v in row.items() if k != "hm_code"} for row in betas], columns[:-1], "no hm_code column"),
+            ([*betas, dict(ratio, odds_ratio="0", hm_code="11")], columns, "holds 0 for an inverted beta"),
+        ):
+            with self.subTest(message=message):
+                table = self.write_review([("A1", write(rows, names), "beta_in_odds_ratio", "", "", "PMID 1", "reviewed")])
+                code, error = self.invoke(table, self.dir / "refused")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
+                self.assertFalse((self.dir / "refused/A1.h.tsv.gz").exists())
+
     def write_z_source(self, rows: list[tuple[str, str]], columns=("Zscore", "hm_code")) -> Path:
         path = self.dir / "A1.h.tsv.gz"
         with gzip.open(path, "wt", newline="") as handle:
@@ -175,6 +224,150 @@ class SourceRepair(unittest.TestCase):
         code, error = self.invoke(review(self.write_z_source([("1.5", "11")]), "reverse_effects"), self.dir / "out")
         self.assertEqual(code, 2)
         self.assertIn("the effect is a z-score", error)
+
+    #: OGS-00032's Z-score files as we hold them: Z in `beta`, SE 1, the unflipped duplicate
+    #: `Zscore`, a per-row `n` (#643).
+    Z_COLUMNS = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "beta", "standard_error",
+                 "effect_allele_frequency", "p_value", "Zscore", "n")
+
+    def write_table(self, columns: tuple[str, ...], rows: list[tuple[str, ...]], name="A1.h.tsv.gz") -> Path:
+        path = self.dir / name
+        with gzip.open(path, "wt", newline="") as handle:
+            handle.write("\t".join(columns) + "\n")
+            handle.writelines("\t".join(row) + "\n" for row in rows)
+        return path
+
+    @staticmethod
+    def p_of(z: float) -> str:
+        from scipy import stats
+
+        return repr(float(2 * stats.norm.sf(abs(z))))
+
+    def z_rows(self, cells: list[tuple[str, str, str]], se="1") -> list[tuple[str, ...]]:
+        """(z, frequency, n) rows, each with the P its z gives and the duplicate turned round."""
+        rows = []
+        for z, frequency, n in cells:
+            p = self.p_of(float(z)) if z not in ("NA", "") else "0.5"
+            rows.append(("1", "10", "A", "G", z, se, frequency, p, z.lstrip("-") if z.startswith("-") else "-" + z, n))
+        return rows
+
+    def test_z_to_beta_converts_each_row_by_its_frequency_and_sample_size(self) -> None:
+        cells = [("9.22", "0.365", "213154"), ("-1.5", "0.018", "92615"), ("0", "0.5", "120539"),
+                 ("2.0", "NA", "92615"), ("2.0", "1", "92615"), ("-3.0", "0.2", "0"), ("2.5", "0.2", "NA"),
+                 ("NA", "0.2", "92615")]
+        source = self.write_table(self.Z_COLUMNS, self.z_rows(cells))
+        record, rows = self.repair(source, "z_to_beta")
+        from opengwasdb.readers.effect_source import derive_z_score_effect
+
+        for (z, frequency, n), row in zip(cells[:3], rows):
+            # The independent calculation is the engine's own, for a signed z beside a frequency and N.
+            beta, se = derive_z_score_effect(float(z), float(frequency), float(n))
+            self.assertEqual((float(row["beta"]), float(row["standard_error"])), (beta, se))
+            statistics = row_statistics(resolve_effect_source(self.Z_COLUMNS), RowCells(
+                effect=float(row["beta"]), standard_error=float(row["standard_error"]), p_value=float(row["p_value"])))
+            self.assertEqual((statistics.beta, statistics.se, statistics.se_from_p_value), (beta, se, False))
+        # ALB rs11552708-A, the review's worked check: 0.029, SE 0.0032.
+        self.assertAlmostEqual(float(rows[0]["beta"]), 0.029, places=3)
+        # No usable frequency, n or z: blanked and counted, never guessed. A z-less row's SE of 1 is no
+        # precision, and the engine would read it as one.
+        self.assertEqual([(row["beta"], row["standard_error"]) for row in rows[3:]], [("", "")] * 5)
+        for row, source_row in zip(rows, self.z_rows(cells)):
+            self.assertEqual((row["p_value"], row["Zscore"], row["n"]), (source_row[7], source_row[8], source_row[9]))
+        self.assertEqual((record["repair"], record["fault"]), ("z_to_beta", "effect_is_a_z_score"))
+        self.assertEqual((record["rows_scaled"], record["rows_blanked_no_frequency"],
+                          record["rows_blanked_no_sample_size"], record["rows_blanked_no_z"],
+                          record["rows_kept_unusable"]), (3, 2, 2, 1, 0))
+        self.assertEqual((record["z_form"], record["z_p_rows_compared"], record["z_p_rows_disagree"]),
+                         ("beta_with_se_1", 7, 0))
+
+    def test_z_to_beta_reads_the_catalogs_corrected_copy_too(self) -> None:
+        columns = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "z-score",
+                   "standard_error", "effect_allele_frequency", "p_value", "n")
+        # The Catalog writes #NA in every SE cell; it is read as missing without a cell parsed in Python.
+        rows = [row[:8] + row[9:] for row in self.z_rows([("9.22", "0.365", "213154"), ("-1.5", "0.018", "92615")],
+                                                          se="#NA")]
+        with unittest.mock.patch.object(source_repair, "_float", side_effect=AssertionError("parsed in Python")):
+            record, repaired = self.repair(self.write_table(columns, rows), "z_to_beta")
+        from opengwasdb.readers.effect_source import derive_z_score_effect
+
+        # The z-score column becomes the beta the engine reads; nothing else in the header changes.
+        self.assertEqual(list(repaired[0]), ["beta" if c == "z-score" else c for c in columns])
+        for (z, frequency, n), row in zip((("9.22", "0.365", "213154"), ("-1.5", "0.018", "92615")), repaired):
+            self.assertEqual((float(row["beta"]), float(row["standard_error"])),
+                             derive_z_score_effect(float(z), float(frequency), float(n)))
+        self.assertEqual((record["z_form"], record["rows_scaled"]), ("z_score_with_se_blank", 2))
+
+    def test_z_to_beta_refuses_a_file_that_is_not_a_z_score_file(self) -> None:
+        review = lambda path: self.write_review([("A1", path, "z_to_beta", "", "", "PMID 1", "reviewed")])
+        good = [("2.0", "0.2", "1000"), ("-3.0", "0.3", "1000"), ("1.0", "0.4", "1000")]
+        wrong_p = self.z_rows(good)
+        wrong_p[1] = wrong_p[1][:7] + ("0.5",) + wrong_p[1][8:]
+        corrected = ("chromosome", "base_pair_location", "effect_allele", "other_allele", "z_score",
+                     "standard_error", "effect_allele_frequency", "p_value", "n")
+        for name, path, message in (
+            ("se", self.write_table(self.Z_COLUMNS, self.z_rows(good[:2]) + self.z_rows(good[2:], se="0.5"), "se.h.tsv.gz"),
+             "line 4: a z-score file's SE is 1 on every row"),
+            ("p", self.write_table(self.Z_COLUMNS, wrong_p, "p.h.tsv.gz"), "1 of 3 rows"),
+            ("corrected-se", self.write_table(corrected, [r[:8] + r[9:] for r in self.z_rows(good)], "c.h.tsv.gz"),
+             "line 2: the corrected copy's SE is blank on every row"),
+            # Not finite is not missing: an infinite SE is a value, which the engine would refuse or read.
+            ("corrected-inf", self.write_table(corrected, [r[:8] + r[9:] for r in self.z_rows(good[:1], se="#NA")]
+                                               + [r[:8] + r[9:] for r in self.z_rows(good[1:], se="Inf")], "ci.h.tsv.gz"),
+             "line 3: the corrected copy's SE is blank on every row"),
+            ("no-n", self.write_table(self.Z_COLUMNS[:-1], [r[:-1] for r in self.z_rows(good)], "n.h.tsv.gz"),
+             "no per-row n column"),
+        ):
+            with self.subTest(name=name):
+                code, error = self.invoke(review(path), self.dir / f"out-{name}")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
+        # The few rows whose |z| and P disagree in a real file pass under the tolerance.
+        with unittest.mock.patch.object(source_repair, "Z_P_TOLERANCE", 0.5):
+            code, error = self.invoke(review(self.write_table(self.Z_COLUMNS, wrong_p, "p2.h.tsv.gz")), self.dir / "out-ok")
+        self.assertEqual((code, error), (0, ""))
+        record = json.loads((self.dir / "out-ok" / "A1.repair.json").read_text())
+        self.assertEqual((record["z_p_rows_disagree"], record["z_p_rows_compared"]), (1, 3))
+        # |-3| against the z of P = 0.5, 0.674.
+        self.assertAlmostEqual(record["z_p_max_difference"], 3 - 0.6744897501960817)
+
+    def or_rows(self, betas: list[str], se="0.011") -> list[dict[str, str]]:
+        return [self.reversal_row(beta=beta, standard_error=se, odds_ratio="", p_value="0.01") for beta in betas]
+
+    def test_or_to_log_or_logs_the_odds_ratio_the_harmonised_beta_holds(self) -> None:
+        betas = ["0.985", "-0.924", "1.018", "-1.05", "0", "NA"]
+        record, rows = self.repair(self.write_source(self.or_rows(betas)), "or_to_log_or")
+        # rs11584700: G harmonised to -0.924, so OR(G) = 1/0.924 and log OR(G) = +0.079 (A: -0.079).
+        expected = [math.log(0.985), -math.log(0.924), math.log(1.018), -math.log(1.05)]
+        for row, value in zip(rows, expected):
+            self.assertAlmostEqual(float(row["beta"]), value, places=15)
+        self.assertAlmostEqual(float(rows[1]["beta"]), 0.079, places=3)
+        self.assertEqual([row["standard_error"] for row in rows], ["0.011"] * 4 + ["", "0.011"])
+        self.assertEqual(rows[4]["beta"], "")
+        self.assertEqual(rows[5]["beta"], "NA")
+        statistics = row_statistics(resolve_effect_source(COLUMNS), RowCells(
+            effect=float(rows[1]["beta"]), standard_error=float(rows[1]["standard_error"])))
+        self.assertEqual((statistics.beta, statistics.se), (float(rows[1]["beta"]), 0.011))
+        self.assertEqual((record["repair"], record["fault"]), ("or_to_log_or", "odds_ratio_written_as_beta"))
+        self.assertEqual((record["rows_scaled"], record["rows_blanked_zero_ratio"], record["rows_kept_unusable"]),
+                         (4, 1, 1))
+        self.assertAlmostEqual(record["median_abs_beta"], (0.985 + 1.018) / 2)
+
+    def test_or_to_log_or_refuses_a_file_whose_effects_are_not_odds_ratios(self) -> None:
+        review = lambda path: self.write_review([("A1", path, "or_to_log_or", "", "", "PMID 1", "reviewed")])
+        both = [self.reversal_row(beta="0.98", odds_ratio="0.98", standard_error="0.01")]
+        for name, path, message in (
+            ("log-scale", self.write_source(self.or_rows(["0.02", "-0.01", "0.03"]), "l.h.tsv.gz"),
+             "not centred on 1"),
+            # Ordinary betas near ±1 can be centred on 1; odds ratios are never near 0, betas nearly always are.
+            ("near-one", self.write_source(self.or_rows(["0.98", "-1.01", "1.0", "-0.99", "1.02", "0.03", "-0.02"]
+                                                        + ["1.0"] * 93), "n.h.tsv.gz"),
+             "2 of 100 |beta| are under 0.1"),
+            ("odds-ratio", self.write_source(both, "o.h.tsv.gz"), "has its own odds_ratio"),
+        ):
+            with self.subTest(name=name):
+                code, error = self.invoke(review(path), self.dir / f"out-{name}")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
 
     def test_only_an_interval_that_encloses_beta_on_its_own_scale_is_scaled(self) -> None:
         common = dict(chromosome="1", base_pair_location="611317", effect_allele="A", other_allele="G",
@@ -512,6 +705,27 @@ class SourceRepair(unittest.TestCase):
             repaired = list(csv.DictReader(handle, delimiter="\t"))
         self.assertEqual([float(row["beta"]) for row in repaired], [index / 500 for index in range(20_000)])
 
+    def test_several_files_are_each_read_by_a_process_of_their_own_and_repaired_alike(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="", odds_ratio="",
+                      ci_lower="", ci_upper="", effect_allele_frequency="0.25")
+        rows = [dict(common, beta=str(index / 1000), standard_error="0.02") for index in range(3_000)]
+        sources = [self.write_source(rows, f"F{index}.h.tsv.gz") for index in range(3)]
+        table = self.write_review([(f"F{index}", path, "per_genotype_sd", "", "", "PMID 1", "reviewed")
+                                   for index, path in enumerate(sources)])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = source_repair.main([str(table), "--out-dir", str(self.dir / "many"), "--jobs", "12"])
+        self.assertEqual(code, 0)
+        summaries = [json.loads(line) for line in output.getvalue().splitlines()[:3]]
+        # Threads of one process would serialise the files' reading on its GIL.
+        self.assertEqual(len({summary["reader_pid"] for summary in summaries} | {os.getpid()}), 4)
+        code, _ = self.invoke(table, self.dir / "one")
+        self.assertEqual(code, 0)
+        for index in range(3):
+            with gzip.open(self.dir / "many" / f"F{index}.h.tsv.gz") as many, gzip.open(self.dir / "one" / f"F{index}.h.tsv.gz") as one:
+                self.assertEqual(many.read(), one.read())
+
     def test_missing_tokens_are_the_engines(self) -> None:
         self.assertEqual(set(source_repair.MISSING_TOKENS), {token.encode() for token in MISSING_STATISTICS})
 
@@ -807,6 +1021,39 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("source_sha256", error)
 
+    def test_a_version_5_receipt_of_an_unchanged_repair_is_reused_with_its_version(self) -> None:
+        # A copy whose transformation this version does not change is still the review's copy: every
+        # identity and checksum check stands, and the receipt keeps the version that made it.
+        cases = (("linear_0_1", "25", "75", "5", 0), ("reverse_effects", "", "", "4", 0),
+                 ("reverse_swapped_z", "", "", "3", 0), ("beta_in_odds_ratio", "", "", "5", 0),
+                 ("per_genotype_sd", "", "", "4", 2))
+        for repair, cases_, controls, version, expected in cases:
+            with self.subTest(repair=repair, version=version):
+                if repair == "reverse_swapped_z":
+                    source = self.write_z_source([("-1.250", "11")], ("Zscore", "hm_code"))
+                elif repair == "beta_in_odds_ratio":
+                    columns = (*(name for name in COLUMNS if name != "beta"), "hm_code")
+                    rows = [dict(odds_ratio="0.1959964", standard_error="0.1", p_value="0.05", hm_code="10"),
+                            dict(odds_ratio="-0.10", standard_error="0.1", p_value="0.3173105", hm_code="5")]
+                    source = self.write_table(columns, [tuple(self.reversal_row(**row).get(name, "") for name in columns)
+                                                        for row in rows], f"{repair}.h.tsv.gz")
+                else:
+                    source = self.write_source([self.reversal_row(beta="0.15", standard_error="0.3", odds_ratio="")],
+                                               f"{repair}.h.tsv.gz")
+                out = self.dir / f"v-{repair}"
+                table = self.write_review([("A1", source, repair, cases_, controls, "PMID 1", "reviewed")])
+                self.assertEqual(self.invoke(table, out), (0, ""))
+                path = out / "A1.repair.json"
+                record = json.loads(path.read_text())
+                path.write_text(json.dumps({**record, "repair_tool_version": version}))
+                with unittest.mock.patch.object(source_repair, "stream", side_effect=AssertionError("repaired again")):
+                    code, error = self.invoke(table, out)
+                self.assertEqual(code, expected, error)
+                if expected == 0:
+                    self.assertEqual(json.loads(path.read_text())["repair_tool_version"], version)
+                else:
+                    self.assertIn("repair_tool_version", error)
+
     def test_an_interrupt_cancels_queued_files_and_publishes_nothing(self) -> None:
         common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="", odds_ratio="",
@@ -839,6 +1086,91 @@ class SourceRepair(unittest.TestCase):
         self.assertIn("interrupted", error.getvalue())
         self.assertEqual(len(bands), 1, "no band after the interrupt, and the queued file never starts")
         self.assertEqual(sorted(path.name for path in out.iterdir() if not path.name.endswith(".lock")), [])
+
+    @staticmethod
+    def group_alive(pgid: int) -> bool:
+        """Whether any process is left in a process group: no listing of the host's processes."""
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    @staticmethod
+    def children(pid: int) -> list[int]:
+        try:
+            return [int(child) for task in Path(f"/proc/{pid}/task").iterdir()
+                    for child in (task / "children").read_text().split()]
+        except OSError:
+            return []
+
+    def readers(self, command: int) -> list[int]:
+        """The processes reading files for `command`: those its forkserver forked."""
+        def server(pid: int) -> bool:
+            try:
+                return b"forkserver" in Path(f"/proc/{pid}/cmdline").read_bytes()
+            except OSError:
+                return False
+
+        servers = [pid for pid in self.children(command) if server(pid)]
+        return sorted(child for server in servers for child in self.children(server))
+
+    def test_stopping_the_command_stops_every_reader_and_worker_and_leaves_nothing(self) -> None:
+        # Several files, each read by a process of its own with band workers of its own. SIGTERM to the
+        # command, an interrupt to its group (a terminal's ^C) and a reader killed outright each end the
+        # run at once: nothing published, no process left, no staging left.
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="", odds_ratio="",
+                      ci_lower="", ci_upper="", effect_allele_frequency="0.25", standard_error="0.02")
+        # Each file is one gzip member of 50,000 rows repeated: cheap to write, and far too long to
+        # finish before it is stopped, even on two busy cores.
+        line = "\t".join(common.get(column, "{}") for column in COLUMNS) + "\n"
+        rows = "".join(line.format(f"{row / 1e6:.6f}") for row in range(50_000)).encode()
+        body = gzip.compress(("\t".join(COLUMNS) + "\n").encode(), 1) + gzip.compress(rows, 1) * 400
+        sources = []
+        for index in range(3):
+            sources.append(self.dir / f"S{index}.h.tsv.gz")
+            sources[-1].write_bytes(body)
+        table = self.write_review([(f"S{index}", source, "per_genotype_sd", "", "", "PMID 1", "reviewed")
+                                   for index, source in enumerate(sources)])
+        for mode in ("sigterm", "sigint", "reader-death"):
+            with self.subTest(mode=mode):
+                out = self.dir / f"stopped-{mode}"
+                command = subprocess.Popen(
+                    [sys.executable, "-m", "manifest_generation.source_repair", str(table), "--out-dir", str(out),
+                     "--jobs", "8"], start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                try:
+                    # Stopped as soon as two readers are running, staging or still starting.
+                    deadline = time.monotonic() + 60
+                    while len(readers := self.readers(command.pid)) < 2:
+                        if command.poll() is not None:
+                            self.fail(f"finished before it could be stopped: {command.communicate()}")
+                        self.assertLess(time.monotonic(), deadline, "two files never started")
+                        time.sleep(0.02)
+                    stopped = time.monotonic()
+                    if mode == "sigterm":
+                        os.kill(command.pid, signal.SIGTERM)
+                    elif mode == "sigint":
+                        os.killpg(command.pid, signal.SIGINT)
+                    else:
+                        killed = readers[0]
+                        os.kill(killed, signal.SIGKILL)
+                    _, error = command.communicate(timeout=30)
+                    self.assertLess(time.monotonic() - stopped, 5, "the run ends promptly")
+                    expected = {"sigterm": 143, "sigint": 130, "reader-death": 2}[mode]
+                    self.assertEqual(command.returncode, expected, error)
+                    if mode == "reader-death":
+                        self.assertRegex(error, rf"S[0-2]: its reader \(process {killed}\) was killed by SIGKILL; "
+                                                "nothing published")
+                    deadline = time.monotonic() + 5
+                    while self.group_alive(command.pid) and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertFalse(self.group_alive(command.pid), "no reader or band worker is left")
+                    self.assertEqual(sorted(path.name for path in out.iterdir() if not path.name.endswith(".lock")), [])
+                finally:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(command.pid, signal.SIGKILL)
+                    command.communicate()
 
 
 if __name__ == "__main__":

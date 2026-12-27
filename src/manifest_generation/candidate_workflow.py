@@ -735,6 +735,15 @@ def decided_tier(analysis_id: str, tier: Any, config: "CandidateConfiguration") 
     ``rescale-effects`` writes for it: that scale on both sides, ``binary_trait`` and
     ``case_control``. An SD scale no tier stores, or a scale two distinct tiers store, is refused."""
     decision = config.effect_scale_decisions.get(analysis_id)
+    if decision is not None and decision.repair in STANDARDISED_REPAIRS:
+        # Already per SD of the trait: an estimated SD would divide them again. The source's own
+        # unit is recorded as it was, and the repair record says the conversion made it SD units.
+        return MethodTier(
+            study_design=tier.study_design if tier is not None else "",
+            stored_effect_scale="sd", original_effect_scale=STANDARDISED_REPAIRS[decision.repair],
+            original_sd_method="declared_standardised",
+            sample_size_kind=tier.sample_size_kind if tier is not None else "total",
+        )
     if decision is None or (tier is not None and tier.stored_effect_scale == decision.scale):
         return tier
     storing = sorted(
@@ -754,6 +763,13 @@ def decided_tier(analysis_id: str, tier: Any, config: "CandidateConfiguration") 
             "store that scale; declare exactly one"
         )
     return storing[0][1]
+
+
+#: Repairs whose copy is per SD of the trait by its own formula, and the source unit each records as
+#: ``original_effect_scale``: ``z_to_beta`` estimates beta and SE from a Z-score, its row's frequency
+#: and its n (ADR 0046 §9, #643). Built ``declared_standardised``, the one method that divides by no
+#: SD; ``z_score`` and the copy's ``source_repairs.tsv`` fault say where the standardisation came from.
+STANDARDISED_REPAIRS: Mapping[str, str] = {"z_to_beta": "z_score"}
 
 
 #: The log scales, whose Analyses have no phenotype SD (opengwasdb ``effect_rescale._LOG_SCALES``).
