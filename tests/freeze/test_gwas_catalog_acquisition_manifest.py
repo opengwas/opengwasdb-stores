@@ -13,6 +13,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -148,6 +149,42 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
                     write_from_passes((AcquisitionPass("base", base),), self.out, retire=retire)
                 self.assertIn(named, str(raised.exception))
                 self.assertFalse(self.out.exists(), "nothing is written from a refused table")
+
+    def repair_record(self, **overrides) -> dict:
+        return {
+            "analysis_id": "GCST1", "fault": "rounded_se", "repair": "se_from_p",
+            "source": "PMID 1", "reason": "reviewed", "source_file": "/mirror/original.h.tsv.gz",
+            "source_sha256": "c" * 64, "output_file": "/repaired/GCST1.h.tsv.gz",
+            "output_sha256": "d" * 64, "output_bytes": 321,
+            "repair_tool": "manifest_generation.source_repair", "repair_tool_version": "3",
+            **overrides,
+        }
+
+    def test_repair_records_supply_the_copy_and_both_checksums(self) -> None:
+        base = self.write_pass("base", [ready("GCST1", "a")])
+        repairs = self.tmp / "repairs"
+        repairs.mkdir()
+        record = repairs / "GCST1.repair.json"
+        record.write_text(json.dumps(self.repair_record()))
+        lineage = write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
+        entry = load_acquisition_manifest(self.out).entry("GCST1")
+        self.assertEqual((entry.location, entry.bytes, entry.sha256), ("/repaired/GCST1.h.tsv.gz", 321, "d" * 64))
+        self.assertEqual((entry.lineage.original_location, entry.lineage.original_sha256),
+                         ("/mirror/original.h.tsv.gz", "c" * 64))
+        self.assertEqual((entry.lineage.fault, entry.lineage.repair), ("rounded_se", "se_from_p"))
+        self.assertEqual(entry.lineage.reformat_tool, "manifest_generation.source_repair 3")
+        document = yaml.safe_load(lineage.read_text())
+        self.assertEqual(document["repairs"]["analyses"]["GCST1"]["sha256"], sha256_file(record))
+
+    def test_a_repair_without_an_original_checksum_is_refused(self) -> None:
+        base = self.write_pass("base", [ready("GCST1", "a")])
+        repairs = self.tmp / "repairs"
+        repairs.mkdir()
+        (repairs / "GCST1.repair.json").write_text(json.dumps(self.repair_record(source_sha256="")))
+        with self.assertRaises(InventoryError) as caught:
+            write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
+        self.assertIn("source_sha256", str(caught.exception))
+        self.assertFalse(self.out.exists())
 
     def test_a_later_pass_may_not_regress_a_ready_analysis(self) -> None:
         base = self.write_pass("base", [ready("GCST1", "a")])

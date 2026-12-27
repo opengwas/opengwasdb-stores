@@ -233,6 +233,8 @@ class AcquisitionManifestTest(unittest.TestCase):
         self.assertEqual(lineage.as_dict()["repair"], "se_from_p")
         self.assertRefused([dict(REFORMATTED, fault="rounded_se")], "fault", "repair")
         self.assertRefused([dict(REFORMATTED, repair="se_from_p")], "fault", "repair")
+        without_original = dict(repaired, original_sha256="", original_bytes="100")
+        self.assertRefused([without_original], "repair", "original_sha256")
 
     # -- region-filtered files (#300) ----------------------------------------
 

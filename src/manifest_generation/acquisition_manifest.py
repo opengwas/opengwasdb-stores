@@ -300,6 +300,8 @@ def _row_problems(row: Mapping[str, str]) -> list[str]:
             problems.append(f"lineage is recorded on a {status or 'status-less'!r} entry with no ready file")
         if bool(value("fault")) != bool(value("repair")):
             problems.append("a repaired file needs both fault and repair")
+        if value("repair") and not value("original_sha256"):
+            problems.append("a repaired file needs the original's original_sha256, not only original_bytes")
         if value("region_policy"):
             problems.extend(_region_policy_problems(value("region_policy")))
     return problems
