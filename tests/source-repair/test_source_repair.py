@@ -1,0 +1,229 @@
+"""The repair-source command, through the files and records it writes."""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import gzip
+import io
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from opengwasdb.readers.effect_source import RowCells, resolve_effect_source, row_statistics
+
+from manifest_generation import source_repair
+
+COLUMNS = (
+    "chromosome", "base_pair_location", "effect_allele", "other_allele", "beta",
+    "standard_error", "ci_lower", "ci_upper", "effect_allele_frequency", "p_value",
+    "rsid", "n", "z_score", "odds_ratio",
+)
+UNCHANGED = (
+    "chromosome", "base_pair_location", "effect_allele", "other_allele",
+    "effect_allele_frequency", "p_value", "rsid", "n", "z_score", "odds_ratio",
+)
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class SourceRepair(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+
+    def write_source(self, rows: list[dict[str, str]], name="A1.h.tsv.gz") -> Path:
+        path = self.dir / name
+        with gzip.open(path, "wt", newline="") as handle:
+            writer = csv.DictWriter(handle, COLUMNS, delimiter="\t", lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        return path
+
+    def write_review(self, rows) -> Path:
+        table = self.dir / "reviewed.tsv"
+        with table.open("w", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
+            writer.writerow(("analysis_id", "source_file", "repair", "n_cases", "n_controls", "source", "reason"))
+            writer.writerows(rows)
+        return table
+
+    def invoke(self, table: Path, out: Path) -> tuple[int, str]:
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error), contextlib.redirect_stdout(io.StringIO()):
+            code = source_repair.main([str(table), "--out-dir", str(out), "--jobs", "1"])
+        return code, error.getvalue()
+
+    def repair(self, source: Path, repair="se_from_p", cases="", controls="") -> tuple[dict, list[dict[str, str]]]:
+        table = self.write_review([("A1", source, repair, cases, controls, "PMID 1", "reviewed fault")])
+        out = self.dir / "out"
+        code, error = self.invoke(table, out)
+        self.assertEqual((code, error), (0, ""))
+        record = json.loads((out / "A1.repair.json").read_text())
+        with gzip.open(out / "A1.h.tsv.gz", "rt", newline="") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        return record, rows
+
+    def test_per_genotype_sd_scales_by_each_rows_frequency_and_blanks_missing_frequency(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="1000", z_score="9", p_value="1e-20")
+        source = self.write_source([
+            dict(common, beta="0.46770717334674267", standard_error="0.9354143466934853",
+                 ci_lower="0.0", ci_upper="0.9354143466934853", effect_allele_frequency="0.125"),
+            dict(common, beta="0.25", standard_error="0.5", ci_lower="-0.25", ci_upper="0.75",
+                 effect_allele_frequency="0.5"),
+            dict(common, beta="0.25", standard_error="0.5", ci_lower="-0.25", ci_upper="0.75",
+                 effect_allele_frequency="1"),
+            dict(common, beta="0.25", standard_error="0.5", ci_lower="-0.25", ci_upper="0.75",
+                 effect_allele_frequency="NA"),
+        ])
+        record, rows = self.repair(source, "per_genotype_sd")
+        # At p=1/8, sqrt(2p(1-p)) = sqrt(7/32), so these worked values become 1, 2, 0 and 2.
+        self.assertAlmostEqual(float(rows[0]["beta"]), 1.0)
+        self.assertAlmostEqual(float(rows[0]["standard_error"]), 2.0)
+        self.assertAlmostEqual(float(rows[0]["ci_lower"]), 0.0)
+        self.assertAlmostEqual(float(rows[0]["ci_upper"]), 2.0)
+        self.assertAlmostEqual(float(rows[1]["beta"]), 0.35355339059327373)
+        for row in rows[2:]:
+            self.assertEqual(tuple(row[column] for column in ("beta", "standard_error", "ci_lower", "ci_upper")),
+                             ("", "", "", ""))
+        self.assertEqual(record["rows_scaled"], 2)
+        self.assertEqual(record["rows_blanked_no_frequency"], 2)
+        self.assertEqual(record["rows_written"], 4)
+
+    def test_linear_0_1_uses_the_reviewed_case_fraction(self) -> None:
+        source = self.write_source([
+            dict(beta="0.15", standard_error="0.3", ci_lower="-0.15", ci_upper="0.45",
+                 effect_allele_frequency="0.2", p_value="0.05", rsid="rs1", n="100", z_score="0.5",
+                 chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G"),
+        ])
+        record, rows = self.repair(source, "linear_0_1", "25", "75")
+        # k=1/4, so the multiplier is 16/3 and the four worked values are 0.8, 1.6, -0.8 and 2.4.
+        for column, expected in (("beta", 0.8), ("standard_error", 1.6), ("ci_lower", -0.8), ("ci_upper", 2.4)):
+            self.assertAlmostEqual(float(rows[0][column]), expected)
+        self.assertEqual(record["rows_scaled"], 1)
+        self.assertEqual(record["case_fraction"], 0.25)
+
+    def test_scale_repairs_refuse_an_odds_ratio_effect(self) -> None:
+        for repair in ("per_genotype_sd", "linear_0_1"):
+            with self.subTest(repair=repair):
+                source = self.write_source([
+                    dict(beta="", odds_ratio="1.2", standard_error="0.3", ci_lower="", ci_upper="",
+                         effect_allele_frequency="0.2", p_value="0.05", rsid="rs1", n="100", z_score="",
+                         chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G"),
+                ], name=f"{repair}.h.tsv.gz")
+                before = sha256(source)
+                table = self.write_review([("A1", source, repair, "25", "75", "PMID 1", "reviewed")])
+                code, error = self.invoke(table, self.dir / "refused")
+                self.assertEqual(code, 2)
+                self.assertIn("odds ratio", error)
+                self.assertFalse((self.dir / "refused" / "A1.h.tsv.gz").exists())
+                self.assertEqual(sha256(source), before)
+
+    def test_linear_0_1_refuses_missing_or_zero_counts(self) -> None:
+        source = self.write_source([
+            dict(beta="0.15", standard_error="0.3", ci_lower="", ci_upper="",
+                 effect_allele_frequency="0.2", p_value="0.05", rsid="rs1", n="100", z_score="0.5",
+                 chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G"),
+        ])
+        for cases, controls in (("", "75"), ("25", ""), ("0", "75"), ("25", "0"), ("-1", "75"), ("x", "75")):
+            with self.subTest(cases=cases, controls=controls):
+                table = self.write_review([("A1", source, "linear_0_1", cases, controls, "PMID 1", "reviewed")])
+                code, error = self.invoke(table, self.dir / "refused")
+                self.assertEqual(code, 2)
+                self.assertIn("case and control counts", error)
+
+    def test_repeated_analysis_and_overwriting_an_input_are_refused(self) -> None:
+        source = self.write_source([
+            dict(beta="0.15", standard_error="0.3", ci_lower="", ci_upper="",
+                 effect_allele_frequency="0.2", p_value="0.05", rsid="rs1", n="100", z_score="0.5",
+                 chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G"),
+        ])
+        before = sha256(source)
+        repeated = self.write_review([
+            ("A1", source, "se_from_p", "", "", "PMID 1", "first"),
+            ("A1", source, "linear_0_1", "25", "75", "PMID 1", "second"),
+        ])
+        code, error = self.invoke(repeated, self.dir / "out")
+        self.assertEqual(code, 2)
+        self.assertIn("repeated analysis_id", error)
+        overwrite = self.write_review([("A1", source, "se_from_p", "", "", "PMID 1", "reviewed")])
+        code, error = self.invoke(overwrite, self.dir)
+        self.assertEqual(code, 2)
+        self.assertIn("overwrite the input", error)
+        self.assertEqual(sha256(source), before)
+
+    def test_se_from_p_keeps_rows_it_cannot_derive_and_records_every_kind(self) -> None:
+        source = self.write_source([
+            dict(beta="1.959963984540054", standard_error="0.1", ci_lower="1.7", ci_upper="2.2",
+                 effect_allele_frequency="0.2", p_value="0.05", rsid="rs1", n="1000", z_score="19.6",
+                 chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G"),
+            dict(beta="0.3", standard_error="0.2", ci_lower="0.1", ci_upper="0.5",
+                 effect_allele_frequency="0.3", p_value="0", rsid="rs2", n="1001", z_score="1.5",
+                 chromosome="2", base_pair_location="20", effect_allele="C", other_allele="T"),
+            dict(beta="0.4", standard_error="0.3", ci_lower="0.2", ci_upper="0.6",
+                 effect_allele_frequency="0.4", p_value="1e-400", rsid="rs3", n="1002", z_score="1.3",
+                 chromosome="3", base_pair_location="30", effect_allele="A", other_allele="C"),
+            dict(beta="0", standard_error="0.4", ci_lower="-0.2", ci_upper="0.2",
+                 effect_allele_frequency="0.25", p_value="0.05", rsid="rs4", n="1003", z_score="0",
+                 chromosome="4", base_pair_location="40", effect_allele="G", other_allele="T"),
+            dict(beta="0.5", standard_error="0.5", ci_lower="0.2", ci_upper="0.8",
+                 effect_allele_frequency="0.35", p_value="1", rsid="rs5", n="1004", z_score="1",
+                 chromosome="5", base_pair_location="50", effect_allele="A", other_allele="T"),
+            dict(beta="0.6", standard_error="0.6", ci_lower="0.3", ci_upper="0.9",
+                 effect_allele_frequency="0.45", p_value="not-a-number", rsid="rs6", n="1005", z_score="1",
+                 chromosome="6", base_pair_location="60", effect_allele="C", other_allele="G"),
+        ])
+        original = list(csv.DictReader(gzip.open(source, "rt"), delimiter="\t"))
+        original_sha = sha256(source)
+        record, rows = self.repair(source)
+
+        self.assertEqual(len(rows), len(original))
+        self.assertEqual((rows[0]["standard_error"], rows[0]["ci_lower"], rows[0]["ci_upper"]), ("", "", ""))
+        for index in range(1, len(rows)):
+            self.assertEqual(
+                tuple(rows[index][column] for column in ("standard_error", "ci_lower", "ci_upper")),
+                tuple(original[index][column] for column in ("standard_error", "ci_lower", "ci_upper")),
+            )
+        for before, after in zip(original, rows):
+            self.assertEqual(tuple(after[column] for column in UNCHANGED),
+                             tuple(before[column] for column in UNCHANGED))
+        self.assertEqual(record["rows_read"], 6)
+        self.assertEqual(record["rows_written"], 6)
+        self.assertEqual(record["rows_lost"], 0)
+        self.assertEqual(record["se_blanked"], 1)
+        self.assertEqual(record["se_retained_p_zero"], 2)
+        self.assertEqual(record["se_retained_beta_zero"], 1)
+        self.assertEqual(record["se_retained_invalid_p"], 2)
+        self.assertEqual(record["source_sha256"], original_sha)
+        self.assertEqual(record["output_sha256"], sha256(self.dir / "out" / "A1.h.tsv.gz"))
+        self.assertEqual((record["fault"], record["repair"]), ("rounded_se", "se_from_p"))
+        self.assertEqual((record["source"], record["reason"]), ("PMID 1", "reviewed fault"))
+        self.assertEqual(record["repair_tool_version"], source_repair.REPAIR_TOOL_VERSION)
+
+        # The engine's own precedence rule derives the intended SE on the blanked row,
+        # and still prefers the reported SE where P is zero (stores#643).
+        with gzip.open(self.dir / "out" / "A1.h.tsv.gz", "rt") as handle:
+            header = handle.readline().rstrip("\n").split("\t")
+            first = dict(zip(header, handle.readline().rstrip("\n").split("\t")))
+            second = dict(zip(header, handle.readline().rstrip("\n").split("\t")))
+        effect = resolve_effect_source(header)
+        derived = row_statistics(effect, RowCells(effect=float(first["beta"]), p_value=float(first["p_value"])))
+        kept = row_statistics(effect, RowCells(
+            effect=float(second["beta"]), standard_error=float(second["standard_error"]),
+            ci_lower=float(second["ci_lower"]), ci_upper=float(second["ci_upper"]), p_value=0.0,
+        ))
+        self.assertAlmostEqual(derived.beta, 1.959963984540054)
+        self.assertAlmostEqual(derived.se, 1.0)
+        self.assertTrue(derived.se_from_p_value)
+        self.assertEqual(kept.se, 0.2)
+        self.assertFalse(kept.se_from_p_value)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
