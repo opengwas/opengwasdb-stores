@@ -64,7 +64,13 @@ REPAIRS = {
     "neff_z_to_log_or": "effect_written_as_z_over_sqrt_2pq_neff",
     "per_genotype_sd_standardised": "per_genotype_sd_and_standardised_phenotype",
     "per_genotype_sd_lmor": "per_genotype_sd_through_lmor",
+    "reverse_effects": "effects_for_the_other_allele",
+    "reverse_common_allele": "effects_for_the_minor_allele",
+    "reverse_swapped_z": "z_kept_its_sign_when_alleles_were_swapped",
 }
+#: Repairs that turn an effect round, for the allele the row states (#640, #652). They change
+#: a beta's or z-score's sign, or invert an odds ratio, and nothing else; the SE and P stand.
+REVERSALS = ("reverse_effects", "reverse_common_allele", "reverse_swapped_z")
 #: Repairs whose factor or guard reads the reviewed case and control counts: the copies'
 #: contract's, whose receipts record the case fraction (``ogstores.bundle.COUNTED_REPAIRS``).
 COUNTED = tuple(COUNTED_REPAIRS)
@@ -77,7 +83,7 @@ COUNT_NAMES = (
     "se_retained_invalid_p", "se_retained_no_effect", "rows_scaled",
     "rows_blanked_no_frequency", "intervals_blanked_not_beta_scale",
     "se_retained_multiple_cohorts", "neff_precision_rows", "se_retained_no_derived_se",
-    "rows_kept_unusable",
+    "rows_kept_unusable", "rows_reversed", "rows_blanked_near_half",
 )
 #: The engine's missing cells (``opengwasdb.stats.MISSING_STATISTICS``), after trimming.
 MISSING_TOKENS = (b"", b".", b"NA", b"NaN", b"nan", b"None")
@@ -106,6 +112,11 @@ NEFF_TOLERANCE = 0.15
 #:   is then 1/(k(1-k)), within 5%.
 #: Both are first-order and overshoot for a very strong effect (the review's README).
 SE_SQRT_N_TOLERANCE = 0.05
+#: Which allele was the minor one in the study's own sample is not known this close to 0.5.
+NEAR_HALF = 0.02
+#: The GWAS Catalog's harmonisation codes for a row whose alleles it swapped: it reversed beta
+#: and the frequency there, and in the files this repair is for, not the z-score.
+SWAPPED_CODES = (6, 8, 11, 13)
 BAND_BYTES = 8 << 20
 READ_BYTES = 4 << 20
 #: A numeric cell longer than this is gathered cell by cell rather than as a fixed-width array.
@@ -211,7 +222,15 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
         columns["beta"] = beta
     if odds_ratio is not None:
         columns["odds_ratio"] = odds_ratio
-    if beta is None and odds_ratio is None and _spelled(names, Z_SPELLINGS) is not None:
+    z = _spelled(names, Z_SPELLINGS) if beta is None and odds_ratio is None else None
+    if repair == "reverse_swapped_z":
+        if z is None:
+            raise RepairError("reverse_swapped_z: the engine reads its beta or odds_ratio, not its z-score")
+        found = [index for index, cell in enumerate(names) if cell == "hm_code"]
+        if len(found) != 1:
+            raise RepairError(f"the source has {'no' if not found else 'more than one'} hm_code column")
+        return Plan(repair, len(names), factor, {**columns, "z": z, "hm_code": found[0]})
+    if z is not None:
         raise RepairError("the effect is a z-score, from which the engine derives beta and SE; no repair applies")
 
     def need(*wanted: str) -> None:
@@ -227,6 +246,11 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
             raise RepairError("the source has neither beta nor odds_ratio")
     elif repair in (*GENOTYPE_SD, "neff_z_to_log_or"):
         need("beta", "standard_error", "effect_allele_frequency")
+    elif repair in REVERSALS:
+        if beta is None and odds_ratio is None:
+            raise RepairError("the source has neither beta nor odds_ratio")
+        if repair == "reverse_common_allele":
+            need("effect_allele_frequency")
     else:
         need("beta", "standard_error")
     return Plan(repair, len(names), factor, columns)
@@ -362,6 +386,23 @@ class _Edits:
         self.starts.append(start[rows])
         self.ends.append(end[rows])
         self.values.extend([b"%.17g" % value for value in scaled.tolist()])
+
+    def write(self, column: int, rows: np.ndarray, values: np.ndarray) -> None:
+        """Write ``values`` at ``rows``, with enough digits to round-trip."""
+        self.scale(column, rows, values, 1.0)
+
+    def negate(self, column: int, rows: np.ndarray) -> None:
+        """Change only the sign of each number at ``rows``: its digits stay the source's."""
+        start, end = self.lines.span(column)
+        buf = self.lines.buf
+        first = np.flatnonzero(rows & (end > start))
+        at = start[first]
+        while (padded := buf[at] == 0x20).any():
+            at = at + padded
+        minus, plus = buf[at] == 0x2D, buf[at] == 0x2B
+        self.starts.append(at)
+        self.ends.append(at + (minus | plus))
+        self.values.extend(np.where(minus, b"", b"-").tolist())
 
     def apply(self) -> bytes:
         """The band with each replaced cell spliced in, every other byte as it was."""
@@ -537,6 +578,63 @@ def _scale(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> 
     return variances
 
 
+def _reverse(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> None:
+    """Turn effects round where the review says they are for the allele the row does not state."""
+    if plan.repair == "reverse_swapped_z":
+        z, _ = lines.numbers(plan.columns["z"])
+        code, _ = lines.numbers(plan.columns["hm_code"])
+        unknown = np.flatnonzero(np.isfinite(z) & ~np.isfinite(code))
+        if unknown.size:
+            raise RepairError(f"line {lines.first_line + int(unknown[0])} has a z-score and no hm_code")
+        rows = np.isfinite(z) & (z != 0) & np.isin(code, SWAPPED_CODES)
+        edits.negate(plan.columns["z"], rows)
+        counts["rows_reversed"] = int(rows.sum())
+        return
+    rows = np.ones(lines.rows, bool)
+    if plan.repair == "reverse_common_allele":
+        frequency, _ = lines.numbers(plan.columns["effect_allele_frequency"])
+        usable = np.isfinite(frequency) & (frequency > 0) & (frequency < 1)
+        # Not `<= NEAR_HALF` on the difference: 0.52 - 0.5 is a hair more than 0.02.
+        near = usable & (frequency >= 0.5 - NEAR_HALF) & (frequency <= 0.5 + NEAR_HALF)
+        for name in ("beta", "odds_ratio", "standard_error", "ci_lower", "ci_upper"):
+            edits.blank(plan.at(name), near | ~usable)
+        counts["rows_blanked_no_frequency"] = int((~usable).sum())
+        counts["rows_blanked_near_half"] = int(near.sum())
+        rows = usable & ~near & (frequency > 0.5)
+    effect, from_ratio, ratio = _effect(lines, plan)
+    present = np.zeros(lines.rows, bool)
+    bounds = {}
+    for name in ("ci_lower", "ci_upper"):
+        bounds[name] = np.full(lines.rows, np.nan)
+        if plan.at(name) is not None:
+            bounds[name], missing = lines.numbers(plan.at(name))
+            present |= ~missing
+    low, high = bounds["ci_lower"], bounds["ci_upper"]
+    on_beta = rows & ~from_ratio & _interval_gives_se(effect, low, high)
+    on_ratio = rows & from_ratio & _interval_gives_se(effect, low, high, ratio)
+    if plan.at("beta") is not None:
+        beta, _ = lines.numbers(plan.at("beta"))
+        edits.negate(plan.at("beta"), rows & np.isfinite(beta) & (beta != 0))
+    if plan.at("odds_ratio") is not None:
+        # Beside a beta too: left as it was, it would contradict it.
+        inverted = rows & np.isfinite(ratio) & (ratio > 0)
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            reciprocal = 1.0 / ratio
+        if not np.isfinite(reciprocal[inverted]).all():
+            raise RepairError(f"{plan.repair}: an odds ratio is too small to invert")
+        edits.write(plan.at("odds_ratio"), inverted, reciprocal)
+    if (on_beta | on_ratio).any():
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            edits.write(plan.at("ci_lower"), on_beta | on_ratio, np.where(on_ratio, 1.0 / high, -high))
+            edits.write(plan.at("ci_upper"), on_beta | on_ratio, np.where(on_ratio, 1.0 / low, -low))
+    # An interval on neither scale of its own effect cannot be turned round.
+    dropped = rows & present & np.isfinite(effect) & ~on_beta & ~on_ratio
+    for name in ("ci_lower", "ci_upper"):
+        edits.blank(plan.at(name), dropped)
+    counts["intervals_blanked_not_beta_scale"] = int(dropped.sum())
+    counts["rows_reversed"] = int((rows & np.isfinite(effect) & (effect != 0)).sum())
+
+
 def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
     """Repair one band of whole data lines and compress it as one gzip member."""
     lines = _Lines(band, plan, first_line)
@@ -547,6 +645,8 @@ def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
     if lines.rows:
         if plan.repair.startswith("se_from_p"):
             _se_from_p(lines, plan, edits, counts)
+        elif plan.repair in REVERSALS:
+            _reverse(lines, plan, edits, counts)
         else:
             variances = _scale(lines, plan, edits, counts)
     member = zlib.compress(edits.apply(), COMPRESS_LEVEL, wbits=31)

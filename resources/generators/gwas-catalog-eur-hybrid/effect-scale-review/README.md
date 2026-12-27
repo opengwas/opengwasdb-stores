@@ -9,6 +9,7 @@ What the owner decided for each Analysis whose effects were in doubt (#643), and
 | `genotype-sd.tsv` | 68 Analyses (49 published, 19 candidates) whose effects are per standard deviation of genotype |
 | `candidates-linear.tsv` | the 45 splice candidates converted from linear on 0/1, with the counts that set each factor |
 | `rescale-ogs-00011.tsv` | the 224 Analyses approved for `opengwasdb rescale-effects`, in the format it reads |
+| `directions.tsv` | 28 published Analyses whose effects are for the wrong allele, or that copy one removed: 16 rebuilt, 12 removed (#652) |
 | `joint-tests.tsv` | the 33 joint tests the owner removed on 27 December 2026, frozen as decided |
 | `sd-labelled.tsv` | the owner's review of 26 December 2026 of the 187 Analyses labelled `sd`, as #643 gives it: true scale, basis and counts. Two need rebuilding from source rather than rescaling, GCST90295971 and GCST90827693, whose rescaled SEs are too large to store; GCST90292553, per SD of genotype, was then removed (`genotype-sd.tsv`) |
 

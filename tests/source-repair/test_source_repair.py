@@ -102,6 +102,80 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual(record["rows_blanked_no_frequency"], 2)
         self.assertEqual(record["rows_written"], 4)
 
+    def reversal_row(self, **cells: str) -> dict[str, str]:
+        return {**dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G", rsid="rs1",
+                       n="1000", p_value="0.01", effect_allele_frequency="0.3"), **cells}
+
+    def test_reverse_effects_turns_every_effect_and_its_interval_round(self) -> None:
+        source = self.write_source([
+            self.reversal_row(beta="0.250", standard_error="0.10", ci_lower="0.054", ci_upper="0.446", z_score="2.5"),
+            self.reversal_row(beta="-1.5e-3", standard_error="0.10"),
+            self.reversal_row(beta="+0.5", standard_error="0.10"),
+            self.reversal_row(beta="0", standard_error="0.10"),
+            self.reversal_row(beta="NA", standard_error="0.10"),
+            self.reversal_row(odds_ratio="1.25", standard_error="0.10", ci_lower="1.0", ci_upper="1.6"),
+            # An interval on neither scale of its effect cannot be turned round, so it goes.
+            self.reversal_row(beta="0.250", odds_ratio="1.284", standard_error="0.10", ci_lower="1.05", ci_upper="1.56"),
+        ])
+        record, rows = self.repair(source, "reverse_effects")
+        # A beta changes only its sign: the source's digits stay.
+        self.assertEqual([row["beta"] for row in rows], ["-0.250", "1.5e-3", "-0.5", "0", "NA", "", "-0.250"])
+        self.assertEqual((float(rows[0]["ci_lower"]), float(rows[0]["ci_upper"])), (-0.446, -0.054))
+        self.assertAlmostEqual(float(rows[5]["odds_ratio"]), 0.8)
+        self.assertAlmostEqual(float(rows[5]["ci_lower"]), 0.625)
+        self.assertAlmostEqual(float(rows[5]["ci_upper"]), 1.0)
+        self.assertAlmostEqual(float(rows[6]["odds_ratio"]), 1 / 1.284)
+        self.assertEqual((rows[6]["ci_lower"], rows[6]["ci_upper"]), ("", ""))
+        for row in rows:
+            self.assertEqual((row["standard_error"], row["p_value"], row["effect_allele_frequency"]), ("0.10", "0.01", "0.3"))
+        self.assertEqual((record["repair"], record["fault"]), ("reverse_effects", "effects_for_the_other_allele"))
+        self.assertEqual((record["rows_reversed"], record["intervals_blanked_not_beta_scale"], record["rows_written"]), (5, 1, 7))
+
+    def test_reverse_common_allele_turns_round_only_a_common_stated_allele(self) -> None:
+        cells = dict(beta="0.25", standard_error="0.1", odds_ratio="")
+        source = self.write_source([
+            self.reversal_row(**cells, effect_allele_frequency=frequency)
+            for frequency in ("0.1", "0.479", "0.48", "0.5", "0.52", "0.521", "0.9", "NA", "1")
+        ])
+        record, rows = self.repair(source, "reverse_common_allele")
+        # From 0.48 to 0.52 the sample's minor allele is not known, so the effect is dropped.
+        self.assertEqual([row["beta"] for row in rows], ["0.25", "0.25", "", "", "", "-0.25", "-0.25", "", ""])
+        self.assertEqual([row["standard_error"] for row in rows], ["0.1", "0.1", "", "", "", "0.1", "0.1", "", ""])
+        self.assertEqual((record["rows_reversed"], record["rows_blanked_near_half"], record["rows_blanked_no_frequency"]), (2, 3, 2))
+
+    def write_z_source(self, rows: list[tuple[str, str]], columns=("Zscore", "hm_code")) -> Path:
+        path = self.dir / "A1.h.tsv.gz"
+        with gzip.open(path, "wt", newline="") as handle:
+            handle.write("\t".join(("chromosome", "base_pair_location", "effect_allele", "other_allele", "p_value", "N", *columns)) + "\n")
+            handle.writelines("\t".join(("1", "10", "A", "G", "0.01", "1000", *row)) + "\n" for row in rows)
+        return path
+
+    def test_reverse_swapped_z_turns_round_only_the_rows_the_harmoniser_swapped(self) -> None:
+        codes = ("5", "6", "7", "8", "10", "11", "12", "13", "14", "11.0")
+        source = self.write_z_source([("-1.250", code) for code in codes] + [("0.97", "11"), ("NA", "NA")])
+        record, rows = self.repair(source, "reverse_swapped_z")
+        self.assertEqual([row["Zscore"] for row in rows],
+                         ["-1.250", "1.250", "-1.250", "1.250", "-1.250", "1.250", "-1.250", "1.250", "-1.250", "1.250", "-0.97", "NA"])
+        self.assertEqual((record["rows_reversed"], record["rows_written"]), (6, 12))
+
+    def test_a_z_repair_refuses_a_file_it_would_not_change_or_cannot_read(self) -> None:
+        review = lambda path, repair: self.write_review([("A1", path, repair, "", "", "PMID 1", "reviewed")])
+        held_as_beta = self.write_source([self.reversal_row(beta="0.1", standard_error="0.1", z_score="1")], "beta.h.tsv.gz")
+        for path, repair, message in (
+            (held_as_beta, "reverse_swapped_z", "the engine reads its beta or odds_ratio, not its z-score"),
+            (self.write_z_source([("1.5",)], ("Zscore",)), "reverse_swapped_z", "no hm_code column"),
+        ):
+            with self.subTest(message=message):
+                code, error = self.invoke(review(path, repair), self.dir / "out")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
+        code, error = self.invoke(review(self.write_z_source([("1.5", "")]), "reverse_swapped_z"), self.dir / "out")
+        self.assertEqual(code, 2)
+        self.assertIn("line 2 has a z-score and no hm_code", error)
+        code, error = self.invoke(review(self.write_z_source([("1.5", "11")]), "reverse_effects"), self.dir / "out")
+        self.assertEqual(code, 2)
+        self.assertIn("the effect is a z-score", error)
+
     def test_only_an_interval_that_encloses_beta_on_its_own_scale_is_scaled(self) -> None:
         common = dict(chromosome="1", base_pair_location="611317", effect_allele="A", other_allele="G",
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")

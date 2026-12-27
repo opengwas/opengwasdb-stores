@@ -814,7 +814,7 @@ conversion or hold, and a reviewed scale decision does not settle a hits hold.
 
 ## Repairing a reviewed source fault
 
-ADR 0046 §9's seven source repairs run before resolution:
+The reviewed source repairs run before resolution, ADR 0046 §9's seven and three for effects given for the wrong allele:
 
 ```sh
 pixi run repair-source reviewed-repairs.tsv --out-dir <new directory> --jobs 16
@@ -825,8 +825,10 @@ The reviewed table has exactly `analysis_id`, `source_file`, `repair`, `n_cases`
 `se_from_p` for a rounded SE, `se_from_p_single_cohort` for the same on rows METAL marks with
 `HetPVal` 1, `per_genotype_sd` for an effect per SD of genotype, `per_genotype_sd_standardised`
 for one on a standardised phenotype too, `per_genotype_sd_lmor` for one a per-allele log-odds
-conversion has already scaled, `linear_0_1` for the case-fraction conversion, or
-`neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`.
+conversion has already scaled, `linear_0_1` for the case-fraction conversion,
+`neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`, `reverse_effects` where every
+effect is for the other allele, `reverse_common_allele` where effects are for the minor allele, or
+`reverse_swapped_z` for a z-score that kept its sign where harmonisation swapped the alleles.
 The command keeps the original and writes `<analysis_id>.h.tsv.gz` plus
 `<analysis_id>.repair.json`; the JSON records the fault, review, tool version, both checksums
 and row counts. An Acquisition Manifest for the corrected file carries `fault`, `repair`, its own
