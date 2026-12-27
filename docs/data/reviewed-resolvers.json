@@ -25,7 +25,44 @@
         "Analyses with many hm_code 14 to 16 rows: their counts, and any decision a count gates, could move more than these 40 did.",
         "Any build other than these two, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
       ],
-      "recorded": "2026-12-27"
+      "recorded": "2026-12-27",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-27",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8122646198"
+      }
+    },
+    {
+      "builds": [
+        {
+          "opengwasdb_version": "0.14.1",
+          "opengwasdb_resolver_sha256": "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478",
+          "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"
+        },
+        {
+          "opengwasdb_version": "0.47.0",
+          "opengwasdb_resolver_sha256": "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae",
+          "opengwasdb_commit": "d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe"
+        }
+      ],
+      "reviewed": "Confirmed by the owner, Gibran Hemani (explodecomputer), on 27 December 2026, for opengwas/opengwasdb-stores#643: opengwasdb 0.47.0 resolves as 0.45.0 does, so the comparison of 0.14.1 with 0.45.0 the owner accepted (the review above) extends to 0.47.0, and Increments to OGS-00011 may be resolved by 0.47.0. It rests on the code comparison: no Analysis was resolved again under 0.47.0. This review names only the new pair, 0.14.1 and 0.47.0, so an Increment that recorded the review above still finds it.",
+      "evidence": [
+        "opengwasdb/build/resolve_manifest.py has the same sha256 (0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae) at v0.45.0 (f78ef45b) and v0.47.0 (d538ac5f).",
+        "Of the modules the engine changes from v0.45.0 to v0.47.0 (opengwasdb#614, #615, #616), importing resolve_manifest loads only opengwasdb.admission, whose package now also exports opengwasdb.admission.empty; nothing in the resolve path calls `require_associations`, which only the Dense and Hybrid builders and the splice's recorded routing call. opengwasdb/completion/ and opengwasdb/model/ are byte-identical. The CLI's change is the `rescale-effects` help text.",
+        "No Analysis was resolved again under 0.47.0 for this review: it rests on the code comparison, with the 40-Analysis comparison above as the evidence for 0.45.0.",
+        "The owner's confirmation: https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8128429638."
+      ],
+      "not_covered": [
+        "Everything the review of 0.14.1 against 0.45.0 does not cover.",
+        "Moving between 0.45.0 and 0.47.0: an Increment's receipts are each compared with its Store's, resolved by 0.14.1.",
+        "Any other build, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
+      ],
+      "recorded": "2026-12-27",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-27",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8128429638"
+      }
     }
   ]
 }

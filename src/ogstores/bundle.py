@@ -1874,6 +1874,12 @@ def _check_previous_status(
 # The Validation Record verdicts that give Release Status `validated` (#195,
 # decided 7 Oct 2026): warnings are non-blocking, so they stay in the record.
 VALIDATED_RECORD_STATUSES: frozenset[str] = frozenset({"passed", "passed_with_warnings"})
+#: The Validation Record's list of the effect-scale corrections the Store's releases carry, oldest
+#: first (`correction_review`); the Catalog reads it too (#643).
+EFFECT_SCALE_HISTORY: str = "effect_scale_corrections"
+#: What a `divide_sd` Analysis's new scale is, in the words every reader is given: its SD is the one the
+#: study's SEs imply, never the trait's own (opengwasdb ADR 0122, decision 15; #643).
+DIVIDE_SD_WORDS: str = "per SD, estimated from the study's SEs"
 
 #: The suffix of the release a release that completes its own Store publishes second (ADR 0037).
 COMPLETED_RELEASE_SUFFIX: str = "-completed"
