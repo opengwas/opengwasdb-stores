@@ -698,6 +698,21 @@ class SharedHybridIncrementTests(unittest.TestCase):
         self.assertEqual(candidate_workflow.release_settings_digest(own), receipt["resolver"]["settings_digest"])
 
 
+class ShareCoresTests(unittest.TestCase):
+    """Collections resolve at once, together on the cores one run would use."""
+
+    def test_cores_follow_each_collections_share_and_never_exceed_the_whole(self) -> None:
+        from manifest_generation.generate_candidate import share_cores
+
+        self.assertEqual(share_cores(32, [5, 5]), [16, 16])
+        self.assertEqual(share_cores(32, [300, 5]), [31, 1])
+        self.assertEqual(share_cores(2, [5, 5, 5]), [1, 1, 1])  # one each, even past the whole
+        for cores, sizes in ((7, [3, 4]), (96, [1, 1, 1000]), (1, [9])):
+            shares = share_cores(cores, sizes)
+            self.assertLessEqual(sum(shares), max(cores, len(sizes)))
+            self.assertTrue(all(share >= 1 for share in shares))
+
+
 class TwinChecksumTests(unittest.TestCase):
     """Emit refuses one file under two ids among an Increment's own rows, as among its bundle's."""
 

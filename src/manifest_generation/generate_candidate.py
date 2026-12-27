@@ -100,6 +100,7 @@ import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any, Mapping, Sequence
 
@@ -1278,6 +1279,34 @@ def render_source_collections(rendered: Sequence[tuple[Pipeline, CandidateTables
     return "\n".join(lines) + "\n"
 
 
+def share_cores(cores: int, sizes: Sequence[int]) -> list[int]:
+    """`cores` split over runs of `sizes` Analyses: in proportion, at least one each, and never more in all."""
+    total = sum(sizes) or 1
+    shares = [max(1, cores * size // total) for size in sizes]
+    while sum(shares) > max(cores, len(sizes)):
+        shares[shares.index(max(shares))] -= 1
+    return shares
+
+
+def resolve_concurrently(runs: Sequence[tuple["Pipeline", list]]) -> None:
+    """Resolve each Source Collection's share at once (ADR 0046 §2): each in its own Resolution Area.
+
+    Each run holds its own area's lock and writes its own log and receipt, so they share nothing.
+    Most of a small run is the resolver loading its references, so running them one after another
+    left all but one core idle (S4's real 10-row Increment: 4 and 5 minutes, one after the other).
+    The cores are split by each run's share of the roster, so together they use what one would.
+    """
+    if len(runs) == 1:
+        stage_resolve(*runs[0])
+        return
+    for (source, manifest), cores in zip(runs, share_cores(runs[0][0].cores, [len(m) for _s, m in runs])):
+        source.cores = cores
+    with ThreadPoolExecutor(max_workers=len(runs)) as pool:
+        futures = [pool.submit(stage_resolve, source, manifest) for source, manifest in runs]
+        for future in futures:
+            future.result()
+
+
 def run_shared_increment(pipeline: Pipeline) -> Path | None:
     """``run`` for a shared Hybrid's Increment: each Source Collection's stages, then one Increment Bundle."""
     stage = pipeline.args.stage
@@ -1305,8 +1334,7 @@ def run_shared_increment(pipeline: Pipeline) -> Path | None:
         (source, *stage_prepare(source, shares[source.config.base.source_collection_id])) for source in taking
     ]
     if every or stage == "resolve":
-        for source, manifest, _metadata in prepared:
-            stage_resolve(source, manifest)
+        resolve_concurrently([(source, manifest) for source, manifest, _metadata in prepared])
     if stage in ("prepare", "resolve"):
         return None
     verified = [(source, manifest, metadata, *stage_verify(source, manifest)) for source, manifest, metadata in prepared]
