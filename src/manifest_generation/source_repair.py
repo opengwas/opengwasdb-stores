@@ -36,10 +36,12 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import zlib
 from collections import deque
 from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO, Iterator, Sequence
@@ -731,6 +733,39 @@ def repair_file(review: ReviewedRepair, out_dir: Path, pool: Executor | None = N
     return repair_with_summary(review, out_dir, pool, in_flight)[0]
 
 
+_START: object = None
+
+
+def _keep_start(barrier: object) -> None:
+    """Each worker's initializer: hold the barrier every worker meets before any band."""
+    global _START
+    _START = barrier
+
+
+def _started(_: int) -> int:
+    _START.wait(120)  # type: ignore[attr-defined]
+    return os.getpid()
+
+
+def start_pool(jobs: int) -> ProcessPoolExecutor:
+    """A pool whose ``jobs`` processes have all started, imported and met at a barrier.
+
+    Workers are spawned on demand, and one that is up early could otherwise take
+    every band while the rest are still importing numpy. ``jobs`` tasks that each
+    wait at a ``jobs``-party barrier can only all run on ``jobs`` distinct processes.
+    """
+    context = multiprocessing.get_context("forkserver")
+    pool = ProcessPoolExecutor(jobs, mp_context=context, initializer=_keep_start,
+                               initargs=(context.Barrier(jobs),))
+    try:
+        if len(set(pool.map(_started, range(jobs)))) != jobs:
+            raise RepairError(f"fewer than {jobs} worker processes started")
+    except BaseException:
+        pool.shutdown(cancel_futures=True)
+        raise
+    return pool
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("reviewed", type=Path)
@@ -746,8 +781,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         reviews = read_reviewed(args.reviewed)
         files = max(1, min(len(reviews), args.jobs // 4))
         in_flight = max(2, 2 * args.jobs // files)
-        pool = None if args.jobs == 1 else ProcessPoolExecutor(
-            args.jobs, mp_context=multiprocessing.get_context("forkserver"))
+        pool = None if args.jobs == 1 else start_pool(args.jobs)
         try:
             def run(review: ReviewedRepair) -> dict:
                 began = time.monotonic()
@@ -766,7 +800,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         finally:
             if pool is not None:
                 pool.shutdown(cancel_futures=True)
-    except (RepairError, OSError) as error:
+    except (RepairError, OSError, BrokenProcessPool, threading.BrokenBarrierError) as error:
         print(f"repair-source: {error}", file=sys.stderr)
         return 2
     print(f"repaired {len(records)} file(s); originals kept")
