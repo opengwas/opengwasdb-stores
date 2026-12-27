@@ -513,6 +513,24 @@ class SharedHybridIncrementTests(unittest.TestCase):
         self.assertIsNone(candidate_workflow.receipt_settings_difference(
             bundle_receipt, load_candidate_configuration(self.fixture.config_path, REPO_ROOT)))
 
+    def test_configs_that_agree_with_each_other_but_not_the_bundle_are_refused(self) -> None:
+        """The bundle's receipt and rows hold the admission policy, not the configs (review blocker 1)."""
+        cases = (
+            (lambda d: d["defaults"].update(maf_threshold=0.001), "maf_threshold: the bundle's receipt records"),
+            (lambda d: d.update(quality_checks={"build_eligible_rows": 1000}), "quality_checks: the bundle's receipt records"),
+        )
+        originals = [path.read_text(encoding="utf-8") for path in (self.fixture.config_path, self.legacy_config)]
+        for edit, fragment in cases:
+            with self.subTest(fragment=fragment):
+                for path, text in zip((self.fixture.config_path, self.legacy_config), originals):
+                    path.write_text(text, encoding="utf-8")
+                    _edit_config(path, edit)
+                result = self.shared((*self.ADDED, "ieu-a-1"))
+                self.assertRefused(result, fragment)
+                self.assertIn("admits Analyses otherwise than its bundle did", result.stderr)
+                self.assertRefused(_run_cli(self.fixture, "--increment", "--reason", "one", "--selection",
+                                            str(self.selection(self.ADDED))), fragment)
+
     def test_a_changed_setting_is_still_refused_whatever_the_build(self) -> None:
         _edit_config(self.fixture.config_path, lambda d: d["ancestry_assignment"]["gates"].update(tau=0.4))
         self.assertRefused(_run_cli(self.fixture, "--increment", "--reason", "x", "--selection",

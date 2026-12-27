@@ -411,6 +411,26 @@ class EffectScaleDecisionTests(unittest.TestCase):
         self.assertEqual((row["eaf_source"], row["assigned_ancestry"], row["ancestry_assignment_method"],
                           row["maf_threshold"]), ("reference_panel", "EUR", "source_trusted_no_af", ordinary))
 
+    def test_a_reviewed_override_may_raise_a_panel_floor_never_lower_it(self) -> None:
+        """A wholly filled file keeps 1%, a partly filled one the ordinary floor (ADR 0046 §8)."""
+        header = "analysis_id\tmaf_threshold\treason\n"
+        cases = (("GCST90000003", "0.001", "0.01"), ("GCST90000001", "0.001", None))
+        for analysis_id, lowered, panel_floor in cases:
+            with self.subTest(analysis_id=analysis_id):
+                filled = self.fixture(analysis_id, panel=("GCST90000001", "GCST90000003"), fill_gaps=("GCST90000001",))
+                config = filled.fixture.config_path
+                document = yaml.safe_load(config.read_text())
+                document["defaults"]["maf_threshold"] = 0.005
+                config.write_text(yaml.safe_dump(document))
+                floor = panel_floor or filled.derived()["GCST90000002"].maf_threshold
+                self.assertEqual(floor, panel_floor or "0.005")
+                filled.policy("maf_threshold_overrides", header, f"{analysis_id}\t{lowered}\treviewed (fixture)\n")
+                with self.assertRaisesRegex(CandidateError, rf"{analysis_id}: .*MAF floor of {lowered}, below "
+                                                            rf"the {floor} its panel frequencies keep"):
+                    filled.derived()
+                filled.policy("maf_threshold_overrides", header, f"{analysis_id}\t0.05\treviewed (fixture)\n")
+                self.assertEqual(filled.derived()[analysis_id].maf_threshold, "0.05")
+
     def test_a_repaired_copy_of_a_panel_filled_file_keeps_the_panel_marker(self) -> None:
         """The frequency record sits beside the filled original, so the marker follows the repair's
         lineage: the copy's checksum, its original's, and the record that names that one (#643)."""

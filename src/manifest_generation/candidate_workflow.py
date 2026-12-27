@@ -1679,8 +1679,17 @@ def derive_resolver_manifest(
                 )
             # Only a file with no frequencies of its own takes the 1% floor; one `--fill-gaps`
             # completed keeps the ordinary floor (owner's decision, 27 December 2026; ADR 0046 §8).
-            if row.analysis_id not in config.maf_threshold_overrides and not fill.fill_gaps:
-                maf_threshold = PANEL_MAF_THRESHOLD
+            # A reviewed override may raise that floor, never lower it.
+            floor = config.maf_threshold if fill.fill_gaps else PANEL_MAF_THRESHOLD
+            if row.analysis_id not in config.maf_threshold_overrides:
+                if not fill.fill_gaps:
+                    maf_threshold = PANEL_MAF_THRESHOLD
+            elif floor is not None and not float(maf_threshold) >= float(floor):
+                refusal = refusal or (
+                    f"{row.analysis_id}: release_policy.maf_threshold_overrides gives it a MAF floor of "
+                    f"{maf_threshold}, below the {floor} its panel frequencies keep: a wholly filled file "
+                    "keeps 1% and a partly filled one the ordinary floor (ADR 0046 §8)"
+                )
         manifest.append(
             ResolverRow(
                 analysis_id=row.analysis_id,
@@ -2165,6 +2174,65 @@ def receipt_settings_difference(receipt: Mapping[str, Any], config: CandidateCon
         return None
     return f"the release config's resolver settings ({current}, formula {formula}) are not the ones " \
         f"it was resolved under ({recorded!r})"
+
+
+#: The receipt contract's settings that admit an Analysis, which every Increment keeps from
+#: its bundle (ADR 0045 §1, ADR 0046 §2): files by checksum, never by path.
+PINNED_CONTRACT_KEYS: tuple[str, ...] = (
+    "source_reader_capability", "maf_floor", "gates", "maf_threshold",
+    "maf_filter_exempt_genotyping_technologies", "quality_checks", "extraction_panel_sha256",
+    "ancestry_reference_sha256", "ancestry_groups_sha256", "resolver_variant_reference_sha256",
+    "af_references", "shared_policy_digest",
+)
+
+
+#: A pinned key whose absence is itself a policy: no ``maf_threshold`` is no MAF floor.
+#: Any other key a receipt lacks was not recorded by the code that wrote it.
+_ABSENCE_IS_POLICY: frozenset[str] = frozenset({"maf_threshold"})
+
+
+def _pinned(key: str, value: Any) -> Any:
+    if key == "af_references" and isinstance(value, list):
+        return sorted((r.get("ancestry"), r.get("resource_id"), r.get("sha256")) for r in value if isinstance(r, Mapping))
+    return value
+
+
+def parent_policy_differences(
+    receipt: Mapping[str, Any], analyses_tsv: Path, config: CandidateConfiguration
+) -> list[str]:
+    """Each admission setting in which ``config`` differs from what its bundle records, named.
+
+    The bundle's receipt contract records the gates, floors, Quality Check thresholds and
+    reference checksums (:data:`PINNED_CONTRACT_KEYS`); its ``analyses.tsv`` records the INFO
+    floor each Analysis was admitted under. Configs that agree with each other but not with
+    the bundle are refused: the bundle, not a config, holds the policy its rows met.
+    """
+    recorded = receipt.get("contract")
+    recorded = recorded if isinstance(recorded, Mapping) else {}
+    current = compute_resolution_contract(config)
+    differences = [
+        f"{key}: the bundle's receipt records {_pinned(key, recorded.get(key))!r}, this config gives "
+        f"{_pinned(key, current.get(key))!r}"
+        for key in PINNED_CONTRACT_KEYS
+        if (key in recorded or key in _ABSENCE_IS_POLICY)
+        and _pinned(key, recorded.get(key)) != _pinned(key, current.get(key))
+    ]
+    floors = set()
+    with analyses_tsv.open(newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
+            value = (row.get("info_score_threshold") or "").strip()
+            if value and value.lower() != "nan":
+                floors.add(float(value))
+    try:
+        own = {float(config.info_score_threshold)}
+    except ValueError:
+        own = set()
+    if floors and floors != own:
+        differences.append(
+            f"defaults.info_score_threshold: the bundle's rows were admitted at {sorted(floors)}, this config "
+            f"gives {config.info_score_threshold}"
+        )
+    return differences
 
 
 #: The reviewed comparisons that let a resolver build move (ADR 0045 §1, owner 27 Dec 2026),

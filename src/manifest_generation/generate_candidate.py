@@ -129,6 +129,7 @@ from manifest_generation.candidate_workflow import (
     render_validation_yaml,
     resolver_argv,
     resolver_executable,
+    parent_policy_differences,
     receipt_build,
     receipt_settings_difference,
     release_checkpoint_digest,
@@ -443,6 +444,13 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
         raise CandidateError(
             f"{pipeline.store_id}: {difference.replace('it was resolved under', 'the bundle was resolved under')}; "
             "a new setting is a new Store id (ADR 0045 §1)"
+        )
+    # The admission policy is the bundle's, as its receipt and rows record it (review blocker 1).
+    pinned = parent_policy_differences(bundle_receipt, b.root / "analyses.tsv", pipeline.config)
+    if pinned:
+        raise CandidateError(
+            f"{pipeline.store_id}: the release config admits Analyses otherwise than its bundle did (ADR 0045 §1, "
+            "ADR 0046 §2):\n  - " + "\n  - ".join(pinned)
         )
     # The settings match exactly; the build may move only under a reviewed comparison
     # naming both builds (ADR 0045 §1, owner 27 Dec 2026).
