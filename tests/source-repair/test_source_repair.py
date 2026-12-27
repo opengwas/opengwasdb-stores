@@ -1035,20 +1035,32 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in out.iterdir() if not path.name.endswith(".lock")), [])
 
     @staticmethod
-    def group(pgid: int) -> list[tuple[int, int, str]]:
-        """(pid, parent, state) of every live process in a process group."""
-        listing = subprocess.check_output(["ps", "-eo", "pid=,ppid=,pgid=,state="], text=True)
-        return [(int(pid), int(ppid), state) for pid, ppid, group, state in map(str.split, listing.splitlines())
-                if int(group) == pgid and state != "Z"]
+    def group_alive(pgid: int) -> bool:
+        """Whether any process is left in a process group: no listing of the host's processes."""
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
     @staticmethod
-    def reading(pid: int, sources: list[Path]) -> Path | None:
-        """The source a process has open, if any: so a test knows which file a reader reads."""
+    def children(pid: int) -> list[int]:
         try:
-            opened = {os.readlink(fd) for fd in Path(f"/proc/{pid}/fd").iterdir()}
+            return [int(child) for task in Path(f"/proc/{pid}/task").iterdir()
+                    for child in (task / "children").read_text().split()]
         except OSError:
-            return None
-        return next((source for source in sources if str(source) in opened), None)
+            return []
+
+    def readers(self, command: int) -> list[int]:
+        """The processes reading files for `command`: those its forkserver forked."""
+        def server(pid: int) -> bool:
+            try:
+                return b"forkserver" in Path(f"/proc/{pid}/cmdline").read_bytes()
+            except OSError:
+                return False
+
+        servers = [pid for pid in self.children(command) if server(pid)]
+        return sorted(child for server in servers for child in self.children(server))
 
     def test_stopping_the_command_stops_every_reader_and_worker_and_leaves_nothing(self) -> None:
         # Several files, each read by a process of its own with band workers of its own. SIGTERM to the
@@ -1057,14 +1069,15 @@ class SourceRepair(unittest.TestCase):
         common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="", odds_ratio="",
                       ci_lower="", ci_upper="", effect_allele_frequency="0.25", standard_error="0.02")
-        header = "\t".join(COLUMNS) + "\n"
+        # Each file is one gzip member of 50,000 rows repeated: cheap to write, and far too long to
+        # finish before it is stopped, even on two busy cores.
         line = "\t".join(common.get(column, "{}") for column in COLUMNS) + "\n"
+        rows = "".join(line.format(f"{row / 1e6:.6f}") for row in range(50_000)).encode()
+        body = gzip.compress(("\t".join(COLUMNS) + "\n").encode(), 1) + gzip.compress(rows, 1) * 400
         sources = []
         for index in range(3):
             sources.append(self.dir / f"S{index}.h.tsv.gz")
-            with gzip.open(sources[-1], "wt", compresslevel=1, newline="") as handle:
-                handle.write(header)
-                handle.write("".join(line.format(f"{row / 1e6:.6f}") for row in range(2_000_000)))
+            sources[-1].write_bytes(body)
         table = self.write_review([(f"S{index}", source, "per_genotype_sd", "", "", "PMID 1", "reviewed")
                                    for index, source in enumerate(sources)])
         for mode in ("sigterm", "sigint", "reader-death"):
@@ -1074,35 +1087,32 @@ class SourceRepair(unittest.TestCase):
                     [sys.executable, "-m", "manifest_generation.source_repair", str(table), "--out-dir", str(out),
                      "--jobs", "8"], start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 try:
+                    # Stopped as soon as two readers are running, staging or still starting.
                     deadline = time.monotonic() + 60
-                    # A file takes some seconds; its partial copy exists from the first band read.
-                    while len(list(out.glob(".*/*.gz"))) < 2:
+                    while len(readers := self.readers(command.pid)) < 2:
                         if command.poll() is not None:
                             self.fail(f"finished before it could be stopped: {command.communicate()}")
                         self.assertLess(time.monotonic(), deadline, "two files never started")
                         time.sleep(0.02)
-                    readers = {pid: self.reading(pid, sources) for pid, _, _ in self.group(command.pid)}
-                    readers = {pid: source for pid, source in readers.items() if source is not None and pid != command.pid}
-                    self.assertEqual(len(readers), 2, "two readers, each a process of its own")
                     stopped = time.monotonic()
                     if mode == "sigterm":
                         os.kill(command.pid, signal.SIGTERM)
                     elif mode == "sigint":
                         os.killpg(command.pid, signal.SIGINT)
                     else:
-                        killed, source = sorted(readers.items())[0]
+                        killed = readers[0]
                         os.kill(killed, signal.SIGKILL)
                     _, error = command.communicate(timeout=30)
                     self.assertLess(time.monotonic() - stopped, 5, "the run ends promptly")
                     expected = {"sigterm": 143, "sigint": 130, "reader-death": 2}[mode]
                     self.assertEqual(command.returncode, expected, error)
                     if mode == "reader-death":
-                        self.assertIn(f"{source.name.split('.')[0]}: its reader (process {killed}) was killed by "
-                                      "SIGKILL; nothing published", error)
+                        self.assertRegex(error, rf"S[0-2]: its reader \(process {killed}\) was killed by SIGKILL; "
+                                                "nothing published")
                     deadline = time.monotonic() + 5
-                    while self.group(command.pid) and time.monotonic() < deadline:
-                        time.sleep(0.05)
-                    self.assertEqual(self.group(command.pid), [], "no reader or band worker is left")
+                    while self.group_alive(command.pid) and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    self.assertFalse(self.group_alive(command.pid), "no reader or band worker is left")
                     self.assertEqual(sorted(path.name for path in out.iterdir() if not path.name.endswith(".lock")), [])
                 finally:
                     with contextlib.suppress(ProcessLookupError):

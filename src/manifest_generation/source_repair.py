@@ -32,6 +32,7 @@ other byte, line endings included, is the source's.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import fcntl
 import hashlib
@@ -48,7 +49,7 @@ import threading
 import time
 import zlib
 from collections import deque
-from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import Executor, Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from multiprocessing.connection import Connection
@@ -56,9 +57,8 @@ from pathlib import Path
 from typing import BinaryIO, Iterator, Sequence
 
 import numpy as np
-from scipy import stats as _scipy_stats
+from scipy.special import ndtri
 
-from manifest_generation.effect_scale_screen import MIN_MAF
 from ogstores.bundle import COUNTED_REPAIRS
 
 REPAIR_TOOL_VERSION = "6"
@@ -553,7 +553,7 @@ def _p_derives_se(effect: np.ndarray, p: np.ndarray) -> np.ndarray:
     """
     usable = np.isfinite(p) & (p > 0) & (p < 1) & np.isfinite(effect) & (effect != 0)
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        se = np.abs(effect) / -_scipy_stats.norm.ppf(np.where(usable, p, 0.5) / 2.0)
+        se = np.abs(effect) / -ndtri(np.where(usable, p, 0.5) / 2.0)
     return usable & np.isfinite(se) & (se > 0)
 
 
@@ -639,7 +639,8 @@ def _scale(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> 
                 # The guard's sample: every positive SE, as the source reports it.
                 variances = se[np.isfinite(se) & (se > 0)]
         else:
-            common = (frequency >= MIN_MAF) & (frequency <= 1 - MIN_MAF) & np.isfinite(se) & (se > 0)
+            min_maf = _min_maf()
+            common = (frequency >= min_maf) & (frequency <= 1 - min_maf) & np.isfinite(se) & (se > 0)
             variances = 2 * frequency[common] * (1 - frequency[common]) * se[common] * se[common]
     present = np.zeros(lines.rows, bool)
     bounds = {}
@@ -778,7 +779,7 @@ def _z_to_beta(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int])
         edits.blank(plan.at(name), rows & intervals)
     compared = has_z & np.isfinite(p) & (p > 0) & (p <= 1)
     with np.errstate(divide="ignore", invalid="ignore"):
-        difference = np.abs(np.abs(z) - _scipy_stats.norm.isf(np.where(compared, p, 1.0) / 2.0))
+        difference = np.abs(np.abs(z) - -ndtri(np.where(compared, p, 1.0) / 2.0))
     disagree = compared & ~(difference <= Z_P_DIFFERENCE)
     counts.update(
         rows_scaled=int(rows.sum()), rows_blanked_no_frequency=int((has_z & ~has_frequency).sum()),
@@ -936,6 +937,14 @@ class RepairCancelled(Exception):
     """The run was interrupted: this copy stops and is not published."""
 
 
+def _min_maf() -> float:
+    """The effect-scale screen's common-variant floor, imported when first needed: the screen
+    brings pandas, which a process that repairs bands has no other use for."""
+    from manifest_generation.effect_scale_screen import MIN_MAF
+
+    return MIN_MAF
+
+
 def _stop_if(cancelled: threading.Event | None, analysis_id: str = "") -> None:
     if cancelled is not None and cancelled.is_set():
         raise RepairCancelled(f"{analysis_id}: interrupted; nothing published".lstrip(": "))
@@ -1000,7 +1009,7 @@ def _check_neff(review: ReviewedRepair, variances: np.ndarray) -> dict[str, floa
     """Refuse a file whose SE-implied Neff, over common variants, is not the reviewed counts'."""
     if variances.size == 0:
         raise RepairError(
-            f"{review.analysis_id}: no row with a frequency from {MIN_MAF} to {1 - MIN_MAF} "
+            f"{review.analysis_id}: no row with a frequency from {_min_maf()} to {1 - _min_maf()} "
             "and a positive SE for the Neff guard"
         )
     expected = _neff_expected(review)
@@ -1009,7 +1018,7 @@ def _check_neff(review: ReviewedRepair, variances: np.ndarray) -> dict[str, floa
     difference = abs(observed - expected) / expected
     if difference > NEFF_TOLERANCE:
         raise RepairError(
-            f"{review.analysis_id}: 1/median(2pq SE^2) over frequencies {MIN_MAF} to {1 - MIN_MAF} "
+            f"{review.analysis_id}: 1/median(2pq SE^2) over frequencies {_min_maf()} to {1 - _min_maf()} "
             f"is {observed:.6g}, more than 15% from 4Nk(1-k) = {expected:.6g}"
         )
     return {
@@ -1231,8 +1240,9 @@ def publish(review: ReviewedRepair, out_dir: Path, work: Path, record: dict,
             _refuse_other(review, record_path, completed, {**_identity(review), "source_sha256": record["source_sha256"]})
             return completed, False
         _stop_if(cancelled, review.analysis_id)
-        os.replace(work / output.name, output)
-        os.replace(work / record_path.name, record_path)
+        with _uninterrupted():
+            os.replace(work / output.name, output)
+            os.replace(work / record_path.name, record_path)
         return record, True
 
 
@@ -1246,15 +1256,18 @@ def repair_with_summary(
     is set the copy stops between bands and is not published.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
+    work: Path | None = None
     try:
+        with _uninterrupted():
+            work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
         record, streamed = stage(review, out_dir, work, pool, in_flight, cancelled)
         if streamed is None:
             return record, None
         record, published = publish(review, out_dir, work, record, cancelled)
         return record, streamed if published else None
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
 
 
 def repair_file(review: ReviewedRepair, out_dir: Path, pool: Executor | None = None, in_flight: int = 2) -> dict:
@@ -1301,6 +1314,14 @@ def _started(_: int) -> int:
     return os.getpid()
 
 
+def _forkserver() -> multiprocessing.context.BaseContext:
+    """The forkserver context, its server preloading this module, so a process it forks starts
+    with numpy and this module already imported rather than importing them itself."""
+    context = multiprocessing.get_context("forkserver")
+    context.set_forkserver_preload(["manifest_generation.source_repair"])
+    return context
+
+
 def start_pool(jobs: int) -> ProcessPoolExecutor:
     """A pool whose ``jobs`` processes have all started, imported and met at a barrier.
 
@@ -1308,7 +1329,7 @@ def start_pool(jobs: int) -> ProcessPoolExecutor:
     every band while the rest are still importing numpy. ``jobs`` tasks that each
     wait at a ``jobs``-party barrier can only all run on ``jobs`` distinct processes.
     """
-    context = multiprocessing.get_context("forkserver")
+    context = _forkserver()
     pool = ProcessPoolExecutor(jobs, mp_context=context, initializer=_keep_start,
                                initargs=(context.Barrier(jobs),))
     try:
@@ -1359,7 +1380,7 @@ def supervise(reviews: Sequence[ReviewedRepair], out_dir: Path, files: int, jobs
     fails the run at once, naming its file. However the run ends -- finished, failed,
     interrupted or terminated -- no reader is left running and no staging is left behind.
     """
-    context = multiprocessing.get_context("forkserver")
+    context = _forkserver()
     out_dir.mkdir(parents=True, exist_ok=True)
     queued = deque(reviews)
     running: dict[int, tuple[multiprocessing.process.BaseProcess, ReviewedRepair, Connection, Path]] = {}
@@ -1368,13 +1389,19 @@ def supervise(reviews: Sequence[ReviewedRepair], out_dir: Path, files: int, jobs
         while queued or running:
             while queued and len(running) < files:
                 review = queued.popleft()
-                work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
-                receive, send = context.Pipe(duplex=False)
-                reader = context.Process(target=_stage_alone, args=(review, out_dir, work, jobs, send),
-                                         name=f"repair-source {review.analysis_id}")
-                reader.start()
-                send.close()
-                running[reader.sentinel] = (reader, review, receive, work)
+                with _uninterrupted():
+                    work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
+                    receive, send = context.Pipe(duplex=False)
+                    reader = context.Process(target=_stage_alone, args=(review, out_dir, work, jobs, send),
+                                             name=f"repair-source {review.analysis_id}")
+                    try:
+                        reader.start()
+                    except BaseException:
+                        shutil.rmtree(work, ignore_errors=True)
+                        raise
+                    finally:
+                        send.close()
+                    running[reader.sentinel] = (reader, review, receive, work)
             for sentinel in multiprocessing.connection.wait(list(running)):
                 reader, review, receive, work = running[sentinel]  # type: ignore[index]
                 try:
@@ -1413,28 +1440,39 @@ class Terminated(KeyboardInterrupt):
     """SIGTERM to the command: stopped as an interrupt is."""
 
 
-def _terminate(signum: int, frame: object) -> None:
-    raise Terminated
+#: The signals held back while the command is in a section that must finish (`_uninterrupted`):
+#: ``None`` outside one, else those that arrived in it.
+_HELD: list[int] | None = None
 
 
-def _wait(futures: list[Future], cancelled, on_result) -> list[dict]:
-    """Each future's record, in order; on an interrupt, nothing queued starts and running copies publish nothing."""
-    records = []
+def _stop(signum: int, frame: object) -> None:
+    """The command's SIGINT and SIGTERM: stop at once, unless in a section that must finish."""
+    if _HELD is not None:
+        _HELD.append(signum)
+        return
+    raise Terminated if signum == signal.SIGTERM else KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def _uninterrupted() -> Iterator[None]:
+    """Hold SIGINT and SIGTERM until the section ends, then stop as the first one asks.
+
+    Making a staging directory and recording it, so that it is removed however the run
+    ends, and the two renames that publish a copy, are not cut in half by an interrupt
+    (an interrupt that arrived while the command started a thread once left a staging
+    directory behind). Without the command's own handlers (`main`) it holds nothing.
+    """
+    global _HELD
+    if signal.getsignal(signal.SIGINT) is not _stop or _HELD is not None:
+        yield
+        return
+    _HELD = []
     try:
-        for future in futures:
-            # Timed waits let the main thread run its SIGINT handler promptly.
-            while True:
-                try:
-                    records.append(on_result(future.result(timeout=0.25)))
-                    break
-                except TimeoutError:
-                    continue
-    except KeyboardInterrupt:
-        cancelled.set()
-        for future in futures:
-            future.cancel()
-        raise
-    return records
+        yield
+    finally:
+        held, _HELD = _HELD, None
+    if held:
+        _stop(held[0], None)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1448,10 +1486,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
-    cancelled = threading.Event()
-    # Only the main thread may take a signal; a caller in another thread keeps SIGTERM's default.
-    terminating = threading.current_thread() is threading.main_thread()
-    previous = signal.signal(signal.SIGTERM, _terminate) if terminating else None
+    # Only the main thread may take a signal; a caller in another thread keeps the defaults.
+    stopping = threading.current_thread() is threading.main_thread()
+    previous = {signum: signal.signal(signum, _stop) for signum in (signal.SIGINT, signal.SIGTERM)} if stopping else {}
     try:
         reviews = read_reviewed(args.reviewed)
         files = max(1, min(len(reviews), args.jobs // 4))
@@ -1463,20 +1500,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         if files > 1:
             records = supervise(reviews, args.out_dir, files, args.jobs // files, printed)
         else:
+            # One file at a time, in this thread: an interrupt stops it where it is, and its
+            # staging goes as the stack unwinds.
             pool = None if args.jobs == 1 else start_pool(args.jobs)
             try:
-                def run(review: ReviewedRepair) -> tuple[dict, dict[str, object]]:
+                records = []
+                for review in reviews:
                     began = time.monotonic()
-                    record, streamed = repair_with_summary(review, args.out_dir, pool, max(2, 2 * args.jobs), cancelled)
-                    return record, _summary(review, record, streamed, began)
-
-                with ThreadPoolExecutor(1) as threads:
-                    records = _wait([threads.submit(run, review) for review in reviews], cancelled, printed)
+                    record, streamed = repair_with_summary(review, args.out_dir, pool, max(2, 2 * args.jobs))
+                    records.append(printed((record, _summary(review, record, streamed, began))))
             finally:
                 if pool is not None:
                     pool.shutdown(cancel_futures=True)
     except KeyboardInterrupt as stop:
-        cancelled.set()
         how = "terminated" if isinstance(stop, Terminated) else "interrupted"
         print(f"repair-source: {how}; files not finished were not published", file=sys.stderr)
         return 143 if isinstance(stop, Terminated) else 130
@@ -1484,8 +1520,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"repair-source: {error}", file=sys.stderr)
         return 2
     finally:
-        if terminating:
-            signal.signal(signal.SIGTERM, previous)
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
     print(f"repaired {len(records)} file(s); originals kept")
     return 0
 
