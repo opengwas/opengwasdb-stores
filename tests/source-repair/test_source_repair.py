@@ -635,6 +635,63 @@ class SourceRepair(unittest.TestCase):
         self.assertIsNone(statistics[0].beta, "the blanked row has no effect left for the engine to read")
         self.assertAlmostEqual(statistics[1].beta, 0.25 / math.sqrt(0.5))
 
+    def test_per_genotype_sd_lmor_matches_the_worked_check(self) -> None:
+        # GCST009979's rs11515172-C: -0.0830 per SD of genotype at frequency 0.239, put through a
+        # log-odds conversion meant for per-allele effects, is -0.0641 per allele in log odds.
+        row = dict(chromosome="9", base_pair_location="11256041", effect_allele="C", other_allele="T",
+                   beta="-0.0829907876223012", odds_ratio="0.92036", standard_error="0.0150918579668724",
+                   ci_lower="0.893534", ci_upper="0.947991", effect_allele_frequency="0.238574",
+                   p_value="3.81856335045978e-08", rsid="rs11515172", n="", z_score="", HetPVal="")
+        source = self.write_source([row], "lmor.h.tsv.gz")
+        record, rows = self.repair(source, "per_genotype_sd_lmor", "29475", "63482")
+        k = 29475 / (29475 + 63482)
+        factor = math.sqrt(k * (1 - k)) / math.sqrt(2 * 0.238574 * (1 - 0.238574))
+        self.assertEqual(round(float(rows[0]["beta"]), 4), -0.0641)
+        self.assertAlmostEqual(float(rows[0]["beta"]), -0.0829907876223012 * factor, places=15)
+        self.assertAlmostEqual(float(rows[0]["standard_error"]), 0.0150918579668724 * factor, places=15)
+        self.assertEqual((rows[0]["ci_lower"], rows[0]["ci_upper"]), ("", ""), "the interval is on the OR scale")
+        self.assertEqual(record["case_fraction"], k)
+        # SE x sqrt(N) is 4.601 against 1/(k(1-k)) = 4.618.
+        self.assertAlmostEqual(record["se_sqrt_n_expected"], 1 / (k * (1 - k)))
+        self.assertAlmostEqual(record["se_sqrt_n_observed"], 0.0150918579668724 * math.sqrt(29475 + 63482))
+        self.assertEqual(record["se_sqrt_n_rows"], 1)
+
+    def test_per_genotype_sd_standardised_also_undoes_the_standardised_phenotype(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      odds_ratio="", ci_lower="0.03", ci_upper="0.07", p_value="1e-6", rsid="rs1", n="",
+                      z_score="", HetPVal="")
+        # 2,500 cases and 7,500 controls: SE x sqrt(10,000) = 1, as a standardised phenotype gives.
+        source = self.write_source([
+            dict(common, beta="0.05", standard_error="0.01", effect_allele_frequency="0.5"),
+            dict(common, beta="0.05", standard_error="0.01", effect_allele_frequency="NA"),
+        ], "standardised.h.tsv.gz")
+        record, rows = self.repair(source, "per_genotype_sd_standardised", "2500", "7500")
+        factor = 1 / (math.sqrt(0.5) * math.sqrt(0.25 * 0.75))
+        for column, value in (("beta", 0.05), ("standard_error", 0.01), ("ci_lower", 0.03), ("ci_upper", 0.07)):
+            self.assertAlmostEqual(float(rows[0][column]), value * factor)
+        self.assertEqual((rows[1]["beta"], rows[1]["standard_error"]), ("", ""))
+        self.assertEqual((record["rows_scaled"], record["rows_blanked_no_frequency"]), (1, 1))
+        self.assertEqual((record["case_fraction"], record["se_sqrt_n_expected"]), (0.25, 1.0))
+        self.assertAlmostEqual(record["se_sqrt_n_observed"], 1.0)
+
+    def test_the_genotype_sd_guards_refuse_an_se_off_by_more_than_five_percent(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      beta="0.05", odds_ratio="", ci_lower="", ci_upper="", effect_allele_frequency="0.5",
+                      p_value="1e-6", rsid="rs1", n="", z_score="", HetPVal="")
+        # N = 10,000 and k = 1/4: the standardised guard wants SE 0.01, the LMOR one 0.01/(3/16).
+        for repair, se in (("per_genotype_sd_standardised", "0.0106"), ("per_genotype_sd_lmor", "0.05")):
+            with self.subTest(repair=repair):
+                source = self.write_source([dict(common, standard_error=se)], f"{repair}-guard.h.tsv.gz")
+                table = self.write_review([("A1", source, repair, "2500", "7500", "PMID 1", "reviewed")])
+                code, error = self.invoke(table, self.dir / f"{repair}-refused")
+                self.assertEqual(code, 2)
+                self.assertIn("more than 5%", error)
+                self.assertFalse((self.dir / f"{repair}-refused" / "A1.h.tsv.gz").exists())
+                table = self.write_review([("A1", source, repair, "", "", "PMID 1", "reviewed")])
+                code, error = self.invoke(table, self.dir / f"{repair}-no-counts")
+                self.assertEqual(code, 2)
+                self.assertIn("case and control counts", error)
+
     def test_revised_counts_do_not_reuse_a_receipt(self) -> None:
         common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
                       rsid="rs1", n="200", z_score="", p_value="0.01", HetPVal="", odds_ratio="",

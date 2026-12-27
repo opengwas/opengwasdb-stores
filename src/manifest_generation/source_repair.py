@@ -61,7 +61,13 @@ REPAIRS = {
     "per_genotype_sd": "per_genotype_sd",
     "linear_0_1": "linear_0_1",
     "neff_z_to_log_or": "effect_written_as_z_over_sqrt_2pq_neff",
+    "per_genotype_sd_standardised": "per_genotype_sd_and_standardised_phenotype",
+    "per_genotype_sd_lmor": "per_genotype_sd_through_lmor",
 }
+#: Repairs whose factor or guard reads the reviewed case and control counts.
+COUNTED = ("linear_0_1", "neff_z_to_log_or", "per_genotype_sd_standardised", "per_genotype_sd_lmor")
+#: Repairs that divide by sqrt(2p(1-p)) row by row, then multiply by a constant from k.
+GENOTYPE_SD = ("per_genotype_sd", "per_genotype_sd_standardised", "per_genotype_sd_lmor")
 REVIEW_COLUMNS = ("analysis_id", "source_file", "repair", "n_cases", "n_controls", "source", "reason")
 COUNT_NAMES = (
     "rows_read", "rows_written", "rows_lost", "se_blanked", "se_retained_p_zero",
@@ -86,6 +92,18 @@ NEFF_FACTOR = 2.0
 #: The engine's 97.5% normal quantile (``opengwasdb.stats.Z_975``), which a 95% interval spans twice.
 Z_975 = 1.959963984540054
 NEFF_TOLERANCE = 0.15
+#: Owner, 27 December 2026 (#643). An effect per SD of genotype becomes per allele divided by
+#: sqrt(2p(1-p)). Two more constants follow from the case fraction k:
+#: - per_genotype_sd_standardised: the phenotype was standardised too, so its 0/1 SD
+#:   sqrt(k(1-k)) is put back and the linear effect taken to log odds (ADR 0046 §9's 1/(k(1-k))):
+#:   sqrt(k(1-k)) / (k(1-k)) = 1/sqrt(k(1-k)). A per-SD-of-genotype, per-SD-of-phenotype
+#:   linear SE is 1/sqrt(N) at any frequency, so median(SE) x sqrt(N) must be within 5% of 1.
+#: - per_genotype_sd_lmor: the doubly standardised effect was taken to log odds by a
+#:   conversion for per-allele effects, 1/(k(1-k)) applied to a per-SD-of-phenotype beta; undoing
+#:   the phenotype SD it never had leaves sqrt(k(1-k)): k(1-k) / sqrt(k(1-k)). Its SE x sqrt(N)
+#:   is then 1/(k(1-k)), within 5%.
+#: Both are first-order and overshoot for a very strong effect (the review's README).
+SE_SQRT_N_TOLERANCE = 0.05
 BAND_BYTES = 8 << 20
 READ_BYTES = 4 << 20
 #: A numeric cell longer than this is gathered cell by cell rather than as a fixed-width array.
@@ -133,7 +151,7 @@ def read_reviewed(path: Path) -> list[ReviewedRepair]:
             raise RepairError(f"{row.analysis_id}: unknown repair {row.repair!r}")
         if not row.source.strip() or not row.reason.strip():
             raise RepairError(f"{row.analysis_id}: the review needs a source and a reason")
-        if row.repair in ("linear_0_1", "neff_z_to_log_or"):
+        if row.repair in COUNTED:
             cases, controls = _number(row.n_cases), _number(row.n_controls)
             if not cases > 0 or not controls > 0:
                 raise RepairError(f"{row.analysis_id}: {row.repair} needs positive case and control counts")
@@ -141,7 +159,7 @@ def read_reviewed(path: Path) -> list[ReviewedRepair]:
 
 
 def _case_fraction(review: ReviewedRepair) -> float | None:
-    if review.repair not in ("linear_0_1", "neff_z_to_log_or"):
+    if review.repair not in COUNTED:
         return None
     cases, controls = _number(review.n_cases), _number(review.n_controls)
     return cases / (cases + controls)
@@ -205,7 +223,7 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
             need("HetPVal")
         if beta is None and odds_ratio is None:
             raise RepairError("the source has neither beta nor odds_ratio")
-    elif repair in ("per_genotype_sd", "neff_z_to_log_or"):
+    elif repair in (*GENOTYPE_SD, "neff_z_to_log_or"):
         need("beta", "standard_error", "effect_allele_frequency")
     else:
         need("beta", "standard_error")
@@ -217,7 +235,7 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
 
 @dataclass
 class Band:
-    """One band's compressed copy, its counts and, for the Neff guard, its precision sample."""
+    """One band's compressed copy, its counts and a guard's sample (2pq SE^2 for Neff, else SE)."""
 
     member: bytes
     counts: dict[str, int]
@@ -451,7 +469,7 @@ def _se_from_p(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int])
 
 
 def _scale(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> np.ndarray:
-    """Scale beta, SE and a beta-scale interval; return the Neff guard's precision sample.
+    """Scale beta, SE and a beta-scale interval; return a guard's sample.
 
     A row the engine cannot use as it stands is kept byte for byte and counted.
     A row it can use must stay usable once scaled, or the file is refused.
@@ -463,17 +481,20 @@ def _scale(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> 
     rows = np.ones(lines.rows, bool)
     factor: np.ndarray | float = plan.factor
     variances = np.empty(0)
-    if plan.repair in ("per_genotype_sd", "neff_z_to_log_or"):
+    if plan.repair in (*GENOTYPE_SD, "neff_z_to_log_or"):
         frequency, _ = lines.numbers(plan.at("effect_allele_frequency"))
         usable = np.isfinite(frequency) & (frequency > 0) & (frequency < 1)
-        if plan.repair == "per_genotype_sd":
+        if plan.repair in GENOTYPE_SD:
             rows = usable
             # The odds ratio goes too: with beta blank, the engine would read it on the old scale.
             for name in ("beta", "odds_ratio", "standard_error", "ci_lower", "ci_upper"):
                 edits.blank(plan.at(name), ~usable)
             counts["rows_blanked_no_frequency"] = int((~usable).sum())
             with np.errstate(divide="ignore", invalid="ignore"):
-                factor = 1 / np.sqrt(2 * frequency * (1 - frequency))
+                factor = plan.factor / np.sqrt(2 * frequency * (1 - frequency))
+            if plan.repair != "per_genotype_sd":
+                # The guard's sample: every positive SE, as the source reports it.
+                variances = se[np.isfinite(se) & (se > 0)]
         else:
             common = (frequency >= MIN_MAF) & (frequency <= 1 - MIN_MAF) & np.isfinite(se) & (se > 0)
             variances = 2 * frequency[common] * (1 - frequency[common]) * se[common] * se[common]
@@ -510,7 +531,7 @@ def _scale(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> 
     counts["intervals_blanked_not_beta_scale"] = int(dropped.sum())
     counts["rows_scaled"] = int(rows.sum())
     counts["rows_kept_unusable"] = int(kept.sum())
-    counts["neff_precision_rows"] = len(variances)
+    counts["neff_precision_rows"] = len(variances) if plan.repair == "neff_z_to_log_or" else 0
     return variances
 
 
@@ -702,6 +723,36 @@ def _check_neff(review: ReviewedRepair, variances: np.ndarray) -> dict[str, floa
     }
 
 
+def _se_sqrt_n_expected(review: ReviewedRepair) -> float | None:
+    """What median(SE) x sqrt(N) is for the two genotype-SD repairs that read k, else ``None``."""
+    k = _case_fraction(review)
+    if review.repair == "per_genotype_sd_standardised":
+        return 1.0
+    if review.repair == "per_genotype_sd_lmor":
+        assert k is not None
+        return 1 / (k * (1 - k))
+    return None
+
+
+def _check_se_sqrt_n(review: ReviewedRepair, ses: np.ndarray) -> dict[str, float | int]:
+    """Refuse a file whose median SE x sqrt(N), N the cases and controls, is not the repair's."""
+    if ses.size == 0:
+        raise RepairError(f"{review.analysis_id}: no row with a positive SE for the SE x sqrt(N) guard")
+    expected = _se_sqrt_n_expected(review)
+    assert expected is not None
+    observed = float(np.median(ses)) * math.sqrt(_number(review.n_cases) + _number(review.n_controls))
+    difference = abs(observed - expected) / expected
+    if difference > SE_SQRT_N_TOLERANCE:
+        raise RepairError(
+            f"{review.analysis_id}: median(SE) x sqrt(N) is {observed:.6g}, more than 5% from the "
+            f"{expected:.6g} that {review.repair} implies"
+        )
+    return {
+        "se_sqrt_n_rows": int(ses.size), "se_sqrt_n_observed": observed,
+        "se_sqrt_n_expected": expected, "se_sqrt_n_relative_difference": difference,
+    }
+
+
 def _identity(review: ReviewedRepair) -> dict[str, object]:
     """What makes a finished copy this review's, apart from the source checksum.
 
@@ -712,7 +763,8 @@ def _identity(review: ReviewedRepair) -> dict[str, object]:
         "source_file": str(review.source_file.resolve()), "repair": review.repair,
         "fault": REPAIRS[review.repair], "n_cases": review.n_cases, "n_controls": review.n_controls,
         "source": review.source, "reason": review.reason, "case_fraction": _case_fraction(review),
-        "neff_expected": _neff_expected(review), "repair_tool_version": REPAIR_TOOL_VERSION,
+        "neff_expected": _neff_expected(review), "se_sqrt_n_expected": _se_sqrt_n_expected(review),
+        "repair_tool_version": REPAIR_TOOL_VERSION,
     }
 
 
@@ -784,6 +836,14 @@ def repair_with_summary(
         factor = 1 / (case_fraction * (1 - case_fraction))
     elif review.repair == "neff_z_to_log_or":
         factor = NEFF_FACTOR
+    elif review.repair == "per_genotype_sd":
+        factor = 1.0
+    elif review.repair == "per_genotype_sd_standardised":
+        assert case_fraction is not None
+        factor = 1 / math.sqrt(case_fraction * (1 - case_fraction))
+    elif review.repair == "per_genotype_sd_lmor":
+        assert case_fraction is not None
+        factor = math.sqrt(case_fraction * (1 - case_fraction))
     out_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
     try:
@@ -797,8 +857,11 @@ def repair_with_summary(
         counts = streamed.counts
         if counts["rows_read"] != counts["rows_written"]:
             raise RepairError(f"{review.analysis_id}: the repaired row counts do not account for every input row")
-        neff_record = _check_neff(review, np.concatenate(streamed.variances)) \
-            if review.repair == "neff_z_to_log_or" else {}
+        neff_record: dict[str, float | int] = {}
+        if review.repair == "neff_z_to_log_or":
+            neff_record = _check_neff(review, np.concatenate(streamed.variances))
+        elif review.repair in ("per_genotype_sd_standardised", "per_genotype_sd_lmor"):
+            neff_record = _check_se_sqrt_n(review, np.concatenate(streamed.variances))
         record = {
             "analysis_id": review.analysis_id,
             "fault": REPAIRS[review.repair], "repair": review.repair,

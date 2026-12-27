@@ -818,7 +818,7 @@ conversion or hold, and a reviewed scale decision does not settle a hits hold.
 
 ## Repairing a reviewed source fault
 
-ADR 0046 §9's five source repairs run before resolution:
+ADR 0046 §9's seven source repairs run before resolution:
 
 ```sh
 pixi run repair-source reviewed-repairs.tsv --out-dir <new directory> --jobs 16
@@ -827,8 +827,10 @@ pixi run repair-source reviewed-repairs.tsv --out-dir <new directory> --jobs 16
 The reviewed table has exactly `analysis_id`, `source_file`, `repair`, `n_cases`, `n_controls`,
 `source` and `reason`. One Analysis occurs once, so repairs cannot be combined. `repair` is
 `se_from_p` for a rounded SE, `se_from_p_single_cohort` for the same on rows METAL marks with
-`HetPVal` 1, `per_genotype_sd` for an effect per SD of genotype, `linear_0_1` for the
-case-fraction conversion, or `neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`.
+`HetPVal` 1, `per_genotype_sd` for an effect per SD of genotype, `per_genotype_sd_standardised`
+for one on a standardised phenotype too, `per_genotype_sd_lmor` for one a per-allele log-odds
+conversion has already scaled, `linear_0_1` for the case-fraction conversion, or
+`neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`.
 The command keeps the original and writes `<analysis_id>.h.tsv.gz` plus
 `<analysis_id>.repair.json`; the JSON records the fault, review, tool version, both checksums
 and row counts. An Acquisition Manifest for the corrected file carries `fault`, `repair`, its own
@@ -859,3 +861,7 @@ refuse a file where scaling would leave a usable row without a precision, refuse
 an odds ratio, scale an interval only when it encloses beta, and blank and count any other. `linear_0_1` and `neff_z_to_log_or` require positive
 case and control counts; `neff_z_to_log_or` refuses a file whose SE-implied Neff, over variants
 with frequency 0.05 to 0.95, is more than 15% from the reviewed counts'.
+`per_genotype_sd_standardised` multiplies by `1/(sqrt(2p(1-p)) sqrt(k(1-k)))` and
+`per_genotype_sd_lmor` by `sqrt(k(1-k))/sqrt(2p(1-p))`. Both need the counts and record the case
+fraction, and both refuse a file whose median SE times `sqrt(N)` is more than 5% from 1 or from
+`1/(k(1-k))` respectively. Every repair that reads counts records its case fraction.
