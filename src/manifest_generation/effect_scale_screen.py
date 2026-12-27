@@ -557,6 +557,23 @@ def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Scre
     })
 
 
+def apply_hits_decision(result: Screened, decision: Mapping[str, str] | None) -> Screened:
+    """Settle a reviewed hits hold while preserving its counts and the scale verdict."""
+    if decision is None:
+        return result
+    source, reason = decision["source"].strip(), decision["reason"].strip()
+    if not source or not reason:
+        raise ScreenError(f"{result.analysis_id}: a hits decision needs a source and a reason")
+    if result.hits_status != "hold":
+        raise ScreenError(f"{result.analysis_id}: a hits decision was given without a hits hold")
+    scale_status = result.scale_status or result.status
+    return Screened(**{
+        **asdict(result), "hits_status": "pass", "status": _combined_status(scale_status, "pass"),
+        "scale_status": scale_status,
+        "reason": result.reason + f"; hits reviewed: {reason} ({source})",
+    })
+
+
 def screen(row: Mapping[str, str]) -> Screened:
     evidence, hits = measure_and_hits(Path(row["source_file"]))
     result = judge(row, evidence)
@@ -569,6 +586,8 @@ def main(argv: list[str] | None = None) -> int:
                         "stored_effect_scale, sample_size, n_cases, n_controls[, trait_uri, p_value_test]")  # fmt: skip
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--decisions", type=Path, help="reviewed TSV: analysis_id, scale, source, reason")
+    parser.add_argument("--hits-decisions", type=Path,
+                        help="reviewed TSV settling hits holds: analysis_id, source, reason")
     parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args(argv)
     try:
@@ -582,12 +601,22 @@ def main(argv: list[str] | None = None) -> int:
                 else ()
             )
         }
-        unknown = sorted(set(decided) - {row["analysis_id"] for row in rows})
-        if unknown:
-            raise ScreenError(f"decisions for Analyses not screened: {', '.join(unknown[:5])}")
+        hits_decided = {
+            row["analysis_id"]: row
+            for row in (read_table(args.hits_decisions, ("analysis_id", "source", "reason"))
+                        if args.hits_decisions else ())
+        }
+        ids = {row["analysis_id"] for row in rows}
+        for label, table in (("scale", decided), ("hits", hits_decided)):
+            unknown = sorted(set(table) - ids)
+            if unknown:
+                raise ScreenError(f"{label} decisions for Analyses not screened: {', '.join(unknown[:5])}")
         with ProcessPoolExecutor(args.jobs) as pool:
             results = [
-                apply_decision(result, decided.get(result.analysis_id))
+                apply_hits_decision(
+                    apply_decision(result, decided.get(result.analysis_id)),
+                    hits_decided.get(result.analysis_id),
+                )
                 for result in pool.map(screen, rows, chunksize=4)
             ]
     except (ScreenError, OSError) as error:

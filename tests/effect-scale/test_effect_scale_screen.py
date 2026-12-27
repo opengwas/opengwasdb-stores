@@ -252,7 +252,7 @@ class Screen(unittest.TestCase):
 
     # -- the command ------------------------------------------------------------------
 
-    def run_main(self, rows, decisions=None):
+    def run_main(self, rows, decisions=None, hits_decisions=None):
         def table(name, columns, body):
             with open(self.dir / name, "w", newline="") as handle:
                 writer = csv.writer(handle, delimiter="\t")
@@ -264,6 +264,8 @@ class Screen(unittest.TestCase):
                 "--out", str(self.dir / "out.tsv"), "--jobs", "1"]  # fmt: skip
         if decisions is not None:
             argv += ["--decisions", table("d.tsv", ("analysis_id", "scale", "source", "reason"), decisions)]
+        if hits_decisions is not None:
+            argv += ["--hits-decisions", table("hd.tsv", ("analysis_id", "source", "reason"), hits_decisions)]
         error = io.StringIO()
         with contextlib.redirect_stderr(error), contextlib.redirect_stdout(io.StringIO()):
             code = screen.main(argv)
@@ -271,6 +273,18 @@ class Screen(unittest.TestCase):
             return code, error.getvalue()
         with open(self.dir / "out.tsv", newline="") as handle:
             return code, {row["analysis_id"]: row for row in csv.DictReader(handle, delimiter="\t")}
+
+    def test_a_reviewed_hits_decision_settles_hits_without_changing_the_scale(self) -> None:
+        row = ("A1", str(self.hits_source()), "Height", "log_or", 100_000, 5_000, 95_000)
+        self.assertEqual(self.run_main([row])[1]["A1"]["status"], "hold")
+        code, out = self.run_main([row], hits_decisions=[("A1", "PMID 1", "paper uses the P-based test")])
+        self.assertEqual(code, 0)
+        result = out["A1"]
+        self.assertEqual((result["scale_status"], result["hits_status"], result["status"]),
+                         ("convert", "pass", "convert"))
+        self.assertEqual(result["likely_scale"], "linear_0_1")
+        self.assertEqual((result["hits_disagree_beta_se"], result["hits_disagree_p"]), ("6", "6"))
+        self.assertIn("paper uses the P-based test", result["reason"])
 
     def test_a_reviewed_decision_settles_a_held_analysis(self) -> None:
         held = ("A1", str(self.source(6.6, 100_000)), "Frozen shoulder", "sd", 100_000, "", "")
