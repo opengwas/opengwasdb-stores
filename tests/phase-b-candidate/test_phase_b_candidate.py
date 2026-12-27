@@ -311,6 +311,16 @@ class FixtureBuilder:
             manifest_rows.append(row)
         acquisition_manifest_path = self.acq / "acquisition-manifest.tsv"
         _write_tsv(acquisition_manifest_path, list(ACQUISITION_MANIFEST_HEADER), manifest_rows)
+        # effect-scale-screen's verdict on each file, as it would write it: each declared scale
+        # passes for the bytes it read (ADR 0046 §9). A test of the gate edits a row.
+        designs = {row[0]: row[1] for row in all_rows}
+        screen_path = self.root / "effect-scale-screen.tsv"
+        _write_tsv(screen_path, ["analysis_id", "checksum", "declared_scale", "scale_status"], [
+            {"analysis_id": row["source_analysis_id"], "checksum": row["sha256"],
+             "declared_scale": "log_or" if designs[row["source_analysis_id"]] == "case-control" else "sd",
+             "scale_status": "pass"}
+            for row in manifest_rows if row.get("sha256")
+        ])
 
         table_rows = []
         for analysis_id, design, sample_size, _readiness, _content, n_cases, n_controls in all_rows:
@@ -409,7 +419,7 @@ class FixtureBuilder:
                     },
                 },
             },
-            "release_policy": {"selection_superpopulation": "EUR"},
+            "release_policy": {"selection_superpopulation": "EUR", "effect_scale_screen": str(screen_path)},
             "reference_resources": [
                 {
                     "resource_id": ANCESTRY_RESOURCE_ID,

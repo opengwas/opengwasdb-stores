@@ -800,6 +800,12 @@ pixi run effect-scale-screen analyses.tsv --out effect-scale.tsv --decisions dec
 `n_cases`, `n_controls` and optionally `trait_uri` and `p_value_test`. Leave `hold` and `untested` Analyses off the
 roster until a reviewer has read the paper and added a row to `decisions.tsv` (`analysis_id`,
 `scale`, `source`, `reason`). `convert` gives the factor for beta and SE; it does not rewrite the file.
+Each row's `checksum` is the sha256 of the bytes the screen read. Named as the release's
+`release_policy.effect_scale_screen`, the output is what generation reads before it resolves a new
+Analysis: a `pass` for that checksum and declared scale, or a reviewed decision, or the Store's
+published row for the same file and scale, and nothing else (docs/spec/release-config.md). The full
+config names no screen yet, so a new Analysis there needs an `effect-scale-decisions.tsv` row until
+the splice's files are screened.
 Two holds are not about the scale's name: an SE that ignores allele frequency (`per_genotype_sd`,
 whose factor differs by variant), and an SE rounded so coarsely that its z is better taken from the
 P-value.

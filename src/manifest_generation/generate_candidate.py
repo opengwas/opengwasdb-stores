@@ -92,6 +92,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import shlex
@@ -476,6 +477,42 @@ def admitted_fingerprints(
     return fingerprints
 
 
+def published_sources(store_id: str, registry_root: Path) -> dict[str, tuple[str, str]]:
+    """``analysis_id -> (checksum, stored_effect_scale)`` of each row the Store publishes.
+
+    The release's rows, admitted or excluded, folded with each standing Increment's (a later row
+    replaces an earlier one; a drop removes it). Keyed by ``analysis_id`` and by
+    ``source_analysis_id``, so a shared Hybrid's source-keyed rows find theirs. Empty for a Store
+    not yet registered. An Analysis still on the file and scale of its published row needs no new
+    scale verdict (ADR 0046 §9): a rebuild from source decides it as before, and a re-admission
+    carries new bytes.
+    """
+    if not (registry_root / store_id / "release.yaml").is_file():
+        return {}
+    b = bundle_module.load(store_id, registry_root=registry_root)
+    with b.analyses_path.open(newline="", encoding="utf-8") as handle:
+        rows: dict[str, dict[str, str]] = {
+            row["analysis_id"]: row for row in csv.DictReader(handle, delimiter="\t")
+        }
+    try:
+        increments = increment_module.load(b)
+    except increment_module.IncrementError as exc:
+        raise CandidateError(str(exc)) from exc
+    for inc in increments:
+        if inc.status == "withdrawn":
+            continue
+        for analysis_id in inc.drop_ids:
+            rows.pop(analysis_id, None)
+        rows.update({row["analysis_id"]: row for row in inc.rows()[1]})
+    found: dict[str, tuple[str, str]] = {}
+    for row in rows.values():
+        entry = (row.get("checksum", ""), row.get("stored_effect_scale", ""))
+        found[row["analysis_id"]] = entry
+        if row.get("source_analysis_id"):
+            found.setdefault(row["source_analysis_id"], entry)
+    return found
+
+
 def _recorded_config(b: bundle_module.Bundle) -> str | None:
     """The `--config` of the generate-candidate command the bundle's release.yaml records."""
     commands = (b.release.get("generator") or {}).get("commands") or []
@@ -641,7 +678,9 @@ def stage_prepare(pipeline: Pipeline, listed: Sequence[str] | None = None) -> tu
     rows = read_inventory(pipeline.inventory_path)
     ready_ids = [row.analysis_id for row in rows if row.ready]
     metadata = read_analysis_metadata(pipeline.provenance_path, ready_ids)
-    manifest = derive_resolver_manifest(rows, pipeline.config, metadata)
+    manifest = derive_resolver_manifest(
+        rows, pipeline.config, metadata, adds_to_store=bool(pipeline.args.increment),
+        published=published_sources(pipeline.store_id, pipeline.registry_root))
     if pipeline.args.increment:
         manifest = increment_selection(pipeline, rows, manifest, listed)
     pipeline.resolver_manifest_path.parent.mkdir(parents=True, exist_ok=True)

@@ -159,7 +159,9 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
 
 - Before resolution, each Analysis's declared scale is tested against its source's own SEs. One
   that is held or untested stays out until a reviewer records its scale, source and reason in a
-  reviewed table.
+  reviewed table. Generation enforces it: a new Analysis is resolved only on a screen `pass` bound
+  to its file's checksum, or a reviewed decision; one still on the file and scale its Store
+  published it from needs neither (#643 final review).
 - A case-control Analysis that is clearly linear on a 0/1 outcome is converted: beta and SE times
   `1/(k(1-k))`, with `k` the proportion of cases. The conversion is approximate, and is recorded.
 - The generator reads the same table, so a later rebuild from source gives the same scale.

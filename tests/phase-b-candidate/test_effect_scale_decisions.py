@@ -496,6 +496,70 @@ class EffectScaleDecisionTests(unittest.TestCase):
         # A study's own frequencies are the engine's to test: the table is never read for them.
         self.assertEqual(analyses["GCST90000003"]["eaf_source"], "")
 
+    # -- a scale verdict before resolution --------------------------------------------------
+
+    def screened(self, panel: DecisionFixture, target: str, **cells: str) -> None:
+        """Edit ``target``'s row of the fixture's effect-scale screen."""
+        path = panel.fixture.root / "effect-scale-screen.tsv"
+        rows = _read_tsv(path)
+        for row in rows:
+            if row["analysis_id"] == target:
+                row.update(cells)
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, list(rows[0]), delimiter="\t", lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_a_new_source_is_resolved_only_on_a_screen_pass_for_its_bytes_or_a_reviewed_scale(self) -> None:
+        """ADR 0046 §9 (#643 final review): the filled GCST90000512, which the screen held as log odds and
+        the config declares ``sd``, was prepared for resolution as ``sd``. Each way a verdict can be
+        missing refuses the row; a reviewed decision or the Store's published record admits it."""
+        panel = self.fixture()
+        self.assertIn("GCST90000001", panel.derived())
+        sha = panel.sha256_of("GCST90000001")
+        for cells, why in (
+            (dict(scale_status="hold"), "the screen's scale_status is 'hold', not 'pass'"),
+            (dict(checksum="0" * 64), f"the screen read other bytes \\(0{{64}}\\), not {sha}"),
+            (dict(declared_scale="log_or"), "the screen tested 'log_or', not 'sd'"),
+            (dict(analysis_id="GCST90000999"), "the effect-scale screen has no row for it"),
+        ):
+            with self.subTest(why=why):
+                self.screened(panel, "GCST90000001", **cells)
+                with self.assertRaisesRegex(CandidateError, r"GCST90000001: no scale verdict for its declared "
+                                                            rf"'sd' before it is resolved: {why}"):
+                    panel.derived()
+                self.screened(panel, cells.get("analysis_id", "GCST90000001"), analysis_id="GCST90000001",
+                              checksum=sha, declared_scale="sd", scale_status="pass")
+        self.screened(panel, "GCST90000001", scale_status="hold")
+        # A reviewed scale decides it, whatever the screen said.
+        panel.decide("GCST90000001\tlog_or\t\t1000\t9000\tPMID 1\tthe paper's logistic model\n")
+        self.assertEqual(panel.derived()["GCST90000001"].stored_effect_scale, "log_or")
+        # So does the Store's published row, while the file and scale are the ones it was published from.
+        panel.decide("")
+        config = load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(panel.fixture.inventory_path)
+        metadata = read_analysis_metadata(panel.fixture.provenance_path, (r.analysis_id for r in rows if r.ready))
+        for published, refused in (({"GCST90000001": (sha, "sd")}, False), ({"GCST90000001": (sha, "log_or")}, True),
+                                   ({"GCST90000001": ("1" * 64, "sd")}, True)):
+            with self.subTest(published=published):
+                manifest = derive_resolver_manifest(rows, config, metadata, published=published)
+                refusal = next(r.refusal for r in manifest if r.analysis_id == "GCST90000001")
+                self.assertEqual(bool(refusal), refused, refusal)
+
+    def test_a_release_outside_the_scale_review_is_not_gated(self) -> None:
+        """Only a release that names a scale table, a shared Hybrid or an Increment needs a verdict."""
+        panel = self.fixture()
+        document = yaml.safe_load(panel.fixture.config_path.read_text())
+        del document["release_policy"]["effect_scale_screen"]
+        panel.fixture.config_path.write_text(yaml.safe_dump(document))
+        self.assertIn("GCST90000001", panel.derived())
+        config = load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(panel.fixture.inventory_path)
+        metadata = read_analysis_metadata(panel.fixture.provenance_path, (r.analysis_id for r in rows if r.ready))
+        manifest = derive_resolver_manifest(rows, config, metadata, adds_to_store=True)
+        self.assertIn("the release names no effect-scale screen",
+                      next(r.refusal for r in manifest if r.analysis_id == "GCST90000001"))
+
     def test_a_direction_check_that_cannot_stand_is_refused_by_row(self) -> None:
         sha = "a" * 64
         for row, why in (

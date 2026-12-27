@@ -280,6 +280,23 @@ fallback (opengwasdb#277).
 | `effect_scale_screen` | No | `effect-scale-screen`'s output (ADR 0046 §9): its `analysis_id`, `checksum`, `declared_scale` and `scale_status` columns are read. See [the screen gate](#the-effect-scale-screen-gate). |
 | `not_imputed` | No | The reviewed Analyses a Hybrid completion leaves Observed-Only (#618; opengwasdb #579): a JSON object of `analysis_id` to a non-empty reason, the engine's `complete-hybrid --not-imputed` file contract. It is read by its documented format (`bundle.read_not_imputed_table`), not through an engine import, and the engine reads it again when it completes (a duplicate key, a blank id or reason, or an empty object is refused). Every name must be an Analysis the release builds. The bundle carries it as `sidecars/not_imputed.json`, and `build.yaml` binds its sha256 (`not_imputed: {sha256}`). The build phase never reads it. A later `complete-hybrid` is given its staged copy as `--not-imputed` ([Not-imputed table](store-release-workflow.md#not-imputed-table)). It is declared apart from `sample_size_column_exclusions`, and neither is inferred from the other. |
 
+#### The effect-scale screen gate
+
+A new Analysis is resolved only on a scale verdict for the file it is read from (ADR 0046 §9). The
+gate applies to a release that names `effect_scale_decisions` or `effect_scale_screen`, to a shared
+Hybrid, and to every Increment. Each row the resolver manifest would carry must have one of:
+
+- an `effect_scale_decisions` row, which decides its scale whatever the screen said;
+- the destination Store's published row (admitted or excluded, its Increments folded in) with the
+  same `checksum` and `stored_effect_scale`, so a rebuild from source is unaffected;
+- an `effect_scale_screen` row whose `checksum` is the file's sha256, whose `declared_scale` is the
+  scale the row is declared on, and whose `scale_status` is `pass`.
+
+`effect-scale-screen` writes `checksum` itself, hashing the bytes as it reads them. A row with none
+of these refuses the resolver manifest, naming what was found: no screen, no screen row, other
+bytes, another scale or a status other than `pass`. On OGS-00011's full config, the filled
+GCST90000512 (screened `hold`, likely log odds, declared `sd`) is refused this way.
+
 ### `region_policy`
 
 A region-filtered release -- Chen 2023, Sun 2018 -- keeps only the regions its

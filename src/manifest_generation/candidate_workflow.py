@@ -1696,10 +1696,59 @@ def repair_parameters_refusal(
     )
 
 
+def scale_verdict_required(config: CandidateConfiguration, *, adds_to_store: bool = False) -> bool:
+    """Whether a new Analysis needs a scale verdict before it is resolved (ADR 0046 §9).
+
+    A release that takes part in the scale review (it names ``effect_scale_decisions`` or
+    ``effect_scale_screen``), a shared Hybrid, and any Increment (``adds_to_store``) do.
+    """
+    base = config.base
+    return bool(adds_to_store or base.shared_hybrid or base.effect_scale_decisions_path is not None
+                or base.effect_scale_screen_path is not None)
+
+
+def scale_verdict_refusal(
+    row: SourceInventoryRow, declared_scale: str, config: CandidateConfiguration,
+    published: Mapping[str, tuple[str, str]],
+) -> str:
+    """Why ``row`` may not be resolved on ``declared_scale``, or ``""`` (ADR 0046 §9, #643 final review).
+
+    It may when a reviewed ``effect_scale_decisions`` row decides its scale, when it is still the
+    file and scale the Store published it from, or when ``effect-scale-screen`` passed this scale
+    for these bytes (``release_policy.effect_scale_screen``, matched by sha256).
+    """
+    analysis_id = row.analysis_id
+    if analysis_id in config.effect_scale_decisions:
+        return ""
+    if published.get(analysis_id) == (row.sha256, declared_scale):
+        return ""
+    screened = config.effect_scale_screen.get(analysis_id)
+    if screened is not None and screened.checksum == row.sha256 \
+            and screened.declared_scale == declared_scale and screened.scale_status == "pass":
+        return ""
+    if screened is None:
+        found = ("the release names no effect-scale screen (release_policy.effect_scale_screen)"
+                 if config.base.effect_scale_screen_path is None else "the effect-scale screen has no row for it")
+    elif screened.checksum != row.sha256:
+        found = f"the screen read other bytes ({screened.checksum}), not {row.sha256}"
+    elif screened.declared_scale != declared_scale:
+        found = f"the screen tested {screened.declared_scale!r}, not {declared_scale!r}"
+    else:
+        found = f"the screen's scale_status is {screened.scale_status or '(blank)'!r}, not 'pass'"
+    return (
+        f"{analysis_id}: no scale verdict for its declared {declared_scale!r} before it is resolved: {found}, "
+        "and no release_policy.effect_scale_decisions row decides it. Screen it, or record the reviewed "
+        "scale (ADR 0046 §9)"
+    )
+
+
 def derive_resolver_manifest(
     rows: Sequence[SourceInventoryRow],
     config: CandidateConfiguration,
     metadata: Mapping[str, AnalysisMetadata],
+    *,
+    adds_to_store: bool = False,
+    published: Mapping[str, tuple[str, str]] | None = None,
 ) -> list[ResolverRow]:
     """Derive the canonical resolver manifest from the frozen exact paths.
 
@@ -1709,6 +1758,10 @@ def derive_resolver_manifest(
     the inventory's recorded ``data_file``/``sha256``/``data_bytes`` -- never
     reconstructed from an accession -- and the total N comes from the resolved
     metadata. ``data_file`` is used verbatim; nothing here opens it.
+
+    Where :func:`scale_verdict_required`, a row with no scale verdict carries a refusal
+    (:func:`scale_verdict_refusal`); ``published`` is ``analysis_id -> (sha256,
+    stored_effect_scale)`` of what the destination Store admits, which needs none.
     """
     config = source_keyed_policy(rows, config, metadata)
     declarations = read_imputation_score_declarations(
@@ -1716,6 +1769,7 @@ def derive_resolver_manifest(
         (row.analysis_id for row in rows),
         lambda: collection_analysis_ids(config.base.inventory_provenance_path),
     )
+    gated = scale_verdict_required(config, adds_to_store=adds_to_store)
     manifest: list[ResolverRow] = []
     for row in rows:
         if not row.ready:
@@ -1735,6 +1789,8 @@ def derive_resolver_manifest(
             row.analysis_id, config.effect_scale_decisions.get(row.analysis_id), resolved
         )
         tier = decided_tier(row.analysis_id, tier, config)
+        if gated:
+            refusal = refusal or scale_verdict_refusal(row, tier.stored_effect_scale, config, published or {})
         sample_size, _, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
         fill = analysis_panel_fill(row, resolved)
@@ -5303,6 +5359,8 @@ __all__ = [
     "read_resolution_receipt",
     "recompute_fingerprint_digest",
     "reviewed_decisions",
+    "scale_verdict_refusal",
+    "scale_verdict_required",
     "render_build_yaml",
     "render_column_maps",
     "render_release_yaml",

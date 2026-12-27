@@ -49,6 +49,8 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import hashlib
+import io
 import math
 import re
 import sys
@@ -167,6 +169,9 @@ class Screened:
     hits_both: int | None = 0
     hits_disagree_beta_se: int | None = 0
     hits_disagree_p: int | None = 0
+    #: The sha256 of the bytes the screen read, hashed as it read them: generation admits a new
+    #: Analysis on a ``pass`` only for this file (``release_policy.effect_scale_screen``, ADR 0046 §9).
+    checksum: str = ""
 
 
 @dataclass(frozen=True)
@@ -322,8 +327,50 @@ def _add_hits(total: HitsEvidence, chunk: HitsEvidence) -> HitsEvidence:
     return HitsEvidence(*(getattr(total, f.name) + getattr(chunk, f.name) for f in fields(HitsEvidence)))
 
 
+class _Hashing(io.RawIOBase):
+    """A file's bytes, hashed as they are read, so the checksum costs no second pass."""
+
+    def __init__(self, handle: io.BufferedReader) -> None:
+        self.handle, self.digest = handle, hashlib.sha256()
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:
+        n = self.handle.readinto(buffer)
+        self.digest.update(memoryview(buffer)[:n])
+        return n
+
+    def close(self) -> None:
+        self.handle.close()
+        super().close()
+
+    def hexdigest(self) -> str:
+        """The digest of the whole file: what the parse left unread is read here."""
+        while chunk := self.handle.read(1 << 20):
+            self.digest.update(chunk)
+        return self.digest.hexdigest()
+
+
 def measure_and_hits(path: Path) -> tuple[Evidence, HitsEvidence]:
     """Read a source once, gathering the existing scale evidence and whole-file hit counts."""
+    evidence, hits, _ = measure_hits_and_checksum(path)
+    return evidence, hits
+
+
+def measure_hits_and_checksum(path: Path) -> tuple[Evidence, HitsEvidence, str]:
+    """:func:`measure_and_hits`, with the sha256 of the file's bytes, hashed in the same read."""
+    raw = _Hashing(open(path, "rb"))
+    try:
+        buffered = io.BufferedReader(raw, 1 << 20)
+        source = gzip.GzipFile(fileobj=buffered) if Path(path).suffix == ".gz" else buffered
+        evidence, hits = _measure(path, source)
+        return evidence, hits, raw.hexdigest()
+    finally:
+        raw.close()
+
+
+def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     header = list(pd.read_csv(path, sep="\t", nrows=0).columns)
     wanted = {"beta", "standard_error", "p_value", "odds_ratio", "effect_allele_frequency",
               "ci_lower", "ci_upper"}
@@ -339,7 +386,7 @@ def measure_and_hits(path: Path) -> tuple[Evidence, HitsEvidence]:
     hits = HitsEvidence()
     read = 0
     scale_done = not selected
-    for raw in pd.read_csv(path, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS):
+    for raw in pd.read_csv(source, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS, compression=None):
         raw.columns = [name.strip() for name in raw.columns]
         frame = _numeric(raw)
         hits = _add_hits(hits, _hits_counts(frame))
@@ -606,9 +653,10 @@ def apply_hits_decision(result: Screened, decision: Mapping[str, str] | None) ->
 
 
 def screen(row: Mapping[str, str]) -> Screened:
-    evidence, hits = measure_and_hits(Path(row["source_file"]))
+    evidence, hits, checksum = measure_hits_and_checksum(Path(row["source_file"]))
     result = judge(row, evidence)
-    return with_hits(result, None if row.get("p_value_test") == "joint_2df" else hits)
+    result = with_hits(result, None if row.get("p_value_test") == "joint_2df" else hits)
+    return Screened(**{**asdict(result), "checksum": checksum})
 
 
 def main(argv: list[str] | None = None) -> int:

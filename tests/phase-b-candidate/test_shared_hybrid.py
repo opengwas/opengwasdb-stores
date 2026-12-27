@@ -46,6 +46,7 @@ from manifest_generation.release_config import ReleaseConfigError, load_release_
 from manifest_generation.completion import CompletionRecipe
 from manifest_generation.region_filter import RegionPolicy
 from manifest_generation.selection import parse_selection
+from manifest_generation.source_inventory import read_inventory
 from ogstores import bundle as bundle_module
 from ogstores import increment as increment_module
 from manifest_generation import resolution_agreement
@@ -202,6 +203,13 @@ class SharedHybridIncrementTests(unittest.TestCase):
             table.write_text("analysis_id\tp_value_test\treason\nieu-a-3\twald_1df\treviewed (fixture)\n",
                              encoding="utf-8")
             document["release_policy"]["p_value_tests"] = str(table)
+            # effect-scale-screen's pass for each file the inventory froze (ADR 0046 §9).
+            screen = root / "effect-scale-screen.tsv"
+            _write_tsv(screen, ["analysis_id", "checksum", "declared_scale", "scale_status"], [
+                {"analysis_id": row.analysis_id, "checksum": row.sha256, "declared_scale": "sd",
+                 "scale_status": "pass"}
+                for row in read_inventory(inventory / f"{LEGACY_SNAPSHOT}.tsv")])
+            document["release_policy"]["effect_scale_screen"] = str(screen)
 
         _edit_config(config, legacy)
         outcomes = json.loads(self.fixture.outcomes_path.read_text(encoding="utf-8"))
