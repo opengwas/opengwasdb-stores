@@ -862,10 +862,9 @@ def _named_in_release(b: Bundle, ids: Collection[str]) -> set[str]:
         text = (b.root / "release.yaml").read_text(encoding="utf-8")
     except OSError:
         return set()
-    return {
-        a for a in ids
-        if re.search(r"(?<![A-Za-z0-9._:-])" + re.escape(a) + r"(?![A-Za-z0-9_:-])", text)
-    }
+    # One pass: every whole token, a sentence's full stop taken off its end.
+    tokens = {token.rstrip(".") for token in re.findall(r"[A-Za-z0-9._:-]+", text)}
+    return set(ids) & tokens
 
 
 def _failed_quality_checks(inc: Increment) -> dict[str, list[str]]:
