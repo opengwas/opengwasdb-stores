@@ -49,4 +49,4 @@ For OGS-00004 and OGS-00005 the owner decided, on 27 December 2026:
 - rescale GCST009236;
 - rebuild GCST002047 and GCST008396.
 
-GCST002047's odds ratios become log odds by the review's proposed `or_to_log_or` repair, with rs11584700-A as the check. The rule for GCST008396's rounded SEs is **undecided**. The review proposes `se_from_p` only where |beta| > SE. GCST007320 (unresolved) and GCST009325 (`fine_as_is`) have no decision in #643's comments.
+GCST002047's odds ratios become log odds by the `or_to_log_or` repair, with rs11584700-A as the check (−0.079). Its deposit does not match Table 1 everywhere: rs2054125-T is 0.104 there and 0.319 in Table 1. Its case and control counts, and the rule for its SEs, rounded to 3 decimals, are still the owner's to decide. The rule for GCST008396's rounded SEs is **undecided**. The review proposes `se_from_p` only where |beta| > SE. GCST007320 (unresolved) and GCST009325 (`fine_as_is`) have no decision in #643's comments.
