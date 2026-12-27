@@ -44,6 +44,30 @@ class Screen(unittest.TestCase):
                 handle.write("\t".join(cells) + eol)
         return path
 
+    def hits_source(self) -> Path:
+        """A linear 0/1 source with 100 shared hits and six far disagreements on each side."""
+        rng = random.Random(91)
+        path = self.dir / "hits.h.tsv.gz"
+        with gzip.open(path, "wt", newline="") as handle:
+            handle.write("\t".join(COLUMNS) + "\n")
+            for i in range(500):
+                frequency = rng.uniform(0.06, 0.94)
+                se = math.sqrt(0.05 * 0.95) / math.sqrt(2 * frequency * (1 - frequency) * 100_000)
+                handle.write(f"1\t{i + 1}\tA\tG\t1e-8\t{se!r}\t{frequency!r}\t0.5\n")
+            for i in range(100):
+                frequency = rng.uniform(0.06, 0.94)
+                se = math.sqrt(0.05 * 0.95) / math.sqrt(2 * frequency * (1 - frequency) * 100_000)
+                handle.write(f"1\t{1000 + i}\tA\tG\t{6 * se!r}\t{se!r}\t{frequency!r}\t1e-10\n")
+            for i in range(6):
+                frequency = rng.uniform(0.06, 0.94)
+                se = math.sqrt(0.05 * 0.95) / math.sqrt(2 * frequency * (1 - frequency) * 100_000)
+                handle.write(f"1\t{2000 + i}\tA\tG\t{6 * se!r}\t{se!r}\t{frequency!r}\t0.01\n")
+                handle.write(f"1\t{3000 + i}\tA\tG\t{4 * se!r}\t{se!r}\t{frequency!r}\t1e-9\n")
+            # These would be disagreements, but one has only a P-derived SE and one is rare.
+            handle.write("1\t4000\tA\tG\t0.18\tNA\t0.5\t1e-10\n")
+            handle.write("1\t4001\tA\tG\t0.18\t0.03\t0.001\t0.01\n")
+        return path
+
     def verdict(self, path: Path, scale="sd", n=100_000, cases="", controls="", trait="Height", uri=""):
         row = dict(analysis_id="A1", stored_effect_scale=scale, sample_size=str(n), trait=trait,
                    n_cases=str(cases), n_controls=str(controls), trait_uri=uri)  # fmt: skip
@@ -180,6 +204,51 @@ class Screen(unittest.TestCase):
     def test_nothing_to_measure_is_untested_never_a_pass(self) -> None:
         self.assertEqual(self.verdict(self.source(1, 100_000, rows=20)).status, "untested")
         self.assertEqual(self.verdict(self.source(1, 100_000), n=0).status, "untested")
+
+    def test_hits_disagreement_counts_both_sides_without_hiding_the_scale_conversion(self) -> None:
+        path = self.hits_source()
+        row = dict(analysis_id="A1", source_file=str(path), stored_effect_scale="log_or",
+                   sample_size="100000", n_cases="5000", n_controls="95000", trait="Height")
+        result = screen.screen(row)
+        self.assertEqual((result.scale_status, result.hits_status, result.status), ("convert", "hold", "hold"))
+        self.assertEqual(result.likely_scale, "linear_0_1")
+        self.assertNotEqual(result.multiply_by, "")
+        self.assertEqual(result.hits_comparable_rows, 612)
+        self.assertEqual((result.hits_beta_se, result.hits_p, result.hits_both), (106, 106, 100))
+        self.assertEqual((result.hits_disagree_beta_se, result.hits_disagree_p), (6, 6))
+        self.assertIn("beta/SE only", result.reason)
+        self.assertIn("P only", result.reason)
+        self.assertIn("linear model", result.reason)
+
+    def test_rounded_se_is_held_by_its_scale_and_by_false_hits(self) -> None:
+        path = self.source(1, 9_700, write=lambda se: f"{se:.2f}")
+        with gzip.open(path, "at") as handle:
+            for i in range(100):
+                handle.write(f"1\t{1000 + i}\tA\tG\t0.06\t0.01\t0.5\t1e-10\n")
+            for i in range(6):
+                handle.write(f"1\t{2000 + i}\tA\tG\t0.06\t0.01\t0.5\t0.01\n")
+        row = dict(analysis_id="A1", source_file=str(path), stored_effect_scale="sd",
+                   sample_size="9700", n_cases="", n_controls="", trait="Height")
+        result = screen.screen(row)
+        self.assertEqual((result.scale_status, result.hits_status, result.status), ("hold", "hold", "hold"))
+        self.assertIn("rounded", result.reason)
+        self.assertEqual((result.hits_beta_se, result.hits_p, result.hits_disagree_beta_se), (106, 100, 6))
+        reviewed = screen.apply_decision(result, dict(scale="sd", source="PMID 1", reason="paper checked"))
+        self.assertEqual((reviewed.scale_status, reviewed.hits_status, reviewed.status), ("pass", "hold", "hold"))
+        self.assertIn("paper checked", reviewed.reason)
+        self.assertIn("beta/SE only", reviewed.reason)
+
+    def test_joint_2df_and_no_comparable_rows_are_not_hit_test_passes(self) -> None:
+        joint = dict(analysis_id="A1", source_file=str(self.hits_source()), stored_effect_scale="log_or",
+                     sample_size="100000", n_cases="5000", n_controls="95000", trait="Height",
+                     p_value_test="joint_2df")
+        result = screen.screen(joint)
+        self.assertEqual((result.scale_status, result.hits_status, result.status), ("convert", "skipped", "convert"))
+        self.assertIsNone(result.hits_comparable_rows)
+        quiet = self.verdict(self.source(1, 100_000))
+        combined = screen.with_hits(quiet, screen.HitsEvidence())
+        self.assertEqual((combined.scale_status, combined.hits_status, combined.status),
+                         ("pass", "untested", "pass"))
 
     # -- the command ------------------------------------------------------------------
 
