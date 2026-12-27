@@ -1224,6 +1224,17 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
                 write_mixed_increment(self.root, superseded=False, **changes)
                 self.assert_refused(fragment)
 
+    def test_a_failed_quality_check_on_a_replacement_or_readmission_is_refused_by_id(self) -> None:
+        # Another renderer may leave a failed check on a row it admits; bundle-check refuses it.
+        directory = write_mixed_increment(self.root)
+        qc = directory / "sidecars" / "quality_checks.tsv"
+        lines = qc.read_text().splitlines()
+        lines = [line.replace("\tpassed\ttrue", "\tfailed\ttrue") if line.split("\t")[0] in {"A1", "X1"} else line
+                 for line in lines]
+        qc.write_text("\n".join(lines) + "\n")
+        self.assert_refused("the replacement of 'A1' is admitted, but its Quality Check eaf_orientation failed")
+        self.assert_refused("the re-admission of 'X1' is admitted, but its Quality Check eaf_orientation failed")
+
     def test_corrected_case_counts_are_allowed_where_declared(self) -> None:
         write_mixed_increment(
             self.root, rows=[row("N1"), repaired("A1", sample_size_kind="case_control"), repaired("X1")],

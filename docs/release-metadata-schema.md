@@ -1136,7 +1136,9 @@ and is declared once, never also dropped. A replacement names an Analysis the
 bundle admits; a re-admission names an excluded audit row that was never
 admitted, so a row an increment dropped never comes back this way. A row refused
 at resolution fails the increment by name: a replacement never turns into a
-drop. A replacement keeps the Analysis: its identity (`analysis_id`,
+drop. So does an admitted replacement or re-admission whose own row in the
+increment's `sidecars/quality_checks.tsv` reports a failed check, whoever
+rendered it. A replacement keeps the Analysis: its identity (`analysis_id`,
 `source_analysis_id`), Trait (`source_label`, `analysis_label`,
 `trait_ontology_label`, `trait_ontology_id`, `trait_ontology_mapping_method`),
 publication (`publication_doi`, `publication_pmid`, `consortium`,

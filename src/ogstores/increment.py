@@ -680,6 +680,7 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
     where = f"increment {directory_name(inc.number)}"
     errors: list[str] = []
     by_id = {r.get("analysis_id", ""): (i, r) for i, r in enumerate(rows)}
+    failed = _failed_quality_checks(inc)
     corrected = {
         a for entry in inc.replacements if entry.get("case_counts_corrected") is True
         for a in entry.get("analysis_ids") or []
@@ -719,11 +720,41 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
                     "it fails the increment, and never becomes a drop (ADR 0046 §11)"
                 )
                 continue
+            if failed.get(analysis_id):
+                errors.append(
+                    f"{where}: the {kind} of {analysis_id!r} is admitted, but its Quality Check "
+                    f"{', '.join(failed[analysis_id])} failed; a failed check excludes the row, and it fails "
+                    "the increment (ADR 0046 §11)"
+                )
+                continue
             if kind == "replacement":
                 errors += _changed_column_errors(where, analysis_id, header, held[0], new, analysis_id in corrected)
     if not errors and inc.superseding_ids:
         errors += _check_superseded_copies(b, inc)
     return errors
+
+
+def _failed_quality_checks(inc: Increment) -> dict[str, list[str]]:
+    """``analysis_id -> the Quality Checks its row in the increment's quality_checks.tsv reports failed``.
+
+    Empty when the increment carries no such sidecar, or one whose columns the
+    sidecar check refuses on its own.
+    """
+    path = inc.root / bundle_module.QUALITY_CHECKS_SIDECAR
+    if not path.is_file() or path.is_symlink():
+        return {}
+    try:
+        header, body = bundle_module.read_sidecar_rows(path)
+    except (OSError, UnicodeDecodeError, ValueError, csv.Error):
+        return {}
+    leading = len(bundle_module.QUALITY_CHECK_LEADING_COLUMNS)
+    if tuple(header[:leading]) != bundle_module.QUALITY_CHECK_LEADING_COLUMNS:
+        return {}
+    names = header[leading::2]
+    return {
+        values[0]: [n for n, v in zip(names, values[leading::2]) if v == "failed"]
+        for values in body if values
+    }
 
 
 def superseded(b: Bundle, inc: Increment) -> dict[str, str]:
