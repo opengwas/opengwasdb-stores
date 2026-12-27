@@ -1787,7 +1787,7 @@ OVERFLOW = "data.zarr/ragged/by_variant/se/c/0"
 TOP_HITS = "data.zarr/top_hits/p_5e_08/se/c/0"
 SUBSET = "dense/data.zarr/indexed_subsets/hm3/se/c/0"
 SUBSET_ATTRS = "dense/data.zarr/indexed_subsets/hm3/zarr.json"
-WINDOWS = ["1:1-2000000"]
+WINDOWS = ["1:1-1600000"]
 
 
 def _store_fingerprint(store: Path) -> dict[str, Any]:
@@ -2275,6 +2275,11 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         with self.subTest(empty="read_back"):
             self.build(accept={"read_back": []})
             self.refused("read_back")
+
+    def test_read_back_regions_wider_than_64_bands_of_25_kb_are_refused(self) -> None:
+        # Each band is one engine query of each release, about 2 s of start-up on OGS-00011 alone.
+        self.build(accept={"read_back": ["1:1-1000000", "2:1-625000"]})
+        self.refused("span 65 bands of 25 kb")
 
     def test_an_unsettled_analysis_must_be_named_in_the_erratum(self) -> None:
         self.build(accept={"unsettled": ["A2"]})

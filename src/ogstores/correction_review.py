@@ -999,6 +999,10 @@ _RESCALE_LINE_KEYS: frozenset[str] = frozenset({
 #: The longest region the read-back asks the engine for at once: a longer window is read in bands of this
 #: span, so what one band holds in memory stays bounded.
 READ_BACK_BAND_BP: int = 25_000
+#: The most bands the read-back asks for. Each band is one engine query of each release (and of a Hybrid's
+#: Dense Component), about 2 s of start-up apiece on OGS-00011 before any cell is read; this keeps the
+#: read-back within minutes.
+READ_BACK_MAX_BANDS: int = 64
 #: The Top-Hit tier the read-back reads (the 5e-8 tier, which every release with Top-Hit Index holds).
 READ_BACK_TOP_HIT_THRESHOLD: float = 5e-8
 #: At most this many engine queries run at once during the read-back.
@@ -1084,6 +1088,9 @@ def _load_rescale(path: Path, data: bytes, document: Any) -> RescaleAcceptance:
         match = _WINDOW.match(window)
         if match is None or int(match.group(2)) > int(match.group(3)):
             raise _refuse(f"{where}.{_READ_BACK_KEY}", f"{window!r} is not CHROM:START-END")
+    if len(_bands(windows)) > READ_BACK_MAX_BANDS:
+        raise _refuse(f"{where}.{_READ_BACK_KEY}", f"the regions span {len(_bands(windows))} bands of "
+                      f"{READ_BACK_BAND_BP // 1000} kb, more than {READ_BACK_MAX_BANDS}: name narrower regions")
     return RescaleAcceptance(
         path=path.resolve(),
         sha256=hashlib.sha256(data).hexdigest(),

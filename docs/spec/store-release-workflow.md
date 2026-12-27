@@ -1046,7 +1046,7 @@ pixi run publish-correction OGS-00011 \
 
 The acceptance record (`ogstores-effect-rescale-acceptance-v1`) names the owner's approval, the reason, the registered release, the live parent and the candidate by `release_id` and fingerprint, the table by its path inside the bundle and its sha256, and the erratum text. Two keys have no default and an acceptance without them is refused:
 
-- `read_back`: the regions the read-back asks, each `CHROM:START-END`, at least one. The owner picks them for the Store, so that they hold variants of every rescaled Analysis and reach every stored copy of the SE (below).
+- `read_back`: the regions the read-back asks, each `CHROM:START-END`, at least one. The owner picks them for the Store, so that they hold variants of every rescaled Analysis and reach every stored copy of the SE (below). Together they span at most 64 bands of 25 kb: each band is an engine query of each release, about 2 s of start-up apiece on OGS-00011, so wider regions are refused rather than left to run for hours.
 - `unsettled`: the Analyses the review could not settle, left as they are. Each must be named in the erratum text. An empty list says there are none; it is never assumed.
 
 The factor is never typed: it is read from the engine's record, `provenance.effect_rescale`, on the candidate's root manifest. The review reads no plane:
