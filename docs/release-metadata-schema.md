@@ -1174,8 +1174,10 @@ The fold moves the replacement after the kept rows, renumbers `analysis_index`, 
 The increment route's republication carries every block the replaced record
 had, and appends to an `increments` list, one entry per publication:
 `increment`, `bundle`, `reason`, `release_id`, `source_release_id`,
-`source_fingerprint`, `increment_release_id`, `added`, `dropped` (each id and
-reason), `erratum` (with `replaced`, every replaced id, when the increment
+`source_fingerprint`, `increment_release_id`, `added` (the splice's, as the
+Store's own lineage records it: replaced and re-admitted ids are in it, since
+the engine adds each anew), `dropped` (each declared drop's id and reason; a
+replaced id is not one), `erratum` (with `replaced`, every replaced id, when the increment
 replaces), `replaced` (each `{analysis_id, fault, issue}`) and `readmitted`
 (each `{analysis_id, changed, evidence}`) when declared, `n_analyses_before`, `n_analyses_after`,
 `n_variants_before`, `n_variants_after`, the count of rsID and `source_alid`
