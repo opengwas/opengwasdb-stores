@@ -1,4 +1,5 @@
 analysis_id	owner_decision	decided	reason
+GCST004772	rebuild:reverse_effects	2026-12-27	every effect is for the other allele: child bone density z-scores correlate at -0.85 with GCST005345, -0.42 with GCST005348 and -0.35 with GCST90446644
 GCST010777	remove_until_settled	2026-12-27	holds the data of GCST010778 (tested positive), not of hospitalised cases: the same beta, SE and P, and its n column peaks at 127,879, the sample GCST010778 lists
 GCST90129599	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
 GCST90129600	rebuild:reverse_swapped_z	2026-12-27	about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
@@ -18,7 +19,15 @@ GCST90267408	remove	2026-12-27	linked variants agree in sign within each side of
 GCST90267409	remove	2026-12-27	linked variants agree in sign within each side of an allele frequency of 0.5 and hardly across it: probably cohorts combined on different alleles, which this file cannot undo
 GCST90267410	remove	2026-12-27	linked variants agree in sign within each side of an allele frequency of 0.5 and hardly across it: probably cohorts combined on different alleles, which this file cannot undo
 GCST90267411	remove	2026-12-27	linked variants agree in sign within each side of an allele frequency of 0.5 and hardly across it: probably cohorts combined on different alleles, which this file cannot undo
+GCST90271757	remove	2026-12-27	holds only significant variants (no P above 0.0007): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
+GCST90308600	rebuild:reverse_effects	2026-12-27	every effect is for the other allele: FEV1/FVC z-scores correlate at -0.80 to -0.83 with GCST90029026, GCST007431, GCST90025978 and GCST90399859, while the paper's FEV1 and FVC agree with other studies
+GCST90308603	rebuild:reverse_effects	2026-12-27	every effect is for the other allele: FEV1/FVC (never smokers) z-scores correlate at -0.65 to -0.69 with GCST90029026, GCST007431, GCST90025978 and GCST90399859
 GCST90435387	remove	2026-12-27	effect signs of linked variants agree no better than chance (49% disagree)
+GCST90444391	remove	2026-12-27	holds only significant variants (no P above 0.007): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
+GCST90444392	remove	2026-12-27	holds only significant variants (no P above 0.007): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
+GCST90444393	remove	2026-12-27	holds only significant variants (no P above 0.007): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
+GCST90444394	remove	2026-12-27	holds only significant variants (no P above 0.007): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
+GCST90444395	remove	2026-12-27	holds only significant variants (no P above 0.007): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
 GCST90624173	remove	2026-12-27	holds the same beta, SE and P as GCST90624179, which the owner removed: an interaction coefficient, not a variant effect
 GCST90624174	remove	2026-12-27	holds the same beta, SE and P as GCST90624180, which the owner removed: an interaction coefficient, not a variant effect
 GCST90624175	remove	2026-12-27	holds the same beta, SE and P as GCST90624181, which the owner removed: an interaction coefficient, not a variant effect
@@ -26,6 +35,16 @@ GCST90624176	remove	2026-12-27	holds the same beta, SE and P as GCST90624182, wh
 GCST90624177	remove	2026-12-27	holds the same beta, SE and P as GCST90624183, which the owner removed: an interaction coefficient, not a variant effect
 GCST90624178	remove	2026-12-27	holds the same beta, SE and P as GCST90624184, which the owner removed: an interaction coefficient, not a variant effect
 GCST90624705	remove_until_settled	2026-12-27	labelled men, but the same file as GCST90624704 (women): its z-scores correlate at 0.89 with the both-sexes GCST90624700, as a sample of the women's size would and the men's would not
+GCST90633788	remove	2026-12-27	holds only significant variants (no P above 0.05): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
+GCST90633789	remove	2026-12-27	holds only significant variants (no P above 0.05): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
+GCST90633790	remove	2026-12-27	holds only significant variants (no P above 0.05): what it leaves out cannot be told from what was not tested, and completion would fill it in from the hits alone
+GCST90809456	remove	2026-12-27	every minor allele has a positive z-score (all of more than 31,000 common HapMap3 variants, about half in a sound study), so the statistic carries no direction
+GCST90809457	remove	2026-12-27	every minor allele has a positive z-score (all of more than 31,000 common HapMap3 variants, about half in a sound study), so the statistic carries no direction
+GCST90809458	remove	2026-12-27	every minor allele has a positive z-score (all of more than 31,000 common HapMap3 variants, about half in a sound study), so the statistic carries no direction
+GCST90809459	remove	2026-12-27	every minor allele has a positive z-score (all of more than 31,000 common HapMap3 variants, about half in a sound study), so the statistic carries no direction
+GCST90809460	remove	2026-12-27	every minor allele has a positive z-score (all of more than 31,000 common HapMap3 variants, about half in a sound study), so the statistic carries no direction
+GCST90809461	remove	2026-12-27	every minor allele has a positive z-score (all of more than 31,000 common HapMap3 variants, about half in a sound study), so the statistic carries no direction
+GCST90809462	remove	2026-12-27	every minor allele has a positive z-score (all of more than 31,000 common HapMap3 variants, about half in a sound study), so the statistic carries no direction
 GCST90809877	remove	2026-12-27	effect signs of linked variants agree no better than chance (49% disagree)
 GCST90838684	rebuild:reverse_common_allele	2026-12-27	effects are for the minor allele: 99% of linked pairs disagree where one stated allele is the commoner and the other the rarer
 GCST90838685	rebuild:reverse_common_allele	2026-12-27	effects are for the minor allele: 99% of linked pairs disagree where one stated allele is the commoner and the other the rarer
