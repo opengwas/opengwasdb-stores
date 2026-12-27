@@ -6,6 +6,7 @@ import csv
 import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -199,30 +200,41 @@ def _declared_replacements(change: increment.Increment) -> list[tuple[dict[str, 
     ]
 
 
+def _sha256_of(path: Path) -> str | OSError:
+    try:
+        with path.open("rb") as handle:
+            return hashlib.file_digest(handle, "sha256").hexdigest()
+    except OSError as exc:
+        return exc
+
+
 def _require_repaired_sources(change: increment.Increment) -> None:
     """Each replacement repaired at its source is read from the file its declaration names, those bytes.
 
     The engine reads `source_file` and does not hash it, so a replacement whose
     declared checksum is not its file's would be built from another input than
-    the one reviewed (#643). One read per replaced source, before any step runs.
+    the one reviewed (#643). Each replaced source is read once, before any step
+    runs, on as many threads as there are files or CPUs (hashing releases the GIL).
     """
-    errors = []
-    for row, repaired in _declared_replacements(change):
-        if "checksum" not in repaired:
-            continue
-        analysis_id, path = row.get("analysis_id", ""), Path(row.get("source_file", ""))
-        if (row.get("checksum_algorithm") or "sha256") != "sha256":
-            errors.append(f"the replacement of {analysis_id!r} declares a {row.get('checksum_algorithm')!r} "
-                          "checksum, and only sha256 is checked")
-            continue
-        try:
-            with path.open("rb") as handle:
-                digest = hashlib.file_digest(handle, "sha256").hexdigest()
-        except OSError as exc:
+    checked = [(row, Path(row.get("source_file", ""))) for row, repaired in _declared_replacements(change)
+               if "checksum" in repaired]
+    errors = [
+        f"the replacement of {row.get('analysis_id')!r} declares a {row.get('checksum_algorithm')!r} checksum, "
+        "and only sha256 is checked"
+        for row, _ in checked if (row.get("checksum_algorithm") or "sha256") != "sha256"
+    ]
+    checked = [(row, path) for row, path in checked if (row.get("checksum_algorithm") or "sha256") == "sha256"]
+    if checked:
+        with ThreadPoolExecutor(max_workers=min(len(checked), os.cpu_count() or 1)) as pool:
+            digests = list(pool.map(_sha256_of, [path for _, path in checked]))
+    else:
+        digests = []
+    for (row, path), digest in zip(checked, digests):
+        analysis_id = row.get("analysis_id", "")
+        if isinstance(digest, OSError):
             errors.append(f"the replacement of {analysis_id!r} declares its repaired source {path}, which cannot "
-                          f"be read: {exc}")
-            continue
-        if digest != row.get("checksum"):
+                          f"be read: {digest}")
+        elif digest != row.get("checksum"):
             errors.append(
                 f"the replacement of {analysis_id!r} declares its repaired source {path} as sha256 "
                 f"{row.get('checksum')}, but it hashes to {digest}: the Increment would not be built from the "
