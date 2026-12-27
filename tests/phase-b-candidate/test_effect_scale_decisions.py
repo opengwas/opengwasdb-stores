@@ -45,6 +45,7 @@ from manifest_generation.p_value_tests import EFFECT_SCALE_DECISION_COLUMNS, rea
 from manifest_generation.selection import parse_selection
 from manifest_generation.source_inventory import read_inventory
 from manifest_generation.source_repair import REPAIRS
+from ogstores import amendment, bundle
 from manifest_generation.providers.gwas_catalog import derive_effect_scale_decisions
 
 from test_phase_b_candidate import (  # sibling suite's fixture helpers
@@ -216,6 +217,22 @@ class EffectScaleDecisionTests(unittest.TestCase):
         row = analyses["GCST90000004"]
         self.assertEqual((row["n_cases"], row["n_controls"], row["sample_size"], row["sample_size_kind"]),
                          ("3000", "5000", "8000", "case_control"))
+        # The bundle records the copy it reads, which is what lets a forced rebuild of a release that
+        # `rescale-effects` corrected by linear_0_1 through (amendment._rescaled_releases).
+        root = decided.fixture.registry_root / STORE_ID
+        repairs = _read_tsv(root / amendment.SOURCE_REPAIRS_SIDECAR)
+        self.assertEqual([(r["analysis_id"], r["repair"], r["sha256"]) for r in repairs],
+                         [("GCST90000004", "linear_0_1", row["checksum"])])
+        self.assertNotEqual(repairs[0]["original_sha256"], row["checksum"])
+        record = yaml.safe_load((root / "validation.yaml").read_text()) or {}
+        record["effect_scale_corrections"] = [{"release_id": "R1", "table": {"path": "t.tsv"}, "rescaled": [
+            {"analysis_id": "GCST90000004", "basis": "linear_0_1", "factor": 4.0,
+             "to": {k: row[k] for k in SCALE_COLUMNS if k in row}}]}]
+        (root / "validation.yaml").write_text(yaml.safe_dump(record))
+        self.assertEqual(amendment._rescaled_releases(bundle.load(STORE_ID, registry_root=decided.fixture.registry_root)), [])
+        (root / amendment.SOURCE_REPAIRS_SIDECAR).unlink()
+        self.assertIn("names no linear_0_1 copy", " ".join(
+            amendment._rescaled_releases(bundle.load(STORE_ID, registry_root=decided.fixture.registry_root))))
 
     def test_each_source_repair_keeps_the_decided_scale_and_its_tier(self) -> None:
         cases = (
@@ -400,6 +417,7 @@ class EffectScaleDecisionTests(unittest.TestCase):
         contract = json.loads((plain.fixture.work_root / STORE_ID / "resolver" / "resolution_receipt.json")
                               .read_text())["contract"]
         self.assertFalse({"effect_scale_decisions", "hits_decisions"} & set(contract))
+        self.assertFalse((plain.fixture.registry_root / STORE_ID / amendment.SOURCE_REPAIRS_SIDECAR).exists())
 
 
 class CommittedTablesTests(unittest.TestCase):

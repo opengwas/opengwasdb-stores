@@ -98,7 +98,7 @@ from manifest_generation.resolution_area import (
     ResolutionArea,
     ResolutionAreaError,
 )
-from manifest_generation.acquisition_manifest import BESD_MEMBERS
+from manifest_generation.acquisition_manifest import BESD_MEMBERS, AcquisitionManifest
 from manifest_generation.safe_write import atomic_write_bytes
 from manifest_generation.source_inventory import (
     INVENTORY_COLUMNS,
@@ -1124,6 +1124,10 @@ ACQUISITION_EVIDENCE_SIDECARS: Mapping[str, str] = {
     "filter_summary": "filter_summary.tsv",
     "sparse_regions": "sparse_regions.tsv",
 }
+#: The repaired sources the Selection reads (ADR 0046 §9), from their Acquisition Manifest
+#: lineage: what a forced rebuild of a rescaled release checks (``amendment.SOURCE_REPAIRS_SIDECAR``).
+SOURCE_REPAIRS_SIDECAR = "source_repairs.tsv"
+SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = ("analysis_id", "repair", "fault", "original_sha256", "sha256")
 
 
 def acquisition_evidence(config: ReleaseConfig, analysis_ids: Iterable[str]) -> dict[str, str]:
@@ -1161,7 +1165,33 @@ def acquisition_evidence(config: ReleaseConfig, analysis_ids: Iterable[str]) -> 
         if name in evidence:
             lines = evidence[name][1].splitlines(True)
             carried[sidecar] = "".join(lines[:1] + [line for line in lines[1:] if line.split("\t", 1)[0] in wanted])
+    repairs = source_repairs(manifest, wanted)
+    if repairs:
+        carried[SOURCE_REPAIRS_SIDECAR] = repairs
     return carried
+
+
+def source_repairs(acquired: AcquisitionManifest | None, analysis_ids: Iterable[str]) -> str:
+    """``source_repairs.tsv``: each of ``analysis_ids`` whose file is a repaired copy, or blank.
+
+    One row per repaired file, from its Acquisition Manifest lineage: the repair and fault, the
+    original's checksum and the copy's, which is the row's ``checksum``. Blank when none is
+    repaired, so every other bundle carries what it did.
+    """
+    if acquired is None:
+        return ""
+    lines = []
+    for analysis_id in sorted(set(analysis_ids)):
+        if analysis_id not in acquired:
+            continue
+        entry = acquired.entry(analysis_id)
+        if entry.lineage is None or not entry.lineage.repair:
+            continue
+        lineage = entry.lineage
+        lines.append("\t".join((analysis_id, lineage.repair, lineage.fault, lineage.original_sha256, entry.sha256)))
+    if not lines:
+        return ""
+    return "\t".join(SOURCE_REPAIRS_COLUMNS) + "\n" + "".join(f"{line}\n" for line in lines)
 
 
 def trait_sources(metadata: Mapping[str, AnalysisMetadata]) -> list[SourceTrait]:
