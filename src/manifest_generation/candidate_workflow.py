@@ -1171,6 +1171,8 @@ ACQUISITION_EVIDENCE_SIDECARS: Mapping[str, str] = {
 #: The repaired sources the Selection reads (ADR 0046 §9), from their Acquisition Manifest
 #: lineage: what a forced rebuild of a rescaled release checks (``amendment.SOURCE_REPAIRS_SIDECAR``).
 SOURCE_REPAIRS_SIDECAR = Path(bundle_module.SOURCE_REPAIRS_SIDECAR).name
+#: The lifted files a release's rows read (ADR 0046 §3, #643), from their Acquisition Manifest ``lift``.
+SOURCE_LIFTS_SIDECAR = Path(bundle_module.SOURCE_LIFTS_SIDECAR).name
 SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = bundle_module.SOURCE_REPAIRS_COLUMNS
 
 
@@ -1212,29 +1214,56 @@ def acquisition_evidence(config: ReleaseConfig, analysis_ids: Iterable[str]) -> 
     repairs = source_repairs(manifest, wanted)
     if repairs:
         carried[SOURCE_REPAIRS_SIDECAR] = repairs
+    lifts = source_lifts(manifest, wanted)
+    if lifts:
+        carried[SOURCE_LIFTS_SIDECAR] = lifts
     return carried
 
 
 def bundle_source_repairs(evidence: Mapping[str, str], analyses_tsv: str) -> dict[str, str]:
-    """``source_repairs.tsv`` as the bundle or Increment carrying `analyses_tsv` holds it, or nothing.
+    """``source_repairs.tsv`` and ``source_lifts.tsv`` as the bundle or Increment carrying `analyses_tsv`
+    holds them, or nothing.
 
-    Acquisition records a repair by the source's id; the bundle names the Analysis by its own
-    (``source_analysis_id`` -> ``analysis_id``, #288), and keeps the rows of the Analyses it emits,
-    so an Increment carries only its own. Empty when none reads a repaired copy, so every other
-    bundle and increment is what it was.
+    Acquisition records a repair or a lift by the source's id; the bundle names the Analysis by its
+    own (``source_analysis_id`` -> ``analysis_id``, #288), and keeps the rows of the Analyses it
+    emits, so an Increment carries only its own. Empty when none reads a repaired or lifted file,
+    so every other bundle and increment is what it was.
     """
-    text = evidence.get(SOURCE_REPAIRS_SIDECAR, "")
-    if not text:
-        return {}
-    header, rows = read_sidecar_text(analyses_tsv)
-    store_id = {r[header.index("source_analysis_id")]: r[header.index("analysis_id")] for r in rows}
-    head, *lines = text.splitlines(True)
-    kept = []
-    for line in lines:
-        source_id, rest = line.split("\t", 1)
-        if source_id in store_id:
-            kept.append(f"{store_id[source_id]}\t{rest}")
-    return {SOURCE_REPAIRS_SIDECAR: head + "".join(kept)} if kept else {}
+    carried: dict[str, str] = {}
+    for name in (SOURCE_REPAIRS_SIDECAR, SOURCE_LIFTS_SIDECAR):
+        text = evidence.get(name, "")
+        if not text:
+            continue
+        header, rows = read_sidecar_text(analyses_tsv)
+        store_id = {r[header.index("source_analysis_id")]: r[header.index("analysis_id")] for r in rows}
+        head, *lines = text.splitlines(True)
+        kept = []
+        for line in lines:
+            source_id, rest = line.split("\t", 1)
+            if source_id in store_id:
+                kept.append(f"{store_id[source_id]}\t{rest}")
+        if kept:
+            carried[name] = head + "".join(kept)
+    return carried
+
+
+def source_lifts(acquired: AcquisitionManifest | None, analysis_ids: Iterable[str]) -> str:
+    """``source_lifts.tsv``: each of ``analysis_ids`` whose file was lifted to GRCh38, or blank (ADR 0046 §3).
+
+    One row per lifted file, from its Acquisition Manifest lineage: the original's checksum, the
+    lifted file's (the row's ``checksum``), and the lift. Blank when none is lifted.
+    """
+    if acquired is None:
+        return ""
+    lines = [
+        bundle_module.lift_row(analysis_id, entry.lineage.original_sha256, entry.sha256, entry.lineage.lift)
+        for analysis_id in sorted(set(analysis_ids)) if analysis_id in acquired
+        for entry in (acquired.entry(analysis_id),)
+        if entry.lineage is not None and entry.lineage.lift is not None
+    ]
+    if not lines:
+        return ""
+    return "\t".join(bundle_module.SOURCE_LIFTS_COLUMNS) + "\n" + "".join(f"{line}\n" for line in lines)
 
 
 def source_repairs(acquired: AcquisitionManifest | None, analysis_ids: Iterable[str]) -> str:
@@ -5169,6 +5198,7 @@ __all__ = [
     "besd_source_snapshot",
     "acquisition_evidence",
     "bundle_source_repairs",
+    "source_lifts",
     "ANCESTRY_SIDECAR_COLUMNS",
     "ANALYSES_COLUMNS",
     "OPTIONAL_ANALYSES_COLUMNS",

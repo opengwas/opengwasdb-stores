@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import shutil
 import tempfile
 import time
@@ -36,6 +37,7 @@ import yaml
 
 from manifest_generation import candidate_workflow
 from manifest_generation.candidate_workflow import load_candidate_configuration
+from manifest_generation.acquisition_manifest import lifted_lineage
 from manifest_generation.freeze import freeze as freeze_connectors
 from manifest_generation.freeze import write_frozen_inventory
 from manifest_generation.generate_candidate import merge_tables
@@ -91,6 +93,19 @@ def _declare_on_bundle(bundle_dir: Path, ancestry: str = "EUR") -> None:
     path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
 
+
+def _conversion_receipt(row: dict[str, str]) -> dict:
+    """A converter's record of lifting a fixture file from GRCh37 (the form of `<id>.conversion.json`)."""
+    return {
+        "analysis_id": row["source_analysis_id"], "converter_version": 1,
+        "tools": "bcftools 1.22; liftover plugin 2024-09-27",
+        "grch37_sha256": "3" * 64, "grch38_sha256": "8" * 64, "chain_sha256": "c" * 64,
+        "source_file": f"/fixture/gwas-vcf/{row['source_analysis_id']}.vcf.gz", "source_sha256": "0" * 64,
+        "output_file": row["location"], "output_sha256": row["sha256"], "output_bytes": int(row["bytes"]),
+        "rows_read": 1000, "rows_written": 992, "rows_lost": 8,
+        "lost_by_reason": {"UnmappedAnchors": 7, "neither_allele_is_grch38_reference": 1},
+    }
+
 class SharedHybridIncrementTests(unittest.TestCase):
     """Two Source Collections, one Increment: generated, checked, folded and planned."""
 
@@ -108,10 +123,11 @@ class SharedHybridIncrementTests(unittest.TestCase):
     def configure(self) -> None:
         """The parent's release config, before its base run: the fixture's own."""
 
-    def legacy_collection(self, twins: dict[str, Path] | None = None) -> Path:
+    def legacy_collection(self, twins: dict[str, Path] | None = None, lifted: tuple[str, ...] = ()) -> Path:
         """A second Source Collection, frozen, with a release config sharing the bundle's policy.
 
-        ``twins`` adds Analyses whose files are copies of the bytes they name."""
+        ``twins`` adds Analyses whose files are copies of the bytes they name; ``lifted`` names
+        Analyses whose files were converted from GRCh37, each with its conversion receipt."""
         twins = twins or {}
         root = self.fixture.root / "legacy"
         shutil.rmtree(root, ignore_errors=True)
@@ -140,7 +156,17 @@ class SharedHybridIncrementTests(unittest.TestCase):
             })
         acquisition = root / "acquisition-manifest.tsv"
         metadata = root / "source-metadata.tsv"
-        _write_tsv(acquisition, list(ACQUISITION_MANIFEST_HEADER), acquired)
+        columns = list(ACQUISITION_MANIFEST_HEADER)
+        if lifted:
+            columns += ["original_location", "original_sha256", "reformat_tool", "lift"]
+            for row in acquired:
+                if row["source_analysis_id"] in lifted:
+                    receipt = mirror / f"{row['source_analysis_id']}.conversion.json"
+                    receipt.write_text(json.dumps(_conversion_receipt(row)), encoding="utf-8")
+                    row.update(lifted_lineage(receipt, acquired_sha256=row["sha256"]))
+        # JSON cells are written as they are: the connector reads no quoting.
+        acquisition.write_text("".join("\t".join(r) + "\n" for r in [
+            columns, *([row.get(c, "") for c in columns] for row in acquired)]), encoding="utf-8")
         _write_tsv(metadata, list(SOURCE_METADATA_HEADER), described)
         inventory = root / "inventory"
         inventory.mkdir()
@@ -286,6 +312,45 @@ class SharedHybridIncrementTests(unittest.TestCase):
         complete = next(step for step in planned.steps if step.name.endswith("-complete"))
         self.assertEqual(complete.argv[complete.argv.index("--not-imputed") + 1], str(carried))
         self.assertIn(carried, complete.inputs)
+
+    def test_a_lifted_source_carries_its_conversion_into_the_increment_and_the_fold(self) -> None:
+        """The conversion receipt is bound in acquisition and its lift reaches the bundle (ADR 0046 §3, blocker 7)."""
+        self.legacy_config = self.legacy_collection(lifted=("ieu-a-1",))
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        carried = _read_tsv(self.increment_dir() / "sidecars" / increment_module.SOURCE_LIFTS_NAME)
+        self.assertEqual([r["analysis_id"] for r in carried], ["ieu-a-1"])
+        row = _read_tsv(self.increment_dir() / "analyses.tsv")
+        checksum = next(r["checksum"] for r in row if r["analysis_id"] == "ieu-a-1")
+        receipt = self.fixture.root / "legacy" / "mirror" / "ieu-a-1.conversion.json"
+        self.assertEqual(
+            {k: carried[0][k] for k in ("original_sha256", "sha256", "chain_sha256", "source_reference_sha256",
+                                        "target_reference_sha256", "rows_read", "rows_lost", "lost_by_reason",
+                                        "receipt_sha256")},
+            {"original_sha256": "0" * 64, "sha256": checksum, "chain_sha256": "c" * 64,
+             "source_reference_sha256": "3" * 64, "target_reference_sha256": "8" * 64, "rows_read": "1000",
+             "rows_lost": "8", "lost_by_reason": '{"UnmappedAnchors":7,"neither_allele_is_grch38_reference":1}',
+             "receipt_sha256": _sha256_bytes(receipt.read_bytes())})
+
+        self.accept()
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
+        folded = increment_module.fold(loaded, 1)
+        self.assertEqual([line.split("\t")[0] for line in folded[bundle_module.SOURCE_LIFTS_SIDECAR].splitlines()],
+                         ["analysis_id", "ieu-a-1"])
+
+    def test_a_lift_whose_losses_do_not_add_up_is_refused_in_acquisition(self) -> None:
+        receipt = self.fixture.root / "bad.conversion.json"
+        record = _conversion_receipt({"source_analysis_id": "x", "location": "/x", "sha256": "a" * 64, "bytes": "1"})
+        for change, message in (
+            ({"lost_by_reason": {"UnmappedAnchors": 7}}, "lost_by_reason adds to 7, not rows_lost 8"),
+            ({"rows_written": 990}, "rows_read less rows_lost is not rows_written 990"),
+            ({"output_sha256": "b" * 64}, "not the acquired file"),
+        ):
+            with self.subTest(message):
+                receipt.write_text(json.dumps(record | change), encoding="utf-8")
+                with self.assertRaisesRegex(Exception, re.escape(message)):
+                    lifted_lineage(receipt, acquired_sha256="a" * 64)
 
     def test_bundle_check_refuses_an_observed_only_name_the_increment_does_not_build(self) -> None:
         result = self.shared((*self.ADDED, "ieu-a-1"))

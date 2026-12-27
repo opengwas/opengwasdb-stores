@@ -190,6 +190,14 @@ INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({"source_readiness.tsv", SO
 #: its rows that reads one, and only those, so a replacement from an unrepaired source takes its
 #: Analysis's row out. The fold creates the file in a bundle that has none.
 SOURCE_REPAIRS_NAME: str = Path(bundle_module.SOURCE_REPAIRS_SIDECAR).name
+#: The lifted files the rows read (ADR 0046 §3, #643), carried the same way.
+SOURCE_LIFTS_NAME: str = Path(bundle_module.SOURCE_LIFTS_SIDECAR).name
+#: The sidecars an increment may carry into a bundle that has none: the fold creates each, with
+#: these columns, and a replaced row's line goes unless the increment carries one.
+CREATED_BY_FOLD: Mapping[str, tuple[str, ...]] = {
+    SOURCE_REPAIRS_NAME: bundle_module.SOURCE_REPAIRS_COLUMNS,
+    SOURCE_LIFTS_NAME: bundle_module.SOURCE_LIFTS_COLUMNS,
+}
 #: The attested values of `source-record.json` whose `evidence` entry must say where each came from.
 ATTESTED_VALUE_KEYS: tuple[str, ...] = tuple(k for k in SOURCE_RECORD_KEYS if k not in ("attested_by", "evidence"))
 
@@ -1202,8 +1210,9 @@ def _check_sidecars(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
             if path.suffix != ".tsv" or path.name in INCREMENT_LOCAL_SIDECARS:
                 continue
             bundle_path = b.root / relative
-            if path.name == SOURCE_REPAIRS_NAME:
-                errors += _check_source_repairs(where, inc, path)
+            if path.name in CREATED_BY_FOLD:
+                errors += (_check_source_repairs if path.name == SOURCE_REPAIRS_NAME else _check_source_lifts)(
+                    where, inc, path)
                 if not bundle_path.is_file():
                     continue  # the fold creates it
             if not bundle_path.is_file():
@@ -1420,6 +1429,18 @@ def store_sources(
                     "increment": inc.number,
                 })
     return found
+
+
+def _check_source_lifts(where: str, inc: Increment, path: Path) -> list[str]:
+    """An increment's `source_lifts.tsv` describes its own rows: each named row's checksum is the lifted file."""
+    try:
+        header, body = _read_table(path)
+        _rows_header, rows = inc.rows()
+    except IncrementError as exc:
+        return [f"{where}: {exc}"]
+    checksums = {r.get("analysis_id", ""): r.get("checksum", "") for r in rows}
+    return bundle_module.source_lifts_errors(
+        f"{where}: {SIDECARS_DIRNAME}/{path.name}", header, body, checksums, "one of its rows")
 
 
 def _check_source_repairs(where: str, inc: Increment, path: Path) -> list[str]:
@@ -2128,7 +2149,7 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
             sidecar_names.add(Path(relative).name)
     if replaced:
         for path in _sidecar_paths(b.root).values():
-            if path.name in sidecar_names or path.name == SOURCE_REPAIRS_NAME:
+            if path.name in sidecar_names or path.name in CREATED_BY_FOLD:
                 continue
             held = sorted(replaced & set(_sidecar_ids(path)))
             if held:
@@ -2140,16 +2161,17 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
         for path in _sidecar_paths(b.root).values():
             if path.name not in sidecar_names and readmitted & set(_sidecar_ids(path)):
                 sidecar_names.add(path.name)
-    repairs = _sidecar_paths(b.root).get(SOURCE_REPAIRS_NAME)
-    if replaced and repairs is not None and replaced & set(_sidecar_ids(repairs)):
-        sidecar_names.add(SOURCE_REPAIRS_NAME)  # a replaced row's record goes, unless the increment carries one
+    for created in CREATED_BY_FOLD:
+        recorded = _sidecar_paths(b.root).get(created)
+        if replaced and recorded is not None and replaced & set(_sidecar_ids(recorded)):
+            sidecar_names.add(created)  # a replaced row's record goes, unless the increment carries one
     analyses_header = header
     analyses_lines = _lines(b.analyses_path)
     for name in sorted(sidecar_names):
         relative = f"{SIDECARS_DIRNAME}/{name}"
         path = b.root / relative
-        if name == SOURCE_REPAIRS_NAME and not path.is_file():
-            side = ["\t".join(bundle_module.SOURCE_REPAIRS_COLUMNS)]  # its first use: the fold creates it
+        if name in CREATED_BY_FOLD and not path.is_file():
+            side = ["\t".join(CREATED_BY_FOLD[name])]  # its first use: the fold creates it
         elif not path.is_file():
             raise IncrementError(f"increment {directory_name(number)}'s {relative} has no counterpart in the bundle")
         else:
@@ -2163,7 +2185,7 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
                     side[i] = _replace_fields(line, side_header, {
                         "exclude_from_build": "true", "exclusion_reason": removal_code(number),
                     })
-        if replaced and "analysis_id" in side_header and name != SOURCE_REPAIRS_NAME:
+        if replaced and "analysis_id" in side_header and name not in CREATED_BY_FOLD:
             id_col = side_header.index("analysis_id")
             held = replaced & {line.split("\t")[id_col] for line in side[1:]}
             carried = set(_sidecar_ids(inc.root / relative)) if (inc.root / relative).is_file() else set()
