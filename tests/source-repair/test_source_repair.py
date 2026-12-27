@@ -192,6 +192,23 @@ class SourceRepair(unittest.TestCase):
                 self.assertIn(message, error)
                 self.assertFalse((self.dir / "refused/A1.h.tsv.gz").exists())
 
+    def test_blank_chromosome_x_takes_the_effects_from_x_alone(self) -> None:
+        cells = dict(odds_ratio="0.05", standard_error="0.04", ci_lower="0.01", ci_upper="0.09")
+        source = self.write_source([self.reversal_row(**{**cells, "chromosome": name})
+                                    for name in ("1", "X", "23", "chrX", "22", "2")])
+        record, rows = self.repair(source, "blank_chromosome_x")
+        for row in rows:
+            on_x = row["chromosome"] in ("X", "23", "chrX")
+            self.assertEqual({name: row[name] for name in cells}, dict.fromkeys(cells, "") if on_x else cells)
+            self.assertEqual((row["p_value"], row["effect_allele_frequency"]), ("0.01", "0.3"))
+        self.assertEqual((record["fault"], record["rows_blanked_chromosome_x"], record["rows_written"]),
+                         ("effects_misfiled_on_chromosome_x", 3, 6))
+        autosomes = self.write_source([self.reversal_row(**cells)])
+        table = self.write_review([("A1", autosomes, "blank_chromosome_x", "", "", "PMID 1", "reviewed")])
+        code, error = self.invoke(table, self.dir / "refused")
+        self.assertEqual(code, 2)
+        self.assertIn("no chromosome X row to blank", error)
+
     def write_z_source(self, rows: list[tuple[str, str]], columns=("Zscore", "hm_code")) -> Path:
         path = self.dir / "A1.h.tsv.gz"
         with gzip.open(path, "wt", newline="") as handle:

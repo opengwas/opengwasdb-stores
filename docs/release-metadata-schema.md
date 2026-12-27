@@ -1617,7 +1617,7 @@ own, answers to the later corrections alone (`increment.row_publications`).
 | Field | Required | Description |
 |---|---:|---|
 | `analysis_id` | Yes | Registry Analysis ID matching `analyses.tsv`. |
-| `repair` | Yes | The repair (`source_repair.REPAIRS`): `se_from_p`, `se_from_p_single_cohort`, `per_genotype_sd`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`, `linear_0_1`, `neff_z_to_log_or`, `reverse_effects`, `reverse_common_allele`, `reverse_swapped_z`, `beta_in_odds_ratio`, `z_to_beta` or `or_to_log_or`. |
+| `repair` | Yes | The repair (`source_repair.REPAIRS`): `se_from_p`, `se_from_p_single_cohort`, `per_genotype_sd`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`, `linear_0_1`, `neff_z_to_log_or`, `reverse_effects`, `reverse_common_allele`, `reverse_swapped_z`, `beta_in_odds_ratio`, `blank_chromosome_x`, `z_to_beta` or `or_to_log_or`. |
 | `fault` | Yes | The reviewed fault it corrects. For `z_to_beta`, `effect_is_a_z_score`: the Analysis's SD units are estimated from Z-scores by the repair, not given by the source, although its `analyses.tsv` row says `declared_standardised` beside `original_effect_scale` `z_score` (ADR 0046 §9). |
 | `original_sha256` | Yes | The original file's checksum. |
 | `sha256` | Yes | The repaired copy's checksum: the row's `checksum`. |

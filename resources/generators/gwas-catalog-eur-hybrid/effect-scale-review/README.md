@@ -10,6 +10,7 @@ What the owner decided for each Analysis whose effects were in doubt (#643), and
 | `candidates-linear.tsv` | the 45 splice candidates converted from linear on 0/1, with the counts that set each factor |
 | `rescale-ogs-00011.tsv` | the 224 Analyses approved for `opengwasdb rescale-effects`, in the format it reads |
 | `directions.tsv` | 49 published Analyses whose effects are for the wrong allele or for none, that copy one removed, or that hold another study's data or only significant variants: 19 rebuilt, 30 removed (#652) |
+| `splice-candidates.tsv` | 108 splice candidates' scale rows, in the scale table's own columns: 94 on repaired copies and 14 admitted as given (#640) |
 | `joint-tests.tsv` | the 33 joint tests the owner removed on 27 December 2026, frozen as decided |
 | `review-ogs-00004-00005.tsv` | the 5 Analyses of OGS-00004 and OGS-00005 the screen held, read against their papers and files, with the owner's decision of 27 December 2026 and where it is recorded (`../../gwas-catalog-eas-hybrid/effect-scale-review/README.md` describes the columns) |
 | `rescale-ogs-00005.tsv` | GCST009236, approved for `opengwasdb rescale-effects` in OGS-00005 (`undo_sd`, 1,039 events and 2,148 censored from Table S1A); `--plan` with opengwasdb 0.47.0 accepts it |
