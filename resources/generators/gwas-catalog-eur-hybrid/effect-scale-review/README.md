@@ -9,7 +9,7 @@ What the owner decided for each Analysis whose effects were in doubt (#643), and
 | `genotype-sd.tsv` | 68 Analyses (49 published, 19 candidates) whose effects are per standard deviation of genotype |
 | `candidates-linear.tsv` | the 45 splice candidates converted from linear on 0/1, with the counts that set each factor |
 | `rescale-ogs-00011.tsv` | the 224 Analyses approved for `opengwasdb rescale-effects`, in the format it reads |
-| `directions.tsv` | 30 published Analyses whose effects are for the wrong allele, that copy one removed, or that hold another study's data: 16 rebuilt, 14 removed (#652) |
+| `directions.tsv` | 49 published Analyses whose effects are for the wrong allele or for none, that copy one removed, or that hold another study's data or only significant variants: 19 rebuilt, 30 removed (#652) |
 | `joint-tests.tsv` | the 33 joint tests the owner removed on 27 December 2026, frozen as decided |
 | `sd-labelled.tsv` | the owner's review of 26 December 2026 of the 187 Analyses labelled `sd`, as #643 gives it: true scale, basis and counts. Two need rebuilding from source rather than rescaling, GCST90295971 and GCST90827693, whose rescaled SEs are too large to store; GCST90292553, per SD of genotype, was then removed (`genotype-sd.tsv`) |
 
@@ -24,6 +24,8 @@ In the first two, `verdict` is what the review proposed and `owner_decision` is 
 - for candidates, `admit`, `admit:<repair>`, `leave_out` or `wait`.
 
 A repair or factor was accepted only where the model, the units and the case fraction were each confirmed. The exceptions are the owner's: case counts estimated from the SE, in the rescale table, and the wider cohort's prevalence for three weighted traits.
+
+The owner's rule, 27 December 2026: an Analysis whose file holds only significant variants leaves the Store, and none is admitted. Such a file cannot say what was tested, and completion would fill it in from its hits alone.
 
 `rescale-ogs-00011.tsv` leaves counts blank where the release already holds them. It is the 235 approved on 26 and 27 December, less the six of PMID 37069360, whose units aren't stated, and the six of PMID 39948438, which are rebuilt, plus GCST90012791.
 

@@ -143,6 +143,52 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual([row["standard_error"] for row in rows], ["0.1", "0.1", "", "", "", "0.1", "0.1", "", ""])
         self.assertEqual((record["rows_reversed"], record["rows_blanked_near_half"], record["rows_blanked_no_frequency"]), (2, 3, 2))
 
+    def test_beta_in_odds_ratio_undoes_the_inversion_of_swapped_rows(self) -> None:
+        # P is 2 Phi(-|beta/SE|): 0.05 at 1.959964, 0.3173105 at 1. The third row's beta was -0.05 for the
+        # other allele, with an interval of -0.246 to 0.146, before harmonisation swapped and inverted it.
+        betas = [dict(odds_ratio="0.1959964", standard_error="0.1", p_value="0.05", hm_code="10"),
+                 dict(odds_ratio="-0.10", standard_error="0.1", p_value="0.3173105", hm_code="5",
+                      ci_lower="-0.296", ci_upper="0.096"),
+                 dict(odds_ratio="-20", standard_error="0.1", p_value="0.6170751", hm_code="11",
+                      ci_lower=str(1 / 0.146), ci_upper=str(1 / -0.246)),
+                 dict(odds_ratio="NA", standard_error="NA", p_value="NA", hm_code="11")]
+        columns = [name for name in COLUMNS if name != "beta"] + ["hm_code"]
+
+        def write(rows: list[dict[str, str]], columns=columns) -> Path:
+            path = self.dir / "A1.h.tsv.gz"
+            with gzip.open(path, "wt", newline="") as handle:
+                writer = csv.DictWriter(handle, columns, delimiter="\t", lineterminator="\n", restval="")
+                writer.writeheader()
+                writer.writerows([self.reversal_row(**row) for row in rows])
+            return path
+
+        record, rows = self.repair(write(betas), "beta_in_odds_ratio")
+        self.assertNotIn("odds_ratio", rows[0])
+        self.assertEqual([row["beta"] for row in rows], ["0.1959964", "-0.10", "0.050000000000000003", "NA"])
+        self.assertEqual((rows[1]["ci_lower"], rows[1]["ci_upper"]), ("-0.296", "0.096"))
+        self.assertAlmostEqual(float(rows[2]["ci_lower"]), -0.146)
+        self.assertAlmostEqual(float(rows[2]["ci_upper"]), 0.246)
+        self.assertEqual([row["standard_error"] for row in rows], ["0.1", "0.1", "0.1", "NA"])
+        self.assertEqual((record["fault"], record["rows_negative_in_ratio_column"], record["rows_reversed"],
+                          record["beta_z_rows"], record["beta_z_share_apart"]),
+                         ("beta_in_the_odds_ratio_column", 2, 1, 3, 0.0))
+        ratio = dict(odds_ratio="1.05", standard_error="0.1", p_value="0.6256", hm_code="10")
+        for rows, names, message in (
+            (betas[:1], columns, "no value in odds_ratio is negative"),
+            # One row in 21 is a true odds ratio: a median would not see it.
+            ([ratio, *betas[:2] * 10], columns, "not betas on the SE's scale"),
+            (betas, [*COLUMNS, "hm_code"], "has a beta column already"),
+            ([{**row, "hm_code": ""} for row in betas], columns, "has an effect and no hm_code"),
+            ([{k: v for k, v in row.items() if k != "hm_code"} for row in betas], columns[:-1], "no hm_code column"),
+            ([*betas, dict(ratio, odds_ratio="0", hm_code="11")], columns, "holds 0 for an inverted beta"),
+        ):
+            with self.subTest(message=message):
+                table = self.write_review([("A1", write(rows, names), "beta_in_odds_ratio", "", "", "PMID 1", "reviewed")])
+                code, error = self.invoke(table, self.dir / "refused")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
+                self.assertFalse((self.dir / "refused/A1.h.tsv.gz").exists())
+
     def write_z_source(self, rows: list[tuple[str, str]], columns=("Zscore", "hm_code")) -> Path:
         path = self.dir / "A1.h.tsv.gz"
         with gzip.open(path, "wt", newline="") as handle:

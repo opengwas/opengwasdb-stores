@@ -1606,7 +1606,7 @@ own, answers to the later corrections alone (`increment.row_publications`).
 | Field | Required | Description |
 |---|---:|---|
 | `analysis_id` | Yes | Registry Analysis ID matching `analyses.tsv`. |
-| `repair` | Yes | The repair (`source_repair.REPAIRS`): `se_from_p`, `se_from_p_single_cohort`, `per_genotype_sd`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`, `linear_0_1`, `neff_z_to_log_or`, `reverse_effects`, `reverse_common_allele` or `reverse_swapped_z`. |
+| `repair` | Yes | The repair (`source_repair.REPAIRS`): `se_from_p`, `se_from_p_single_cohort`, `per_genotype_sd`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`, `linear_0_1`, `neff_z_to_log_or`, `reverse_effects`, `reverse_common_allele`, `reverse_swapped_z` or `beta_in_odds_ratio`. |
 | `fault` | Yes | The reviewed fault it corrects. |
 | `original_sha256` | Yes | The original file's checksum. |
 | `sha256` | Yes | The repaired copy's checksum: the row's `checksum`. |
