@@ -160,7 +160,7 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   `1/(k(1-k))`, with `k` the proportion of cases. The conversion is approximate, and is recorded.
 - The generator reads the same table, so a later rebuild from source gives the same scale.
 - **A source with a known fault is repaired in a copy, during acquisition,** and the Acquisition
-  Manifest records the fault, the repair and both checksums. Five repairs are allowed (#643):
+  Manifest records the fault, the repair and both checksums. Seven repairs are allowed (#643):
   - an SE its source rounded to a few values is blanked, except where P is 0, so the engine derives
     it from the published beta and P (owner, 27 December 2026);
   - effects per standard deviation of genotype are divided by `sqrt(2p(1-p))`, variant by variant;
@@ -169,11 +169,20 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
     the repair refuses a file whose SE-implied Neff differs from the reviewed counts by over 15%
     (owner, 27 December 2026);
   - where METAL's `HetPVal` is 1, an SE beside a single cohort's Firth P is blanked as in the
-    first repair; every other row keeps its precision (owner, 27 December 2026).
+    first repair; every other row keeps its precision (owner, 27 December 2026);
+  - effects per standard deviation of genotype on a standardised phenotype are multiplied by
+    `1/(sqrt(2p(1-p)) sqrt(k(1-k)))`: per allele, then linear on 0/1 to log odds. The repair refuses
+    a file whose median SE times `sqrt(N)` is more than 5% from 1 (owner, 27 December 2026);
+  - effects per standard deviation of genotype that a log-odds conversion for per-allele effects
+    has already scaled by `1/(k(1-k))` are multiplied by `sqrt(k(1-k))/sqrt(2p(1-p))`. The repair
+    refuses a file whose median SE times `sqrt(N)` is more than 5% from `1/(k(1-k))` (owner,
+    27 December 2026).
 
   A scale-changing repair multiplies an interval only when its bounds enclose beta on the beta
-  scale. Otherwise it blanks the interval and counts it, retaining a usable SE; a row left with
-  neither is refused. The Neff factor of 2 is fixed by the derivation, not entered in the review.
+  scale. Otherwise it blanks the interval and counts it. No repair takes away a precision the
+  engine could use: a row it can't use already is kept as it is and counted, and a file where the
+  repair would leave a usable row without one is refused. The Neff factor of 2 is fixed by the
+  derivation, not entered in the review.
 
 ### 10. A wrong scale is corrected in the Store, without a rebuild
 
