@@ -1066,6 +1066,13 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
   entry (`emit.read_declarations`). The emit writes the bundle's superseded rows
   into `superseded/`, and lets a re-admitted row keep its own bundle row's
   `checksum`;
+- a Shared Hybrid's (ADR 0046 §1, §2) adds `--collection-config <config>` once for each other
+  Source Collection it takes Analyses from. Each config declares `shared_hybrid: true` and
+  shares every setting of the bundle's own but its Source Collection, Column Map, defaults
+  and reviewed per-Analysis tables (`candidate_workflow.shared_policy`): a difference is
+  refused, naming the setting. Each collection the roster takes rows from records its
+  redistribution terms, and in a public Store only `permitted` enters (§6). Each roster id
+  comes from the one frozen inventory that holds it; an id two hold is refused;
 - `python3 -m manifest_generation.emit <id> --increment --from <dir> --selection <roster.tsv>`
   emits one rendered elsewhere, reconciled to the roster. A rendered `increment.yaml` with a
   `corrections` key refuses, and nothing is written (#626);
@@ -1082,8 +1089,8 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `reason` | Yes | Why the increment is made. |
 | `created_at` | Yes | When it was emitted. |
 | `generator` | When it adds rows | `commands` that produced it, in order, and the generator's `version`. |
-| `source_snapshot` | When it adds rows | The frozen Source Inventory and resolution receipt its rows came from, as in `release.yaml`. |
-| `resolver` | When generate-candidate wrote it | `argv`, `settings_digest`, `opengwasdb_version` and `opengwasdb_git_hash`, from the verified receipt's `resolver` block. |
+| `source_snapshot` | When it adds rows | The frozen Source Inventory and resolution receipt its rows came from, as in `release.yaml`. A Shared Hybrid's increment from several Source Collections records instead `shared_policy_digest`, the digest of the policy every collection shares (`candidate_workflow.shared_policy_digest` of the bundle's own config), and `sources`, one entry per collection it takes rows from: `source_collection_id`, `inventory_snapshot_id`, `inventory_tsv_sha256`, `preflight_report`, `resolver_receipt`, `resolver_receipt_sha256`, `resolver` (`argv`, `settings_digest`: its own Resolution Area's checkpoint), `collection_policy_digest` (its own tables, Column Map and defaults, `candidate_workflow.collection_policy`), `redistribution` (`terms`, `url`, `read_on`, `status`) and `rows`. `bundle-check` refuses a missing or extra key, a repeated collection, a count `sidecars/source_collections.tsv` does not match, and in a public Store terms that are not `permitted` (ADR 0046 §2, §6). |
+| `resolver` | When generate-candidate wrote it | `argv`, `settings_digest`, `opengwasdb_version` and `opengwasdb_git_hash`, from the verified receipt's `resolver` block. An increment from several Source Collections records only `opengwasdb_version` and `opengwasdb_git_hash`, which every collection's receipt must share; each source's own `argv` and `settings_digest` are in its `source_snapshot.sources` entry. |
 | `selection` | When it adds rows | The roster its rows are reconciled to: `path`, `sha256` and `n`. |
 | `require_added` | No | Ids the increment must admit; ruling 6 names GCST90132314 for OGS-00011's first. |
 | `drops` | No | Each `{analysis_id, reason, defect}`: an Analysis the bundle admits, to remove. |
@@ -1094,6 +1101,17 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
 | `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). The third outcome, `effect_scale_corrected`, is never declared here: it is its own release (ADR 0046 §10), published by `publish-correction` from a table kept under the bundle's `corrections/`. |
 | `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. When its fold changed the bundle's generated not-imputed declaration, `not_imputed: {sha256_before, removed, sha256_after}` too: the binding it replaced, the named Analyses its drops took out, and the binding it left (`null` once the last name went). The register record's `increments` entry carries the same; see [Not-imputed table](spec/store-release-workflow.md#not-imputed-table) (#618). |
+
+### `sidecars/source_collections.tsv`
+
+A Shared Hybrid's increment from several Source Collections names each row's here:
+`analysis_id` and `source_collection_id`, one line per row of its `analyses.tsv`,
+admitted or refused. `bundle-check` refuses a row named twice or not at all, a
+name that is not a row, and a collection `source_snapshot.sources` does not list.
+Like `source_readiness.tsv` it stays in the increment and is never folded, so the
+Store's sources are the bundle's own and those its published increments name
+(`ogstores.increment.store_sources`). An increment from one Source Collection
+carries none.
 
 `content_sha256` is `ogstores.increment.content_sha256`: the sha256 of a
 path-sorted listing of `<sha256>  <relative path>` for every file of the

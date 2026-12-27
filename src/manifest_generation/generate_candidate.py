@@ -37,6 +37,23 @@ at resolution, nothing else), and touches no other bundle file. Its work files
 go under ``<work-root>/<store-id>/increment/``, so the bundle's own receipt
 stays as it was.
 
+**A shared Hybrid's Increment** (``--increment --collection-config <config>``,
+ADR 0046 §1 and §2) may take Analyses from several Source Collections. The
+bundle's own release config and each ``--collection-config`` declare
+``shared_hybrid: true``; each other config names its own Source Collection,
+frozen inventory, Column Map, defaults and reviewed per-Analysis tables, and
+must share every other setting with the bundle's (``shared_policy``): a
+difference is refused, naming the setting. Every collection the Increment takes
+rows from records its redistribution terms, and only ``permitted`` enters a
+public Store (§6). The roster is one list; each id is taken from the one frozen
+inventory that holds it, and an id two inventories hold is refused. Each
+collection is frozen, preflighted, resolved into its own Resolution Area and
+rendered under its own config, in ``<work-root>/<store-id>/increment/sources/
+<source-collection-id>/``; their rows are emitted as one Increment Bundle whose
+``source_snapshot.sources`` lists each collection with its snapshot, receipt,
+digests and terms, and whose ``sidecars/source_collections.tsv`` names each
+row's.
+
 ``all`` runs every stage. A later stage run on its own repeats the in-memory
 steps it needs (``prepare``, ``verify``, ``render``) deterministically, and
 never ``freeze``, ``preflight`` or ``resolve``.
@@ -112,6 +129,10 @@ from manifest_generation.candidate_workflow import (
     resolver_executable,
     release_settings_digest,
     resolver_tool_identity,
+    EAF_SOURCE_COLUMN,
+    collection_policy_digest,
+    shared_policy_differences,
+    shared_policy_digest,
     run_resolver,
     sha256_file,
     sha256_text,
@@ -208,6 +229,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="with --increment: a table of excluded audit rows to admit (analysis_id, changed, evidence; "
         "ADR 0046 §8); each is also in --selection",
     )
+    parser.add_argument(
+        "--collection-config", action="append", default=[],
+        help="with --increment, for a shared Hybrid: the release config of another Source Collection the "
+        "increment takes Analyses from (repeat for each; ADR 0046 §2)",
+    )
     parser.add_argument("--erratum-issue", help="with --increment: the issue the Release Erratum cites")
     parser.add_argument("--erratum-text", help="with --increment: the Release Erratum's text")
     parser.add_argument("--created-at", help=argparse.SUPPRESS)
@@ -225,6 +251,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--increment needs --reason and --selection")
     if not args.increment and (args.replacements or args.readmissions or args.erratum_issue or args.erratum_text):
         parser.error("--replacements, --readmissions and --erratum-* apply only with --increment")
+    if not args.increment and args.collection_config:
+        parser.error("--collection-config applies only with --increment: a shared Hybrid's Increment (ADR 0046 §2)")
     if args.resume:
         parser.error(
             "--resume is no longer an option: reuse is automatic (#284). Every run reuses "
@@ -237,11 +265,15 @@ class Pipeline:
     """Shared state for one candidate run across the stages."""
 
     def __init__(
-        self, args: argparse.Namespace, repo_root: Path, operator_command: str
+        self, args: argparse.Namespace, repo_root: Path, operator_command: str,
+        *, config_path: Path | None = None, sources_root: Path | None = None,
     ) -> None:
         self.args = args
         self.repo_root = repo_root
         self.store_id = require_valid_store_id(args.store_id)
+        #: Another Source Collection's release config, for one source of a shared Hybrid's
+        #: Increment (ADR 0046 §2); ``None`` for the ``--config`` itself.
+        self._config_file = config_path
         self.config: CandidateConfiguration = load_candidate_configuration(
             self._config_path(), repo_root
         )
@@ -250,7 +282,10 @@ class Pipeline:
         )
         self.work_root = Path(args.work_root) if args.work_root else self.config.base.work_root
         self.run_root = self.work_root / self.store_id
-        if args.increment:
+        if sources_root is not None:
+            # One source of a shared Hybrid's Increment: its own work files (ADR 0046 §2).
+            self.run_root = sources_root / self.config.base.source_collection_id
+        elif args.increment:
             # An increment's run keeps its own receipt and reports, beside the bundle's (ADR 0045 §3).
             self.run_root = self.run_root / "increment"
         resolver_root = self.run_root / "resolver"
@@ -273,8 +308,19 @@ class Pipeline:
         self.commands: list[str] = [operator_command]
 
     def _config_path(self) -> Path:
-        path = Path(self.args.config)
+        path = self._config_file if self._config_file is not None else Path(self.args.config)
         return path if path.is_absolute() else self.repo_root / path
+
+    def source(self, config_path: Path | str) -> "Pipeline":
+        """One Source Collection of a shared Hybrid's Increment, under its own release config.
+
+        It keeps its own work files, in ``<increment>/sources/<source-collection-id>/``, and
+        resolves into its own collection's Resolution Area (ADR 0046 §2).
+        """
+        source = Pipeline(self.args, self.repo_root, self.commands[0], config_path=Path(config_path),
+                          sources_root=self.run_root / "sources")
+        source.work_root = self.work_root
+        return source
 
     @property
     def inventory_path(self) -> Path:
@@ -393,9 +439,14 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
         )
 
 
-def increment_selection(pipeline: Pipeline, rows: list, manifest: list) -> list:
-    """Exactly the roster's resolver rows (ADR 0045 §3, #546 ruling 5); refuses an unknown, unready or held id."""
-    listed = read_selection(pipeline.args.selection)
+def increment_selection(pipeline: Pipeline, rows: list, manifest: list, listed: Sequence[str] | None = None) -> list:
+    """Exactly the roster's resolver rows (ADR 0045 §3, #546 ruling 5); refuses an unknown, unready or held id.
+
+    ``listed`` is one Source Collection's share of a shared Hybrid's roster (ADR 0046 §2),
+    whose declarations :func:`split_roster` has reconciled with the whole roster already.
+    """
+    whole = listed is None
+    listed = read_selection(pipeline.args.selection) if whole else tuple(listed)
     inventory = {row.analysis_id: row for row in rows}
     seen = registered_analysis_ids(bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root))
     # A held id is rendered again only as a declared replacement or re-admission (ADR 0046 §8, §11);
@@ -407,7 +458,7 @@ def increment_selection(pipeline: Pipeline, rows: list, manifest: list) -> list:
     unknown = [a for a in listed if a not in inventory]
     unready = [a for a in listed if a in inventory and not inventory[a].ready]
     held = [a for a in listed if a in seen and a not in declared]
-    off_roster = sorted(declared - set(listed))
+    off_roster = sorted(declared - set(listed)) if whole else []
     problems = []
     if unknown:
         problems.append(f"not in the frozen Source Inventory: {unknown[:10]}")
@@ -436,13 +487,13 @@ def parent_analyses_columns(pipeline: Pipeline) -> tuple[str, ...]:
         return tuple(handle.readline().rstrip("\r\n").split("\t"))
 
 
-def stage_prepare(pipeline: Pipeline) -> tuple[list, dict]:
+def stage_prepare(pipeline: Pipeline, listed: Sequence[str] | None = None) -> tuple[list, dict]:
     rows = read_inventory(pipeline.inventory_path)
     ready_ids = [row.analysis_id for row in rows if row.ready]
     metadata = read_analysis_metadata(pipeline.provenance_path, ready_ids)
     manifest = derive_resolver_manifest(rows, pipeline.config, metadata)
     if pipeline.args.increment:
-        manifest = increment_selection(pipeline, rows, manifest)
+        manifest = increment_selection(pipeline, rows, manifest, listed)
     pipeline.resolver_manifest_path.parent.mkdir(parents=True, exist_ok=True)
     pipeline.resolver_manifest_path.write_text(
         render_resolver_manifest(manifest), encoding="utf-8"
@@ -618,6 +669,18 @@ def stage_render(
     index: dict,
 ) -> tuple[CandidateBundle, CandidateTables]:
     """Trait Ontology Mapping, the release policy and rendering; the bundle lands in the Work Root."""
+    tables, trait_ontology_run = render_tables(pipeline, manifest, metadata, records, index)
+    return render_candidate(pipeline, manifest, index, tables, trait_ontology_run)
+
+
+def render_tables(
+    pipeline: Pipeline,
+    manifest: list,
+    metadata: dict,
+    records: list,
+    index: dict,
+) -> tuple[CandidateTables, object]:
+    """Trait Ontology Mapping and the release policy: the tables, checked against the Analysis schema."""
     # Trait Ontology Mapping (#286, ADR 0036 step 5): after verification, from
     # the frozen Source Metadata Table's source terms and the Canonical Trait
     # Mapping Table the release config names.
@@ -688,7 +751,13 @@ def stage_render(
             "analyses.tsv failed the pinned OpenGWASDB Analysis schema:\n  - "
             + "\n  - ".join(schema_errors)
         )
+    return tables, trait_ontology_run
 
+
+def render_candidate(
+    pipeline: Pipeline, manifest: list, index: dict, tables: CandidateTables, trait_ontology_run: object,
+) -> tuple[CandidateBundle | IncrementCandidate, CandidateTables]:
+    """The candidate bundle, or Increment Bundle, from the rendered tables; written into the Work Root."""
     inventory_sha256 = sha256_file(pipeline.inventory_path)
     created_at = pipeline.args.created_at or now_utc()
     generator_version = "sha256:" + sha256_text(Path(__file__).read_bytes())
@@ -712,15 +781,7 @@ def stage_render(
         sha256_file(pipeline.receipt_path) if pipeline.receipt_path.is_file() else None
     )
 
-    sidecars = {
-        "source_readiness.tsv": tables.source_readiness_tsv,
-        "ancestry.tsv": tables.ancestry_tsv,
-        "sd_estimation.tsv": tables.sd_estimation_tsv,
-        "exclusions.tsv": tables.exclusions_tsv,
-        "reference_overlap.tsv": tables.reference_overlap_tsv,
-        "quality_checks.tsv": tables.quality_checks_tsv,
-    # Only a release with targeted Analyses carries the target sidecar (#300).
-    } | ({"analysis_targets.tsv": tables.analysis_targets_tsv} if tables.analysis_targets_tsv else {})
+    sidecars = rendered_sidecars(tables)
     if pipeline.args.increment:
         verified = read_resolution_receipt(pipeline.receipt_path)
         resolver_block = verified.get("resolver") if isinstance(verified.get("resolver"), dict) else {}
@@ -797,6 +858,19 @@ def stage_render(
     return candidate, tables
 
 
+def rendered_sidecars(tables: CandidateTables) -> dict[str, str]:
+    """The per-Analysis sidecars a candidate's tables render, by file name."""
+    return {
+        "source_readiness.tsv": tables.source_readiness_tsv,
+        "ancestry.tsv": tables.ancestry_tsv,
+        "sd_estimation.tsv": tables.sd_estimation_tsv,
+        "exclusions.tsv": tables.exclusions_tsv,
+        "reference_overlap.tsv": tables.reference_overlap_tsv,
+        "quality_checks.tsv": tables.quality_checks_tsv,
+    # Only a release with targeted Analyses carries the target sidecar (#300).
+    } | ({"analysis_targets.tsv": tables.analysis_targets_tsv} if tables.analysis_targets_tsv else {})
+
+
 def write_rendered_increment(candidate: IncrementCandidate, directory: Path) -> None:
     """Write the rendered increment into the Work Root for review, as `emit --increment --from` reads it."""
     staging = directory.with_name(directory.name + ".partial")
@@ -851,12 +925,17 @@ def write_rendered(candidate: CandidateBundle, directory: Path) -> None:
     staging.rename(directory)
 
 
-def stage_emit(pipeline: Pipeline, candidate: CandidateBundle | IncrementCandidate, tables: CandidateTables) -> Path:
-    refuse_overridden_resolver(
-        read_resolution_receipt(pipeline.receipt_path),
-        registry_root=pipeline.registry_root,
-        repo_root=pipeline.repo_root,
-    )
+def stage_emit(
+    pipeline: Pipeline, candidate: CandidateBundle | IncrementCandidate, tables: CandidateTables,
+    receipts: Sequence[Path] | None = None,
+) -> Path:
+    """Emit the candidate; ``receipts`` are a shared Hybrid Increment's, one per Source Collection."""
+    for receipt_path in receipts if receipts is not None else (pipeline.receipt_path,):
+        refuse_overridden_resolver(
+            read_resolution_receipt(receipt_path),
+            registry_root=pipeline.registry_root,
+            repo_root=pipeline.repo_root,
+        )
     if isinstance(candidate, IncrementCandidate):
         emitted = emit_increment(candidate, pipeline.registry_root)
         print(
@@ -887,6 +966,12 @@ def run(pipeline: Pipeline) -> Path | None:
     every = stage == "all"
     if pipeline.args.increment:
         require_bundle_release_config(pipeline)
+        if pipeline.args.collection_config:
+            return run_shared_increment(pipeline)
+    if pipeline.config.base.redistribution is not None:
+        refusal = redistribution_refusal(pipeline.config)
+        if refusal:
+            raise CandidateError(refusal)
     if every or stage == "freeze":
         stage_freeze(pipeline)
     if every or stage == "preflight":
@@ -905,6 +990,287 @@ def run(pipeline: Pipeline) -> Path | None:
     if stage == "render":
         return None
     return stage_emit(pipeline, candidate, tables)
+
+
+# ---------------------------------------------------------------------------
+# A shared Hybrid's Increment: several Source Collections (ADR 0046 §1, §2, §6)
+# ---------------------------------------------------------------------------
+
+
+def redistribution_refusal(config: CandidateConfiguration) -> str | None:
+    """Why a Source Collection's rows may not enter this Store under its recorded terms, or ``None``.
+
+    Only ``permitted`` enters a public Store (ADR 0046 §6). A collection that records no
+    terms has none to admit it by.
+    """
+    base = config.base
+    terms = base.redistribution
+    if terms is None:
+        return (
+            f"Source Collection {base.source_collection_id!r} ({base.path}) records no redistribution terms "
+            "(source_collection.redistribution): its terms, their URL, the date read and permitted, refused or "
+            "unknown (ADR 0046 §6)"
+        )
+    if config.access_posture == "public" and terms.status != "permitted":
+        return (
+            f"Source Collection {base.source_collection_id!r}'s redistribution terms are {terms.status!r} "
+            f"({terms.url}, read {terms.read_on}); only permitted enters a public Store, and having been in "
+            "legacy OpenGWAS is not evidence (ADR 0046 §6)"
+        )
+    return None
+
+
+def shared_increment_sources(pipeline: Pipeline) -> list[Pipeline]:
+    """The Source Collections of a shared Hybrid's Increment, the bundle's own first (ADR 0046 §2).
+
+    Refused, naming what is wrong: a Store whose own release config is not a shared Hybrid
+    (every other Store keeps the one-source rule, §1); a ``--collection-config`` that does
+    not declare itself one; two configs of one Source Collection; and a shared setting a
+    collection's config declares differently from the bundle's.
+    """
+    own = pipeline.config
+    if not own.base.shared_hybrid:
+        raise CandidateError(
+            f"{pipeline.store_id} is not a shared Hybrid: its release config {pipeline.args.config} does not "
+            "declare shared_hybrid, so it keeps the one-source rule and an Increment takes Analyses only from "
+            f"{own.base.source_collection_id!r}; --collection-config names another Source Collection "
+            "(ADR 0046 §1)"
+        )
+    sources = [pipeline.source(pipeline._config_path())]
+    for path in pipeline.args.collection_config:
+        sources.append(pipeline.source(path))
+    problems: list[str] = []
+    seen: dict[str, Path] = {}
+    for source in sources:
+        base = source.config.base
+        if not base.shared_hybrid:
+            problems.append(f"{base.path} does not declare shared_hybrid, so it is no source of a shared Hybrid")
+        if base.source_collection_id in seen:
+            problems.append(
+                f"{base.path} and {seen[base.source_collection_id]} both name Source Collection "
+                f"{base.source_collection_id!r}; one collection is one source"
+            )
+        seen.setdefault(base.source_collection_id, base.path)
+    for source in sources[1:]:
+        problems += [
+            f"{source.config.base.source_collection_id!r} does not share the bundle's policy: {difference}"
+            for difference in shared_policy_differences(own, source.config)
+        ]
+    if problems:
+        raise CandidateError(
+            f"{pipeline.store_id}: a shared Hybrid's Increment shares one policy (ADR 0046 §2):\n  - "
+            + "\n  - ".join(problems)
+        )
+    return sources
+
+
+def split_roster(pipeline: Pipeline, sources: Sequence[Pipeline]) -> dict[str, tuple[str, ...]]:
+    """Each Source Collection's share of the roster: the ids its frozen inventory holds.
+
+    Refused, naming them: an id no inventory holds, an id two inventories hold (one
+    ``analysis_id`` is one Analysis, from one collection), and a declared replacement or
+    re-admission the roster does not list.
+    """
+    listed = read_selection(pipeline.args.selection)
+    holders: dict[str, list[str]] = {}
+    for source in sources:
+        collection = source.config.base.source_collection_id
+        for row in read_inventory(source.inventory_path):
+            holders.setdefault(row.analysis_id, []).append(collection)
+    declared = {
+        a for entry in (*increment_declarations(pipeline, "replacements"), *increment_declarations(pipeline, "readmissions"))
+        for a in entry["analysis_ids"]
+    }
+    problems = []
+    if unknown := [a for a in listed if a not in holders]:
+        problems.append(f"not in any frozen Source Inventory: {unknown[:10]}")
+    if twice := [f"{a} ({' and '.join(holders[a])})" for a in listed if len(holders.get(a, ())) > 1]:
+        problems.append(f"held by two Source Collections, so their source is ambiguous: {twice[:10]}")
+    if off_roster := sorted(declared - set(listed)):
+        problems.append(f"declared but not in the selection: {off_roster[:10]}")
+    if problems:
+        raise CandidateError(f"{pipeline.store_id}: the selection lists Analyses " + "; ".join(problems))
+    return {
+        source.config.base.source_collection_id: tuple(
+            a for a in listed if holders[a] == [source.config.base.source_collection_id]
+        )
+        for source in sources
+    }
+
+
+def merge_tables(texts: Sequence[str], what: str, *, renumber: bool = False) -> str:
+    """One TSV from several Source Collections' renders of it, in order.
+
+    Each is one header and its rows. The headers are one, except that one may add
+    ``eaf_source`` last where another collection's rows need none (its rows are then
+    blank there, as an increment's are for a parent without it). ``renumber`` gives
+    ``analysis_index`` the merged order.
+    """
+    parsed = []
+    for text in texts:
+        if not text:
+            continue
+        lines = text.rstrip("\n").split("\n")
+        parsed.append((lines[0].split("\t"), [line.split("\t") for line in lines[1:]]))
+    if not parsed:
+        return ""
+    header = max((h for h, _ in parsed), key=len)
+    for found, _ in parsed:
+        if found != header and found + [EAF_SOURCE_COLUMN] != header:
+            raise CandidateError(
+                f"{what}: two Source Collections render it with different columns ({found} and {header}), "
+                "so their rows cannot be one table"
+            )
+    rows = [
+        [dict(zip(found, row)).get(column, "") for column in header]
+        for found, body in parsed for row in body
+    ]
+    if renumber and "analysis_index" in header:
+        at = header.index("analysis_index")
+        for number, row in enumerate(rows):
+            row[at] = str(number)
+    return "\n".join("\t".join(line) for line in [header, *rows]) + "\n"
+
+
+def render_source_collections(rendered: Sequence[tuple[Pipeline, CandidateTables]]) -> str:
+    """``sidecars/source_collections.tsv``: each row's ``analysis_id`` and the Source Collection it came from."""
+    lines = ["\t".join(increment_module.SOURCE_COLLECTIONS_COLUMNS)]
+    for source, tables in rendered:
+        header, *rows = tables.analyses_tsv.rstrip("\n").split("\n")
+        at = header.split("\t").index("analysis_id")
+        lines += [f"{row.split(chr(9))[at]}\t{source.config.base.source_collection_id}" for row in rows]
+    return "\n".join(lines) + "\n"
+
+
+def run_shared_increment(pipeline: Pipeline) -> Path | None:
+    """``run`` for a shared Hybrid's Increment: each Source Collection's stages, then one Increment Bundle."""
+    stage = pipeline.args.stage
+    every = stage == "all"
+    sources = shared_increment_sources(pipeline)
+    for source in sources:
+        if every or stage == "freeze":
+            stage_freeze(source)
+        if every or stage == "preflight":
+            stage_preflight(source)
+    if stage in ("freeze", "preflight"):
+        return None
+    shares = split_roster(pipeline, sources)
+    taking = [source for source in sources if shares[source.config.base.source_collection_id]]
+    if idle := [source.config.base.path.name for source in sources[1:] if source not in taking]:
+        raise CandidateError(
+            f"{pipeline.store_id}: the selection takes no Analysis from {', '.join(idle)}; name only the "
+            "Source Collections the Increment takes rows from"
+        )
+    refusals = [refusal for source in taking if (refusal := redistribution_refusal(source.config))]
+    if refusals:
+        raise CandidateError(f"{pipeline.store_id}: " + "; ".join(refusals))
+    prepared = [
+        (source, *stage_prepare(source, shares[source.config.base.source_collection_id])) for source in taking
+    ]
+    if every or stage == "resolve":
+        for source, manifest, _metadata in prepared:
+            stage_resolve(source, manifest)
+    if stage in ("prepare", "resolve"):
+        return None
+    verified = [(source, manifest, metadata, *stage_verify(source, manifest)) for source, manifest, metadata in prepared]
+    if stage == "verify":
+        return None
+    rendered = [
+        (source, render_tables(source, manifest, metadata, records, index)[0])
+        for source, manifest, metadata, records, index in verified
+    ]
+    candidate, tables = render_shared_increment(pipeline, rendered)
+    if stage == "render":
+        return None
+    return stage_emit(pipeline, candidate, tables, receipts=[source.receipt_path for source, _ in rendered])
+
+
+def render_shared_increment(
+    pipeline: Pipeline, rendered: Sequence[tuple[Pipeline, CandidateTables]]
+) -> tuple[IncrementCandidate, CandidateTables]:
+    """One Increment Bundle from each Source Collection's tables (ADR 0046 §2).
+
+    Its rows are each collection's, in order, under the parent's header;
+    ``source_snapshot.sources`` lists each collection with its frozen inventory, its
+    preflight report and resolution receipt, its settings digest, the digest of its own
+    tables and its redistribution terms; ``sidecars/source_collections.tsv`` names each
+    row's collection. The shared policy's digest is the bundle's config's.
+    """
+    receipts = []
+    for source, _tables in rendered:
+        receipt = read_resolution_receipt(source.receipt_path)
+        resolver_block = receipt.get("resolver") if isinstance(receipt.get("resolver"), dict) else {}
+        if not resolver_block.get("settings_digest") or not resolver_block.get("opengwasdb_version"):
+            raise CandidateError(f"{source.receipt_path} records no resolver settings_digest or opengwasdb_version")
+        receipts.append(resolver_block)
+    engines = {(r["opengwasdb_version"], r.get("opengwasdb_git_hash")) for r in receipts}
+    if len(engines) != 1:
+        raise CandidateError(
+            f"{pipeline.store_id}: the Source Collections were resolved by different engines {sorted(engines)}; "
+            "a shared Hybrid's Increment is resolved by one (ADR 0046 §2)"
+        )
+    (version, git_hash), = engines
+    # A resolve stage another invocation ran, then this one, then each resolver run (#557).
+    commands = list(dict.fromkeys([
+        *(r["invocation"] for r in receipts if isinstance(r.get("invocation"), str) and r["invocation"]),
+        pipeline.commands[0],
+        *(" ".join(str(t) for t in r["argv"]) for r in receipts if isinstance(r.get("argv"), list) and r["argv"]),
+    ]))
+    analyses = merge_tables([tables.analyses_tsv for _source, tables in rendered], "analyses.tsv", renumber=True)
+    names = list(dict.fromkeys(name for _source, tables in rendered for name in rendered_sidecars(tables)))
+    sidecars = {
+        name: merge_tables([rendered_sidecars(tables).get(name, "") for _source, tables in rendered], name)
+        for name in names
+    }
+    sidecars[increment_module.SOURCE_COLLECTIONS_SIDECAR] = render_source_collections(rendered)
+    sources = []
+    for (source, tables), resolver_block in zip(rendered, receipts):
+        base = source.config.base
+        sources.append({
+            "source_collection_id": base.source_collection_id,
+            "inventory_snapshot_id": base.inventory_snapshot_id,
+            "inventory_tsv_sha256": sha256_file(source.inventory_path),
+            "preflight_report": str(source.preflight_report_path),
+            "resolver_receipt": str(source.receipt_path),
+            "resolver_receipt_sha256": sha256_file(source.receipt_path),
+            "resolver": {"argv": resolver_block.get("argv"), "settings_digest": resolver_block["settings_digest"]},
+            "collection_policy_digest": collection_policy_digest(source.config),
+            "redistribution": base.redistribution.as_dict() if base.redistribution is not None else None,
+            "rows": tables.included_rows + tables.excluded_rows,
+        })
+    candidate = IncrementCandidate(
+        store_id=pipeline.store_id,
+        reason=pipeline.args.reason,
+        commands=tuple(commands),
+        analyses_tsv=analyses,
+        sidecars=sidecars,
+        generator_version="sha256:" + sha256_text(Path(__file__).read_bytes()),
+        source_snapshot={
+            "shared_policy_digest": shared_policy_digest(pipeline.config),
+            "sources": sources,
+        },
+        resolver={"opengwasdb_version": version, "opengwasdb_git_hash": git_hash},
+        require_added=tuple(pipeline.args.require_added),
+        created_at=pipeline.args.created_at or now_utc(),
+        replacements=increment_declarations(pipeline, "replacements"),
+        readmissions=increment_declarations(pipeline, "readmissions"),
+        erratum=(
+            {"issue": pipeline.args.erratum_issue or "", "text": pipeline.args.erratum_text or ""}
+            if pipeline.args.erratum_issue or pipeline.args.erratum_text else None
+        ),
+        **selection_fields(pipeline.args.selection),
+    )
+    write_rendered_increment(candidate, pipeline.rendered_path)
+    print(
+        f"Rendered increment: {pipeline.rendered_path} ("
+        + ", ".join(f"{s['source_collection_id']}={s['rows']}" for s in sources) + " rows)"
+    )
+    first = rendered[0][1]
+    return candidate, replace(
+        first,
+        included_rows=sum(tables.included_rows for _source, tables in rendered),
+        excluded_rows=sum(tables.excluded_rows for _source, tables in rendered),
+    )
 
 
 def operator_command(argv: Sequence[str]) -> str:

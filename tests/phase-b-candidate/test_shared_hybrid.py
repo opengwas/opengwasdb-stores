@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""A shared Hybrid's Increment takes Analyses from several Source Collections (ADR 0046 §1, §2, §6).
+
+- ``shared_hybrid: true`` in a release config declares a Hybrid shared; every other Store
+  keeps the one-source rule, and ``--collection-config`` on its Increment is refused.
+- Each ``--collection-config`` names another Source Collection, with its own frozen
+  inventory, Column Map, defaults and reviewed tables, and shares every other setting with
+  the bundle's config. A difference is refused, naming the setting.
+- Each collection is resolved into its own Resolution Area under its own config, and the
+  rows of all of them are one Increment Bundle: ``source_snapshot.sources`` lists each
+  collection with its snapshot, and ``sidecars/source_collections.tsv`` names each row's.
+- A collection whose redistribution terms are not ``permitted`` gives no row to a public
+  Store, and one with none recorded gives none to a shared Hybrid's Increment.
+- A one-source Increment is generated exactly as before: no ``sources``, no sidecar, and
+  a receipt contract without the shared keys.
+
+The resolver is the suite's fake (``fixtures/fake_resolver.py``); every other stage is real.
+
+Run from the repository root through the runner:
+    pixi run test --suite phase-b-candidate
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Sequence
+
+import yaml
+
+from manifest_generation import candidate_workflow
+from manifest_generation.candidate_workflow import RECEIPT_FILENAME, load_candidate_configuration
+from manifest_generation.freeze import freeze as freeze_connectors
+from manifest_generation.freeze import write_frozen_inventory
+from manifest_generation.generate_candidate import merge_tables
+from manifest_generation.release_config import ReleaseConfigError, load_release_config
+from manifest_generation.selection import parse_selection
+from ogstores import bundle as bundle_module
+from ogstores import increment as increment_module
+
+import test_phase_b_candidate as sibling  # the end-to-end fixture, bound here only through the module
+from test_phase_b_candidate import (  # sibling suite's fixture helpers
+    ACQUISITION_MANIFEST_HEADER,
+    FROZEN_AT,
+    META_TEMPLATE,
+    OUTCOMES,
+    REPO_ROOT,
+    SELECTION,
+    SOURCE_METADATA_HEADER,
+    STORE_ID,
+    STORE_KEY,
+    _read_tsv,
+    _run_cli,
+    _sha256_bytes,
+    _write_tsv,
+)
+
+LEGACY = "opengwas-ieu-ab"
+LEGACY_SNAPSHOT = "opengwas-ieu-ab-fixture"
+#: The legacy collection's Analyses; GCST90000006 is also the GWAS Catalog's, with other bytes.
+LEGACY_IDS = ("ieu-a-1", "ieu-a-2", "ieu-a-3")
+BOTH = "GCST90000006"
+PERMITTED = {
+    "terms": "OpenGWAS data-use terms (fixture)", "url": "https://example.invalid/terms",
+    "read_on": "2026-12-27", "status": "permitted",
+}
+
+
+def _edit_config(path: Path, edit) -> None:
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    edit(document)
+    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+
+def _share(document: dict) -> None:
+    document["shared_hybrid"] = True
+    document["source_collection"]["redistribution"] = dict(PERMITTED)
+
+
+class SharedHybridIncrementTests(unittest.TestCase):
+    """Two Source Collections, one Increment: generated, checked, folded and planned."""
+
+    ADDED = sibling.IncrementEndToEndTests.ADDED
+    tearDown = sibling.IncrementEndToEndTests.tearDown
+    selection = sibling.IncrementEndToEndTests.selection
+
+    def setUp(self) -> None:
+        sibling.IncrementEndToEndTests.setUp(self)  # type: ignore[arg-type]
+        # Declared shared after its bundle was emitted, as OGS-00011's owner would.
+        _edit_config(self.fixture.config_path, _share)
+        self.legacy_config = self.legacy_collection()
+
+    def configure(self) -> None:
+        """The parent's release config, before its base run: the fixture's own."""
+
+    def legacy_collection(self) -> Path:
+        """A second Source Collection, frozen, with a release config sharing the bundle's policy."""
+        root = self.fixture.root / "legacy"
+        mirror = root / "mirror"
+        mirror.mkdir(parents=True)
+        acquired, described = [], []
+        for analysis_id in (*LEGACY_IDS, BOTH):
+            body = f"legacy-body-{analysis_id}\n".encode()
+            data = mirror / f"{analysis_id}.h.tsv.gz"
+            data.write_bytes(body)
+            meta = mirror / f"{analysis_id}.h.tsv.gz-meta.yaml"
+            meta.write_text(META_TEMPLATE.format(analysis_id=analysis_id), encoding="utf-8")
+            acquired.append({
+                "source_analysis_id": analysis_id, "status": "ok", "location": str(data), "bytes": str(len(body)),
+                "sha256": _sha256_bytes(body), "source_url": f"https://example.invalid/{analysis_id}",
+                "sidecar_location": str(meta), "sidecar_url": f"https://example.invalid/{analysis_id}.meta",
+                "sidecar_bytes": str(meta.stat().st_size),
+            })
+            described.append({
+                "source_analysis_id": analysis_id, "source_trait_label": f"Legacy trait {analysis_id}",
+                "source_trait_ontology_id": "http://purl.obolibrary.org/obo/MONDO_0005148",
+                "source_trait_ontology_label": f"mapped {analysis_id}", "source_ancestry_label": "European",
+                "source_superpopulation": "EUR", "study_design": "quantitative", "sample_size": "20000",
+                "n_cases": "", "n_controls": "", "genotyping_technology": "", "publication_pmid": "23456789",
+                "first_author": "Author B", "store_key": STORE_KEY,
+            })
+        acquisition = root / "acquisition-manifest.tsv"
+        metadata = root / "source-metadata.tsv"
+        _write_tsv(acquisition, list(ACQUISITION_MANIFEST_HEADER), acquired)
+        _write_tsv(metadata, list(SOURCE_METADATA_HEADER), described)
+        inventory = root / "inventory"
+        inventory.mkdir()
+        frozen = freeze_connectors(
+            snapshot_id=LEGACY_SNAPSHOT, source_collection_id=LEGACY, metadata_table=metadata,
+            acquisition_manifest=acquisition, selection=parse_selection(SELECTION), frozen_at=FROZEN_AT,
+        )
+        write_frozen_inventory(frozen, inventory / f"{LEGACY_SNAPSHOT}.tsv", inventory / f"{LEGACY_SNAPSHOT}.meta.yaml")
+        config = root / "release-legacy.yaml"
+        shutil.copyfile(self.fixture.config_path, config)
+
+        def legacy(document: dict) -> None:
+            document["label"] = "legacy-collection"
+            document["source_collection"] = {
+                "source_collection_id": LEGACY,
+                "connectors": {"source_metadata_table": str(metadata), "acquisition_manifest": str(acquisition)},
+                "inventory": {"snapshot_id": LEGACY_SNAPSHOT, "directory": str(inventory)},
+                "redistribution": dict(PERMITTED),
+            }
+            # Its own reviewed table and defaults: recorded, and free to differ (ADR 0046 §2).
+            document["defaults"]["license"] = "OpenGWAS terms (fixture)"
+            table = root / "p-value-tests.tsv"
+            table.write_text("analysis_id\tp_value_test\treason\nieu-a-3\twald_1df\treviewed (fixture)\n",
+                             encoding="utf-8")
+            document["release_policy"]["p_value_tests"] = str(table)
+
+        _edit_config(config, legacy)
+        outcomes = json.loads(self.fixture.outcomes_path.read_text(encoding="utf-8"))
+        outcomes["ieu-a-2"] = {"assigned_ancestry": "EAS"}
+        self.fixture.outcomes_path.write_text(json.dumps(outcomes), encoding="utf-8")
+        return config
+
+    def shared(self, ids: Sequence[str], *extra: str, configs: Sequence[Path] | None = None, **kwargs):
+        collections = [self.legacy_config] if configs is None else configs
+        return _run_cli(
+            self.fixture, "--increment", "--reason", "legacy datasets join",
+            "--selection", str(self.selection(ids)),
+            *(token for config in collections for token in ("--collection-config", str(config))),
+            *extra, **kwargs,
+        )
+
+    def increment_dir(self) -> Path:
+        return self.bundle_dir / "increments" / "0001"
+
+    def assertRefused(self, result, fragment: str) -> None:
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(fragment, result.stderr)
+        self.assertFalse((self.bundle_dir / "increments").exists())
+
+    # -- seam 1 ------------------------------------------------------------------------------
+
+    def test_two_collections_are_generated_into_one_increment_each_row_naming_its_own(self) -> None:
+        roster = (*self.ADDED, "ieu-a-1", "ieu-a-2")
+        result = self.shared(roster, "--require-added", "ieu-a-1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        directory = self.increment_dir()
+        rows = _read_tsv(directory / "analyses.tsv")
+        self.assertEqual([r["analysis_id"] for r in rows], list(roster))
+        self.assertEqual([r["analysis_index"] for r in rows], ["0", "1", "2", "3"])
+        by_id = {r["analysis_id"]: r for r in rows}
+        self.assertEqual(by_id["ieu-a-1"]["exclude_from_build"], "")
+        self.assertIn("ancestry_not_eur", by_id["ieu-a-2"]["inclusion_reason"])
+        # Each collection's own defaults render its own rows.
+        self.assertEqual(by_id["ieu-a-1"]["license"], "OpenGWAS terms (fixture)")
+        self.assertEqual(by_id["GCST90000004"]["license"], "fixture license")
+
+        named = _read_tsv(directory / "sidecars" / increment_module.SOURCE_COLLECTIONS_SIDECAR)
+        self.assertEqual(
+            [(r["analysis_id"], r["source_collection_id"]) for r in named],
+            [("GCST90000004", "gwas-catalog-ssf"), ("GCST90000005", "gwas-catalog-ssf"),
+             ("ieu-a-1", LEGACY), ("ieu-a-2", LEGACY)],
+        )
+        for name in ("ancestry.tsv", "quality_checks.tsv", "source_readiness.tsv"):
+            self.assertEqual({r["analysis_id"] for r in _read_tsv(directory / "sidecars" / name)}, set(roster), name)
+
+        declaration = yaml.safe_load((directory / "increment.yaml").read_text(encoding="utf-8"))
+        snapshot = declaration["source_snapshot"]
+        own = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        legacy = load_candidate_configuration(self.legacy_config, REPO_ROOT)
+        self.assertEqual(snapshot["shared_policy_digest"], candidate_workflow.shared_policy_digest(own))
+        self.assertEqual(candidate_workflow.shared_policy_digest(legacy), snapshot["shared_policy_digest"])
+        sources = {s["source_collection_id"]: s for s in snapshot["sources"]}
+        self.assertEqual(list(sources), ["gwas-catalog-ssf", LEGACY])
+        self.assertEqual(sources[LEGACY]["inventory_snapshot_id"], LEGACY_SNAPSHOT)
+        self.assertEqual(sources[LEGACY]["rows"], 2)
+        self.assertEqual(sources[LEGACY]["redistribution"], PERMITTED)
+        # The per-collection tables differ, and each is recorded.
+        self.assertNotEqual(sources[LEGACY]["collection_policy_digest"], sources["gwas-catalog-ssf"]["collection_policy_digest"])
+        self.assertEqual(sources[LEGACY]["collection_policy_digest"], candidate_workflow.collection_policy_digest(legacy))
+
+        # Each collection resolved into its own Resolution Area, under its own receipt.
+        for collection, ids in (("gwas-catalog-ssf", self.ADDED), (LEGACY, ("ieu-a-1", "ieu-a-2"))):
+            receipt_path = Path(sources[collection]["resolver_receipt"])
+            self.assertEqual(receipt_path.parent.parent.name, collection)
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            self.assertEqual(receipt["analysis_ids"], list(ids))
+            self.assertEqual(Path(receipt["resolution_area"]), self.fixture.resolution_root / collection)
+            self.assertEqual(receipt["contract"]["shared_policy_digest"], snapshot["shared_policy_digest"])
+            self.assertEqual(receipt["contract"]["redistribution"], PERMITTED)
+            self.assertEqual(sources[collection]["resolver"]["settings_digest"], receipt["resolver"]["settings_digest"])
+
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
+        self.assertEqual(
+            [(s["source_collection_id"], s["increment"]) for s in increment_module.store_sources(loaded)],
+            [(None, None)], "an unpublished increment adds no source to the Store",
+        )
+
+        self.accept()
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
+        folded = increment_module.fold(loaded, 1)
+        folded_ids = [line.split("\t")[1] for line in folded["analyses.tsv"].splitlines()[1:]]
+        self.assertEqual(folded_ids[-4:], list(roster))
+        self.assertNotIn(f"sidecars/{increment_module.SOURCE_COLLECTIONS_SIDECAR}", folded)
+        planned = self.plan()
+        self.assertEqual(planned.source_manifest, directory / "analyses.tsv")
+
+    def accept(self) -> None:
+        directory = self.increment_dir()
+        (directory / increment_module.SOURCE_RECORD_FILE).write_text(json.dumps({
+            "rsid_conflict_policy": "drop", "source_assembly": "hg38", "variant_reference_sha256": "c" * 64,
+            "reference_panel_sha256": None, "ld_panel_digest": "ldpanel:" + "e" * 64, "indexed_subsets": {},
+            "attested_by": "Owner Name", "evidence": {key: "fixture attestation" for key in (
+                "rsid_conflict_policy", "source_assembly", "variant_reference_sha256", "reference_panel_sha256",
+                "ld_panel_digest")} | {"indexed_subsets": {}},
+        }), encoding="utf-8")
+        declaration = yaml.safe_load((directory / increment_module.INCREMENT_FILE).read_text(encoding="utf-8"))
+        reviewed = [r["analysis_id"] for r in _read_tsv(directory / "analyses.tsv")]
+        declaration.update(status="accepted", acceptance={
+            "accepted_by": "Owner Name", "accepted_at": "2026-12-27T00:00:00Z",
+            "reviewed_analysis_ids": reviewed, "content_sha256": increment_module.content_sha256(directory)})
+        (directory / increment_module.INCREMENT_FILE).write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
+
+    def plan(self):
+        from ogstores import manifest as manifest_module, paths as paths_module
+        from ogstores.increment_plan import plan_increment
+
+        build = yaml.safe_load((self.bundle_dir / "build.yaml").read_text(encoding="utf-8"))
+        build["build"].setdefault("options", {})["variant-reference"] = str(self.fixture.root / "variants.tsv")
+        (self.bundle_dir / "build.yaml").write_text(yaml.safe_dump(build, sort_keys=False), encoding="utf-8")
+        artifacts = self.fixture.root / "artifacts"
+        manifest_module.materialise_build_manifest(
+            self.bundle_dir / "analyses.tsv", paths_module.build_manifest_path(STORE_ID, root=artifacts),
+            paths_module.build_manifest_sidecar_path(STORE_ID, root=artifacts))
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        return plan_increment(loaded, 1, artifacts, source_format="0.3.0")
+
+    def test_a_published_increment_adds_its_collections_to_the_stores_sources(self) -> None:
+        result = self.shared(("GCST90000004", "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        inc = increment_module.get(loaded, 1)
+        published = increment_module.Increment(inc.number, inc.root, {**inc.document, "status": "published"})
+        self.assertEqual(
+            [(s["source_collection_id"], s["inventory_snapshot_id"], s["increment"])
+             for s in increment_module.store_sources(loaded, [published])],
+            [(None, loaded.release["source_snapshot_id"], None), ("gwas-catalog-ssf", "fixture-snapshot", 1),
+             (LEGACY, LEGACY_SNAPSHOT, 1)],
+        )
+
+    # -- seam 2: refusals --------------------------------------------------------------------
+
+    def test_a_store_that_is_not_shared_may_not_name_a_second_collection(self) -> None:
+        _edit_config(self.fixture.config_path, lambda d: d.pop("shared_hybrid"))
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "is not a shared Hybrid")
+
+    def test_a_collection_config_that_does_not_declare_itself_shared_is_refused(self) -> None:
+        _edit_config(self.legacy_config, lambda d: d.pop("shared_hybrid"))
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "does not declare shared_hybrid")
+
+    def test_a_shared_setting_that_differs_is_refused_naming_it(self) -> None:
+        cases = (
+            (lambda d: d["ancestry_assignment"]["gates"].update(tau=0.4), "resolver --tau"),
+            (lambda d: d["defaults"].update(maf_threshold=0.05), "defaults.maf_threshold"),
+            (lambda d: d["release_policy"].update(selection_superpopulation="EAS"),
+             "release_policy.selection_superpopulation"),
+            (lambda d: d.update(quality_checks={"build_eligible_rows": 2}), "quality_checks"),
+        )
+        original = self.legacy_config.read_text(encoding="utf-8")
+        for edit, setting in cases:
+            with self.subTest(setting=setting):
+                self.legacy_config.write_text(original, encoding="utf-8")
+                _edit_config(self.legacy_config, edit)
+                result = self.shared((*self.ADDED, "ieu-a-1"))
+                self.assertRefused(result, setting)
+                self.assertIn("does not share the bundle's policy", result.stderr)
+
+    def test_a_collection_whose_terms_are_not_permitted_gives_no_row_to_a_public_store(self) -> None:
+        for status in ("unknown", "refused"):
+            with self.subTest(status=status):
+                _edit_config(self.legacy_config,
+                             lambda d: d["source_collection"]["redistribution"].update(status=status))
+                self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")),
+                                   f"redistribution terms are {status!r}")
+        _edit_config(self.legacy_config, lambda d: d["source_collection"].pop("redistribution"))
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "records no redistribution terms")
+
+    def test_an_analysis_id_two_collections_hold_is_refused_naming_both(self) -> None:
+        self.assertRefused(self.shared(("ieu-a-1", BOTH)), f"{BOTH} (gwas-catalog-ssf and {LEGACY})")
+
+    def test_an_id_no_collection_holds_and_a_collection_with_no_row_are_refused(self) -> None:
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-99")), "not in any frozen Source Inventory: ['ieu-a-99']")
+        self.assertRefused(self.shared(self.ADDED), "takes no Analysis from release-legacy.yaml")
+
+    def test_collection_config_needs_increment(self) -> None:
+        result = _run_cli(self.fixture, "--collection-config", str(self.legacy_config))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--collection-config applies only with --increment", result.stderr)
+
+    def test_bundle_check_refuses_a_row_naming_an_undeclared_collection_and_unpermitted_terms(self) -> None:
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        directory = self.increment_dir()
+        sidecar = directory / "sidecars" / increment_module.SOURCE_COLLECTIONS_SIDECAR
+        declaration_path = directory / increment_module.INCREMENT_FILE
+        sidecar_text, declaration_text = sidecar.read_text(encoding="utf-8"), declaration_path.read_text(encoding="utf-8")
+
+        def errors() -> list[str]:
+            loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+            return list(bundle_module.check(loaded, registry_root=self.fixture.registry_root))
+
+        def restore() -> None:
+            sidecar.write_text(sidecar_text, encoding="utf-8")
+            declaration_path.write_text(declaration_text, encoding="utf-8")
+
+        cases = (
+            (lambda: sidecar.write_text(sidecar_text.replace(f"ieu-a-1\t{LEGACY}", "ieu-a-1\telsewhere"), encoding="utf-8"),
+             "row 'ieu-a-1' names Source Collection 'elsewhere', which `source_snapshot.sources` does not list"),
+            (lambda: sidecar.write_text(sidecar_text + "ieu-a-1\tgwas-catalog-ssf\n", encoding="utf-8"),
+             "'ieu-a-1' is named under Source Collections"),
+            (lambda: sidecar.write_text(sidecar_text.replace(f"ieu-a-1\t{LEGACY}\n", ""), encoding="utf-8"),
+             "rows ['ieu-a-1'] name no Source Collection"),
+            (lambda: declaration_path.write_text(declaration_text.replace("status: permitted", "status: unknown", 1),
+                                                 encoding="utf-8"),
+             "redistribution terms are 'unknown'"),
+            (lambda: sidecar.unlink(), "carries no sidecars/source_collections.tsv"),
+        )
+        for damage, fragment in cases:
+            with self.subTest(fragment=fragment):
+                restore()
+                damage()
+                found = errors()
+                self.assertTrue(any(fragment in e for e in found), found)
+        restore()
+        self.assertEqual(errors(), [])
+
+    # -- seam 3: one source, as before -------------------------------------------------------
+
+    def test_a_one_source_increment_of_a_shared_hybrid_is_generated_as_before(self) -> None:
+        result = _run_cli(self.fixture, "--increment", "--reason", "one source", "--selection",
+                          str(self.selection(self.ADDED)))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        declaration = yaml.safe_load((self.increment_dir() / "increment.yaml").read_text(encoding="utf-8"))
+        self.assertNotIn("sources", declaration["source_snapshot"])
+        self.assertIn("settings_digest", declaration["resolver"])
+        self.assertFalse((self.increment_dir() / "sidecars" / increment_module.SOURCE_COLLECTIONS_SIDECAR).exists())
+
+    def test_a_config_that_is_not_shared_adds_nothing_to_its_receipt_contract(self) -> None:
+        receipt = json.loads(self.receipt_bytes)
+        for key in ("shared_policy_digest", "collection_policy", "redistribution"):
+            self.assertNotIn(key, receipt["contract"])
+        # Declaring the Store shared changes neither its resolver settings digest nor its routing.
+        own = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        self.assertEqual(candidate_workflow.release_settings_digest(own), receipt["resolver"]["settings_digest"])
+
+
+class MergeTablesTests(unittest.TestCase):
+    """Several collections' renders of one table become one, in order (ADR 0046 §2)."""
+
+    def test_rows_are_concatenated_and_indexed_in_order(self) -> None:
+        merged = merge_tables(["analysis_index\tanalysis_id\n0\ta\n1\tb\n", "analysis_index\tanalysis_id\n0\tc\n"],
+                              "analyses.tsv", renumber=True)
+        self.assertEqual(merged, "analysis_index\tanalysis_id\n0\ta\n1\tb\n2\tc\n")
+
+    def test_eaf_source_one_collection_needs_is_blank_for_the_other(self) -> None:
+        merged = merge_tables(["analysis_id\nA\n", "analysis_id\teaf_source\nB\treference_panel\n"], "analyses.tsv")
+        self.assertEqual(merged, "analysis_id\teaf_source\nA\t\nB\treference_panel\n")
+
+    def test_other_columns_are_refused(self) -> None:
+        with self.assertRaisesRegex(candidate_workflow.CandidateError, "different columns"):
+            merge_tables(["analysis_id\tx\nA\t1\n", "analysis_id\ty\nB\t2\n"], "ancestry.tsv")
+
+    def test_1120_rows_merge_in_well_under_a_second(self) -> None:
+        columns = 60
+        header = "\t".join(["analysis_index", "analysis_id", *(f"c{i}" for i in range(columns))])
+        body = lambda start, n: "".join(  # noqa: E731
+            "\t".join([str(i), f"A{start + i}", *("value" for _ in range(columns))]) + "\n" for i in range(n))
+        started = time.perf_counter()
+        merged = merge_tables([header + "\n" + body(0, 600), header + "\n" + body(600, 520)], "analyses.tsv",
+                              renumber=True)
+        self.assertLess(time.perf_counter() - started, 1.0)
+        self.assertEqual(merged.count("\n"), 1121)
+
+
+class SharedHybridConfigTests(unittest.TestCase):
+    """``shared_hybrid`` and ``source_collection.redistribution`` in the release config schema."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="shared-hybrid-config-")
+        from test_phase_b_candidate import FixtureBuilder
+
+        self.fixture = FixtureBuilder(Path(self._tmp.name)).build()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def load(self, edit):
+        _edit_config(self.fixture.config_path, edit)
+        return load_release_config(self.fixture.config_path, REPO_ROOT)
+
+    def test_a_config_declares_itself_shared_with_its_collections_terms(self) -> None:
+        loaded = self.load(_share)
+        self.assertTrue(loaded.shared_hybrid)
+        self.assertEqual(loaded.redistribution.as_dict(), PERMITTED)
+
+    def test_no_declaration_keeps_the_one_source_rule(self) -> None:
+        loaded = load_release_config(self.fixture.config_path, REPO_ROOT)
+        self.assertFalse(loaded.shared_hybrid)
+        self.assertIsNone(loaded.redistribution)
+
+    def test_refusals(self) -> None:
+        original = self.fixture.config_path.read_text(encoding="utf-8")
+        cases = (
+            (lambda d: d.update(shared_hybrid="yes"), "must be a YAML boolean"),
+            (lambda d: (d.update(shared_hybrid=True), d["build"].update(layout="dense")), "only a Hybrid may be shared"),
+            (lambda d: d["source_collection"].update(redistribution={**PERMITTED, "status": "maybe"}),
+             "'maybe' is not one of permitted, refused, unknown"),
+            (lambda d: d["source_collection"].update(redistribution={**PERMITTED, "read_on": "last week"}),
+             "is not a date"),
+            (lambda d: d["source_collection"].update(redistribution={k: v for k, v in PERMITTED.items() if k != "url"}),
+             "url"),
+        )
+        for edit, fragment in cases:
+            with self.subTest(fragment=fragment):
+                self.fixture.config_path.write_text(original, encoding="utf-8")
+                with self.assertRaisesRegex(ReleaseConfigError, fragment):
+                    self.load(edit)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

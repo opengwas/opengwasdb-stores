@@ -56,7 +56,7 @@ import re
 import statistics
 import subprocess
 import time
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1989,6 +1989,152 @@ def release_settings_digest(config: CandidateConfiguration) -> str:
 
 
 # ---------------------------------------------------------------------------
+# A shared Hybrid's policy, split from its Source Collections' own (ADR 0046 §2)
+# ---------------------------------------------------------------------------
+
+#: Resolver flags a Source Collection sets for itself: how its files are read, not what
+#: admits them. Every other resolver setting is the shared Hybrid's policy.
+COLLECTION_RESOLVER_FLAGS: tuple[str, ...] = ("--column-map",)
+
+#: The reviewed per-Analysis tables each Source Collection keeps for its own Analyses
+#: (ADR 0046 §2): recorded for each collection by checksum, and free to differ.
+COLLECTION_TABLES: tuple[str, ...] = (
+    "imputation_score_declarations", "maf_filter_exempt_analyses",
+    "effect_placeholder_exclusions", "p_value_tests", "sample_size_column_exclusions",
+    "maf_threshold_overrides", "case_count_overrides", "not_imputed",
+    "effect_scale_decisions", "hits_decisions",
+)
+
+
+def _plain(value: Any) -> Any:
+    """``value`` as JSON data: dataclasses and mappings as objects, sequences as lists, paths as text."""
+    if is_dataclass(value) and not isinstance(value, type):
+        return _plain(asdict(value))
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
+def _digest(document: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def shared_policy(config: CandidateConfiguration) -> dict[str, Any]:
+    """A shared Hybrid's policy, setting by setting: what every Source Collection must share.
+
+    ADR 0046 §1 and §2: the ancestry, the reference inputs, the resolver settings and the
+    admission policy. Each resolver setting is named by its flag, with the content checksum
+    of a file it names, as :func:`resolver_settings_digest` binds it; the Column Map is the
+    collection's own and is left out (:data:`COLLECTION_RESOLVER_FLAGS`). Then the
+    resolver's identity, the Build Recipe shape, and the release policy that admits an
+    Analysis: the Selection's super-population, the MAF and INFO floors, the Store
+    Composition Rule, the Quality Check thresholds and the effect-scale evidence. The
+    reviewed per-Analysis tables are each collection's (:func:`collection_policy`).
+    """
+    settings = resolver_settings(config)
+    declared = declared_setting_checksums(config)
+    policy: dict[str, Any] = {}
+    for flag, value in zip(settings[::2], settings[1::2]):
+        if flag in COLLECTION_RESOLVER_FLAGS:
+            continue
+        path = value.partition("=")[2] if flag == "--af-reference" else value
+        if flag in _RESOLVER_FILE_FLAGS or flag == "--af-reference":
+            entry: Any = [value, declared.get(path) or sha256_file(Path(path))]
+        else:
+            entry = value
+        policy.setdefault(f"resolver {flag}", []).append(entry)
+    base = config.base
+    policy |= {
+        "resolver identity": list(resolver_tool_identity(config)),
+        "access_posture": config.access_posture,
+        "association_coverage": base.association_coverage,
+        "build": _plain(base.build),
+        "indexed_subsets": _plain(config.indexed_subsets),
+        "completion": _plain(config.completion),
+        "region_policy": _plain(base.region_policy),
+        "release_policy.selection_superpopulation": config.target_ancestry,
+        "release_policy.store_composition.require_maf_filtered": config.require_maf_filtered,
+        "release_policy.trust_source_ancestry_without_af": config.trust_source_ancestry_without_af,
+        "release_policy.keep_unassigned_ancestry_as_warning": config.keep_unassigned_ancestry_as_warning,
+        "release_policy.maf_filter_exempt_genotyping_technologies": list(
+            config.maf_filter_exempt_genotyping_technologies
+        ),
+        "defaults.maf_threshold": config.maf_threshold,
+        "defaults.info_score_threshold": config.info_score_threshold,
+        "quality_checks": quality_checks.receipt_contract(config.quality_check_overrides),
+        "effect_scale_validation": _plain(config.effect_scale_block),
+        "effect_scale_validation.reference_resources": [
+            [ancestry, resource_id, _plain(base.reference_resources.get(resource_id))]
+            for ancestry, resource_id in base.effect_scale_reference_resources
+        ],
+        "trait_ontology_mapping": _plain(
+            base.reference_resources.get(base.trait_ontology_mapping_resource_id)
+        ),
+    }
+    return policy
+
+
+def shared_policy_digest(config: CandidateConfiguration) -> str:
+    """The digest of :func:`shared_policy`: equal for every Source Collection of one shared Hybrid."""
+    return _digest(shared_policy(config))
+
+
+def shared_policy_differences(
+    bundle_config: CandidateConfiguration, other: CandidateConfiguration
+) -> list[str]:
+    """Each shared setting ``other`` declares differently from the bundle's own config, by name."""
+    mine, theirs = shared_policy(bundle_config), shared_policy(other)
+    return [
+        f"{name}: the bundle's is {mine.get(name)!r}, {other.base.path.name}'s is {theirs.get(name)!r}"
+        for name in sorted(set(mine) | set(theirs))
+        if mine.get(name) != theirs.get(name)
+    ]
+
+
+def collection_policy_digest(config: CandidateConfiguration) -> str:
+    """The digest of :func:`collection_policy`, which a shared Hybrid's Increment records per collection."""
+    return _digest(collection_policy(config))
+
+
+def collection_policy(config: CandidateConfiguration) -> dict[str, Any]:
+    """What one Source Collection of a shared Hybrid declares for itself, recorded and free to differ.
+
+    Its reviewed per-Analysis tables, by path and content checksum (``None`` where it
+    declares none); its Column Map; its Analytical Metadata defaults and method tiers,
+    which say how its own metadata reads. ADR 0046 §2.
+    """
+    base = config.base
+    paths = {
+        "imputation_score_declarations": base.imputation_score_declarations,
+        "maf_filter_exempt_analyses": base.maf_filter_exempt_analyses_path,
+        "effect_placeholder_exclusions": base.effect_placeholder_exclusions_path,
+        "p_value_tests": base.p_value_tests_path,
+        "sample_size_column_exclusions": base.sample_size_column_exclusions_path,
+        "maf_threshold_overrides": base.maf_threshold_overrides_path,
+        "case_count_overrides": base.case_count_overrides_path,
+        "not_imputed": base.not_imputed_path,
+        "effect_scale_decisions": base.effect_scale_decisions_path,
+        "hits_decisions": base.hits_decisions_path,
+    }
+    column_map = column_map_binding(config)
+    return {
+        "tables": {
+            name: {"path": str(paths[name]), "sha256": sha256_file(paths[name])} if paths[name] else None
+            for name in COLLECTION_TABLES
+        },
+        "column_map": _plain(column_map),
+        "defaults": _plain(dict(sorted(config.defaults.items()))),
+        "method_tiers": _plain(base.method_tiers),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Resolver execution and record accounting
 # ---------------------------------------------------------------------------
 
@@ -2862,6 +3008,15 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     # stale too. Re-running the resolve stage rewrites it, reusing every record:
     # thresholds are not in the resolver's fingerprint (#284).
     contract["quality_checks"] = quality_checks.receipt_contract(config.quality_check_overrides)
+    # A shared Hybrid's receipt splits its settings (ADR 0046 §2): the shared policy, which
+    # every Source Collection's must equal, by digest; this collection's own tables, recorded;
+    # and its redistribution terms (§6). Any other release adds no keys.
+    if config.base.shared_hybrid:
+        contract["shared_policy_digest"] = shared_policy_digest(config)
+        contract["collection_policy"] = collection_policy(config)
+        contract["redistribution"] = (
+            config.base.redistribution.as_dict() if config.base.redistribution is not None else None
+        )
     return contract
 
 

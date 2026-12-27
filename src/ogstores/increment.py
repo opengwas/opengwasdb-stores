@@ -163,8 +163,21 @@ ONE_ROW_SIDECARS: frozenset[str] = frozenset(Path(p).name for p in (
 ))
 #: Columns of a sidecar row that name the Analysis rather than give evidence about it.
 IDENTITY_COLUMNS: frozenset[str] = frozenset({"analysis_id", "source_analysis_id"})
+#: A shared Hybrid's Increment names each row's Source Collection here (ADR 0046 §2), beside the
+#: `source_snapshot.sources` that lists each collection with its snapshot.
+SOURCE_COLLECTIONS_SIDECAR: str = "source_collections.tsv"
+SOURCE_COLLECTIONS_COLUMNS: tuple[str, ...] = ("analysis_id", "source_collection_id")
+#: What each entry of `source_snapshot.sources` records of its Source Collection.
+SOURCE_KEYS: tuple[str, ...] = (
+    "source_collection_id", "inventory_snapshot_id", "inventory_tsv_sha256", "preflight_report",
+    "resolver_receipt", "resolver_receipt_sha256", "resolver", "collection_policy_digest", "redistribution", "rows",
+)
+#: What a Source Collection's redistribution terms say of republishing its data (ADR 0046 §6).
+#: Only `permitted` enters a public Store.
+REDISTRIBUTION_STATUSES: tuple[str, ...] = ("permitted", "refused", "unknown")
+REDISTRIBUTION_KEYS: tuple[str, ...] = ("terms", "url", "read_on", "status")
 #: Sidecars an increment keeps to itself: inventory-scoped, not per-Analysis evidence, so never folded.
-INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({"source_readiness.tsv"})
+INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({"source_readiness.tsv", SOURCE_COLLECTIONS_SIDECAR})
 #: The attested values of `source-record.json` whose `evidence` entry must say where each came from.
 ATTESTED_VALUE_KEYS: tuple[str, ...] = tuple(k for k in SOURCE_RECORD_KEYS if k not in ("attested_by", "evidence"))
 
@@ -1210,6 +1223,139 @@ def _check_sidecars(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     return errors
 
 
+def _source_entry_errors(label: str, entry: Any, public: bool) -> list[str]:
+    """One `source_snapshot.sources` entry's own errors: its keys, digests and terms."""
+    if not isinstance(entry, Mapping):
+        return [f"{label} is not a mapping"]
+    errors = [f"{label} records no `{key}`" for key in SOURCE_KEYS if key not in entry]
+    errors += [f"{label} records `{key}`, which a source does not" for key in entry if key not in SOURCE_KEYS]
+    for key in ("source_collection_id", "inventory_snapshot_id", "preflight_report", "resolver_receipt"):
+        if key in entry and not _nonblank(entry[key]):
+            errors.append(f"{label} `{key}` is blank")
+    for key in ("inventory_tsv_sha256", "resolver_receipt_sha256", "collection_policy_digest"):
+        if key in entry and not _is_sha256(entry[key]):
+            errors.append(f"{label} `{key}` is not a sha256")
+    resolver = entry.get("resolver")
+    if "resolver" in entry and not (isinstance(resolver, Mapping) and _is_sha256(resolver.get("settings_digest"))):
+        errors.append(f"{label} `resolver` records no settings_digest")
+    if "rows" in entry and not (type(entry["rows"]) is int and entry["rows"] > 0):
+        errors.append(f"{label} `rows` is not a positive count; a source the increment takes no row from is not named")
+    terms = entry.get("redistribution")
+    if "redistribution" not in entry:
+        return errors
+    if not isinstance(terms, Mapping) or any(not _nonblank(terms.get(k)) for k in REDISTRIBUTION_KEYS):
+        errors.append(
+            f"{label} records no redistribution terms: {', '.join(REDISTRIBUTION_KEYS)} (ADR 0046 §6)"
+        )
+    elif terms["status"] not in REDISTRIBUTION_STATUSES:
+        errors.append(f"{label} redistribution status {terms['status']!r} is not one of {', '.join(REDISTRIBUTION_STATUSES)}")
+    elif public and terms["status"] != "permitted":
+        errors.append(
+            f"{label}'s redistribution terms are {terms['status']!r} ({terms['url']}, read {terms['read_on']}); "
+            "only permitted enters a public Store (ADR 0046 §6)"
+        )
+    return errors
+
+
+def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
+    """A shared Hybrid's Increment names each row's Source Collection, and lists each with its terms.
+
+    `source_snapshot.sources` lists the collections, each with its snapshot, receipt,
+    digests and redistribution terms (ADR 0046 §2, §6); `sidecars/source_collections.tsv`
+    names each row's. Refused: a row with no collection, or two; a row naming one the
+    declaration does not list; a listed collection with no row, or a miscounted one; and in
+    a public Store, a collection whose terms are not `permitted`. An increment from one
+    Source Collection lists none, and carries no such sidecar.
+    """
+    where = f"increment {directory_name(inc.number)}"
+    snapshot = inc.document.get("source_snapshot")
+    sidecar = inc.root / SIDECARS_DIRNAME / SOURCE_COLLECTIONS_SIDECAR
+    sources = snapshot.get("sources") if isinstance(snapshot, Mapping) else None
+    if sources is None:
+        if sidecar.exists():
+            return [f"{where}: carries {SIDECARS_DIRNAME}/{SOURCE_COLLECTIONS_SIDECAR} but `source_snapshot` lists no `sources`"]
+        return []
+    if not isinstance(sources, list) or not sources:
+        return [f"{where}: `source_snapshot.sources` must list each Source Collection the increment takes rows from"]
+    errors: list[str] = []
+    if not _is_sha256(snapshot.get("shared_policy_digest")):
+        errors.append(f"{where}: `source_snapshot.shared_policy_digest` is not a sha256 (ADR 0046 §2)")
+    public = b.release.get("access_posture", "public") == "public"
+    declared: dict[str, int] = {}
+    for position, entry in enumerate(sources):
+        label = f"{where}: source_snapshot.sources[{position}]"
+        errors += _source_entry_errors(label, entry, public)
+        collection = entry.get("source_collection_id") if isinstance(entry, Mapping) else None
+        if isinstance(collection, str) and collection:
+            if collection in declared:
+                errors.append(f"{label} names Source Collection {collection!r} again; one collection is one source")
+            declared.setdefault(collection, entry.get("rows") if type(entry.get("rows")) is int else -1)
+    if not sidecar.is_file():
+        return [*errors, f"{where}: lists `source_snapshot.sources` but carries no {SIDECARS_DIRNAME}/{SOURCE_COLLECTIONS_SIDECAR} naming each row's"]
+    try:
+        header, body = _read_table(sidecar)
+    except IncrementError as exc:
+        return [*errors, f"{where}: {exc}"]
+    if tuple(header) != SOURCE_COLLECTIONS_COLUMNS:
+        return [*errors, f"{where}: {SIDECARS_DIRNAME}/{SOURCE_COLLECTIONS_SIDECAR}'s header is not {list(SOURCE_COLLECTIONS_COLUMNS)}"]
+    named: dict[str, str] = {}
+    counted: dict[str, int] = {}
+    for analysis_id, collection in body:
+        if analysis_id in named:
+            errors.append(
+                f"{where}: {analysis_id!r} is named under Source Collections {named[analysis_id]!r} and "
+                f"{collection!r}; one Analysis comes from one"
+            )
+            continue
+        named[analysis_id] = collection
+        counted[collection] = counted.get(collection, 0) + 1
+        if collection not in declared:
+            errors.append(
+                f"{where}: row {analysis_id!r} names Source Collection {collection!r}, which "
+                "`source_snapshot.sources` does not list"
+            )
+    rows = set(ids)
+    if unnamed := [a for a in ids if a not in named]:
+        errors.append(f"{where}: rows {unnamed[:10]} name no Source Collection in {SOURCE_COLLECTIONS_SIDECAR}")
+    if stray := sorted(set(named) - rows):
+        errors.append(f"{where}: {SOURCE_COLLECTIONS_SIDECAR} names {stray[:10]}, which are not rows of the increment")
+    for collection, count in declared.items():
+        if counted.get(collection, 0) != count:
+            errors.append(
+                f"{where}: source_snapshot.sources records {count} rows from {collection!r}, and "
+                f"{SOURCE_COLLECTIONS_SIDECAR} names {counted.get(collection, 0)}"
+            )
+    return errors
+
+
+def store_sources(b: Bundle, increments: Sequence[Increment] | None = None) -> list[dict[str, Any]]:
+    """The sources a Store holds Analyses from: its bundle's, then each published increment's (ADR 0046 §2).
+
+    Each is ``{source_collection_id, inventory_snapshot_id, increment}``, with ``increment``
+    ``None`` for the bundle's own Source Inventory, whose collection ``release.yaml`` does
+    not name (``source_collection_id`` is then ``None``). An increment from one Source
+    Collection records only its snapshot.
+    """
+    found: list[dict[str, Any]] = [{
+        "source_collection_id": None, "inventory_snapshot_id": b.release.get("source_snapshot_id"), "increment": None,
+    }]
+    for inc in load(b) if increments is None else increments:
+        if inc.status != "published":
+            continue
+        snapshot = inc.document.get("source_snapshot")
+        if not isinstance(snapshot, Mapping):
+            continue
+        listed = snapshot.get("sources")
+        for entry in listed if isinstance(listed, list) else [snapshot]:
+            if isinstance(entry, Mapping):
+                found.append({
+                    "source_collection_id": entry.get("source_collection_id"),
+                    "inventory_snapshot_id": entry.get("inventory_snapshot_id"),
+                    "increment": inc.number,
+                })
+    return found
+
+
 def _check_tied_sidecars(b: Bundle, inc: Increment, ids: list[str], refused: list[str]) -> list[str]:
     """Rows the contract ties to `analyses.tsv` must be in the increment when the bundle carries them.
 
@@ -1528,6 +1674,7 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
                 inc_rows = []
             errors += _check_superseding(b, inc, header, inc_rows, bundle_rows, admitted, drop_owner)
         errors += _check_sidecars(b, inc, ids)
+        errors += _check_sources(b, inc, ids)
         errors += _check_tied_sidecars(b, inc, ids, [a for a in ids if a not in added])
         errors += _check_acceptance(inc, ids)
         errors += _check_source_record(b, inc)
