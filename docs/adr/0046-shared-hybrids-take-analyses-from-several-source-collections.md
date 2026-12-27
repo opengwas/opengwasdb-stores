@@ -14,11 +14,13 @@ Amends:
   acquisition may change in a file;
 - [ADR 0045](0045-increment-bundles-add-and-remove-analyses-under-one-store-id.md): §1 and §3,
   which hold an Increment to its bundle's own release config; §2, which refuses to re-admit an
-  excluded audit row; and its 17 December amendment, whose corrections cannot change a scale.
+  excluded audit row or to replace an Analysis; and its 17 December amendment, whose corrections
+  cannot change a scale.
 
 The owner's rulings of 26 December 2026 this draft builds on: a study with no allele frequency
 takes the EUR LD panel's (#640); the legacy datasets and #640's go in one splice; and OGS-00011's
-mislabelled effect scales (#643) are corrected at that splice, not before.
+mislabelled effect scales (#643) are corrected at that splice, not before. On 27 December the
+owner chose how an SE its source rounded is repaired (§9).
 
 ## Context
 
@@ -149,14 +151,20 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
 - A case-control Analysis that is clearly linear on a 0/1 outcome is converted: beta and SE times
   `1/(k(1-k))`, with `k` the proportion of cases. The conversion is approximate, and is recorded.
 - The generator reads the same table, so a later rebuild from source gives the same scale.
+- **A source with a known fault is repaired in a copy, during acquisition,** and the Acquisition
+  Manifest records the fault, the repair and both checksums. Three repairs are allowed (#643):
+  - an SE its source rounded to a few values is blanked, except where P is 0, so the engine derives
+    it from the published beta and P (owner, 27 December 2026);
+  - effects per standard deviation of genotype are divided by `sqrt(2p(1-p))`, variant by variant;
+  - the linear 0/1 conversion above.
 
 ### 10. A wrong scale is corrected in the Store, without a rebuild
 
 - **Values.** The engine's `rescale-effects` (opengwasdb ADR 0122) multiplies stored SE by one
   factor per Analysis, everywhere the release holds it: the Dense plane, the Overflow in both
-  orders, the Top-Hit Index tiers and the Indexed Variant Subsets. Beta is `z × se`, so it follows. An imputed cell takes the same factor, because
-  its SE is proportional to the observed ones (`completion/block.py`). Z, P, EAF, N, `r2_pred`,
-  Clumps and Rho do not change.
+  orders, the Top-Hit Index tiers and the Indexed Variant Subsets. Beta is `z × se`, so it
+  follows. An imputed cell takes the same factor, because its SE is proportional to the observed
+  ones (`completion/block.py`). Z, P, EAF, N, `r2_pred`, Clumps and Rho do not change.
 - **The factor is computed, never typed.** The reviewed table says why the scale is wrong, and
   the engine works the factor out: `original_sd` where the build divided a log odds or log hazard
   effect by an SD it should not have; `original_sd/(k(1-k))` for a linear 0/1 effect, with an
@@ -176,6 +184,31 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   combine the two.
 - An Analysis whose scale the review has not settled is left as it is and listed in the erratum.
 
+### 11. An Increment may replace an admitted Analysis
+
+Some published Analyses need rebuilding, not rescaling: their Z is wrong, or no one factor
+corrects them. About 70 of OGS-00011's do (#643). ADR 0045 §2 refuses a replacement, and only
+because two rows would then share an `analysis_id`.
+
+- **The same Analysis, corrected.** A replacement keeps the `analysis_id`, publication, trait and
+  sample. Only its source file's repair (§9), its resolution and what follows from them may change.
+  A different trait, sample or publication is a new Analysis with its own ID.
+- **Declared.** `increment.yaml` lists each replacement with its `analysis_id`, the fault and an
+  issue. Its row and evidence are in the increment, like an added one's. The owner's acceptance
+  covers it.
+- **One row per ID.** At publication the new row takes the old one's place in `analyses.tsv` and in
+  every sidecar. The old row and its evidence are kept in the increment's directory, and the
+  previous release is archived. §8's re-admitted rows are folded in the same way.
+- **One splice.** The engine drops the old Analysis and adds the new one in a single invocation
+  (opengwasdb ADR 0112), so an Increment may add, replace and drop together. A correction made in
+  the Store (§10) still stands alone.
+- **Order.** The spliced release holds replacements after the kept Analyses, with the added ones,
+  so an `analysis_index` can move. It is release-scoped already.
+- **Refused:** a replacement whose repaired source fails resolution or a Quality Check. The
+  owner then decides whether the published one is dropped as a defect or left as it is. It never
+  vanishes because its replacement failed.
+- Every replacement is listed in the Release Erratum.
+
 ## Considered options
 
 - **Separate legacy Hybrids, one per ancestry.** Needs no rule change and no splice. Rejected: it
@@ -185,15 +218,15 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
 - **Relax the splice's assembly rule.** Rejected: a splice cannot tell which existing keys a new
   GRCh37 source would have collided with.
 - **Rebuild the mislabelled Analyses from source, as replacements in the splice.** Rejected for
-  the 240: it costs hours, needs the registry to accept replacements among additions, and gains
-  0.04% of precision. It remains the route for an Analysis whose Z is wrong.
+  the 240: it costs hours and gains 0.04% of precision. It remains the route where Z is wrong or
+  one factor is not enough (§11).
 - **Correct the scale label only.** Rejected: beta and SE would stay wrong, and the vocabulary has
   no name for SD units of a 0/1 outcome.
 - **Drop the one-source rule everywhere.** Rejected: for a single-study Store it is a useful check.
 
 ## Consequences
 
-- The registry implements §8 to §10, and the engine gains `rescale-effects` (§10) and marks panel
+- The registry implements §8 to §11, and the engine gains `rescale-effects` (§10) and marks panel
   frequencies (opengwas/opengwasdb#609). The splice waits for all of them, and for #568.
 - `CONTEXT.md` gains **Shared Hybrid**. **Release Manifest**, **Acquisition Manifest** and
   **Increment Bundle** change to match. The implementing pull request makes those edits.
