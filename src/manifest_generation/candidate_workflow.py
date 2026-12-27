@@ -76,7 +76,7 @@ from ogstores.bundle import (
     not_imputed_unbuilt,
     render_not_imputed,
 )
-from manifest_generation import panel_frequency, quality_checks
+from manifest_generation import REPO_ROOT, panel_frequency, quality_checks
 from manifest_generation.completion import (
     CompletionRecipe,
     acceptance as completion_acceptance,
@@ -2007,13 +2007,19 @@ COLLECTION_TABLES: tuple[str, ...] = (
 
 
 def _plain(value: Any) -> Any:
-    """``value`` as JSON data: dataclasses and mappings as objects, sequences as lists, paths as text."""
+    """``value`` as JSON data: dataclasses and mappings as objects, sequences as lists, paths as text.
+
+    A path inside this repository is written as its repository path, so a policy recorded
+    in one checkout is the policy recomputed in another; its content is bound by checksum.
+    """
     if is_dataclass(value) and not isinstance(value, type):
         return _plain(asdict(value))
     if isinstance(value, Mapping):
         return {str(key): _plain(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_plain(item) for item in value]
+    if isinstance(value, (str, Path)) and Path(value).is_absolute() and Path(value).is_relative_to(REPO_ROOT):
+        return str(Path(value).relative_to(REPO_ROOT))
     if isinstance(value, Path):
         return str(value)
     return value
@@ -2048,7 +2054,7 @@ def shared_policy(config: CandidateConfiguration) -> dict[str, Any]:
             entry: Any = [value, declared.get(path) or sha256_file(Path(path))]
         else:
             entry = value
-        policy.setdefault(f"resolver {flag}", []).append(entry)
+        policy.setdefault(f"resolver {flag}", []).append(_plain(entry))
     base = config.base
     policy |= {
         "resolver identity": list(resolver_tool_identity(config)),
@@ -2123,15 +2129,15 @@ def collection_policy(config: CandidateConfiguration) -> dict[str, Any]:
         "hits_decisions": base.hits_decisions_path,
     }
     column_map = column_map_binding(config)
-    return {
+    return _plain({
         "tables": {
-            name: {"path": str(paths[name]), "sha256": sha256_file(paths[name])} if paths[name] else None
+            name: {"path": paths[name], "sha256": sha256_file(paths[name])} if paths[name] else None
             for name in COLLECTION_TABLES
         },
-        "column_map": _plain(column_map),
-        "defaults": _plain(dict(sorted(config.defaults.items()))),
-        "method_tiers": _plain(base.method_tiers),
-    }
+        "column_map": column_map,
+        "defaults": dict(sorted(config.defaults.items())),
+        "method_tiers": base.method_tiers,
+    })
 
 
 # ---------------------------------------------------------------------------

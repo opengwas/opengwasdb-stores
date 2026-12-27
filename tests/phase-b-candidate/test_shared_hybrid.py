@@ -33,7 +33,7 @@ from typing import Sequence
 import yaml
 
 from manifest_generation import candidate_workflow
-from manifest_generation.candidate_workflow import RECEIPT_FILENAME, load_candidate_configuration
+from manifest_generation.candidate_workflow import load_candidate_configuration
 from manifest_generation.freeze import freeze as freeze_connectors
 from manifest_generation.freeze import write_frozen_inventory
 from manifest_generation.generate_candidate import merge_tables
@@ -442,6 +442,29 @@ class SharedHybridConfigTests(unittest.TestCase):
         loaded = self.load(_share)
         self.assertTrue(loaded.shared_hybrid)
         self.assertEqual(loaded.redistribution.as_dict(), PERMITTED)
+
+    def test_the_policy_digests_do_not_depend_on_where_the_repository_is_checked_out(self) -> None:
+        """A tracked resource or table is recorded by its repository path, so another checkout agrees."""
+        import os
+
+        table = REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/p-value-tests.tsv"
+
+        def tracked(document: dict) -> None:
+            _share(document)
+            for resource in document["reference_resources"]:
+                if resource["kind"] == "trait_ontology_mapping":
+                    resource["location"] = "resources/reference-resources/canonical-trait-mapping-efo"
+            document["release_policy"]["p_value_tests"] = "resources/generators/gwas-catalog-eur-hybrid/p-value-tests.tsv"
+
+        _edit_config(self.fixture.config_path, tracked)
+        self.assertTrue(table.is_file())
+        here = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        elsewhere = load_candidate_configuration(self.fixture.config_path, Path(os.path.relpath(REPO_ROOT)))
+        self.assertEqual(candidate_workflow.shared_policy_digest(here), candidate_workflow.shared_policy_digest(elsewhere))
+        self.assertEqual(candidate_workflow.collection_policy_digest(here),
+                         candidate_workflow.collection_policy_digest(elsewhere))
+        self.assertEqual(candidate_workflow.collection_policy(here)["tables"]["p_value_tests"]["path"],
+                         "resources/generators/gwas-catalog-eur-hybrid/p-value-tests.tsv")
 
     def test_no_declaration_keeps_the_one_source_rule(self) -> None:
         loaded = load_release_config(self.fixture.config_path, REPO_ROOT)
