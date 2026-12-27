@@ -1713,12 +1713,16 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
         write_texts(directory, increment.superseded(b, increment.get(b, number)))
         return directory
 
-    def rescaled(self, analysis_id: str) -> list[str]:
-        """The forced-rebuild refusal, with `analysis_id` recorded as rescaled by linear_0_1."""
+    def rescaled(self, analysis_id: str, after: str = "release-1") -> list[str]:
+        """The forced-rebuild refusal, with `analysis_id` recorded as rescaled by linear_0_1 on release `after`.
+
+        The correction is placed in publication order by the release it rescaled, as the fold places it.
+        """
         held = next(r for r in read_rows(self.root / "analyses.tsv") if r["analysis_id"] == analysis_id)
         before = (self.root / "validation.yaml").read_text(encoding="utf-8")
         record = yaml.safe_load(before)
-        record["effect_scale_corrections"] = [{"release_id": "R1", "table": {"path": "t.tsv"}, "rescaled": [
+        record["effect_scale_corrections"] = [{"release_id": "R1", "replaced_release_id": after,
+                                               "table": {"path": "t.tsv"}, "rescaled": [
             {"analysis_id": analysis_id, "basis": "linear_0_1", "factor": 4.279,
              "to": {k: held[k] for k in ("stored_effect_scale", "original_effect_scale", "sample_size_kind")}}]}]
         (self.root / "validation.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")

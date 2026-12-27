@@ -2883,6 +2883,30 @@ class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
         self.replace(2, "A1", n_cases="320", n_controls="680")
         self.assertEqual(self.errors(), [])
 
+    def forced(self) -> None:
+        amendment.refuse_changed_bundles([STORE_ID], artifact_root=self.artifacts, registry_root=self.registry,
+                                         forced={STORE_ID})
+
+    def test_a_forced_rebuild_holds_a_row_to_the_corrections_published_before_it_only(self) -> None:
+        """The guard places corrections in publication order, as the fold does (#643 final review).
+
+        A1 was rescaled to 300/700, then replaced by an increment with 320/680: the replacement's row
+        is what a rebuild builds, and the rescale never touched it.
+        """
+        self.rescale("A1", after="the-release-phase-a-built", release_id="release-0")
+        self.replace(2, "A1", n_cases="320", n_controls="680")
+        self.assertEqual(self.errors(), [])
+        self.forced()
+        # A later correction of the replacement governs it again.
+        self.rescale("A1", after="release-2", release_id="rescaled-2", n_cases="330", n_controls="670")
+        self.assertEqual(self.errors(), [])
+        self.forced()
+        self.edit("A1", n_cases="320", n_controls="680")
+        with self.assertRaises(amendment.AmendmentError) as caught:
+            self.forced()
+        self.assertIn("rescaled-2", str(caught.exception))
+        self.assertNotIn("release-0 rescaled", str(caught.exception))
+
     def test_a_correction_placed_on_no_release_of_the_bundle_is_refused(self) -> None:
         self.rescale("N1", after="a-release-no-increment-or-correction-made")
         self.assertTrue(any("rescaled release 'a-release-no-increment-or-correction-made'" in e

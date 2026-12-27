@@ -19,7 +19,9 @@
   refused when built from its original file (x4.279). `bundle-check` holds that record to
   `analyses.tsv`. An Increment's replacement from a repaired copy carries its row, and the fold
   adds it, creating the file if the bundle has none, so a repair published as an Increment leaves
-  the bundle rebuildable.
+  the bundle rebuildable. The gate places each correction in publication order, as the fold does:
+  a row an Increment published after a correction (a replacement) is held to the corrections
+  published after it, not to the one it superseded.
 - The Analysis Catalog carries each Analysis's `eaf_source` (`study`, or `reference_panel` when
   some or all of its frequencies are the LD panel's) and `se_from_p_value` (the fraction of its
   scanned rows whose SE was derived from P), read from its Store's `analyses.tsv` with the other

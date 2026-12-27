@@ -1591,13 +1591,34 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
     published their corrected scale columns in the bundle, and changes no other
     cell (ADR 0046 §10). A row an increment published later keeps what it
     declared: OGS-00011 is rescaled, then spliced with replacements of rescaled
-    Analyses. Each correction is placed by the release it rescaled
-    (`replaced_release_id`): one an increment published (`published.release_id`)
-    or was spliced onto (`source_release_id`), or an earlier correction's. Else
-    by the release it published, where an increment was spliced onto that: a
-    correction before the first increment rescaled the release Phase A built,
-    which no increment names. Later corrections apply last. A correction that
-    cannot be placed while increments are published is refused.
+    Analyses. Each correction is placed as :func:`correction_placements` says.
+    """
+    published, placed = correction_placements(b, increments)
+    overlays: dict[int, dict[str, dict[str, str]]] = {inc.number: {} for inc in published}
+    for entry, count in placed:
+        for inc in published[:count]:
+            for item in entry.get("rescaled") or []:
+                if isinstance(item, Mapping) and isinstance(item.get("to"), Mapping):
+                    overlays[inc.number].setdefault(str(item.get("analysis_id")), {}).update(
+                        {str(k): str(v) for k, v in item["to"].items()})
+    return overlays
+
+
+def correction_placements(
+    b: Bundle, increments: Sequence[Increment]
+) -> tuple[list[Increment], list[tuple[Mapping[str, Any], int]]]:
+    """The published increments in order, and each accepted effect-scale correction with how many preceded it.
+
+    Publication order (ADR 0046 §10, §11): a correction applies to the rows the Store held
+    when it was published, so to the bundle's own rows and those of the increments published
+    before it, never to a row an increment published after it. Each correction is placed by
+    the release it rescaled (`replaced_release_id`): one an increment published
+    (`published.release_id`) or was spliced onto (`source_release_id`), or an earlier
+    correction's. Else by the release it published, where an increment was spliced onto
+    that: a correction before the first increment rescaled the release Phase A built, which
+    no increment names. Later corrections come last. With no increment published, every
+    correction precedes none. A correction that cannot be placed while increments are
+    published is refused.
     """
     from ogstores.correction_review import CorrectionReviewRefused, effect_scale_history
 
@@ -1606,9 +1627,8 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
     except CorrectionReviewRefused as exc:
         raise IncrementError(str(exc)) from exc
     published = sorted((inc for inc in increments if inc.status == "published"), key=lambda inc: inc.number)
-    overlays: dict[int, dict[str, dict[str, str]]] = {inc.number: {} for inc in published}
-    if not published or not history:
-        return overlays
+    if not published:
+        return published, [(entry, 0) for entry in history]
     blocks = [inc.document.get("published") or {} for inc in published]
     # How many increments were published before each release.
     before: dict[str, int] = {}
@@ -1618,6 +1638,7 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
                 before.setdefault(str(block["source_release_id"]), count)
             if block.get("release_id"):
                 before[str(block["release_id"])] = count + 1
+    placed: list[tuple[Mapping[str, Any], int]] = []
     for entry in history:
         rescaled_on, published_as = str(entry.get("replaced_release_id")), str(entry.get("release_id"))
         if rescaled_on not in before and published_as in before:
@@ -1630,12 +1651,30 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
             )
         count = before[rescaled_on]
         before.setdefault(published_as, count)
-        for inc in published[:count]:
-            for item in entry.get("rescaled") or []:
-                if isinstance(item, Mapping) and isinstance(item.get("to"), Mapping):
-                    overlays[inc.number].setdefault(str(item.get("analysis_id")), {}).update(
-                        {str(k): str(v) for k, v in item["to"].items()})
-    return overlays
+        placed.append((entry, count))
+    return published, placed
+
+
+def row_publications(published: Sequence[Increment]) -> dict[str, int]:
+    """How many increments had been published when each Analysis's current row was: 0 for the bundle's own.
+
+    A row an increment admits, re-admits or replaces is that increment's from its publication
+    on, so a correction placed before it (:func:`correction_placements`) does not govern it.
+    """
+    since: dict[str, int] = {}
+    for position, inc in enumerate(published, start=1):
+        try:
+            _, rows = inc.rows() if inc.adds_rows else (None, [])
+        except IncrementError:
+            continue
+        for row in rows:
+            try:
+                admitted = not _excluded(row, 0)
+            except ValueError:
+                continue  # the contract names a malformed flag
+            if row.get("analysis_id") and admitted:
+                since[row["analysis_id"]] = position
+    return since
 
 
 def _as_folded(row: Mapping[str, str], rescaled: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
@@ -2253,6 +2292,7 @@ __all__ = [
     "STATUSES",
     "check",
     "content_sha256",
+    "correction_placements",
     "declaration_sha256",
     "directory_name",
     "eligibility_errors",
@@ -2265,6 +2305,7 @@ __all__ = [
     "open_increment",
     "removal_code",
     "removed_reason",
+    "row_publications",
     "scan",
     "superseded",
     "transition_errors",

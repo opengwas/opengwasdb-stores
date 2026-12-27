@@ -1588,7 +1588,11 @@ the row's `n_cases` and `n_controls` give: a copy made with other counts
 (GCST90029031's first, k 0.414 where the approved counts give 0.121) would
 store effects on another scale than the counts beside them. Manifest
 Generation makes the same comparison with `release_policy.effect_scale_decisions`
-before it resolves the Analysis.
+before it resolves the Analysis. The gate holds each row only to the corrections
+that rescaled it: corrections are placed in publication order as the fold places
+them (`increment.correction_placements`), so a row an Increment published after
+a correction, such as a replacement of a rescaled Analysis with counts of its
+own, answers to the later corrections alone (`increment.row_publications`).
 
 | Field | Required | Description |
 |---|---:|---|
