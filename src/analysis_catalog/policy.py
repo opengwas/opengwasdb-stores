@@ -359,11 +359,16 @@ def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
     """What each Analysis's stored scale means, by id, where the Validation Record's effect-scale
     corrections say more than its code: the latest correction of an Analysis that divided it by the SD
     its own SEs imply (`divide_sd`) makes it `bundle.DIVIDE_SD_WORDS`, never the trait's
-    own SD (#643). Read from the recorded corrections, never from the cells, which a Store with a
-    source SD of the same method would share."""
+    own SD (#643). An Analysis read from a copy that `z_to_beta` repaired is
+    `bundle.Z_TO_BETA_WORDS`, from the bundle's record of its repaired copies, which holds the rows as
+    they stand. Read from those records, never from the cells, which a Store with a source SD of the
+    same method would share."""
+    repairs = bundle.root / release_bundle.SOURCE_REPAIRS_SIDECAR
+    notes = (dict.fromkeys(release_bundle.z_to_beta_ids(*release_bundle.read_sidecar_rows(repairs)),
+                           release_bundle.Z_TO_BETA_WORDS) if repairs.is_file() else {})
     entries = _mapping(bundle.validation).get(release_bundle.EFFECT_SCALE_HISTORY)
     if entries is None:
-        return {}
+        return notes
     if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
         raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} is not a list of corrections")
     latest: dict[str, str] = {}
@@ -374,7 +379,8 @@ def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
                 raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
                                  f"without an analysis_id and basis: {item!r:.120}")
             latest[item["analysis_id"]] = item["basis"]
-    return {aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"}
+    return {**{aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"},
+            **notes}
 
 
 def _analysis_row(

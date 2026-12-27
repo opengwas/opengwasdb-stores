@@ -630,6 +630,11 @@ def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Scre
         factor, status = _format(1 / (k * (1 - k))), "convert"
     elif scale == "per_genotype_sd":
         factor, status = PER_VARIANT, "convert"
+    elif repair == "z_to_beta":
+        # A Z-score made per SD of the trait by each row's frequency and n (ADR 0046 §9).
+        scale, factor, status = "z_score", "z/sqrt(2p(1-p)(n+z^2))", "convert"
+    elif repair == "or_to_log_or":
+        scale, factor, status = "odds_ratio", "sign(beta) ln|beta|", "convert"
     reason = f"reviewed: {decision['reason'].strip()} ({source})"
     if result.hits_status == "hold":
         hits = HitsEvidence(

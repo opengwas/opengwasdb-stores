@@ -326,8 +326,13 @@ once at build (`analysis_catalog.policy.outcome_type`, `trait_class` and
   "per SD, estimated from the study's SEs", taken from the correction the
   Validation Record's `effect_scale_corrections` records as its latest
   (`analysis_catalog.policy.effect_scale_notes`), not from its cells, which
-  another Analysis can share. Every other row's `effect_scale_note` is `NULL`;
-  a malformed `effect_scale_corrections` refuses the Store.
+  another Analysis can share. An Analysis read from a copy that `z_to_beta`
+  repaired (ADR 0046 §9; OGS-00032's Z-score files) says "per SD, estimated
+  from Z-scores", from the bundle's `sidecars/source_repairs.tsv` row for it,
+  which holds the rows as they stand; an Increment's Release Erratum that
+  replaces one must say it in those words too. Every other row's
+  `effect_scale_note` is `NULL`; a malformed `effect_scale_corrections` refuses
+  the Store.
 - `trait_class`: `molecular` when any of `context`, `tissue` or `trait_chr` is
   set, `phenotype` otherwise. A Store whose bundle lacks the three columns is
   `phenotype`.

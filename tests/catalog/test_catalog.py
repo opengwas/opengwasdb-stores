@@ -2245,7 +2245,15 @@ class OutcomeTypeTest(unittest.TestCase):
             analysis_row("L1", stored_effect_scale="log_or", sample_size_kind="case_control",
                          n_cases="10", n_controls="90"),
             analysis_row("E1", stored_effect_scale="sd", sample_size_kind="total"),
+            # Read from a copy z_to_beta repaired, by the bundle's record of its repaired copies (#643).
+            analysis_row("Z1", stored_effect_scale="sd", sample_size_kind="total"),
         ])
+        with (registry / "OGS-00001" / "analyses.tsv").open(newline="", encoding="utf-8") as handle:
+            checksum = next(r["checksum"] for r in csv.DictReader(handle, delimiter="\t") if r["analysis_id"] == "Z1")
+        (registry / "OGS-00001" / "sidecars").mkdir(exist_ok=True)
+        (registry / "OGS-00001" / "sidecars" / "source_repairs.tsv").write_text(
+            "analysis_id\trepair\tfault\toriginal_sha256\tsha256\tparameters\n"
+            f"Z1\tz_to_beta\teffect_is_a_z_score\t{'0' * 64}\t{checksum}\t\n", encoding="utf-8")
         validation = registry / "OGS-00001" / "validation.yaml"
         record = yaml.safe_load(validation.read_text(encoding="utf-8"))
         record["effect_scale_corrections"] = [
@@ -2274,6 +2282,7 @@ class OutcomeTypeTest(unittest.TestCase):
                 ("OGS-00001:N1", None),
                 ("OGS-00001:T1", "continuous"),
                 ("OGS-00001:V1", "continuous"),
+                ("OGS-00001:Z1", "continuous"),
             ],
         )
 
@@ -2281,14 +2290,15 @@ class OutcomeTypeTest(unittest.TestCase):
         self.assertEqual(
             query(self.root, "SELECT value, n_analyses FROM counts WHERE dimension = 'outcome_type' "
                              "ORDER BY value"),
-            [(None, 1), ("binary", 3), ("continuous", 4)],
+            [(None, 1), ("binary", 3), ("continuous", 5)],
         )
 
-    def test_a_divide_sd_row_says_per_sd_estimated_from_the_studys_ses(self) -> None:
-        # From the recorded correction, the latest for each Analysis, never from the cells alone.
+    def test_a_divide_sd_row_and_a_z_to_beta_row_say_how_their_sd_was_estimated(self) -> None:
+        # From the recorded correction, the latest for each Analysis, or the repair record, never from the cells alone.
         self.assertEqual(
             query(self.root, "SELECT id, effect_scale_note FROM listed_analyses WHERE effect_scale_note IS NOT NULL"),
-            [("OGS-00001:D1", "per SD, estimated from the study's SEs")],
+            [("OGS-00001:D1", "per SD, estimated from the study's SEs"),
+             ("OGS-00001:Z1", "per SD, estimated from Z-scores")],
         )
 
 
