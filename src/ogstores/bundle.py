@@ -1339,14 +1339,23 @@ def shared_hybrid_ancestry(bundle: Bundle) -> str | None:
 
 
 def _check_shared_hybrid(bundle: Bundle) -> list[str]:
-    """A shared Hybrid declaration names one ancestry, on a Hybrid (ADR 0046 §1)."""
+    """A shared Hybrid declaration names one ancestry, on a Hybrid, and the policy it pins (ADR 0046 §1, §2).
+
+    ``policy_digest`` is the shared policy every Source Collection's rows must meet: the
+    digest of the reviewed config's ``shared_policy`` when the Store was declared shared. A
+    Store made shared keeps it in its receipt too; one declared shared afterwards has only this.
+    """
     if SHARED_HYBRID_KEY not in bundle.release:
         return []
     value = bundle.release[SHARED_HYBRID_KEY]
     where = f"{bundle.store_id}: release.yaml {SHARED_HYBRID_KEY}"
     errors = []
-    if not (isinstance(value, Mapping) and set(value) == {"ancestry"}):
-        errors.append(f"{where} must be {{ancestry: <one superpopulation>}}, not {value!r}")
+    if not (isinstance(value, Mapping) and set(value) == {"ancestry", "policy_digest"}):
+        errors.append(f"{where} must be {{ancestry: <one superpopulation>, policy_digest: <sha256 of the shared "
+                      f"policy>}}, not {value!r}")
+    elif not (isinstance(value["policy_digest"], str) and re.fullmatch(r"[0-9a-f]{64}", value["policy_digest"])):
+        errors.append(f"{where}.policy_digest {value['policy_digest']!r} is not a sha256: it pins the admission policy "
+                      "every Source Collection's rows meet (ADR 0046 §2)")
     elif value["ancestry"] not in SUPERPOPULATIONS:
         errors.append(
             f"{where}.ancestry is {value['ancestry']!r}: a shared Hybrid has one ancestry, one of "

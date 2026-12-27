@@ -78,6 +78,7 @@ from ogstores.bundle import (
     not_imputed_unbuilt,
     render_not_imputed,
 )
+from manifest_generation import resolution_agreement as agreement
 from manifest_generation import REPO_ROOT, panel_frequency, quality_checks
 from manifest_generation.completion import (
     CompletionRecipe,
@@ -596,7 +597,11 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
     only what candidate generation derives from it -- the resolver's reader
     capability and blocks, and the reviewed per-Analysis listings' contents.
     """
-    base = load_release_config(path, repo_root)
+    return candidate_configuration(load_release_config(path, repo_root), repo_root)
+
+
+def candidate_configuration(base: ReleaseConfig, repo_root: Path) -> CandidateConfiguration:
+    """A loaded release config, with what candidate generation derives from it: :func:`load_candidate_configuration`."""
     config = CandidateConfiguration(
         base=base,
         label=base.label,
@@ -2031,7 +2036,7 @@ def resolver_variant_reference(config: CandidateConfiguration) -> str | None:
 def resolver_executable(config: CandidateConfiguration) -> str:
     """The resolver a release runs: its declared one (#557), else the pinned engine on PATH."""
     declared = config.base.resolver
-    return declared.executable if declared is not None else DEFAULT_RESOLVER_BIN
+    return declared.executable if declared is not None and declared.executable else DEFAULT_RESOLVER_BIN
 
 
 def resolver_argv(
@@ -2098,18 +2103,8 @@ def resolver_settings_digest(
     reuse. ``tool_identity`` is the resolver's (:func:`resolver_tool_identity`);
     without it, the installed engine's.
     """
-    version, resolver_sha256 = (
-        tool_identity if tool_identity is not None else _opengwasdb_tool_identity()
-    )
-    payload = {
-        "settings": list(settings),
-        "file_sha256": _setting_file_checksums(settings, declared_checksums),
-        "opengwasdb_version": version,
-        "opengwasdb_resolver_sha256": resolver_sha256,
-    }
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    build = tool_identity if tool_identity is not None else _opengwasdb_tool_identity()
+    return agreement.settings_digest(settings, _setting_file_checksums(settings, declared_checksums), build)
 
 
 def resolution_settings_digest(
@@ -2121,10 +2116,7 @@ def resolution_settings_digest(
     equal its bundle's exactly, while the engine build that resolves them is recorded beside
     them and may move only under a reviewed comparison (:func:`require_build_agreement`).
     """
-    payload = {"settings": list(settings), "file_sha256": _setting_file_checksums(settings, declared_checksums)}
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    return agreement.settings_digest(settings, _setting_file_checksums(settings, declared_checksums))
 
 
 def _setting_file_checksums(
@@ -2179,17 +2171,9 @@ def release_settings_digest(config: CandidateConfiguration) -> str:
     )
 
 
-#: The formula a receipt's ``resolver.settings_digest`` is computed by. A receipt that names
-#: none is formula 1, which binds the resolver's build too (:func:`resolver_settings_digest`).
-SETTINGS_FORMULA: int = 2
-
-
-def receipt_build(receipt: Mapping[str, Any]) -> tuple[str, str | None] | None:
-    """The resolver build a receipt's contract records: its version and resolver-module digest."""
-    contract = receipt.get("contract")
-    if not isinstance(contract, Mapping) or not isinstance(contract.get("opengwasdb_version"), str):
-        return None
-    return contract["opengwasdb_version"], contract.get("opengwasdb_resolver_sha256")
+#: The formula a receipt's ``resolver.settings_digest`` is computed by (``manifest_generation.resolution_agreement``).
+SETTINGS_FORMULA: int = agreement.SETTINGS_FORMULA
+receipt_build = agreement.receipt_build
 
 
 def receipt_checkpoint(receipt: Mapping[str, Any]) -> str:
@@ -2223,25 +2207,9 @@ def receipt_settings_difference(receipt: Mapping[str, Any], config: CandidateCon
         f"it was resolved under ({recorded!r})"
 
 
-#: The receipt contract's settings that admit an Analysis, which every Increment keeps from
-#: its bundle (ADR 0045 §1, ADR 0046 §2): files by checksum, never by path.
-PINNED_CONTRACT_KEYS: tuple[str, ...] = (
-    "source_reader_capability", "maf_floor", "gates", "maf_threshold",
-    "maf_filter_exempt_genotyping_technologies", "quality_checks", "extraction_panel_sha256",
-    "ancestry_reference_sha256", "ancestry_groups_sha256", "resolver_variant_reference_sha256",
-    "af_references", "shared_policy_digest",
-)
-
-
-#: A pinned key whose absence is itself a policy: no ``maf_threshold`` is no MAF floor.
-#: Any other key a receipt lacks was not recorded by the code that wrote it.
-_ABSENCE_IS_POLICY: frozenset[str] = frozenset({"maf_threshold"})
-
-
-def _pinned(key: str, value: Any) -> Any:
-    if key == "af_references" and isinstance(value, list):
-        return sorted((r.get("ancestry"), r.get("resource_id"), r.get("sha256")) for r in value if isinstance(r, Mapping))
-    return value
+PINNED_CONTRACT_KEYS = agreement.PINNED_CONTRACT_KEYS
+_ABSENCE_IS_POLICY = agreement.ABSENCE_IS_POLICY
+_pinned = agreement._pinned
 
 
 def parent_policy_differences(
@@ -2282,73 +2250,18 @@ def parent_policy_differences(
     return differences
 
 
-#: The reviewed comparisons that let a resolver build move (ADR 0045 §1, owner 27 Dec 2026),
-#: kept as ``reviewed-producers.json`` keeps the engines reviewed for completion.
-REVIEWED_RESOLVERS: Path = REPO_ROOT / "docs" / "data" / "reviewed-resolvers.json"
-REVIEWED_RESOLVERS_SCHEMA: str = "ogstores-reviewed-resolvers-v1"
-_RESOLVER_REVIEW_KEYS = frozenset({"builds", "reviewed", "evidence", "recorded"})
-_RESOLVER_BUILD_KEYS = frozenset({"opengwasdb_version", "opengwasdb_resolver_sha256", "opengwasdb_commit"})
-
-
-def _stated(value: Any) -> bool:
-    return isinstance(value, str) and bool(value.strip())
-
-
-def reviewed_resolver_agreements(path: Path | None = None) -> list[dict[str, Any]]:
-    """The reviewed comparisons, read whole and strictly; an empty list lets no build move."""
-    path = path or REVIEWED_RESOLVERS
-    try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise CandidateError(f"the reviewed resolver receipt {path} cannot be read as JSON ({exc})") from exc
-    if not (isinstance(document, dict) and set(document) == {"schema", "reviews"}
-            and document["schema"] == REVIEWED_RESOLVERS_SCHEMA and isinstance(document["reviews"], list)):
-        raise CandidateError(f"the reviewed resolver receipt {path} is not a {REVIEWED_RESOLVERS_SCHEMA} document")
-    for index, review in enumerate(document["reviews"]):
-        builds = review.get("builds") if isinstance(review, dict) else None
-        if not (isinstance(review, dict) and set(review) == _RESOLVER_REVIEW_KEYS
-                and _stated(review["reviewed"]) and _stated(review["recorded"])
-                and isinstance(review["evidence"], list) and review["evidence"]
-                and all(_stated(item) for item in review["evidence"])
-                and isinstance(builds, list) and len(builds) >= 2
-                and all(isinstance(b, dict) and set(b) == _RESOLVER_BUILD_KEYS
-                        and all(_stated(b[k]) for k in _RESOLVER_BUILD_KEYS) for b in builds)):
-            raise CandidateError(
-                f"the reviewed resolver receipt {path} has a review {index} that does not state exactly "
-                f"{sorted(_RESOLVER_REVIEW_KEYS)}, at least two builds of {sorted(_RESOLVER_BUILD_KEYS)} "
-                "and one item of evidence"
-            )
-    return document["reviews"]
-
-
-def _build_label(build: tuple[str, str | None]) -> str:
-    return f"opengwasdb {build[0]} (resolver {str(build[1])[:12]})"
-
-
 def require_build_agreement(
     recorded: tuple[str, str | None], current: tuple[str, str | None], *, what: str, path: Path | None = None
 ) -> dict[str, Any] | None:
     """``None`` when the build is unchanged; else the reviewed comparison naming both builds as agreeing.
 
-    Refuses, naming both builds, when no review in the receipt names them together.
+    Refuses, naming both builds, when no review in ``docs/data/reviewed-resolvers.json`` names them
+    together (``manifest_generation.resolution_agreement.build_review``).
     """
-    if tuple(recorded) == tuple(current):
-        return None
-    for review in reviewed_resolver_agreements(path):
-        named = {(b["opengwasdb_version"], b["opengwasdb_resolver_sha256"]) for b in review["builds"]}
-        if tuple(recorded) in named and tuple(current) in named:
-            return {
-                "recorded": review["recorded"],
-                "sha256": hashlib.sha256(json.dumps(review, sort_keys=True, separators=(",", ":"))
-                                         .encode("utf-8")).hexdigest(),
-                "from": {"opengwasdb_version": recorded[0], "opengwasdb_resolver_sha256": recorded[1]},
-                "to": {"opengwasdb_version": current[0], "opengwasdb_resolver_sha256": current[1]},
-            }
-    raise CandidateError(
-        f"{what} was resolved by {_build_label(recorded)} and this release config resolves with "
-        f"{_build_label(current)}; no reviewed comparison in {path or REVIEWED_RESOLVERS} names both builds "
-        "as agreeing, so the build may not move (ADR 0045 §1)"
-    )
+    try:
+        return agreement.build_review(recorded, current, what=what, path=path)
+    except agreement.AgreementError as exc:
+        raise CandidateError(str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -2431,6 +2344,8 @@ def shared_policy(config: CandidateConfiguration) -> dict[str, Any]:
         "indexed_subsets": _plain(config.indexed_subsets),
         "completion": _plain(config.completion),
         "region_policy": _plain(base.region_policy),
+        "region_policy.qc_panel": _plain(base.reference_resources.get(base.qc_panel_resource_id))
+        if base.qc_panel_resource_id else None,
         "release_policy.selection_superpopulation": config.target_ancestry,
         "release_policy.store_composition.require_maf_filtered": config.require_maf_filtered,
         "release_policy.trust_source_ancestry_without_af": config.trust_source_ancestry_without_af,
@@ -2451,6 +2366,15 @@ def shared_policy(config: CandidateConfiguration) -> dict[str, Any]:
         ),
     }
     return policy
+
+
+def shared_hybrid_declaration(config: CandidateConfiguration) -> dict[str, str]:
+    """``release.yaml``'s ``shared_hybrid``: the one ancestry, and the shared policy the Store pins (ADR 0046 §1, §2).
+
+    ``generate-candidate --print-shared-declaration`` prints it, for a Store the owner declares
+    shared after it was made: its receipt predates ``shared_policy_digest``, so this is the pin.
+    """
+    return {"ancestry": str(config.base.selection_superpopulation), "policy_digest": shared_policy_digest(config)}
 
 
 def shared_policy_digest(config: CandidateConfiguration) -> str:
@@ -3166,7 +3090,7 @@ def resolver_tool_identity(config: CandidateConfiguration) -> tuple[str, str | N
     install's, read from its files, never the current interpreter's.
     """
     declared = config.base.resolver
-    if declared is None:
+    if declared is None or declared.executable is None:
         return _opengwasdb_tool_identity()
     return _declared_resolver_identity(declared)
 
@@ -3294,8 +3218,9 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     # A declared resolver (#557) is named in the contract, and its install is
     # read again at verify: a release with none adds no keys.
     if config.base.resolver is not None:
-        contract["opengwasdb_executable"] = config.base.resolver.executable
-        contract["opengwasdb_commit"] = config.base.resolver.commit
+        if config.base.resolver.executable is not None:
+            contract["opengwasdb_executable"] = config.base.resolver.executable
+            contract["opengwasdb_commit"] = config.base.resolver.commit
         # The Variant Reference the declared resolver measured against, by path
         # and content: a changed or missing file makes the records stale (#557).
         axis = resolver_variant_reference(config)
@@ -5064,8 +4989,7 @@ def render_release_yaml(
         **({"trial": True} if config.trial else {}),
         # A shared Hybrid says so on its bundle, with its one ancestry (ADR 0046 §1): the
         # Increment contract reads the bundle, not a config. Absent for every other Store.
-        **({"shared_hybrid": {"ancestry": config.base.selection_superpopulation}}
-           if config.base.shared_hybrid else {}),
+        **({"shared_hybrid": shared_hybrid_declaration(config)} if config.base.shared_hybrid else {}),
         "derived_from": None,
         "created_at": created_at,
         "source_snapshot_id": config.base.inventory_snapshot_id,

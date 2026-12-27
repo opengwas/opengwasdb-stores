@@ -104,6 +104,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any, Mapping, Sequence
 
+from manifest_generation import resolution_agreement as agreement
 from manifest_generation import REPO_ROOT
 from manifest_generation.candidate_workflow import (
     DEFAULT_RESOLVER_BIN,
@@ -141,6 +142,7 @@ from manifest_generation.candidate_workflow import (
     EAF_SOURCE_COLUMN,
     collection_policy_digest,
     shared_policy_differences,
+    shared_hybrid_declaration,
     shared_policy_digest,
     run_resolver,
     sha256_file,
@@ -243,6 +245,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="with --increment, for a shared Hybrid: the release config of another Source Collection the "
         "increment takes Analyses from (repeat for each; ADR 0046 §2)",
     )
+    parser.add_argument(
+        "--print-shared-declaration", action="store_true",
+        help="print release.yaml's shared_hybrid block for this config (its ancestry, and the digest of the "
+        "shared policy it pins), for the owner declaring an existing Store shared (ADR 0046 §1, §2), and stop",
+    )
     parser.add_argument("--erratum-issue", help="with --increment: the issue the Release Erratum cites")
     parser.add_argument("--erratum-text", help="with --increment: the Release Erratum's text")
     parser.add_argument("--created-at", help=argparse.SUPPRESS)
@@ -318,6 +325,7 @@ class Pipeline:
 
         #: The reviewed comparison that lets this run's resolver build differ from its bundle's, if any.
         self.build_review: dict[str, Any] | None = None
+        self.recorded_build: tuple[str, str | None] | None = None
 
     def _config_path(self) -> Path:
         path = self._config_file if self._config_file is not None else Path(self.args.config)
@@ -385,6 +393,18 @@ def stage_preflight(pipeline: Pipeline) -> dict:
             + f". See {report_path}"
         )
     return result.report
+
+
+def ensure_preflight(pipeline: Pipeline) -> None:
+    """Run the preflight first when a later stage is asked for and its report is missing (review round 2).
+
+    Render records the report the preflight writes, so a staged run (`--stage resolve`, then
+    `--stage render`) that skipped it would fail after resolution. It is the same check the
+    full run makes, run once, before anything is resolved.
+    """
+    if not pipeline.preflight_report_path.is_file():
+        print(f"No preflight report at {pipeline.preflight_report_path}: running the preflight stage first")
+        stage_preflight(pipeline)
 
 
 def registered_analysis_ids(b: bundle_module.Bundle) -> set[str]:
@@ -478,10 +498,16 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
             f"{pipeline.store_id}: --config {pipeline.args.config} is not the bundle's own release config, "
             f"{recorded}; an increment runs under the config its bundle was emitted with"
         )
-    receipt_path = ((b.release.get("source_snapshot") or {}) or {}).get("resolver_receipt")
-    if not receipt_path:
-        raise CandidateError(f"{pipeline.store_id}: release.yaml records no resolver receipt to compare settings with")
-    bundle_receipt = read_resolution_receipt(Path(receipt_path))
+    bundle_receipt = destination_receipt(pipeline, b)
+    if not bundle_module.shared_hybrid_ancestry(b) and not pipeline.args.collection_config:
+        # One Source Collection: the bundle's, by identity, not by the config's path (review round 2).
+        own = agreement.receipt_collection(bundle_receipt)
+        if own != pipeline.config.base.source_collection_id:
+            raise CandidateError(
+                f"{pipeline.store_id}: the release config reads Source Collection "
+                f"{pipeline.config.base.source_collection_id!r}, and the bundle's rows were resolved for {own!r}; "
+                "a Store that is not a shared Hybrid takes rows only from its own collection (ADR 0046 §1)"
+            )
     difference = receipt_settings_difference(bundle_receipt, pipeline.config)
     if difference is not None:
         raise CandidateError(
@@ -495,13 +521,47 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
             f"{pipeline.store_id}: the release config admits Analyses otherwise than its bundle did (ADR 0045 §1, "
             "ADR 0046 §2):\n  - " + "\n  - ".join(pinned)
         )
+    if bundle_module.shared_hybrid_ancestry(b):
+        # The whole shared policy, every admission rule the generator has, as the Store pins it: in its
+        # receipt, or in its declaration when it was declared shared afterwards (review round 2).
+        pinned_digest = agreement.pinned_policy_digest(b.release, bundle_receipt)
+        own_digest = shared_policy_digest(pipeline.config)
+        if pinned_digest != own_digest:
+            raise CandidateError(
+                f"{pipeline.store_id}: the release config's shared policy has digest {own_digest}, and the Store "
+                f"pins {pinned_digest or 'none'} (release.yaml shared_hybrid.policy_digest or its receipt); every "
+                "Source Collection's rows meet the policy the Store was declared shared under (ADR 0046 §2). "
+                "`generate-candidate --print-shared-declaration` prints this config's"
+            )
     # The settings match exactly; the build may move only under a reviewed comparison
     # naming both builds (ADR 0045 §1, owner 27 Dec 2026).
-    recorded_build = receipt_build(bundle_receipt)
+    recorded_build = pipeline.recorded_build = receipt_build(bundle_receipt)
     if recorded_build is not None:
         pipeline.build_review = require_build_agreement(
             recorded_build, resolver_tool_identity(pipeline.config), what=f"{pipeline.store_id}'s bundle"
         )
+
+
+def destination_receipt(pipeline: Pipeline, b: bundle_module.Bundle) -> dict[str, Any]:
+    """The receipt the bundle's rows were resolved under, by its recorded bytes; a copy is kept by content.
+
+    The recorded path is a Work Root file a later ``--stage resolve`` rewrites, so it stands only
+    while it holds the recorded sha256; otherwise its kept copy does (review round 2). Once read, a
+    copy is kept in the collection's Resolution Area, where no later run writes over it.
+    """
+    snapshot = b.release.get("source_snapshot") if isinstance(b.release.get("source_snapshot"), Mapping) else {}
+    if not snapshot.get("resolver_receipt"):
+        raise CandidateError(f"{pipeline.store_id}: release.yaml records no resolver receipt to compare settings with")
+    root = pipeline.resolution_area.root.parent
+    areas = sorted(path for path in root.iterdir() if path.is_dir()) if root.is_dir() else []
+    try:
+        found, receipt = agreement.locate_receipt(
+            snapshot["resolver_receipt"], snapshot.get("resolver_receipt_sha256"), areas=areas)
+    except agreement.AgreementError as exc:
+        raise CandidateError(f"{pipeline.store_id}: the bundle's resolver receipt: {exc}") from exc
+    if agreement.receipt_collection(receipt) == pipeline.resolution_area.root.name:
+        pipeline.resolution_area.keep_evidence(found)
+    return receipt
 
 
 def declared_resolver(pipeline: Pipeline, resolver_block: Mapping[str, Any]) -> dict[str, Any]:
@@ -595,7 +655,7 @@ def require_locked_engine(resolver_bin: str, config: CandidateConfiguration | No
     `stores/`, so it is not checked here. A resolver the release config
     declares (#557) must be the commit it declares, not the lock's.
     """
-    if config is not None and config.base.resolver is not None:
+    if config is not None and config.base.resolver is not None and config.base.resolver.executable:
         if resolver_bin == config.base.resolver.executable:
             resolver_tool_identity(config)  # refuses an install recording another commit
             return
@@ -910,7 +970,10 @@ def render_candidate(
             preflight_report=pipeline.preflight_report_path,
             index_summary=index,
             generator_version=generator_version,
-            resolver_receipt_path=pipeline.receipt_path,
+            # The copy kept by content: a later resolve rewrites the Work Root's, and every
+            # Increment is held to this one (review round 2).
+            resolver_receipt_path=(pipeline.resolution_area.keep_evidence(pipeline.receipt_path)
+                                   if receipt_sha256 else pipeline.receipt_path),
             resolver_receipt_sha256=receipt_sha256,
             manifest_rows=manifest,
         ),
@@ -1059,16 +1122,20 @@ def run(pipeline: Pipeline) -> Path | None:
         # one or several (ADR 0046 §2, §6); the bundle, not the config, says it is one.
         if pipeline.args.collection_config or destination_ancestry(pipeline):
             return run_shared_increment(pipeline)
-    if pipeline.config.base.redistribution is not None:
+    # A shared Hybrid's first generation is its first admission: its collection's terms are
+    # required, as an Increment's are (review round 2). Any recorded terms are judged too.
+    if pipeline.config.base.redistribution is not None or (
+            pipeline.config.base.shared_hybrid and not pipeline.args.increment):
         refusal = redistribution_refusal(pipeline.config, destination_posture(pipeline))
         if refusal:
-            raise CandidateError(refusal)
+            raise CandidateError(f"{pipeline.store_id}: {refusal}")
     if every or stage == "freeze":
         stage_freeze(pipeline)
     if every or stage == "preflight":
         stage_preflight(pipeline)
     if stage in ("freeze", "preflight"):
         return None
+    ensure_preflight(pipeline)
     manifest, metadata = stage_prepare(pipeline)
     if every or stage == "resolve":
         stage_resolve(pipeline, manifest)
@@ -1179,6 +1246,19 @@ def shared_increment_sources(pipeline: Pipeline) -> list[Pipeline]:
             f"{source.config.base.source_collection_id!r} does not share the bundle's policy: {difference}"
             for difference in shared_policy_differences(own, source.config)
         ]
+        # Each collection's resolver build, before anything resolves, whether or not the roster
+        # draws on the bundle's own collection (review round 2).
+        if pipeline.recorded_build is None:
+            continue
+        try:
+            moved = require_build_agreement(
+                pipeline.recorded_build, resolver_tool_identity(source.config), what=f"{pipeline.store_id}'s bundle")
+        except CandidateError as exc:
+            problems.append(f"{source.config.base.source_collection_id!r}: {exc}")
+            continue
+        if moved is not None and moved != pipeline.build_review:
+            problems.append(f"{source.config.base.source_collection_id!r} resolves with another build than "
+                            f"{own.base.source_collection_id!r}; one Increment is resolved by one")
     if problems:
         raise CandidateError(
             f"{pipeline.store_id}: a shared Hybrid's Increment shares one policy (ADR 0046 §2):\n  - "
@@ -1319,6 +1399,8 @@ def run_shared_increment(pipeline: Pipeline) -> Path | None:
             stage_preflight(source)
     if stage in ("freeze", "preflight"):
         return None
+    for source in sources:
+        ensure_preflight(source)
     shares = split_roster(pipeline, sources)
     taking = [source for source in sources if shares[source.config.base.source_collection_id]]
     if idle := [source.config.base.path.name for source in sources[1:] if source not in taking]:
@@ -1462,6 +1544,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     try:
+        if args.print_shared_declaration:
+            if not pipeline.config.base.shared_hybrid:
+                raise CandidateError(f"{pipeline.config.base.path} does not declare shared_hybrid: true")
+            print(render_yaml({"shared_hybrid": shared_hybrid_declaration(pipeline.config)}), end="")
+            return 0
         run(pipeline)
     except (
         CandidateError, EmitError, InventoryError, PreflightConfigError, ResolutionAreaError

@@ -1071,7 +1071,11 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
   shares every setting of the bundle's own but its Source Collection, defaults and reviewed
   per-Analysis tables (`candidate_workflow.shared_policy`; the Column Map is shared, as the
   build reads every row through the parent's): a difference is refused, naming the setting.
-  The bundle's `release.yaml` must declare `shared_hybrid` with the configs' ancestry. Ids
+  The bundle's `release.yaml` must declare `shared_hybrid` with the configs' ancestry and
+  `policy_digest`, the digest of the shared policy (`generate-candidate --print-shared-declaration`
+  prints both for a config). A config whose shared policy has another digest is refused before
+  anything resolves, so every admission rule the generator has is pinned, not only those the
+  receipt contract records. Ids
   whose files share a checksum are refused and sent to alias review, as the emit refuses
   two increment rows with one checksum. Each collection the roster takes rows from records its
   redistribution terms, and in a public Store only `permitted` enters (§6). Each roster id
@@ -1081,6 +1085,21 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
   `corrections` key refuses, and nothing is written (#626);
 - `python3 -m manifest_generation.emit <id> --increment --drop ID=REASON --reason …`
   writes a drop-only one.
+
+Every route that adds rows passes one check (`manifest_generation.resolution_agreement`),
+which `generation_rules.check_with_contract` runs on each open Increment: the emit, from
+generation or `--from`, holds the Increment it stages to it, and `bundle-check` a finished one.
+It reads the Store's receipt (`release.yaml` `source_snapshot.resolver_receipt`) and each
+receipt the Increment names, each only where its bytes are the recorded sha256, else the copy
+kept by content in a Resolution Area's `evidence/`. Each receipt's settings are read back from
+its own argv and contract and must give the digest it stored, by its own formula. Then each
+must agree with the Store's: the same settings and files; the same admission settings in the
+contract (`PINNED_CONTRACT_KEYS`); for a Shared Hybrid, the `shared_policy_digest` the Store
+pins, in its receipt or its `shared_hybrid.policy_digest`; for any other Store, the same Source
+Collection, by the Resolution Area its receipts name; and the same build, or two builds a review
+in `docs/data/reviewed-resolvers.json` names together, which the Increment declares as
+`resolver.build_review`. Generation runs the same comparisons first, before it resolves. A new
+candidate's `release.yaml` names the kept copy of its receipt.
 
 ### `increment.yaml`
 

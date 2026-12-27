@@ -878,10 +878,17 @@ The decision keeps the Store id and the exact settings, and moves the engine onl
   (`opengwasdb_version`, `opengwasdb_resolver_sha256`). Where the release config's build
   differs, `generate-candidate --increment` reads `docs/data/reviewed-resolvers.json`
   (`ogstores-reviewed-resolvers-v1`). Each review there names at least two builds that agree,
-  each by version, resolve-module checksum and commit, with what was reviewed, the evidence
-  and the date. Without a review naming both builds, the Increment is refused, naming both.
-  With one, the Increment's `resolver.build_review` records the review's checksum and date
-  and the two builds. The file is committed with no reviews.
+  each by version, resolve-module checksum and commit, with what was reviewed, the evidence,
+  what it does not cover and the date. Without a review naming both builds, the Increment is
+  refused, naming both. With one, the Increment's `resolver.build_review` records the
+  review's checksum and date and the two builds. Its first review is the owner's of the same
+  day: opengwasdb 0.14.1 and 0.45.0 agree for OGS-00011, from 40 of its Analyses resolved
+  again. A build is its version and module checksum, so a later pin needs a review naming it.
+- **Every route passes one check.** `manifest_generation.resolution_agreement` compares the
+  receipts behind an Increment's rows with the Store's: settings read back from each receipt
+  by its own formula, the pinned admission settings, the shared policy a Shared Hybrid pins,
+  the Source Collection of any other Store, and the build. Generation, `emit --increment`
+  (also `--from`) and `bundle-check` all run it. A receipt is read only by its recorded sha256.
 - **Records from the old build stay valid.** An Analysis nothing has changed keeps its record
   and its published row: an Increment re-renders no kept row (§3). Records for the new
   Analyses are resolved fresh under the new build's checkpoint.

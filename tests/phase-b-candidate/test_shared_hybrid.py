@@ -23,6 +23,7 @@ Run from the repository root through the runner:
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import re
 import shutil
@@ -42,9 +43,12 @@ from manifest_generation.freeze import freeze as freeze_connectors
 from manifest_generation.freeze import write_frozen_inventory
 from manifest_generation.generate_candidate import merge_tables
 from manifest_generation.release_config import ReleaseConfigError, load_release_config
+from manifest_generation.completion import CompletionRecipe
+from manifest_generation.region_filter import RegionPolicy
 from manifest_generation.selection import parse_selection
 from ogstores import bundle as bundle_module
 from ogstores import increment as increment_module
+from manifest_generation import resolution_agreement
 
 import test_phase_b_candidate as sibling  # the end-to-end fixture, bound here only through the module
 from test_phase_b_candidate import (  # sibling suite's fixture helpers
@@ -59,6 +63,7 @@ from test_phase_b_candidate import (  # sibling suite's fixture helpers
     STORE_KEY,
     _read_tsv,
     _run_cli,
+    _run_cli_subprocess,
     _sha256_bytes,
     _write_tsv,
 )
@@ -85,11 +90,16 @@ def _share(document: dict) -> None:
     document["source_collection"]["redistribution"] = dict(PERMITTED)
 
 
-def _declare_on_bundle(bundle_dir: Path, ancestry: str = "EUR") -> None:
-    """The owner's declaration on the bundle itself (ADR 0046 §1): release.yaml shared_hybrid."""
+def _declare_on_bundle(bundle_dir: Path, config_path: Path, ancestry: str = "EUR") -> None:
+    """The owner's declaration on the bundle itself (ADR 0046 §1, §2): release.yaml shared_hybrid.
+
+    Its ancestry, and the shared policy of the reviewed config, as ``--print-shared-declaration``
+    prints them: the Store's receipt predates ``shared_policy_digest``, so this is the pin.
+    """
     path = bundle_dir / "release.yaml"
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    document["shared_hybrid"] = {"ancestry": ancestry}
+    declared = candidate_workflow.shared_hybrid_declaration(load_candidate_configuration(config_path, REPO_ROOT))
+    document["shared_hybrid"] = {**declared, "ancestry": ancestry}
     path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
 
 
@@ -117,7 +127,7 @@ class SharedHybridIncrementTests(unittest.TestCase):
         sibling.IncrementEndToEndTests.setUp(self)  # type: ignore[arg-type]
         # Declared shared after its bundle was emitted, as OGS-00011's owner would.
         _edit_config(self.fixture.config_path, _share)
-        _declare_on_bundle(self.bundle_dir)
+        _declare_on_bundle(self.bundle_dir, self.fixture.config_path)
         self.legacy_config = self.legacy_collection()
 
     def configure(self) -> None:
@@ -454,7 +464,7 @@ class SharedHybridIncrementTests(unittest.TestCase):
     def test_a_shared_hybrid_has_one_ancestry(self) -> None:
         release = self.bundle_dir / "release.yaml"
         document = yaml.safe_load(release.read_text(encoding="utf-8"))
-        document["shared_hybrid"] = {"ancestry": "multi-ancestry"}
+        document["shared_hybrid"]["ancestry"] = "multi-ancestry"
         release.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
         loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
         found = list(bundle_module.check(loaded, registry_root=self.fixture.registry_root))
@@ -506,6 +516,8 @@ class SharedHybridIncrementTests(unittest.TestCase):
         for config in (self.fixture.config_path, self.legacy_config):
             _edit_config(config, lambda d: d.update(access_posture="controlled"))
         _edit_config(self.legacy_config, lambda d: d["source_collection"]["redistribution"].update(status="refused"))
+        # The owner declares the policy the configs share; the bundle's release.yaml still says public.
+        _declare_on_bundle(self.bundle_dir, self.fixture.config_path)
         self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")), "redistribution terms are 'refused'")
 
     def test_terms_read_on_a_date_to_come_are_refused(self) -> None:
@@ -522,6 +534,7 @@ class SharedHybridIncrementTests(unittest.TestCase):
                     else:
                         d["source_collection"]["redistribution"] = {**PERMITTED, "status": status}
                 _edit_config(self.fixture.config_path, terms)
+                _declare_on_bundle(self.bundle_dir, self.fixture.config_path)
                 result = _run_cli(self.fixture, "--increment", "--reason", "one source", "--selection",
                                   str(self.selection(self.ADDED)))
                 self.assertRefused(result, "redistribution terms are 'unknown'" if status else
@@ -535,6 +548,7 @@ class SharedHybridIncrementTests(unittest.TestCase):
         release = self.bundle_dir / "release.yaml"
         release.write_text(release.read_text(encoding="utf-8").replace("access_posture: public", "access_posture: controlled"),
                            encoding="utf-8")
+        _declare_on_bundle(self.bundle_dir, self.fixture.config_path)
         result = self.shared((*self.ADDED, "ieu-a-1"))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         declaration = yaml.safe_load((self.increment_dir() / "increment.yaml").read_text(encoding="utf-8"))
@@ -606,7 +620,7 @@ class SharedHybridIncrementTests(unittest.TestCase):
         moved = ("9.9.9", "f" * 64)
         patches = [mock.patch.object(candidate_workflow, "_opengwasdb_tool_identity", return_value=moved)]
         if review is not None:
-            patches.append(mock.patch.object(candidate_workflow, "REVIEWED_RESOLVERS", review))
+            patches.append(mock.patch.object(resolution_agreement, "REVIEWED_RESOLVERS", review))
         with contextlib.ExitStack() as stack:
             for patch in patches:
                 stack.enter_context(patch)
@@ -621,13 +635,14 @@ class SharedHybridIncrementTests(unittest.TestCase):
     def test_another_build_resolves_under_a_reviewed_comparison_and_records_it(self) -> None:
         contract = json.loads(self.receipt_bytes)["contract"]
         review = self.fixture.root / "reviewed-resolvers.json"
-        review.write_text(json.dumps({"schema": candidate_workflow.REVIEWED_RESOLVERS_SCHEMA, "reviews": [{
+        review.write_text(json.dumps({"schema": resolution_agreement.REVIEWED_RESOLVERS_SCHEMA, "reviews": [{
             "builds": [
                 {"opengwasdb_version": contract["opengwasdb_version"],
                  "opengwasdb_resolver_sha256": contract["opengwasdb_resolver_sha256"], "opengwasdb_commit": "a" * 40},
                 {"opengwasdb_version": "9.9.9", "opengwasdb_resolver_sha256": "f" * 64, "opengwasdb_commit": "b" * 40},
             ],
-            "reviewed": "fixture comparison", "evidence": ["fixture"], "recorded": "2026-12-27",
+            "reviewed": "fixture comparison", "evidence": ["fixture"], "not_covered": ["fixture"],
+            "recorded": "2026-12-27",
         }]}), encoding="utf-8")
         result = self._moved_build(review)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -663,6 +678,164 @@ class SharedHybridIncrementTests(unittest.TestCase):
         self.assertRefused(_run_cli(self.fixture, "--increment", "--reason", "x", "--selection",
                                     str(self.selection(self.ADDED))),
                            "are not the ones the bundle was resolved under")
+
+    # -- review round 2: one check, on every route (manifest_generation.resolution_agreement) -----------
+
+    def forged(self, receipt_path: Path, tau: str = "0.4") -> tuple[Path, str]:
+        """A copy of ``receipt_path`` resolved at another tau, its own digest read back as a receipt's would."""
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        argv = receipt["resolver"]["argv"]
+        argv[argv.index("--tau") + 1] = tau
+        receipt["contract"]["gates"]["tau"] = float(tau)
+        settings = resolution_agreement.receipt_settings(receipt)
+        receipt["resolver"]["settings_formula"] = resolution_agreement.SETTINGS_FORMULA
+        receipt["resolver"]["settings_digest"] = resolution_agreement.settings_digest(
+            settings, resolution_agreement.receipt_setting_files(receipt, settings))
+        forged = self.fixture.root / f"forged-{tau}.json"
+        forged.write_text(json.dumps(receipt), encoding="utf-8")
+        return forged, _sha256_bytes(forged.read_bytes())
+
+    def emit_from(self, rendered: Path, ids: Sequence[str]):
+        import subprocess
+        import sys
+        return subprocess.run(
+            [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--increment", "--from", str(rendered),
+             "--selection", str(self.selection(ids)), "--registry-root", str(self.fixture.registry_root)],
+            cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
+
+    def test_a_second_collection_on_another_build_is_refused_before_it_resolves(self) -> None:
+        """A roster drawn only from the second collection still meets the bundle's build (review round 2)."""
+        from test_declared_resolver import PRIOR_COMMIT, _prior_install
+
+        launcher = _prior_install(self.fixture.root / "another-install", version="9.9.9")
+        _edit_config(self.legacy_config, lambda d: d.update(resolver={"executable": str(launcher),
+                                                                      "commit": PRIOR_COMMIT}))
+        result = _run_cli_subprocess(
+            self.fixture, "--increment", "--reason", "second collection only", "--selection",
+            str(self.selection(["ieu-a-1"])), "--collection-config", str(self.legacy_config), resolver="opengwasdb",
+            extra_env={"FAKE_RESOLVER_VERSION": "9.9.9", "FAKE_RESOLVER_GIT_HASH": PRIOR_COMMIT})
+        self.assertRefused(result, f"'{LEGACY}': {STORE_ID}'s bundle was resolved by opengwasdb ")
+        self.assertIn("resolves with opengwasdb 9.9.9", result.stderr)
+        self.assertFalse((self.fixture.resolution_root / LEGACY / "checkpoint").exists())
+
+    def test_emit_from_a_rendered_increment_is_held_to_the_stores_receipt(self) -> None:
+        """``emit --increment --from`` passes the check generation does: by receipt, not by config."""
+        ids = (*self.ADDED, "ieu-a-1")
+        for stage in ("resolve", "render"):
+            made = self.shared(ids, "--stage", stage)
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        rendered = self.fixture.work_root / STORE_ID / "increment" / "bundle"
+        path = rendered / "increment.yaml"
+        declaration = yaml.safe_load(path.read_text(encoding="utf-8"))
+        source = declaration["source_snapshot"]["sources"][0]
+        forged, sha256 = self.forged(Path(source["resolver_receipt"]))
+        source.update(resolver_receipt=str(forged), resolver_receipt_sha256=sha256)
+        path.write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
+        emitted = self.emit_from(rendered, ids)
+        self.assertEqual(emitted.returncode, 1, emitted.stdout + emitted.stderr)
+        for fragment in ("the receipt of gwas-catalog-ssf was resolved under other settings than the Store "
+                         "(--tau 0.4 (the Store: 0.5))",
+                         "the receipt of gwas-catalog-ssf admits otherwise than the Store: gates is"):
+            self.assertIn(fragment, emitted.stderr)
+        self.assertFalse((self.bundle_dir / "increments").exists())
+        # A receipt whose bytes are not the ones recorded is no record at all.
+        source.update(resolver_receipt=str(forged), resolver_receipt_sha256="0" * 64)
+        path.write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
+        emitted = self.emit_from(rendered, ids)
+        self.assertIn(f"{forged} holds other bytes than its recorded sha256 {'0' * 64}", emitted.stderr)
+
+    def test_bundle_check_holds_an_open_increment_to_the_stores_receipt(self) -> None:
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        from manifest_generation import generation_rules
+
+        def bundle_check() -> list[str]:
+            """What ``bundle-check`` reports: the contract and Manifest Generation's rules."""
+            loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+            return list(generation_rules.check_with_contract(loaded, registry_root=self.fixture.registry_root))
+
+        self.assertEqual(bundle_check(), [])
+        path = self.increment_dir() / "increment.yaml"
+        original = path.read_text(encoding="utf-8")
+        declaration = yaml.safe_load(original)
+        source = declaration["source_snapshot"]["sources"][1]
+        forged, sha256 = self.forged(Path(source["resolver_receipt"]))
+        source.update(resolver_receipt=str(forged), resolver_receipt_sha256=sha256)
+        path.write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
+        found = bundle_check()
+        self.assertTrue(any(f"the receipt of {LEGACY} was resolved under other settings than the Store" in e
+                            for e in found), found)
+        # A build review the receipts do not need is refused too.
+        declaration = yaml.safe_load(original)
+        declaration["resolver"]["build_review"] = {"recorded": "2026-12-27"}
+        path.write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
+        found = bundle_check()
+        self.assertTrue(any("declares a resolver.build_review, but no receipt behind it moves the build" in e
+                            for e in found), found)
+
+    def test_the_stores_receipt_is_read_by_its_recorded_bytes_not_its_path(self) -> None:
+        """A later ``--stage resolve`` rewrites the Work Root's receipt; the copy kept by content stands (round 2)."""
+        release_path = self.bundle_dir / "release.yaml"
+        release = yaml.safe_load(release_path.read_text(encoding="utf-8"))
+        kept = Path(release["source_snapshot"]["resolver_receipt"])
+        self.assertEqual(kept.parent, self.fixture.resolution_root / "gwas-catalog-ssf" / "evidence")
+        # As OGS-00011's does: the release names the Work Root's file, which a later resolve rewrites.
+        release["source_snapshot"]["resolver_receipt"] = str(self.receipt)
+        release_path.write_text(yaml.safe_dump(release, sort_keys=False), encoding="utf-8")
+        forged, _ = self.forged(self.receipt)
+        self.receipt.write_bytes(forged.read_bytes())
+        result = self.shared((*self.ADDED, "ieu-a-1"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        shutil.rmtree(self.bundle_dir / "increments")
+        kept.unlink()
+        self.assertRefused(self.shared((*self.ADDED, "ieu-a-1")),
+                           f"the bundle's resolver receipt: {self.receipt} holds other bytes than its recorded sha256")
+
+    def test_a_store_that_is_not_shared_takes_rows_from_its_own_collection_only(self) -> None:
+        """By the collection its rows were resolved for, whatever the config is called (review round 2)."""
+        document = yaml.safe_load((self.bundle_dir / "release.yaml").read_text(encoding="utf-8"))
+        document.pop("shared_hybrid")
+        (self.bundle_dir / "release.yaml").write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        # The bundle's own config, at the path it was emitted with, now naming another collection.
+        _edit_config(self.fixture.config_path, lambda d: (
+            d.pop("shared_hybrid"), d["source_collection"].update(source_collection_id=LEGACY)))
+        result = _run_cli(self.fixture, "--increment", "--reason", "another collection", "--selection",
+                          str(self.selection(self.ADDED)))
+        self.assertRefused(result, f"the release config reads Source Collection '{LEGACY}', and the bundle's rows "
+                                   "were resolved for 'gwas-catalog-ssf'")
+
+    def test_keeping_an_unassigned_ancestry_is_refused_when_the_bundle_did_not(self) -> None:
+        """Two configs that agree with each other do not move the policy the Store pins (review round 2)."""
+        outcomes = json.loads(self.fixture.outcomes_path.read_text(encoding="utf-8"))
+        outcomes["ieu-a-1"] = {"assigned_ancestry": ""}
+        self.fixture.outcomes_path.write_text(json.dumps(outcomes), encoding="utf-8")
+        for config in (self.fixture.config_path, self.legacy_config):
+            _edit_config(config, lambda d: d["release_policy"].update(keep_unassigned_ancestry_as_warning=True))
+        self.assertRefused(self.shared((self.ADDED[0], "ieu-a-1"), "--require-added", "ieu-a-1"),
+                           "the release config's shared policy has digest")
+
+    def test_the_first_generation_of_a_public_shared_hybrid_needs_its_collections_terms(self) -> None:
+        for status in (None, "unknown"):
+            with self.subTest(status=status):
+                def terms(d, status=status):
+                    if status is None:
+                        d["source_collection"].pop("redistribution", None)
+                    else:
+                        d["source_collection"]["redistribution"] = {**PERMITTED, "status": status}
+                _edit_config(self.fixture.config_path, terms)
+                other = self.fixture.root / f"first-{status}"
+                result = _run_cli(self.fixture, work_root=other / "work", registry_root=other / "stores")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("records no redistribution terms" if status is None
+                              else "redistribution terms are 'unknown'", result.stderr)
+                self.assertFalse((other / "stores" / STORE_ID).exists())
+
+    def test_the_declaration_prints_for_the_owner(self) -> None:
+        result = _run_cli(self.fixture, "--print-shared-declaration")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        printed = yaml.safe_load(result.stdout)
+        declared = yaml.safe_load((self.bundle_dir / "release.yaml").read_text(encoding="utf-8"))["shared_hybrid"]
+        self.assertEqual(printed, {"shared_hybrid": declared})
 
     # -- seam 3: one source, as before -------------------------------------------------------
 
@@ -749,6 +922,136 @@ class MergeTablesTests(unittest.TestCase):
                               renumber=True)
         self.assertLess(time.perf_counter() - started, 1.0)
         self.assertEqual(merged.count("\n"), 1121)
+
+
+def _resource(base, resource_id: str, kind: str, location: Path, auxiliary: tuple = ()):
+    """``base.reference_resources`` with one more declared resource."""
+    from manifest_generation.source_inventory import ReferenceResource
+
+    return {**base.reference_resources, resource_id: ReferenceResource(
+        resource_id=resource_id, kind=kind, status="available", location=str(location), location_kind="file",
+        auxiliary_paths=auxiliary)}
+
+
+class SharedPolicyCoverageTests(unittest.TestCase):
+    """Every admission rule the generator has is pinned when a Store is declared shared (review round 2).
+
+    Each field of a release config is placed: in the shared policy (``shared_policy``, whose
+    digest the Store pins), in a collection's own policy (``collection_policy``), or as one
+    of the things that are not admission rules. A field added to the release config fails
+    here until it is placed, and each shared one is shown to move the digest.
+    """
+
+    #: field -> the shared_policy key it moves, and a change to it (base, fixture root -> replace kwargs).
+    SHARED = {
+        "association_coverage": ("association_coverage", lambda b, r: {"association_coverage": "cis_and_signals"}),
+        "access_posture": ("access_posture", lambda b, r: {"access_posture": "controlled"}),
+        "build": ("build", lambda b, r: {"build": dataclasses.replace(b.build, layout="dense")}),
+        "indexed_subsets": ("indexed_subsets", lambda b, r: {"indexed_subsets": ()}),
+        "info_score_threshold": ("defaults.info_score_threshold", lambda b, r: {"info_score_threshold": "0.8"}),
+        "maf_threshold": ("defaults.maf_threshold", lambda b, r: {"maf_threshold": "0.01"}),
+        "selection_superpopulation": ("release_policy.selection_superpopulation",
+                                      lambda b, r: {"selection_superpopulation": "EAS"}),
+        "require_maf_filtered": ("release_policy.store_composition.require_maf_filtered",
+                                 lambda b, r: {"require_maf_filtered": True}),
+        "trust_source_ancestry_without_af": ("release_policy.trust_source_ancestry_without_af",
+                                             lambda b, r: {"trust_source_ancestry_without_af": True}),
+        "keep_unassigned_ancestry_as_warning": ("release_policy.keep_unassigned_ancestry_as_warning",
+                                                lambda b, r: {"keep_unassigned_ancestry_as_warning": True}),
+        "maf_filter_exempt_genotyping_technologies": (
+            "release_policy.maf_filter_exempt_genotyping_technologies",
+            lambda b, r: {"maf_filter_exempt_genotyping_technologies": ("Affymetrix",)}),
+        "quality_check_overrides": ("quality_checks",
+                                    lambda b, r: {"quality_check_overrides": {"build_eligible_rows": 1000}}),
+        "reference_resources": ("trait_ontology_mapping", lambda b, r: {"reference_resources": _resource(
+            b, b.trait_ontology_mapping_resource_id, "trait_ontology_mapping", r / "elsewhere")}),
+        # The repository declares one ancestry reference: what its id names is pinned by content.
+        "ancestry_reference_resource_id": ("resolver --ancestry-reference", lambda b, r: {
+            "reference_resources": _resource(
+                b, b.ancestry_reference_resource_id, "ancestry_mixture", r / "config.yaml",
+                b.reference_resources[b.ancestry_reference_resource_id].auxiliary_paths)}),
+        "ancestry_maf_floor": ("resolver --maf-floor", lambda b, r: {"ancestry_maf_floor": 0.02}),
+        "ancestry_extraction_panel": ("resolver --extraction-panel",
+                                      lambda b, r: {"ancestry_extraction_panel": r / "config.yaml"}),
+        "ancestry_gates": ("resolver --tau", lambda b, r: {"ancestry_gates": {**b.ancestry_gates, "tau": 0.4}}),
+        "effect_scale": ("effect_scale_validation", lambda b, r: {"effect_scale": {**b.effect_scale, "maf_min": 0.02}}),
+        "effect_scale_reference_resources": ("effect_scale_validation.reference_resources", lambda b, r: {
+            "effect_scale_reference_resources": (("EUR", b.ancestry_reference_resource_id),)}),
+        "trait_ontology_mapping_resource_id": ("trait_ontology_mapping", lambda b, r: {
+            "trait_ontology_mapping_resource_id": b.ancestry_reference_resource_id}),
+        "region_policy": ("region_policy", lambda b, r: {"region_policy": RegionPolicy(
+            region_policy_id="other", association_coverage="cis_and_signals", trans_flank_bp=1,
+            significant_p=5e-8, suggestive_p=1e-5, suggestive_lead_min_distance_bp=1, cis_flank_bp=1)}),
+        "qc_panel_resource_id": ("region_policy.qc_panel", lambda b, r: {
+            "reference_resources": _resource(b, "qc-panel", "qc_panel", r / "config.yaml"),
+            "qc_panel_resource_id": "qc-panel"}),
+        "column_map_builtin": ("resolver --column-map", lambda b, r: {"column_map_builtin": "gwas-ssf"}),
+        "column_map_path": ("resolver --column-map", lambda b, r: {"column_map_builtin": None, "column_map_path": (
+            r / "maps" / "fixture-map.toml")}),
+        "liftover_chain_resource_id": ("resolver --chain-file", lambda b, r: {
+            "reference_resources": _resource(b, "liftover-hg19-to-hg38", "liftover_chain", r / "config.yaml"),
+            "liftover_chain_resource_id": "liftover-hg19-to-hg38"}),
+        "completion": ("completion", lambda b, r: {"completion": CompletionRecipe(
+            reference={"resource_id": "x", "qualification": "q", "activation": "a"}, command="complete-hybrid",
+            options={})}),
+    }
+    #: field -> the collection_policy key that records it: each collection's own, free to differ (ADR 0046 §2).
+    COLLECTION = {
+        "defaults": "defaults", "method_tiers": "method_tiers", "imputation_score_declarations": "tables",
+        "maf_filter_exempt_analyses_path": "tables", "effect_placeholder_exclusions_path": "tables",
+        "p_value_tests_path": "tables", "sample_size_column_exclusions_path": "tables",
+        "maf_threshold_overrides_path": "tables", "case_count_overrides_path": "tables", "not_imputed_path": "tables",
+        "effect_scale_decisions_path": "tables", "hits_decisions_path": "tables", "reviewed_exclusions_path": "tables",
+    }
+    #: field -> why it is no admission rule.
+    NOT_ADMISSION = {
+        "path": "where the config is read from",
+        "label": "release text", "description": "release text", "notes": "release text", "trial": "release text",
+        "indexed_subsets_opt_out": "release text: why a Store declares no Indexed Subset",
+        "source_collection_id": "the collection itself, named in each source of the Increment",
+        "connectors": "how the collection is read", "inventory_snapshot_id": "the collection's frozen inventory",
+        "inventory_directory": "the collection's frozen inventory", "selection": "which of its Analyses are asked for",
+        "cores": "run", "min_free_gb": "run", "work_root": "run", "required_resource_ids": "preflight's checklist",
+        "resolver": "the build: moves only under a reviewed comparison (ADR 0045 §1)",
+        "shared_hybrid": "the declaration itself", "redistribution": "the collection's terms (ADR 0046 §6)",
+    }
+
+    def setUp(self) -> None:
+        from test_phase_b_candidate import FixtureBuilder
+        from test_column_map import _carried_map_bytes
+
+        self._tmp = tempfile.TemporaryDirectory(prefix="shared-policy-coverage-")
+        self.fixture = FixtureBuilder(Path(self._tmp.name)).build()
+        _edit_config(self.fixture.config_path, _share)
+        (self.fixture.root / "maps").mkdir()
+        (self.fixture.root / "maps" / "fixture-map.toml").write_bytes(_carried_map_bytes())
+        self.base = load_release_config(self.fixture.config_path, REPO_ROOT)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_every_release_config_field_is_placed(self) -> None:
+        fields = {field.name for field in dataclasses.fields(self.base)}
+        placed = [*self.SHARED, *self.COLLECTION, *self.NOT_ADMISSION]
+        self.assertEqual(len(placed), len(set(placed)), "a field is placed twice")
+        self.assertEqual(sorted(fields - set(placed)), [], "place each new release config field here")
+        self.assertEqual(sorted(set(placed) - fields), [])
+
+    def test_each_shared_field_moves_the_pinned_digest(self) -> None:
+        before = candidate_workflow.shared_policy(candidate_workflow.candidate_configuration(self.base, REPO_ROOT))
+        for name, (key, change) in self.SHARED.items():
+            with self.subTest(field=name):
+                changed = dataclasses.replace(self.base, **change(self.base, self.fixture.root))
+                after = candidate_workflow.shared_policy(candidate_workflow.candidate_configuration(changed, REPO_ROOT))
+                self.assertNotEqual(after.get(key), before.get(key), f"{name} does not move shared_policy[{key!r}]")
+                self.assertNotEqual(candidate_workflow._digest(after), candidate_workflow._digest(before))
+
+    def test_each_collection_field_is_recorded_in_its_collections_policy(self) -> None:
+        own = candidate_workflow.collection_policy(candidate_workflow.candidate_configuration(self.base, REPO_ROOT))
+        for name, key in self.COLLECTION.items():
+            with self.subTest(field=name):
+                self.assertIn(key, own)
+        self.assertEqual(set(own["tables"]), set(candidate_workflow.COLLECTION_TABLES))
 
 
 class SharedHybridConfigTests(unittest.TestCase):
