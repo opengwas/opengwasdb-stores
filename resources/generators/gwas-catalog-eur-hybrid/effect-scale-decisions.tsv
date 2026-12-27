@@ -111,9 +111,11 @@ GCST90275041	log_or	linear_0_1	6623	26318	PMID 37235137	rescale linear_0_1: case
 GCST90275044	log_or	linear_0_1	810	12804	PMID 37235137	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90275047	log_or	linear_0_1	3069	10641	PMID 37235137	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90275050	log_or	linear_0_1	2744	2873	PMID 37235137	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90292553	log_hazard	per_genotype_sd	125697	47727	PMID 37543033; owner review, 26 December 2026 (#643)	rebuild from its per_genotype_sd copy: its effects are per SD of genotype; Cox mixed model, standardised genotypes; counts paper
 GCST90295949	sd	se_from_p			PMID 38200128; owner review, 27 December 2026 (#643)	rebuild:se_from_p: SAIGE linear mixed model on rank-based inverse-normal TG:HDL-C; P adjusted by the LD score intercept
 GCST90295950	sd	se_from_p			PMID 38200128; owner review, 27 December 2026 (#643)	rebuild:se_from_p: SAIGE linear mixed model on rank-based inverse-normal TG:HDL-C; P adjusted by the LD score intercept
 GCST90295951	sd	se_from_p			PMID 38200128; owner review, 27 December 2026 (#643)	rebuild:se_from_p: SAIGE linear mixed model on rank-based inverse-normal TG:HDL-C; P adjusted by the LD score intercept
+GCST90295971	log_hazard		890	591	PMID 36780644; owner review, 26 December 2026 (#643)	rebuild from the same source: its rescaled SE is too large to store in place; Cox; counts paper
 GCST90320055	log_or		16321	743479	PMID 38671320	rescale undo_sd: SAIGE and REGENIE logistic; counts: source file
 GCST90320056	log_or		2193	740816	PMID 38671320	rescale undo_sd: SAIGE and REGENIE logistic; counts: source file
 GCST90320058	log_or		14627	738190	PMID 38671320	rescale undo_sd: SAIGE and REGENIE logistic; counts: source file
@@ -241,4 +243,5 @@ GCST90809807	log_or	linear_0_1	1120	8113	PMID 41882355	rescale linear_0_1: case 
 GCST90809808	log_or	linear_0_1	1372	417877	PMID 41882355	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90809809	log_or	linear_0_1	4560	414689	PMID 41882355	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90827692	log_hazard		10055	40379	PMID 42017882	rescale undo_sd: Cox; Fine-Gray for the second; counts: estimated from SE
+GCST90827693	log_hazard		9696	40668	PMID 42017882; owner review, 26 December 2026 (#643)	rebuild from the same source: its rescaled SE is too large to store in place; Cox; Fine-Gray for the second; counts estimated from SE
 GCST90837378	log_or	se_from_p	263	12757	PMID 42634071; owner review, 27 December 2026 (#643)	rebuild:se_from_p: REGENIE logistic, Firth correction for p<0.01

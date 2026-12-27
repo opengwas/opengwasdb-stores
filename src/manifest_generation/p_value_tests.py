@@ -48,6 +48,8 @@ __all__ = [
     "EFFECT_SCALE_DECISION_SCALES",
     "EffectScaleDecision",
     "HITS_DECISION_COLUMNS",
+    "REVIEWED_EXCLUSION_COLUMNS",
+    "read_reviewed_exclusions",
     "read_effect_scale_decisions",
     "read_hits_decisions",
     "MAF_THRESHOLD_OVERRIDE_COLUMNS",
@@ -77,6 +79,9 @@ EFFECT_SCALE_DECISION_SCALES: tuple[str, ...] = ("sd", "log_or", "log_hazard")
 #: must name log odds and the counts the repair used (``source_repair``).
 _LOG_ODDS_REPAIRS: frozenset[str] = frozenset({"linear_0_1", "neff_z_to_log_or"})
 HITS_DECISION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
+#: ``release_policy.reviewed_exclusions`` (#643): an Analysis the owner ordered out of the
+#: release, with the review that decided it and why. Generation excludes it, whatever its record says.
+REVIEWED_EXCLUSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
 
 #: A Source Trait Label that names a test other than a 1-df Wald test: "(2df test)",
 #: "(2df)", "2-df", "(MR-MEGA)".
@@ -141,6 +146,11 @@ def read_effect_scale_decisions(path: Path | None) -> dict[str, EffectScaleDecis
 def read_hits_decisions(path: Path | None) -> dict[str, ReviewedValue]:
     """``analysis_id -> (source, reason)``, or ``{}`` when the release names no table."""
     return _read(path, HITS_DECISION_COLUMNS, "hits decision", _non_empty_source)
+
+
+def read_reviewed_exclusions(path: Path | None) -> dict[str, ReviewedValue]:
+    """``analysis_id -> (source, reason)``, or ``{}`` when the release names no table."""
+    return _read(path, REVIEWED_EXCLUSION_COLUMNS, "reviewed exclusion", _non_empty_source)
 
 
 def declared_p_value_test(

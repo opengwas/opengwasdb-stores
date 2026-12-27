@@ -116,6 +116,7 @@ from manifest_generation.p_value_tests import (
     declared_p_value_test,
     read_effect_scale_decisions,
     read_hits_decisions,
+    read_reviewed_exclusions,
     read_maf_threshold_overrides,
     read_case_count_overrides,
     read_p_value_tests,
@@ -367,6 +368,9 @@ POLICY_EXCLUSION_CATEGORIES: Mapping[str, str] = {
     # The record's Top Hits by beta/SE and by P disagree (opengwasdb ADR 0124), and no
     # release_policy.hits_decisions row says a reviewer read the paper (#643).
     "hits_disagree_unreviewed": "resolution",
+    # The owner ordered it out (release_policy.reviewed_exclusions, #643): a paper review's
+    # removal, or a joint test, whose record cannot be trusted to hold it back.
+    "reviewed_exclusion": "review",
 }
 
 
@@ -561,6 +565,10 @@ class CandidateConfiguration:
     #: holds its Analysis out unless it is listed here.
     hits_decisions_path: Path | None = None
     hits_decisions: Mapping[str, ReviewedValue] = field(default_factory=dict)
+    #: ``release_policy.reviewed_exclusions`` and its rows (#643): ``analysis_id -> (source,
+    #: reason)``. A listed Analysis is excluded as ``reviewed_exclusion``, whatever its record says.
+    reviewed_exclusions_path: Path | None = None
+    reviewed_exclusions: Mapping[str, ReviewedValue] = field(default_factory=dict)
 
 
 #: The Ancestry Assignment Method of an Analysis whose source has no allele
@@ -661,10 +669,25 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
         ),
         hits_decisions_path=base.hits_decisions_path,
         hits_decisions=_reviewed(read_hits_decisions, base.hits_decisions_path),
+        reviewed_exclusions_path=base.reviewed_exclusions_path,
+        reviewed_exclusions=_reviewed(read_reviewed_exclusions, base.reviewed_exclusions_path),
     )
     _require_exclusion_for_case_count_override(config)
     _require_decided_tiers(config)
+    _require_one_review(config)
     return config
+
+
+def _require_one_review(config: "CandidateConfiguration") -> None:
+    """An Analysis the owner ordered out has no scale or hits decision too: one review decides it."""
+    for table, listed in (("effect_scale_decisions", config.effect_scale_decisions),
+                          ("hits_decisions", config.hits_decisions)):
+        both = sorted(set(config.reviewed_exclusions) & set(listed))
+        if both:
+            raise CandidateError(
+                f"{', '.join(both)}: release_policy.reviewed_exclusions removes it, and release_policy.{table} "
+                "decides how it is kept; one review decides each Analysis (#643)"
+            )
 
 
 def _require_decided_tiers(config: "CandidateConfiguration") -> None:
@@ -1470,6 +1493,7 @@ def source_keyed_policy(
         ("sample_size_column_exclusions", config.sample_size_column_exclusions),
         ("effect_scale_decisions", config.effect_scale_decisions),
         ("hits_decisions", config.hits_decisions),
+        ("reviewed_exclusions", config.reviewed_exclusions),
     ):
         unknown = sorted(set(listed) - set(by_registry))
         if unknown and refuse_unknown:
@@ -1489,6 +1513,7 @@ def source_keyed_policy(
         p_value_tests=rekey(config.p_value_tests),
         effect_scale_decisions=rekey(config.effect_scale_decisions),
         hits_decisions=rekey(config.hits_decisions),
+        reviewed_exclusions=rekey(config.reviewed_exclusions),
     )
 
 
@@ -2937,6 +2962,11 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
             analysis_id: {"source": found.value, "reason": found.reason}
             for analysis_id, found in config.hits_decisions.items()
         }
+    if config.reviewed_exclusions_path is not None:
+        contract["reviewed_exclusions"] = {
+            analysis_id: {"source": found.value, "reason": found.reason}
+            for analysis_id, found in config.reviewed_exclusions.items()
+        }
     # The effective Quality Check thresholds, defaults included, and the
     # release's overrides (#285): changing a shared default or an override makes
     # the receipt stale. A receipt written before #285 lacks the key and is
@@ -3404,6 +3434,11 @@ def _decide(
 
     def excluded_by(finding: quality_checks.Finding, **carried: str) -> AnalysisOutcome:
         return make(included=False, reason=finding.reason, detail=finding.detail, **carried)
+
+    # The owner's removals come first: nothing a record says can keep them (#643).
+    removed = config.reviewed_exclusions.get(row.analysis_id)
+    if removed is not None:
+        return make(included=False, reason="reviewed_exclusion", detail=f"{removed.reason} ({removed.value})")
 
     if not sample_size or _non_positive(sample_size):
         return make(

@@ -41,7 +41,11 @@ from manifest_generation.candidate_workflow import (
 )
 from manifest_generation.freeze import freeze as freeze_connectors
 from manifest_generation.freeze import write_frozen_inventory
-from manifest_generation.p_value_tests import EFFECT_SCALE_DECISION_COLUMNS, read_effect_scale_decisions
+from manifest_generation.p_value_tests import (
+    EFFECT_SCALE_DECISION_COLUMNS,
+    read_effect_scale_decisions,
+    read_reviewed_exclusions,
+)
 from manifest_generation.selection import parse_selection
 from manifest_generation.source_inventory import read_inventory
 from manifest_generation.source_repair import REPAIRS
@@ -61,6 +65,7 @@ from test_phase_b_candidate import (  # sibling suite's fixture helpers
 )
 
 DECISIONS_HEADER = "\t".join(EFFECT_SCALE_DECISION_COLUMNS) + "\n"
+EXCLUSIONS_HEADER = "analysis_id\tsource\treason\n"
 #: The scale columns ``rescale-effects`` sets (opengwasdb ``effect_rescale.SCALE_COLUMNS``) that
 #: a bundle carries: a rebuild under a decision must emit what the correction wrote.
 SCALE_COLUMNS = ("stored_effect_scale", "original_effect_scale", "original_sd", "original_sd_method",
@@ -300,6 +305,44 @@ class EffectScaleDecisionTests(unittest.TestCase):
                     ["fingerprint_digest"] for a, e in r["records"].items()} for r in receipts]
         self.assertEqual({a for a in digests[0] if digests[0][a] != digests[1][a]}, {"GCST90000002"})
 
+    # -- the owner's removals ------------------------------------------------------------
+
+    def test_a_reviewed_exclusion_takes_an_analysis_out_with_its_reason_and_source(self) -> None:
+        """The owner's removals are enforced in generation, whatever the record says: a joint test
+        whose hits the engine never measures goes as surely as one it measured (#643)."""
+        removed = self.fixture()
+        held, _, _ = removed.run()
+        removed.again()
+        removed.policy("reviewed_exclusions", EXCLUSIONS_HEADER,
+                       "GCST90000001\tPMID 7; owner review, 27 December 2026\tremove: effects aren't per allele\n")
+        analyses, _, _ = removed.run()
+        row = analyses["GCST90000001"]
+        self.assertEqual(held["GCST90000001"]["exclude_from_build"], "")
+        self.assertEqual(row["exclude_from_build"], "true")
+        self.assertIn("reviewed_exclusion", row["inclusion_reason"])
+        excluded = {r["analysis_id"]: r for r in _read_tsv(removed.fixture.registry_root / STORE_ID
+                                                           / "sidecars/exclusions.tsv")}["GCST90000001"]
+        self.assertEqual((excluded["reason"], excluded["category"]), ("reviewed_exclusion", "review"))
+        self.assertIn("remove: effects aren't per allele (PMID 7; owner review", excluded["detail"])
+        self.assertEqual(removed.receipt()["contract"]["reviewed_exclusions"]["GCST90000001"]["source"],
+                         "PMID 7; owner review, 27 December 2026")
+        for analysis_id, other in held.items():
+            if analysis_id != "GCST90000001":
+                self.assertEqual(analyses[analysis_id], other, analysis_id)
+
+    def test_an_analysis_removed_and_decided_otherwise_is_refused(self) -> None:
+        for key, header, row in (
+            ("effect_scale_decisions", DECISIONS_HEADER, "GCST90000002\tlog_or\t\t300\t5700\tPMID 1\tr\n"),
+            ("hits_decisions", "analysis_id\tsource\treason\n", "GCST90000002\tPMID 1\tr\n"),
+        ):
+            with self.subTest(table=key):
+                both = self.fixture(key)
+                both.policy(key, header, row)
+                both.policy("reviewed_exclusions", EXCLUSIONS_HEADER, "GCST90000002\tPMID 1\tremove\n")
+                with self.assertRaisesRegex(CandidateError,
+                                            rf"GCST90000002.*reviewed_exclusions.*release_policy.{key}"):
+                    both.derived()
+
     # -- hits disagreements --------------------------------------------------------------
 
     def test_an_unreviewed_hits_disagreement_is_held_with_its_counts_and_a_decision_admits_it(self) -> None:
@@ -433,6 +476,7 @@ class EffectScaleDecisionTests(unittest.TestCase):
         for key, header, row in (
             ("effect_scale_decisions", DECISIONS_HEADER, "GCST99999999\tlog_or\t\t\t\tPMID 1\tr\n"),
             ("hits_decisions", "analysis_id\tsource\treason\n", "GCST99999999\tPMID 1\tr\n"),
+            ("reviewed_exclusions", EXCLUSIONS_HEADER, "GCST99999999\tPMID 1\tr\n"),
         ):
             with self.subTest(table=key):
                 unknown = self.fixture(key)
@@ -552,15 +596,53 @@ class CommittedTablesTests(unittest.TestCase):
             fixture = FixtureBuilder(Path(tmp)).build()
             document = yaml.safe_load(fixture.config_path.read_text())
             for key, name in (("effect_scale_decisions", "effect-scale-decisions.tsv"),
-                              ("hits_decisions", "hits-decisions.tsv")):
+                              ("hits_decisions", "hits-decisions.tsv"),
+                              ("reviewed_exclusions", "reviewed-exclusions.tsv")):
                 document["release_policy"][key] = self.ROOT + name
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
-        self.assertEqual(len(config.effect_scale_decisions), 243)
+        self.assertEqual(len(config.effect_scale_decisions), 246)
         self.assertEqual(len(config.hits_decisions), 38)
+        self.assertEqual(len(config.reviewed_exclusions), 49)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
         self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
         self.assertEqual(release["release_policy"]["hits_decisions"], self.ROOT + "hits-decisions.tsv")
+        self.assertEqual(release["release_policy"]["reviewed_exclusions"], self.ROOT + "reviewed-exclusions.tsv")
+
+    def test_the_owners_removals_are_all_excluded_and_decided_nowhere_else(self) -> None:
+        """The 16 removals of the paper review and the 33 included joint tests (#643)."""
+        excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
+        review = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/published.tsv")
+        removals = {r["analysis_id"] for r in review if r["owner_decision"].split(" ")[0] in
+                    ("remove", "remove_until_settled")}
+        published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
+        joint = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "p-value-tests.tsv")
+                 if r["p_value_test"] == "joint_2df" and published[r["analysis_id"]]["exclude_from_build"] != "true"}
+        self.assertEqual((len(removals), len(joint)), (16, 33))
+        self.assertEqual(set(excluded), removals | joint)
+        self.assertIn("GCST90809398", excluded)  # the joint test the review saw readmitted
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        hits = _read_tsv(REPO_ROOT / self.ROOT / "hits-decisions.tsv")
+        self.assertFalse(set(excluded) & (set(decided) | {r["analysis_id"] for r in hits}))
+
+    def test_every_analysis_of_the_sd_review_is_decided_once_with_its_reviewed_scale_and_counts(self) -> None:
+        """The 187 the owner reviewed on 26 December: 184 rescaled, three rebuilt from source; the
+        paper review's rebuilds (Wen's six) override the scale they were approved at (#643)."""
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        reviewed = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/sd-labelled.tsv")
+        rebuilt = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/published.tsv")
+                   if r["owner_decision"].startswith("rebuild:")}
+        self.assertEqual(len(reviewed), 187)
+        for row in reviewed:
+            decision = decided[row["analysis_id"]]
+            if row["analysis_id"] in rebuilt:
+                continue
+            self.assertEqual((decision.scale, decision.n_cases, decision.n_controls),
+                             (row["scale"], row["n_cases"], row["n_controls"]), row["analysis_id"])
+        self.assertEqual({a: (decided[a].scale, decided[a].repair) for a in
+                          ("GCST90295971", "GCST90827693", "GCST90292553")},
+                         {"GCST90295971": ("log_hazard", ""), "GCST90827693": ("log_hazard", ""),
+                          "GCST90292553": ("log_hazard", "per_genotype_sd")})
 
 
 class ScreenReadsTheSameTableTests(unittest.TestCase):
