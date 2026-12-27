@@ -356,10 +356,10 @@ class BuiltAnalysisColumnsTest(TempDirCase):
         self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(None,)])
         self.assertEqual(query(self.root, "SELECT decision FROM selection"), [("listed",)])
 
-    def _record_releases(self, **blocks: Any) -> None:
+    def _record_releases(self, observed: str = "OGS-00001", **blocks: Any) -> None:
         path = self.registry / "OGS-00001" / "validation.yaml"
         record = yaml.safe_load(path.read_text(encoding="utf-8"))
-        record["observed"]["release_id"] = "OGS-00001"
+        record["observed"]["release_id"] = observed
         record.update(blocks)
         path.write_text(yaml.safe_dump(record), encoding="utf-8")
 
@@ -367,9 +367,10 @@ class BuiltAnalysisColumnsTest(TempDirCase):
         path = write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "n_loci_5e8": "4"}])
         (path.parent / "manifest.json").write_text(json.dumps({"release_id": release_id}), encoding="utf-8")
 
-    def test_a_later_increments_release_supersedes_the_observed_one(self) -> None:
+    def test_a_later_increments_release_is_the_one_its_record_observes(self) -> None:
+        # Each publication states its release in `observed`; the history only follows it (#643).
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
-        self._record_releases(increments=[
+        self._record_releases(observed="OGS-00001-inc2", increments=[
             {"release_id": "OGS-00001-inc1", "published_at": "2026-11-01T00:00:00Z"},
             {"release_id": "OGS-00001-inc2", "published_at": "2026-12-01T00:00:00Z"},
         ])
@@ -379,9 +380,10 @@ class BuiltAnalysisColumnsTest(TempDirCase):
 
         self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
 
-    def test_the_latest_of_an_addition_and_an_increment_wins_by_time(self) -> None:
+    def test_the_latest_of_an_addition_and_an_increment_is_the_one_its_record_observes(self) -> None:
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
         self._record_releases(
+            observed="OGS-00001-add1",
             increments=[{"release_id": "OGS-00001-inc1", "published_at": "2026-11-01T00:00:00Z"}],
             post_additions=[{"release_id": "OGS-00001-add1", "added_at": "2026-12-01T00:00:00Z"}],
         )
@@ -389,6 +391,18 @@ class BuiltAnalysisColumnsTest(TempDirCase):
 
         self.build()
 
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
+
+    def test_a_correction_after_an_increment_keeps_its_physical_measurements(self) -> None:
+        # A correction carries the Increment history forward and states its own release in `observed` (#643).
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        self._record_releases(observed="OGS-00001-c1",
+                              increments=[{"release_id": "OGS-00001-i1", "published_at": "2026-11-01T00:00:00Z"}])
+        self._physical_release("OGS-00001-c1")
+
+        self.build()
+
+        self.assertEqual(query(self.root, "SELECT release_id FROM stores"), [("OGS-00001-c1",)])
         self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
 
     def test_a_record_with_only_an_observed_release_still_matches_it(self) -> None:

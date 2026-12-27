@@ -239,7 +239,9 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   never `0`, `''`, or a value substituted from the Release Manifest. When the
   Store path now holds another `release_id`, its measurements are likewise
   absent for this registered release: the Catalog never relabels a later
-  physical release's values under the earlier one (#627). A present malformed
+  physical release's values under the earlier one (#627). The registered release is read
+  by the same reader as the Store row's `release_id` (`bundle.record_release_ids`), so a
+  correction that carries an older Increment's history keeps its measurements (#643). A present malformed
   value refuses the whole Store under decision rule 9.
   `sample_size_scope` is a Release Manifest column that the build decides. The
   generator emits `analysis_level` for every row, and the engine marks an
