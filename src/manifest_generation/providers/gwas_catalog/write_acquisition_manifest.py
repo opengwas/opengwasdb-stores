@@ -325,6 +325,32 @@ def read_repair_records(path: Path) -> dict[str, tuple[Path, dict[str, Any]]]:
     return records
 
 
+def _require_repair_of(row: dict[str, str], repair: dict[str, Any]) -> None:
+    """Refuse a repair that was not made from the download this manifest keeps.
+
+    A later pass can bring new bytes for an Analysis; a repair of the earlier bytes
+    would put them back. A repair counts only when its source is the winning
+    download, or the panel-frequency fill of it (``panel_frequency`` writes a
+    ``<id>.frequency.json`` beside the filled copy, naming both checksums).
+    """
+    download = row["sha256"]
+    if repair["source_sha256"] == download:
+        return
+    source = Path(repair["source_file"])
+    name = source.name.removesuffix(".gz").removesuffix(".tsv").removesuffix(".h")
+    fill_path = source.with_name(f"{name}.frequency.json")
+    fill = json.loads(fill_path.read_text(encoding="utf-8")) if fill_path.is_file() else {}
+    if (fill.get("output_file"), fill.get("output_sha256"), fill.get("source_sha256")) == (
+        str(source), repair["source_sha256"], download,
+    ):
+        return
+    raise InventoryError(
+        f"{row['analysis_id']}: the repair was made from sha256 {repair['source_sha256']}, but the "
+        f"download this manifest keeps is sha256 {download}, and no panel-frequency record "
+        f"({fill_path}) links them; repair the kept download again"
+    )
+
+
 def write_from_passes(
     passes: Sequence[AcquisitionPass], out: Path, *, retire: Path | None = None,
     repairs: Path | None = None,
@@ -357,6 +383,7 @@ def write_from_passes(
             if row["status"] not in READY_STATUSES:
                 raise InventoryError(f"{row['analysis_id']}: a repair needs a ready source row")
             _, repair = repair_records[row["analysis_id"]]
+            _require_repair_of(row, repair)
             canonical.update({
                 "location": repair["output_file"], "bytes": str(repair["output_bytes"]),
                 "sha256": repair["output_sha256"], "original_location": repair["source_file"],

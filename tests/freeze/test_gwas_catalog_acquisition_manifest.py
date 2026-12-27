@@ -154,7 +154,7 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
         return {
             "analysis_id": "GCST1", "fault": "rounded_se", "repair": "se_from_p",
             "source": "PMID 1", "reason": "reviewed", "source_file": "/mirror/original.h.tsv.gz",
-            "source_sha256": "c" * 64, "output_file": "/repaired/GCST1.h.tsv.gz",
+            "source_sha256": "a" * 64, "output_file": "/repaired/GCST1.h.tsv.gz",
             "output_sha256": "d" * 64, "output_bytes": 321,
             "repair_tool": "manifest_generation.source_repair", "repair_tool_version": "3",
             **overrides,
@@ -170,7 +170,7 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
         entry = load_acquisition_manifest(self.out).entry("GCST1")
         self.assertEqual((entry.location, entry.bytes, entry.sha256), ("/repaired/GCST1.h.tsv.gz", 321, "d" * 64))
         self.assertEqual((entry.lineage.original_location, entry.lineage.original_sha256),
-                         ("/mirror/original.h.tsv.gz", "c" * 64))
+                         ("/mirror/original.h.tsv.gz", "a" * 64))
         self.assertEqual((entry.lineage.fault, entry.lineage.repair), ("rounded_se", "se_from_p"))
         self.assertEqual(entry.lineage.reformat_tool, "manifest_generation.source_repair 3")
         document = yaml.safe_load(lineage.read_text())
@@ -185,6 +185,42 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
             write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
         self.assertIn("source_sha256", str(caught.exception))
         self.assertFalse(self.out.exists())
+
+    def test_a_repair_of_other_bytes_than_the_winning_download_is_refused(self) -> None:
+        base = self.write_pass("base", [ready("GCST1", "a")])
+        retry = self.write_pass("retry", [ready("GCST1", "b")])
+        repairs = self.tmp / "repairs"
+        repairs.mkdir()
+        (repairs / "GCST1.repair.json").write_text(json.dumps(self.repair_record()))
+        passes = (AcquisitionPass("base", base), AcquisitionPass("retry", retry))
+        with self.assertRaises(InventoryError) as caught:
+            write_from_passes(passes, self.out, repairs=repairs)
+        self.assertIn("a" * 64, str(caught.exception))
+        self.assertIn("b" * 64, str(caught.exception))
+        self.assertFalse(self.out.exists())
+
+    def test_a_repair_of_a_recorded_panel_fill_of_the_winning_download_is_used(self) -> None:
+        base = self.write_pass("base", [ready("GCST1", "a")])
+        filled = self.tmp / "filled"
+        filled.mkdir()
+        fill = {
+            "analysis_id": "GCST1", "source_file": "/mirror/GCST1.h.tsv.gz", "source_sha256": "a" * 64,
+            "output_file": str(filled / "GCST1.h.tsv.gz"), "output_sha256": "e" * 64,
+        }
+        (filled / "GCST1.frequency.json").write_text(json.dumps(fill))
+        repairs = self.tmp / "repairs"
+        repairs.mkdir()
+        (repairs / "GCST1.repair.json").write_text(json.dumps(self.repair_record(
+            source_file=str(filled / "GCST1.h.tsv.gz"), source_sha256="e" * 64, repair="per_genotype_sd")))
+        write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
+        entry = load_acquisition_manifest(self.out).entry("GCST1")
+        self.assertEqual(entry.sha256, "d" * 64)
+        self.assertEqual(entry.lineage.original_sha256, "e" * 64)
+
+        # A fill of other bytes does not vouch for the repair.
+        (filled / "GCST1.frequency.json").write_text(json.dumps(dict(fill, source_sha256="b" * 64)))
+        with self.assertRaises(InventoryError):
+            write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
 
     def test_a_later_pass_may_not_regress_a_ready_analysis(self) -> None:
         base = self.write_pass("base", [ready("GCST1", "a")])
