@@ -17,6 +17,7 @@ import functools
 import hashlib
 import io
 import json
+import math
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -404,7 +405,74 @@ NOT_IMPUTED_SIDECAR: str = "sidecars/not_imputed.json"
 #: fold creates the file in a bundle that has none. A forced rebuild of a release corrected by
 #: ``linear_0_1`` goes ahead only from the copy it names (``ogstores.amendment``).
 SOURCE_REPAIRS_SIDECAR: str = "sidecars/source_repairs.tsv"
-SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = ("analysis_id", "repair", "fault", "original_sha256", "sha256")
+SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "repair", "fault", "original_sha256", "sha256", "parameters",
+)
+#: What a repaired copy was made with (#643), by name: the case fraction a ``linear_0_1`` or
+#: ``neff_z_to_log_or`` copy used, and the effective N the latter checked its SEs against. One
+#: canonical JSON object, the Acquisition Manifest's ``repair_parameters`` and this sidecar's
+#: ``parameters``, bound to the copy by its checksum, and compared with the reviewed counts
+#: before resolution and before a forced rebuild: a copy made with other counts carries
+#: effects on another scale than the counts it is emitted with.
+REPAIR_PARAMETERS: tuple[str, ...] = ("case_fraction", "neff_expected")
+#: The repairs whose copy depends on counts, and the parameters each must record.
+COUNTED_REPAIRS: Mapping[str, tuple[str, ...]] = {
+    "linear_0_1": ("case_fraction",),
+    "neff_z_to_log_or": ("case_fraction", "neff_expected"),
+}
+#: The tool records the fraction it computed from the same counts, so only rounding may differ.
+REPAIR_PARAMETER_TOLERANCE: float = 1e-9
+
+
+def repair_parameters_text(parameters: Mapping[str, float]) -> str:
+    """Repair parameters as a table cell holds them: one canonical JSON object."""
+    return json.dumps(dict(parameters), sort_keys=True, separators=(",", ":"))
+
+
+def parse_repair_parameters(text: str) -> dict[str, float]:
+    """A repair-parameters cell's object, or raise ``ValueError`` saying why it is not one."""
+    try:
+        parameters = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"repair parameters {text!r} are not JSON: {exc}") from None
+    if not isinstance(parameters, dict) or not parameters:
+        raise ValueError(f"repair parameters {text!r} are not a non-empty JSON object")
+    unknown = sorted(set(parameters) - set(REPAIR_PARAMETERS))
+    if unknown:
+        raise ValueError(f"repair parameters name {unknown}, not among {list(REPAIR_PARAMETERS)}")
+    for name, number in parameters.items():
+        if type(number) not in (int, float) or not math.isfinite(number) or number <= 0:
+            raise ValueError(f"repair parameter {name} {number!r} is not a positive finite number")
+    if parameters.get("case_fraction", 0.5) >= 1:
+        raise ValueError(f"repair parameter case_fraction {parameters['case_fraction']!r} is not below 1")
+    return {name: float(number) for name, number in parameters.items()}
+
+
+def expected_repair_parameters(repair: str, n_cases: str, n_controls: str) -> dict[str, float] | None:
+    """What a ``repair`` copy made from these counts records, or ``None`` for unusable counts."""
+    try:
+        cases, controls = float(n_cases), float(n_controls)
+    except ValueError:
+        return None
+    if not (cases > 0 and controls > 0 and math.isfinite(cases + controls)):
+        return None
+    expected = {"case_fraction": cases / (cases + controls),
+                "neff_expected": 4 * cases * controls / (cases + controls)}
+    return {name: expected[name] for name in COUNTED_REPAIRS[repair]}
+
+
+def repair_parameters_differences(
+    repair: str, recorded: Mapping[str, float], n_cases: str, n_controls: str
+) -> list[str] | None:
+    """Each recorded parameter these counts would not give, by name; ``None`` for unusable counts."""
+    expected = expected_repair_parameters(repair, n_cases, n_controls)
+    if expected is None:
+        return None
+    return [
+        f"{name} {recorded.get(name, math.nan):.6g}, not {value:.6g}"
+        for name, value in expected.items()
+        if not math.isclose(recorded.get(name, math.nan), value, rel_tol=REPAIR_PARAMETER_TOLERANCE)
+    ]
 #: The Build Recipe key binding it: ``not_imputed: {sha256: <64 lower-case hex>}``.
 NOT_IMPUTED_KEY: str = "not_imputed"
 #: How many row-level errors one sidecar reports before summarising the rest.
@@ -2134,6 +2202,13 @@ def source_repairs_errors(
                           f"{checksums[analysis_id]!r}")
         if not record["repair"].strip() or not record["original_sha256"].strip():
             errors.append(f"{where}: {analysis_id!r} names no repair or no original checksum")
+        if record["parameters"]:
+            try:
+                parse_repair_parameters(record["parameters"])
+            except ValueError as exc:
+                errors.append(f"{where}: {analysis_id!r}: {exc}")
+        elif record["repair"] in COUNTED_REPAIRS:
+            errors.append(f"{where}: {analysis_id!r} is a {record['repair']} copy that records no parameters")
     return errors
 
 
@@ -2789,6 +2864,11 @@ __all__ = [
     "RELEASE_REQUIRED_KEYS",
     "SPARSE_REGIONS_SIDECAR",
     "SOURCE_REPAIRS_COLUMNS",
+    "COUNTED_REPAIRS",
+    "REPAIR_PARAMETERS",
+    "parse_repair_parameters",
+    "repair_parameters_differences",
+    "repair_parameters_text",
     "SOURCE_REPAIRS_SIDECAR",
     "source_repairs_errors",
     "NOT_IMPUTED_SIDECAR",

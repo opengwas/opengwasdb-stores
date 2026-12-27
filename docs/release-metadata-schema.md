@@ -362,7 +362,7 @@ rows, was tolerated by name until #478 re-emitted it with CURIEs.
 | `imputation_score_kind` | No | `imputation_info` or `imputation_r2`. Manifest Generation's rules reject any other non-empty value. |
 | `imputation_score_provenance` | No | Independent provider semantic evidence (for example a provider data dictionary) for the declared column. A header guess, the column name itself, or MAF/EAF is not provenance. |
 | `maf_threshold` | No | Optional per-Analysis MAF floor in `[0, 0.5]`; `0` disables filtering and literal `NaN` means no MAF filter. A numeric value is emitted only on resolver evidence: the record reports a usable `maf_state` (`disabled` for an explicit zero, `filtered` for a positive floor) and the per-Analysis fingerprint still binds the same value. Every other Analysis -- no configured default, a MAF-exempt genotyping technology, a legacy record without the diagnostics, or a changed fingerprint -- emits literal `NaN`. The frequency is the reader's `af_alt` (GWAS-SSF `effect_allele_frequency`); `MAF = min(af, 1 - af)`. A row whose `af` is missing, non-finite or outside `[0, 1]` is retained, not dropped. Manifest Generation's rules reject any non-`NaN` value outside `[0, 0.5]`. This value alone does not imply any variants were filtered. Omission remains valid for older bundles. |
-| `eaf_source` | No | Whose allele frequencies the Analysis's source holds (opengwasdb ADR 0123, #643): `study`, or `reference_panel` for a source some or all of whose frequencies are the LD panel's (#640): a file `panel-frequency` filled wholly, and one it completed with `--fill-gaps`, which keeps the frequencies the file reports (marked `reported`) and takes the panel's for the rest. The engine records only these two values, so a partly filled file is never the study's own, and is treated exactly as a wholly filled one. A blank cell, and a bundle without the column, mean `study`. Manifest Generation writes the column only when some row is `reference_panel` (read from the `<id>.frequency.json` record beside its file), so every other bundle is what it was. A `reference_panel` row's Assigned Ancestry is its publication's (`source_superpopulation`), its `ancestry_assignment_method` is `source_trusted_no_af` (never `af_assigned`: its frequencies cannot test its ancestry), an SD estimated from frequency is `estimated_from_reference_maf`, and its `maf_threshold` is the 1% observed floor (`0.01`) unless `release_policy.maf_threshold_overrides` gives another. The resolver manifest carries `eaf_source` and `assigned_ancestry` for the same rows, and `opengwasdb validate` fails a contradicting row (`analyses.eaf_source`) and warns on a panel row (`eaf_orientation.panel_frequencies`). |
+| `eaf_source` | No | Whose allele frequencies the Analysis's source holds (opengwasdb ADR 0123, #643): `study`, or `reference_panel` for a source some or all of whose frequencies are the LD panel's (#640): a file `panel-frequency` filled wholly, and one it completed with `--fill-gaps`, which keeps the frequencies the file reports (marked `reported`) and takes the panel's for the rest. The engine records only these two values, so a partly filled file is never the study's own, and is treated exactly as a wholly filled one. A blank cell, and a bundle without the column, mean `study`. Manifest Generation writes the column only when some row is `reference_panel` (read from the `<id>.frequency.json` record beside its file), so every other bundle is what it was. A `reference_panel` row's Assigned Ancestry is its publication's (`source_superpopulation`), its `ancestry_assignment_method` is `source_trusted_no_af` (never `af_assigned`: its frequencies cannot test its ancestry), an SD estimated from frequency is `estimated_from_reference_maf`, and a wholly filled file's `maf_threshold` is the 1% observed floor (`0.01`) unless `release_policy.maf_threshold_overrides` gives another; a `--fill-gaps` file keeps the release's ordinary floor (owner's decision, 27 December 2026; ADR 0046 §8). A repaired copy of a filled file is `reference_panel` too: the record beside its original, which the copy's Acquisition Manifest lineage names by checksum, says so. The resolver manifest carries `eaf_source` and `assigned_ancestry` for the same rows, and `opengwasdb validate` fails a contradicting row (`analyses.eaf_source`) and warns on a panel row (`eaf_orientation.panel_frequencies`). |
 | `p_value_test` | No | The test the Analysis's source `p_value` comes from, one of `wald_1df`, `joint_2df` or `mr_mega` (opengwasdb ADR 0085, #371, #510). Every bundle Manifest Generation emits from #563 carries it, from `release_policy.p_value_tests`: a listed Analysis takes its reviewed value and an unlisted one is `wald_1df`. The derived build manifest keeps the column, so every builder that checks effect consistency reads it: `joint_2df` skips the check (`skipped: joint_test_p_value`), `mr_mega` refuses the Analysis unread, and `wald_1df` is checked. The column is optional in a build manifest, where a blank cell is checked as `wald_1df`, so a bundle emitted before it builds as it did. |
 | `effect_consistency` | Store only | The build's check of each stored z against its source's own p-value (opengwasdb spec §7a, §9.2, #510): `passed` or `skipped` on every row, never written as `refused` (validation fails a release that records it). All five `effect_consistency*` columns are present on a Store built since #510 and absent on one built before; a bundle never carries them. |
 | `effect_consistency_reason` | Store only | When `skipped`, one of `no_source_p_value`, `all_se_from_p_value`, `too_few_rows` or `joint_test_p_value`; blank on a pass. |
@@ -1512,7 +1512,8 @@ of the Selection whose file is a repaired copy, from its Acquisition Manifest
 lineage, named by the Store's `analysis_id`; written only when one is, so every
 other bundle carries what it did. `bundle.check()` holds each row to
 `analyses.tsv`: the Analysis is a row, named once, with a repair and the
-original's checksum, and `sha256` is that row's `checksum`.
+original's checksum, and `sha256` is that row's `checksum`. A `linear_0_1` or
+`neff_z_to_log_or` row must record the `parameters` its copy was made with.
 
 An Increment carries the rows of its own Analyses that read a repaired copy,
 held to its rows the same way. Its fold appends them, and creates the file in a
@@ -1524,7 +1525,12 @@ A forced rebuild of a release that `opengwasdb rescale-effects` corrected by
 `linear_0_1` goes ahead only when the corrected Analysis's row reads the copy
 this sidecar names (`ogstores.amendment`): its file holds the 0/1 effects
 otherwise, and the rebuild would store SEs `1/(k(1-k))` times too small under
-the corrected labels.
+the corrected labels. The copy's recorded case fraction must also be the one
+the row's `n_cases` and `n_controls` give: a copy made with other counts
+(GCST90029031's first, k 0.414 where the approved counts give 0.121) would
+store effects on another scale than the counts beside them. Manifest
+Generation makes the same comparison with `release_policy.effect_scale_decisions`
+before it resolves the Analysis.
 
 | Field | Required | Description |
 |---|---:|---|
@@ -1533,6 +1539,7 @@ the corrected labels.
 | `fault` | Yes | The reviewed fault it corrects. |
 | `original_sha256` | Yes | The original file's checksum. |
 | `sha256` | Yes | The repaired copy's checksum: the row's `checksum`. |
+| `parameters` | For `linear_0_1` and `neff_z_to_log_or` | What the copy was made with, one canonical JSON object from its Acquisition Manifest `repair_parameters`: `case_fraction`, and for `neff_z_to_log_or` also `neff_expected` (4Nk(1-k)). Blank for the other repairs. |
 
 ### General derivation sidecar
 

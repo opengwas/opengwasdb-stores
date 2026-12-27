@@ -1676,13 +1676,15 @@ class TestCandidateGenerationCarriesReplacementsAndReadmissions(IncrementTestCas
 
 
 #: A repaired copy's record, as Manifest Generation writes it beside the rows (ADR 0046 §9).
-SOURCE_REPAIRS_HEADER = "analysis_id\trepair\tfault\toriginal_sha256\tsha256\n"
+SOURCE_REPAIRS_HEADER = "analysis_id\trepair\tfault\toriginal_sha256\tsha256\tparameters\n"
 
 
-def source_repairs(*analysis_ids: str, repair: str = "linear_0_1", seed: str = "repaired") -> str:
+def source_repairs(*analysis_ids: str, repair: str = "linear_0_1", seed: str = "repaired",
+                   parameters: str = '{"case_fraction":0.25}') -> str:
     """``sidecars/source_repairs.tsv`` for `analysis_ids`, each read from its `repaired` copy."""
     return SOURCE_REPAIRS_HEADER + "".join(
-        f"{a}\t{repair}\tlinear_0_1\t{row(a)['checksum']}\t{row(a, seed=seed)['checksum']}\n" for a in analysis_ids)
+        f"{a}\t{repair}\tlinear_0_1\t{row(a)['checksum']}\t{row(a, seed=seed)['checksum']}\t{parameters}\n"
+        for a in analysis_ids)
 
 
 class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
@@ -1693,13 +1695,18 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
     published through an Increment must leave it there, as a fresh generation would.
     """
 
+    #: A linear_0_1 row carries the counts its copy's case fraction (0.25) came from.
+    COLUMNS = (*COLUMNS, "n_cases", "n_controls")
+    COUNTS = {"n_cases": "250", "n_controls": "750", "sample_size_kind": "case_control"}
+
     def setUp(self) -> None:
         super().setUp()
-        self.root = write_hybrid_bundle(self.registry, rows=[row("A1"), row("A2"), row("A3")])
+        self.root = write_hybrid_bundle(self.registry, rows=[{**row(a), **self.COUNTS} for a in ("A1", "A2", "A3")],
+                                        columns=self.COLUMNS)
 
     def repair(self, number: int, analysis_id: str, sidecar: str | None = None) -> Path:
-        directory = write_increment(self.root, number, rows=[repaired(analysis_id)], erratum=ERRATUM,
-                                    replacements=[{**FAULT, "analysis_ids": [analysis_id]}])
+        directory = write_increment(self.root, number, rows=[repaired(analysis_id, **self.COUNTS)], erratum=ERRATUM,
+                                    replacements=[{**FAULT, "analysis_ids": [analysis_id]}], columns=self.COLUMNS)
         (directory / "sidecars" / "source_repairs.tsv").write_text(
             sidecar if sidecar is not None else source_repairs(analysis_id), encoding="utf-8")
         b = self.load()
@@ -1738,8 +1745,8 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
         self.assertEqual(self.errors(), [])
         self.assertEqual((self.root / "sidecars" / "source_repairs.tsv").read_text(),
                          source_repairs("A1") + source_repairs("A3").removeprefix(SOURCE_REPAIRS_HEADER))
-        directory = write_increment(self.root, 3, rows=[repaired("A1", checksum=row("A1", seed="again")["checksum"])],
-                                    erratum=ERRATUM, replacements=[{**FAULT, "analysis_ids": ["A1"]}])
+        directory = write_increment(self.root, 3, rows=[repaired("A1", checksum=row("A1", seed="again")["checksum"], **self.COUNTS)],
+                                    erratum=ERRATUM, replacements=[{**FAULT, "analysis_ids": ["A1"]}], columns=self.COLUMNS)
         again = source_repairs("A1", seed="again").replace(row("A1")["checksum"], row("A1", seed="repaired")["checksum"])
         (directory / "sidecars" / "source_repairs.tsv").write_text(again, encoding="utf-8")
         b = self.load()
@@ -1757,8 +1764,8 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
         publish(self.root, 1, self.artifacts)
         accept(self.repair(2, "A3"))
         publish(self.root, 2, self.artifacts)
-        directory = write_increment(self.root, 3, rows=[repaired("A1", checksum=row("A1", seed="upstream")["checksum"])],
-                                    erratum=ERRATUM, replacements=[{**FAULT, "analysis_ids": ["A1"]}])
+        directory = write_increment(self.root, 3, rows=[repaired("A1", checksum=row("A1", seed="upstream")["checksum"], **self.COUNTS)],
+                                    erratum=ERRATUM, replacements=[{**FAULT, "analysis_ids": ["A1"]}], columns=self.COLUMNS)
         b = self.load()
         write_texts(directory, increment.superseded(b, increment.get(b, 3)))
         accept_and_publish(3)
@@ -1770,6 +1777,8 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
             ("analysis_id\trepair\tsha256\nA1\tlinear_0_1\tx\n", "source_repairs.tsv"),
             (source_repairs("A1", seed="other"), "not its row's checksum"),
             (source_repairs("A1") + source_repairs("Z9").removeprefix(SOURCE_REPAIRS_HEADER), "'Z9'"),
+            (source_repairs("A1", parameters=""), "records no parameters"),
+            (source_repairs("A1", parameters='{"k":1}'), "name ['k']"),
         )
         for text, fragment in cases:
             with self.subTest(fragment=fragment):
@@ -1785,7 +1794,7 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
         self.assertEqual(self.errors(), [])
 
     def test_the_emit_carries_the_record_into_a_bundle_that_has_none(self) -> None:
-        texts = table_texts([repaired("A1")])
+        texts = table_texts([repaired("A1", **self.COUNTS)], columns=self.COLUMNS)
         sidecars = {k.removeprefix("sidecars/"): v for k, v in texts.items() if k.startswith("sidecars/")}
         candidate = increment_candidate(
             analyses_tsv=texts["analyses.tsv"], sidecars={**sidecars, "source_repairs.tsv": source_repairs("A1")},

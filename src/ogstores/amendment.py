@@ -1110,6 +1110,20 @@ def _unapplied(analysis_id: str, row: Mapping[str, str], to: Mapping[str, str], 
             return f"{rescaled}, and {SOURCE_REPAIRS_SIDECAR} names no {basis} copy of its source"
         if repair.get("sha256") != row.get("checksum"):
             return f"{rescaled}, and its row reads {row.get('checksum')!r}, not the {basis} copy {repair.get('sha256')!r}"
+        # The copy's factor is its own case fraction's: it must be the one the row's counts give (#643).
+        if not repair.get("parameters"):
+            return f"{rescaled}, and its {basis} copy records no parameters to hold to the row's counts"
+        try:
+            recorded = bundle_module.parse_repair_parameters(repair["parameters"])
+        except ValueError as exc:
+            return f"{rescaled}, and its {basis} copy's {exc}"
+        differs = bundle_module.repair_parameters_differences(
+            basis, recorded, row.get("n_cases", ""), row.get("n_controls", ""))
+        if differs is None:
+            return f"{rescaled}, and its row has no positive case and control counts to hold the copy to"
+        if differs:
+            return (f"{rescaled}, and its {basis} copy was made with {'; '.join(differs)} as its row's counts "
+                    f"{row.get('n_cases')} and {row.get('n_controls')} give")
     return ""
 
 

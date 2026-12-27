@@ -24,3 +24,11 @@
   some or all of its frequencies are the LD panel's) and `se_from_p_value` (the fraction of its
   scanned rows whose SE was derived from P), read from its Store's `analyses.tsv` with the other
   built measurements, NULL for a Store built before them (#643).
+- **A repaired copy is held to the counts it was made with.** The Acquisition Manifest's new
+  `repair_parameters` and `source_repairs.tsv`'s `parameters` carry a `linear_0_1` or
+  `neff_z_to_log_or` copy's case fraction (and expected effective N), bound to its checksum.
+  Generation refuses a copy whose parameters are not those the reviewed counts give, and so does
+  the forced-rebuild gate against the row's counts.
+- **A repaired copy of a panel-filled file keeps the panel marker**, found by following the repair's
+  lineage to the record beside the original. A file completed with `--fill-gaps` keeps the ordinary
+  MAF floor; only one with no frequencies of its own takes 1% (owner's decision, 27 December 2026).
