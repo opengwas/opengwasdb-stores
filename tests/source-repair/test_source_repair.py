@@ -11,6 +11,7 @@ import json
 import math
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from opengwasdb.readers.effect_source import RowCells, resolve_effect_source, row_statistics
@@ -62,7 +63,7 @@ class SourceRepair(unittest.TestCase):
 
     def repair(self, source: Path, repair="se_from_p", cases="", controls="") -> tuple[dict, list[dict[str, str]]]:
         table = self.write_review([("A1", source, repair, cases, controls, "PMID 1", "reviewed fault")])
-        out = self.dir / "out"
+        out = self.dir / f"out-{repair}"
         code, error = self.invoke(table, out)
         self.assertEqual((code, error), (0, ""))
         record = json.loads((out / "A1.repair.json").read_text())
@@ -212,6 +213,29 @@ class SourceRepair(unittest.TestCase):
         self.assertIn(f"expected {len(COLUMNS)}", error)
         self.assertFalse((self.dir / "out" / "A1.h.tsv.gz").exists())
 
+    def test_one_publication_wins_and_concurrent_runs_leave_a_matching_copy_and_record(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")
+        rows = [dict(common, beta="0.1", odds_ratio="", standard_error="0.02",
+                     ci_lower="-0.1", ci_upper="0.1", effect_allele_frequency="0.5") for _ in range(100_000)]
+        first, second = self.write_source(rows, "first.h.tsv.gz"), self.write_source(rows, "second.h.tsv.gz")
+        out = self.dir / "shared"
+        reviews = [
+            source_repair.ReviewedRepair("A1", path, "per_genotype_sd", "", "", "PMID 1", "reviewed")
+            for path in (first, second)
+        ]
+        with ThreadPoolExecutor(2) as pool:
+            records = list(pool.map(lambda review: source_repair.repair_file(review, out), reviews))
+        record = json.loads((out / "A1.repair.json").read_text())
+        self.assertEqual(record["output_sha256"], sha256(out / "A1.h.tsv.gz"))
+        self.assertIn(record["source_sha256"], {sha256(first), sha256(second)})
+        self.assertEqual(record["source_sha256"], records[0]["source_sha256"] if records[0]["source_sha256"] == record["source_sha256"] else records[1]["source_sha256"])
+        complete = sha256(out / "A1.h.tsv.gz")
+        other = source_repair.ReviewedRepair("A1", second, "per_genotype_sd", "", "", "PMID 2", "another review")
+        outcome = source_repair.repair_file(other, out)
+        self.assertEqual(outcome["source_sha256"], record["source_sha256"])
+        self.assertEqual(sha256(out / "A1.h.tsv.gz"), complete)
+
     def test_se_from_p_keeps_rows_it_cannot_derive_and_records_every_kind(self) -> None:
         source = self.write_source([
             dict(beta="1.959963984540054", standard_error="0.1", ci_lower="1.7", ci_upper="2.2",
@@ -264,14 +288,14 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual(record["se_retained_missing_p"], 2)
         self.assertEqual(record["se_retained_invalid_p"], 1)
         self.assertEqual(record["source_sha256"], original_sha)
-        self.assertEqual(record["output_sha256"], sha256(self.dir / "out" / "A1.h.tsv.gz"))
+        self.assertEqual(record["output_sha256"], sha256(self.dir / "out-se_from_p" / "A1.h.tsv.gz"))
         self.assertEqual((record["fault"], record["repair"]), ("rounded_se", "se_from_p"))
         self.assertEqual((record["source"], record["reason"]), ("PMID 1", "reviewed fault"))
         self.assertEqual(record["repair_tool_version"], source_repair.REPAIR_TOOL_VERSION)
 
         # The engine's own precedence rule derives the intended SE on the blanked row,
         # and still prefers the reported SE where P is zero (stores#643).
-        with gzip.open(self.dir / "out" / "A1.h.tsv.gz", "rt") as handle:
+        with gzip.open(self.dir / "out-se_from_p" / "A1.h.tsv.gz", "rt") as handle:
             header = handle.readline().rstrip("\n").split("\t")
             first = dict(zip(header, handle.readline().rstrip("\n").split("\t")))
             second = dict(zip(header, handle.readline().rstrip("\n").split("\t")))

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import fcntl
 import hashlib
 import json
 import math
@@ -215,6 +216,21 @@ def _diagnostic(handle: BinaryIO) -> str:
     return handle.read().decode("utf-8", errors="replace").strip()[-500:]
 
 
+def _completed_record(record_path: Path, output: Path) -> dict | None:
+    if not record_path.exists():
+        return None
+    if not output.exists():
+        raise RepairError(f"{record_path} records a copy, but {output} is missing")
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    digest = hashlib.sha256()
+    with output.open("rb") as raw:
+        while block := raw.read(4 << 20):
+            digest.update(block)
+    if record.get("output_sha256") != digest.hexdigest() or record.get("output_bytes") != output.stat().st_size:
+        raise RepairError(f"{output} does not match its repair record {record_path}")
+    return record
+
+
 def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
     """Write one reviewed repair and its record; never modify its source."""
     source = review.source_file
@@ -228,9 +244,10 @@ def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
     if not gawk or not gzip:
         raise RepairError("repair-source needs gawk and gzip on PATH")
     out_dir.mkdir(parents=True, exist_ok=True)
-    partial = output.with_name(output.name + ".partial")
-    counts_path = output.with_name(output.name + ".counts.partial")
-    record_partial = record_path.with_name(record_path.name + ".partial")
+    work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
+    partial = work / output.name
+    counts_path = work / "counts.tsv"
+    record_partial = work / record_path.name
     case_fraction = math.nan
     factor = ""
     if review.repair == "linear_0_1":
@@ -297,10 +314,17 @@ def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
             "output_bytes": partial.stat().st_size,
             **({"case_fraction": case_fraction} if review.repair == "linear_0_1" else {}), **counts,
         }
-        os.replace(partial, output)
         record_partial.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(record_partial, record_path)
-        return record
+        # Unique staging keeps concurrent writers apart. Only this short publication
+        # section is serialized; a matching record is the copy's commit marker.
+        with (out_dir / f".{review.analysis_id}.repair.lock").open("a+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            completed = _completed_record(record_path, output)
+            if completed is not None:
+                return completed
+            os.replace(partial, output)
+            os.replace(record_partial, record_path)
+            return record
     except Exception:
         for process in processes:
             if process.poll() is None:
@@ -314,6 +338,7 @@ def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
         for handle in errors:
             handle.close()
         counts_path.unlink(missing_ok=True)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
