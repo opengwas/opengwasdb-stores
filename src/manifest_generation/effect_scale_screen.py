@@ -60,6 +60,7 @@ from statistics import NormalDist, StatisticsError, linear_regression, median
 
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_numeric_dtype
 from scipy.special import ndtri
 
 #: Common rows an estimate is a median over, and the rows read looking for them. The
@@ -251,7 +252,12 @@ def measure(path: Path, evidence_rows: int = EVIDENCE_ROWS, max_rows: int = MAX_
 
 
 def _numeric(frame: pd.DataFrame) -> pd.DataFrame:
-    return frame.apply(pd.to_numeric, errors="coerce")
+    """Keep the CSV engine's direct numeric parse; coerce only irregular columns."""
+    irregular = {
+        name: pd.to_numeric(frame[name], errors="coerce")
+        for name in frame.columns if not is_numeric_dtype(frame[name])
+    }
+    return frame.assign(**irregular) if irregular else frame
 
 
 def _column(frame: pd.DataFrame, name: str) -> pd.Series:
@@ -333,7 +339,7 @@ def measure_and_hits(path: Path) -> tuple[Evidence, HitsEvidence]:
     hits = HitsEvidence()
     read = 0
     scale_done = not selected
-    for raw in pd.read_csv(path, sep="\t", usecols=selected, dtype=str, chunksize=HITS_CHUNK_ROWS):
+    for raw in pd.read_csv(path, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS):
         raw.columns = [name.strip() for name in raw.columns]
         frame = _numeric(raw)
         hits = _add_hits(hits, _hits_counts(frame))
