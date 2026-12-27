@@ -150,10 +150,12 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   floor. A file `panel-frequency --fill-gaps` completed, which keeps the frequencies it reports and
   takes the panel's for the rest, keeps the release's ordinary floor (0.5% for OGS-00011). The
   frequency record's `fill_gaps` tells the two apart; both are `reference_panel`.
-  **Owner's decision, 27 December 2026 (MAGIC):** a source whose own frequencies are a reference
-  panel's, as MAGIC's GCST90002227, 232, 238 and 244 carry 1000 Genomes', takes the same 1% observed
-  floor through `release_policy.maf_threshold_overrides`, unless a higher reviewed floor already
-  stands: 227 and 238 keep their published 4% and 2.5% (opengwasdb#371).
+  **Owner's decision, 27 December 2026 (MAGIC, #643):** MAGIC's GCST90002232 and GCST90002244, whose
+  own frequencies are 1000 Genomes', keep the study's beta and SE and take a 1% observed floor
+  through `release_policy.maf_threshold_overrides`, raised from 0.5%. The ruling names these
+  Analyses only; it sets no rule for other sources whose frequencies are a panel's. GCST90002227
+  and 238 were named in the same ruling but already had stricter reviewed floors, 4% and 2.5%
+  (opengwasdb#371), so they stay as published.
 - A repaired copy of a filled file keeps the panel's marker. Its record sits beside the filled
   original, so generation follows the repair's lineage checksum by checksum: the copy's checksum,
   the original's that its Acquisition Manifest lineage names, and the record that names that one.
