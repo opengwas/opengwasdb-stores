@@ -4402,6 +4402,76 @@ class EntryPointStageTests(unittest.TestCase):
         self.assertEqual(included, EXPECTED_INCLUDED)
         self.assertEqual(bundle_module.check(bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root), registry_root=self.fixture.registry_root), [])
 
+    def test_a_saved_one_source_render_is_held_to_the_reviewed_decisions_now_in_force(self) -> None:
+        """An ordinary candidate, not only an open Increment, is refused once its decisions move (#643 F2 review).
+
+        After a reviewed exclusion, a fresh render excluded GCST90000004 while standalone
+        ``emit --from`` and ``bundle-check`` accepted the earlier render with it admitted.
+        """
+        from manifest_generation import check_bundles, generation_rules, render_decisions
+
+        target, run_root = "GCST90000004", self.fixture.work_root / STORE_ID
+        self.stage("all")
+        stale = self.fixture.root / "stale-render"
+        shutil.copytree(run_root / "bundle", stale)
+        decisions = self.fixture.root / "reviewed-exclusions.tsv"
+        decisions.write_text(f"analysis_id\tsource\treason\n{target}\towner decision\tjoint test\n", encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["reviewed_exclusions"] = str(decisions)
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+        for name in ("resolve", "render"):
+            self.stage(name)
+        fresh = {r["analysis_id"]: r["exclude_from_build"] for r in _read_tsv(run_root / "bundle" / "analyses.tsv")}
+        self.assertEqual(fresh[target], "true")
+
+        def emit_from(rendered: Path) -> subprocess.CompletedProcess:
+            commands = yaml.safe_load((rendered / "release.yaml").read_text())["generator"]["commands"]
+            return subprocess.run(
+                [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--from", str(rendered),
+                 *[arg for command in commands for arg in ("--command", command)],
+                 "--registry-root", str(self.fixture.registry_root),
+                 "--resolution-root", str(self.fixture.resolution_root)],
+                text=True, capture_output=True, cwd=REPO_ROOT, env={**os.environ, "PYTHONNOUSERSITE": "1"})
+
+        shutil.rmtree(self.fixture.registry_root / STORE_ID)
+        refused = emit_from(stale)
+        self.assertNotEqual(refused.returncode, 0, refused.stdout)
+        self.assertIn(f"row '{target}' was rendered under release_policy.reviewed_exclusions None", refused.stderr)
+        self.assertIn("render it again", refused.stderr)
+        self.assertFalse((self.fixture.registry_root / STORE_ID).exists())
+        emitted = emit_from(run_root / "bundle")
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+
+        def checked() -> tuple[int, str]:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = check_bundles.main(["--registry-root", str(self.fixture.registry_root),
+                                           "--resolution-root", str(self.fixture.resolution_root)])
+            return code, out.getvalue()
+
+        self.assertEqual(checked()[0], 0, checked()[1])
+        decisions.write_text("analysis_id\tsource\treason\n", encoding="utf-8")
+        code, said = checked()
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"row '{target}' was rendered under release_policy.reviewed_exclusions", said)
+
+        # A receipt made before every decision table was recorded cannot be compared: said, not passed.
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        receipt = json.loads(Path(loaded.release["source_snapshot"]["resolver_receipt"]).read_text())
+        del receipt["contract"][candidate_workflow.DECISIONS_RECORDED_KEY]
+        older = render_decisions.stale_decisions([("the release's receipt", receipt)],
+                                                 _read_tsv(loaded.analyses_path))
+        self.assertEqual(len(older), 1, older)
+        self.assertIn("was made before its receipt recorded the reviewed decisions", older[0])
+        self.assertIn("render it again", older[0])
+        # A built release is history: its tables may move on after it.
+        release = loaded.root / "release.yaml"
+        built = yaml.safe_load(release.read_text())
+        release.write_text(yaml.safe_dump({**built, "status": "built"}, sort_keys=False))
+        self.assertEqual(generation_rules.release_freshness(
+            bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root),
+            resolution_root=self.fixture.resolution_root), [])
+
     def test_all_stages_then_a_rerun_reuses_the_frozen_inventory(self) -> None:
         self.stage("all")
         inventory_bytes = self.fixture.inventory_path.read_bytes()

@@ -792,6 +792,7 @@ def stage_resolve(pipeline: Pipeline, manifest: list) -> None:
             index=index,
             override=resolver_override(pipeline.args.resolver),
             invocation=pipeline.commands[0],
+            repo_root=pipeline.repo_root,
         )
         write_resolution_receipt(pipeline.receipt_path, receipt)
     print(
@@ -1590,7 +1591,7 @@ def render_shared_increment(
 
 def operator_command(argv: Sequence[str]) -> str:
     """Render the invocation this process is carrying out, for the command log."""
-    return " ".join(["python3", "-m", MODULE, *argv])
+    return shlex.join(["python3", "-m", MODULE, *argv])
 
 
 def main(argv: list[str] | None = None) -> int:

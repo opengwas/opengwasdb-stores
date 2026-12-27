@@ -54,10 +54,14 @@
 - The owner's 33 joint-test removals are frozen in `effect-scale-review/joint-tests.tsv`, so a
   published drop no longer makes the reviewed tables look stale. The three counted-repair lists are
   one: `ogstores.bundle.COUNTED_REPAIRS`.
-- **A saved render is refused once a reviewed decision its rows carry has changed.** `emit --increment --from`
-  and `bundle-check` compare each row's reviewed exclusion, scale (with repair and counts) and hits decision,
-  as its receipt recorded them, with the current tables of the release config that generated it, and ask
-  for a fresh render where they differ. A published Increment is not compared.
+- **A saved render is refused once a reviewed decision its rows carry has changed.** `emit --from`,
+  `bundle-check` and `pixi run publish-increment` compare each row's reviewed exclusion, scale (with repair
+  and counts), hits decision and direction check, as its receipt recorded them, with the current tables of
+  the release config that generated it, and ask for a fresh render where they differ. This holds a
+  one-source candidate as well as an open Increment, and an accepted Increment at publication, fresh or
+  retried, before anything is written. A receipt now records the resolved config path and the tables it
+  recorded; one from before cannot be compared and asks for a fresh render. A built release, a published
+  Increment and a publication whose Store is already swapped are not compared.
 - **A panel-filled Analysis needs a reviewed direction check** (ADR 0046 §8). `release_policy.direction_checks`
   records, for the sha256 of the file resolved, the study compared, the variants, the correlation and the
   outcome. `passed` admits it, `related_only` (agreement with a related trait, not the same one; a negative

@@ -621,9 +621,14 @@ Receipts behind its rows, by their recorded sha256, and finds a receipt the
 Work Root no longer holds in the Resolution Areas under the resolution root:
 `--resolution-root`, else `OPENGWASDB_RESOLUTION_ROOT`, else `ogstores.yaml`.
 Generation and `emit` (also `emit --increment --from`) look in the same Areas.
-It refuses an open Increment whose rows were rendered under reviewed decisions
-(exclusions, scale, hits, direction) that the release config has since changed;
-a published Increment is history and is not compared.
+It refuses a candidate or accepted Store Release, and an open Increment, whose
+rows were rendered under reviewed decisions (exclusions, scale, hits, direction)
+that the release config has since changed; a built release and a published
+Increment are history and are not compared. `pixi run publish-increment` runs the
+same check first (`manifest_generation.increment_gate`), before it hands over to
+`ogstores.publish_increment` and before anything is written, so a decision made
+after acceptance, which changes no accepted byte, is not published past. A
+publication whose Store is already swapped is handed over unchecked, to finish.
 
 `summarise` reads only the loaded bundle's `analyses.tsv` and derives admission
 counts (manifest, admitted, excluded) plus first author, publication PMID,

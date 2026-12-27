@@ -2,16 +2,20 @@
 
 A render (``generate-candidate --stage render``) is bound to the reviewed decisions its
 Resolution Receipt's contract recorded when it was made: each Analysis's reviewed exclusion,
-effect scale (with its repair and counts), and hits decision
-(``candidate_workflow.DECISION_TABLES``). ``emit --increment --from`` and ``bundle-check``
-may meet that render later, after the owner has changed a table. Before either accepts it,
-each row's recorded decisions are compared with the current ones, recomputed from the release
-config each Source Collection was generated under, which the receipt's ``invocation`` names
-(``--config`` and each ``--collection-config``). Any difference refuses the render, naming the
-row and the table, and asks for a fresh render.
+effect scale (with its repair and counts), hits decision and direction check
+(``candidate_workflow.DECISION_TABLES``). ``emit --from``, ``bundle-check`` and
+``publish-increment`` may meet that render later, after the owner has changed a table. Before
+any accepts it, each row's recorded decisions are compared with the current ones, recomputed
+from the release config the receipt was made under: the resolved path its ``resolver.config``
+records, or, for a receipt from before that was recorded, the ``--config`` and each
+``--collection-config`` of its ``invocation``. Any difference refuses the render, naming the
+row and the table, and asks for a fresh render. A receipt whose contract did not yet record
+every table (``DECISIONS_RECORDED_KEY``) cannot be compared: that is said, and a fresh render
+asked for.
 
-Only an open Increment is held to this: a published one is history, and its tables may
-move on after it (``generation_rules.increment_agreement``).
+Only what is not yet published is held to this: a candidate or accepted Store Release and an
+open Increment. A published one is history, and its tables may move on after it
+(``generation_rules.render_freshness``).
 """
 
 from __future__ import annotations
@@ -74,10 +78,27 @@ def stale_decisions(
         mine = [r for r in rows if (r.get("source_analysis_id") or r.get("analysis_id")) in listed]
         if not mine:
             continue
+        contract = receipt.get("contract") if isinstance(receipt.get("contract"), Mapping) else {}
+        recorded_tables = contract.get(candidate_workflow.DECISIONS_RECORDED_KEY)
+        unrecorded = [t for t in candidate_workflow.DECISION_TABLES
+                      if not isinstance(recorded_tables, list) or t not in recorded_tables]
+        if unrecorded:
+            errors.append(
+                f"{label} was made before its receipt recorded the reviewed decisions "
+                f"({', '.join(unrecorded)}) its rows were rendered under, so whether they still hold cannot "
+                "be checked; render it again (#643)"
+            )
+            continue
         collection = receipt_collection(receipt)
-        invocation = (receipt.get("resolver") or {}).get("invocation")
+        resolver = receipt.get("resolver") if isinstance(receipt.get("resolver"), Mapping) else {}
+        invocation = resolver.get("invocation")
+        if isinstance(resolver.get("config"), str) and resolver["config"]:
+            named = Path(resolver["config"])
+            paths = [named if named.is_absolute() else repo_root / named]
+        else:
+            paths = invocation_configs(invocation, repo_root) if isinstance(invocation, str) else []
         config = None
-        for path in invocation_configs(invocation, repo_root) if isinstance(invocation, str) else []:
+        for path in paths:
             if path not in loaded:
                 try:
                     loaded[path] = candidate_workflow.load_candidate_configuration(path, repo_root)
@@ -95,10 +116,9 @@ def stale_decisions(
             errors.append(
                 f"{label} names no release config for Source Collection {collection!r} that can be loaded, so "
                 "the reviewed decisions its rows were rendered under cannot be compared with the current ones; "
-                "render the Increment again"
+                "render it again"
             )
             continue
-        contract = receipt.get("contract") if isinstance(receipt.get("contract"), Mapping) else {}
         current = _plain(candidate_workflow.reviewed_decisions(config))
         for row in mine:
             analysis_id = row.get("analysis_id", "")
@@ -109,8 +129,8 @@ def stale_decisions(
                 if _plain(recorded) != now:
                     errors.append(
                         f"row {analysis_id!r} was rendered under release_policy.{table} {recorded!r}, and "
-                        f"{config.base.path} now gives {now!r}; the render is stale, so render the Increment "
-                        "again before it is emitted (#643)"
+                        f"{config.base.path} now gives {now!r}; the render is stale, so render it again "
+                        "before it is emitted, checked or published (#643)"
                     )
     return errors
 

@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import io
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -410,14 +412,23 @@ class SharedHybridIncrementTests(unittest.TestCase):
         return plan_increment(loaded, 1, artifacts, source_format="0.3.0")
 
     def test_the_declaration_names_copies_a_later_run_cannot_change(self) -> None:
-        """Receipts and preflight reports are kept by content when emitted (review blocker 9)."""
-        result = self.shared((*self.ADDED, "ieu-a-1"))
+        """Receipts and preflight reports are kept by content when emitted (review blocker 9).
+
+        Each receipt records the resolved path of the config it was made under, so a config whose
+        path holds a space is found again (#643 F2 review: the re-joined command split it).
+        """
+        spaced = self.legacy_config.with_name("release legacy.yaml")
+        self.legacy_config.rename(spaced)
+        result = self.shared((*self.ADDED, "ieu-a-1"), configs=[spaced])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         declaration = yaml.safe_load((self.increment_dir() / "increment.yaml").read_text(encoding="utf-8"))
         work = self.fixture.work_root / STORE_ID / "increment" / "sources"
+        configs = {LEGACY: spaced.resolve(), "gwas-catalog-ssf": self.fixture.config_path.resolve()}
         for source in declaration["source_snapshot"]["sources"]:
             receipt = Path(source["resolver_receipt"])
             collection = source["source_collection_id"]
+            self.assertEqual(Path(json.loads(receipt.read_text(encoding="utf-8"))["resolver"]["config"]),
+                             configs[collection])
             self.assertEqual(receipt.parent, self.fixture.resolution_root / collection / "evidence")
             self.assertEqual(receipt.name, f"{source['resolver_receipt_sha256']}.json")
             # The next resolve rewrites the run's own receipt; the recorded copy is untouched.
@@ -832,7 +843,7 @@ class SharedHybridIncrementTests(unittest.TestCase):
         emitted = self.emit_from(stale, ids)
         self.assertEqual(emitted.returncode, 1, emitted.stdout + emitted.stderr)
         self.assertIn("row 'ieu-a-1' was rendered under release_policy.reviewed_exclusions None", emitted.stderr)
-        self.assertIn("render the Increment again", emitted.stderr)
+        self.assertIn("render it again", emitted.stderr)
         self.assertFalse((self.bundle_dir / "increments").exists())
 
         # The fresh render is accepted, and bundle-check holds it to the tables while it is open.
@@ -845,17 +856,63 @@ class SharedHybridIncrementTests(unittest.TestCase):
                 loaded, registry_root=self.fixture.registry_root, resolution_root=self.fixture.resolution_root))
 
         self.assertEqual(bundle_check(), [])
+        # Accepted, then the owner withdraws the exclusion: no accepted byte changes, so neither the
+        # content digest nor the splice plan sees it (F2 review). bundle-check and publication refuse.
+        self.accept()
         decisions.write_text("analysis_id\tsource\treason\n", encoding="utf-8")
         self.assertTrue(any("row 'ieu-a-1' was rendered under release_policy.reviewed_exclusions" in e
                             for e in bundle_check()), bundle_check())
+        from manifest_generation import increment_gate
+        from ogstores import paths as paths_module
+
+        artifacts = self.fixture.root / "artifacts"
+        artifacts.mkdir(exist_ok=True)
+        serving = Path(self.enterContext(tempfile.TemporaryDirectory(dir=self.fixture.root.parent)))
+        (serving / "artifacts").mkdir()
+        (serving / "checkout" / "stores").mkdir(parents=True)
+        self.enterContext(mock.patch.dict(os.environ, {
+            paths_module.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
+            paths_module.SERVING_REGISTRY_ROOT_ENV: str(serving / "checkout" / "stores")}))
+        roots = ["--artifact-root", str(artifacts), "--registry-root", str(self.fixture.registry_root),
+                 "--resolution-root", str(self.fixture.resolution_root)]
+        handed: list[list[str]] = []
+
+        def publish(*args: str) -> tuple[int, str]:
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                code = increment_gate.main([STORE_ID, *args, *roots],
+                                           hand_over=lambda argv: handed.append(list(argv)) or 0)
+            return code, errors.getvalue()
+
+        # `pixi run publish-increment` refuses it, fresh, dry or as a staged retry: nothing reaches the publisher.
+        for extra in (("--increment", "1"), ("--dry-run",), ()):
+            with self.subTest(extra=extra):
+                code, said = publish(*extra)
+                self.assertEqual(code, 1, said)
+                self.assertIn("accepted Increment is stale; nothing was written", said)
+                self.assertIn("row 'ieu-a-1' was rendered under release_policy.reviewed_exclusions", said)
+        self.assertEqual(handed, [])
+        self.assertIn('publish-increment = { cmd = "python3 -m manifest_generation.increment_gate" }',
+                      (REPO_ROOT / "pixi.toml").read_text(encoding="utf-8").splitlines())
+        # A publication already swapped into the Store finishes, whatever the tables now say.
+        marker = paths_module.publication_marker(STORE_ID, artifacts)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("pending", encoding="utf-8")
+        self.assertEqual(publish("--increment", "1"), (0, ""))
+        self.assertEqual(handed, [[STORE_ID, "--increment", "1", *roots[:4]]])
+        marker.unlink()
+        # The current tables again: handed over with the publisher's own arguments.
+        decisions.write_text("analysis_id\tsource\treason\nieu-a-1\towner decision\tjoint test\n", encoding="utf-8")
+        self.assertEqual(publish(), (0, ""))
         # A published Increment is history: the table may move on after it.
-        self.accept()
         path = self.increment_dir() / "increment.yaml"
         declaration = yaml.safe_load(path.read_text(encoding="utf-8"))
         declaration["status"] = "published"
         path.write_text(yaml.safe_dump(declaration, sort_keys=False), encoding="utf-8")
         loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
         self.assertEqual(generation_rules.increment_agreement(loaded, resolution_root=self.fixture.resolution_root),
+                         [])
+        self.assertEqual(generation_rules.increment_freshness(loaded, 1, resolution_root=self.fixture.resolution_root),
                          [])
 
     def test_emit_and_bundle_check_find_the_kept_receipt_once_the_work_root_is_gone(self) -> None:

@@ -94,12 +94,20 @@ and `output` are not read by an Increment.
 A render is bound to the reviewed decisions its rows were rendered under: each
 Resolution Receipt's contract records every row's `reviewed_exclusions`,
 `effect_scale_decisions` (scale, repair and counts), `hits_decisions` and `direction_checks` entry.
-Before `emit --increment --from` stages a saved render, and while `bundle-check`
-meets it as an open Increment, each row's recorded entries are compared with the
-ones the release config now gives (`manifest_generation.render_decisions`); the
-configs are the `--config` and `--collection-config` the receipt's `invocation`
-names. A difference, or a config that cannot be loaded, refuses the render and
-asks for a fresh one. A published Increment is history and is not compared.
+Each row's recorded entries are compared with the ones the release config now
+gives (`manifest_generation.render_decisions`) before `emit --from` stages a saved
+render (a one-source candidate's or an Increment's), while `bundle-check` meets a
+candidate or accepted Store Release or an open Increment, and before
+`pixi run publish-increment` publishes an accepted Increment, fresh or on a staged
+retry. The config is the resolved path the receipt records as `resolver.config`
+(relative to the checkout when inside it), so a path holding a space is found again;
+a receipt from before that names the `--config` and `--collection-config` of its
+`invocation`. A difference, or a config that cannot be loaded, refuses the render
+and asks for a fresh one. So does a receipt whose contract does not list every
+decision table in `reviewed_decision_tables`: it was made before they were all
+recorded, and nothing shows its rows current. A built release, a published
+Increment and a publication whose Store is already swapped are history and are not
+compared.
 
 The pipeline's `freeze` stage writes the inventory from the connectors when it
 does not exist, and otherwise checks that the existing one was frozen for this

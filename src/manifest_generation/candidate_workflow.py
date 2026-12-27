@@ -3238,6 +3238,9 @@ def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
 DECISION_TABLES: tuple[str, ...] = (
     "reviewed_exclusions", "effect_scale_decisions", "hits_decisions", "direction_checks",
 )
+#: The contract key that lists the tables of ``DECISION_TABLES`` it recorded. A receipt made before
+#: these were all recorded lacks it, or lists fewer, so a render on it cannot be checked (#643).
+DECISIONS_RECORDED_KEY = "reviewed_decision_tables"
 
 
 def reviewed_decisions(config: CandidateConfiguration) -> dict[str, dict[str, Any]]:
@@ -3411,6 +3414,7 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     # hits disagreement. Recorded, never in the settings digest: a decision changes
     # only its own Analysis's resolver row, and so only its own record's fingerprint.
     contract.update(reviewed_decisions(config))
+    contract[DECISIONS_RECORDED_KEY] = list(DECISION_TABLES)
     # The effective Quality Check thresholds, defaults included, and the
     # release's overrides (#285): changing a shared default or an override makes
     # the receipt stale. A receipt written before #285 lacks the key and is
@@ -3429,6 +3433,17 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     return contract
 
 
+def recorded_config_path(path: Path, repo_root: Path | None) -> str:
+    """``path``, resolved, relative to ``repo_root`` when it lies inside it, so another checkout reads its own."""
+    resolved = Path(path).resolve()
+    if repo_root is not None:
+        try:
+            return resolved.relative_to(Path(repo_root).resolve()).as_posix()
+        except ValueError:
+            pass
+    return str(resolved)
+
+
 def build_resolution_receipt(
     *,
     manifest_rows: Sequence[ResolverRow],
@@ -3441,6 +3456,7 @@ def build_resolution_receipt(
     index: Mapping[str, Any],
     override: Mapping[str, Any] | None = None,
     invocation: str | None = None,
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Bind a successful resolver run to its contract and the records it kept.
 
@@ -3499,6 +3515,9 @@ def build_resolution_receipt(
             "opengwasdb_git_hash": index_git_hash,
             "override": dict(override) if override is not None else None,
             **({"invocation": invocation} if invocation else {}),
+            # The release config this receipt was made under, as it was resolved (#643 F2 review): a
+            # later check reloads it to compare reviewed decisions, never re-splitting the command.
+            "config": recorded_config_path(config.base.path, repo_root),
         },
         "contract": contract,
         "resolution_area": str(area.root),
@@ -5300,6 +5319,7 @@ def _int_or_empty(value: Any) -> str:
 
 __all__ = [
     "DECISION_TABLES",
+    "DECISIONS_RECORDED_KEY",
     "ACQUISITION_EVIDENCE_SIDECARS",
     "ANALYSIS_TARGETS_COLUMNS",
     "besd_source_snapshot",
@@ -5326,6 +5346,7 @@ __all__ = [
     "RECEIPT_FILENAME",
     "RECEIPT_KEYS",
     "RECEIPT_SCHEMA_VERSION",
+    "recorded_config_path",
     "RESOLVER_MANIFEST_COLUMNS",
     "SD_ESTIMATION_SIDECAR_COLUMNS",
     "SOURCE_READINESS_COLUMNS",

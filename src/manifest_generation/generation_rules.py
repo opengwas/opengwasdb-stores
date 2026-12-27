@@ -13,6 +13,7 @@ committed bundle beside the contract, so nothing escapes either. Both call
 
 from __future__ import annotations
 
+import csv
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -61,9 +62,42 @@ def check_with_contract(
     """
     contract = check_contract(bundle, registry_root=registry_root)
     return CheckResult(
-        [*contract, *check(bundle), *increment_agreement(bundle, resolution_root=resolution_root)],
+        [*contract, *check(bundle), *release_freshness(bundle, resolution_root=resolution_root),
+         *increment_agreement(bundle, resolution_root=resolution_root)],
         contract.tolerated,
     )
+
+
+#: The Release Statuses of a Store Release not yet built: its rows are still a render, held to the
+#: reviewed decisions now in force (``render_decisions``). From ``built`` on they are history.
+UNPUBLISHED_RELEASE_STATUSES: frozenset[str] = frozenset({"candidate", "accepted"})
+
+
+def release_freshness(bundle: Bundle, *, resolution_root: Path | str | None = None) -> list[str]:
+    """A candidate or accepted Store Release's rows against the reviewed decisions now in force (#643).
+
+    Read from the receipt its ``release.yaml`` names, through the Resolution Areas generation uses.
+    A release no generate-candidate run resolved names no receipt and has nothing to compare; one
+    already built is history.
+    """
+    from manifest_generation import render_decisions, resolution_agreement
+    from manifest_generation.resolution_area import ResolutionAreaError
+
+    release = bundle.release if isinstance(bundle.release, dict) else {}
+    snapshot = release.get("source_snapshot") if isinstance(release.get("source_snapshot"), dict) else {}
+    if bundle.status not in UNPUBLISHED_RELEASE_STATUSES or not snapshot.get("resolver_receipt"):
+        return []
+    try:
+        areas = resolution_agreement.resolution_areas(resolution_root)
+        receipt = resolution_agreement.destination_receipt(release, areas=areas)
+    except (ResolutionAreaError, OSError, resolution_agreement.AgreementError) as exc:
+        return [f"the receipt its rows were resolved under cannot be read to check their reviewed decisions: {exc}"]
+    try:
+        with Path(bundle.analyses_path).open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+    except OSError:
+        return []  # the contract reports a missing analyses.tsv
+    return render_decisions.stale_decisions([("the release's receipt", receipt)], rows)
 
 
 def increment_agreement(bundle: Bundle, *, resolution_root: Path | str | None = None) -> list[str]:
@@ -96,11 +130,36 @@ def increment_agreement(bundle: Bundle, *, resolution_root: Path | str | None = 
     return errors
 
 
-def stale_render(bundle: Bundle, inc, areas) -> list[str]:
+def increment_freshness(bundle: Bundle, number: int, *, resolution_root: Path | str | None = None) -> list[str]:
+    """Whether Increment ``number``'s rows still carry the reviewed decisions now in force (#643 F2 review).
+
+    ``publish-increment`` asks this of the accepted Increment it is about to publish, fresh or on a
+    staged retry, before it writes anything: an owner's decision made after acceptance must not be
+    published past. A receipt that cannot be read refuses too, since nothing then shows the rows fresh.
+    """
+    from manifest_generation import resolution_agreement
+    from manifest_generation.resolution_area import ResolutionAreaError
+    from ogstores import increment
+
+    try:
+        inc = increment.get(bundle, number)
+    except increment.IncrementError as exc:
+        return [str(exc)]
+    if not inc.is_open or not inc.adds_rows:
+        return []
+    try:
+        areas = resolution_agreement.resolution_areas(resolution_root)
+    except (ResolutionAreaError, OSError) as exc:
+        return [f"the resolution root cannot be read to find kept receipts: {exc}"]
+    return [f"increment {increment.directory_name(number)}: {error}"
+            for error in stale_render(bundle, inc, areas, strict=True)]
+
+
+def stale_render(bundle: Bundle, inc, areas, *, strict: bool = False) -> list[str]:
     """Each row of an open Increment whose reviewed decisions moved since it was rendered (``render_decisions``).
 
-    Nothing to compare for a Store whose ``release.yaml`` names no receipt, as for the agreement;
-    a receipt that cannot be read is the agreement's error.
+    Nothing to compare for a Store whose ``release.yaml`` names no receipt, as for the agreement.
+    A receipt that cannot be read is the agreement's error, or, ``strict``, this check's own.
     """
     from manifest_generation import render_decisions, resolution_agreement
     from ogstores import increment
@@ -113,8 +172,8 @@ def stale_render(bundle: Bundle, inc, areas) -> list[str]:
             return []
         receipts = resolution_agreement.increment_receipts(snapshot, areas=areas)
         _, rows = inc.rows()
-    except (resolution_agreement.AgreementError, increment.IncrementError):
-        return []
+    except (resolution_agreement.AgreementError, increment.IncrementError) as exc:
+        return [f"its receipts cannot be read to check its rows' reviewed decisions: {exc}"] if strict else []
     return render_decisions.stale_decisions(receipts, rows)
 
 
