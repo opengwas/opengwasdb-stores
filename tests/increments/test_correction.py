@@ -2774,6 +2774,13 @@ class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
         self.assertTrue(any("'N1' is not folded" in e for e in self.errors()),
                         "the later correction's counts are the bundle's")
 
+    def test_a_correction_before_the_first_increment_is_placed_by_the_release_it_published(self) -> None:
+        """It rescaled the release Phase A built, which no increment names; increment 1 was spliced onto its own."""
+        self.rescale("A1", after="the-release-phase-a-built", release_id="release-0")
+        self.assertEqual(self.errors(), [])
+        self.replace(2, "A1", n_cases="320", n_controls="680")
+        self.assertEqual(self.errors(), [])
+
     def test_a_correction_placed_on_no_release_of_the_bundle_is_refused(self) -> None:
         self.rescale("N1", after="a-release-no-increment-or-correction-made")
         self.assertTrue(any("rescaled release 'a-release-no-increment-or-correction-made'" in e

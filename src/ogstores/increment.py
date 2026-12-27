@@ -1318,10 +1318,12 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
     cell (ADR 0046 §10). A row an increment published later keeps what it
     declared: OGS-00011 is rescaled, then spliced with replacements of rescaled
     Analyses. Each correction is placed by the release it rescaled
-    (`replaced_release_id`): the release an increment published
-    (`published.release_id`), the one the first published increment was spliced
-    onto, or an earlier correction's. Later corrections apply last. A correction
-    that cannot be placed while increments are published is refused.
+    (`replaced_release_id`): one an increment published (`published.release_id`)
+    or was spliced onto (`source_release_id`), or an earlier correction's. Else
+    by the release it published, where an increment was spliced onto that: a
+    correction before the first increment rescaled the release Phase A built,
+    which no increment names. Later corrections apply last. A correction that
+    cannot be placed while increments are published is refused.
     """
     from ogstores.correction_review import CorrectionReviewRefused, effect_scale_history
 
@@ -1336,13 +1338,16 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
     blocks = [inc.document.get("published") or {} for inc in published]
     # How many increments were published before each release.
     before: dict[str, int] = {}
-    if isinstance(blocks[0], Mapping) and blocks[0].get("source_release_id"):
-        before[str(blocks[0]["source_release_id"])] = 0
-    for count, block in enumerate(blocks, 1):
-        if isinstance(block, Mapping) and block.get("release_id"):
-            before[str(block["release_id"])] = count
+    for count, block in enumerate(blocks):
+        if isinstance(block, Mapping):
+            if block.get("source_release_id"):
+                before.setdefault(str(block["source_release_id"]), count)
+            if block.get("release_id"):
+                before[str(block["release_id"])] = count + 1
     for entry in history:
-        rescaled_on = str(entry.get("replaced_release_id"))
+        rescaled_on, published_as = str(entry.get("replaced_release_id")), str(entry.get("release_id"))
+        if rescaled_on not in before and published_as in before:
+            rescaled_on = published_as
         if rescaled_on not in before:
             raise IncrementError(
                 f"the effect-scale correction {entry.get('release_id')!r} rescaled release {rescaled_on!r}, which "
@@ -1350,7 +1355,7 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
                 "which increments' rows it corrected is unknown"
             )
         count = before[rescaled_on]
-        before[str(entry.get("release_id"))] = count
+        before.setdefault(published_as, count)
         for inc in published[:count]:
             for item in entry.get("rescaled") or []:
                 if isinstance(item, Mapping) and isinstance(item.get("to"), Mapping):
