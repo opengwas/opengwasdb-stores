@@ -263,8 +263,12 @@ def _strings(value: Any, where: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def load_acceptance(path: Path | str) -> Acceptance:
-    """The acceptance record at `path`, read strictly: every key named, every value of its kind."""
+def load_acceptance(path: Path | str) -> Acceptance | RescaleAcceptance:
+    """The acceptance record at `path`, read strictly: every key named, every value of its kind.
+
+    Its `schema` says which producer it accepts: a completion and its splice links (`Acceptance`),
+    or an effect-scale correction (`RescaleAcceptance`, RESCALE_ACCEPTANCE_SCHEMA).
+    """
     path = Path(path)
     data = path.read_bytes()
     where = str(path)
@@ -272,6 +276,8 @@ def load_acceptance(path: Path | str) -> Acceptance:
         document = yaml.safe_load(data.decode("utf-8"))
     except (UnicodeDecodeError, yaml.YAMLError) as exc:
         raise _refuse(where, f"is not YAML: {exc}") from exc
+    if isinstance(document, Mapping) and document.get("schema") == RESCALE_ACCEPTANCE_SCHEMA:
+        return _load_rescale(path, data, document)
     doc = _keys(document, _ACCEPTANCE_KEYS, where, optional=frozenset({_UNRECORDED_KEY}))
     if doc["schema"] != ACCEPTANCE_SCHEMA:
         raise _refuse(f"{where}.schema", f"must be {ACCEPTANCE_SCHEMA!r}, not {doc['schema']!r}")
@@ -944,8 +950,519 @@ def judge_findings(findings: Sequence[Mapping[str, Any]], accepted: Sequence[str
     return carried, refused
 
 
+# -- an effect-scale correction (ADR 0046 §10) -------------------------------------------------
+#
+# The third same-ID outcome. Its producer is `opengwasdb rescale-effects` (opengwasdb ADR 0122),
+# which writes a new release beside the published one, with each named Analysis's stored SE times
+# one factor and its scale columns corrected. The engine proves what it wrote (every rescaled shard
+# read back, every other file held to its size and time). The registry checks, without reading a
+# plane: the owner's acceptance, bound to the reviewed table the command read; the engine's own
+# record against that table; the release's rows against its parent's; one lineage step that
+# changes no membership; and a sample read back through the engine's query.
+
+#: The third outcome's name. `ogstores.correction` refuses it in an Increment's declaration.
+EFFECT_SCALE_CORRECTED: str = "effect_scale_corrected"
+#: The `analyses.tsv` columns `effect_scale_corrected` may change, and no other: the ones
+#: `opengwasdb rescale-effects` writes (engine `effect_rescale.SCALE_COLUMNS`). `sample_size` is
+#: not one, and the two other outcomes still change none of them.
+EFFECT_SCALE_COLUMNS: tuple[str, ...] = (
+    "stored_effect_scale", "original_effect_scale", "original_sd", "original_sd_method",
+    "original_sd_dispersion", "sample_size_kind", "n_cases", "n_controls",
+)
+#: The rescale acceptance record's schema name.
+RESCALE_ACCEPTANCE_SCHEMA: str = "ogstores-effect-rescale-acceptance-v1"
+_RESCALE_KEYS: frozenset[str] = frozenset({
+    "schema", "store_id", "reason", "approved", "registered", "parent", "candidate", "table", "erratum",
+})
+#: Optional: Analyses whose scale the review has not settled, left as they are and named in the erratum.
+_UNSETTLED_KEY: str = "unsettled"
+#: The engine's command, as its lineage entry and record name it (engine `effect_rescale.COMMAND`).
+RESCALE_COMMAND: str = "opengwasdb rescale-effects"
+#: The engine's record of every rescale a release holds, on its root manifest (engine `effect_rescale.RECORD`).
+RESCALE_RECORD: str = "effect_rescale"
+#: The reviewed table `rescale-effects` reads (engine `effect_rescale.TABLE_COLUMNS`).
+RESCALE_TABLE_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "basis", "stored_effect_scale", "n_cases", "n_controls", "source", "reason",
+)
+_RESCALE_BASES: frozenset[str] = frozenset({"undo_sd", "linear_0_1", "label_only"})
+_RESCALE_LINE_KEYS: frozenset[str] = frozenset({
+    "analysis_id", "basis", "factor", "from", "to", "source", "reason", "opengwasdb_version", "at",
+})
+#: Where the read-back samples by default: three 10 kb windows of well-imputed GRCh38 sequence.
+#: A Store whose variants miss them is given its own (`publish-correction --read-back`).
+READ_BACK_WINDOWS: tuple[str, ...] = ("1:109270000-109280000", "6:31000000-31010000", "19:44900000-44910000")
+#: How far a read-back SE or beta may sit from its parent's times the factor: twice the relative
+#: rounding of a `float16` SE, which the command rounds once more (ADR 0122).
+READ_BACK_RTOL: float = 2.0 ** -10
+
+
+@dataclass(frozen=True)
+class RescaleAcceptance:
+    """The owner's acceptance of one effect-scale correction (`load_acceptance`, RESCALE_ACCEPTANCE_SCHEMA).
+
+    `table` is the reviewed table `rescale-effects` read, as a path inside the Release Bundle and the
+    sha256 of its bytes (`table_file`).
+    """
+
+    path: Path
+    sha256: str
+    store_id: str
+    reason: str
+    approved: Mapping[str, Any]
+    registered: Release
+    parent: Release
+    candidate: Release
+    table_path: str
+    table_sha256: str
+    erratum: str
+    unsettled: tuple[str, ...] = ()
+    outcome: str = EFFECT_SCALE_CORRECTED
+
+    def table_file(self, bundle_root: Path) -> File:
+        """The table, which the bundle keeps: a relative path that stays inside `bundle_root`."""
+        relative = Path(self.table_path)
+        where = (bundle_root / relative).resolve()
+        if relative.is_absolute() or not where.is_relative_to(bundle_root.resolve()) or not where.is_file():
+            raise CorrectionReviewRefused(
+                f"the accepted table {self.table_path} is not a file inside the bundle {bundle_root}: the reviewed "
+                "table is kept in the Release Bundle")
+        return File(where, self.table_sha256)
+
+    def record(self) -> dict[str, Any]:
+        """What a Validation Record keeps of the acceptance, by value."""
+        def release(r: Release) -> dict[str, Any]:
+            return r.identity()
+
+        return {
+            "acceptance": {"path": str(self.path), "sha256": self.sha256},
+            "outcome": self.outcome,
+            "reason": self.reason,
+            "approved": dict(self.approved),
+            "registered": release(self.registered),
+            "parent": release(self.parent),
+            "candidate": release(self.candidate),
+            "erratum": self.erratum,
+            _UNSETTLED_KEY: list(self.unsettled),
+        }
+
+
+def _load_rescale(path: Path, data: bytes, document: Any) -> RescaleAcceptance:
+    where = str(path)
+    doc = _keys(document, _RESCALE_KEYS, where, optional=frozenset({_UNSETTLED_KEY}))
+    approved = _keys(doc["approved"], frozenset({"by", "at", "where"}), f"{where}.approved")
+    for key in ("by", "at", "where"):
+        _text(approved[key], f"{where}.approved.{key}")
+    table = _keys(doc["table"], _FILE_KEYS, f"{where}.table")
+    unsettled = doc.get(_UNSETTLED_KEY, [])
+    unsettled = () if unsettled == [] else _strings(unsettled, f"{where}.{_UNSETTLED_KEY}")
+    if len(set(unsettled)) != len(unsettled):
+        raise _refuse(f"{where}.{_UNSETTLED_KEY}", "names an Analysis twice")
+    return RescaleAcceptance(
+        path=path.resolve(),
+        sha256=hashlib.sha256(data).hexdigest(),
+        store_id=_text(doc["store_id"], f"{where}.store_id"),
+        reason=_text(doc["reason"], f"{where}.reason"),
+        approved=dict(approved),
+        registered=_release(doc["registered"], f"{where}.registered"),
+        parent=_release(doc["parent"], f"{where}.parent"),
+        candidate=_release(doc["candidate"], f"{where}.candidate"),
+        table_path=_text(table["path"], f"{where}.table.path"),
+        table_sha256=_sha256(table["sha256"], f"{where}.table.sha256"),
+        erratum=_text(doc["erratum"], f"{where}.erratum"),
+        unsettled=tuple(unsettled),
+    )
+
+
+def rescale_table(table: File) -> dict[str, dict[str, str]]:
+    """The accepted table's rows by Analysis id, from its accepted bytes: the engine's columns, each id once."""
+    import csv
+    import io
+
+    try:
+        text = table.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CorrectionReviewRefused(f"the table {table.path} is not UTF-8: {exc}") from exc
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
+    if tuple(reader.fieldnames or ()) != RESCALE_TABLE_COLUMNS:
+        raise CorrectionReviewRefused(
+            f"the table {table.path} has columns {reader.fieldnames}, not {list(RESCALE_TABLE_COLUMNS)}")
+    rows: dict[str, dict[str, str]] = {}
+    for row in reader:
+        values = {key: (value or "").strip() for key, value in row.items()}
+        if not values["analysis_id"] or values["analysis_id"] in rows:
+            raise CorrectionReviewRefused(f"the table {table.path} has a blank id or names {values['analysis_id']!r} twice")
+        rows[values["analysis_id"]] = values
+    if not rows:
+        raise CorrectionReviewRefused(f"the table {table.path} names no Analysis")
+    return rows
+
+
+@dataclass(frozen=True)
+class RescaleReview:
+    """What `review_rescale` verified: the candidate's identity and map, and the engine's new lines by id."""
+
+    candidate: dict[str, Any]
+    identity: dict[str, Any]
+    map: list[str]
+    infos: dict[str, dict[str, Any]]
+    lines: dict[str, Mapping[str, Any]]
+
+    @property
+    def factors(self) -> dict[str, float]:
+        return {aid: float(line["factor"]) for aid, line in self.lines.items()}
+
+    def summary(self) -> list[dict[str, Any]]:
+        """Each rescaled Analysis, its basis, factor and scale columns before and after, in physical order."""
+        order = {aid: i for i, aid in enumerate(self.map)}
+        return [{"analysis_id": aid, "basis": line["basis"], "factor": float(line["factor"]),
+                 "from": dict(line["from"]), "to": dict(line["to"])}
+                for aid, line in sorted(self.lines.items(), key=lambda item: order[item[0]])]
+
+
+def _rescale_line_problems(line: Any) -> list[str]:
+    """Why `line` is not one `rescale-effects` writes; empty when it is (engine `effect_rescale._is_line`)."""
+    if not isinstance(line, Mapping) or set(line) != _RESCALE_LINE_KEYS:
+        return [f"{line!r:.160} is not a line {RESCALE_COMMAND} writes, with exactly {sorted(_RESCALE_LINE_KEYS)}"]
+    problems: list[str] = []
+    factor = line["factor"]
+    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not 0 < factor < float("inf"):
+        problems.append(f"its factor {factor!r} is not a positive finite number")
+    if line["basis"] not in _RESCALE_BASES:
+        problems.append(f"its basis {line['basis']!r} is none of {sorted(_RESCALE_BASES)}")
+    elif line["basis"] == "label_only" and factor != 1.0:
+        problems.append(f"a label_only correction has factor 1, not {factor!r}")
+    for side in ("from", "to"):
+        if not isinstance(line[side], Mapping) or set(line[side]) != set(EFFECT_SCALE_COLUMNS):
+            problems.append(f"its {side!r} is not the scale columns {list(EFFECT_SCALE_COLUMNS)}")
+    for key in ("analysis_id", "source", "reason", "opengwasdb_version", "at"):
+        if not isinstance(line[key], str) or not line[key]:
+            problems.append(f"its {key} is {line[key]!r}, not a non-empty string")
+    return problems
+
+
+def rescale_lines(candidate: Mapping[str, Any], parent: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The lines of the candidate's `provenance.effect_rescale` that its parent does not hold.
+
+    The engine appends a run's lines after those the release already records, so the parent's
+    lines must be the record's first ones, unchanged. A missing record, or one not in the
+    engine's shape, refuses: the factor is read from the engine, never typed or derived here.
+    """
+    record = (candidate.get("provenance") or {}).get(RESCALE_RECORD)
+    if record is None:
+        raise CorrectionReviewRefused(
+            f"the candidate carries no provenance.{RESCALE_RECORD}: it is not a release {RESCALE_COMMAND} wrote, "
+            "and its factors cannot be read")
+    if (not isinstance(record, Mapping) or set(record) != {"command", "analyses"}
+            or record["command"] != RESCALE_COMMAND or not isinstance(record["analyses"], list)):
+        raise CorrectionReviewRefused(
+            f"the candidate's provenance.{RESCALE_RECORD} is {record!r:.200}, not the record {RESCALE_COMMAND} writes")
+    held = ((parent.get("provenance") or {}).get(RESCALE_RECORD) or {}).get("analyses") or []
+    lines = record["analyses"]
+    if lines[:len(held)] != list(held):
+        raise CorrectionReviewRefused(
+            f"the candidate's provenance.{RESCALE_RECORD} does not begin with its parent's {len(held)} line(s): a "
+            "rescale adds lines, and never changes or drops one")
+    new = lines[len(held):]
+    problems = [f"provenance.{RESCALE_RECORD} line {len(held) + i}: {p}"
+                for i, line in enumerate(new) for p in _rescale_line_problems(line)]
+    if problems:
+        raise CorrectionReviewRefused("; ".join(problems[:10]))
+    return new
+
+
+def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str, Mapping[str, str]]) -> list[str]:
+    """Where the engine's new lines and the accepted table disagree: the ids, and each line's basis, target
+    scale, counts, source and reason. A blank count in the table is the one the release already held."""
+    named = Counter(str(line["analysis_id"]) for line in lines)
+    found = [f"the engine's record names {aid} {n} times in one run" for aid, n in sorted(named.items()) if n > 1]
+    extra, absent = sorted(set(named) - set(table)), sorted(set(table) - set(named))
+    if extra:
+        found.append(f"the engine's record rescaled {extra[:10]}, which the accepted table does not name")
+    if absent:
+        found.append(f"the accepted table names {absent[:10]}, which the engine's record did not rescale")
+    for line in lines:
+        row = table.get(str(line["analysis_id"]))
+        if row is None:
+            continue
+        aid, after = line["analysis_id"], line["to"]
+        expected = {
+            "basis": (line["basis"], row["basis"]),
+            "stored_effect_scale": (after["stored_effect_scale"], row["stored_effect_scale"]),
+            "n_cases": (after["n_cases"], row["n_cases"] or line["from"]["n_cases"]),
+            "n_controls": (after["n_controls"], row["n_controls"] or line["from"]["n_controls"]),
+            "source": (line["source"], row["source"]),
+            "reason": (line["reason"], row["reason"]),
+        }
+        found += [f"{aid}: the engine's record has {field} {recorded!r}, the accepted table {accepted!r}"
+                  for field, (recorded, accepted) in expected.items() if recorded != accepted]
+    return found
+
+
+def _rescale_lineage_errors(candidate: Mapping[str, Any], parent: Mapping[str, Any], parent_fingerprint: Any,
+                            n_analyses: int) -> list[str]:
+    """The candidate's lineage is its parent's with exactly one `rescale-effects` step after it, keeping
+    every Analysis: a rescale stands alone (ADR 0046 §10), never beside an Increment or another change."""
+    held = (parent.get("provenance") or {}).get("lineage") or []
+    lineage = (candidate.get("provenance") or {}).get("lineage")
+    if not isinstance(lineage, list) or len(lineage) != len(held) + 1 or lineage[:-1] != list(held):
+        steps = [e.get("tool") for e in lineage[len(held):]] if isinstance(lineage, list) else lineage
+        return [f"the candidate's lineage is not its parent's with one {RESCALE_COMMAND} step after it: it adds "
+                f"{steps!r}"]
+    last = lineage[-1]
+    if not isinstance(last, Mapping):
+        return [f"the candidate's last lineage entry is {last!r}"]
+    found: list[str] = []
+    if last.get("tool") != RESCALE_COMMAND:
+        found.append(f"the candidate's last lineage step is {last.get('tool')!r}, not {RESCALE_COMMAND}")
+    if last.get("source_release_id") != parent.get("release_id"):
+        found.append(f"the candidate was rescaled from {last.get('source_release_id')!r}, not the live Store "
+                     f"{parent.get('release_id')!r}")
+    if dict(last.get("source_fingerprint") or {}) != dict(parent_fingerprint or {}):
+        found.append("the candidate's lineage records another fingerprint for its parent than the live Store's")
+    if last.get("added") or last.get("dropped") or last.get("increment_release_id") is not None:
+        found.append(f"the candidate's last step adds {last.get('added')!r}, drops {last.get('dropped')!r} or names "
+                     f"Increment {last.get('increment_release_id')!r}: an effect-scale correction stands alone "
+                     "(ADR 0046 §10), and an Increment is its own release")
+    if not last.get("n_analyses_before") == last.get("n_analyses_after") == n_analyses:
+        found.append(f"the candidate's last step records {last.get('n_analyses_before')!r} Analyses before and "
+                     f"{last.get('n_analyses_after')!r} after, not {n_analyses} both")
+    return found
+
+
+def review_rescale(acceptance: RescaleAcceptance, table: File, *, live: Path, staged: Path,
+                   runner: Runner | None = None) -> RescaleReview:
+    """Hold the live Store and the staged rescaled release to `acceptance` and its table.
+
+    Each release is read once, through `opengwasdb info --fingerprint --analysis-map`, side by
+    side; no content digest is taken, so no plane is read (the owner's ruling of 12 Dec 2026 on a
+    targeted repair: the file inventory, the rules that read what was written, and a read-back).
+    Raises `CorrectionReviewRefused` naming every disagreement found.
+    """
+    accepted = rescale_table(table)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {what: pool.submit(_info, path, what, runner) for what, path in
+                   (("live Store", live), ("candidate", staged))}
+        parent, candidate = futures["live Store"].result(), futures["candidate"].result()
+    found = [*_identity_errors(parent, acceptance.parent, "live Store"),
+             *_identity_errors(candidate, acceptance.candidate, "candidate")]
+    for what, info in (("live Store", parent), ("candidate", candidate)):
+        if info.get("store_id") != acceptance.store_id:
+            found.append(f"the {what} is Store {info.get('store_id')!r}, not {acceptance.store_id}")
+    if candidate.get("format_version") != parent.get("format_version"):
+        found.append(f"the candidate is format {candidate.get('format_version')!r}, not the live Store's "
+                     f"{parent.get('format_version')!r}")
+    if candidate.get("release_id") == parent.get("release_id"):
+        found.append("the candidate reuses its parent's release_id; a correction is a fresh release")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    ids = map_ids(parent, "live Store")
+    check_map(map_ids(candidate, "candidate"), ids, "candidate")
+    found += _rescale_lineage_errors(candidate, parent, parent.get("fingerprint"), len(ids))
+    others = {key for info in (parent, candidate) for key in (info.get("provenance") or {})} - {"lineage", RESCALE_RECORD}
+    moved = sorted(key for key in others if (parent.get("provenance") or {}).get(key)
+                   != (candidate.get("provenance") or {}).get(key))
+    if moved:
+        found.append(f"the candidate's provenance {moved} differs from its parent's: an effect-scale correction "
+                     "writes only its lineage step and its own record, and stands alone (ADR 0046 §10)")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    lines = rescale_lines(candidate, parent)
+    found += rescale_record_errors(lines, accepted)
+    unheld = sorted(set(accepted) - set(ids))
+    if unheld:
+        found.append(f"the accepted table names {unheld[:10]}, which the live Store does not hold")
+    unsettled = set(acceptance.unsettled)
+    if unsettled - set(ids) or unsettled & set(accepted):
+        found.append(f"the erratum's unsettled Analyses {sorted(unsettled)[:10]} must be held by the Store and left "
+                     "out of the table")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    return RescaleReview(candidate=candidate, identity=acceptance.candidate.identity(), map=ids,
+                         infos={"parent": parent, "candidate": candidate},
+                         lines={str(line["analysis_id"]): line for line in lines})
+
+
+#: A release's own `analyses.tsv`: its header, and its rows by Analysis id (`publish_correction.physical_table`).
+PhysicalTable = tuple[Sequence[str], Mapping[str, Mapping[str, str]]]
+
+
+def rescale_row_errors(parent: PhysicalTable, candidate: PhysicalTable, review: RescaleReview) -> list[str]:
+    """Where the rescaled release's `analyses.tsv` differs from its parent's other than as the engine's record says.
+
+    The header is the parent's, with any scale column it lacked appended in the engine's order, as
+    the engine appends a column (engine `model.analyses.write_analysis_columns`). A rescaled row's
+    scale columns are its line's `to`, after a `from` that is the parent's; every other cell, and
+    every cell of every other Analysis, is the parent's, and an appended column is blank there.
+    """
+    (parent_header, parent_rows), (header, rows) = parent, candidate
+    expected_header = [*parent_header, *(c for c in EFFECT_SCALE_COLUMNS if c not in parent_header)]
+    if list(header) != expected_header:
+        extra = [c for c in header if c not in expected_header]
+        return [f"the candidate's analyses.tsv header is not its parent's with only the scale columns the engine "
+                f"writes appended: it adds {extra or 'them in another order'} and lacks "
+                f"{[c for c in expected_header if c not in header]}"]
+    if sorted(rows) != sorted(review.map) or sorted(parent_rows) != sorted(review.map):
+        return ["the analyses.tsv of the candidate or its parent does not hold the Analyses its Analysis map names"]
+    found: list[str] = []
+    for aid in review.map:
+        before, after, line = parent_rows[aid], rows[aid], review.lines.get(aid)
+        for column in header:
+            held = before.get(column, "") or ""
+            if line is not None and column in EFFECT_SCALE_COLUMNS:
+                if held != line["from"][column]:
+                    found.append(f"{aid}'s {column} is {held!r} in the parent, but the engine's record says it "
+                                 f"was {line['from'][column]!r}")
+                wanted = line["to"][column]
+            else:
+                wanted = held
+            if (after.get(column, "") or "") != wanted:
+                found.append(f"{aid}'s {column} is {after.get(column)!r} in the candidate, not {wanted!r}: an "
+                             f"effect-scale correction changes only the scale columns of the Analyses it names")
+    return found
+
+
+def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence[str],
+              runner: Runner | None = None) -> dict[str, Any]:
+    """Ask both releases the same regional PheWAS and compare every cell; the counts compared.
+
+    Through the engine's own query (`opengwasdb query-range-phewas --format json`), each window
+    once per release. A rescaled Analysis's Z and EAF are its parent's, and its SE and beta its
+    parent's times the factor, to `READ_BACK_RTOL`; every other Analysis's cells are its parent's
+    exactly. The same associations must come back from both. A sample with no cell of a rescaled
+    Analysis, or of another where there is one, proves nothing and refuses.
+    """
+    from ogstores.store_info import run_engine
+
+    def query(store: Path, window: str) -> list[Mapping[str, Any]]:
+        import json
+
+        chromosome, _, span = window.rpartition(":")
+        start, _, end = span.partition("-")
+        if not chromosome or not start.isdigit() or not end.isdigit():
+            raise CorrectionReviewRefused(f"the read-back window {window!r} is not CHROM:START-END")
+        argv = ["opengwasdb", "query-range-phewas", str(store), chromosome, start, end, "--format", "json"]
+        result = run_engine(argv, runner)
+        try:
+            rows = json.loads(result.stdout) if result.returncode == 0 else None
+        except json.JSONDecodeError:
+            rows = None
+        if not isinstance(rows, list):
+            raise CorrectionReviewRefused(f"the read-back `{' '.join(argv)}` failed: "
+                                          f"{(result.stderr or result.stdout).strip()[-500:]}")
+        return rows
+
+    with ThreadPoolExecutor(max_workers=min(8, 2 * len(windows) or 1)) as pool:
+        answers = {(which, w): pool.submit(query, path, w) for which, path in (("parent", live), ("candidate", staged))
+                   for w in windows}
+        read = {key: future.result() for key, future in answers.items()}
+    factors = review.factors
+    counts = {"rescaled": 0, "unchanged": 0}
+    found: list[str] = []
+    for window in windows:
+        before = {(r.get("variant_index"), r.get("analysis_index")): r for r in read[("parent", window)]}
+        after = {(r.get("variant_index"), r.get("analysis_index")): r for r in read[("candidate", window)]}
+        if set(before) != set(after):
+            found.append(f"the read-back of {window} returns {len(after)} associations from the candidate and "
+                         f"{len(before)} from its parent, not the same ones")
+            continue
+        for key in sorted(before, key=str):
+            index = key[1]
+            if not isinstance(index, int) or not 0 <= index < len(review.map):
+                found.append(f"the read-back of {window} names analysis_index {index!r}, outside the map")
+                continue
+            aid = review.map[index]
+            problem = _cell_problem(before[key], after[key], factors.get(aid))
+            if problem:
+                found.append(f"the read-back of {window}: {aid} at variant {key[0]}: {problem}")
+            elif _finite(after[key].get("se")):
+                counts["rescaled" if aid in factors else "unchanged"] += 1
+    if found:
+        raise CorrectionReviewRefused("; ".join(found[:10]) + (f"; and {len(found) - 10} more" if len(found) > 10 else ""))
+    if not counts["rescaled"]:
+        raise CorrectionReviewRefused(
+            f"the read-back of {list(windows)} saw no declared Analysis's stored SE, so it proves nothing of the "
+            "rescale: name windows that hold its variants (`--read-back CHROM:START-END`)")
+    if not counts["unchanged"] and len(factors) < len(review.map):
+        raise CorrectionReviewRefused(
+            f"the read-back of {list(windows)} saw no undeclared Analysis's stored SE, so it proves nothing of the "
+            "Analyses left as they were: name windows that hold their variants")
+    return {"windows": list(windows), "cells": counts, "rtol": READ_BACK_RTOL}
+
+
+def _finite(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) != float("inf")
+
+
+def _cell_problem(before: Mapping[str, Any], after: Mapping[str, Any], factor: float | None) -> str | None:
+    """Why one cell of the candidate is not its parent's (times `factor`, for a rescaled Analysis); None when it is."""
+    same = ("z", "eaf") if factor is not None else ("z", "se", "beta", "eaf")
+    for key in same:
+        if before.get(key) != after.get(key):
+            return f"{key} is {after.get(key)!r}, its parent's {before.get(key)!r}"
+    if factor is None:
+        return None
+    for key in ("se", "beta"):
+        old, new = before.get(key), after.get(key)
+        if old is None and new is None:
+            continue
+        if not (_finite(old) and _finite(new)):
+            return f"{key} is {new!r} where its parent's is {old!r}"
+        wanted = old * factor
+        if abs(new - wanted) > max(READ_BACK_RTOL * abs(wanted), 2.0 ** -24):
+            return f"{key} is {new!r}, not its parent's {old!r} times {factor!r} ({wanted!r})"
+    return None
+
+
+def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[str, str]:
+    """The bundle's `analyses.tsv` as it is, and with each rescaled Analysis's scale columns corrected.
+
+    Only the scale columns the bundle carries change; its header never does (a column only the
+    engine writes, `original_sd_dispersion`, stays the Store's). Each cell must be the parent's
+    value (`from`), and becomes the corrected one (`to`), or already be the corrected one: rows
+    written before a run that stopped short of its marker, or by hand. Any other value means the
+    bundle does not describe the parent, and refuses. Every other byte is kept.
+    """
+    text = b.analyses_path.read_text(encoding="utf-8")
+    records = text.split("\n")
+    header = records[0].split("\t")
+    at = {column: header.index(column) for column in EFFECT_SCALE_COLUMNS if column in header}
+    if "analysis_id" not in header:
+        raise CorrectionReviewRefused(f"{b.analyses_path} has no analysis_id column")
+    at_id = header.index("analysis_id")
+    at_excluded = header.index("exclude_from_build") if "exclude_from_build" in header else None
+    found: list[str] = []
+    seen: set[str] = set()
+    for number, record in enumerate(records[1:], 1):
+        fields = record.split("\t")
+        if len(fields) != len(header):
+            continue
+        aid = fields[at_id]
+        line = review.lines.get(aid)
+        if line is None or (at_excluded is not None and fields[at_excluded].strip().lower() in {"true", "1", "yes"}):
+            continue
+        seen.add(aid)
+        for column, index in at.items():
+            held, was, now = fields[index], line["from"][column], line["to"][column]
+            if held == now:
+                continue
+            if held != was:
+                found.append(f"{aid}'s {column} in analyses.tsv is {held!r}: neither its parent's {was!r} nor the "
+                             f"corrected {now!r}, so the bundle does not describe the release it corrects")
+            fields[index] = now
+        records[number] = "\t".join(fields)
+    missing = sorted(set(review.lines) - seen)
+    if missing:
+        found.append(f"analyses.tsv has no active row for the rescaled {missing[:10]}")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found[:10]))
+    return text, "\n".join(records)
+
+
 __all__ = [
     "ACCEPTANCE_SCHEMA", "Acceptance", "Agreement", "COPIED_COLUMNS", "DECIDED_COLUMN", "CorrectionReviewRefused", "File", "Link", "PhysicalRows", "Release",
     "Review", "SAMPLE_SIZE_EXCLUSION_COLUMN", "UnrecordedExclusion", "bundle_agreement", "bundle_errors", "registered_parent", "stores_n", "check_map", "drop_ids", "expected_map",
     "judge_findings", "load_acceptance", "manifest_ids", "map_ids", "proof_errors", "review", "DEFERRED",
+    "EFFECT_SCALE_COLUMNS", "EFFECT_SCALE_CORRECTED", "READ_BACK_WINDOWS", "RESCALE_ACCEPTANCE_SCHEMA",
+    "RescaleAcceptance", "RescaleReview", "read_back", "rescale_lines", "rescale_record_errors", "rescale_row_errors",
+    "rescale_table", "rescaled_bundle_text", "review_rescale",
 ]

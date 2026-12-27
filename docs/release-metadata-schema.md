@@ -953,6 +953,14 @@ workflow specification's "The Release Status a Validation Record gives"). A `can
 | `rewrite.source_release_id`, `rewrite.source_format_version` | Yes, in the block | The replaced release's, as `opengwasdb info --format json` reported them before it was replaced. |
 | `rewrite.deviations` | Yes, in the block | The deviations the conversion records that `validate` reported, as rule names: the rules of its warnings. Empty for a 0.2.3 rewrite, which records none. A rebuild from source clears them. |
 | `rewrite.carried_warnings` | Yes, in the block | The messages of warnings the replaced Validation Record carried unchanged and the staged release still reports, apart from the deviations. Empty when it carried none. |
+| `correction` | No | Written when the published release is a same-ID correction published by `pixi run publish-correction` (#626, ADR 0045's amendment; ADR 0046 §10). The same block is in the completion register record. It carries the acceptance by value, the review's summary, `producer: correction`, the step record, the staged path, the published and replaced `release_id`s, the carried warnings, the deviations and the sha256 of the two derived `work/` files. The rows below are the keys an effect-scale correction adds. |
+| `correction.outcome` | Effect-scale only | `effect_scale_corrected`. |
+| `correction.table` | Effect-scale only | The reviewed table `opengwasdb rescale-effects` read, kept in the bundle, as `{path, sha256}`; the acceptance binds the same sha256. |
+| `correction.rescaled` | Effect-scale only | Each rescaled Analysis, in physical order: `analysis_id`, `basis`, `factor` and its scale columns `from` and `to`, as the engine recorded them in `provenance.effect_rescale`. |
+| `correction.read_back` | Effect-scale only | What the read-back compared: its `windows`, the `cells` of rescaled and unchanged Analyses it saw, and the tolerance `rtol`. |
+| `correction.validation` | Effect-scale only | Why no `validate` ran: the engine proved what it wrote and the registry checked the inventory, the rows and the record and read a sample back (owner, 12 Dec 2026). `status` and `warnings` are the replaced record's. |
+| `correction.bundle_analyses_sha256` | Effect-scale only | The bundle's `analyses.tsv` sha256 `before` and `after` its rescaled rows were corrected. |
+| `correction.unsettled` | Effect-scale only | Analyses whose scale the review left unsettled, named in the erratum, unchanged. |
 | `acceptance` | No | The accepted bundle's Phase B acceptance evidence, kept apart from this run's findings (#195). See above for when `register` writes it. Absent when there is none to keep. |
 | `acceptance.recorded_at` | Yes, in the block | The candidate record's own `validated_at`. |
 | `acceptance.commit` | Yes, in the block | The commit the candidate record came from, or `null` when the file was untracked or modified since its last commit, so no commit describes it. |
@@ -985,6 +993,20 @@ describes one check and cannot override the record: a record reads
 `status: failed` precisely when a check failed, and publishing the passing check
 in its place is the "wrong answer that looks like a right answer" CONTRIBUTING
 names as the worst outcome.
+
+**An effect-scale correction's rows (#643, ADR 0046 §10).** A published bundle's
+`analyses.tsv` also changes when `pixi run publish-correction` publishes an
+effect-scale correction. For each Analysis the engine rescaled, the scale
+columns the bundle carries (`stored_effect_scale`, `original_effect_scale`,
+`original_sd`, `original_sd_method`, `sample_size_kind`, `n_cases`,
+`n_controls`) take the corrected values from the engine's record; every other
+cell and the header stay as they were. `original_sd_dispersion`, which the
+engine writes into the Store, is not a bundle column, and it is compared only
+where both tables hold it. The reviewed table the engine read is kept at
+`corrections/<name>.tsv`, with the engine's columns `analysis_id basis
+stored_effect_scale n_cases n_controls source reason`, and the acceptance
+binds it by sha256. `sidecars/sd_estimation.tsv` is left as the build
+recorded it.
 
 ## Increment Bundles
 
@@ -1039,7 +1061,7 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 | `erratum` | When a drop has `defect: true` | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005). |
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
-| `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). |
+| `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). The third outcome, `effect_scale_corrected`, is never declared here: it is its own release (ADR 0046 §10), published by `publish-correction` from a table kept under the bundle's `corrections/`. |
 | `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. When its fold changed the bundle's generated not-imputed declaration, `not_imputed: {sha256_before, removed, sha256_after}` too: the binding it replaced, the named Analyses its drops took out, and the binding it left (`null` once the last name went). The register record's `increments` entry carries the same; see [Not-imputed table](spec/store-release-workflow.md#not-imputed-table) (#618). |
 
 `content_sha256` is `ogstores.increment.content_sha256`: the sha256 of a
