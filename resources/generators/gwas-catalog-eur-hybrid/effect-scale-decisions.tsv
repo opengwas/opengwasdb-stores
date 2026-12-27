@@ -28,6 +28,7 @@ GCST005327	sd	se_from_p			owner's decision, 27 December 2026 (#643): the publish
 GCST005527	log_or				PMID 23143594; owner's decision, 27 December 2026 (#643)	admitted as given: logistic per dataset, meta-analysed; file has OR and CI consistent with beta; counts: unknown: the file is a subset of the 10,588/22,806; N k(1-k) from SE ~1734
 GCST005528	log_or				PMID 23603761; owner's decision, 27 December 2026 (#643)	admitted as given: logistic regression with PCs; counts: unknown: the file is a subset of the 2,816/13,056; N k(1-k) from SE ~696
 GCST005529	log_or	linear_0_1	10619	15145	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: case and control counts published with the dataset	linear on 0/1: implied SD is 0.955 of sqrt(k(1-k)) (ADR 0046 s9)
+GCST005626	log_or	blank_chromosome_x			owner's decision, 27 December 2026 (#640)	betas in the odds ratio column on chromosome X: 60,413 of 139,201 rows are negative
 GCST005902	log_or	linear_0_1	113769	208811	PMID 29662059	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST005903	log_or	linear_0_1	8276	209308	PMID 29662059	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST005904	log_or	linear_0_1	30603	143916	PMID 29662059	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
