@@ -1050,7 +1050,9 @@ TIER_COPY_RTOL: float = 1e-6
 #: At most this many engine queries run at once during the read-back.
 READ_BACK_WORKERS: int = 4
 #: How far a read-back SE or beta may sit from its parent's times the factor: twice the relative
-#: rounding of a `float16` SE, which the command rounds once more (ADR 0122).
+#: rounding of a `float16` SE, which the command rounds once more (ADR 0122). A residual SE plane
+#: (`int8_residual`, OGS-00009) is rescaled by moving each intercept, not by re-rounding its cells: its
+#: decoded SEs came within 3.5e-7 of the parent's times the factor over 365,107 cells (27 Dec 2026).
 READ_BACK_RTOL: float = 2.0 ** -10
 
 
