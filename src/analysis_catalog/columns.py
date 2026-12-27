@@ -110,6 +110,10 @@ DERIVED_COLUMNS: dict[str, str] = {
     "ancestry_category": "TEXT",
     # 1 when the Release Manifest had no `analysis_label` and `source_label` stands in for it.
     "label_from_source": "INTEGER NOT NULL CHECK (label_from_source IN (0, 1))",
+    # What the stored scale means where a recorded effect-scale correction says more than its code
+    # (`policy.effect_scale_notes`): "per SD, estimated from the study's SEs" for an Analysis whose latest
+    # correction divided it by the SD its own SEs imply (`divide_sd`, #643); NULL otherwise.
+    "effect_scale_note": "TEXT",
 }
 
 ANALYSIS_COLUMNS: dict[str, str] = {

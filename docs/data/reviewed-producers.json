@@ -3,6 +3,22 @@
   "reviews": [
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
+      "engine_commit": "d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe",
+      "reviewed": "opengwas/opengwasdb v0.47.0 (d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe, merged by opengwas/opengwasdb#616) descends from v0.45.0 (f78ef45b5f32b0701c596bbcf5c823a2dcf6efe1), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.45.0 are a test for an interrupt as a pool settles (#614, v0.45.1), a build or splice that refuses an Analysis with no admitted association and a validation rule that holds a release to the same (#615, v0.46.0), and `rescale-effects` for an Analysis declared standardised that no build divided, including residual SE planes (#616, v0.47.0).",
+      "evidence": [
+        "Checked by comparing the code, not by a new independent review of the completion code: every file in opengwasdb/completion/ and opengwasdb/model/, and layouts/hybrid/splice_reference_n.py, is byte-identical between f78ef45b5f32b0701c596bbcf5c823a2dcf6efe1 and d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe (`git diff --quiet v0.45.0 v0.47.0 -- opengwasdb/completion opengwasdb/model opengwasdb/layouts/hybrid/splice_reference_n.py`). The Dense and Hybrid builders change only where Admission's counts are returned: each now passes them through `require_associations`, which returns them unchanged or raises.",
+        "The owner (Gibran Hemani, explodecomputer) confirmed this receipt on 27 December 2026, on that evidence, at https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8128429638: it rests on the byte-identical completion code, and nothing was read again under 0.47.0 for it.",
+        "opengwas/opengwasdb v0.47.0 passed its CI (https://github.com/opengwas/opengwasdb/pull/616)."
+      ],
+      "recorded": "2026-12-27",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-27",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8128429638"
+      }
+    },
+    {
+      "rule": "opengwasdb.completion.reference-n.largest-stored-n",
       "engine_commit": "f78ef45b5f32b0701c596bbcf5c823a2dcf6efe1",
       "reviewed": "opengwas/opengwasdb v0.45.0 (f78ef45b5f32b0701c596bbcf5c823a2dcf6efe1, merged by opengwas/opengwasdb#611) descends from v0.42.0 (44931240dbf8ff257fc2dfef589e7b7701666ed4), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.42.0 are completion panels built from Pan-UKB LD (opengwas/opengwasdb#606), a benchmark harness (#607), `rescale-effects` (#610, v0.44.0), a cap on pool size where a worker pool could hang as it closed (#612, v0.44.1), and columns that say whose allele frequencies an Analysis holds and what its effect-consistency scan found (#611, v0.45.0).",
       "evidence": [
@@ -10,7 +26,12 @@
         "The owner (Gibran Hemani) confirmed this receipt on 27 December 2026, on that evidence, for https://github.com/opengwas/opengwasdb-stores/issues/643.",
         "opengwas/opengwasdb v0.45.0 passed its CI (https://github.com/opengwas/opengwasdb/pull/611), after independent spec and standards reviews of the changes to the splice and builders."
       ],
-      "recorded": "2026-12-27"
+      "recorded": "2026-12-27",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-27",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8128429638"
+      }
     },
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
@@ -21,7 +42,12 @@
         "The owner (Gibran Hemani) confirmed this receipt on 25 December 2026, on that evidence, for https://github.com/opengwas/opengwasdb-stores/issues/627.",
         "opengwas/opengwasdb v0.42.0 passed its CI and the release's full suite (https://github.com/opengwas/opengwasdb/pull/605)."
       ],
-      "recorded": "2026-12-25"
+      "recorded": "2026-12-25",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-25",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/627#issuecomment-8074172835"
+      }
     },
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
@@ -32,7 +58,12 @@
         "The lock (pixi.lock) moved to v0.40.0 for opengwas/opengwasdb-stores#618 when opengwas/opengwasdb#579 merged. That the rule is still applied was checked from the release's changelog fragments and by comparing the code, not by a new independent review of the completion code: completion/precision.py, completion/r2_score.py and model/sample_size.py are byte-identical between 13d21ff49fc0b5f370c8e4158c95580d9446a634 and 6a6f4845e05626618f764d03e78133b3e8d5a015, and model/analyses.py adds only owes_orientation_record. The owner (Gibran Hemani) confirmed this receipt on 24 December 2026, on that evidence, for opengwas/opengwasdb#579.",
         "Earlier detached checks, of 13d21ff49fc0b5f370c8e4158c95580d9446a634: 314 of opengwasdb's tests ran detached against that merge."
       ],
-      "recorded": "2026-12-18"
+      "recorded": "2026-12-18",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-18",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/627#issuecomment-7826143054"
+      }
     }
   ]
 }
