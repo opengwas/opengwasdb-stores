@@ -218,6 +218,10 @@ def analysis_id(path: Path) -> str:
 def eaf_source(path: Path, sha256: str) -> str:
     """`reference_panel` when `path`, with digest `sha256`, is a file filled from the panel; blank otherwise.
 
+    Filled wholly or, with ``--fill-gaps``, on the rows that reported none (``fill_gaps: true``):
+    either way some of its frequencies are the panel's, and the engine has only `study` and
+    `reference_panel`, so a partly filled file is `reference_panel` too (#640).
+
     What a release renders as the Analysis's `eaf_source`, where a blank cell is the
     study's own frequencies (opengwasdb ADR 0123). The record beside a filled file
     names its digest and where its frequencies came from, so a file with no record,

@@ -78,6 +78,7 @@ class DecisionFixture:
 
     def __init__(self, root: Path, *, repairs: dict[str, str] | None = None,
                  panel: tuple[str, ...] = (), no_ancestry: tuple[str, ...] = (),
+                 fill_gaps: tuple[str, ...] = (),
                  outcomes: dict[str, dict] | None = None) -> None:
         self.fixture = FixtureBuilder(root).build(freeze=False)
         acq = self.fixture.acquisition_manifest_path
@@ -100,7 +101,10 @@ class DecisionFixture:
             if row["source_analysis_id"] in panel:
                 data = Path(row["location"])
                 record = {"analysis_id": row["source_analysis_id"], "frequency_source": PANEL_ID,
-                          "panel_id": PANEL_ID, "output_file": str(data), "output_sha256": _sha256(data)}
+                          "panel_id": PANEL_ID, "output_file": str(data), "output_sha256": _sha256(data),
+                          # `panel-frequency --fill-gaps` (#649): the file's own frequencies kept, marked
+                          # `reported`; the panel's on the rows without one, under the same record fields.
+                          "fill_gaps": row["source_analysis_id"] in fill_gaps}
                 data.with_name(data.name.removesuffix(".h.tsv.gz") + ".frequency.json").write_text(
                     json.dumps(record), encoding="utf-8")
         if no_ancestry:
@@ -319,6 +323,19 @@ class EffectScaleDecisionTests(unittest.TestCase):
         ancestry = {r["analysis_id"]: r for r in _read_tsv(panel.fixture.registry_root / STORE_ID
                                                             / "sidecars/ancestry.tsv")}
         self.assertEqual(ancestry["GCST90000001"]["gate_reason"], "panel_frequencies")
+
+    def test_a_partly_filled_source_is_the_panels_as_a_wholly_filled_one_is(self) -> None:
+        """Some of its frequencies are the panel's, and the engine has two values, so it never claims
+        the study's own: the publication's ancestry, the reference-MAF SD and the 1% floor (#640)."""
+        partly = self.fixture(panel=("GCST90000001",), fill_gaps=("GCST90000001",))
+        analyses, header, manifest = partly.run()
+        self.assertEqual(header, [*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS])
+        request = {r["analysis_id"]: r for r in manifest}["GCST90000001"]
+        self.assertEqual((request["eaf_source"], request["assigned_ancestry"], request["original_sd_method"],
+                          request["maf_threshold"]), ("reference_panel", "EUR", "estimated_from_reference_maf", "0.01"))
+        row = analyses["GCST90000001"]
+        self.assertEqual((row["eaf_source"], row["assigned_ancestry"], row["ancestry_assignment_method"],
+                          row["maf_threshold"]), ("reference_panel", "EUR", "source_trusted_no_af", "0.01"))
 
     # -- refusals --------------------------------------------------------------------------
 
