@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
+import importlib.metadata
 import json
 import shutil
 import tempfile
@@ -51,6 +53,9 @@ from manifest_generation.source_inventory import read_inventory
 from manifest_generation.source_repair import REPAIRS
 from ogstores import amendment, bundle
 from manifest_generation.providers.gwas_catalog import derive_effect_scale_decisions
+
+#: The engine the stand-in resolver reports, as every fresh record does.
+TOOL_VERSION = importlib.metadata.version("opengwasdb")
 
 from test_phase_b_candidate import (  # sibling suite's fixture helpers
     FROZEN_AT,
@@ -368,6 +373,50 @@ class EffectScaleDecisionTests(unittest.TestCase):
         analyses, _, _ = quiet.run()
         self.assertEqual(analyses["GCST90000002"]["exclude_from_build"], "")
 
+    def test_a_record_without_hits_counts_is_held_as_not_measured_unless_published_on_it(self) -> None:
+        """Not measured is never a pass (#643), whatever build wrote the record and whatever a hits
+        decision says: an Analysis new to the Store is held, an older engine's record included. Only
+        the record the published Analysis was admitted on stands without the counts."""
+        unmeasured = {"sd": 0.8, "sd_dispersion": 0.05, "hits_measured": False}
+        for name, outcome, decided in (("fresh", unmeasured, False), ("decided", unmeasured, True),
+                                       ("older", {**unmeasured, "opengwasdb_version": "0.14.1"}, False),
+                                       ("null", {"sd": 0.8, "sd_dispersion": 0.05, "hits_disagree": None}, False)):
+            with self.subTest(name=name):
+                held = self.fixture(name, outcomes={"GCST90000002": outcome})
+                if decided:
+                    held.policy("hits_decisions", "analysis_id\tsource\treason\n", "GCST90000002\tPMID 4\tr\n")
+                analyses, _, _ = held.run()
+                row = analyses["GCST90000002"]
+                self.assertEqual(row["exclude_from_build"], "true")
+                self.assertIn("hits_not_measured", row["inclusion_reason"])
+                self.assertIn("new to the Store", row["inclusion_reason"])
+                self.assertIn(f"opengwasdb {outcome.get('opengwasdb_version', TOOL_VERSION)}", row["inclusion_reason"])
+                exclusions = {r["analysis_id"]: r for r in _read_tsv(held.fixture.registry_root / STORE_ID
+                                                                      / "sidecars/exclusions.tsv")}
+                self.assertEqual((exclusions["GCST90000002"]["reason"], exclusions["GCST90000002"]["category"]),
+                                 ("hits_not_measured", "resolution"))
+                self.assertEqual({a for a, r in analyses.items() if "hits_not_measured" in r["inclusion_reason"]},
+                                 {"GCST90000002"})
+
+    def test_the_published_record_of_each_admitted_analysis_is_read_from_its_receipt(self) -> None:
+        """admitted_fingerprints: each Analysis the registered Store admits, and the fingerprint of the
+        record its receipt names; none for an excluded one, and none from a receipt whose bytes moved."""
+        from manifest_generation.generate_candidate import admitted_fingerprints
+
+        published = self.fixture("published")
+        analyses, _, _ = published.run()
+        registry = published.fixture.registry_root
+        release = yaml.safe_load((registry / STORE_ID / "release.yaml").read_text())
+        receipt_path = Path(release["source_snapshot"]["resolver_receipt"])
+        receipt = json.loads(receipt_path.read_text())
+        admitted = {a for a, r in analyses.items() if r["exclude_from_build"] != "true"}
+        self.assertTrue(admitted and admitted != set(analyses))
+        self.assertEqual(admitted_fingerprints(STORE_ID, registry),
+                         {a: receipt["records"][a]["fingerprint_digest"] for a in admitted})
+        self.assertEqual(admitted_fingerprints("OGS-99999", registry), {})
+        receipt_path.write_text(receipt_path.read_text() + "\n")
+        self.assertEqual(admitted_fingerprints(STORE_ID, registry), {})
+
     # -- the LD panel's frequencies --------------------------------------------------------
 
     def test_a_panel_filled_source_is_resolved_and_emitted_as_the_panels(self) -> None:
@@ -510,6 +559,8 @@ class EffectScaleDecisionTests(unittest.TestCase):
             ("GCST90000004\tlog_or\tround_it\t\t\tPMID\tr\n", "repair must be blank or one of"),
             ("GCST90000004\tsd\tlinear_0_1\t3\t5\tPMID\tr\n", "gives log odds, so its scale is log_or"),
             ("GCST90000004\tlog_or\tneff_z_to_log_or\t\t\tPMID\tr\n", "needs the case and control counts"),
+            ("GCST90000004\tsd\tper_genotype_sd_standardised\t3\t5\tPMID\tr\n", "gives log odds"),
+            ("GCST90000004\tlog_or\tper_genotype_sd_lmor\t\t\tPMID\tr\n", "needs the case and control counts"),
             ("GCST90000004\tlog_or\t\t30\t\tPMID\tr\n", "both blank or both given"),
             ("GCST90000004\tlog_or\t\t0\t5\tPMID\tr\n", "n_cases must be a positive whole number"),
             ("GCST90000004\tlog_or\t\t\t\t\tr\n", "source must be non-empty"),
@@ -621,24 +672,33 @@ class CommittedTablesTests(unittest.TestCase):
                 document["release_policy"][key] = self.ROOT + name
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
-        self.assertEqual(len(config.effect_scale_decisions), 246)
+        self.assertEqual(len(config.effect_scale_decisions), 308)
         self.assertEqual(len(config.hits_decisions), 38)
-        self.assertEqual(len(config.reviewed_exclusions), 49)
+        self.assertEqual(len(config.reviewed_exclusions), 51)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
         self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
         self.assertEqual(release["release_policy"]["hits_decisions"], self.ROOT + "hits-decisions.tsv")
         self.assertEqual(release["release_policy"]["reviewed_exclusions"], self.ROOT + "reviewed-exclusions.tsv")
 
     def test_the_owners_removals_are_all_excluded_and_decided_nowhere_else(self) -> None:
-        """The 16 removals of the paper review and the 33 included joint tests (#643)."""
+        """The 16 removals of the paper review, the 2 of the genotype-SD review and the 33 included
+        joint tests (#643)."""
         excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
-        review = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/published.tsv")
+        review = (_read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/published.tsv")
+                  + [r for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/genotype-sd.tsv")
+                     if r["set"] == "published"])
         removals = {r["analysis_id"] for r in review if r["owner_decision"].split(" ")[0] in
                     ("remove", "remove_until_settled")}
-        published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
-        joint = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "p-value-tests.tsv")
-                 if r["p_value_test"] == "joint_2df" and published[r["analysis_id"]]["exclude_from_build"] != "true"}
-        self.assertEqual((len(removals), len(joint)), (16, 33))
+        # The owner's 33, frozen as reviewed on 27 December: each declared a joint test, and the two
+        # other joint tests already excluded then (no build-eligible rows) (#643).
+        frozen = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/joint-tests.tsv")
+        joint = {r["analysis_id"] for r in frozen}
+        declared = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "p-value-tests.tsv")
+                    if r["p_value_test"] == "joint_2df"}
+        self.assertEqual({(r["owner_decision"], r["decided"]) for r in frozen}, {("remove", "2026-12-27")})
+        self.assertEqual(declared - joint, {"GCST90016585", "GCST90016590"})
+        self.assertEqual((len(removals), len(joint)), (18, 33))
+        self.assertLessEqual({"GCST90292553", "GCST90841466"}, removals)
         self.assertEqual(set(excluded), removals | joint)
         self.assertIn("GCST90809398", excluded)  # the joint test the review saw readmitted
         decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
@@ -646,23 +706,110 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertFalse(set(excluded) & (set(decided) | {r["analysis_id"] for r in hits}))
 
     def test_every_analysis_of_the_sd_review_is_decided_once_with_its_reviewed_scale_and_counts(self) -> None:
-        """The 187 the owner reviewed on 26 December: 184 rescaled, three rebuilt from source; the
-        paper review's rebuilds (Wen's six) override the scale they were approved at (#643)."""
+        """The 187 the owner reviewed on 26 December: 184 rescaled, two rebuilt from source and one
+        removed; the paper review's rebuilds (Wen's six) override the scale they were approved at (#643)."""
         decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
         reviewed = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/sd-labelled.tsv")
         rebuilt = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/published.tsv")
                    if r["owner_decision"].startswith("rebuild:")}
         self.assertEqual(len(reviewed), 187)
         for row in reviewed:
-            decision = decided[row["analysis_id"]]
-            if row["analysis_id"] in rebuilt:
+            if row["analysis_id"] in rebuilt or row["analysis_id"] in excluded:
                 continue
+            decision = decided[row["analysis_id"]]
             self.assertEqual((decision.scale, decision.n_cases, decision.n_controls),
                              (row["scale"], row["n_cases"], row["n_controls"]), row["analysis_id"])
-        self.assertEqual({a: (decided[a].scale, decided[a].repair) for a in
-                          ("GCST90295971", "GCST90827693", "GCST90292553")},
-                         {"GCST90295971": ("log_hazard", ""), "GCST90827693": ("log_hazard", ""),
-                          "GCST90292553": ("log_hazard", "per_genotype_sd")})
+        self.assertEqual({a: (decided[a].scale, decided[a].repair) for a in ("GCST90295971", "GCST90827693")},
+                         {"GCST90295971": ("log_hazard", ""), "GCST90827693": ("log_hazard", "")})
+        self.assertIn("GCST90292553", excluded)
+
+    def test_the_counted_repairs_are_one_list(self) -> None:
+        """The copies' contract names them; the repair tool and the decisions' log-odds rule read it."""
+        from manifest_generation import p_value_tests, source_repair
+
+        self.assertEqual(source_repair.COUNTED, tuple(bundle.COUNTED_REPAIRS))
+        self.assertEqual(p_value_tests._LOG_ODDS_REPAIRS, frozenset(bundle.COUNTED_REPAIRS))
+        self.assertLessEqual(set(bundle.COUNTED_REPAIRS), set(REPAIRS))
+
+    def test_the_rounded_ses_are_rebuilt_from_p_on_their_published_scale(self) -> None:
+        """The owner's decision on #643: the published beta with Z from P, SE = |beta| / z(P)."""
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
+        rounded = {a for a, d in decided.items() if d.repair == "se_from_p" and "rounded" in d.reason}
+        self.assertEqual(rounded, set(derive_effect_scale_decisions.ROUNDED_SE))
+        self.assertEqual(len(rounded), 16)
+        for analysis_id in rounded:
+            self.assertEqual((decided[analysis_id].scale, decided[analysis_id].n_cases),
+                             (published[analysis_id]["stored_effect_scale"], ""), analysis_id)
+
+    def test_the_genotype_sd_review_is_decided_through_its_repairs_with_its_counts(self) -> None:
+        """46 published become log odds through the two counted repairs; GCST90672046 stays on the
+        SD scale through plain per_genotype_sd (#643, the owner's review of 27 December)."""
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        review = [r for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/genotype-sd.tsv")
+                  if r["set"] == "published" and r["owner_decision"].startswith("rebuild:")]
+        self.assertEqual(len(review), 47)
+        for row in review:
+            repair = row["owner_decision"].removeprefix("rebuild:")
+            decision = decided[row["analysis_id"]]
+            if repair == "per_genotype_sd":
+                self.assertEqual((row["analysis_id"], decision.scale, decision.repair), ("GCST90672046", "sd", repair))
+                continue
+            self.assertIn(repair, ("per_genotype_sd_standardised", "per_genotype_sd_lmor"))
+            self.assertEqual((decision.scale, decision.repair, decision.n_cases, decision.n_controls),
+                             ("log_or", repair, row["n_cases"], row["n_controls"]), row["analysis_id"])
+        self.assertEqual(sum(d.repair == "per_genotype_sd_standardised" for d in decided.values()), 40)
+        self.assertEqual(sum(d.repair == "per_genotype_sd_lmor" for d in decided.values()), 6)
+
+    def test_the_tables_stand_when_the_splice_drops_replaces_and_rescales_published_rows(self) -> None:
+        """Nothing the tables derive from moves with the rows this splice changes (#643): a real
+        drop-only Increment of the 51 removals, folded, then the decided rows as the rescale and a
+        replacement write them (the decided scale and counts, a new copy's checksum)."""
+        from manifest_generation.emit import IncrementCandidate, emit_increment
+        from ogstores import increment
+
+        before = derive_effect_scale_decisions.cross_check(REPO_ROOT)
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp)
+            registry = probe / "stores"
+            shutil.copytree(REPO_ROOT / "stores/OGS-00011", registry / "OGS-00011")
+            (probe / derive_effect_scale_decisions.GENERATOR).parent.mkdir(parents=True)
+            (probe / derive_effect_scale_decisions.GENERATOR).symlink_to(
+                REPO_ROOT / derive_effect_scale_decisions.GENERATOR, target_is_directory=True)
+            candidate = IncrementCandidate(
+                store_id="OGS-00011", reason="#643: the owner's removals", commands=("drop-only probe",),
+                drops=tuple({"analysis_id": a, "reason": "#643 owner's removal", "defect": True} for a in sorted(excluded)),
+                erratum={"issue": "https://github.com/opengwas/opengwasdb-stores/issues/643", "text": "removals"})
+            loaded = bundle.load("OGS-00011", registry_root=registry)
+            folded = increment.fold(loaded, int(emit_increment(candidate, registry).name))
+            rows = list(csv.DictReader(io.StringIO(folded["analyses.tsv"]), delimiter="\t"))
+            self.assertEqual({r["analysis_id"] for r in rows if r["analysis_id"] in excluded
+                              and r["exclude_from_build"] == "true"}, set(excluded))
+            for row in rows:
+                decision = decided.get(row["analysis_id"])
+                if decision is not None:
+                    row.update(stored_effect_scale=decision.scale, checksum=hashlib.sha256(row["checksum"].encode()).hexdigest())
+                    if decision.n_cases:
+                        row.update(n_cases=decision.n_cases, n_controls=decision.n_controls)
+            with (registry / "OGS-00011/analyses.tsv").open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n",
+                                        quoting=csv.QUOTE_NONE, quotechar=None, escapechar="\\")
+                writer.writeheader()
+                writer.writerows(rows)
+            self.assertEqual(derive_effect_scale_decisions.main(["--repo-root", str(probe), "--check"]), 0)
+            self.assertEqual(derive_effect_scale_decisions.cross_check(probe), before)
+
+    def test_every_decided_published_analysis_is_in_exactly_one_table(self) -> None:
+        """Both ways (#643): each published Analysis the issue or effect-scale-review decides is in
+        exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
+        where the decision kept a disagreement; and every row of those tables has such a decision."""
+        totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 308, "hits_decisions": 38,
+                                            "reviewed_exclusions": 51})
+        self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
 
 class ScreenReadsTheSameTableTests(unittest.TestCase):
@@ -683,7 +830,9 @@ class ScreenReadsTheSameTableTests(unittest.TestCase):
                 + "U\tlog_or\t\t300\t5700\tPMID 1\tlogistic\n"
                 + "L\tlog_or\tlinear_0_1\t92068\t155263\tPMID 2\tBOLT-LMM on 0/1\n"
                 + "G\tsd\tper_genotype_sd\t\t\tPMID 3\tper SD of genotype\n"
-                + "N\tlog_or\tneff_z_to_log_or\t100\t900\tPMID 4\tz over sqrt(2pq Neff)\n",
+                + "N\tlog_or\tneff_z_to_log_or\t100\t900\tPMID 4\tz over sqrt(2pq Neff)\n"
+                + "S\tlog_or\tper_genotype_sd_standardised\t29475\t63482\tPMID 5\tdoubly standardised\n"
+                + "C\tlog_or\tper_genotype_sd_lmor\t29475\t63482\tPMID 6\tLMOR of a standardised effect\n",
                 encoding="utf-8")
             release = read_effect_scale_decisions(path)
             screen = {row["analysis_id"]: row for row in effect_scale_screen.read_table(
@@ -697,6 +846,10 @@ class ScreenReadsTheSameTableTests(unittest.TestCase):
         self.assertEqual((verdicts["G"].status, verdicts["G"].multiply_by),
                          ("convert", effect_scale_screen.PER_VARIANT))
         self.assertEqual((verdicts["N"].status, verdicts["N"].multiply_by), ("convert", "2"))
+        # k = 29475/92957: 1/sqrt(k(1-k)) = 2.14897 and sqrt(k(1-k)) = 0.46534, each beside 1/sqrt(2p(1-p)).
+        self.assertEqual((verdicts["S"].status, verdicts["S"].likely_scale, verdicts["S"].multiply_by),
+                         ("convert", "per_genotype_sd", "2.14897/sqrt(2p(1-p))"))
+        self.assertEqual((verdicts["C"].status, verdicts["C"].multiply_by), ("convert", "0.46534/sqrt(2p(1-p))"))
 
 
 if __name__ == "__main__":

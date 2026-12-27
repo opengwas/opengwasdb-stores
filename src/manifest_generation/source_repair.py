@@ -10,8 +10,11 @@ a number are trimmed; ``""``, ``.``, ``NA``, ``NaN``, ``nan`` and ``None`` are
 missing; anything else is a number only when ``float`` reads it as a finite one.
 The effect is ``beta`` (or ``BETA``), else the row's ``odds_ratio``; the SE is a
 positive ``standard_error``, else a 95% interval that encloses the effect, else
-one derived from beta and P. Where the engine would read a line in a way this
-tool does not follow -- a quote, which it unquotes; a control or non-ASCII byte
+one derived from beta and P. A repair never takes away a precision the engine
+could use: an SE is blanked for P only where the engine then derives a positive,
+finite one, and a row the engine cannot use before the repair (no effect, or no
+precision of any kind) is kept as it is and counted. Where the engine would read
+a line in a way this tool does not follow -- a quote, which it unquotes; a control or non-ASCII byte
 in a number; a carriage return inside a line; a row with the wrong number of
 cells -- the file is refused rather than repaired on a guess.
 
@@ -47,24 +50,34 @@ from pathlib import Path
 from typing import BinaryIO, Iterator, Sequence
 
 import numpy as np
+from scipy import stats as _scipy_stats
 
 from manifest_generation.effect_scale_screen import MIN_MAF
+from ogstores.bundle import COUNTED_REPAIRS
 
-REPAIR_TOOL_VERSION = "4"
+REPAIR_TOOL_VERSION = "5"
 REPAIRS = {
     "se_from_p": "rounded_se",
     "se_from_p_single_cohort": "single_cohort_firth_p_with_wald_se",
     "per_genotype_sd": "per_genotype_sd",
     "linear_0_1": "linear_0_1",
     "neff_z_to_log_or": "effect_written_as_z_over_sqrt_2pq_neff",
+    "per_genotype_sd_standardised": "per_genotype_sd_and_standardised_phenotype",
+    "per_genotype_sd_lmor": "per_genotype_sd_through_lmor",
 }
+#: Repairs whose factor or guard reads the reviewed case and control counts: the copies'
+#: contract's, whose receipts record the case fraction (``ogstores.bundle.COUNTED_REPAIRS``).
+COUNTED = tuple(COUNTED_REPAIRS)
+#: Repairs that divide by sqrt(2p(1-p)) row by row, then multiply by a constant from k.
+GENOTYPE_SD = ("per_genotype_sd", "per_genotype_sd_standardised", "per_genotype_sd_lmor")
 REVIEW_COLUMNS = ("analysis_id", "source_file", "repair", "n_cases", "n_controls", "source", "reason")
 COUNT_NAMES = (
     "rows_read", "rows_written", "rows_lost", "se_blanked", "se_retained_p_zero",
     "se_retained_beta_zero", "se_retained_p_one", "se_retained_missing_p",
     "se_retained_invalid_p", "se_retained_no_effect", "rows_scaled",
     "rows_blanked_no_frequency", "intervals_blanked_not_beta_scale",
-    "se_retained_multiple_cohorts", "neff_precision_rows",
+    "se_retained_multiple_cohorts", "neff_precision_rows", "se_retained_no_derived_se",
+    "rows_kept_unusable",
 )
 #: The engine's missing cells (``opengwasdb.stats.MISSING_STATISTICS``), after trimming.
 MISSING_TOKENS = (b"", b".", b"NA", b"NaN", b"nan", b"None")
@@ -78,7 +91,21 @@ STATISTIC_COLUMNS = ("standard_error", "ci_lower", "ci_upper", "effect_allele_fr
 #: odds ratio a logistic model gives, whose SE is 1/sqrt(2pq N k(1-k)). So beta and SE are
 #: doubled; Z = beta/SE is unchanged. Fixed by the derivation, never entered in a review.
 NEFF_FACTOR = 2.0
+#: The engine's 97.5% normal quantile (``opengwasdb.stats.Z_975``), which a 95% interval spans twice.
+Z_975 = 1.959963984540054
 NEFF_TOLERANCE = 0.15
+#: Owner, 27 December 2026 (#643). An effect per SD of genotype becomes per allele divided by
+#: sqrt(2p(1-p)). Two more constants follow from the case fraction k:
+#: - per_genotype_sd_standardised: the phenotype was standardised too, so its 0/1 SD
+#:   sqrt(k(1-k)) is put back and the linear effect taken to log odds (ADR 0046 §9's 1/(k(1-k))):
+#:   sqrt(k(1-k)) / (k(1-k)) = 1/sqrt(k(1-k)). A per-SD-of-genotype, per-SD-of-phenotype
+#:   linear SE is 1/sqrt(N) at any frequency, so median(SE) x sqrt(N) must be within 5% of 1.
+#: - per_genotype_sd_lmor: the doubly standardised effect was taken to log odds by a
+#:   conversion for per-allele effects, 1/(k(1-k)) applied to a per-SD-of-phenotype beta; undoing
+#:   the phenotype SD it never had leaves sqrt(k(1-k)): k(1-k) / sqrt(k(1-k)). Its SE x sqrt(N)
+#:   is then 1/(k(1-k)), within 5%.
+#: Both are first-order and overshoot for a very strong effect (the review's README).
+SE_SQRT_N_TOLERANCE = 0.05
 BAND_BYTES = 8 << 20
 READ_BYTES = 4 << 20
 #: A numeric cell longer than this is gathered cell by cell rather than as a fixed-width array.
@@ -126,7 +153,7 @@ def read_reviewed(path: Path) -> list[ReviewedRepair]:
             raise RepairError(f"{row.analysis_id}: unknown repair {row.repair!r}")
         if not row.source.strip() or not row.reason.strip():
             raise RepairError(f"{row.analysis_id}: the review needs a source and a reason")
-        if row.repair in ("linear_0_1", "neff_z_to_log_or"):
+        if row.repair in COUNTED:
             cases, controls = _number(row.n_cases), _number(row.n_controls)
             if not cases > 0 or not controls > 0:
                 raise RepairError(f"{row.analysis_id}: {row.repair} needs positive case and control counts")
@@ -134,7 +161,7 @@ def read_reviewed(path: Path) -> list[ReviewedRepair]:
 
 
 def _case_fraction(review: ReviewedRepair) -> float | None:
-    if review.repair not in ("linear_0_1", "neff_z_to_log_or"):
+    if review.repair not in COUNTED:
         return None
     cases, controls = _number(review.n_cases), _number(review.n_controls)
     return cases / (cases + controls)
@@ -198,7 +225,7 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
             need("HetPVal")
         if beta is None and odds_ratio is None:
             raise RepairError("the source has neither beta nor odds_ratio")
-    elif repair in ("per_genotype_sd", "neff_z_to_log_or"):
+    elif repair in (*GENOTYPE_SD, "neff_z_to_log_or"):
         need("beta", "standard_error", "effect_allele_frequency")
     else:
         need("beta", "standard_error")
@@ -210,7 +237,7 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
 
 @dataclass
 class Band:
-    """One band's compressed copy, its counts and, for the Neff guard, its precision sample."""
+    """One band's compressed copy, its counts and a guard's sample (2pq SE^2 for Neff, else SE)."""
 
     member: bytes
     counts: dict[str, int]
@@ -353,23 +380,68 @@ class _Edits:
         return b"".join(pieces)
 
 
-def _effect(lines: _Lines, plan: Plan) -> tuple[np.ndarray, np.ndarray]:
-    """The row's beta, and whether it came from ``odds_ratio`` (the engine's ``_row_effect``)."""
+def _effect(lines: _Lines, plan: Plan) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The row's beta, whether it came from ``odds_ratio``, and that ratio (the engine's ``_row_effect``)."""
     beta = np.full(lines.rows, np.nan)
     if plan.at("beta") is not None:
         values, _ = lines.numbers(plan.at("beta"))
         beta = np.where(np.isfinite(values), values, np.nan)
     from_ratio = np.zeros(lines.rows, bool)
+    ratio = np.full(lines.rows, np.nan)
     if plan.at("odds_ratio") is not None:
         ratio, _ = lines.numbers(plan.at("odds_ratio"))
         from_ratio = ~np.isfinite(beta) & np.isfinite(ratio) & (ratio > 0)
         with np.errstate(divide="ignore", invalid="ignore"):
             beta = np.where(from_ratio, np.log(np.where(from_ratio, ratio, 1.0)), beta)
-    return beta, from_ratio
+    return beta, from_ratio, ratio
+
+
+def _column(lines: _Lines, plan: Plan, name: str) -> np.ndarray:
+    """A statistic column's values, or NaN on every row when the file has none."""
+    if plan.at(name) is None:
+        return np.full(lines.rows, np.nan)
+    return lines.numbers(plan.at(name))[0]
+
+
+def _p_derives_se(effect: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """Where the engine derives a positive, finite SE from effect and P (``_se_from_p_value``).
+
+    ``|beta| / -Phi^-1(p / 2)``, by the engine's own call: P must lie in (0, 1) and
+    the effect be non-zero, and the result must itself be positive and finite. P
+    of 5e-324 is positive, but halving it gives zero, and with it no SE.
+    """
+    usable = np.isfinite(p) & (p > 0) & (p < 1) & np.isfinite(effect) & (effect != 0)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        se = np.abs(effect) / -_scipy_stats.norm.ppf(np.where(usable, p, 0.5) / 2.0)
+    return usable & np.isfinite(se) & (se > 0)
+
+
+def _interval_gives_se(effect: np.ndarray, low: np.ndarray, high: np.ndarray,
+                       ratio: np.ndarray | None = None) -> np.ndarray:
+    """Where a 95% interval around the row's own effect gives the engine an SE.
+
+    On a beta's scale the bounds are divided as they stand; on an odds ratio's
+    (``ratio`` given) they are logged, so the lower bound must be positive.
+    """
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        if ratio is None:
+            value, width = effect, (high - low) / (2.0 * Z_975)
+        else:
+            positive = low > 0
+            value = ratio
+            width = (np.log(np.where(positive, high, 1.0)) - np.log(np.where(positive, low, 1.0))) / (2.0 * Z_975)
+            width = np.where(positive, width, np.nan)
+        return (np.isfinite(low) & np.isfinite(high) & (low < high) & (low <= value) & (value <= high)
+                & np.isfinite(width) & (width > 0))
+
+
+def _usable(effect: np.ndarray, se: np.ndarray, interval: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """Where the engine has an effect and a precision: a positive SE, the interval, or one from P."""
+    return np.isfinite(effect) & ((np.isfinite(se) & (se > 0)) | interval | _p_derives_se(effect, p))
 
 
 def _se_from_p(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> None:
-    """Blank SE and interval where the engine can then derive the SE from beta and P."""
+    """Blank SE and interval where the engine then derives a positive, finite SE from beta and P."""
     targets = np.ones(lines.rows, bool)
     if plan.repair == "se_from_p_single_cohort":
         # METAL writes HetPVal 1 for a variant one cohort contributed.
@@ -377,7 +449,7 @@ def _se_from_p(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int])
         targets = het == 1
         counts["se_retained_multiple_cohorts"] = int((~targets).sum())
     p, p_missing = lines.numbers(plan.at("p_value"))
-    effect, _ = _effect(lines, plan)
+    effect, _, _ = _effect(lines, plan)
     p_zero = targets & (p == 0)
     p_one = targets & (p == 1)
     missing = targets & p_missing
@@ -385,7 +457,8 @@ def _se_from_p(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int])
     invalid = targets & ~p_zero & ~p_one & ~missing & ~usable_p
     no_effect = usable_p & ~np.isfinite(effect)
     beta_zero = usable_p & (effect == 0)
-    blanked = usable_p & np.isfinite(effect) & (effect != 0)
+    derivable = usable_p & np.isfinite(effect) & (effect != 0)
+    blanked = derivable & _p_derives_se(effect, p)
     for name in ("standard_error", "ci_lower", "ci_upper"):
         edits.blank(plan.at(name), blanked)
     counts.update(
@@ -393,62 +466,74 @@ def _se_from_p(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int])
         se_retained_p_one=int(p_one.sum()), se_retained_missing_p=int(missing.sum()),
         se_retained_invalid_p=int(invalid.sum()), se_retained_no_effect=int(no_effect.sum()),
         se_retained_beta_zero=int(beta_zero.sum()),
+        se_retained_no_derived_se=int((derivable & ~blanked).sum()),
     )
 
 
 def _scale(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> np.ndarray:
-    """Scale beta, SE and a beta-scale interval; return the Neff guard's precision sample."""
-    beta, from_ratio = _effect(lines, plan)
-    if from_ratio.any():
-        row = int(np.flatnonzero(from_ratio)[0])
-        raise RepairError(f"line {lines.first_line + row}: {plan.repair} refuses an effect held as an odds ratio")
+    """Scale beta, SE and a beta-scale interval; return a guard's sample.
+
+    A row the engine cannot use as it stands is kept byte for byte and counted.
+    A row it can use must stay usable once scaled, or the file is refused.
+    """
+    beta, from_ratio, ratio = _effect(lines, plan)
     beta_cells, _ = lines.numbers(plan.at("beta"))
     se, _ = lines.numbers(plan.at("standard_error"))
+    p = _column(lines, plan, "p_value")
     rows = np.ones(lines.rows, bool)
     factor: np.ndarray | float = plan.factor
     variances = np.empty(0)
-    if plan.repair in ("per_genotype_sd", "neff_z_to_log_or"):
+    if plan.repair in (*GENOTYPE_SD, "neff_z_to_log_or"):
         frequency, _ = lines.numbers(plan.at("effect_allele_frequency"))
         usable = np.isfinite(frequency) & (frequency > 0) & (frequency < 1)
-        if plan.repair == "per_genotype_sd":
+        if plan.repair in GENOTYPE_SD:
             rows = usable
-            for name in ("beta", "standard_error", "ci_lower", "ci_upper"):
+            # The odds ratio goes too: with beta blank, the engine would read it on the old scale.
+            for name in ("beta", "odds_ratio", "standard_error", "ci_lower", "ci_upper"):
                 edits.blank(plan.at(name), ~usable)
             counts["rows_blanked_no_frequency"] = int((~usable).sum())
             with np.errstate(divide="ignore", invalid="ignore"):
-                factor = 1 / np.sqrt(2 * frequency * (1 - frequency))
+                factor = plan.factor / np.sqrt(2 * frequency * (1 - frequency))
+            if plan.repair != "per_genotype_sd":
+                # The guard's sample: every positive SE, as the source reports it.
+                variances = se[np.isfinite(se) & (se > 0)]
         else:
             common = (frequency >= MIN_MAF) & (frequency <= 1 - MIN_MAF) & np.isfinite(se) & (se > 0)
             variances = 2 * frequency[common] * (1 - frequency[common]) * se[common] * se[common]
-    se_usable = np.isfinite(se) & (se > 0)
     present = np.zeros(lines.rows, bool)
     bounds = {}
     for name in ("ci_lower", "ci_upper"):
         if plan.at(name) is not None:
             bounds[name] = lines.numbers(plan.at(name))
             present |= ~bounds[name][1]
-    enclosing = np.zeros(lines.rows, bool)
-    if len(bounds) == 2:
-        low, high = bounds["ci_lower"][0], bounds["ci_upper"][0]
-        with np.errstate(invalid="ignore"):
-            enclosing = (np.isfinite(low) & np.isfinite(high) & np.isfinite(beta)
-                         & (low < high) & (low <= beta) & (beta <= high))
+    low, high = (bounds[name][0] if name in bounds else np.full(lines.rows, np.nan)
+                 for name in ("ci_lower", "ci_upper"))
+    enclosing = _interval_gives_se(beta, low, high) & ~from_ratio
+    interval = enclosing | (from_ratio & _interval_gives_se(beta, low, high, ratio))
+    before = _usable(beta, se, interval, p)
+    kept = rows & ~before
+    rows &= before
+    if (rows & from_ratio).any():
+        row = int(np.flatnonzero(rows & from_ratio)[0])
+        raise RepairError(f"line {lines.first_line + row}: {plan.repair} refuses an effect held as an odds ratio")
+    multiplier = factor if isinstance(factor, np.ndarray) else np.full(lines.rows, factor)
+    with np.errstate(over="ignore", invalid="ignore"):
+        after = _usable(beta * multiplier, se * multiplier,
+                        _interval_gives_se(beta * multiplier, low * multiplier, high * multiplier) & enclosing, p)
+    lost = rows & ~after
+    if lost.any():
+        row = int(np.flatnonzero(lost)[0])
+        raise RepairError(f"line {lines.first_line + row}: {plan.repair} would take away the row's usable precision")
     dropped = rows & present & ~enclosing
-    neither = rows & ~se_usable & ~enclosing
-    if neither.any():
-        row = int(np.flatnonzero(neither)[0])
-        raise RepairError(
-            f"line {lines.first_line + row}: {plan.repair} would leave a row with neither a usable SE "
-            "nor a beta-scale interval"
-        )
-    edits.scale(plan.at("beta"), rows & np.isfinite(beta_cells), beta_cells, factor)
+    edits.scale(plan.at("beta"), rows, beta_cells, factor)
     edits.scale(plan.at("standard_error"), rows & np.isfinite(se), se, factor)
     for name, (values, _) in bounds.items():
         edits.scale(plan.at(name), rows & enclosing, values, factor)
         edits.blank(plan.at(name), dropped)
     counts["intervals_blanked_not_beta_scale"] = int(dropped.sum())
     counts["rows_scaled"] = int(rows.sum())
-    counts["neff_precision_rows"] = len(variances)
+    counts["rows_kept_unusable"] = int(kept.sum())
+    counts["neff_precision_rows"] = len(variances) if plan.repair == "neff_z_to_log_or" else 0
     return variances
 
 
@@ -555,8 +640,17 @@ def _done(value: Band) -> Future:
     return future
 
 
+class RepairCancelled(Exception):
+    """The run was interrupted: this copy stops and is not published."""
+
+
+def _stop_if(cancelled: threading.Event | None, analysis_id: str = "") -> None:
+    if cancelled is not None and cancelled.is_set():
+        raise RepairCancelled(f"{analysis_id}: interrupted; nothing published".lstrip(": "))
+
+
 def stream(source: Path, partial: Path, repair: str, factor: float,
-           pool: Executor | None, in_flight: int) -> Streamed:
+           pool: Executor | None, in_flight: int, cancelled: threading.Event | None = None) -> Streamed:
     """Read ``source`` once and write its repaired copy to ``partial``, band by band, in order."""
     streamed = Streamed()
     source_digest, output_digest = hashlib.sha256(), hashlib.sha256()
@@ -586,6 +680,7 @@ def stream(source: Path, partial: Path, repair: str, factor: float,
                     continue
                 while len(pending) >= in_flight:
                     collect(output)
+                _stop_if(cancelled)
                 streamed.bands += 1
                 if pool is None:
                     pending.append(_done(transform_band(plan, band, line)))
@@ -600,6 +695,14 @@ def stream(source: Path, partial: Path, repair: str, factor: float,
     return streamed
 
 
+def _neff_expected(review: ReviewedRepair) -> float | None:
+    """4Nk(1-k) from the reviewed counts, for the Neff repair only."""
+    if review.repair != "neff_z_to_log_or":
+        return None
+    cases, controls = _number(review.n_cases), _number(review.n_controls)
+    return 4 * cases * controls / (cases + controls)
+
+
 def _check_neff(review: ReviewedRepair, variances: np.ndarray) -> dict[str, float | int]:
     """Refuse a file whose SE-implied Neff, over common variants, is not the reviewed counts'."""
     if variances.size == 0:
@@ -607,8 +710,8 @@ def _check_neff(review: ReviewedRepair, variances: np.ndarray) -> dict[str, floa
             f"{review.analysis_id}: no row with a frequency from {MIN_MAF} to {1 - MIN_MAF} "
             "and a positive SE for the Neff guard"
         )
-    cases, controls = _number(review.n_cases), _number(review.n_controls)
-    expected = 4 * cases * controls / (cases + controls)
+    expected = _neff_expected(review)
+    assert expected is not None
     observed = 1 / float(np.median(variances))
     difference = abs(observed - expected) / expected
     if difference > NEFF_TOLERANCE:
@@ -622,19 +725,58 @@ def _check_neff(review: ReviewedRepair, variances: np.ndarray) -> dict[str, floa
     }
 
 
-def _identity(review: ReviewedRepair) -> dict[str, object]:
-    """What makes a finished copy this review's, apart from the source checksum."""
+def _se_sqrt_n_expected(review: ReviewedRepair) -> float | None:
+    """What median(SE) x sqrt(N) is for the two genotype-SD repairs that read k, else ``None``."""
+    k = _case_fraction(review)
+    if review.repair == "per_genotype_sd_standardised":
+        return 1.0
+    if review.repair == "per_genotype_sd_lmor":
+        assert k is not None
+        return 1 / (k * (1 - k))
+    return None
+
+
+def _check_se_sqrt_n(review: ReviewedRepair, ses: np.ndarray) -> dict[str, float | int]:
+    """Refuse a file whose median SE x sqrt(N), N the cases and controls, is not the repair's."""
+    if ses.size == 0:
+        raise RepairError(f"{review.analysis_id}: no row with a positive SE for the SE x sqrt(N) guard")
+    expected = _se_sqrt_n_expected(review)
+    assert expected is not None
+    observed = float(np.median(ses)) * math.sqrt(_number(review.n_cases) + _number(review.n_controls))
+    difference = abs(observed - expected) / expected
+    if difference > SE_SQRT_N_TOLERANCE:
+        raise RepairError(
+            f"{review.analysis_id}: median(SE) x sqrt(N) is {observed:.6g}, more than 5% from the "
+            f"{expected:.6g} that {review.repair} implies"
+        )
     return {
-        "repair": review.repair, "fault": REPAIRS[review.repair], "source": review.source,
-        "reason": review.reason, "case_fraction": _case_fraction(review),
+        "se_sqrt_n_rows": int(ses.size), "se_sqrt_n_observed": observed,
+        "se_sqrt_n_expected": expected, "se_sqrt_n_relative_difference": difference,
+    }
+
+
+def _identity(review: ReviewedRepair) -> dict[str, object]:
+    """What makes a finished copy this review's, apart from the source checksum.
+
+    Everything the review supplies (its source file compared once resolved) and
+    everything the repair derives from it before reading a row.
+    """
+    return {
+        "source_file": str(review.source_file.resolve()), "repair": review.repair,
+        "fault": REPAIRS[review.repair], "n_cases": review.n_cases, "n_controls": review.n_controls,
+        "source": review.source, "reason": review.reason, "case_fraction": _case_fraction(review),
+        "neff_expected": _neff_expected(review), "se_sqrt_n_expected": _se_sqrt_n_expected(review),
         "repair_tool_version": REPAIR_TOOL_VERSION,
     }
 
 
 def _refuse_other(review: ReviewedRepair, record_path: Path, record: dict, expected: dict[str, object]) -> None:
+    recorded = dict(record)
+    if isinstance(recorded.get("source_file"), str):
+        recorded["source_file"] = str(Path(recorded["source_file"]).resolve())
     differs = [
-        f"{name} {record.get(name)!r} there, {value!r} here"
-        for name, value in expected.items() if record.get(name) != value
+        f"{name} {recorded.get(name)!r} there, {value!r} here"
+        for name, value in expected.items() if recorded.get(name) != value
     ]
     if differs:
         raise RepairError(
@@ -643,30 +785,37 @@ def _refuse_other(review: ReviewedRepair, record_path: Path, record: dict, expec
         )
 
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as raw:
+        while block := raw.read(READ_BYTES):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _completed_record(record_path: Path, output: Path) -> dict | None:
     if not record_path.exists():
         return None
     if not output.exists():
         raise RepairError(f"{record_path} records a copy, but {output} is missing")
     record = json.loads(record_path.read_text(encoding="utf-8"))
-    digest = hashlib.sha256()
-    with output.open("rb") as raw:
-        while block := raw.read(READ_BYTES):
-            digest.update(block)
-    if record.get("output_sha256") != digest.hexdigest() or record.get("output_bytes") != output.stat().st_size:
+    if record.get("output_sha256") != _sha256(output) or record.get("output_bytes") != output.stat().st_size:
         raise RepairError(f"{output} does not match its repair record {record_path}")
     return record
 
 
 def repair_with_summary(
     review: ReviewedRepair, out_dir: Path, pool: Executor | None = None, in_flight: int = 2,
+    cancelled: threading.Event | None = None,
 ) -> tuple[dict, Streamed | None]:
     """Write one reviewed repair and its record; never modify its source.
 
     A record already in ``out_dir`` -- finished earlier or by a concurrent run -- is
-    this repair only if it names the same source checksum, repair, case fraction,
-    review and tool version; otherwise this fails and says what differs. The summary
-    is ``None`` when an earlier copy was the answer.
+    this repair only if it names the same review, counts, derived constants, tool
+    version and source checksum, and the copy still has its recorded checksum;
+    then it is the answer and nothing is repaired again. Otherwise this fails and
+    says what differs. The summary is ``None`` when an earlier copy was the answer.
+    Once ``cancelled`` is set the copy stops between bands and is not published.
     """
     source = review.source_file
     output = out_dir / f"{review.analysis_id}.h.tsv.gz"
@@ -677,7 +826,11 @@ def repair_with_summary(
         raise RepairError(f"{review.analysis_id}: source not found: {source}")
     expected = _identity(review)
     if record_path.exists():
-        _refuse_other(review, record_path, json.loads(record_path.read_text(encoding="utf-8")), expected)
+        _refuse_other(review, record_path, json.loads(record_path.read_text(encoding="utf-8")),
+                      {**expected, "source_sha256": _sha256(source)})
+        completed = _completed_record(record_path, output)
+        assert completed is not None
+        return completed, None
     case_fraction = _case_fraction(review)
     factor = math.nan
     if review.repair == "linear_0_1":
@@ -685,23 +838,37 @@ def repair_with_summary(
         factor = 1 / (case_fraction * (1 - case_fraction))
     elif review.repair == "neff_z_to_log_or":
         factor = NEFF_FACTOR
+    elif review.repair == "per_genotype_sd":
+        factor = 1.0
+    elif review.repair == "per_genotype_sd_standardised":
+        assert case_fraction is not None
+        factor = 1 / math.sqrt(case_fraction * (1 - case_fraction))
+    elif review.repair == "per_genotype_sd_lmor":
+        assert case_fraction is not None
+        factor = math.sqrt(case_fraction * (1 - case_fraction))
     out_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
     try:
         partial = work / output.name
         try:
-            streamed = stream(source, partial, review.repair, factor, pool, in_flight)
+            streamed = stream(source, partial, review.repair, factor, pool, in_flight, cancelled)
         except RepairError as error:
             raise RepairError(f"{review.analysis_id}: {error}") from None
+        except RepairCancelled:
+            raise RepairCancelled(f"{review.analysis_id}: interrupted; nothing published") from None
         counts = streamed.counts
         if counts["rows_read"] != counts["rows_written"]:
             raise RepairError(f"{review.analysis_id}: the repaired row counts do not account for every input row")
-        neff_record = _check_neff(review, np.concatenate(streamed.variances)) \
-            if review.repair == "neff_z_to_log_or" else {}
+        neff_record: dict[str, float | int] = {}
+        if review.repair == "neff_z_to_log_or":
+            neff_record = _check_neff(review, np.concatenate(streamed.variances))
+        elif review.repair in ("per_genotype_sd_standardised", "per_genotype_sd_lmor"):
+            neff_record = _check_se_sqrt_n(review, np.concatenate(streamed.variances))
         record = {
             "analysis_id": review.analysis_id,
             "fault": REPAIRS[review.repair], "repair": review.repair,
             "source": review.source, "reason": review.reason,
+            "n_cases": review.n_cases, "n_controls": review.n_controls,
             "repair_tool": "manifest_generation.source_repair",
             "repair_tool_version": REPAIR_TOOL_VERSION,
             "source_file": str(source), "source_sha256": streamed.source_sha256,
@@ -721,6 +888,7 @@ def repair_with_summary(
                 _refuse_other(review, record_path, completed,
                               {**expected, "source_sha256": streamed.source_sha256})
                 return completed, None
+            _stop_if(cancelled, review.analysis_id)
             os.replace(partial, output)
             os.replace(record_partial, record_path)
             return record, streamed
@@ -777,6 +945,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
+    cancelled = threading.Event()
     try:
         reviews = read_reviewed(args.reviewed)
         files = max(1, min(len(reviews), args.jobs // 4))
@@ -785,7 +954,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             def run(review: ReviewedRepair) -> dict:
                 began = time.monotonic()
-                record, streamed = repair_with_summary(review, args.out_dir, pool, in_flight)
+                record, streamed = repair_with_summary(review, args.out_dir, pool, in_flight, cancelled)
                 summary: dict[str, object] = {"analysis_id": review.analysis_id, "reused": streamed is None}
                 if streamed is not None:
                     summary.update(
@@ -796,10 +965,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return record
 
             with ThreadPoolExecutor(files) as threads:
-                records = list(threads.map(run, reviews))
+                futures = [threads.submit(run, review) for review in reviews]
+                records = []
+                try:
+                    for future in futures:
+                        # Timed waits let the main thread run its SIGINT handler promptly.
+                        while True:
+                            try:
+                                records.append(future.result(timeout=0.25))
+                                break
+                            except TimeoutError:
+                                continue
+                except KeyboardInterrupt:
+                    # Files not yet started never start; running ones stop and publish nothing.
+                    cancelled.set()
+                    for future in futures:
+                        future.cancel()
+                    raise
         finally:
             if pool is not None:
                 pool.shutdown(cancel_futures=True)
+    except KeyboardInterrupt:
+        cancelled.set()
+        print("repair-source: interrupted; files not finished were not published", file=sys.stderr)
+        return 130
     except (RepairError, OSError, BrokenProcessPool, threading.BrokenBarrierError) as error:
         print(f"repair-source: {error}", file=sys.stderr)
         return 2

@@ -818,7 +818,7 @@ conversion or hold, and a reviewed scale decision does not settle a hits hold.
 
 ## Repairing a reviewed source fault
 
-ADR 0046 §9's five source repairs run before resolution:
+ADR 0046 §9's seven source repairs run before resolution:
 
 ```sh
 pixi run repair-source reviewed-repairs.tsv --out-dir <new directory> --jobs 16
@@ -827,8 +827,10 @@ pixi run repair-source reviewed-repairs.tsv --out-dir <new directory> --jobs 16
 The reviewed table has exactly `analysis_id`, `source_file`, `repair`, `n_cases`, `n_controls`,
 `source` and `reason`. One Analysis occurs once, so repairs cannot be combined. `repair` is
 `se_from_p` for a rounded SE, `se_from_p_single_cohort` for the same on rows METAL marks with
-`HetPVal` 1, `per_genotype_sd` for an effect per SD of genotype, `linear_0_1` for the
-case-fraction conversion, or `neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`.
+`HetPVal` 1, `per_genotype_sd` for an effect per SD of genotype, `per_genotype_sd_standardised`
+for one on a standardised phenotype too, `per_genotype_sd_lmor` for one a per-allele log-odds
+conversion has already scaled, `linear_0_1` for the case-fraction conversion, or
+`neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`.
 The command keeps the original and writes `<analysis_id>.h.tsv.gz` plus
 `<analysis_id>.repair.json`; the JSON records the fault, review, tool version, both checksums
 and row counts. An Acquisition Manifest for the corrected file carries `fault`, `repair`, its own
@@ -841,15 +843,25 @@ carriage return inside a line, a control byte in a number, a short row) is refus
 a repair changes are rewritten; every other byte is the source's. `--jobs` is the number of
 processes: each source is read once and cut into bands of lines that they repair in parallel.
 
-Running a review again into the same directory reuses the copy. A copy made for another review,
-repair, case fraction, tool version or source checksum is not reused: the command fails and names
-what differs.
+Running a review again into the same directory reuses the copy without repairing again. It first
+checks that the record names the same review, the same case and control counts, the same values
+derived from them, the same tool version and source checksum, and that the copy still has its
+recorded checksum. Any other copy is not reused: the command fails and names what differs. An
+interrupt (Ctrl-C) cancels the files not yet started, stops the running ones and publishes neither;
+the command exits 130.
 
-For `se_from_p`, the SE and both interval bounds are blanked only where beta and P can replace
-the SE. They are kept where P is zero or underflows, beta is zero, or P or the effect is unusable;
-no row is dropped, and the record counts each outcome. For `per_genotype_sd`, a row without a usable
-frequency has its effect and precision blanked rather than left on the old scale. The
-scale-changing repairs refuse an effect held as an odds ratio, scale an interval only when it
-encloses beta, and blank and count any other. `linear_0_1` and `neff_z_to_log_or` require positive
+No repair takes away a precision the engine could use. For `se_from_p`, the SE and both interval
+bounds are blanked only where the engine's own rule then derives a positive, finite SE from beta
+and P. They are kept where P is zero, or so small that halving it gives zero, where beta is zero, or
+where P or the effect is unusable; no row is dropped, and the record counts each outcome. For
+`per_genotype_sd`, a row without a usable frequency has its effect (beta and any odds ratio) and
+precision blanked rather than left on the old scale. The scale-changing repairs keep a row the
+engine cannot use already (no effect, or no SE, interval or P-derived SE) as it is and count it,
+refuse a file where scaling would leave a usable row without a precision, refuse an effect held as
+an odds ratio, scale an interval only when it encloses beta, and blank and count any other. `linear_0_1` and `neff_z_to_log_or` require positive
 case and control counts; `neff_z_to_log_or` refuses a file whose SE-implied Neff, over variants
 with frequency 0.05 to 0.95, is more than 15% from the reviewed counts'.
+`per_genotype_sd_standardised` multiplies by `1/(sqrt(2p(1-p)) sqrt(k(1-k)))` and
+`per_genotype_sd_lmor` by `sqrt(k(1-k))/sqrt(2p(1-p))`. Both need the counts and record the case
+fraction, and both refuse a file whose median SE times `sqrt(N)` is more than 5% from 1 or from
+`1/(k(1-k))` respectively. Every repair that reads counts records its case fraction.

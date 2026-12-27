@@ -9,7 +9,9 @@ import io
 import hashlib
 import json
 import math
+import signal
 import tempfile
+import time
 import unittest
 import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
@@ -119,18 +121,57 @@ class SourceRepair(unittest.TestCase):
                 self.assertAlmostEqual(float(rows[1]["ci_lower"]), -0.1 / divisor if repair == "per_genotype_sd" else -0.1 * divisor)
                 self.assertAlmostEqual(float(rows[1]["ci_upper"]), 0.1 / divisor if repair == "per_genotype_sd" else 0.1 * divisor)
 
-    def test_a_scale_repair_refuses_a_row_left_without_se_or_a_beta_scale_interval(self) -> None:
+    def test_a_row_whose_precision_is_its_p_is_scaled_and_keeps_it(self) -> None:
         source = self.write_source([
             dict(beta=str(math.log(0.980522)), odds_ratio="0.980522", standard_error="NA",
                  ci_lower="0.927652", ci_upper="1.03641", effect_allele_frequency="0.5", p_value="0.5",
                  rsid="rs1", n="100", z_score="", HetPVal="", chromosome="1", base_pair_location="611317",
                  effect_allele="A", other_allele="G"),
         ])
+        record, rows = self.repair(source, "per_genotype_sd")
+        # The interval is on the odds-ratio scale, so it goes; the engine derives SE from the scaled beta and P.
+        self.assertEqual((rows[0]["standard_error"], rows[0]["ci_lower"], rows[0]["ci_upper"]), ("NA", "", ""))
+        self.assertAlmostEqual(float(rows[0]["beta"]), math.log(0.980522) / math.sqrt(0.5))
+        statistics = row_statistics(resolve_effect_source(COLUMNS), RowCells(
+            effect=float(rows[0]["beta"]), odds_ratio=0.980522, p_value=0.5))
+        self.assertTrue(statistics.se_from_p_value)
+        self.assertEqual((record["rows_scaled"], record["rows_kept_unusable"]), (1, 0))
+
+    def test_a_scale_repair_refuses_to_take_away_a_usable_precision(self) -> None:
+        source = self.write_source([
+            dict(beta="0.1", odds_ratio="", standard_error="1.7e308", ci_lower="", ci_upper="",
+                 effect_allele_frequency="0.5", p_value="", rsid="rs1", n="100", z_score="", HetPVal="",
+                 chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G"),
+        ])
+        # At p=1/2 the SE is multiplied by sqrt(2), past the largest double: the row would lose it.
         table = self.write_review([("A1", source, "per_genotype_sd", "", "", "PMID 1", "reviewed")])
         code, error = self.invoke(table, self.dir / "refused")
         self.assertEqual(code, 2)
-        self.assertIn("neither a usable SE nor a beta-scale interval", error)
+        self.assertIn("would take away the row's usable precision", error)
         self.assertFalse((self.dir / "refused" / "A1.h.tsv.gz").exists())
+
+    def test_a_row_the_engine_cannot_use_is_kept_as_it_is_and_counted(self) -> None:
+        # GCST005529 line 58: beta and SE of zero, equal bounds; the engine leaves it out already.
+        path = self.dir / "unusable.h.tsv.gz"
+        header = ("chromosome", "base_pair_location", "p_value", "beta", "standard_error", "odds_ratio",
+                  "ci_lower", "ci_upper", "effect_allele_frequency")
+        lines = [
+            "10\t3702733\t0.999252150719302\t0.0\t0.0\t1.0\t1.0000000000000000\t1.0000000000000000\t0.478429973",
+            "10\t3702734\t0.05\t0.15\t0.3\t1.16\t-0.15\t0.45\t0.2",
+            "10\t3702735\t0.05\t\t0.3\t\t\t\t0.2",
+        ]
+        with gzip.open(path, "wb") as handle:
+            handle.write(("\t".join(header) + "\n" + "\n".join(lines) + "\n").encode())
+        statistics = row_statistics(resolve_effect_source(header), RowCells(
+            effect=0.0, standard_error=0.0, odds_ratio=1.0, ci_lower=1.0, ci_upper=1.0, p_value=0.999252150719302))
+        self.assertIsNone(statistics.se, "the engine has no precision for the first row")
+        record, rows = self.repair(path, "linear_0_1", "10619", "15145")
+        with gzip.open(self.dir / "out-linear_0_1" / "A1.h.tsv.gz", "rb") as handle:
+            written = handle.read().decode().splitlines()
+        self.assertEqual(written[1], lines[0])
+        self.assertEqual(written[3], lines[2])
+        self.assertNotEqual(written[2], lines[1])
+        self.assertEqual((record["rows_scaled"], record["rows_kept_unusable"]), (1, 2))
 
     def test_quoted_numeric_cells_are_refused_not_read_as_missing(self) -> None:
         path = self.dir / "quoted.h.tsv.gz"
@@ -545,6 +586,185 @@ class SourceRepair(unittest.TestCase):
         self.assertTrue(derived.se_from_p_value)
         self.assertEqual(kept.se, 0.2)
         self.assertFalse(kept.se_from_p_value)
+
+    def engine_statistics(self, path: Path) -> list:
+        """Each repaired row's (beta, se) as the engine's row rule reads it."""
+        def cell(text: str) -> float | None:
+            text = text.strip()
+            return None if text in MISSING_STATISTICS else float(text)
+
+        with gzip.open(path, "rt", newline="") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        source = resolve_effect_source(list(rows[0]))
+        return [row_statistics(source, RowCells(
+            effect=cell(row["beta"]), odds_ratio=cell(row.get("odds_ratio", "")),
+            standard_error=cell(row["standard_error"]), ci_lower=cell(row["ci_lower"]),
+            ci_upper=cell(row["ci_upper"]), p_value=cell(row["p_value"]),
+        )) for row in rows]
+
+    def test_se_from_p_keeps_the_reported_se_where_the_engine_derives_none(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      beta="0.3", odds_ratio="", standard_error="0.02", ci_lower="0.26", ci_upper="0.34",
+                      effect_allele_frequency="0.5", rsid="rs1", n="200", z_score="", HetPVal="1")
+        for repair in ("se_from_p", "se_from_p_single_cohort"):
+            with self.subTest(repair=repair):
+                # The engine halves P: 5e-324 and 3e-324 both become zero, and no SE follows.
+                source = self.write_source([
+                    dict(common, p_value="5e-324"), dict(common, p_value="3e-324"), dict(common, p_value="1e-300"),
+                ], f"{repair}-tiny.h.tsv.gz")
+                record, rows = self.repair(source, repair)
+                self.assertEqual([row["standard_error"] for row in rows], ["0.02", "0.02", ""])
+                self.assertEqual([row["ci_lower"] for row in rows], ["0.26", "0.26", ""])
+                self.assertEqual((record["se_blanked"], record["se_retained_no_derived_se"]), (1, 2))
+                statistics = self.engine_statistics(self.dir / f"out-{repair}" / "A1.h.tsv.gz")
+                self.assertEqual([s.se for s in statistics[:2]], [0.02, 0.02])
+                self.assertTrue(statistics[2].se_from_p_value and statistics[2].se > 0)
+
+    def test_per_genotype_sd_with_a_missing_frequency_blanks_the_odds_ratio_too(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      beta="0.25", odds_ratio="1.2840254166877414", standard_error="0.05",
+                      ci_lower="0.15", ci_upper="0.35", p_value="1e-6", rsid="rs1", n="200", z_score="", HetPVal="")
+        source = self.write_source([
+            dict(common, effect_allele_frequency="NA"), dict(common, effect_allele_frequency="0.5"),
+        ], "or-fallback.h.tsv.gz")
+        record, rows = self.repair(source, "per_genotype_sd")
+        self.assertEqual(rows[0]["odds_ratio"], "")
+        self.assertEqual(rows[1]["odds_ratio"], common["odds_ratio"])
+        self.assertEqual(record["rows_blanked_no_frequency"], 1)
+        statistics = self.engine_statistics(self.dir / "out-per_genotype_sd" / "A1.h.tsv.gz")
+        self.assertIsNone(statistics[0].beta, "the blanked row has no effect left for the engine to read")
+        self.assertAlmostEqual(statistics[1].beta, 0.25 / math.sqrt(0.5))
+
+    def test_per_genotype_sd_lmor_matches_the_worked_check(self) -> None:
+        # GCST009979's rs11515172-C: -0.0830 per SD of genotype at frequency 0.239, put through a
+        # log-odds conversion meant for per-allele effects, is -0.0641 per allele in log odds.
+        row = dict(chromosome="9", base_pair_location="11256041", effect_allele="C", other_allele="T",
+                   beta="-0.0829907876223012", odds_ratio="0.92036", standard_error="0.0150918579668724",
+                   ci_lower="0.893534", ci_upper="0.947991", effect_allele_frequency="0.238574",
+                   p_value="3.81856335045978e-08", rsid="rs11515172", n="", z_score="", HetPVal="")
+        source = self.write_source([row], "lmor.h.tsv.gz")
+        record, rows = self.repair(source, "per_genotype_sd_lmor", "29475", "63482")
+        k = 29475 / (29475 + 63482)
+        factor = math.sqrt(k * (1 - k)) / math.sqrt(2 * 0.238574 * (1 - 0.238574))
+        self.assertEqual(round(float(rows[0]["beta"]), 4), -0.0641)
+        self.assertAlmostEqual(float(rows[0]["beta"]), -0.0829907876223012 * factor, places=15)
+        self.assertAlmostEqual(float(rows[0]["standard_error"]), 0.0150918579668724 * factor, places=15)
+        self.assertEqual((rows[0]["ci_lower"], rows[0]["ci_upper"]), ("", ""), "the interval is on the OR scale")
+        self.assertEqual(record["case_fraction"], k)
+        # SE x sqrt(N) is 4.601 against 1/(k(1-k)) = 4.618.
+        self.assertAlmostEqual(record["se_sqrt_n_expected"], 1 / (k * (1 - k)))
+        self.assertAlmostEqual(record["se_sqrt_n_observed"], 0.0150918579668724 * math.sqrt(29475 + 63482))
+        self.assertEqual(record["se_sqrt_n_rows"], 1)
+
+    def test_per_genotype_sd_standardised_also_undoes_the_standardised_phenotype(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      odds_ratio="", ci_lower="0.03", ci_upper="0.07", p_value="1e-6", rsid="rs1", n="",
+                      z_score="", HetPVal="")
+        # 2,500 cases and 7,500 controls: SE x sqrt(10,000) = 1, as a standardised phenotype gives.
+        source = self.write_source([
+            dict(common, beta="0.05", standard_error="0.01", effect_allele_frequency="0.5"),
+            dict(common, beta="0.05", standard_error="0.01", effect_allele_frequency="NA"),
+        ], "standardised.h.tsv.gz")
+        record, rows = self.repair(source, "per_genotype_sd_standardised", "2500", "7500")
+        factor = 1 / (math.sqrt(0.5) * math.sqrt(0.25 * 0.75))
+        for column, value in (("beta", 0.05), ("standard_error", 0.01), ("ci_lower", 0.03), ("ci_upper", 0.07)):
+            self.assertAlmostEqual(float(rows[0][column]), value * factor)
+        self.assertEqual((rows[1]["beta"], rows[1]["standard_error"]), ("", ""))
+        self.assertEqual((record["rows_scaled"], record["rows_blanked_no_frequency"]), (1, 1))
+        self.assertEqual((record["case_fraction"], record["se_sqrt_n_expected"]), (0.25, 1.0))
+        self.assertAlmostEqual(record["se_sqrt_n_observed"], 1.0)
+
+    def test_the_genotype_sd_guards_refuse_an_se_off_by_more_than_five_percent(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      beta="0.05", odds_ratio="", ci_lower="", ci_upper="", effect_allele_frequency="0.5",
+                      p_value="1e-6", rsid="rs1", n="", z_score="", HetPVal="")
+        # N = 10,000 and k = 1/4: the standardised guard wants SE 0.01, the LMOR one 0.01/(3/16).
+        for repair, se in (("per_genotype_sd_standardised", "0.0106"), ("per_genotype_sd_lmor", "0.05")):
+            with self.subTest(repair=repair):
+                source = self.write_source([dict(common, standard_error=se)], f"{repair}-guard.h.tsv.gz")
+                table = self.write_review([("A1", source, repair, "2500", "7500", "PMID 1", "reviewed")])
+                code, error = self.invoke(table, self.dir / f"{repair}-refused")
+                self.assertEqual(code, 2)
+                self.assertIn("more than 5%", error)
+                self.assertFalse((self.dir / f"{repair}-refused" / "A1.h.tsv.gz").exists())
+                table = self.write_review([("A1", source, repair, "", "", "PMID 1", "reviewed")])
+                code, error = self.invoke(table, self.dir / f"{repair}-no-counts")
+                self.assertEqual(code, 2)
+                self.assertIn("case and control counts", error)
+
+    def test_revised_counts_do_not_reuse_a_receipt(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="200", z_score="", p_value="0.01", HetPVal="", odds_ratio="",
+                      beta="0.25", standard_error="0.1", ci_lower="", ci_upper="", effect_allele_frequency="0.5")
+        source = self.write_source([dict(common) for _ in range(4)], "neff-counts.h.tsv.gz")
+        out = self.dir / "counts"
+        first = self.write_review([("A1", source, "neff_z_to_log_or", "100", "100", "PMID 1", "reviewed")])
+        self.assertEqual(self.invoke(first, out), (0, ""))
+        # 105/105 gives Neff 210, within the guard's 15% of the 200 the SEs imply.
+        revised = self.write_review([("A1", source, "neff_z_to_log_or", "105", "105", "PMID 1", "reviewed")])
+        code, error = self.invoke(revised, out)
+        self.assertEqual(code, 2)
+        self.assertIn("n_cases", error)
+        self.assertIn("neff_expected", error)
+        # The same fraction from other counts is another review too.
+        source = self.write_source([dict(common)], "linear-counts.h.tsv.gz")
+        out = self.dir / "linear-counts"
+        self.assertEqual(self.invoke(self.write_review(
+            [("A1", source, "linear_0_1", "25", "75", "PMID 1", "reviewed")]), out), (0, ""))
+        code, error = self.invoke(self.write_review(
+            [("A1", source, "linear_0_1", "50", "150", "PMID 1", "reviewed")]), out)
+        self.assertEqual(code, 2)
+        self.assertIn("n_controls", error)
+
+    def test_a_matching_receipt_is_checked_and_reused_without_repairing_again(self) -> None:
+        source = self.write_source([
+            dict(beta="0.15", standard_error="0.3", ci_lower="", ci_upper="", effect_allele_frequency="0.2",
+                 p_value="0.05", rsid="rs1", n="100", z_score="", chromosome="1", base_pair_location="10",
+                 effect_allele="A", other_allele="G"),
+        ])
+        out = self.dir / "reuse"
+        table = self.write_review([("A1", source, "linear_0_1", "25", "75", "PMID 1", "reviewed")])
+        self.assertEqual(self.invoke(table, out), (0, ""))
+        with unittest.mock.patch.object(source_repair, "stream", side_effect=AssertionError("repaired again")):
+            self.assertEqual(self.invoke(table, out), (0, ""))
+            with gzip.open(source, "ab") as handle:
+                handle.write(b"")  # another member: same text, other bytes
+            code, error = self.invoke(table, out)
+        self.assertEqual(code, 2)
+        self.assertIn("source_sha256", error)
+
+    def test_an_interrupt_cancels_queued_files_and_publishes_nothing(self) -> None:
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="", odds_ratio="",
+                      ci_lower="", ci_upper="", effect_allele_frequency="0.5", standard_error="0.02")
+        rows = [dict(common, beta=str(index / 1000)) for index in range(2_000)]
+        first, second = self.write_source(rows, "B1.h.tsv.gz"), self.write_source(rows, "B2.h.tsv.gz")
+        table = self.write_review([
+            ("B1", first, "per_genotype_sd", "", "", "PMID 1", "reviewed"),
+            ("B2", second, "per_genotype_sd", "", "", "PMID 1", "reviewed"),
+        ])
+        bands: list[int] = []
+        original = source_repair.transform_band
+
+        def interrupted(plan, band, line):
+            bands.append(line)
+            if len(bands) == 1:
+                signal.raise_signal(signal.SIGINT)
+                time.sleep(1)
+            return original(plan, band, line)
+
+        out = self.dir / "interrupted"
+        error = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(unittest.mock.patch.object(source_repair, "transform_band", interrupted))
+            stack.enter_context(unittest.mock.patch.object(source_repair, "BAND_BYTES", 4096))
+            stack.enter_context(contextlib.redirect_stderr(error))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            code = source_repair.main([str(table), "--out-dir", str(out), "--jobs", "1"])
+        self.assertEqual(code, 130)
+        self.assertIn("interrupted", error.getvalue())
+        self.assertEqual(len(bands), 1, "no band after the interrupt, and the queued file never starts")
+        self.assertEqual(sorted(path.name for path in out.iterdir() if not path.name.endswith(".lock")), [])
 
 
 if __name__ == "__main__":

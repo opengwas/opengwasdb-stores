@@ -368,6 +368,9 @@ POLICY_EXCLUSION_CATEGORIES: Mapping[str, str] = {
     # The record's Top Hits by beta/SE and by P disagree (opengwasdb ADR 0124), and no
     # release_policy.hits_decisions row says a reviewer read the paper (#643).
     "hits_disagree_unreviewed": "resolution",
+    # Resolved afresh by a build that records Top Hits, without them: not measured is never a
+    # pass (#643).
+    "hits_not_measured": "resolution",
     # The owner ordered it out (release_policy.reviewed_exclusions, #643): a paper review's
     # removal, or a joint test, whose record cannot be trusted to hold it back.
     "reviewed_exclusion": "review",
@@ -3679,6 +3682,7 @@ def apply_release_policy(
     metadata: Mapping[str, AnalysisMetadata],
     records: Mapping[str, Mapping[str, Any]],
     manifest_rows: Sequence[ResolverRow] = (),
+    admitted_on: Mapping[str, str] | None = None,
 ) -> list[AnalysisOutcome]:
     """Decide membership for every selected ready Analysis, with a reason.
 
@@ -3705,6 +3709,11 @@ def apply_release_policy(
     decide the emitted threshold (stores #175). Omitting them emits ``NaN`` for
     every Analysis, the no-declaration behaviour, so the Store-composition gate
     refuses to run without them rather than exclude every Analysis.
+
+    ``admitted_on`` maps each Analysis the published Store admits to the
+    ``fingerprint_digest`` of the Resolution Record it was admitted on
+    (:func:`manifest_generation.generate_candidate.admitted_fingerprints`). Only
+    that record may stand without the Top Hits counts (#643).
     """
     if config.require_maf_filtered and not manifest_rows:
         raise CandidateError(
@@ -3728,6 +3737,7 @@ def apply_release_policy(
                 record=records.get(row.analysis_id),
                 config=config,
                 declaration=declaration_by_id.get(row.analysis_id),
+                admitted_on=(admitted_on or {}).get(row.analysis_id),
             )
         except quality_checks.QualityCheckError as exc:
             raise CandidateError(str(exc)) from exc
@@ -3780,6 +3790,7 @@ def _decide(
     record: Mapping[str, Any] | None,
     config: CandidateConfiguration,
     declaration: ResolverRow | None = None,
+    admitted_on: str | None = None,
 ) -> AnalysisOutcome:
     """One Analysis's membership: release policy, with Quality Checks in its slots.
 
@@ -3887,6 +3898,10 @@ def _decide(
     # Top Hits by beta/SE and by P that disagree (opengwasdb ADR 0124) are a review prompt:
     # the Analysis is held until a person has read its paper and listed it in
     # release_policy.hits_decisions (#643).
+    # A record resolved afresh without the counts was not measured, and that is never a pass.
+    unmeasured = _hits_not_measured(record, admitted_on)
+    if unmeasured:
+        return make(included=False, reason="hits_not_measured", detail=unmeasured)
     held = _unreviewed_hits_disagreement(record, row.analysis_id, config)
     if held:
         return make(included=False, reason="hits_disagree_unreviewed", detail=held)
@@ -3987,6 +4002,41 @@ def _decide(
         method=method,
         original_sd=format_sidecar_float(float(estimate["sd"])),
         sd_method=str(estimate.get("method") or tier.original_sd_method),
+    )
+
+
+#: Their names in a record's ``diagnostics.effect_consistency`` (opengwasdb ADR 0124; an engine
+#: before 0.45.0 records none of them).
+HITS_FIELDS: tuple[str, ...] = (
+    "n_hits_z", "n_hits_p", "n_z_only_far", "n_p_only_far", "n_rows_scanned", "hits_disagree",
+)
+
+
+def _hits_not_measured(record: Mapping[str, Any], admitted_on: str | None) -> str:
+    """The hold detail of a record without the Top Hits counts that may not stand so, else blank (#643).
+
+    Not measured is never a pass. The one exception is the record the published Analysis was
+    admitted on, matched by its ``fingerprint_digest`` (`admitted_on`, from the published
+    Resolution Receipts): nothing about that Analysis has changed, and the engine that resolved
+    it (0.14.1 for OGS-00011) recorded no counts. Any other record without them is held, an
+    older build's included: an Analysis new to the Store, or one resolved afresh. (A source
+    with no P at all, a GWAS-VCF or BESD file, records zero counts: nothing could disagree, so
+    it is not held.)
+    """
+    measured = record_section(record_section(record, "diagnostics"), "effect_consistency")
+    absent = [name for name in HITS_FIELDS if measured.get(name) is None]
+    if not absent:
+        return ""
+    fingerprints = record_section(record, "fingerprints")
+    digest = fingerprints.get("fingerprint_digest")
+    if admitted_on is not None and digest == admitted_on:
+        return ""
+    build = str(fingerprints.get("opengwasdb_version") or "(no recorded build)")
+    why = ("it is not the record its published Analysis was admitted on" if admitted_on is not None
+           else "it is new to the Store")
+    return (
+        f"Top Hits by beta/SE and by P were not measured: resolved by opengwasdb {build}, its record "
+        f"lacks {', '.join(absent)}, and {why}; not measured is never a pass (opengwasdb ADR 0124, #643)"
     )
 
 

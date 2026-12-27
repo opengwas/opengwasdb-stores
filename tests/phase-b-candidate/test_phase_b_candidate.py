@@ -801,6 +801,11 @@ def _synthetic_resolver_record(
             # Measured by the build_eligible_rows Quality Check (#285): an
             # included Analysis must carry it.
             "build_eligible_rows": 100,
+            # opengwasdb ADR 0124's Top Hits counts, which a record resolved afresh must carry (#643).
+            "effect_consistency": {
+                "skip_reason": None, "refused": False, "n_hits_z": 0, "n_hits_p": 0,
+                "n_z_only_far": 0, "n_p_only_far": 0, "n_rows_scanned": 100, "hits_disagree": False,
+            },
         },
         "ancestry": {
             "assigned_ancestry": assigned_ancestry,

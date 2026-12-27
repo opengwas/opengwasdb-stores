@@ -12,6 +12,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import tempfile
@@ -233,6 +234,12 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
         (filled / "GCST1.frequency.json").write_text(json.dumps(dict(fill, source_sha256="b" * 64)))
         with self.assertRaises(InventoryError):
             write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
+
+        # A fill written to a relative path names the same file as a repair of its absolute one.
+        (filled / "GCST1.frequency.json").write_text(json.dumps(dict(fill, output_file="filled/GCST1.h.tsv.gz")))
+        with contextlib.chdir(self.tmp):
+            write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
+        self.assertEqual(load_acquisition_manifest(self.out).entry("GCST1").lineage.original_sha256, "e" * 64)
 
     def test_a_later_pass_may_not_regress_a_ready_analysis(self) -> None:
         base = self.write_pass("base", [ready("GCST1", "a")])

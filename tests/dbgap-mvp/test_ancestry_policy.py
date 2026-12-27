@@ -89,7 +89,12 @@ def _record(analysis_id: str, *, assigned: str = "", gate_reason: str = "ok") ->
             "eaf_orientation": "passed",
             "af_overlap": 50_000,
         },
-        "diagnostics": {"build_eligible_rows": 1000, "canonical_rows_observed": 1000},
+        "diagnostics": {
+            "build_eligible_rows": 1000, "canonical_rows_observed": 1000,
+            # opengwasdb ADR 0124's Top Hits counts, which a record resolved afresh carries (#643).
+            "effect_consistency": {"n_hits_z": 0, "n_hits_p": 0, "n_z_only_far": 0, "n_p_only_far": 0,
+                                   "n_rows_scanned": 1000, "hits_disagree": False},
+        },
         "phenotype_sd": {
             "status": "skipped",
             "reason": "non_quantitative_effect_scale",
