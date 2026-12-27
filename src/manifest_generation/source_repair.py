@@ -4,27 +4,38 @@ The reviewed table has exactly ``analysis_id``, ``source_file``, ``repair``,
 ``n_cases``, ``n_controls``, ``source`` and ``reason``. One row makes one
 ``<analysis_id>.h.tsv.gz`` and one ``<analysis_id>.repair.json``. The JSON record
 holds both checksums, the review evidence and an account of every row.
+
+A gawk stream changes only the effect and precision cells. Its input and output
+are checksummed in the same stream, so even a genome-wide source is read once
+and memory does not grow with its row count.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-import gzip
 import hashlib
-import io
 import json
 import math
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Iterable, Mapping, Sequence
+from typing import BinaryIO, Sequence
 
-REPAIR_TOOL_VERSION = "1"
+REPAIR_TOOL_VERSION = "2"
 REPAIRS = {"se_from_p": "rounded_se", "per_genotype_sd": "per_genotype_sd", "linear_0_1": "linear_0_1"}
 REVIEW_COLUMNS = ("analysis_id", "source_file", "repair", "n_cases", "n_controls", "source", "reason")
+COUNT_NAMES = (
+    "rows_read", "rows_written", "rows_lost", "se_blanked", "se_retained_p_zero",
+    "se_retained_beta_zero", "se_retained_invalid_p", "se_retained_no_effect",
+    "rows_scaled", "rows_blanked_no_frequency",
+)
 
 
 class RepairError(ValueError):
@@ -42,30 +53,12 @@ class ReviewedRepair:
     reason: str
 
 
-class _HashingReader(io.RawIOBase):
-    def __init__(self, raw: BinaryIO):
-        self.raw, self.digest = raw, hashlib.sha256()
-
-    def readable(self) -> bool:
-        return True
-
-    def readinto(self, buffer) -> int:
-        data = self.raw.read(len(buffer))
-        buffer[: len(data)] = data
-        self.digest.update(data)
-        return len(data)
-
-
-class _HashingWriter(io.RawIOBase):
-    def __init__(self, raw: BinaryIO):
-        self.raw, self.digest = raw, hashlib.sha256()
-
-    def writable(self) -> bool:
-        return True
-
-    def write(self, data) -> int:
-        self.digest.update(data)
-        return self.raw.write(data)
+def _number(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        return math.nan
+    return value if math.isfinite(value) else math.nan
 
 
 def read_reviewed(path: Path) -> list[ReviewedRepair]:
@@ -92,90 +85,113 @@ def read_reviewed(path: Path) -> list[ReviewedRepair]:
     return rows
 
 
-def _number(text: str) -> float:
+# RT keeps each input row's exact line ending. Assigning only selected fields and printing
+# $0 leaves every other cell byte for byte unchanged. Numeric cells use %.17g, enough for a
+# double round trip; absent and malformed numeric cells stay absent rather than becoming zero.
+AWK = r"""
+function numeric(s) {
+  return s ~ /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/
+}
+function need(name) { if (!at[name]) { print "the source has no " name " column" > "/dev/stderr"; failed=1; exit 1 } }
+function one(name) { if (at[name] == "many") { print "the header names " name " more than once" > "/dev/stderr"; failed=1; exit 1 } }
+function scaled(s, factor) { return numeric(s) ? sprintf("%.17g", strtonum(s) * factor) : s }
+function refuse_ratio() {
+  if (repair != "se_from_p" && !numeric($at["beta"]) && at["odds_ratio"] && numeric($at["odds_ratio"]) && strtonum($at["odds_ratio"]) > 0) {
+    print repair " refuses an effect held as an odds ratio" > "/dev/stderr"; failed=1; exit 1
+  }
+}
+BEGIN { RS="\r?\n"; FS=OFS="\t"; failed=0 }
+NR == 1 {
+  split("beta odds_ratio standard_error ci_lower ci_upper effect_allele_frequency p_value", names, " ")
+  for (i=1; i<=NF; i++) for (j in names) if ($i == names[j]) at[names[j]] = (names[j] in at) ? "many" : i
+  for (j in names) one(names[j])
+  if (repair == "se_from_p") {
+    need("standard_error"); need("p_value")
+    if (!at["beta"] && !at["odds_ratio"]) { print "the source has neither beta nor odds_ratio" > "/dev/stderr"; failed=1; exit 1 }
+  } else if (repair == "per_genotype_sd") {
+    need("beta"); need("standard_error"); need("effect_allele_frequency")
+  } else { need("beta"); need("standard_error") }
+  printf "%s%s", $0, RT; next
+}
+{
+  if (NF != header_fields) {
+    if (NR == 2) header_fields = NF
+    if (NF != header_fields) { print "line " NR " has " NF " fields, expected " header_fields > "/dev/stderr"; failed=1; exit 1 }
+  }
+  rows_read++
+  if (repair == "se_from_p") {
+    p_valid = numeric($at["p_value"]); p = p_valid ? strtonum($at["p_value"]) : -1
+    effect_valid = at["beta"] && numeric($at["beta"]); effect = effect_valid ? strtonum($at["beta"]) : 0
+    if (!effect_valid && at["odds_ratio"] && numeric($at["odds_ratio"]) && strtonum($at["odds_ratio"]) > 0) {
+      effect=log(strtonum($at["odds_ratio"])); effect_valid=1
+    }
+    if (p_valid && p == 0) se_retained_p_zero++
+    else if (!p_valid || !(p > 0 && p < 1)) se_retained_invalid_p++
+    else if (!effect_valid) se_retained_no_effect++
+    else if (effect == 0) se_retained_beta_zero++
+    else {
+      $at["standard_error"]=""; if (at["ci_lower"]) $at["ci_lower"]=""; if (at["ci_upper"]) $at["ci_upper"]=""
+      se_blanked++
+    }
+  } else if (repair == "per_genotype_sd") {
+    refuse_ratio()
+    p_valid = numeric($at["effect_allele_frequency"]); p = p_valid ? strtonum($at["effect_allele_frequency"]) : -1
+    if (!p_valid || !(p > 0 && p < 1)) {
+      $at["beta"]=""; $at["standard_error"]=""
+      if (at["ci_lower"]) $at["ci_lower"]=""; if (at["ci_upper"]) $at["ci_upper"]=""
+      rows_blanked_no_frequency++
+    } else {
+      divisor=sqrt(2*p*(1-p))
+      $at["beta"]=scaled($at["beta"], 1/divisor); $at["standard_error"]=scaled($at["standard_error"], 1/divisor)
+      if (at["ci_lower"]) $at["ci_lower"]=scaled($at["ci_lower"], 1/divisor)
+      if (at["ci_upper"]) $at["ci_upper"]=scaled($at["ci_upper"], 1/divisor)
+      rows_scaled++
+    }
+  } else {
+    refuse_ratio()
+    $at["beta"]=scaled($at["beta"], factor); $at["standard_error"]=scaled($at["standard_error"], factor)
+    if (at["ci_lower"]) $at["ci_lower"]=scaled($at["ci_lower"], factor)
+    if (at["ci_upper"]) $at["ci_upper"]=scaled($at["ci_upper"], factor)
+    rows_scaled++
+  }
+  printf "%s%s", $0, RT; rows_written++
+}
+END {
+  if (failed) exit 1
+  print "rows_read=" rows_read+0 > counts
+  print "rows_written=" rows_written+0 > counts
+  print "rows_lost=0" > counts
+  print "se_blanked=" se_blanked+0 > counts
+  print "se_retained_p_zero=" se_retained_p_zero+0 > counts
+  print "se_retained_beta_zero=" se_retained_beta_zero+0 > counts
+  print "se_retained_invalid_p=" se_retained_invalid_p+0 > counts
+  print "se_retained_no_effect=" se_retained_no_effect+0 > counts
+  print "rows_scaled=" rows_scaled+0 > counts
+  print "rows_blanked_no_frequency=" rows_blanked_no_frequency+0 > counts
+}
+"""
+
+
+def _pump(source: Path, destination: BinaryIO, digest, failure: list[Exception]) -> None:
     try:
-        value = float(text)
-    except ValueError:
-        return math.nan
-    return value if math.isfinite(value) else math.nan
+        with source.open("rb") as raw:
+            while block := raw.read(4 << 20):
+                digest.update(block)
+                destination.write(block)
+    except BrokenPipeError:
+        pass  # A refused row closes the stream; the process's diagnostic is the useful error.
+    except Exception as error:  # reported by the joining thread
+        failure.append(error)
+    finally:
+        try:
+            destination.close()
+        except BrokenPipeError:
+            pass
 
 
-def _cells(line: str) -> tuple[list[str], str]:
-    ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
-    return line[: len(line) - len(ending) if ending else None].split("\t"), ending
-
-
-def _indexes(header: Sequence[str], required: Iterable[str]) -> dict[str, int]:
-    indexes: dict[str, int] = {}
-    for name in (*required, "beta", "odds_ratio", "ci_lower", "ci_upper"):
-        at = [index for index, cell in enumerate(header) if cell == name]
-        if len(at) > 1:
-            raise RepairError(f"the header names {name} more than once")
-        if at:
-            indexes[name] = at[0]
-    missing = [name for name in required if name not in indexes]
-    if missing:
-        raise RepairError(f"the source has no {', '.join(missing)} column")
-    return indexes
-
-
-def _se_from_p(cells: list[str], indexes: Mapping[str, int], counts: dict[str, int]) -> None:
-    p = _number(cells[indexes["p_value"]])
-    effect = _number(cells[indexes["beta"]]) if "beta" in indexes else math.nan
-    if math.isnan(effect) and "odds_ratio" in indexes:
-        ratio = _number(cells[indexes["odds_ratio"]])
-        effect = math.log(ratio) if ratio > 0 else math.nan
-    if p == 0:
-        counts["se_retained_p_zero"] += 1
-        return
-    if not 0 < p < 1:
-        counts["se_retained_invalid_p"] += 1
-        return
-    if math.isnan(effect):
-        counts["se_retained_no_effect"] += 1
-        return
-    if effect == 0:
-        counts["se_retained_beta_zero"] += 1
-        return
-    for name in ("standard_error", "ci_lower", "ci_upper"):
-        if name in indexes:
-            cells[indexes[name]] = ""
-    counts["se_blanked"] += 1
-
-
-def _refuse_odds_ratio(cells: list[str], indexes: Mapping[str, int], repair: str) -> None:
-    beta = _number(cells[indexes["beta"]])
-    if math.isnan(beta) and "odds_ratio" in indexes and _number(cells[indexes["odds_ratio"]]) > 0:
-        raise RepairError(f"{repair} refuses an effect held as an odds ratio")
-
-
-def _scale_constant(cells: list[str], indexes: Mapping[str, int], counts: dict[str, int], factor: float) -> None:
-    _refuse_odds_ratio(cells, indexes, "linear_0_1")
-    for name in ("beta", "standard_error", "ci_lower", "ci_upper"):
-        if name in indexes:
-            value = _number(cells[indexes[name]])
-            if not math.isnan(value):
-                cells[indexes[name]] = repr(value * factor)
-    counts["rows_scaled"] += 1
-
-
-def _scale_by_frequency(cells: list[str], indexes: Mapping[str, int], counts: dict[str, int]) -> None:
-    _refuse_odds_ratio(cells, indexes, "per_genotype_sd")
-    frequency = _number(cells[indexes["effect_allele_frequency"]])
-    targets = ("beta", "standard_error", "ci_lower", "ci_upper")
-    if not 0 < frequency < 1:
-        for name in targets:
-            if name in indexes:
-                cells[indexes[name]] = ""
-        counts["rows_blanked_no_frequency"] += 1
-        return
-    divisor = math.sqrt(2 * frequency * (1 - frequency))
-    for name in targets:
-        if name in indexes:
-            value = _number(cells[indexes[name]])
-            if not math.isnan(value):
-                cells[indexes[name]] = repr(value / divisor)
-    counts["rows_scaled"] += 1
+def _diagnostic(handle: BinaryIO) -> str:
+    handle.seek(0)
+    return handle.read().decode("utf-8", errors="replace").strip()[-500:]
 
 
 def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
@@ -187,74 +203,96 @@ def repair_file(review: ReviewedRepair, out_dir: Path) -> dict:
         raise RepairError(f"{review.analysis_id}: the output directory would overwrite the input")
     if not source.is_file():
         raise RepairError(f"{review.analysis_id}: source not found: {source}")
+    gawk, gzip = shutil.which("gawk"), shutil.which("gzip")
+    if not gawk or not gzip:
+        raise RepairError("repair-source needs gawk and gzip on PATH")
     out_dir.mkdir(parents=True, exist_ok=True)
     partial = output.with_name(output.name + ".partial")
+    counts_path = output.with_name(output.name + ".counts.partial")
     record_partial = record_path.with_name(record_path.name + ".partial")
     case_fraction = math.nan
+    factor = ""
     if review.repair == "linear_0_1":
         cases, controls = _number(review.n_cases), _number(review.n_controls)
         case_fraction = cases / (cases + controls)
-    counts = dict.fromkeys(
-        ("rows_read", "rows_written", "rows_lost", "se_blanked", "se_retained_p_zero",
-         "se_retained_beta_zero", "se_retained_invalid_p", "se_retained_no_effect",
-         "rows_scaled", "rows_blanked_no_frequency"), 0,
-    )
-    raw_source: BinaryIO
-    raw_output: BinaryIO
+        factor = format(1 / (case_fraction * (1 - case_fraction)), ".17g")
+    processes: list[subprocess.Popen] = []
+    errors: list[BinaryIO] = []
+    failure: list[Exception] = []
+    source_digest, output_digest = hashlib.sha256(), hashlib.sha256()
     try:
-        with source.open("rb") as raw_source, partial.open("wb") as raw_output:
-            hashed_source = _HashingReader(raw_source)
-            hashed_output = _HashingWriter(raw_output)
-            buffered = io.BufferedReader(hashed_source)
-            decompressed = gzip.GzipFile(fileobj=buffered) if source.suffix == ".gz" else buffered
-            compressed = gzip.GzipFile(filename="", mode="wb", fileobj=hashed_output, mtime=0)
-            with io.TextIOWrapper(decompressed, encoding="utf-8", newline="") as lines, \
-                    io.TextIOWrapper(compressed, encoding="utf-8", newline="") as sink:
-                first = lines.readline()
-                if not first:
-                    raise RepairError(f"{review.analysis_id}: the source is empty")
-                header, header_end = _cells(first)
-                required = {
-                    "se_from_p": ("standard_error", "p_value"),
-                    "per_genotype_sd": ("beta", "standard_error", "effect_allele_frequency"),
-                    "linear_0_1": ("beta", "standard_error"),
-                }[review.repair]
-                indexes = _indexes(header, required)
-                if review.repair == "se_from_p" and "beta" not in indexes and "odds_ratio" not in indexes:
-                    raise RepairError(f"{review.analysis_id}: the source has neither beta nor odds_ratio")
-                sink.write("\t".join(header) + header_end)
-                for number, line in enumerate(lines, 2):
-                    cells, ending = _cells(line)
-                    if len(cells) != len(header):
-                        raise RepairError(f"{review.analysis_id}: line {number} has {len(cells)} fields, expected {len(header)}")
-                    counts["rows_read"] += 1
-                    if review.repair == "se_from_p":
-                        _se_from_p(cells, indexes, counts)
-                    elif review.repair == "per_genotype_sd":
-                        _scale_by_frequency(cells, indexes, counts)
-                    else:
-                        _scale_constant(cells, indexes, counts, 1 / (case_fraction * (1 - case_fraction)))
-                    sink.write("\t".join(cells) + ending)
-                    counts["rows_written"] += 1
-            record = {
-                "analysis_id": review.analysis_id,
-                "fault": REPAIRS[review.repair], "repair": review.repair,
-                "source": review.source, "reason": review.reason,
-                "repair_tool": "manifest_generation.source_repair",
-                "repair_tool_version": REPAIR_TOOL_VERSION,
-                "source_file": str(source), "source_sha256": hashed_source.digest.hexdigest(),
-                "output_file": str(output), "output_sha256": hashed_output.digest.hexdigest(),
-                "output_bytes": raw_output.tell(),
-                **({"case_fraction": case_fraction} if review.repair == "linear_0_1" else {}), **counts,
-            }
+        error_files = [tempfile.TemporaryFile() for _ in range(3)]
+        errors.extend(error_files)
+        decompressor = None
+        if source.suffix == ".gz":
+            decompressor = subprocess.Popen([gzip, "-dc"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=error_files[0])
+            processes.append(decompressor)
+            transform_input = decompressor.stdout
+        else:
+            transform_input = subprocess.PIPE
+        transform = subprocess.Popen(
+            [gawk, "-v", f"repair={review.repair}", "-v", f"factor={factor}", "-v", f"counts={counts_path}", AWK],
+            stdin=transform_input, stdout=subprocess.PIPE, stderr=error_files[1],
+        )
+        processes.append(transform)
+        if decompressor is not None:
+            assert decompressor.stdout is not None
+            decompressor.stdout.close()
+        compressor = subprocess.Popen([gzip, "-c"], stdin=transform.stdout, stdout=subprocess.PIPE, stderr=error_files[2])
+        processes.append(compressor)
+        assert transform.stdout is not None
+        transform.stdout.close()
+        destination = decompressor.stdin if decompressor is not None else transform.stdin
+        assert destination is not None
+        pump = threading.Thread(target=_pump, args=(source, destination, source_digest, failure))
+        pump.start()
+        assert compressor.stdout is not None
+        with partial.open("wb") as raw_output:
+            while block := compressor.stdout.read(4 << 20):
+                output_digest.update(block)
+                raw_output.write(block)
+        compressor.stdout.close()
+        pump.join()
+        codes = [process.wait() for process in processes]
+        if failure:
+            raise failure[0]
+        if any(codes):
+            details = [_diagnostic(handle) for handle in error_files]
+            raise RepairError(f"{review.analysis_id}: {'; '.join(detail for detail in details if detail) or 'a stream process failed'}")
+        counts = {}
+        for line in counts_path.read_text(encoding="utf-8").splitlines():
+            name, value = line.split("=", 1)
+            counts[name] = int(value)
+        if set(counts) != set(COUNT_NAMES) or counts["rows_read"] != counts["rows_written"]:
+            raise RepairError(f"{review.analysis_id}: the repaired row counts do not account for every input row")
+        record = {
+            "analysis_id": review.analysis_id,
+            "fault": REPAIRS[review.repair], "repair": review.repair,
+            "source": review.source, "reason": review.reason,
+            "repair_tool": "manifest_generation.source_repair",
+            "repair_tool_version": REPAIR_TOOL_VERSION,
+            "source_file": str(source), "source_sha256": source_digest.hexdigest(),
+            "output_file": str(output), "output_sha256": output_digest.hexdigest(),
+            "output_bytes": partial.stat().st_size,
+            **({"case_fraction": case_fraction} if review.repair == "linear_0_1" else {}), **counts,
+        }
         os.replace(partial, output)
         record_partial.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         os.replace(record_partial, record_path)
         return record
     except Exception:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
         partial.unlink(missing_ok=True)
+        counts_path.unlink(missing_ok=True)
         record_partial.unlink(missing_ok=True)
         raise
+    finally:
+        for handle in errors:
+            handle.close()
+        counts_path.unlink(missing_ok=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
