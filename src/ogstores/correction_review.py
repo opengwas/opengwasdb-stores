@@ -1527,13 +1527,14 @@ def _bands(windows: Sequence[str]) -> list[tuple[str, int, int]]:
 
 def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence[str], *,
               inventory: Inventory, physical: PhysicalTable, runner: Runner | None = None) -> dict[str, Any]:
-    """Ask both releases the same questions through the engine's queries, and compare every cell they answer.
+    """Ask both releases the same questions, and compare every cell they answer.
 
     Each stored copy of the SE the candidate holds is read (its `inventory` says which): the Dense
-    plane and the Overflow through a regional PheWAS of each band of the owner's `windows` (a
-    Hybrid's Dense Component, asked the same, tells the plane's cells from the Overflow's); a
-    Top-Hit tier through `query-top-hits`, as far as the first rescaled Analysis with a top hit
-    (the release's own `n_hits_5e8` bound it); and each Indexed Variant Subset through
+    plane and the Overflow through the engine's regional PheWAS of each band of the owner's
+    `windows` (a Hybrid's Dense Component, asked the same, tells the plane's cells from the
+    Overflow's); each 5e-8 Top-Hit tier, the Overflow's and the Dense Component's, for every
+    rescaled Analysis, sliced by the tier's offsets (`_tier_columns`: the engine cannot be asked
+    for one Analysis's top hits); and each Indexed Variant Subset through the engine's
     `query-analysis --indexed-subset` of one rescaled Analysis. Each answer is compared whole
     (`_compare`), then let go. Refused: any disagreeing cell; a copy the candidate holds with no
     compared cell of a rescaled Analysis; a rescaled Analysis with no compared cell anywhere; and,
@@ -1589,21 +1590,32 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
         return {PLANE: plane, OVERFLOW: compared.declared - plane, "all": compared}
 
     tasks: list[tuple[str, Any]] = [(f"band {b}", (lambda b=b: band(*b))) for b in _bands(windows)]
-    tier = next((f for f in sorted(inventory) if "/top_hits/" in f"/{f}" and "/se/c/" in f), None)
+    tiers = sorted({f.split("/se/c/")[0] for f in inventory if _TOP_HIT_TIER.search(f)})
+    rescaled = [position[aid] for aid in ids if aid in review.factors]
+    dense_position = {aid: i for i, aid in enumerate(dense_ids)}
+    for tier in tiers:
+        # The Dense Component's tier is indexed by its own map, the Hybrid's (Overflow) tier by the Hybrid's.
+        tier_ids = dense_ids if tier.startswith("dense/") else ids
+        tier_factor = factor if tier_ids is ids else np.array([review.factors.get(aid, np.nan) for aid in tier_ids])
+        indexes = list(rescaled) if tier_ids is ids else [dense_position[ids[i]] for i in rescaled
+                                                                 if ids[i] in dense_position]
+
+        def top_hits(tier: str = tier, tier_ids: list[str] = tier_ids, tier_factor: Any = tier_factor,
+                     indexes: list[int] = indexes) -> dict[str, Any]:
+            where = f"{', '.join(tier_ids[i] for i in indexes)} in {TOP_HITS} {tier}"
+            compared = _compare(_tier_columns(live / tier, indexes, where), _tier_columns(staged / tier, indexes, where),
+                                tier_factor, tier_ids, where)
+            counts = np.zeros(len(ids), dtype=np.int64)
+            for i, count in enumerate(compared.declared):
+                if count:
+                    counts[position[tier_ids[i]]] = count
+            compared.declared = counts
+            return {TOP_HITS: counts, "all": compared}
+        tasks.append((f"{TOP_HITS} {tier}", top_hits))
     notes: list[str] = []
-    if tier is not None:
-        limit = _top_hit_limit(physical, review)
-        if limit is None:
-            notes.append(f"{TOP_HITS}: no rescaled Analysis has a top hit at {READ_BACK_TOP_HIT_THRESHOLD:g}")
-        else:
-            def top_hits() -> dict[str, Any]:
-                argv = ["--threshold", f"{READ_BACK_TOP_HIT_THRESHOLD:g}", "--limit", str(limit)]
-                where = f"the top hits at {READ_BACK_TOP_HIT_THRESHOLD:g}"
-                compared = _compare(query(["opengwasdb", "query-top-hits", str(live), *argv], where),
-                                    query(["opengwasdb", "query-top-hits", str(staged), *argv], where),
-                                    factor, ids, where)
-                return {TOP_HITS: compared.declared, "all": compared}
-            tasks.append((TOP_HITS, top_hits))
+    expects_hits = [aid for aid in review.factors if _hits(physical, aid)]
+    if tiers and not expects_hits:
+        notes.append(f"{TOP_HITS}: no rescaled Analysis has a top hit at {READ_BACK_TOP_HIT_THRESHOLD:g}")
     subsets = sorted({f.split("/")[-2] for f in inventory if f.endswith("/zarr.json")
                       and "/indexed_subsets/" in f and len(f.split("/indexed_subsets/")[1].split("/")) == 2})
     chosen = next(aid for aid in ids if aid in review.factors)
@@ -1630,7 +1642,7 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
                 copies[copy] = copies.get(copy, 0) + int(np.asarray(counts).sum())
     if found:
         raise CorrectionReviewRefused("; ".join(found[:10]) + (f"; and {len(found) - 10} more" if len(found) > 10 else ""))
-    held = [PLANE, *([OVERFLOW] if hybrid else []), *([TOP_HITS] if tier is not None and not notes else []),
+    held = [PLANE, *([OVERFLOW] if hybrid else []), *([TOP_HITS] if tiers and expects_hits else []),
             *(_subset_copy(n) for n in subsets)]
     for copy in held:
         if not copies.get(copy):
@@ -1649,20 +1661,46 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
             "unchanged_cells": unchanged, "rtol": READ_BACK_RTOL, "notes": notes}
 
 
-def _top_hit_limit(physical: PhysicalTable, review: RescaleReview) -> int | None:
-    """How many top hits reach the first rescaled Analysis's own, in the engine's order (by Analysis): the
-    release's `n_hits_5e8` of each Analysis before it and twice its own. None when none of them has one."""
-    _, rows = physical
-    total = 0
-    for aid in review.map:
-        try:
-            hits = int((rows.get(aid) or {}).get("n_hits_5e8") or 0)
-        except ValueError as exc:
-            raise CorrectionReviewRefused(f"{aid}'s n_hits_5e8 in the candidate's analyses.tsv is not a count") from exc
-        if aid in review.factors and hits:
-            return total + 2 * hits
-        total += hits
-    return None
+#: A 5e-8 Top-Hit tier's SE chunks, at the root (a Dense Store's, or a Hybrid's Overflow's) or in a Dense Component.
+_TOP_HIT_TIER = re.compile(r"^(dense/)?data\.zarr/top_hits/p_5e_08/se/c/")
+
+
+def _hits(physical: PhysicalTable, aid: str) -> int:
+    """The candidate's own `n_hits_5e8` of `aid`."""
+    try:
+        return int((physical[1].get(aid) or {}).get("n_hits_5e8") or 0)
+    except ValueError as exc:
+        raise CorrectionReviewRefused(f"{aid}'s n_hits_5e8 in the candidate's analyses.tsv is not a count") from exc
+
+
+def _tier_columns(group: Path, indexes: Sequence[int], where: str) -> dict[str, Any]:
+    """The top hits of the Analyses at `indexes` in one tier, read by its `analysis_offsets`.
+
+    `opengwasdb query-top-hits` answers every Analysis's hits in map order and cannot be asked for
+    one (OGS-00011's 5e-8 tiers hold 31 million), so the tier's own arrays are sliced: at most a
+    chunk or two of each array for each Analysis, read-only. A tier stores no beta.
+    """
+    import numpy as np
+    import zarr
+
+    try:
+        root = zarr.open_group(str(group), mode="r")
+        offsets = np.asarray(root["analysis_offsets"][:], dtype=np.int64)
+        arrays = {key: root[key] for key in ("variant_index", "z", "se")}
+        eaf = root["eaf"] if "eaf" in root else None
+        parts: dict[str, list[Any]] = {key: [] for key in ("variant_index", "analysis_index", *_VALUES)}
+        for index in indexes:
+            lo, hi = int(offsets[index]), int(offsets[index + 1])
+            parts["analysis_index"].append(np.full(hi - lo, index, dtype=np.int64))
+            parts["variant_index"].append(np.asarray(arrays["variant_index"][lo:hi], dtype=np.int64))
+            for key in ("z", "se"):
+                parts[key].append(np.asarray(arrays[key][lo:hi], dtype=float))
+            parts["eaf"].append(np.asarray(eaf[lo:hi], dtype=float) if eaf is not None else np.full(hi - lo, np.nan))
+            parts["beta"].append(np.full(hi - lo, np.nan))
+    except (KeyError, IndexError, ValueError, OSError, TypeError) as exc:
+        raise CorrectionReviewRefused(f"the read-back of {where} cannot read the tier at {group}: {exc!r}") from exc
+    return {key: (np.concatenate(values) if values else np.zeros(0, dtype=np.int64 if key.endswith("index") else float))
+            for key, values in parts.items()}
 
 
 # -- the record a published rescale leaves, which later work reads ---------------------------------

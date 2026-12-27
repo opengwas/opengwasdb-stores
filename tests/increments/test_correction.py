@@ -1785,6 +1785,8 @@ A1_AFTER = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or", 
 PLANE = "dense/data.zarr/se/c/0"
 OVERFLOW = "data.zarr/ragged/by_variant/se/c/0"
 TOP_HITS = "data.zarr/top_hits/p_5e_08/se/c/0"
+#: The 5e-8 tiers a Hybrid holds: its Overflow's, at the root, and its Dense Component's.
+TIERS = ("data.zarr/top_hits/p_5e_08", "dense/data.zarr/top_hits/p_5e_08")
 SUBSET = "dense/data.zarr/indexed_subsets/hm3/se/c/0"
 SUBSET_ATTRS = "dense/data.zarr/indexed_subsets/hm3/zarr.json"
 WINDOWS = ["1:1-1600000"]
@@ -1821,9 +1823,6 @@ def rescale_engine(argv: Any) -> subprocess.CompletedProcess[str]:
 
     if command == "query-range-phewas":
         return answer(_cells(root, PLANE) + ([] if store.name == "dense" else _cells(root, OVERFLOW)))
-    if command == "query-top-hits":
-        limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else None
-        return answer(_cells(root, TOP_HITS)[:limit])
     if command == "query-analysis":
         subset = argv[argv.index("--indexed-subset") + 1]
         mapped = json.loads((root / "manifest.json").read_text())["analysis_map"]
@@ -1931,6 +1930,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
               parent_overflow: list[tuple[int, int, float, float, float]] = PARENT_OVERFLOW,
               top_hits: list[tuple[int, int, float, float, float]] = RESCALED_TOP_HITS,
               parent_top_hits: list[tuple[int, int, float, float, float]] = PARENT_TOP_HITS,
+              dense_top_hits: list[tuple[int, int, float, float, float]] | None = None,
               subset: list[tuple[int, int, float, float, float]] = RESCALED_SUBSET,
               parent_subset: list[tuple[int, int, float, float, float]] = PARENT_SUBSET,
               parent_state: str = "reference_completed", candidate_state: str = "reference_completed",
@@ -1945,7 +1945,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                        store_row("A2", 1, **A2_STORE)]
         self.write_store(self.live, PARENT_ID, parent_rows, STORE_COLUMNS, parent_cells,
                          {"lineage": parent_lineage, "n_variants": 2}, overflow=parent_overflow,
-                         top_hits=parent_top_hits, subset=parent_subset, state=parent_state)
+                         top_hits=parent_top_hits, dense_top_hits=parent_top_hits, subset=parent_subset,
+                         state=parent_state)
         # The engine copies the live release, then stamps the copy with the live release's fingerprint.
         shutil.rmtree(self.staged, ignore_errors=True)
         shutil.copytree(self.live, self.staged, copy_function=shutil.copy2)
@@ -1971,7 +1972,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         columns = candidate_columns or (*STORE_COLUMNS, "original_sd_dispersion")
         rows = candidate_rows or [store_row("A1", 0, **A1_AFTER), store_row("A2", 1, **A2_STORE)]
         self.write_store(self.staged, RESCALED_ID, rows, columns, cells, candidate_provenance, overflow=overflow,
-                         top_hits=top_hits, subset=subset, state=candidate_state)
+                         top_hits=top_hits, dense_top_hits=top_hits if dense_top_hits is None else dense_top_hits,
+                         subset=subset, state=candidate_state)
         table = table_rows if table_rows is not None else [
             {"analysis_id": "A1", "basis": "undo_sd", "stored_effect_scale": "log_or", "n_cases": "300",
              "n_controls": "700", "source": "paper", "reason": REASON}]
@@ -2002,17 +2004,37 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                     cells: list[tuple[int, int, float, float, float]], provenance: dict[str, Any], *,
                     overflow: list[tuple[int, int, float, float, float]],
                     top_hits: list[tuple[int, int, float, float, float]],
+                    dense_top_hits: list[tuple[int, int, float, float, float]],
                     subset: list[tuple[int, int, float, float, float]], state: str) -> None:
         """A fixture Hybrid. A file whose content is already there is left alone, keeping its time, as the engine
         leaves every file it does not rewrite."""
         import json
 
-        def put(part: str, text: str) -> None:
+        def put(part: str, text: str | bytes) -> None:
             target = path / part
-            if target.is_file() and target.read_text() == text:
+            data = text.encode("utf-8") if isinstance(text, str) else text
+            if target.is_file() and target.read_bytes() == data:
                 return
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8")
+            target.write_bytes(data)
+
+        def tier(part: str, hits: list[tuple[int, int, float, float, float]]) -> None:
+            """A top-hit tier as the engine writes one: Zarr arrays in Analysis order, with `analysis_offsets`."""
+            import numpy as np
+            import zarr
+            ordered = sorted(hits, key=lambda c: (c[1], c[0]))
+            scratch = Path(tempfile.mkdtemp(dir=path.parent))
+            group = zarr.open_group(str(scratch), mode="w")
+            columns = {"variant_index": ("uint32", [c[0] for c in ordered]), "z": ("float32", [c[2] for c in ordered]),
+                       "se": ("float32", [c[3] for c in ordered]), "eaf": ("float32", [c[4] for c in ordered]),
+                       "analysis_index": ("uint32", [c[1] for c in ordered]),
+                       "analysis_offsets": ("uint64", np.concatenate(
+                           [[0], np.cumsum(np.bincount([c[1] for c in ordered], minlength=2))]))}
+            for name, (dtype, values) in columns.items():
+                group.create_array(name, data=np.asarray(values, dtype=dtype), chunks=(max(len(values), 1),))
+            for file in sorted(f for f in scratch.rglob("*") if f.is_file()):
+                put(f"{part}/{file.relative_to(scratch)}", file.read_bytes())
+            shutil.rmtree(scratch)
 
         manifest = json.dumps({
             "store_id": STORE_ID, "release_id": release_id, "format_version": "0.3.0", "n_analyses": 2,
@@ -2024,7 +2046,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         put("analyses.tsv", store_table(rows, columns))
         put(PLANE, json.dumps(cells))
         put(OVERFLOW, json.dumps(overflow))
-        put(TOP_HITS, json.dumps(top_hits))
+        tier(TIERS[0], top_hits)
+        tier(TIERS[1], dense_top_hits)
         put(SUBSET, json.dumps(subset))
         put(SUBSET_ATTRS, json.dumps({"attributes": {"release_id": release_id}}))
         put("dense/data.zarr/eaf/c/0", "frequencies")
@@ -2266,6 +2289,15 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             # The subset's copy of A1 was not rescaled: the regional answer cannot show it.
             self.build(subset=PARENT_SUBSET)
             self.refused("Indexed Variant Subset hm3")
+
+    def test_each_top_hit_tier_is_read_back_for_the_rescaled_analyses(self) -> None:
+        # The engine's query-top-hits cannot ask for one Analysis, so each 5e-8 tier is read by its offsets.
+        for which, breaks in (("data.zarr/top_hits/p_5e_08", {"top_hits": PARENT_TOP_HITS,
+                                                              "dense_top_hits": RESCALED_TOP_HITS}),
+                              ("dense/data.zarr/top_hits/p_5e_08", {"dense_top_hits": PARENT_TOP_HITS})):
+            with self.subTest(tier=which):
+                self.build(**breaks)
+                self.refused(f"the read-back of A1 in the Top-Hit tier {which}")
 
     def test_an_acceptance_must_name_its_read_back_windows_and_its_unsettled_analyses(self) -> None:
         for key in ("read_back", "unsettled"):
