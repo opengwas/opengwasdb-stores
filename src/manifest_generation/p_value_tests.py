@@ -46,6 +46,13 @@ from pathlib import Path
 from ogstores.bundle import COUNTED_REPAIRS
 
 __all__ = [
+    "DIRECTION_CHECK_COLUMNS",
+    "DIRECTION_OUTCOMES",
+    "DirectionCheck",
+    "SCREEN_COLUMNS",
+    "ScaleScreen",
+    "read_direction_checks",
+    "read_scale_screen",
     "EFFECT_SCALE_DECISION_COLUMNS",
     "EFFECT_SCALE_DECISION_SCALES",
     "EffectScaleDecision",
@@ -86,6 +93,19 @@ HITS_DECISION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
 #: release, with the review that decided it and why. Generation excludes it, whatever its record says.
 REVIEWED_EXCLUSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
 
+#: ``release_policy.direction_checks`` (ADR 0046 §8, #640, #643): for an Analysis whose frequencies
+#: are the LD panel's, the comparison of its effect direction with an independent study of the same
+#: trait, bound to the checksum of the file it is read from.
+DIRECTION_CHECK_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "source_sha256", "compared_with", "variants", "correlation", "outcome", "source", "reason",
+)
+#: ``passed``: a comparison agrees; ``failed``: one contradicts it; ``none_exists``: there is no
+#: independent study to compare with, so it is admitted ``unverified``, never ``passed``.
+DIRECTION_OUTCOMES: tuple[str, ...] = ("passed", "failed", "none_exists")
+#: The columns ``release_policy.effect_scale_screen`` reads of ``effect-scale-screen``'s output
+#: (ADR 0046 §9): its verdict on the declared scale, bound to the checksum of the file it read.
+SCREEN_COLUMNS: tuple[str, ...] = ("analysis_id", "checksum", "declared_scale", "scale_status")
+
 #: A Source Trait Label that names a test other than a 1-df Wald test: "(2df test)",
 #: "(2df)", "2-df", "(MR-MEGA)".
 _NON_WALD_LABEL = re.compile(r"\b2\s*-?\s*df\b|\bmr-?mega\b", re.IGNORECASE)
@@ -93,6 +113,33 @@ _NON_WALD_LABEL = re.compile(r"\b2\s*-?\s*df\b|\bmr-?mega\b", re.IGNORECASE)
 
 class ReviewedTableError(ValueError):
     """A reviewed table that cannot be read as written."""
+
+
+@dataclass(frozen=True)
+class DirectionCheck:
+    """One panel-filled Analysis's reviewed effect-direction comparison (ADR 0046 §8)."""
+
+    source_sha256: str
+    compared_with: str
+    variants: str
+    correlation: str
+    outcome: str
+    source: str
+    reason: str
+
+    @property
+    def eaf_orientation(self) -> str:
+        """What the comparison makes of the Analysis's direction: ``passed``, ``failed`` or ``unverified``."""
+        return "unverified" if self.outcome == "none_exists" else self.outcome
+
+
+@dataclass(frozen=True)
+class ScaleScreen:
+    """One Analysis's ``effect-scale-screen`` verdict on its declared scale, for the file it read."""
+
+    checksum: str
+    declared_scale: str
+    scale_status: str
 
 
 @dataclass(frozen=True)
@@ -196,6 +243,64 @@ def _maf_threshold(raw: str) -> str:
     if not number.is_finite() or not 0 < number <= Decimal("0.5"):
         raise ValueError(f"maf_threshold must be a number in (0, 0.5], not {raw!r}")
     return raw
+
+
+def read_direction_checks(path: Path | None) -> dict[str, DirectionCheck]:
+    """``analysis_id -> DirectionCheck``, or ``{}`` when the release names no table."""
+    return _read_rows(path, DIRECTION_CHECK_COLUMNS, "direction check", _direction_check)
+
+
+def _direction_check(cells: dict[str, str]) -> DirectionCheck:
+    check = DirectionCheck(**{name: cells[name] for name in DIRECTION_CHECK_COLUMNS[1:]})
+    if not re.fullmatch(r"[0-9a-f]{64}", check.source_sha256):
+        raise ValueError(f"source_sha256 must be the sha256 of the file read, not {check.source_sha256!r}")
+    if check.outcome not in DIRECTION_OUTCOMES:
+        raise ValueError(f"outcome must be one of {', '.join(DIRECTION_OUTCOMES)}, not {check.outcome!r}")
+    if not check.source:
+        raise ValueError("source must be non-empty: where the comparison is recorded")
+    if check.outcome == "none_exists":
+        if check.compared_with or check.variants or check.correlation:
+            raise ValueError("none_exists compares with nothing: compared_with, variants and correlation are blank")
+        return check
+    if not check.compared_with:
+        raise ValueError(f"a {check.outcome} comparison names what it compared with")
+    if not re.fullmatch(r"[1-9][0-9]*", check.variants):
+        raise ValueError(f"variants must be the positive count compared, not {check.variants!r}")
+    if check.correlation:
+        try:
+            r = float(check.correlation)
+        except ValueError:
+            raise ValueError(f"correlation must be a number, not {check.correlation!r}") from None
+        if not -1 <= r <= 1:
+            raise ValueError(f"correlation must be in [-1, 1], not {check.correlation}")
+    return check
+
+
+def read_scale_screen(path: Path | None) -> dict[str, ScaleScreen]:
+    """``analysis_id -> ScaleScreen`` from ``effect-scale-screen --out``, or ``{}`` when the release names none.
+
+    The screen's own columns: only those this reads are required, and a row with no ``checksum``
+    is refused, since nothing then binds its verdict to the file a run resolves.
+    """
+    if path is None:
+        return {}
+    if not path.is_file():
+        raise ReviewedTableError(f"effect-scale screen not found: {path}")
+    found: dict[str, ScaleScreen] = {}
+    with path.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        missing = [c for c in SCREEN_COLUMNS if c not in (reader.fieldnames or ())]
+        if missing:
+            raise ReviewedTableError(f"{path}: an effect-scale-screen output needs the columns {', '.join(missing)}")
+        for number, row in enumerate(reader, 2):
+            cells = {name: (row.get(name) or "").strip() for name in SCREEN_COLUMNS}
+            analysis_id = cells["analysis_id"]
+            if not analysis_id or not re.fullmatch(r"[0-9a-f]{64}", cells["checksum"]):
+                raise ReviewedTableError(f"{path}:{number}: analysis_id and the sha256 checksum it screened are needed")
+            if analysis_id in found:
+                raise ReviewedTableError(f"{path}:{number}: duplicate analysis_id {analysis_id!r}")
+            found[analysis_id] = ScaleScreen(cells["checksum"], cells["declared_scale"], cells["scale_status"])
+    return found
 
 
 def _non_empty_source(raw: str) -> str:

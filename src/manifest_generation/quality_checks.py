@@ -160,6 +160,13 @@ class Subject:
     source_superpopulation: str = ""
     trust_source_ancestry_without_af: bool = False
     keep_unassigned_ancestry_as_warning: bool = False
+    #: The Analysis's frequencies are some or all the LD panel's (``eaf_source = reference_panel``):
+    #: the engine cannot test its direction, so ``direction_check`` decides (ADR 0046 §8).
+    panel_frequency: bool = False
+    #: Its ``release_policy.direction_checks`` row (``p_value_tests.DirectionCheck``), or ``None``.
+    direction_check: Any = None
+    #: The sha256 of the file it is read from, which a direction check is bound to.
+    source_sha256: str = ""
 
     @property
     def resolved(self) -> bool:
@@ -337,9 +344,36 @@ def _eaf_orientation(subject: Subject, _threshold: None) -> Finding:
         )
     if outcome == "failed" or gate_reason == "eaf_orientation":
         return Finding(Result.FAILED, measured, "orientation_failure", measured)
+    if subject.panel_frequency:
+        return _panel_direction(subject, measured)
     if outcome:
         return Finding(Result.PASSED, measured)
     return Finding(Result.UNMEASURED, measured)
+
+
+def _panel_direction(subject: Subject, engine: str) -> Finding:
+    """A panel-filled Analysis's direction, by its reviewed comparison (ADR 0046 §8, #640).
+
+    The engine marks every such Analysis ``unverified`` whatever its direction, so its own
+    outcome proves nothing. A reviewed row for the file it is read from decides: a comparison
+    that agrees is ``passed``, one that contradicts it ``failed``, and none to make ``unverified``.
+    No row for that file holds it out: a direction is never assumed.
+    """
+    check = subject.direction_check
+    if check is None or check.source_sha256 != subject.source_sha256:
+        why = ("no release_policy.direction_checks row names it" if check is None else
+               f"its release_policy.direction_checks row is for {check.source_sha256}, not the file read, "
+               f"{subject.source_sha256 or '(no checksum)'}")
+        detail = (f"{subject.analysis_id}: its frequencies are the LD panel's, so the engine cannot test its effect "
+                  f"direction ({engine}), and {why} (ADR 0046 §8)")
+        return Finding(Result.FAILED, f"eaf_orientation=unreviewed {engine}", "orientation_unreviewed", detail)
+    compared = (f"compared with {check.compared_with} at {check.variants} variants"
+                + (f", r={check.correlation}" if check.correlation else "") if check.outcome != "none_exists"
+                else "no independent study to compare with")
+    measured = f"eaf_orientation={check.eaf_orientation} (reviewed: {compared}; {check.source})"
+    if check.outcome == "failed":
+        return Finding(Result.FAILED, measured, "orientation_failure", f"{measured}: {check.reason}")
+    return Finding(Result.PASSED, measured)
 
 
 #: The resolver ``maf_state`` values under which it reads the frequency column
@@ -600,9 +634,12 @@ BUILT_IN_CHECKS: tuple[QualityCheck, ...] = (
         name="eaf_orientation",
         kind=Kind.EXCLUSION,
         stage=Stage.ANCESTRY_READ,
-        measures="ancestry.eaf_orientation and ancestry.gate_reason",
+        measures=(
+            "ancestry.eaf_orientation and ancestry.gate_reason; for a panel-filled Analysis, its "
+            "release_policy.direction_checks row for the file it is read from (ADR 0046 §8)"
+        ),
         evaluate=_eaf_orientation,
-        reasons=("orientation_failure",),
+        reasons=("orientation_failure", "orientation_unreviewed"),
         category="orientation",
     ),
     QualityCheck(

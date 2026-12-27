@@ -138,7 +138,11 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   frequencies would always return the panel's ancestry, so no fit is made or recorded.
 - Effect direction is checked against an independent study of the same trait where there is one.
   An Analysis whose direction is contradicted stays out. One with nothing to compare is admitted
-  with `eaf_orientation = unverified`, never `passed`.
+  with `eaf_orientation = unverified`, never `passed`. The comparison is a reviewed table,
+  `release_policy.direction_checks`, bound to the checksum of the file resolved: it records the
+  study compared, the variants, the correlation and the outcome, or that no comparison exists.
+  A panel-filled Analysis with no row for its file stays out (`orientation_unreviewed`): the
+  engine's `unverified` is not a finding (#643 final review).
 - The observed MAF floor is set explicitly at 1%, not derived from the panel's frequencies.
   **Owner's decision, 27 December 2026:** only a file with no frequencies of its own takes the 1%
   floor. A file `panel-frequency --fill-gaps` completed, which keeps the frequencies it reports and

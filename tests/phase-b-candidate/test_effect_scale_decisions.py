@@ -44,6 +44,7 @@ from manifest_generation.candidate_workflow import (
 from manifest_generation.freeze import freeze as freeze_connectors
 from manifest_generation.freeze import write_frozen_inventory
 from manifest_generation.p_value_tests import (
+    DIRECTION_CHECK_COLUMNS,
     EFFECT_SCALE_DECISION_COLUMNS,
     read_effect_scale_decisions,
     read_reviewed_exclusions,
@@ -71,6 +72,7 @@ from test_phase_b_candidate import (  # sibling suite's fixture helpers
 
 DECISIONS_HEADER = "\t".join(EFFECT_SCALE_DECISION_COLUMNS) + "\n"
 EXCLUSIONS_HEADER = "analysis_id\tsource\treason\n"
+DIRECTIONS_HEADER = "\t".join(DIRECTION_CHECK_COLUMNS) + "\n"
 #: The scale columns ``rescale-effects`` sets (opengwasdb ``effect_rescale.SCALE_COLUMNS``) that
 #: a bundle carries: a rebuild under a decision must emit what the correction wrote.
 SCALE_COLUMNS = ("stored_effect_scale", "original_effect_scale", "original_sd", "original_sd_method",
@@ -171,6 +173,20 @@ class DecisionFixture:
 
     def decide(self, rows: str) -> Path:
         return self.policy("effect_scale_decisions", DECISIONS_HEADER, rows)
+
+    def sha256_of(self, analysis_id: str) -> str:
+        """The checksum of the file the inventory resolves for ``analysis_id``."""
+        return next(r.sha256 for r in read_inventory(self.fixture.inventory_path) if r.analysis_id == analysis_id)
+
+    def directions(self, *rows: tuple[str, str]) -> Path:
+        """A ``direction_checks`` row per ``(analysis_id, outcome)``, bound to the file each resolves (ADR 0046 §8)."""
+        lines = []
+        for analysis_id, outcome in rows:
+            compared = ("", "", "") if outcome == "none_exists" else (
+                "GCST90099999", "230000", "0.61" if outcome == "passed" else "-0.92")
+            lines.append("\t".join((analysis_id, self.sha256_of(analysis_id), *compared, outcome,
+                                    "#640 (fixture)", "reviewed")) + "\n")
+        return self.policy("direction_checks", DIRECTIONS_HEADER, "".join(lines))
 
     def derived(self) -> dict:
         config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
@@ -421,6 +437,7 @@ class EffectScaleDecisionTests(unittest.TestCase):
 
     def test_a_panel_filled_source_is_resolved_and_emitted_as_the_panels(self) -> None:
         panel = self.fixture(panel=("GCST90000001", "GCST90000004"))
+        panel.directions(("GCST90000001", "none_exists"), ("GCST90000004", "passed"))
         analyses, header, manifest = panel.run()
         self.assertEqual(header, [*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS])
         requests = {r["analysis_id"]: r for r in manifest}
@@ -442,11 +459,64 @@ class EffectScaleDecisionTests(unittest.TestCase):
                                                             / "sidecars/ancestry.tsv")}
         self.assertEqual(ancestry["GCST90000001"]["gate_reason"], "panel_frequencies")
 
+    def test_a_panel_filled_direction_is_its_reviewed_comparisons_and_no_comparison_holds_it(self) -> None:
+        """ADR 0046 §8 (#643 final review): the engine marks every panel-filled Analysis ``unverified``,
+        and the re-admission used to take that as a pass. Now a reviewed row for the file it is read
+        from decides: an agreeing comparison passes, ``none_exists`` admits it ``unverified``, a
+        contradiction is ``orientation_failure``, and no row, or a row for other bytes, holds it."""
+        panel = self.fixture(panel=("GCST90000001", "GCST90000002", "GCST90000004"))
+        path = panel.directions(("GCST90000001", "passed"), ("GCST90000002", "none_exists"),
+                                ("GCST90000004", "failed"))
+        analyses, _, _ = panel.run()
+        registry = panel.fixture.registry_root / STORE_ID / "sidecars"
+        exclusions = {r["analysis_id"]: r for r in _read_tsv(registry / "exclusions.tsv")}
+        ancestry = {r["analysis_id"]: r for r in _read_tsv(registry / "ancestry.tsv")}
+        checks = {r["analysis_id"]: r for r in _read_tsv(registry / "quality_checks.tsv")}
+        self.assertEqual([analyses[a]["exclude_from_build"] for a in ("GCST90000001", "GCST90000002")], ["", ""])
+        self.assertEqual((ancestry["GCST90000001"]["eaf_orientation"], ancestry["GCST90000001"]["eaf_orientation_r"]),
+                         ("passed", "0.61"))
+        self.assertEqual(ancestry["GCST90000002"]["eaf_orientation"], "unverified")
+        self.assertEqual(checks["GCST90000002"]["eaf_orientation"], "passed")
+        self.assertEqual(analyses["GCST90000004"]["exclude_from_build"], "true")
+        self.assertEqual(exclusions["GCST90000004"]["reason"], "orientation_failure")
+        self.assertIn("compared with GCST90099999 at 230000 variants, r=-0.92", exclusions["GCST90000004"]["detail"])
+        self.assertEqual(ancestry["GCST90000004"]["eaf_orientation"], "failed")
+
+        # No row for the file it reads: a row for other bytes, and no row at all, hold it.
+        path.write_text(path.read_text().replace(panel.sha256_of("GCST90000001"), "0" * 64), encoding="utf-8")
+        lines = path.read_text().splitlines(keepends=True)
+        path.write_text("".join(l for l in lines if not l.startswith("GCST90000002")), encoding="utf-8")
+        panel.again()
+        analyses, _, _ = panel.run()
+        exclusions = {r["analysis_id"]: r for r in _read_tsv(registry / "exclusions.tsv")}
+        for analysis_id, why in (("GCST90000001", "is for 0000"), ("GCST90000002", "no release_policy.direction_checks row")):
+            self.assertEqual(analyses[analysis_id]["exclude_from_build"], "true")
+            self.assertEqual(exclusions[analysis_id]["reason"], "orientation_unreviewed")
+            self.assertIn(why, exclusions[analysis_id]["detail"])
+        # A study's own frequencies are the engine's to test: the table is never read for them.
+        self.assertEqual(analyses["GCST90000003"]["eaf_source"], "")
+
+    def test_a_direction_check_that_cannot_stand_is_refused_by_row(self) -> None:
+        sha = "a" * 64
+        for row, why in (
+            (f"GCST90000001\t{sha}\t\t\t\tpassed\t#640\tr", "names what it compared with"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t\tunsure\t#640\tr", "outcome must be one of"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t0.3\tnone_exists\t#640\tr", "none_exists compares with nothing"),
+            (f"GCST90000001\tabc\tGCST1\t5\t0.3\tpassed\t#640\tr", "source_sha256 must be"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t-1.3\tfailed\t#640\tr", r"correlation must be in \[-1, 1\]"),
+        ):
+            with self.subTest(why=why):
+                panel = self.fixture(why[:12].replace(" ", "-"))
+                panel.policy("direction_checks", DIRECTIONS_HEADER, row + "\n")
+                with self.assertRaisesRegex(CandidateError, f"direction.*:2: GCST90000001: .*{why}"):
+                    load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
+
     def test_a_partly_filled_source_is_the_panels_and_keeps_the_ordinary_floor(self) -> None:
         """Some of its frequencies are the panel's, and the engine has two values, so it never claims
         the study's own: the publication's ancestry and the reference-MAF SD (#640). Only a file with no
         frequencies of its own takes the 1% floor (owner's decision, 27 December 2026; ADR 0046 §8)."""
         partly = self.fixture(panel=("GCST90000001", "GCST90000003"), fill_gaps=("GCST90000001",))
+        partly.directions(("GCST90000001", "none_exists"))
         analyses, header, manifest = partly.run()
         self.assertEqual(header, [*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS])
         requests = {r["analysis_id"]: r for r in manifest}
@@ -485,6 +555,7 @@ class EffectScaleDecisionTests(unittest.TestCase):
         lineage: the copy's checksum, its original's, and the record that names that one (#643)."""
         repaired = self.fixture(repairs={"GCST90000002": "per_genotype_sd"}, panel_original=("GCST90000002",))
         repaired.decide("GCST90000002\tsd\tper_genotype_sd\t\t\tPMID 3\treviewed\n")
+        repaired.directions(("GCST90000002", "none_exists"))
         analyses, header, manifest = repaired.run()
         self.assertEqual(header, [*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS])
         request = {r["analysis_id"]: r for r in manifest}["GCST90000002"]
@@ -642,6 +713,26 @@ class CommittedTablesTests(unittest.TestCase):
     """OGS-00011's tables are the owner's review, and a rebuild under them is what the rescale gave."""
 
     ROOT = "resources/generators/gwas-catalog-eur-hybrid/"
+
+    def test_the_direction_checks_are_only_what_640_recorded_bound_to_each_filled_file(self) -> None:
+        """ADR 0046 §8: GCST90000512 passes (opposite to 513, which FinnGen shows reversed); 513 and
+        GCST90012115 (FinnGen), van der Meer's 14 and Xia's 30 (z against published traits), and Shah's two
+        and the urticaria file (linked pairs) fail. Nothing else is judged."""
+        from manifest_generation.p_value_tests import read_direction_checks
+
+        checks = read_direction_checks(REPO_ROOT / self.ROOT / "direction-checks.tsv")
+        failed = {"GCST90000513", "GCST90012115", "GCST90239748", "GCST90239749", "GCST90565360",
+                  *(f"GCST902673{n}" for n in range(47, 61)), *(f"GCST902641{n:02d}" for n in range(21, 51))}
+        self.assertEqual({a for a, c in checks.items() if c.outcome == "failed"}, failed)
+        self.assertEqual({a for a, c in checks.items() if c.outcome != "failed"}, {"GCST90000512"})
+        self.assertEqual((checks["GCST90000512"].compared_with, checks["GCST90000512"].correlation),
+                         ("GCST90000513", "-0.915"))
+        records = Path("/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi")
+        if not records.is_dir():
+            self.skipTest("the panel-frequency records are not on this host")
+        for analysis_id, check in checks.items():
+            record = json.loads((records / f"{analysis_id}.frequency.json").read_text(encoding="utf-8"))
+            self.assertEqual(check.source_sha256, record["output_sha256"], analysis_id)
 
     def test_the_committed_tables_are_derived_from_the_review(self) -> None:
         self.assertEqual(derive_effect_scale_decisions.main(["--repo-root", str(REPO_ROOT), "--check"]), 0)

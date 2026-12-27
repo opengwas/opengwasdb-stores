@@ -1093,6 +1093,7 @@ class SharedPolicyCoverageTests(unittest.TestCase):
         "p_value_tests_path": "tables", "sample_size_column_exclusions_path": "tables",
         "maf_threshold_overrides_path": "tables", "case_count_overrides_path": "tables", "not_imputed_path": "tables",
         "effect_scale_decisions_path": "tables", "hits_decisions_path": "tables", "reviewed_exclusions_path": "tables",
+        "direction_checks_path": "tables", "effect_scale_screen_path": "tables",
     }
     #: field -> why it is no admission rule.
     NOT_ADMISSION = {

@@ -111,7 +111,11 @@ from manifest_generation.source_inventory import (
     duplicate_content_groups,
 )
 from manifest_generation.p_value_tests import (
+    DirectionCheck,
     EffectScaleDecision,
+    ScaleScreen,
+    read_direction_checks,
+    read_scale_screen,
     ReviewedTableError,
     ReviewedValue,
     declared_p_value_test,
@@ -573,6 +577,14 @@ class CandidateConfiguration:
     #: reason)``. A listed Analysis is excluded as ``reviewed_exclusion``, whatever its record says.
     reviewed_exclusions_path: Path | None = None
     reviewed_exclusions: Mapping[str, ReviewedValue] = field(default_factory=dict)
+    #: ``release_policy.direction_checks`` and its rows (ADR 0046 §8): ``analysis_id ->
+    #: DirectionCheck``. A panel-filled Analysis is admitted only on its row's comparison.
+    direction_checks_path: Path | None = None
+    direction_checks: Mapping[str, DirectionCheck] = field(default_factory=dict)
+    #: ``release_policy.effect_scale_screen`` (ADR 0046 §9): ``analysis_id -> ScaleScreen``, the
+    #: screen's verdict for the file it read, which a new Analysis needs before it is resolved.
+    effect_scale_screen_path: Path | None = None
+    effect_scale_screen: Mapping[str, ScaleScreen] = field(default_factory=dict)
 
 
 #: The Ancestry Assignment Method of an Analysis whose source has no allele
@@ -679,6 +691,10 @@ def candidate_configuration(base: ReleaseConfig, repo_root: Path) -> CandidateCo
         hits_decisions=_reviewed(read_hits_decisions, base.hits_decisions_path),
         reviewed_exclusions_path=base.reviewed_exclusions_path,
         reviewed_exclusions=_reviewed(read_reviewed_exclusions, base.reviewed_exclusions_path),
+        direction_checks_path=base.direction_checks_path,
+        direction_checks=_reviewed(read_direction_checks, base.direction_checks_path),
+        effect_scale_screen_path=base.effect_scale_screen_path,
+        effect_scale_screen=_reviewed(read_scale_screen, base.effect_scale_screen_path),
     )
     _require_exclusion_for_case_count_override(config)
     _require_decided_tiers(config)
@@ -1546,6 +1562,7 @@ def source_keyed_policy(
         ("effect_scale_decisions", config.effect_scale_decisions),
         ("hits_decisions", config.hits_decisions),
         ("reviewed_exclusions", config.reviewed_exclusions),
+        ("direction_checks", config.direction_checks),
     ):
         unknown = sorted(set(listed) - set(by_registry))
         if unknown and refuse_unknown:
@@ -1566,6 +1583,9 @@ def source_keyed_policy(
         effect_scale_decisions=rekey(config.effect_scale_decisions),
         hits_decisions=rekey(config.hits_decisions),
         reviewed_exclusions=rekey(config.reviewed_exclusions),
+        direction_checks=rekey(config.direction_checks),
+        # A screen covers more than a release reads: rows outside it are dropped, never refused.
+        effect_scale_screen=rekey(config.effect_scale_screen),
     )
 
 
@@ -2280,7 +2300,8 @@ COLLECTION_TABLES: tuple[str, ...] = (
     "imputation_score_declarations", "maf_filter_exempt_analyses",
     "effect_placeholder_exclusions", "p_value_tests", "sample_size_column_exclusions",
     "maf_threshold_overrides", "case_count_overrides", "not_imputed",
-    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions",
+    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions", "direction_checks",
+    "effect_scale_screen",
 )
 
 
@@ -2419,6 +2440,8 @@ def collection_policy(config: CandidateConfiguration) -> dict[str, Any]:
         "effect_scale_decisions": base.effect_scale_decisions_path,
         "hits_decisions": base.hits_decisions_path,
         "reviewed_exclusions": base.reviewed_exclusions_path,
+        "direction_checks": base.direction_checks_path,
+        "effect_scale_screen": base.effect_scale_screen_path,
     }
     column_map = column_map_binding(config)
     return _plain({
@@ -3153,7 +3176,9 @@ def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
 
 #: The reviewed decisions that decide one Analysis's admission and scale, as a receipt's contract
 #: records them (#643): a render is bound to these, row by row (``render_decisions``).
-DECISION_TABLES: tuple[str, ...] = ("reviewed_exclusions", "effect_scale_decisions", "hits_decisions")
+DECISION_TABLES: tuple[str, ...] = (
+    "reviewed_exclusions", "effect_scale_decisions", "hits_decisions", "direction_checks",
+)
 
 
 def reviewed_decisions(config: CandidateConfiguration) -> dict[str, dict[str, Any]]:
@@ -3177,6 +3202,10 @@ def reviewed_decisions(config: CandidateConfiguration) -> dict[str, dict[str, An
         found["reviewed_exclusions"] = {
             analysis_id: {"source": entry.value, "reason": entry.reason}
             for analysis_id, entry in config.reviewed_exclusions.items()
+        }
+    if config.direction_checks_path is not None:
+        found["direction_checks"] = {
+            analysis_id: asdict(entry) for analysis_id, entry in config.direction_checks.items()
         }
     return found
 
@@ -3770,6 +3799,9 @@ def _decide(
             source_superpopulation=resolved.source_superpopulation,
             trust_source_ancestry_without_af=config.trust_source_ancestry_without_af,
             keep_unassigned_ancestry_as_warning=config.keep_unassigned_ancestry_as_warning,
+            panel_frequency=panel,
+            direction_check=config.direction_checks.get(row.analysis_id),
+            source_sha256=declaration.checksum if declaration is not None else row.sha256,
         ),
         config.quality_check_overrides,
     )
@@ -4556,6 +4588,18 @@ def _or_default(value: str, config: CandidateConfiguration, key: str) -> str:
     return value or str(config.defaults.get(key, ""))
 
 
+def _reviewed_direction(outcome: AnalysisOutcome, config: CandidateConfiguration) -> DirectionCheck | None:
+    """The direction check that decided a panel-filled Analysis's ``eaf_orientation`` finding, or ``None``."""
+    if outcome.eaf_source != REFERENCE_PANEL_EAF_SOURCE:
+        return None
+    check = config.direction_checks.get(outcome.analysis_id)
+    found = next((f for f in outcome.check_results
+                  if f.check is not None and f.check.name == "eaf_orientation"), None)
+    if check is None or found is None or found.reason == "orientation_unreviewed" or "(reviewed:" not in found.measured:
+        return None
+    return check
+
+
 def _ancestry_row(
     outcome: AnalysisOutcome, config: CandidateConfiguration
 ) -> dict[str, str]:
@@ -4589,6 +4633,16 @@ def _ancestry_row(
     row["gate_reason"] = str(ancestry.get("gate_reason") or "")
     row["eaf_orientation"] = str(ancestry.get("eaf_orientation") or "")
     row["eaf_orientation_r"] = _float_or_empty(ancestry.get("eaf_orientation_r"))
+    reviewed = _reviewed_direction(outcome, config)
+    if reviewed is not None:
+        # A panel-filled Analysis's direction is its reviewed comparison's, never the engine's
+        # ``unverified`` (ADR 0046 §8): the correlation is with the study it was compared with.
+        row["eaf_orientation"] = reviewed.eaf_orientation
+        row["eaf_orientation_r"] = reviewed.correlation
+        row["ancestry_notes"] = (
+            f"direction reviewed against {reviewed.compared_with} ({reviewed.source})" if reviewed.compared_with
+            else f"direction unverified: no independent study to compare with ({reviewed.source})"
+        )
     if outcome.assigned_ancestry:
         row["source_assigned_mismatch"] = (
             "false" if outcome.assigned_ancestry == config.target_ancestry else "true"

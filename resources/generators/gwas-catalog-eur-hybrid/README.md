@@ -14,6 +14,7 @@ score-declarations.tsv                 reviewed INFO score declarations (derive_
 maf-filter-exemptions.tsv              reviewed per-Analysis MAF-floor exemptions (#176)
 effect-placeholder-exclusions.tsv      reviewed effect-placeholder listing (#285)
 frequency-columns.tsv                  reviewed columns holding a study's own frequency under another name (#640)
+direction-checks.tsv                   reviewed effect-direction comparisons of panel-filled files (ADR 0046 §8, #640)
 config-full.yaml, config-pilot-10.yaml, config-quant-pilot-10.yaml
                                        pre-#287 configs, kept as the history
                                        OGS-00011, OGS-00004 and OGS-00005 cite.
@@ -811,6 +812,30 @@ below 0.005), unusable statistics and SEs derived from P are not compared. No co
 `hits_status: untested`; an Analysis whose `p_value_test` is `joint_2df` gives `skipped`.
 `scale_status` and `hits_status` keep both findings visible: a hits hold does not erase a scale
 conversion or hold, and a reviewed scale decision does not settle a hits hold.
+
+## Checking a panel-filled file's effect direction
+
+A file whose frequencies `panel-frequency` filled from the LD panel cannot have its effect
+direction tested by frequency, so the engine marks it `unverified` (ADR 0046 §8). Generation admits
+it only on a `direction-checks.tsv` row for the file it resolves, by sha256: `passed`, or
+`none_exists` (admitted `unverified`). `failed` excludes it as `orientation_failure`, and no row as
+`orientation_unreviewed`. A repaired copy has other bytes, so it needs a row of its own.
+
+The table holds only what #640 recorded (`/data/opengwasdb/work/legacy-migration/duplicates/`),
+written from those files and each record's `output_sha256`:
+
+- GCST90000512 `passed`: its z-scores run opposite to GCST90000513 (r = -0.915 at 231,128
+  variants, `matches.tsv`), and 513 is the reversed one, opposite to FinnGen R12 at 5 of 5 leads.
+- `failed`: GCST90000513 and GCST90012115 (FinnGen R12, 5 of 5 and 15 of 15 leads); van der
+  Meer's 14 (GCST90267347 to 360) and Xia's 30 (GCST90264121 to 150), against the closest
+  published trait in `direction.tsv`; Shah's GCST90239748 and 749 and the urticaria file
+  GCST90565360, by linked pairs in `ldsign.tsv`.
+
+**No evidence is recorded for the rest.** Of the 729 panel-filled Analyses the splice list admits
+(710 filled, 19 gap-filled), 683 have no row and are held: 343 correlate with no published trait at
+|r| ≥ 0.15, which #640 says tells nothing; 293 correlate at r ≥ 0.15 and 47 at r ≤ -0.15 with their
+closest published trait, which is not shown to be the same trait. Recording each is the owner's
+review, not generation's.
 
 ## Repairing a reviewed source fault
 
