@@ -74,6 +74,7 @@ REPAIRS = {
     "reverse_common_allele": "effects_for_the_minor_allele",
     "reverse_swapped_z": "z_kept_its_sign_when_alleles_were_swapped",
     "beta_in_odds_ratio": "beta_in_the_odds_ratio_column",
+    "blank_chromosome_x": "effects_misfiled_on_chromosome_x",
     "z_to_beta": "effect_is_a_z_score",
     "or_to_log_or": "odds_ratio_written_as_beta",
 }
@@ -106,6 +107,9 @@ COUNTED = tuple(COUNTED_REPAIRS)
 #: Repairs that divide by sqrt(2p(1-p)) row by row, then multiply by a constant from k.
 GENOTYPE_SD = ("per_genotype_sd", "per_genotype_sd_standardised", "per_genotype_sd_lmor")
 REVIEW_COLUMNS = ("analysis_id", "source_file", "repair", "n_cases", "n_controls", "source", "reason")
+#: How a file names chromosome X. ``blank_chromosome_x`` blanks the effect there, so the engine has
+#: none to read, and leaves the row (#640: GCST005626 files betas as odds ratios on X alone).
+X_NAMES = (b"X", b"x", b"23", b"chrX")
 COUNT_NAMES = (
     "rows_read", "rows_written", "rows_lost", "se_blanked", "se_retained_p_zero",
     "se_retained_beta_zero", "se_retained_p_one", "se_retained_missing_p",
@@ -114,7 +118,7 @@ COUNT_NAMES = (
     "se_retained_multiple_cohorts", "neff_precision_rows", "se_retained_no_derived_se",
     "rows_kept_unusable", "rows_reversed", "rows_blanked_near_half",
     "rows_blanked_no_sample_size", "z_p_rows_compared", "z_p_rows_disagree", "rows_blanked_zero_ratio",
-    "rows_blanked_no_z", "rows_negative_in_ratio_column",
+    "rows_blanked_no_z", "rows_negative_in_ratio_column", "rows_blanked_chromosome_x",
 )
 #: The engine's missing cells (``opengwasdb.stats.MISSING_STATISTICS``), after trimming.
 MISSING_TOKENS = (b"", b".", b"NA", b"NaN", b"nan", b"None")
@@ -322,6 +326,13 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
             raise RepairError("the source has neither beta nor odds_ratio")
         if repair == "reverse_common_allele":
             need("effect_allele_frequency")
+    elif repair == "blank_chromosome_x":
+        if beta is None and odds_ratio is None:
+            raise RepairError("the source has neither beta nor odds_ratio")
+        found = [index for index, cell in enumerate(names) if cell == "chromosome"]
+        if len(found) != 1:
+            raise RepairError(f"the source has {'no' if not found else 'more than one'} chromosome column")
+        columns["chromosome"] = found[0]
     elif repair == "beta_in_odds_ratio":
         need("odds_ratio", "standard_error", "p_value")
         if beta is not None:
@@ -873,6 +884,15 @@ def _beta_from_ratio_column(lines: _Lines, plan: Plan, edits: _Edits, counts: di
     return np.abs(np.abs(beta[rows] / se[rows]) + ndtri(p[rows] / 2.0))
 
 
+def _blank_x(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> None:
+    """Blank the effect, SE and interval of every chromosome X row; every other byte stays."""
+    start, end = lines.span(plan.columns["chromosome"])
+    x = np.array([lines.band[s:e].strip() in X_NAMES for s, e in zip(start.tolist(), end.tolist())], bool)
+    for name in ("beta", "odds_ratio", "standard_error", "ci_lower", "ci_upper"):
+        edits.blank(plan.at(name), x)
+    counts["rows_blanked_chromosome_x"] = int(x.sum())
+
+
 def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
     """Repair one band of whole data lines and compress it as one gzip member."""
     lines = _Lines(band, plan, first_line)
@@ -885,6 +905,8 @@ def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
             _se_from_p(lines, plan, edits, counts)
         elif plan.repair in REVERSALS:
             _reverse(lines, plan, edits, counts)
+        elif plan.repair == "blank_chromosome_x":
+            _blank_x(lines, plan, edits, counts)
         elif plan.repair == "beta_in_odds_ratio":
             variances = _beta_from_ratio_column(lines, plan, edits, counts)
         elif plan.repair == "z_to_beta":
@@ -1272,6 +1294,8 @@ def stage(
         neff_record = _check_z_p(review, streamed)
     elif review.repair == "or_to_log_or":
         neff_record = _check_odds_ratios(review, streamed)
+    elif review.repair == "blank_chromosome_x" and not counts["rows_blanked_chromosome_x"]:
+        raise RepairError(f"{review.analysis_id}: the source has no chromosome X row to blank")
     elif review.repair == "beta_in_odds_ratio":
         neff_record = _check_beta_z(review, np.concatenate([np.empty(0), *streamed.variances]),
                                     counts["rows_negative_in_ratio_column"])

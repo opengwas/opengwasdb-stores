@@ -831,7 +831,7 @@ it only on a `direction-checks.tsv` row for the file it resolves, by sha256: `pa
 and a reason saying why the inverse relation is expected. `failed` excludes it as `orientation_failure`, and no row as
 `orientation_unreviewed`. A repaired copy has other bytes, so it needs a row of its own.
 
-The table covers the splice's 572 GWAS Catalog candidates on panel frequencies (27 December 2026,
+The table covers the splice's 573 GWAS Catalog candidates on panel frequencies (27 December 2026,
 `/data/opengwasdb/work/legacy-migration/`), plus two left out, GCST90267357 and GCST90565360. Each
 was compared at the HapMap3 variants, on the file it is resolved from:
 
@@ -839,13 +839,12 @@ was compared at the HapMap3 variants, on the file it is resolved from:
   agree in sign with FinnGen R13's, or agree in sign at the variants with |z| above 4.5 in both. The
   last is for traits with few loci, such as proteins; it needs three variants and 90% agreement, or
   75% over five loci.
-- `related_only` (129): no such study, but a correlation of 0.05 or more with a related trait, in the
+- `related_only` (130): no such study, but a correlation of 0.05 or more with a related trait, in the
   direction the reason gives.
 - `none_exists` (246): nothing suitable to compare with. The reason gives two tests that need no other
   study: whether linked variants agree in sign, and the share of minor alleles with a positive effect.
 - `failed` (3, and the two left out): GCST90044700, GCST90014054 and GCST90096893 look reversed.
 
-GCST005626 has no row until its chromosome X, where the odds ratio column holds betas, is dropped.
 The comparison studies often share a cohort with the candidate (UK Biobank, mostly). That is enough
 to show direction, which is what the table records, and not independent replication.
 
@@ -891,9 +890,9 @@ for one on a standardised phenotype too, `per_genotype_sd_lmor` for one a per-al
 conversion has already scaled, `linear_0_1` for the case-fraction conversion,
 `neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`, `reverse_effects` where every
 effect is for the other allele, `reverse_common_allele` where effects are for the minor allele,
-`reverse_swapped_z` for a z-score that kept its sign where harmonisation swapped the alleles, or
+`reverse_swapped_z` for a z-score that kept its sign where harmonisation swapped the alleles,
 `beta_in_odds_ratio` for betas filed in the `odds_ratio` column, which harmonisation inverted where it
-swapped the alleles.
+swapped the alleles, or `blank_chromosome_x` for effects that are wrong on chromosome X alone.
 The command keeps the original and writes `<analysis_id>.h.tsv.gz` plus
 `<analysis_id>.repair.json`; the JSON records the fault, review, tool version, both checksums
 and row counts. An Acquisition Manifest for the corrected file carries `fault`, `repair`, its own

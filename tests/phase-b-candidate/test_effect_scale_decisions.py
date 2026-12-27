@@ -886,17 +886,16 @@ class CommittedTablesTests(unittest.TestCase):
         return {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/splice-candidates.tsv")}
 
     def test_the_splice_candidates_rows_name_the_files_they_were_read_from(self) -> None:
-        """#640, #647 step 2: 585 GWAS Catalog candidates are screened, the 572 of them on panel frequencies
-        have a direction row (GCST005626 waits for its repair), and both tables name the same bytes: the
+        """#640, #647 step 2: 585 GWAS Catalog candidates are screened, the 573 of them on panel frequencies
+        have a direction row, and both tables name the same bytes: the
         repaired copy where there is one, else the filled file."""
         from manifest_generation.p_value_tests import read_direction_checks, read_scale_screen
 
         checks = read_direction_checks(REPO_ROOT / self.ROOT / "direction-checks.tsv")
         screen = read_scale_screen(REPO_ROOT / self.ROOT / "effect-scale-screen.tsv")
         left_out = {"GCST90267357", "GCST90565360"}
-        self.assertEqual((len(screen), len(checks)), (585, 574))
+        self.assertEqual((len(screen), len(checks)), (585, 575))
         self.assertEqual(set(checks) - set(screen), left_out)
-        self.assertNotIn("GCST005626", checks)
         for analysis_id in set(checks) - left_out:
             self.assertEqual(checks[analysis_id].source_sha256, screen[analysis_id].checksum, analysis_id)
         # Reversed against FinnGen R13 or related traits, and not yet repaired; and the two left out.
@@ -977,7 +976,7 @@ class CommittedTablesTests(unittest.TestCase):
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
         self.assertEqual(len(set(config.effect_scale_decisions) - self._candidates()), 317)
-        self.assertEqual(len(config.effect_scale_decisions), 424)
+        self.assertEqual(len(config.effect_scale_decisions), 425)
         self.assertEqual(len(config.hits_decisions), 38)
         self.assertEqual(len(config.reviewed_exclusions), 81)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
@@ -1127,7 +1126,7 @@ class CommittedTablesTests(unittest.TestCase):
         exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        self.assertEqual(totals["tables"], {"effect_scale_decisions": 424, "hits_decisions": 38,
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 425, "hits_decisions": 38,
                                             "reviewed_exclusions": 81})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
