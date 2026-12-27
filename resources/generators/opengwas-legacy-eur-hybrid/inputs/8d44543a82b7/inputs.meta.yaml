@@ -1,0 +1,40 @@
+taken_on: '2026-12-27'
+taken_by: manifest_generation.providers.opengwas.legacy snapshot
+origin: /data/opengwasdb/work/legacy-migration
+files:
+  splice-list.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/splice-list.tsv
+    sha256: e43b8ee0cf80d3e9a269ca452cd9a131c713206f7aa68a71230e9794dc38b310
+    bytes: 156618
+    rows: 1012
+    modified: '2026-12-27T22:22:08Z'
+  pilot-20.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/pilot-20.tsv
+    sha256: 1dad5dbcf5ec482d8236c8b0419a822d7729719fddbe1aba5a494f537474f03f
+    bytes: 4124
+    rows: 20
+    modified: '2026-12-27T14:56:01Z'
+  ieu-ab-triage.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/ieu-ab-triage.tsv
+    sha256: 00bf801e0e8c42dd1650e5d2264aa08f314852b4274d90bd9a62e26ecebded20
+    bytes: 122997
+    rows: 603
+    modified: '2026-12-27T14:54:41Z'
+  ieu-ab-legacy-metadata.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/ieu-ab-legacy-metadata.tsv
+    sha256: f9f831d8862f31e772606a7b87e85e64e8a7d2fc9b1515db66ccd82337888fd4
+    bytes: 96393
+    rows: 603
+    modified: '2026-12-27T14:54:41Z'
+  ieu-b-papers.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/ieu-b-papers.tsv
+    sha256: ef8d85e83875f42044799d3dd8d941dac254160358291f2a790edc137dd73d45
+    bytes: 15988
+    rows: 162
+    modified: '2026-12-27T12:23:45Z'
+  effect-scale-screen.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/effect-scale-screen.tsv
+    sha256: afa8d37acaf253dae23ddb8fa33d93631b60b24903fee5b2f336a49aa642adfa
+    bytes: 76403
+    rows: 385
+    modified: '2026-12-27T22:16:16Z'

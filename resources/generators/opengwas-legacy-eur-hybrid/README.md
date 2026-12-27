@@ -15,16 +15,17 @@ So one collection holds them all, with terms `permitted` citing that comment. Th
 PGC and SSGAC studies among them, permitted earlier by the owner's confirmation of
 26 December 2026 (ADR 0046 §6), keep that evidence: the terms text names it, and
 `pgc-ssgac.tsv` lists those studies with the splice list's terms group, written by
-`opengwas-legacy connectors`.
+`opengwas-legacy refresh`.
 
 ## Files
 
 | File | What it is | Written by |
 |---|---|---|
-| `release-legacy-eur-hybrid.yaml` | the collection's release config: OGS-00011's shared settings word for word (`shared_hybrid: true`), its own Column Map defaults, terms and reviewed tables | hand, then `connectors` and `place-reviewed` keep its paths |
-| `inputs/` | the dated, checksummed copy of the data session's lists (`inputs.meta.yaml` records each file's origin, sha256, rows and mtime) | `opengwas-legacy snapshot` |
-| `not-imputed.json` | the splice list's `not_imputed yes` studies (ADR 0046 §3) | `opengwas-legacy connectors` |
-| `pgc-ssgac.tsv` | the PGC and SSGAC studies, and their terms group | `opengwas-legacy connectors` |
+| `release-legacy-eur-hybrid.yaml` | the collection's release config: OGS-00011's shared settings word for word (`shared_hybrid: true`), its own Column Map defaults, terms and reviewed tables | hand, then `refresh` and `place-reviewed` keep its paths |
+| `inputs/<digest>/` | the checksummed copy of the data session's lists, named by the copies' checksums (`inputs.meta.yaml` records each file's origin, sha256, rows and mtime) | `opengwas-legacy refresh` |
+| `inputs/<digest>/not-imputed.json` | the sparse studies (ADR 0046 §3): a targeted array (a legacy note naming Metabochip), the splice list's `not_imputed yes`, or the triage's not-imputed verdict. A low row count alone is not one, and the legacy `imputation_panel` `not imputed` describes the genotypes, not the file | `opengwas-legacy refresh` |
+| `inputs/<digest>/pgc-ssgac.tsv` | the PGC and SSGAC studies, and their terms group | `opengwas-legacy refresh` |
+| `ancestry-admissions.tsv` | the studies whose source label is mixed or names another ancestry, admitted by the owner by file checksum (ADR 0046 §5) | hand, citing the owner's decision |
 | `direction-checks.tsv`, `effect-scale-decisions.tsv`, … | the data session's reviewed rows, checked and placed (`reviewed-rows.meta.yaml` records each) | `opengwas-legacy place-reviewed` |
 
 The GWAS Catalog's reviewed tables (`../gwas-catalog-eur-hybrid/`) are never named
@@ -35,32 +36,31 @@ here: each collection of a shared Hybrid has its own (`collection_policy`).
 Every command runs from the repository root. In order:
 
 ```sh
-# 1. Copy the data session's lists (splice list, pilot, triage, legacy metadata,
-#    papers, the effect-scale screen) into inputs/, checksummed and dated.
-pixi run opengwas-legacy snapshot
+# 1. Refresh the copy of the data session's lists (splice list, pilot, triage,
+#    legacy metadata, papers, the effect-scale screen), the Source Metadata Table
+#    and Acquisition Manifest, and the frozen inventory, together. Each is written
+#    beside the old one; the config is pointed at the new set in one step once
+#    all are written, so an interruption leaves the old set as it was. The
+#    snapshot id is opengwas-ieu-ab-<digest> of the inputs and both connectors:
+#    a changed list is a new id, the same content the same id.
+pixi run opengwas-legacy refresh --workers 64
 
-# 2. Write the Source Metadata Table and Acquisition Manifest (every file hashed
-#    once, its chain followed back to its VCF, in parallel), point the config at
-#    them, and write not-imputed.json and pgc-ssgac.tsv. About 30 s for 390 files.
-pixi run opengwas-legacy connectors --workers 32
-
-# 3. Freeze them into resources/inventories/ (the snapshot id is the date).
-pixi run inventory-freeze --config resources/generators/opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml
-
-# 4. Place the data session's reviewed rows beside the config: each table's
+# 2. Place the data session's reviewed rows beside the config: each table's
 #    columns must be the release's, its rows must parse, name only studies on the
 #    splice list and, with a SHA256SUMS beside them, match it. Nothing is copied
-#    unless every table passes; the config names each placed table.
-pixi run opengwas-legacy place-reviewed --from /data/opengwasdb/work/legacy-migration/reviewed-rows/<folder>
+#    unless every table passes; the config names each placed table. A later
+#    --from's row replaces an earlier one's for the same study.
+pixi run opengwas-legacy place-reviewed --from <legacy-migration>/reviewed-rows/pilot/legacy \
+    --from <legacy-migration>/reviewed-rows/legacy
 
-# 5. Name every study the registry would hold, by what it lacks.
-pixi run opengwas-legacy lacks --registry-root <a registry whose OGS-00011 declares shared_hybrid>
+# 3. Name every study the registry would hold, by what it lacks.
+pixi run opengwas-legacy lacks --registry-root <a registry whose OGS-00011 declares shared_hybrid> --out-dir <dir>
 ```
 
-Refreshing after the data session changes its list is steps 1 to 3 (and 4 when it
-has new rows): nothing depends on how many studies the list holds. A screen copy the
-data session leaves beside its rows is checked against the snapshot's screen and
-never placed; a disagreement asks for a new snapshot.
+The lineage checks hash every file once (about 400 GB the first time) and keep
+the hashes by path, size and modification time, so a later refresh reads only
+what changed. A screen copy the data session leaves beside its rows is checked
+against the snapshot's screen and never placed; a disagreement asks for a refresh.
 
 ## What `lacks` reports
 
@@ -68,10 +68,12 @@ never placed; a disagreement asks for a new snapshot.
 not have, as the Increment's prepare stage would refuse it (no scale verdict for
 the file's checksum, a repair with no `effect_scale_decisions` row), or as resolution
 would exclude it (a panel-filled file with no `direction_checks` row for its sha256,
-ADR 0046 §8), and the ADR 0046 §5 admission the registry cannot record yet (a
-`Mixed` label). `notes` names what does not stop it: a trait with no ontology
-term, a missing PubMed ID or author, a screen that holds its Top Hits, a sparse
-file not on the not-imputed list. `ready.tsv` is the roster the rest makes.
+ADR 0046 §8), a source label that is mixed or names another ancestry with no
+`ancestry_admissions` row for its file (ADR 0046 §5), Top Hits the screen holds
+with no hits decision, case-control counts, and a unit of the original effects
+the source does not state. `notes` names what does not stop it: a trait with no
+ontology term, a missing PubMed ID or author, a file with few rows that nothing
+designates not imputed. `ready.tsv` is the roster the rest makes.
 
 ## Adding to OGS-00011
 

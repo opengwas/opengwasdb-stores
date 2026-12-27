@@ -1,20 +1,32 @@
 placed_on: '2026-12-27'
 placed_by: manifest_generation.providers.opengwas.legacy place-reviewed
-origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/pilot/legacy
-checksums_listed: false
+origins:
+- /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy
 tables:
   direction-checks.tsv:
-    origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/pilot/legacy/direction-checks.tsv
-    sha256: 809952e2b9c6fa308b84337b729cca78a6e7019aaaeca2d0987438b19e4a8478
-    rows: 5
+    sha256: c7d4ba3655960bd888ed1d45492a480ed50705fe8eb6ccc73b0e2b4bf0db4f3a
+    rows: 146
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/direction-checks.tsv
+      sha256: c7d4ba3655960bd888ed1d45492a480ed50705fe8eb6ccc73b0e2b4bf0db4f3a
+      rows: 146
   effect-scale-decisions.tsv:
-    origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/pilot/legacy/effect-scale-decisions.tsv
-    sha256: 8ec023485a9e22c03ad5bf50767ddcea2dc4ce14c70a9916d6deb827938b5779
-    rows: 4
+    sha256: 89c5e3a26d5c5ed38d0241e7fd5f6359b6ea440b4bc86f5b2d46ac938aa07695
+    rows: 58
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/effect-scale-decisions.tsv
+      sha256: 89c5e3a26d5c5ed38d0241e7fd5f6359b6ea440b4bc86f5b2d46ac938aa07695
+      rows: 58
+  hits-decisions.tsv:
+    sha256: 9a80ddac0ceca9636810fe563564fb0035c0ed8c785ac0cfef5d193410871641
+    rows: 1
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/hits-decisions.tsv
+      sha256: 9a80ddac0ceca9636810fe563564fb0035c0ed8c785ac0cfef5d193410871641
+      rows: 1
 checked_not_placed:
-  effect-scale-screen.tsv:
-    origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/pilot/legacy/effect-scale-screen.tsv
-    sha256: 6d575c7d927ad503d181aff78639eb5f16a313049be622b942d358038da62e6f
-    rows: 15
+  /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/effect-scale-screen.tsv:
+    sha256: afa8d37acaf253dae23ddb8fa33d93631b60b24903fee5b2f336a49aa642adfa
+    rows: 385
     placed: false
     why: equal to the snapshot's screen, which is read
