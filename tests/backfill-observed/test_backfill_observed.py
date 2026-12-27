@@ -410,5 +410,218 @@ class BackfillTest(unittest.TestCase):
         )
 
 
+
+def npy(values: list[int], *, shape: tuple[int, ...] | None = None) -> bytes:
+    """A version 1.0 .npy file of little-endian uint32 `values`, written without numpy."""
+    import struct
+    shape = shape if shape is not None else (len(values),)
+    header = "{'descr': '<u4', 'fortran_order': False, 'shape': %r, }" % (shape,)
+    padding = 64 - (10 + len(header) + 1) % 64
+    header = header + " " * padding + "\n"
+    return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(header)) + header.encode("latin1") + struct.pack(
+        f"<{len(values)}I", *values)
+
+
+CLUMPED_ANALYSES = (
+    "analysis_id\tanalysis_index\tn_hits_5e8\tn_loci_5e8\tn_unclumped_5e8\n"
+    "a1\t0\t9\t3\t1\n"
+    "a2\t1\t0\t\t\n"
+    "a3\t2\t4\t2\t0\n"
+)
+
+
+class ReleaseFactsTest(unittest.TestCase):
+    """`ogstores.release_facts.measure`: what a release holds, from its tree and its own tables (#643).
+
+    The variant axis is the position sidecar's length, read from its header; the Rho Matrix, the HM3 subset
+    and the Clumps are directories, seen by `stat`; the Clump counts are the engine's own totals over the
+    clumped Analyses in the release's `analyses.tsv`. What the tree cannot say is left out, never guessed.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="release_facts_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.store = self.tmp / "store.opengwasdb"
+
+    def put(self, files: dict[str, bytes | str | None]) -> None:
+        for relative, content in files.items():
+            target = self.store / relative
+            if content is None:
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
+
+    def measure(self) -> dict[str, Any]:
+        from ogstores import release_facts
+        return release_facts.measure(self.store)
+
+    def test_a_completed_dense_release_reports_its_own_axis_and_what_it_holds(self) -> None:
+        self.put({"variant_position.npy": npy([100, 200, 300, 400, 500]),
+                  "data.zarr/rho": None, "data.zarr/indexed_subsets/hm3": None,
+                  "data.zarr/top_hits/p_5e_08/clumps": None, "analyses.tsv": CLUMPED_ANALYSES})
+        self.assertEqual(self.measure(), {"n_variants": 5, "has_hm3": True, "has_rho": True, "has_clumps": True,
+                                          "n_loci_5e8": 5, "n_unclumped_5e8": 1})
+
+    def test_a_hybrid_holds_its_post_step_outputs_under_its_dense_component(self) -> None:
+        self.put({"variant_position.npy": npy([1, 2, 3]), "dense/variant_position.npy": npy([1, 2]),
+                  "dense/data.zarr/rho": None, "dense/data.zarr/indexed_subsets/hm3": None,
+                  "dense/data.zarr/top_hits/p_5e_08/clumps": None, "analyses.tsv": CLUMPED_ANALYSES})
+        self.assertEqual(self.measure(), {"n_variants": 3, "has_hm3": True, "has_rho": True, "has_clumps": True,
+                                          "n_loci_5e8": 5, "n_unclumped_5e8": 1})
+
+    def test_a_release_without_them_holds_none_and_its_counts_are_null(self) -> None:
+        self.put({"variant_position.npy": npy([7]), "data.zarr/indexed_subsets/other": None,
+                  "data.zarr/top_hits/p_5e_08/se": None, "analyses.tsv": CLUMPED_ANALYSES})
+        self.assertEqual(self.measure(), {"n_variants": 1, "has_hm3": False, "has_rho": False, "has_clumps": False,
+                                          "n_loci_5e8": None, "n_unclumped_5e8": None})
+
+    def test_clumps_with_no_clumped_analysis_count_null_never_zero(self) -> None:
+        """As the engine's `clump` reports it: a 0 would claim the Store has no locus."""
+        self.put({"variant_position.npy": npy([7]), "data.zarr/top_hits/p_5e_08/clumps": None,
+                  "analyses.tsv": "analysis_id\tn_loci_5e8\tn_unclumped_5e8\na1\t\t\n"})
+        facts = self.measure()
+        self.assertEqual((facts["has_clumps"], facts["n_loci_5e8"], facts["n_unclumped_5e8"]), (True, None, None))
+
+    def test_what_the_tree_cannot_say_is_left_out(self) -> None:
+        """No position sidecar (a 0.2 Hybrid's), and Clumps with no count columns: not measured, so not written."""
+        self.put({"data.zarr/top_hits/p_5e_08/clumps": None, "analyses.tsv": "analysis_id\tn_hits_5e8\na1\t3\n"})
+        self.assertEqual(self.measure(), {"has_hm3": False, "has_rho": False, "has_clumps": True})
+
+    def test_a_malformed_axis_or_count_is_refused(self) -> None:
+        from ogstores import release_facts
+        cases = {
+            "not an npy file": {"variant_position.npy": b"not numpy"},
+            "a 2-D axis": {"variant_position.npy": npy([1, 2, 3, 4], shape=(2, 2))},
+            "a count that is not a count": {"variant_position.npy": npy([1]),
+                                            "data.zarr/top_hits/p_5e_08/clumps": None,
+                                            "analyses.tsv": "analysis_id\tn_loci_5e8\tn_unclumped_5e8\na1\t-1\t0\n"},
+        }
+        for name, files in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.store, ignore_errors=True)
+                self.put(files)
+                with self.assertRaises(release_facts.ReleaseFactError):
+                    self.measure()
+
+    def test_it_reads_no_plane(self) -> None:
+        """Only the axis header and the Analysis table are opened: never a chunk, a shard or zarr metadata."""
+        import builtins
+        self.put({"variant_position.npy": npy(list(range(1000))), "data.zarr/rho/zarr.json": "{}",
+                  "data.zarr/se/c/0/0": b"\0" * 64, "data.zarr/top_hits/p_5e_08/clumps/zarr.json": "{}",
+                  "analyses.tsv": CLUMPED_ANALYSES})
+        opened: list[str] = []
+        real_open = builtins.open
+
+        def spy(file: Any, *args: Any, **kwargs: Any) -> Any:
+            opened.append(str(file))
+            return real_open(file, *args, **kwargs)
+
+        with patch("builtins.open", spy), patch.object(Path, "open", lambda p, *a, **k: spy(p, *a, **k)):
+            self.measure()
+        self.assertEqual(sorted(Path(p).name for p in opened), ["analyses.tsv", "variant_position.npy"])
+
+
+# A record a correction published: it names its release, and holds the facts it could not carry as null.
+CORRECTED_TEMPLATE = VALIDATION_TEMPLATE.replace(
+    "  n_variants: 1000\n", "  n_variants: 400\n").replace(
+    "  store_bytes: null\n",
+    "  store_bytes: 99\n  has_hm3: null\n  has_rho: null\n  has_clumps: null\n  n_loci_5e8: null\n"
+    "  n_unclumped_5e8: null\n  n_top_hits: null\n").replace(
+    "  validate_status: passed\n", "  validate_status: passed\n  completion_state: reference_completed\n"
+    "  release_id: OGS-00041-s-20261227T203327Z\n")
+RELEASE_FACTS = ("n_variants", "has_hm3", "has_rho", "has_clumps", "n_loci_5e8", "n_unclumped_5e8")
+
+
+class ReleaseFactsBackfillTest(unittest.TestCase):
+    """`backfill-observed --release-facts <id>...`: a correction's record gets the facts measured on its release (#643).
+
+    It writes `n_variants` and the post-step facts, nothing else; refuses when the served release is not the
+    one the record names, or the record names none; and a second run changes nothing.
+    """
+
+    RELEASE_ID = "OGS-00041-s-20261227T203327Z"
+    tearDown = BackfillTest.tearDown
+    arguments = BackfillTest.arguments
+    record = BackfillTest.record
+
+    def setUp(self) -> None:
+        BackfillTest.setUp(self)  # type: ignore[arg-type]
+        (self.registry / "OGS-00041" / "validation.yaml").write_text(CORRECTED_TEMPLATE, encoding="utf-8")
+        write_store(self.artifact_root, "OGS-00041", {
+            "variant_position.npy": npy([1, 2, 3, 4, 5, 6]), "analyses.tsv": CLUMPED_ANALYSES.encode(),
+            "data.zarr/rho/zarr.json": b"{}", "data.zarr/indexed_subsets/hm3/zarr.json": b"{}",
+            "data.zarr/top_hits/p_5e_08/clumps/zarr.json": b"{}"})
+        self.served = self.RELEASE_ID
+
+        def info(argv: Any) -> subprocess.CompletedProcess[str]:
+            payload = {"format_version": "0.4.0", "release_id": self.served, "completion_state": "reference_completed",
+                       "provenance": {"n_variants": 4}}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
+
+        patcher = patch.object(store_info_module, "_default_runner", info)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_facts(self, *ids: str, expect: int = 0, dry_run: bool = False) -> str:
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            status = backfill_observed.main(self.arguments("--release-facts", *ids, *(["--dry-run"] if dry_run else [])))
+        self.assertEqual(status, expect, printed.getvalue())
+        return printed.getvalue()
+
+    def test_the_facts_are_measured_on_the_release_and_nothing_else_changes(self) -> None:
+        others = {store_id: self.record(store_id) for store_id in ("OGS-00042", "OGS-00043")}
+        printed = self.run_facts("OGS-00041")
+        after_text = self.record("OGS-00041")
+        after, before = yaml.safe_load(after_text), yaml.safe_load(CORRECTED_TEMPLATE)
+        self.assertEqual({key: after["observed"][key] for key in RELEASE_FACTS},
+                         {"n_variants": 6, "has_hm3": True, "has_rho": True, "has_clumps": True,
+                          "n_loci_5e8": 5, "n_unclumped_5e8": 1})
+        for document in (after, before):
+            for key in RELEASE_FACTS:
+                document["observed"].pop(key)
+        self.assertEqual(after, before, "a key other than the release facts changed")
+        changed = [line for line in after_text.splitlines() if line not in CORRECTED_TEMPLATE.splitlines()]
+        self.assertEqual([line.split(":")[0].strip() for line in changed], list(RELEASE_FACTS))
+        self.assertIn("OGS-00041: wrote n_variants: 400 -> 6; has_hm3: null -> true", printed)
+        self.assertEqual({store_id: self.record(store_id) for store_id in others}, others, "only the named Store")
+
+    def test_a_second_run_changes_nothing(self) -> None:
+        self.run_facts("OGS-00041")
+        first = tree(self.registry)
+        printed = self.run_facts("OGS-00041")
+        self.assertEqual(tree(self.registry), first)
+        self.assertIn("OGS-00041: unchanged", printed)
+
+    def test_dry_run_writes_nothing(self) -> None:
+        registry, artifacts = tree(self.registry), tree(self.artifact_root)
+        printed = self.run_facts("OGS-00041", dry_run=True)
+        self.assertEqual((tree(self.registry), tree(self.artifact_root)), (registry, artifacts))
+        self.assertIn("OGS-00041: would write n_variants: 400 -> 6", printed)
+
+    def test_another_served_release_is_refused(self) -> None:
+        self.served = "OGS-00041-s-20270101T000000Z"
+        printed = self.run_facts("OGS-00041", expect=1)
+        self.assertIn(f"OGS-00041: refuse (the record names release {self.RELEASE_ID!r} but "
+                      f"{paths.store_path('OGS-00041', root=self.artifact_root)} serves "
+                      "'OGS-00041-s-20270101T000000Z'", printed)
+        self.assertEqual(self.record("OGS-00041"), CORRECTED_TEMPLATE)
+
+    def test_a_record_that_names_no_release_is_refused(self) -> None:
+        printed = self.run_facts("OGS-00042", expect=1)
+        self.assertIn("OGS-00042: refuse (the record names no `observed.release_id`", printed)
+
+    def test_a_store_id_with_no_bundle_is_refused(self) -> None:
+        printed = self.run_facts("OGS-00099", expect=1)
+        self.assertIn("OGS-00099: refuse (no Release Bundle", printed)
+
+    def test_a_malformed_release_is_refused_and_the_record_kept(self) -> None:
+        write_store(self.artifact_root, "OGS-00041", {"variant_position.npy": b"not numpy"})
+        printed = self.run_facts("OGS-00041", expect=1)
+        self.assertIn("OGS-00041: refuse (", printed)
+        self.assertEqual(self.record("OGS-00041"), CORRECTED_TEMPLATE)
+
+
 if __name__ == "__main__":
     unittest.main()
