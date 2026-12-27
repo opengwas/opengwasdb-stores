@@ -397,8 +397,17 @@ splice's report. It opens no Store (ADR 0023).
 One entry point, on the shared lifecycle `staged_publication` (ADR 0043, ADR 0044):
 
 ```text
-pixi run publish-increment <ID> [--increment N] [--dry-run]
+pixi run publish-increment <ID> [--increment N] [--dry-run] [--resolution-root DIR]
 ```
+
+*Amended (#643, F2 review, 27 Dec 2026).* The task runs Manifest Generation's gate
+(`manifest_generation.render_gate`, which `pixi run release` runs too) before this route. It refuses an accepted Increment whose
+rows no longer carry the reviewed decisions now in force, the check `emit` and `bundle-check` run,
+before anything is written, on a first run or a staged retry; a decision made after acceptance
+changes no accepted byte, so neither the acceptance digest nor the splice plan can see it. A
+pending publication marker or a published Increment is handed over unchecked, so a swapped Store
+still finishes. The gate then runs `ogstores.publish_increment` with the same arguments; neither
+side imports the other (ADR 0035).
 
 1. **Recovery first.** Under the release's run lock, a pending marker for the Store is finished
    before anything else is read. The amendment check, and `increment_changes`, come after it.

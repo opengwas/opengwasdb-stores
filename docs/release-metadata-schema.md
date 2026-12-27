@@ -1060,8 +1060,10 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
   `accession` column; each a ready inventory row the bundle has never held,
   unless `--replacements <table>` or `--readmissions <table>` declares it, with
   `--erratum-issue`/`--erratum-text` for replacements). A table has one row per
-  id (`analysis_id, fault, issue, repaired[, filter_evidence]`, `repaired`
-  naming build inputs separated by commas, or
+  id (`analysis_id, fault, issue, repaired[, filter_evidence, maf_threshold,
+  info_score_threshold]`, `repaired` naming build inputs separated by commas,
+  and a floor column the reviewed floor the replacement moves to, with
+  `filter_evidence` its reason and `repaired` then possibly blank, or
   `analysis_id, changed, evidence[, never_admitted]`), and rows that share every field become one
   entry (`emit.read_declarations`). The emit writes the bundle's superseded rows
   into `superseded/`, and lets a re-admitted row keep its own bundle row's
@@ -1116,7 +1118,7 @@ candidate's `release.yaml` names the kept copy of its receipt.
 | `selection` | When it adds rows | The roster its rows are reconciled to: `path`, `sha256` and `n`. |
 | `require_added` | No | Ids the increment must admit; ruling 6 names GCST90132314 for OGS-00011's first. |
 | `drops` | No | Each `{analysis_id, reason, defect}`: an Analysis the bundle admits, to remove. |
-| `replacements` | No | Published Analyses rebuilt from a repaired source under their own ids (ADR 0046 §11). Each entry is `{fault, issue, repaired, analysis_ids}`: `repaired` names the build inputs the repair changed (`checksum`, a scale column, or a count column; see below), and `filter_evidence` says why whether a MAF or INFO filter applies changed, where it did. One entry names one fault, so 70 replacements of two faults are two entries. Absent, not empty, when there are none. |
+| `replacements` | No | Published Analyses rebuilt from a repaired source under their own ids (ADR 0046 §11). Each entry is `{fault, issue, repaired, analysis_ids}`: `repaired` names the build inputs the repair changed (`checksum`, a scale column, or a count column; see below), and `filter_evidence` says why whether a MAF or INFO filter applies changed, where it did. `moved_filters`, `{maf_threshold or info_score_threshold: new floor}`, declares a reviewed floor the replacement raises, with `filter_evidence` its reason; `repaired` may then be empty. One entry names one fault, so 70 replacements of two faults are two entries. Absent, not empty, when there are none. |
 | `readmissions` | No | Excluded audit rows the bundle never admitted, admitted now under their own ids (ADR 0046 §8). Each entry is `{changed, evidence, analysis_ids}`: what changed since the exclusion, and where its new evidence is. `never_admitted` says why release.yaml's mention of an id is not a removal, where it names one. Absent, not empty, when there are none. |
 | `erratum` | When a drop has `defect: true`, or it replaces | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005), and every replacement is listed in one (ADR 0046 §11). |
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
@@ -1250,7 +1252,14 @@ an unchanged source under an unchanged scale never publishes as a repair
 `sample_size` only to the sum `n_cases + n_controls` of corrected counts, for
 the same sample. The resolved filters (`maf_threshold`,
 `info_score_threshold`) keep their values; a change in whether one applies (a
-number to `NaN`, or back) needs the entry's `filter_evidence`. The repair may
+number to `NaN`, or back) needs the entry's `filter_evidence`. A floor moves
+from one number to another only where the entry's `moved_filters` names that
+column and the new value, the new floor is above the old, and
+`filter_evidence` gives the reason (owner's decision, 27 December 2026; ADR
+0046 §11). That move is itself the replacement's change, so a replacement may
+keep its published source; a declared move the row does not make is refused.
+The reviewed floor reaches the row through
+`release_policy.maf_threshold_overrides`. The repair may
 also change the source file's other columns (`source_file`,
 `source_reader_capability`, `source_url`, `source_bundle_id`, `downloaded_file`,
 `checksum_algorithm`, `size_bytes`) and the resolution's (`assigned_ancestry`,
@@ -1418,7 +1427,7 @@ reason. The same reason is carried in the excluded `analyses.tsv` row's
 | `source_analysis_id` | No | Upstream analysis identifier. |
 | `study_design` | No | The frozen inventory's `study_design`. |
 | `category` | Yes | `ancestry`, `orientation`, `effect_scale`, `resolution`, `metadata`, or `store_composition`. |
-| `reason` | Yes | Controlled vocabulary: `resolution_failed`, `effect_consistency_refused` (the resolver measured the stored z against the source's own p-value and refused it, `diagnostics.effect_consistency.refused`; opengwasdb#510, [ADR 0069](https://github.com/opengwas/opengwasdb/blob/main/docs/adr/0069-refuse-an-effect-that-contradicts-its-sources-p-value.md); it is the reason a build's `effect_consistency=refused` error says to exclude by), `ancestry_unassigned`, `ancestry_not_eur`, `orientation_failure`, `sd_no_reference_resource_for_ancestry`, `sd_no_qualifying_evidence`, `sd_no_usable_sample_size`, `sd_failed`, `missing_sample_size`, `missing_case_control_counts`, `no_build_eligible_rows`, `effect_placeholder_rows` (a reviewed listing of Analyses whose source writes unestimated effects as a `±2.2e-308` placeholder with `standard_error` 0), `hits_disagree_unreviewed` (category `resolution`: the Resolution Record says its Top Hits by beta/SE and by P disagree, its `detail` gives the record's `n_hits_z`, `n_hits_p`, `n_z_only_far`, `n_p_only_far` and `n_rows_scanned`, and no `release_policy.hits_decisions` row settles it; opengwasdb ADR 0124, #643), `hits_not_measured` (category `resolution`: the record lacks those counts and is not the record the published Analysis was admitted on, matched by `fingerprint_digest` against the Resolution Receipts the release and its Increments name; its `detail` names the build and the missing fields; #643), `reviewed_exclusion` (category `review`: `release_policy.reviewed_exclusions` lists it, the owner's removal, its `detail` the reason and the review that decided it; #643), or `not_maf_filtered` (an otherwise admissible Analysis with no applied MAF floor while `store_composition.require_maf_filtered` is on; [ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)). |
+| `reason` | Yes | Controlled vocabulary: `resolution_failed`, `effect_consistency_refused` (the resolver measured the stored z against the source's own p-value and refused it, `diagnostics.effect_consistency.refused`; opengwasdb#510, [ADR 0069](https://github.com/opengwas/opengwasdb/blob/main/docs/adr/0069-refuse-an-effect-that-contradicts-its-sources-p-value.md); it is the reason a build's `effect_consistency=refused` error says to exclude by), `ancestry_unassigned`, `ancestry_not_eur`, `orientation_failure` (also a panel-filled Analysis whose `release_policy.direction_checks` row is `failed`), `orientation_unreviewed` (category `orientation`: its frequencies are the LD panel's, so the engine cannot test its direction, and no `release_policy.direction_checks` row names the file it is resolved from; ADR 0046 §8, #643), `sd_no_reference_resource_for_ancestry`, `sd_no_qualifying_evidence`, `sd_no_usable_sample_size`, `sd_failed`, `missing_sample_size`, `missing_case_control_counts`, `no_build_eligible_rows`, `effect_placeholder_rows` (a reviewed listing of Analyses whose source writes unestimated effects as a `±2.2e-308` placeholder with `standard_error` 0), `hits_disagree_unreviewed` (category `resolution`: the Resolution Record says its Top Hits by beta/SE and by P disagree, its `detail` gives the record's `n_hits_z`, `n_hits_p`, `n_z_only_far`, `n_p_only_far` and `n_rows_scanned`, and no `release_policy.hits_decisions` row settles it; opengwasdb ADR 0124, #643), `hits_not_measured` (category `resolution`: the record lacks those counts and is not the record the published Analysis was admitted on, matched by `fingerprint_digest` against the Resolution Receipts the release and its Increments name; its `detail` names the build and the missing fields; #643), `reviewed_exclusion` (category `review`: `release_policy.reviewed_exclusions` lists it, the owner's removal, its `detail` the reason and the review that decided it; #643), or `not_maf_filtered` (an otherwise admissible Analysis with no applied MAF floor while `store_composition.require_maf_filtered` is on; [ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)). |
 | `detail` | No | The concrete evidence (assigned ancestry, gate reason, resolver error, missing field). |
 | `resolver_status` | No | The resolver record's status (`success`, `controlled_failure`, or `missing`). |
 | `exclude_from_build` | Yes | Always `true`; the exclusion is enforced at build time per [ADR 0025](adr/0025-registry-filters-excluded-analyses.md). |
@@ -1461,7 +1470,7 @@ The `<check>` column pairs follow the registry's order. The built-in checks are:
 |---|---|---|---|---|---|---|
 | `build_eligible_rows` | exclusion | `resolved` | the record's `diagnostics.build_eligible_rows` (rows with a finite effect and positive standard error, after any INFO and MAF floor); `unmeasured` when absent, `invalid` when not a non-negative integer | `1` (minimum rows) | fewer rows than the threshold | `no_build_eligible_rows` |
 | `effect_placeholder_rows` | exclusion | `resolved` | the reviewed `release_policy.effect_placeholder_exclusions` listing, because OpenGWASDB does not count placeholder rows yet (ADR 0036, clarified by #285); `_measured` is the listing's reason, or `not_listed` | none | the Analysis is listed | `effect_placeholder_rows` |
-| `eaf_orientation` | exclusion | `ancestry_read` | the record's `ancestry.eaf_orientation`, `gate_reason` and `eaf_orientation_r`; `passed` and `unverified` pass, no outcome is `unmeasured`, a value outside the vocabulary `invalid` | none | `eaf_orientation = failed` or `gate_reason = eaf_orientation` | `orientation_failure` |
+| `eaf_orientation` | exclusion | `ancestry_read` | the record's `ancestry.eaf_orientation`, `gate_reason` and `eaf_orientation_r`; `passed` and `unverified` pass, no outcome is `unmeasured`, a value outside the vocabulary `invalid`. For a panel-filled Analysis (`eaf_source = reference_panel`) the engine's `unverified` proves nothing, and its `release_policy.direction_checks` row for the file it is resolved from decides (ADR 0046 §8) | none | `eaf_orientation = failed` or `gate_reason = eaf_orientation`; for a panel-filled Analysis, a `failed` row, or no row for its file | `orientation_failure`, `orientation_unreviewed` |
 | `assigned_ancestry` | exclusion | `selection` | the record's `ancestry.assigned_ancestry` against the Selection's super-population (`release_policy.selection_superpopulation`, `EUR` for OGS-00011). A record showing no allele frequency (under a MAF request, `diagnostics.maf_rows_missing` equal to `canonical_rows_observed`, with `ancestry_sites` 0) is unmeasurable: with `release_policy.trust_source_ancestry_without_af` its Source Metadata Table `source_superpopulation` stands in, and matching the Selection is a `warning` result (Ancestry Assignment Method `source_trusted_no_af`, #287) | none | no assignment, or not a super-population code, or unmeasurable without the opt-in or a source super-population (`ancestry_unassigned`); a different super-population, measured or trusted (`ancestry_not_eur`) | `ancestry_unassigned`, `ancestry_not_eur` |
 | `phenotype_sd` | exclusion | `target_ancestry` | the record's `phenotype_sd` status, reason and estimate; `not_applicable` for `log_or`/`log_hazard`; a non-numeric estimate is `invalid` | none | not a positive finite estimate | `sd_no_qualifying_evidence`, `sd_no_reference_resource_for_ancestry`, `sd_no_usable_sample_size`, `sd_failed` |
 
@@ -1588,7 +1597,11 @@ the row's `n_cases` and `n_controls` give: a copy made with other counts
 (GCST90029031's first, k 0.414 where the approved counts give 0.121) would
 store effects on another scale than the counts beside them. Manifest
 Generation makes the same comparison with `release_policy.effect_scale_decisions`
-before it resolves the Analysis.
+before it resolves the Analysis. The gate holds each row only to the corrections
+that rescaled it: corrections are placed in publication order as the fold places
+them (`increment.correction_placements`), so a row an Increment published after
+a correction, such as a replacement of a rescaled Analysis with counts of its
+own, answers to the later corrections alone (`increment.row_publications`).
 
 | Field | Required | Description |
 |---|---:|---|

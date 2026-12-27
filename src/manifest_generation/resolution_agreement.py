@@ -24,7 +24,8 @@ Store's receipt through it before it resolves. It reads receipts only, so it nee
 release config and no engine. It is Manifest Generation's, not the contract's: Store
 Release Build reads nothing from a Resolution Area (ADR 0035, #284). A receipt is read only
 when its bytes are the sha256 recorded for it; where the file at the recorded path has
-changed, the copy kept by content in a Resolution Area's ``evidence/`` stands in for it.
+changed or is gone, the copy kept by content in a Resolution Area's ``evidence/`` stands in
+for it, looked for under the resolution root (:func:`resolution_areas`) by every route.
 """
 
 from __future__ import annotations
@@ -207,8 +208,23 @@ def locate_receipt(
                     return candidate, json.loads(data)
                 except ValueError as exc:
                     raise AgreementError(f"{candidate} is not JSON: {exc}") from exc
-    found = "holds other bytes" if path.is_file() else "is not on this host"
-    raise AgreementError(f"{path} {found} than its recorded sha256 {sha256}, and no copy kept by content was found")
+    found = (f"holds other bytes than its recorded sha256 {sha256}" if path.is_file()
+             else f"is not on this host (recorded sha256 {sha256})")
+    raise AgreementError(f"{path} {found}, and no copy kept by content was found")
+
+
+def resolution_areas(root: Path | str | None = None) -> list[Path]:
+    """Every Resolution Area under the resolution root: the one place a receipt's kept copy is looked for.
+
+    ``root`` is a run's ``--resolution-root``; ``None`` takes the configured one
+    (``resolution_area.resolution_root``: ``OPENGWASDB_RESOLUTION_ROOT``, then ``ogstores.yaml``,
+    then the default). Generation, ``emit`` and ``bundle-check`` all look here, so a receipt the
+    Work Root no longer holds is found by each of them or by none (#643 final review).
+    """
+    from manifest_generation.resolution_area import resolution_root
+
+    base = Path(root) if root is not None else resolution_root()
+    return sorted(path for path in base.iterdir() if path.is_dir()) if base.is_dir() else []
 
 
 def receipt_collection(receipt: Mapping[str, Any]) -> str | None:
@@ -490,6 +506,7 @@ __all__ = [
     "receipt_collection",
     "receipt_setting_files",
     "receipt_settings",
+    "resolution_areas",
     "review_sha256",
     "reviewed_agreements",
     "settings_changes",

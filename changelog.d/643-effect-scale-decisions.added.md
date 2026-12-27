@@ -19,7 +19,9 @@
   refused when built from its original file (x4.279). `bundle-check` holds that record to
   `analyses.tsv`. An Increment's replacement from a repaired copy carries its row, and the fold
   adds it, creating the file if the bundle has none, so a repair published as an Increment leaves
-  the bundle rebuildable.
+  the bundle rebuildable. The gate places each correction in publication order, as the fold does:
+  a row an Increment published after a correction (a replacement) is held to the corrections
+  published after it, not to the one it superseded.
 - The Analysis Catalog carries each Analysis's `eaf_source` (`study`, or `reference_panel` when
   some or all of its frequencies are the LD panel's) and `se_from_p_value` (the fraction of its
   scanned rows whose SE was derived from P), read from its Store's `analyses.tsv` with the other
@@ -52,3 +54,22 @@
 - The owner's 33 joint-test removals are frozen in `effect-scale-review/joint-tests.tsv`, so a
   published drop no longer makes the reviewed tables look stale. The three counted-repair lists are
   one: `ogstores.bundle.COUNTED_REPAIRS`.
+- **A saved render is refused once a reviewed decision its rows carry has changed.** `emit --from`,
+  `bundle-check` and `pixi run publish-increment` compare each row's reviewed exclusion, scale (with repair
+  and counts), hits decision and direction check, as its receipt recorded them, with the current tables of
+  the release config that generated it, and ask for a fresh render where they differ. This holds a
+  one-source candidate as well as an open Increment, and an accepted Increment at publication, fresh or
+  retried, before anything is written. `pixi run release` runs the same gate
+  (`manifest_generation.render_gate`) before Snakemake starts, for a first build and `--config force=1`
+  alike; a built release passes. On a host with no resolution root, as in CI, `bundle-check` prints
+  `UNCHECKED` for the receipt checks it could not run and passes; `emit`, `publish-increment` and
+  `release` run them. A receipt now records the resolved config path and the tables it
+  recorded; one from before cannot be compared and asks for a fresh render. A built release, a published
+  Increment and a publication whose Store is already swapped are not compared.
+- **A panel-filled Analysis needs a reviewed direction check** (ADR 0046 §8). `release_policy.direction_checks`
+  records, for the sha256 of the file resolved, the study compared, the variants, the correlation and the
+  outcome. `passed` admits it, `related_only` (agreement with a related trait, not the same one; a negative
+  correlation only with `negative_expected: yes` and a reason saying why it is expected) and `none_exists` admit it `unverified`, `failed` excludes it as
+  `orientation_failure`, and no row excludes it as the new `orientation_unreviewed`; the engine's own
+  `unverified` no longer passes it. OGS-00011's table holds only #640's recorded comparisons: GCST90000512
+  passes and 49 fail.

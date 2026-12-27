@@ -13,6 +13,7 @@ committed bundle beside the contract, so nothing escapes either. Both call
 
 from __future__ import annotations
 
+import csv
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -50,34 +51,172 @@ INFO_SCORE_KINDS: frozenset[str] = frozenset({"imputation_info", "imputation_r2"
 MAF_THRESHOLD_COLUMN: str = "maf_threshold"
 
 
-def check_with_contract(bundle: Bundle, *, registry_root: Path) -> CheckResult:
+def check_with_contract(
+    bundle: Bundle, *, registry_root: Path, resolution_root: Path | str | None = None,
+    unchecked: list[str] | None = None,
+) -> CheckResult:
     """The contract's errors and these rules', with the contract's tolerated gaps.
 
     A generated bundle is held to both at once, so no caller can run one and
-    forget the other.
+    forget the other. ``resolution_root`` is where kept receipts are looked for
+    (``resolution_agreement.resolution_areas``); ``None`` is the configured root.
+
+    The receipt checks (``release_freshness``, ``increment_agreement``) need the Resolution
+    Receipts. ``emit`` passes no ``unchecked`` and always runs them, refusing what it cannot read.
+    ``bundle-check`` passes a list: on a host with no resolution root at all, as in CI, which has no
+    ``/data``, the checks that would have run are named in it instead of run, and ``emit``,
+    ``publish-increment`` and ``release`` run them later. Where the root exists they run as ever,
+    and a missing or altered receipt fails (#643 F2 review).
     """
     contract = check_contract(bundle, registry_root=registry_root)
-    return CheckResult([*contract, *check(bundle), *increment_agreement(bundle)], contract.tolerated)
+    due = receipt_checks_due(bundle)
+    if unchecked is not None and due and not resolution_root_exists(resolution_root):
+        unchecked += due
+        receipts: list[str] = []
+    else:
+        receipts = [*release_freshness(bundle, resolution_root=resolution_root),
+                    *increment_agreement(bundle, resolution_root=resolution_root)]
+    return CheckResult([*contract, *check(bundle), *receipts], contract.tolerated)
 
 
-def increment_agreement(bundle: Bundle) -> list[str]:
+def resolution_root_exists(resolution_root: Path | str | None = None) -> bool:
+    """Whether the resolution root (``resolution_root``, else the configured one) is a directory here."""
+    from manifest_generation.resolution_area import ResolutionAreaError, resolution_root as configured
+
+    try:
+        return (Path(resolution_root) if resolution_root is not None else configured()).is_dir()
+    except (ResolutionAreaError, OSError):
+        return False
+
+
+def receipt_checks_due(bundle: Bundle) -> list[str]:
+    """The receipt checks ``bundle`` is held to, by what they compare; ``[]`` when none apply."""
+    from ogstores import increment
+
+    due: list[str] = []
+    release = bundle.release if isinstance(bundle.release, dict) else {}
+    snapshot = release.get("source_snapshot") if isinstance(release.get("source_snapshot"), dict) else {}
+    if bundle.status in UNPUBLISHED_RELEASE_STATUSES and snapshot.get("resolver_receipt"):
+        due.append(f"the {bundle.status} release's rows against the reviewed decisions now in force")
+    try:
+        increments = increment.load(bundle)
+    except increment.IncrementError:
+        increments = []
+    due += [
+        f"increment {increment.directory_name(inc.number)}'s receipts against the Store's, and its rows "
+        "against the reviewed decisions now in force"
+        for inc in increments if inc.is_open and inc.adds_rows
+    ]
+    return due
+
+
+#: The Release Statuses of a Store Release not yet built: its rows are still a render, held to the
+#: reviewed decisions now in force (``render_decisions``). From ``built`` on they are history.
+UNPUBLISHED_RELEASE_STATUSES: frozenset[str] = frozenset({"candidate", "accepted"})
+
+
+def release_freshness(bundle: Bundle, *, resolution_root: Path | str | None = None) -> list[str]:
+    """A candidate or accepted Store Release's rows against the reviewed decisions now in force (#643).
+
+    Read from the receipt its ``release.yaml`` names, through the Resolution Areas generation uses.
+    A release no generate-candidate run resolved names no receipt and has nothing to compare; one
+    already built is history.
+    """
+    from manifest_generation import render_decisions, resolution_agreement
+    from manifest_generation.resolution_area import ResolutionAreaError
+
+    release = bundle.release if isinstance(bundle.release, dict) else {}
+    snapshot = release.get("source_snapshot") if isinstance(release.get("source_snapshot"), dict) else {}
+    if bundle.status not in UNPUBLISHED_RELEASE_STATUSES or not snapshot.get("resolver_receipt"):
+        return []
+    try:
+        areas = resolution_agreement.resolution_areas(resolution_root)
+        receipt = resolution_agreement.destination_receipt(release, areas=areas)
+    except (ResolutionAreaError, OSError, resolution_agreement.AgreementError) as exc:
+        return [f"the receipt its rows were resolved under cannot be read to check their reviewed decisions: {exc}"]
+    try:
+        with Path(bundle.analyses_path).open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+    except OSError:
+        return []  # the contract reports a missing analyses.tsv
+    return render_decisions.stale_decisions([("the release's receipt", receipt)], rows)
+
+
+def increment_agreement(bundle: Bundle, *, resolution_root: Path | str | None = None) -> list[str]:
     """Each open Increment's receipts against the Store's (``resolution_agreement``; ADR 0045 §1, ADR 0046 §1, §2).
 
     The one check every route passes: the emit holds the Increment it stages to it,
     ``bundle-check`` a finished one. An Increment the contract cannot read is the contract's error.
+    Receipts are read through the one lookup generation uses, with the same Resolution Areas.
     """
     from manifest_generation import resolution_agreement
+    from manifest_generation.resolution_area import ResolutionAreaError
     from ogstores import increment
 
     try:
         increments = increment.load(bundle)
     except increment.IncrementError:
         return []
-    return [
-        f"increment {increment.directory_name(inc.number)}: {error}"
-        for inc in increments if inc.is_open and inc.adds_rows
-        for error in resolution_agreement.increment_agreement_errors(bundle.release, inc.document)
-    ]
+    open_adding = [inc for inc in increments if inc.is_open and inc.adds_rows]
+    if not open_adding:
+        return []
+    try:
+        areas = resolution_agreement.resolution_areas(resolution_root)
+    except (ResolutionAreaError, OSError) as exc:
+        return [f"the resolution root cannot be read to find kept receipts: {exc}"]
+    errors = []
+    for inc in open_adding:
+        found = resolution_agreement.increment_agreement_errors(bundle.release, inc.document, areas=areas)
+        found += stale_render(bundle, inc, areas)
+        errors += [f"increment {increment.directory_name(inc.number)}: {error}" for error in found]
+    return errors
+
+
+def increment_freshness(bundle: Bundle, number: int, *, resolution_root: Path | str | None = None) -> list[str]:
+    """Whether Increment ``number``'s rows still carry the reviewed decisions now in force (#643 F2 review).
+
+    ``publish-increment`` asks this of the accepted Increment it is about to publish, fresh or on a
+    staged retry, before it writes anything: an owner's decision made after acceptance must not be
+    published past. A receipt that cannot be read refuses too, since nothing then shows the rows fresh.
+    """
+    from manifest_generation import resolution_agreement
+    from manifest_generation.resolution_area import ResolutionAreaError
+    from ogstores import increment
+
+    try:
+        inc = increment.get(bundle, number)
+    except increment.IncrementError as exc:
+        return [str(exc)]
+    if not inc.is_open or not inc.adds_rows:
+        return []
+    try:
+        areas = resolution_agreement.resolution_areas(resolution_root)
+    except (ResolutionAreaError, OSError) as exc:
+        return [f"the resolution root cannot be read to find kept receipts: {exc}"]
+    return [f"increment {increment.directory_name(number)}: {error}"
+            for error in stale_render(bundle, inc, areas, strict=True)]
+
+
+def stale_render(bundle: Bundle, inc, areas, *, strict: bool = False) -> list[str]:
+    """Each row of an open Increment whose reviewed decisions moved since it was rendered (``render_decisions``).
+
+    Nothing to compare for a Store whose ``release.yaml`` names no receipt, as for the agreement.
+    A receipt that cannot be read is the agreement's error, or, ``strict``, this check's own.
+    """
+    from manifest_generation import render_decisions, resolution_agreement
+    from ogstores import increment
+
+    snapshot = inc.document.get("source_snapshot")
+    if not isinstance(snapshot, dict):
+        return []
+    try:
+        if resolution_agreement.destination_receipt(bundle.release, areas=areas) is None:
+            return []
+        receipts = resolution_agreement.increment_receipts(snapshot, areas=areas)
+        _, rows = inc.rows()
+    except (resolution_agreement.AgreementError, increment.IncrementError) as exc:
+        return [f"its receipts cannot be read to check its rows' reviewed decisions: {exc}"] if strict else []
+    return render_decisions.stale_decisions(receipts, rows)
 
 
 def check(bundle: Bundle) -> CheckResult:
@@ -178,4 +317,6 @@ __all__ = [
     "REQUIRED_COLUMNS",
     "check",
     "check_with_contract",
+    "receipt_checks_due",
+    "resolution_root_exists",
 ]

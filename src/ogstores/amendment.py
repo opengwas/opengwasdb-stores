@@ -1083,14 +1083,16 @@ def _rescaled_releases(b: Bundle) -> list[str]:
     in the source's bytes (``linear_0_1``) reads the copy repaired for it: ``source_repairs.tsv``
     names that repair, and the bytes it names are the row's ``checksum``.
     """
-    from ogstores.correction_review import CorrectionReviewRefused, effect_scale_history
-    record = b.validation if isinstance(b.validation, Mapping) else None
     try:
-        history = effect_scale_history(record)
-    except CorrectionReviewRefused as exc:
+        published, placed = increment_module.correction_placements(b, increment_module.load(b))
+    except increment_module.IncrementError as exc:
         return [f"{b.store_id}: {exc}"]
-    if not history:
+    if not placed:
         return []
+    history = [entry for entry, _count in placed]
+    # Publication order, as the fold applies it: a correction governs an Analysis's row only
+    # when that row was in the Store it rescaled. A replacement published after it is its own.
+    since = increment_module.row_publications(published)
     try:
         rows = _built_rows(b.analyses_path)
         repairs = _source_repairs(b.root / SOURCE_REPAIRS_SIDECAR)
@@ -1099,11 +1101,13 @@ def _rescaled_releases(b: Bundle) -> list[str]:
     corrected: dict[str, dict[str, str]] = {}
     bases: dict[str, dict[str, Any]] = {}
     origin: dict[str, Mapping[str, Any]] = {}
-    for entry in history:
+    for entry, count in placed:
         for item in entry.get("rescaled") or []:
             if not isinstance(item, Mapping):
                 continue
             analysis_id = str(item.get("analysis_id"))
+            if since.get(analysis_id, 0) > count:
+                continue  # a later increment's row: the correction did not rescale it
             corrected.setdefault(analysis_id, {}).update({str(k): str(v) for k, v in (item.get("to") or {}).items()})
             bases.setdefault(analysis_id, {})[str(item.get("basis"))] = item.get("factor")
             origin[analysis_id] = entry

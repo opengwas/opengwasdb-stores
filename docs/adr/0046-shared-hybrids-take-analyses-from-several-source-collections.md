@@ -138,12 +138,24 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   frequencies would always return the panel's ancestry, so no fit is made or recorded.
 - Effect direction is checked against an independent study of the same trait where there is one.
   An Analysis whose direction is contradicted stays out. One with nothing to compare is admitted
-  with `eaf_orientation = unverified`, never `passed`.
+  with `eaf_orientation = unverified`, never `passed`. The comparison is a reviewed table,
+  `release_policy.direction_checks`, bound to the checksum of the file resolved: it records the
+  study compared, the variants, the correlation and the outcome, or that no comparison exists.
+  Agreement with a related trait, not the same one, is `related_only` and admits it `unverified`; a
+  negative correlation counts as agreement only where `negative_expected` is `yes`, with the reason.
+  A panel-filled Analysis with no row for its file stays out (`orientation_unreviewed`): the
+  engine's `unverified` is not a finding (#643 final review).
 - The observed MAF floor is set explicitly at 1%, not derived from the panel's frequencies.
   **Owner's decision, 27 December 2026:** only a file with no frequencies of its own takes the 1%
   floor. A file `panel-frequency --fill-gaps` completed, which keeps the frequencies it reports and
   takes the panel's for the rest, keeps the release's ordinary floor (0.5% for OGS-00011). The
   frequency record's `fill_gaps` tells the two apart; both are `reference_panel`.
+  **Owner's decision, 27 December 2026 (MAGIC, #643):** MAGIC's GCST90002232 and GCST90002244, whose
+  own frequencies are 1000 Genomes', keep the study's beta and SE and take a 1% observed floor
+  through `release_policy.maf_threshold_overrides`, raised from 0.5%. The ruling names these
+  Analyses only; it sets no rule for other sources whose frequencies are a panel's. GCST90002227
+  and 238 were named in the same ruling but already had stricter reviewed floors, 4% and 2.5%
+  (opengwasdb#371), so they stay as published.
 - A repaired copy of a filled file keeps the panel's marker. Its record sits beside the filled
   original, so generation follows the repair's lineage checksum by checksum: the copy's checksum,
   the original's that its Acquisition Manifest lineage names, and the record that names that one.
@@ -155,7 +167,9 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
 
 - Before resolution, each Analysis's declared scale is tested against its source's own SEs. One
   that is held or untested stays out until a reviewer records its scale, source and reason in a
-  reviewed table.
+  reviewed table. Generation enforces it: a new Analysis is resolved only on a screen `pass` bound
+  to its file's checksum, or a reviewed decision; one still on the file and scale its Store
+  published it from needs neither (#643 final review).
 - A case-control Analysis that is clearly linear on a 0/1 outcome is converted: beta and SE times
   `1/(k(1-k))`, with `k` the proportion of cases. The conversion is approximate, and is recorded.
 - The generator reads the same table, so a later rebuild from source gives the same scale.
@@ -234,6 +248,14 @@ because two rows would then share an `analysis_id`.
   owner then decides whether the published one is dropped as a defect or left as it is. It never
   vanishes because its replacement failed.
 - Every replacement is listed in the Release Erratum.
+- **A reviewed floor may rise.** A replacement keeps its resolved MAF and INFO floors, except where a
+  reviewed table names the Analysis, the new floor and the reason, and the floor rises. The
+  declaration records it (`moved_filters`, with `filter_evidence` the reason), and that move is the
+  replacement's change: it may keep its published source. **Owner's decision, 27 December 2026:**
+  MAGIC's SE-from-P repair is withdrawn. Its four keep the study's own beta and SE from the original
+  file. GCST90002232 and 244 are replaced, their floor moving from 0.5% to 1%; GCST90002227 and 238
+  stay as published, already on that beta and SE at stricter floors, so the replacements are 82.
+
 
 ## Considered options
 
