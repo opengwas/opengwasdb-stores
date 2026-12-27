@@ -18,8 +18,10 @@ from unittest.mock import patch
 from ogstores import bundle, engine, paths, plan, release, run
 from ogstores.increment_execution import IncrementExecutionRefused, stage_increment
 from test_increments import (
-    STORE_ID, accept, edit_increment, materialise_work, write_hybrid_bundle, write_increment,
+    ERRATUM, FAULT, STORE_ID, accept, edit_increment, materialise_work, repaired, row, tsv, write_hybrid_bundle,
+    write_increment, write_texts,
 )
+from ogstores import increment
 
 
 # A subprocess fixture for the Registry boundary. The native engine exercises
@@ -56,6 +58,8 @@ remaining = 1 + len(adds)
 lineage = {"source_release_id": parent["release_id"], "source_fingerprint": parent["fingerprint"],
            "increment_release_id": "fixture-increment" if adds else None}
 target.mkdir()
+if adds and (source.parent / "store-analyses.tsv").exists():
+    (target / "analyses.tsv").write_text((source.parent / "store-analyses.tsv").read_text())
 (target / "manifest.json").write_text(json.dumps({
     **parent, "release_id": "candidate", "n_analyses": remaining, "provenance": {"lineage": [lineage]},
 }))
@@ -111,6 +115,9 @@ class TestIncrementExecution(unittest.TestCase):
         self.enterContext(patch("ogstores.runtime.verify_runtime_for_commands", return_value=engine.EngineIdentity(
             str(self.exe), "f" * 40, "fixture",
         )))
+        # The fixture is a format-0.3.1 Store; the active runtime is CPRA's 0.4.0, which needs a Byte
+        # Genome and a dbSNP table. These tests are of the registry boundary, so they run as 0.3.0's.
+        self.enterContext(patch("ogstores.runtime.REQUIRED_FORMAT_VERSION", "0.3.0"))
         self.enterContext(patch("ogstores.run.get_opengwasdb_revision", return_value="f" * 40))
         self.enterContext(patch("ogstores.run.get_opengwasdb_version", return_value="fixture"))
 
@@ -250,6 +257,43 @@ class TestIncrementExecution(unittest.TestCase):
         self.assertIn("N1", Path(build.argv[2]).read_text(encoding="utf-8"))
         self.assertNotIn("R1", Path(build.argv[2]).read_text(encoding="utf-8"))
 
+    def configure_replacement(self, source: bytes, declared: bytes, **changes: str) -> Path:
+        """An increment replacing A1 from a repaired file holding `source`, declared as the file holding `declared`."""
+        import hashlib
+        from shutil import rmtree
+
+        self.configure_addition()
+        rmtree(self.change)
+        repaired_file = self.artifacts.parent / "repaired-A1.tsv"
+        repaired_file.write_bytes(source)
+        a1 = repaired("A1", source_file=str(repaired_file), checksum=hashlib.sha256(declared).hexdigest(), **changes)
+        inputs = ["checksum", *changes]
+        self.change = write_increment(self.bundle_root, rows=[row("N1"), a1], erratum=ERRATUM,
+                                      replacements=[{**FAULT, "repaired": inputs, "analysis_ids": ["A1"]}])
+        b = bundle.load(STORE_ID, registry_root=self.registry)
+        write_texts(self.change, increment.superseded(b, increment.get(b, 1)))
+        accept(self.change)
+        return repaired_file
+
+    def test_a_replacement_is_built_only_from_the_source_it_declares(self) -> None:
+        self.configure_replacement(b"the original bytes\n", b"the repaired bytes\n")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "the replacement of 'A1' declares its repaired "
+                                    "source .* as sha256 .*, but it hashes to"):
+            self.stage()
+        self.assertFalse(paths.record_path(STORE_ID, "increment-0001-build", self.artifacts).exists())
+
+    def test_the_staged_store_holds_the_replacement_as_declared(self) -> None:
+        self.configure_replacement(b"the repaired bytes\n", b"the repaired bytes\n",
+                                   original_sd_method="estimated_from_source_maf")
+        (self.parent.parent / "store-analyses.tsv").write_text(tsv(
+            ("analysis_index", "analysis_id", "original_sd_method"),
+            [{"analysis_index": "0", "analysis_id": "A1", "original_sd_method": "declared_standardised"},
+             {"analysis_index": "1", "analysis_id": "N1", "original_sd_method": "declared_standardised"}]))
+        with self.assertRaisesRegex(IncrementExecutionRefused, "the staged Store holds 'A1' with "
+                                    "original_sd_method 'declared_standardised', not the declared "
+                                    "'estimated_from_source_maf'"):
+            self.stage()
+
     def test_observed_view_refusal_stops_before_splice_plan(self) -> None:
         self.configure_addition()
         stores = self.parent.parent / "increments" / "0001"
@@ -259,3 +303,7 @@ class TestIncrementExecution(unittest.TestCase):
             self.stage()
         self.assertFalse(paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts).exists())
         self.assertFalse(paths.partial_store_path(STORE_ID, self.artifacts).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

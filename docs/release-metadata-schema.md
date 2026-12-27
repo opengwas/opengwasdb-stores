@@ -1167,7 +1167,11 @@ also change the source file's other columns (`source_file`,
 these lists, `license`, `source_genome_build`, `p_value_test` and
 `sample_size_column_exclusion_reason` among them. `eaf_source`, where the
 Analysis's EAF comes from, is never changed by a replacement; a re-admission may
-set it. `superseded/` must hold
+set it. Staging holds the build to the declaration: before any step runs, each
+replacement whose `repaired` names `checksum` has its `source_file` hashed
+against the declared sha256 (the engine reads the file and does not hash it),
+and after the splice the staged Store's own `analyses.tsv` must hold each
+replaced Analysis once, with the scale and count columns its repair named. `superseded/` must hold
 exactly the bundle's current rows for the declared ids (`ogstores.increment.superseded`).
 An increment that also declares `corrections` is refused.
 
