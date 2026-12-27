@@ -6,6 +6,7 @@ What the owner decided for each Analysis whose effects were in doubt (#643), and
 |---|---|
 | `published.tsv` | 108 published Analyses, read against their papers and source files |
 | `candidates.tsv` | 68 splice candidates, read the same way |
+| `genotype-sd.tsv` | 68 Analyses (49 published, 19 candidates) whose effects are per standard deviation of genotype |
 | `candidates-linear.tsv` | the 45 splice candidates converted from linear on 0/1, with the counts that set each factor |
 | `rescale-ogs-00011.tsv` | the 224 Analyses approved for `opengwasdb rescale-effects`, in the format it reads |
 
@@ -23,6 +24,13 @@ A repair or factor was accepted only where the model, the units and the case fra
 
 `rescale-ogs-00011.tsv` leaves counts blank where the release already holds them. It is the 235 approved on 26 and 27 December, less the six of PMID 37069360, whose units aren't stated, and the six of PMID 39948438, which are rebuilt, plus GCST90012791.
 
-Not covered here: the 49 published and 19 candidate Analyses whose effects are per standard deviation of genotype, and the rounded SEs. Their lists are on #643.
+`genotype-sd.tsv` says what each effect needs beyond dividing by sqrt(2p(1-p)), which makes it per allele but not log odds:
+
+- `per_genotype_sd_standardised`: the phenotype was standardised too, so also times 1/sqrt(k(1-k));
+- `per_genotype_sd_lmor`: a doubly standardised effect was put through a log-odds conversion meant for per-allele effects, so also times sqrt(k(1-k)).
+
+Both are first-order. They overshoot for a very strong effect: HLA variants reach odds ratios of 14 to 18 for coeliac disease and over 270 for ankylosing spondylitis.
+
+The 16 published Analyses with rounded SEs are rebuilt with `se_from_p`, as the owner decided on #643 on 27 December 2026: GCST005327, GCST008396, GCST90014287, GCST90103632 to GCST90103635, GCST90244669, GCST90704627, GCST90704629, GCST90704630, GCST90704632, GCST90704633 and GCST90704638 to GCST90704640.
 
 `candidates-linear.tsv` holds 35 candidates whose counts are published and whose SE is within 9% of what a linear model on 0/1 predicts, which ADR 0046 §9 converts, and 10 of PMID 37106081 that the owner approved with the cohort's prevalence. The conversion is first-order. It is roughest where cases are rarest: the smallest here has 168.
