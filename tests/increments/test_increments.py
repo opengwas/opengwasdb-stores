@@ -1337,7 +1337,8 @@ class TestTheRouteChecksReplacementsApartFromDrops(IncrementTestCase):
         accept(write_mixed_increment(root))
         self.assertEqual(amendment.increment_changes(self.load(), 1, self.artifacts), [])
         # The engine's report: a replaced id is both added and dropped, and listed as replaced (ADR 0112 §1).
-        report = {"added": ["N1", "A1", "X1"], "replaced": ["A1"], "dropped": ["A2", "A1"], "n_analyses_after": 4}
+        report = {"added": ["N1", "A1", "X1"], "replaced": ["A1"], "dropped": ["A2", "A1"], "n_analyses_after": 4,
+                  "analysis_map": {"A1": None, "A2": None, "A3": 0}}
         self.assertEqual(amendment.increment_changes(self.load(), 1, self.artifacts, splice_report=report), [])
         for wrong, fragment in (
             ({**report, "dropped": ["A2"]}, "the splice dropped ['A2'], not the declared drops ['A2'] and replacements ['A1']"),
@@ -1345,6 +1346,9 @@ class TestTheRouteChecksReplacementsApartFromDrops(IncrementTestCase):
             ({k: v for k, v in report.items() if k != "replaced"}, "must list `replaced`"),
             ({**report, "added": ["N1", "A1"]}, "added"),
             ({**report, "n_analyses_after": 5}, "n_analyses_after"),
+            # The old A1 kept at index 0 beside the new one: the replaced id would be in the Store twice.
+            ({**report, "analysis_map": {"A1": 0, "A2": None, "A3": 1}},
+             "kept the published 'A1' beside its replacement"),
         ):
             with self.subTest(fragment=fragment):
                 changes = amendment.increment_changes(self.load(), 1, self.artifacts, splice_report=wrong)

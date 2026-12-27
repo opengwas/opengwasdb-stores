@@ -894,6 +894,16 @@ def increment_changes(
             changes.append(
                 f"{store_id}: increment {name}: the splice dropped {sorted(reported_dropped)}, not {declared}"
             )
+        # Each replaced id is in the spliced release once: its published copy kept no index
+        # (`analysis_map` maps a source id to its new index, None when it left), and its new one
+        # is among the added (ADR 0046 §11). The engine's proof checks it holds the new data.
+        mapped = splice_report.get("analysis_map")
+        if isinstance(mapped, dict):
+            changes += [
+                f"{store_id}: increment {name}: the splice kept the published {a!r} beside its replacement "
+                f"(analysis_map gives it index {mapped[a]!r})"
+                for a in sorted(replaced) if mapped.get(a) is not None
+            ]
         if splice_report.get("n_analyses_after") != len(new_order):
             changes.append(
                 f"{store_id}: increment {name}: the splice reports n_analyses_after "
