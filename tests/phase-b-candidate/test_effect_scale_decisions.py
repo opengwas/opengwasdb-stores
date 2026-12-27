@@ -183,7 +183,7 @@ class DecisionFixture:
         lines = []
         for analysis_id, outcome in rows:
             compared = ("", "", "") if outcome == "none_exists" else (
-                "GCST90099999", "230000", "0.61" if outcome == "passed" else "-0.92")
+                "GCST90099999", "230000", "-0.92" if outcome == "failed" else "0.61")
             lines.append("\t".join((analysis_id, self.sha256_of(analysis_id), *compared, outcome,
                                     "#640 (fixture)", "reviewed")) + "\n")
         return self.policy("direction_checks", DIRECTIONS_HEADER, "".join(lines))
@@ -560,6 +560,20 @@ class EffectScaleDecisionTests(unittest.TestCase):
         self.assertIn("the release names no effect-scale screen",
                       next(r.refusal for r in manifest if r.analysis_id == "GCST90000001"))
 
+    def test_agreement_with_a_related_trait_only_is_admitted_unverified(self) -> None:
+        """A comparison that agrees with a related trait, not the same one, is neither ``passed`` nor
+        ``none_exists``: ``related_only`` admits it ``unverified`` and says so (#643)."""
+        panel = self.fixture(panel=("GCST90000001",))
+        panel.directions(("GCST90000001", "related_only"))
+        analyses, _, _ = panel.run()
+        registry = panel.fixture.registry_root / STORE_ID / "sidecars"
+        ancestry = {r["analysis_id"]: r for r in _read_tsv(registry / "ancestry.tsv")}["GCST90000001"]
+        checks = {r["analysis_id"]: r for r in _read_tsv(registry / "quality_checks.tsv")}["GCST90000001"]
+        self.assertEqual(analyses["GCST90000001"]["exclude_from_build"], "")
+        self.assertEqual((ancestry["eaf_orientation"], ancestry["eaf_orientation_r"]), ("unverified", "0.61"))
+        self.assertIn("agrees only with a related trait, GCST90099999", ancestry["ancestry_notes"])
+        self.assertEqual(checks["eaf_orientation"], "passed")
+
     def test_a_direction_check_that_cannot_stand_is_refused_by_row(self) -> None:
         sha = "a" * 64
         for row, why in (
@@ -568,12 +582,20 @@ class EffectScaleDecisionTests(unittest.TestCase):
             (f"GCST90000001\t{sha}\tGCST1\t5\t0.3\tnone_exists\t#640\tr", "none_exists compares with nothing"),
             (f"GCST90000001\tabc\tGCST1\t5\t0.3\tpassed\t#640\tr", "source_sha256 must be"),
             (f"GCST90000001\t{sha}\tGCST1\t5\t-1.3\tfailed\t#640\tr", r"correlation must be in \[-1, 1\]"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t\trelated_only\t#640\tr", "related_only comparison gives its correlation"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t-0.4\trelated_only\t#640\tagrees with depression",
+             "where the inverse relation is expected: its reason says why"),
         ):
             with self.subTest(why=why):
                 panel = self.fixture(why[:12].replace(" ", "-"))
                 panel.policy("direction_checks", DIRECTIONS_HEADER, row + "\n")
                 with self.assertRaisesRegex(CandidateError, f"direction.*:2: GCST90000001: .*{why}"):
                     load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
+        panel = self.fixture("inverse")
+        panel.policy("direction_checks", DIRECTIONS_HEADER, f"GCST90000001\t{sha}\tGCST1\t5\t-0.4\trelated_only\t"
+                     "#640\twell-being: an inverse relation to neuroticism is expected\n")
+        config = load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
+        self.assertEqual(config.direction_checks["GCST90000001"].eaf_orientation, "unverified")
 
     def test_a_partly_filled_source_is_the_panels_and_keeps_the_ordinary_floor(self) -> None:
         """Some of its frequencies are the panel's, and the engine has two values, so it never claims
@@ -779,10 +801,10 @@ class CommittedTablesTests(unittest.TestCase):
     ROOT = "resources/generators/gwas-catalog-eur-hybrid/"
 
     def test_magic_keeps_its_own_beta_and_se_on_a_floor_that_only_rises(self) -> None:
-        """The owner's decision of 27 December 2026 (#643): GCST90002227, 232, 238 and 244 take no repair, stay
-        among the rebuilds, and keep their published file. Their floor is at least 1% and never below the
-        published one, so 227 and 238 keep 4% and 2.5%. The screen still holds 227 and 238: each has a hits
-        decision. OGS-00032's GCST90002237 and 243 are in no table."""
+        """The owner's decision of 27 December 2026 (#643): MAGIC takes no repair. GCST90002232 and 244 are
+        rebuilt from their published file on a 1% floor; 227 and 238 stay as published, already on the study's
+        own beta and SE at stricter 4% and 2.5% floors, with no decision and no hits row. OGS-00032's
+        GCST90002237 and 243 are in no table."""
         from manifest_generation.p_value_tests import (
             read_effect_scale_decisions, read_hits_decisions, read_maf_threshold_overrides,
         )
@@ -790,10 +812,9 @@ class CommittedTablesTests(unittest.TestCase):
         magic = ("GCST90002227", "GCST90002232", "GCST90002238", "GCST90002244")
         root = REPO_ROOT / self.ROOT
         decisions = read_effect_scale_decisions(root / "effect-scale-decisions.tsv")
-        self.assertEqual({a: (decisions[a].scale, decisions[a].repair) for a in magic},
-                         {a: ("sd", "") for a in magic})
-        hits = read_hits_decisions(root / "hits-decisions.tsv")
-        self.assertEqual({a for a in magic if a in hits}, {"GCST90002227", "GCST90002238"})
+        self.assertEqual({a: (decisions[a].scale, decisions[a].repair) for a in magic if a in decisions},
+                         {"GCST90002232": ("sd", ""), "GCST90002244": ("sd", "")})
+        self.assertEqual([a for a in magic if a in read_hits_decisions(root / "hits-decisions.tsv")], [])
         floors = read_maf_threshold_overrides(root / "maf-threshold-overrides.tsv")
         published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
         self.assertEqual({a: floors[a].value for a in magic},
@@ -802,6 +823,11 @@ class CommittedTablesTests(unittest.TestCase):
         for analysis_id in magic:
             self.assertGreaterEqual(float(floors[analysis_id].value), 0.01)
             self.assertGreaterEqual(float(floors[analysis_id].value), float(published[analysis_id]["maf_threshold"]))
+        review = {r["analysis_id"]: r["owner_decision"].split(" ")[0]
+                  for r in _read_tsv(root / "effect-scale-review" / "published.tsv")}
+        self.assertEqual({a: review[a] for a in magic},
+                         {"GCST90002227": "keep:published", "GCST90002232": "rebuild:original",
+                          "GCST90002238": "keep:published", "GCST90002244": "rebuild:original"})
         for table in ("effect-scale-decisions.tsv", "hits-decisions.tsv", "maf-threshold-overrides.tsv",
                       "reviewed-exclusions.tsv"):
             text = (root / table).read_text(encoding="utf-8")
@@ -857,8 +883,8 @@ class CommittedTablesTests(unittest.TestCase):
                 document["release_policy"][key] = self.ROOT + name
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
-        self.assertEqual(len(config.effect_scale_decisions), 308)
-        self.assertEqual(len(config.hits_decisions), 40)  # 38, and MAGIC's two the screen still holds (27 December 2026)
+        self.assertEqual(len(config.effect_scale_decisions), 306)
+        self.assertEqual(len(config.hits_decisions), 38)
         self.assertEqual(len(config.reviewed_exclusions), 51)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
         self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
@@ -992,7 +1018,7 @@ class CommittedTablesTests(unittest.TestCase):
         exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        self.assertEqual(totals["tables"], {"effect_scale_decisions": 308, "hits_decisions": 40,
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 306, "hits_decisions": 38,
                                             "reviewed_exclusions": 51})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 

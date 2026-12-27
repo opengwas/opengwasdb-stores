@@ -356,7 +356,8 @@ def _panel_direction(subject: Subject, engine: str) -> Finding:
 
     The engine marks every such Analysis ``unverified`` whatever its direction, so its own
     outcome proves nothing. A reviewed row for the file it is read from decides: a comparison
-    that agrees is ``passed``, one that contradicts it ``failed``, and none to make ``unverified``.
+    with the same trait that agrees is ``passed``, one that contradicts it ``failed``, and one that
+    agrees only with a related trait, or none to make, ``unverified``.
     No row for that file holds it out: a direction is never assumed.
     """
     check = subject.direction_check
@@ -367,7 +368,8 @@ def _panel_direction(subject: Subject, engine: str) -> Finding:
         detail = (f"{subject.analysis_id}: its frequencies are the LD panel's, so the engine cannot test its effect "
                   f"direction ({engine}), and {why} (ADR 0046 §8)")
         return Finding(Result.FAILED, f"eaf_orientation=unreviewed {engine}", "orientation_unreviewed", detail)
-    compared = (f"compared with {check.compared_with} at {check.variants} variants"
+    related = "a related trait, " if check.outcome == "related_only" else ""
+    compared = (f"compared with {related}{check.compared_with} at {check.variants} variants"
                 + (f", r={check.correlation}" if check.correlation else "") if check.outcome != "none_exists"
                 else "no independent study to compare with")
     measured = f"eaf_orientation={check.eaf_orientation} (reviewed: {compared}; {check.source})"

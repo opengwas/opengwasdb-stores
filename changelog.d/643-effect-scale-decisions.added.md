@@ -60,7 +60,8 @@
   for a fresh render where they differ. A published Increment is not compared.
 - **A panel-filled Analysis needs a reviewed direction check** (ADR 0046 §8). `release_policy.direction_checks`
   records, for the sha256 of the file resolved, the study compared, the variants, the correlation and the
-  outcome. `passed` admits it, `none_exists` admits it `unverified`, `failed` excludes it as
+  outcome. `passed` admits it, `related_only` (agreement with a related trait, not the same one; a negative
+  correlation only where its reason says why that is expected) and `none_exists` admit it `unverified`, `failed` excludes it as
   `orientation_failure`, and no row excludes it as the new `orientation_unreviewed`; the engine's own
   `unverified` no longer passes it. OGS-00011's table holds only #640's recorded comparisons: GCST90000512
   passes and 49 fail.

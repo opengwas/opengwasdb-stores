@@ -4696,7 +4696,9 @@ def _ancestry_row(
         row["eaf_orientation"] = reviewed.eaf_orientation
         row["eaf_orientation_r"] = reviewed.correlation
         row["ancestry_notes"] = (
-            f"direction reviewed against {reviewed.compared_with} ({reviewed.source})" if reviewed.compared_with
+            f"direction unverified: agrees only with a related trait, {reviewed.compared_with} ({reviewed.source})"
+            if reviewed.outcome == "related_only"
+            else f"direction reviewed against {reviewed.compared_with} ({reviewed.source})" if reviewed.compared_with
             else f"direction unverified: no independent study to compare with ({reviewed.source})"
         )
     if outcome.assigned_ancestry:

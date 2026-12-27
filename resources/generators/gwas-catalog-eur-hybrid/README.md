@@ -824,7 +824,8 @@ conversion or hold, and a reviewed scale decision does not settle a hits hold.
 A file whose frequencies `panel-frequency` filled from the LD panel cannot have its effect
 direction tested by frequency, so the engine marks it `unverified` (ADR 0046 §8). Generation admits
 it only on a `direction-checks.tsv` row for the file it resolves, by sha256: `passed`, or
-`none_exists` (admitted `unverified`). `failed` excludes it as `orientation_failure`, and no row as
+`related_only` (it agrees with a related trait, not the same one) or `none_exists`, both admitted
+`unverified`. `failed` excludes it as `orientation_failure`, and no row as
 `orientation_unreviewed`. A repaired copy has other bytes, so it needs a row of its own.
 
 The table holds only what #640 recorded (`/data/opengwasdb/work/legacy-migration/duplicates/`),
@@ -840,22 +841,29 @@ written from those files and each record's `output_sha256`:
 **No evidence is recorded for the rest.** Of the 729 panel-filled Analyses the splice list admits
 (710 filled, 19 gap-filled), 683 have no row and are held: 343 correlate with no published trait at
 |r| ≥ 0.15, which #640 says tells nothing; 293 correlate at r ≥ 0.15 and 47 at r ≤ -0.15 with their
-closest published trait, which is not shown to be the same trait. Recording each is the owner's
-review, not generation's.
+closest published trait, which is not shown to be the same trait. Their rows are #640's to record:
+a same-trait comparison `passed`, a related trait's `related_only`, nothing `none_exists`.
 
 ## MAGIC keeps its own beta and SE
 
 The owner withdrew the SE-from-P repair of MAGIC's GCST90002227, 232, 238 and 244 on 27 December
 2026 (#643): the source takes beta and SE from the raw trait and P from a separate inverse-normal
 analysis, and the study's own beta and SE are kept, from the original file, with an observed MAF
-floor of 1%, its frequencies being 1000 Genomes'. `effect-scale-review/published.tsv` records
-`rebuild:original`, so `effect-scale-decisions.tsv` decides `sd` with no repair and they stay among
-the 84 rebuilds. `maf-threshold-overrides.tsv` raises 232 and 244 from 0.5% to 1%; 227 and 238 keep
-their reviewed 4% and 2.5% (opengwasdb#371), since a replacement's floor only rises. The splice's
-`--replacements` table declares 232 and 244 with `maf_threshold` 0.01 and its reason. The hits screen
-still holds 227 and 238 on the original file, so each has a `hits-decisions.tsv` row: about 1,535
-beta/SE-only hits above 0.5% across the four, 533 above 1% (`tmp/O1/magic.py`). OGS-00032's
-GCST90002237 and 243 are unchanged.
+floor of 1%, its frequencies being 1000 Genomes'.
+
+- **GCST90002232 and 244 are rebuilt.** `effect-scale-review/published.tsv` records
+  `rebuild:original`, so `effect-scale-decisions.tsv` decides `sd` with no repair, and
+  `maf-threshold-overrides.tsv` raises their floor from 0.5% to 1%. The splice's `--replacements`
+  table declares each with `maf_threshold` 0.01 and its reason (`moved_filters`).
+- **GCST90002227 and 238 stay as published** (`keep:published`). The live Store already holds the
+  study's own beta and SE at their reviewed 4% and 2.5% floors (opengwasdb#371), stricter than 1%,
+  so there is nothing to replace. Their published records carry no Top Hits counts, so they need
+  no hits decision.
+
+The rebuilds are 82, the scale decisions 306. False hits (past 5e-8 by beta/SE, P above 5e-7) at
+the live floors are 4, 297, 108 and 85 for 227, 232, 238 and 244, 494 in all; after this change
+they are 4, 206, 108 and 28, 346 in all (`tmp/O1/magic2.py`). At 1%, neither 232 nor 244 reaches
+the engine's 5% hits rule. OGS-00032's GCST90002237 and 243 are unchanged.
 
 **The four repaired copies in `/data/opengwasdb/raw/gwas-ssf/repaired/` (`GCST90002227.h.tsv.gz` and
 the others, with their `.repair.json`) stay on disk, unused.** An Acquisition Manifest must not name

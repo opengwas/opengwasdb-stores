@@ -48,6 +48,7 @@ from ogstores.bundle import COUNTED_REPAIRS
 __all__ = [
     "DIRECTION_CHECK_COLUMNS",
     "DIRECTION_OUTCOMES",
+    "EXPECTED_INVERSE",
     "DirectionCheck",
     "SCREEN_COLUMNS",
     "ScaleScreen",
@@ -99,9 +100,13 @@ REVIEWED_EXCLUSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason"
 DIRECTION_CHECK_COLUMNS: tuple[str, ...] = (
     "analysis_id", "source_sha256", "compared_with", "variants", "correlation", "outcome", "source", "reason",
 )
-#: ``passed``: a comparison agrees; ``failed``: one contradicts it; ``none_exists``: there is no
-#: independent study to compare with, so it is admitted ``unverified``, never ``passed``.
-DIRECTION_OUTCOMES: tuple[str, ...] = ("passed", "failed", "none_exists")
+#: ``passed``: a comparison with an independent study of the same trait agrees; ``failed``: one
+#: contradicts it; ``related_only``: it agrees with a related trait, not the same one, so it is admitted
+#: ``unverified``; ``none_exists``: there is nothing to compare with, also admitted ``unverified``.
+DIRECTION_OUTCOMES: tuple[str, ...] = ("passed", "failed", "related_only", "none_exists")
+#: The words a ``related_only`` row with a negative correlation must use to say why the inverse
+#: relation is expected (a protective trait against a risk one, say).
+EXPECTED_INVERSE = "expected"
 #: The columns ``release_policy.effect_scale_screen`` reads of ``effect-scale-screen``'s output
 #: (ADR 0046 §9): its verdict on the declared scale, bound to the checksum of the file it read.
 SCREEN_COLUMNS: tuple[str, ...] = ("analysis_id", "checksum", "declared_scale", "scale_status")
@@ -130,7 +135,7 @@ class DirectionCheck:
     @property
     def eaf_orientation(self) -> str:
         """What the comparison makes of the Analysis's direction: ``passed``, ``failed`` or ``unverified``."""
-        return "unverified" if self.outcome == "none_exists" else self.outcome
+        return "unverified" if self.outcome in ("none_exists", "related_only") else self.outcome
 
 
 @dataclass(frozen=True)
@@ -273,6 +278,14 @@ def _direction_check(cells: dict[str, str]) -> DirectionCheck:
             raise ValueError(f"correlation must be a number, not {check.correlation!r}") from None
         if not -1 <= r <= 1:
             raise ValueError(f"correlation must be in [-1, 1], not {check.correlation}")
+    if check.outcome == "related_only":
+        if not check.correlation:
+            raise ValueError("a related_only comparison gives its correlation")
+        if float(check.correlation) < 0 and EXPECTED_INVERSE not in check.reason.lower():
+            raise ValueError(
+                f"a related_only comparison with a negative correlation ({check.correlation}) agrees only "
+                f"where the inverse relation is {EXPECTED_INVERSE}: its reason says why"
+            )
     return check
 
 

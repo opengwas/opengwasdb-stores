@@ -21,7 +21,8 @@ gives what ``opengwasdb rescale-effects`` gave the published Store:
   (no repair), ``linear_0_1`` is log odds from the ``linear_0_1`` repaired copy. A blank
   count is the published row's, as ``rescale-effects`` reads it;
 - every ``rebuild:<repair>`` of ``published.tsv``: its true scale, through its repair; ``rebuild:original``
-  (MAGIC, owner's decision of 27 December 2026) through none, from the study's own beta and SE;
+  (MAGIC, owner's decision of 27 December 2026) through none, from the study's own beta and SE, and
+  ``keep:published`` neither a decision nor a hits row;
 - every row of ``sd-labelled.tsv`` (the owner's 26 December review of the 187 labelled ``sd``)
   that neither of those decides, nor a later review removes: a rebuild from source the issue
   names, in :data:`REBUILT_FROM_SOURCE`, with its reviewed scale and counts. Any other is refused;
@@ -101,16 +102,13 @@ NEFF_SCALE = "log_or"
 #: Rebuilds after which a residual hits disagreement is the owner's accepted erratum (27 Dec 2026).
 HITS_ACCEPTED_REBUILDS = ("se_from_p_single_cohort",)
 #: ``rebuild:original``: rebuilt from the original source with the study's own beta and SE, no repair.
-#: The owner withdrew MAGIC's SE-from-P repair on 27 December 2026 (#643): its four keep their beta and
-#: SE, with an observed MAF floor of 1% (``maf-threshold-overrides.tsv``), and the false hits that leave.
+#: The owner withdrew MAGIC's SE-from-P repair on 27 December 2026 (#643): GCST90002232 and 244 keep
+#: their beta and SE and rise from 0.5% to a 1% observed floor (``maf-threshold-overrides.tsv``).
 ORIGINAL = "original"
-#: Of those, the ones ``effect-scale-screen`` still holds on the original file, with its counts (run on
-#: 27 December 2026; ``tmp/O1/magic.py`` gives the same 1,535 beta/SE-only hits above 0.5%, 533 above 1%).
-HITS_HELD_ON_ORIGINAL = {
-    "GCST90002227": "84 of 640 hits by beta/SE and 2 of 599 by P past one measure only, above MAF 0.5%",
-    "GCST90002238": "1,069 of 3,069 hits by beta/SE and 36 of 2,050 by P past one measure only, above MAF 0.5%",
-}
-HITS_ORIGINAL_SOURCE = "owner's decision, 27 December 2026 (#643): MAGIC keeps its own beta and SE"
+#: ``keep:published``: MAGIC's GCST90002227 and 238, which the live Store already holds on the study's own
+#: beta and SE at their reviewed 4% and 2.5% floors (opengwasdb#371), stricter than 1%: nothing to
+#: replace. Their published records carry no Top Hits counts, so they need no hits decision either.
+KEPT_AS_PUBLISHED = "keep:published"
 REVIEWED = "owner review, 27 December 2026 (#643)"
 
 
@@ -177,15 +175,9 @@ def _derive(root: Path) -> tuple[dict[str, dict[str, str]], ...]:
                 "n_cases": counts[0], "n_controls": counts[1],
                 "source": source, "reason": _clean(f"{decision}: {row['model']}"),
             }
-            if repair == ORIGINAL and analysis_id in HITS_HELD_ON_ORIGINAL:
-                hits[analysis_id] = {
-                    "source": HITS_ORIGINAL_SOURCE,
-                    "reason": f"the screen still holds it on its original file: {HITS_HELD_ON_ORIGINAL[analysis_id]}; "
-                              "the false hits stay, at its reviewed MAF floor",
-                }
         elif kind == "rescale" and analysis_id not in decisions:
             raise ValueError(f"{analysis_id}: the owner approved its rescale, but rescale-ogs-00011.tsv lacks it")
-        if "hits" in row["old_disposition"] and (
+        if "hits" in row["old_disposition"] and decision != KEPT_AS_PUBLISHED and (
             kind in ("keep", "rescale") or (kind == "rebuild" and repair in HITS_ACCEPTED_REBUILDS)
         ):
             hits[analysis_id] = {

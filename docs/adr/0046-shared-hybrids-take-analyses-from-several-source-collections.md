@@ -141,6 +141,7 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   with `eaf_orientation = unverified`, never `passed`. The comparison is a reviewed table,
   `release_policy.direction_checks`, bound to the checksum of the file resolved: it records the
   study compared, the variants, the correlation and the outcome, or that no comparison exists.
+  Agreement with a related trait, not the same one, is `related_only` and admits it `unverified`.
   A panel-filled Analysis with no row for its file stays out (`orientation_unreviewed`): the
   engine's `unverified` is not a finding (#643 final review).
 - The observed MAF floor is set explicitly at 1%, not derived from the panel's frequencies.
@@ -151,7 +152,7 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   **Owner's decision, 27 December 2026 (MAGIC):** a source whose own frequencies are a reference
   panel's, as MAGIC's GCST90002227, 232, 238 and 244 carry 1000 Genomes', takes the same 1% observed
   floor through `release_policy.maf_threshold_overrides`, unless a higher reviewed floor already
-  stands (4% and 2.5% for 227 and 238, opengwasdb#371).
+  stands: 227 and 238 keep their published 4% and 2.5% (opengwasdb#371).
 - A repaired copy of a filled file keeps the panel's marker. Its record sits beside the filled
   original, so generation follows the repair's lineage checksum by checksum: the copy's checksum,
   the original's that its Acquisition Manifest lineage names, and the record that names that one.
@@ -249,7 +250,8 @@ because two rows would then share an `analysis_id`.
   declaration records it (`moved_filters`, with `filter_evidence` the reason), and that move is the
   replacement's change: it may keep its published source. **Owner's decision, 27 December 2026:**
   MAGIC's SE-from-P repair is withdrawn. Its four keep the study's own beta and SE from the original
-  file and stay among the 84 replacements; GCST90002232 and 244 move from 0.5% to 1%.
+  file. GCST90002232 and 244 are replaced, their floor moving from 0.5% to 1%; GCST90002227 and 238
+  stay as published, already on that beta and SE at stricter floors, so the replacements are 82.
 
 
 ## Considered options
