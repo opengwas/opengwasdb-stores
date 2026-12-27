@@ -39,7 +39,9 @@ import json
 import math
 import multiprocessing
 import os
+import multiprocessing.connection
 import shutil
+import signal
 import sys
 import tempfile
 import threading
@@ -49,6 +51,7 @@ from collections import deque
 from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import BinaryIO, Iterator, Sequence
 
@@ -76,6 +79,18 @@ REPAIRS = {
 #: Repairs that turn an effect round, for the allele the row states (#640, #652). They change
 #: a beta's or z-score's sign, or invert an odds ratio, and nothing else; the SE and P stand.
 REVERSALS = ("reverse_effects", "reverse_common_allele", "reverse_swapped_z")
+#: The earlier tool versions whose copies a repeat run takes as this version's, by repair (#643).
+#: Version 6 added ``z_to_beta`` and ``or_to_log_or`` and changed no other repair's rows, so a
+#: version 5 copy of the ten others stands; a reversal's rows are the same at every version
+#: (#653). Every other check of the receipt still applies, and its recorded version is kept.
+EARLIER_VERSIONS: dict[str, tuple[str, ...]] = {
+    repair: ("5",) for repair in REPAIRS if repair not in ("z_to_beta", "or_to_log_or")
+}
+
+
+def version_stands(repair: str, version: object) -> bool:
+    """Whether a copy that `version` of this tool made by `repair` is this version's copy."""
+    return version == REPAIR_TOOL_VERSION or repair in REVERSALS or version in EARLIER_VERSIONS.get(repair, ())
 #: Repairs whose factor or guard reads the reviewed case and control counts: the copies'
 #: contract's, whose receipts record the case fraction (``ogstores.bundle.COUNTED_REPAIRS``).
 COUNTED = tuple(COUNTED_REPAIRS)
@@ -90,9 +105,15 @@ COUNT_NAMES = (
     "se_retained_multiple_cohorts", "neff_precision_rows", "se_retained_no_derived_se",
     "rows_kept_unusable", "rows_reversed", "rows_blanked_near_half",
     "rows_blanked_no_sample_size", "z_p_rows_compared", "z_p_rows_disagree", "rows_blanked_zero_ratio",
+    "rows_blanked_no_z",
 )
 #: The engine's missing cells (``opengwasdb.stats.MISSING_STATISTICS``), after trimming.
 MISSING_TOKENS = (b"", b".", b"NA", b"NaN", b"nan", b"None")
+#: The GWAS Catalog's corrected copies write ``#NA`` in a cell they emptied. The engine's
+#: reader takes it as it takes any cell that is not a number: no value, so a stored SE of
+#: ``#NA`` is no SE, and it derives one from P as it does for ``NA``. It is read as no value
+#: here too, without parsing it cell by cell, and a check that a column is blank counts it.
+CATALOG_MISSING = b"#NA"
 #: The engine's effect spellings, matched after trimming (``effect_source._EFFECT_COLUMNS``).
 BETA_SPELLINGS = ("beta", "BETA")
 ODDS_RATIO_SPELLINGS = ("odds_ratio",)
@@ -136,7 +157,15 @@ Z_P_DIFFERENCE = 1e-5
 Z_P_TOLERANCE = 1e-4
 #: or_to_log_or: |median(ln |beta|)| at most this, so the median |beta| is within about 5% of 1.
 OR_CENTRE_TOLERANCE = 0.05
+#: or_to_log_or: at most this share of the converted |beta| under OR_SMALL_BETA. An odds ratio
+#: is never near 0, and an ordinary beta nearly always is, so a file of betas near +-1 that
+#: passes the centring still fails here. Chosen from real files (#643): GCST002047 has none, 59
+#: of 61 sampled GWAS Catalog odds_ratio columns 0.04% or fewer, while 279 of 286 sampled beta
+#: columns have more than 1%, and the 7 others are refused by the centring.
+OR_SMALL_BETA = 0.1
+OR_SMALL_SHARE = 0.01
 BAND_BYTES = 8 << 20
+
 READ_BYTES = 4 << 20
 #: A numeric cell longer than this is gathered cell by cell rather than as a fixed-width array.
 WIDE_CELL = 48
@@ -376,8 +405,11 @@ class _Lines:
         end = self.content_end if column == self.fields - 1 else self.grid[:, column]
         return start, end
 
-    def numbers(self, column: int) -> tuple[np.ndarray, np.ndarray]:
-        """A column's values (NaN where missing or not a number; infinities kept) and its missing mask."""
+    def numbers(self, column: int, also_missing: tuple[bytes, ...] = ()) -> tuple[np.ndarray, np.ndarray]:
+        """A column's values (NaN where missing or not a number; infinities kept) and its missing mask.
+
+        The mask is the engine's missing cells, and ``also_missing``'s too.
+        """
         start, end = self.span(column)
         length = end - start
         width = int(length.max()) if self.rows else 0
@@ -398,7 +430,10 @@ class _Lines:
             text = chars.view(f"S{width}").ravel()
         stripped = np.char.strip(text)
         missing = np.isin(stripped, MISSING_TOKENS)
-        candidates = np.where(missing, b"nan", stripped)
+        catalog = stripped == CATALOG_MISSING
+        candidates = np.where(missing | catalog, b"nan", stripped)
+        if also_missing:
+            missing |= np.isin(stripped, also_missing)
         try:
             values = candidates.astype(np.float64)
         except ValueError:
@@ -702,18 +737,19 @@ def _reverse(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -
 def _z_to_beta(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> np.ndarray:
     """Convert a Z-score to per-SD beta and SE by each row's frequency and n; return |z| - z(P) where they disagree.
 
-    A row with no z is one the engine cannot use, and is kept as it is. A row with a z
-    and no usable frequency or n is blanked and counted, never filled in.
+    A row with no usable z, frequency or n is blanked and counted, never filled in: a
+    z-less row's SE of 1 is no precision, and the engine would read it as one.
     """
     z_column, se_column = plan.columns["z"], plan.columns["standard_error"]
     z, _ = lines.numbers(z_column)
-    se, _ = lines.numbers(se_column)
+    se, blank = lines.numbers(se_column, (CATALOG_MISSING,))
     if plan.form == "beta_with_se_1":
         wrong = np.flatnonzero(se != 1.0)
         if wrong.size:
             raise RepairError(f"line {lines.first_line + int(wrong[0])}: a z-score file's SE is 1 on every row")
     else:
-        wrong = np.flatnonzero(np.isfinite(se))
+        # Missing, not merely not finite: an infinite SE is a value.
+        wrong = np.flatnonzero(~blank)
         if wrong.size:
             raise RepairError(f"line {lines.first_line + int(wrong[0])}: the corrected copy's SE is blank on every row")
     frequency = _column(lines, plan, "effect_allele_frequency")
@@ -723,7 +759,7 @@ def _z_to_beta(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int])
     has_frequency = np.isfinite(frequency) & (frequency > 0) & (frequency < 1)
     has_n = np.isfinite(n) & (n > 0)
     rows = has_z & has_frequency & has_n
-    blanked = has_z & ~rows
+    blanked = ~rows
     for name in ("standard_error", "ci_lower", "ci_upper"):
         edits.blank(plan.at(name), blanked)
     edits.blank(z_column, blanked)
@@ -746,7 +782,7 @@ def _z_to_beta(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int])
     counts.update(
         rows_scaled=int(rows.sum()), rows_blanked_no_frequency=int((has_z & ~has_frequency).sum()),
         rows_blanked_no_sample_size=int((has_z & has_frequency & ~has_n).sum()),
-        rows_kept_unusable=int((~has_z).sum()), intervals_blanked_not_beta_scale=int((rows & intervals).sum()),
+        rows_blanked_no_z=int((~has_z).sum()), intervals_blanked_not_beta_scale=int((rows & intervals).sum()),
         z_p_rows_compared=int(compared.sum()), z_p_rows_disagree=int(disagree.sum()),
     )
     return difference[disagree]
@@ -1027,7 +1063,7 @@ def _check_z_p(review: ReviewedRepair, streamed: Streamed) -> dict[str, object]:
 
 
 def _check_odds_ratios(review: ReviewedRepair, streamed: Streamed) -> dict[str, object]:
-    """Refuse a file whose |beta| is not centred on 1: its effects are not odds ratios."""
+    """Refuse a file whose |beta| is not centred on 1, or whose |beta| is often near 0: its effects are not odds ratios."""
     ratios = np.concatenate(streamed.variances)
     if ratios.size == 0:
         raise RepairError(f"{review.analysis_id}: no row has an odds ratio to convert")
@@ -1037,7 +1073,13 @@ def _check_odds_ratios(review: ReviewedRepair, streamed: Streamed) -> dict[str, 
             f"{review.analysis_id}: the median |beta| is {math.exp(centre):.6g}, not centred on 1 "
             f"(|median ln|beta|| over {OR_CENTRE_TOLERANCE:g}): its effects are not odds ratios"
         )
-    return {"median_abs_beta": float(np.median(ratios))}
+    small = int((ratios < OR_SMALL_BETA).sum())
+    if small > OR_SMALL_SHARE * ratios.size:
+        raise RepairError(
+            f"{review.analysis_id}: {small} of {ratios.size} |beta| are under {OR_SMALL_BETA:g} (more than "
+            f"{OR_SMALL_SHARE:.0%}): an odds ratio is never near 0, so its effects are not odds ratios"
+        )
+    return {"median_abs_beta": float(np.median(ratios)), "abs_beta_under_0_1": small}
 
 
 def _identity(review: ReviewedRepair) -> dict[str, object]:
@@ -1057,6 +1099,8 @@ def _identity(review: ReviewedRepair) -> dict[str, object]:
 
 def _refuse_other(review: ReviewedRepair, record_path: Path, record: dict, expected: dict[str, object]) -> None:
     recorded = dict(record)
+    if version_stands(review.repair, recorded.get("repair_tool_version")):
+        recorded["repair_tool_version"] = REPAIR_TOOL_VERSION
     if isinstance(recorded.get("source_file"), str):
         recorded["source_file"] = str(Path(recorded["source_file"]).resolve())
     differs = [
@@ -1089,18 +1133,18 @@ def _completed_record(record_path: Path, output: Path) -> dict | None:
     return record
 
 
-def repair_with_summary(
-    review: ReviewedRepair, out_dir: Path, pool: Executor | None = None, in_flight: int = 2,
+def stage(
+    review: ReviewedRepair, out_dir: Path, work: Path, pool: Executor | None = None, in_flight: int = 2,
     cancelled: threading.Event | None = None,
 ) -> tuple[dict, Streamed | None]:
-    """Write one reviewed repair and its record; never modify its source.
+    """Write one reviewed repair and its record into ``work``, publishing nothing; never modify its source.
 
     A record already in ``out_dir`` -- finished earlier or by a concurrent run -- is
     this repair only if it names the same review, counts, derived constants, tool
-    version and source checksum, and the copy still has its recorded checksum;
-    then it is the answer and nothing is repaired again. Otherwise this fails and
-    says what differs. The summary is ``None`` when an earlier copy was the answer.
-    Once ``cancelled`` is set the copy stops between bands and is not published.
+    version (or one whose copies stand, `version_stands`) and source checksum, and
+    the copy still has its recorded checksum; then it is the answer, nothing is
+    repaired again and the summary is ``None``. Otherwise this fails and says what
+    differs. Once ``cancelled`` is set the copy stops between bands.
     """
     source = review.source_file
     output = out_dir / f"{review.analysis_id}.h.tsv.gz"
@@ -1109,10 +1153,9 @@ def repair_with_summary(
         raise RepairError(f"{review.analysis_id}: the output directory would overwrite the input")
     if not source.is_file():
         raise RepairError(f"{review.analysis_id}: source not found: {source}")
-    expected = _identity(review)
     if record_path.exists():
         _refuse_other(review, record_path, json.loads(record_path.read_text(encoding="utf-8")),
-                      {**expected, "source_sha256": _sha256(source)})
+                      {**_identity(review), "source_sha256": _sha256(source)})
         completed = _completed_record(record_path, output)
         assert completed is not None
         return completed, None
@@ -1131,56 +1174,84 @@ def repair_with_summary(
     elif review.repair == "per_genotype_sd_lmor":
         assert case_fraction is not None
         factor = math.sqrt(case_fraction * (1 - case_fraction))
+    partial = work / output.name
+    try:
+        streamed = stream(source, partial, review.repair, factor, pool, in_flight, cancelled)
+    except RepairError as error:
+        raise RepairError(f"{review.analysis_id}: {error}") from None
+    except RepairCancelled:
+        raise RepairCancelled(f"{review.analysis_id}: interrupted; nothing published") from None
+    except BrokenProcessPool:
+        raise RepairError(f"{review.analysis_id}: a band worker died; nothing published") from None
+    counts = streamed.counts
+    if counts["rows_read"] != counts["rows_written"]:
+        raise RepairError(f"{review.analysis_id}: the repaired row counts do not account for every input row")
+    neff_record: dict[str, object] = {}
+    if review.repair == "neff_z_to_log_or":
+        neff_record = _check_neff(review, np.concatenate(streamed.variances))
+    elif review.repair in ("per_genotype_sd_standardised", "per_genotype_sd_lmor"):
+        neff_record = _check_se_sqrt_n(review, np.concatenate(streamed.variances))
+    elif review.repair == "z_to_beta":
+        neff_record = _check_z_p(review, streamed)
+    elif review.repair == "or_to_log_or":
+        neff_record = _check_odds_ratios(review, streamed)
+    record = {
+        "analysis_id": review.analysis_id,
+        "fault": REPAIRS[review.repair], "repair": review.repair,
+        "source": review.source, "reason": review.reason,
+        "n_cases": review.n_cases, "n_controls": review.n_controls,
+        "repair_tool": "manifest_generation.source_repair",
+        "repair_tool_version": REPAIR_TOOL_VERSION,
+        "source_file": str(source), "source_sha256": streamed.source_sha256,
+        "output_file": str(output), "output_sha256": streamed.output_sha256,
+        "output_bytes": partial.stat().st_size,
+        **({"case_fraction": case_fraction} if case_fraction is not None else {}),
+        **counts, **neff_record,
+    }
+    (work / record_path.name).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return record, streamed
+
+
+def publish(review: ReviewedRepair, out_dir: Path, work: Path, record: dict,
+            cancelled: threading.Event | None = None) -> tuple[dict, bool]:
+    """Move the copy and record `stage` left in ``work`` into ``out_dir``; whether they were the ones published.
+
+    Only the process that runs the command calls this: a reader it starts stages, and
+    publishes nothing, so stopping the command stops every copy. Unique staging keeps
+    concurrent writers apart; only this short section is serialized, and a matching
+    record is the copy's commit marker.
+    """
+    output = out_dir / f"{review.analysis_id}.h.tsv.gz"
+    record_path = out_dir / f"{review.analysis_id}.repair.json"
+    with (out_dir / f".{review.analysis_id}.repair.lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        completed = _completed_record(record_path, output)
+        if completed is not None:
+            _refuse_other(review, record_path, completed, {**_identity(review), "source_sha256": record["source_sha256"]})
+            return completed, False
+        _stop_if(cancelled, review.analysis_id)
+        os.replace(work / output.name, output)
+        os.replace(work / record_path.name, record_path)
+        return record, True
+
+
+def repair_with_summary(
+    review: ReviewedRepair, out_dir: Path, pool: Executor | None = None, in_flight: int = 2,
+    cancelled: threading.Event | None = None,
+) -> tuple[dict, Streamed | None]:
+    """Write and publish one reviewed repair and its record (`stage`, `publish`).
+
+    The summary is ``None`` when an earlier copy was the answer. Once ``cancelled``
+    is set the copy stops between bands and is not published.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
     try:
-        partial = work / output.name
-        try:
-            streamed = stream(source, partial, review.repair, factor, pool, in_flight, cancelled)
-        except RepairError as error:
-            raise RepairError(f"{review.analysis_id}: {error}") from None
-        except RepairCancelled:
-            raise RepairCancelled(f"{review.analysis_id}: interrupted; nothing published") from None
-        counts = streamed.counts
-        if counts["rows_read"] != counts["rows_written"]:
-            raise RepairError(f"{review.analysis_id}: the repaired row counts do not account for every input row")
-        neff_record: dict[str, object] = {}
-        if review.repair == "neff_z_to_log_or":
-            neff_record = _check_neff(review, np.concatenate(streamed.variances))
-        elif review.repair in ("per_genotype_sd_standardised", "per_genotype_sd_lmor"):
-            neff_record = _check_se_sqrt_n(review, np.concatenate(streamed.variances))
-        elif review.repair == "z_to_beta":
-            neff_record = _check_z_p(review, streamed)
-        elif review.repair == "or_to_log_or":
-            neff_record = _check_odds_ratios(review, streamed)
-        record = {
-            "analysis_id": review.analysis_id,
-            "fault": REPAIRS[review.repair], "repair": review.repair,
-            "source": review.source, "reason": review.reason,
-            "n_cases": review.n_cases, "n_controls": review.n_controls,
-            "repair_tool": "manifest_generation.source_repair",
-            "repair_tool_version": REPAIR_TOOL_VERSION,
-            "source_file": str(source), "source_sha256": streamed.source_sha256,
-            "output_file": str(output), "output_sha256": streamed.output_sha256,
-            "output_bytes": partial.stat().st_size,
-            **({"case_fraction": case_fraction} if case_fraction is not None else {}),
-            **counts, **neff_record,
-        }
-        record_partial = work / record_path.name
-        record_partial.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        # Unique staging keeps concurrent writers apart. Only this short publication
-        # section is serialized; a matching record is the copy's commit marker.
-        with (out_dir / f".{review.analysis_id}.repair.lock").open("a+") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            completed = _completed_record(record_path, output)
-            if completed is not None:
-                _refuse_other(review, record_path, completed,
-                              {**expected, "source_sha256": streamed.source_sha256})
-                return completed, None
-            _stop_if(cancelled, review.analysis_id)
-            os.replace(partial, output)
-            os.replace(record_partial, record_path)
-            return record, streamed
+        record, streamed = stage(review, out_dir, work, pool, in_flight, cancelled)
+        if streamed is None:
+            return record, None
+        record, published = publish(review, out_dir, work, record, cancelled)
+        return record, streamed if published else None
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -1194,9 +1265,34 @@ _START: object = None
 
 
 def _keep_start(barrier: object) -> None:
-    """Each worker's initializer: hold the barrier every worker meets before any band."""
+    """Each worker's initializer: hold the barrier every worker meets before any band.
+
+    A worker dies with the process that started it, and leaves an interrupt to it.
+    """
     global _START
     _START = barrier
+    _die_with_parent()
+
+
+def _die_with_parent() -> None:
+    """Exit as soon as the process that started this one ends, and leave an interrupt to it.
+
+    A forkserver's server outlives the process that started it while any process it
+    forked is alive, so neither it nor the kernel ends a worker whose reader died, or a
+    reader of a command killed outright: each watches its own starter's sentinel. A
+    terminal's interrupt reaches every process in its group; the command's own process
+    answers it, and stops the rest.
+    """
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+
+    def watch() -> None:
+        multiprocessing.connection.wait([parent.sentinel])
+        os._exit(1)
+
+    threading.Thread(target=watch, name="parent-watch", daemon=True).start()
 
 
 def _started(_: int) -> int:
@@ -1234,25 +1330,90 @@ def _summary(review: ReviewedRepair, record: dict, streamed: Streamed | None, be
     return summary
 
 
-_CANCELLED: object = None
+def _stage_alone(review: ReviewedRepair, out_dir: Path, work: Path, jobs: int, results: Connection) -> None:
+    """A reader: stage one file's copy in ``work`` with ``jobs`` band workers of its own, and send its record.
 
-
-def _keep_cancelled(cancelled: object) -> None:
-    """Each file process's initializer: the run's cancellation, shared with the parent."""
-    global _CANCELLED
-    _CANCELLED = cancelled
-
-
-def _repair_alone(review: ReviewedRepair, out_dir: Path, jobs: int) -> tuple[dict, dict[str, object]]:
-    """Repair one file in this process, with ``jobs`` band workers of its own."""
+    It publishes nothing: the command's own process does (`supervise`).
+    """
+    _die_with_parent()
     began = time.monotonic()
-    pool = None if jobs == 1 else start_pool(jobs)
     try:
-        record, streamed = repair_with_summary(review, out_dir, pool, max(2, 2 * jobs), _CANCELLED)  # type: ignore[arg-type]
+        pool = None if jobs == 1 else start_pool(jobs)
+        try:
+            record, streamed = stage(review, out_dir, work, pool, max(2, 2 * jobs))
+        finally:
+            if pool is not None:
+                pool.shutdown(cancel_futures=True)
+        results.send(("staged" if streamed is not None else "reused", record,
+                      _summary(review, record, streamed, began)))
+    except (RepairError, OSError, threading.BrokenBarrierError) as error:
+        results.send(("failed", str(error) if isinstance(error, RepairError) else f"{review.analysis_id}: {error}",
+                      None))
+
+
+def supervise(reviews: Sequence[ReviewedRepair], out_dir: Path, files: int, jobs: int, on_result) -> list[dict]:
+    """Repair ``reviews`` ``files`` at a time, each read by a process of its own with ``jobs`` band workers.
+
+    Readers only stage; this process publishes each copy it is sent. A reader that dies
+    fails the run at once, naming its file. However the run ends -- finished, failed,
+    interrupted or terminated -- no reader is left running and no staging is left behind.
+    """
+    context = multiprocessing.get_context("forkserver")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    queued = deque(reviews)
+    running: dict[int, tuple[multiprocessing.process.BaseProcess, ReviewedRepair, Connection, Path]] = {}
+    records: list[dict] = []
+    try:
+        while queued or running:
+            while queued and len(running) < files:
+                review = queued.popleft()
+                work = Path(tempfile.mkdtemp(prefix=f".{review.analysis_id}.", dir=out_dir))
+                receive, send = context.Pipe(duplex=False)
+                reader = context.Process(target=_stage_alone, args=(review, out_dir, work, jobs, send),
+                                         name=f"repair-source {review.analysis_id}")
+                reader.start()
+                send.close()
+                running[reader.sentinel] = (reader, review, receive, work)
+            for sentinel in multiprocessing.connection.wait(list(running)):
+                reader, review, receive, work = running[sentinel]  # type: ignore[index]
+                try:
+                    message = receive.recv() if receive.poll() else None
+                except EOFError:  # it died before it sent anything
+                    message = None
+                reader.join()
+                del running[sentinel]  # type: ignore[arg-type]
+                receive.close()
+                try:
+                    if message is None:
+                        code = reader.exitcode or 0
+                        how = f"was killed by {signal.Signals(-code).name}" if code < 0 else f"exited with {code}"
+                        raise RepairError(f"{review.analysis_id}: its reader (process {reader.pid}) {how}; "
+                                          "nothing published")
+                    kind, record, summary = message
+                    if kind == "failed":
+                        raise RepairError(record)
+                    if kind == "staged":
+                        record, published = publish(review, out_dir, work, record)
+                        summary["reused"] = not published
+                    records.append(on_result((record, summary)))
+                finally:
+                    shutil.rmtree(work, ignore_errors=True)
     finally:
-        if pool is not None:
-            pool.shutdown(cancel_futures=True)
-    return record, _summary(review, record, streamed, began)
+        for reader, _, _, _ in running.values():
+            reader.kill()
+        for reader, _, receive, work in running.values():
+            reader.join()
+            receive.close()
+            shutil.rmtree(work, ignore_errors=True)
+    return records
+
+
+class Terminated(KeyboardInterrupt):
+    """SIGTERM to the command: stopped as an interrupt is."""
+
+
+def _terminate(signum: int, frame: object) -> None:
+    raise Terminated
 
 
 def _wait(futures: list[Future], cancelled, on_result) -> list[dict]:
@@ -1287,6 +1448,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     cancelled = threading.Event()
+    # Only the main thread may take a signal; a caller in another thread keeps SIGTERM's default.
+    terminating = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGTERM, _terminate) if terminating else None
     try:
         reviews = read_reviewed(args.reviewed)
         files = max(1, min(len(reviews), args.jobs // 4))
@@ -1296,13 +1460,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return result[0]
 
         if files > 1:
-            context = multiprocessing.get_context("forkserver")
-            cancelled = context.Event()
-            with ProcessPoolExecutor(files, mp_context=context, initializer=_keep_cancelled,
-                                     initargs=(cancelled,)) as processes:
-                futures = [processes.submit(_repair_alone, review, args.out_dir, args.jobs // files)
-                           for review in reviews]
-                records = _wait(futures, cancelled, printed)
+            records = supervise(reviews, args.out_dir, files, args.jobs // files, printed)
         else:
             pool = None if args.jobs == 1 else start_pool(args.jobs)
             try:
@@ -1316,13 +1474,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             finally:
                 if pool is not None:
                     pool.shutdown(cancel_futures=True)
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as stop:
         cancelled.set()
-        print("repair-source: interrupted; files not finished were not published", file=sys.stderr)
-        return 130
+        how = "terminated" if isinstance(stop, Terminated) else "interrupted"
+        print(f"repair-source: {how}; files not finished were not published", file=sys.stderr)
+        return 143 if isinstance(stop, Terminated) else 130
     except (RepairError, OSError, BrokenProcessPool, threading.BrokenBarrierError) as error:
         print(f"repair-source: {error}", file=sys.stderr)
         return 2
+    finally:
+        if terminating:
+            signal.signal(signal.SIGTERM, previous)
     print(f"repaired {len(records)} file(s); originals kept")
     return 0
 
