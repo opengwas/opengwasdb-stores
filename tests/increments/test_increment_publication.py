@@ -911,6 +911,36 @@ class TestSuccessiveIncrementsAfterANamedDrop(unittest.TestCase):
         self.assertEqual(self.walk(), [])
         self.assertEqual(producer.read_bytes(), recorded)
 
+    def test_the_first_observed_only_addition_does_not_block_later_releases(self) -> None:
+        """An Increment that adds the first named sparse Analysis binds the table; the lineage proves it (#643).
+
+        The original completion record names no ``--not-imputed``. The ordinary release's guard
+        and the next Increment's plan accept the addition the publication recorded, and only it:
+        the table placed elsewhere, or its lineage unrecorded, is still refused.
+        """
+        case = self.case
+        producer = paths.record_path(STORE_ID, "complete", case.root)
+        self.assertNotIn("--not-imputed", run.read_record(producer)["planned_argv"])
+        shutil.rmtree(case.change)
+        self.stage(1, rows=[row("N1")])
+        (case.change / "sidecars").mkdir(exist_ok=True)
+        (case.change / "sidecars" / increment.NOT_IMPUTED_NAME).write_bytes(
+            bundle.render_not_imputed({"N1": "sparse targeted array"}))
+        accept(case.change)
+        case.digest = increment.content_sha256(case.change)
+        case.write_step()
+        case.publish()
+        bound = self.binding()
+        expected = {"sha256_before": None, "removed": [], "sha256_after": bound, "added": ["N1"]}
+        self.assertEqual(self.evidence(1), (expected, expected, expected))
+        self.assertEqual(self.walk(), [])
+        self.stage(2, rows=[row("N2")])
+        self.assertEqual([s.name for s in self.plan(2)][-1], "increment-0002-splice")
+        # Only the addition the lineage records: without it, the flag is a recipe change again.
+        self.edit_register(lambda record: record["increments"][0].pop("not_imputed"))
+        self.edit_published(1, lambda published: published.pop("not_imputed"))
+        self.assertTrue(any("became `--not-imputed" in change for change in self.walk()), self.walk())
+
     def test_partial_drops_and_unrelated_increments_carry_the_lineage_to_later_ones(self) -> None:
         case = self.case
         case.carry(self.NAMED)

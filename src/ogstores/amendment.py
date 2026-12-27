@@ -284,11 +284,12 @@ class _NotImputedLineage:
     """What the live lineage's publications say of the generated not-imputed declaration (#618).
 
     `original` is the binding the first recorded change replaced, the
-    declaration the original completion was given; `active` the binding the
+    declaration the original completion was given, None when that change
+    added the first one (an Increment's first Observed-Only Analysis); `active` the binding the
     last one left, None once its last name was dropped; `by` that increment.
     """
 
-    original: str
+    original: str | None
     active: str | None
     by: str
 
@@ -445,6 +446,30 @@ def _not_imputed_removal(
     return [*recorded[:at], *recorded[at + 2:]] == planned
 
 
+def _not_imputed_addition(
+    planned: list[str], recorded: list[str], b: Bundle, record_root: Path, lineage: _NotImputedLineage | None,
+) -> bool:
+    """Whether `planned` is `recorded` with the generated table the live lineage added (#643).
+
+    The mirror of :func:`_not_imputed_removal`. True only when the live lineage's first
+    change added the table to a Store that had none (`original` is None) and left one
+    (`active`), the bundle declares it, the recorded argv names no `--not-imputed`, and
+    the plan names it exactly once, as the staged copy at the record's own root, and is
+    otherwise the record. Every other difference is compared whole.
+    """
+    if lineage is None or lineage.original is not None or lineage.active is None:
+        return False
+    if not bundle_module.declares_not_imputed(b) or _names_not_imputed(recorded):
+        return False
+    named = [i for i, token in enumerate(planned) if token.startswith(NOT_IMPUTED_OPTION)]
+    if len(named) != 1 or planned[named[0]] != NOT_IMPUTED_OPTION or named[0] + 1 >= len(planned):
+        return False
+    at = named[0]
+    if planned[at + 1] != str(paths.not_imputed_path(b.store_id, root=record_root)):
+        return False
+    return [*planned[:at], *planned[at + 2:]] == recorded
+
+
 def _phase_changes(
     b: Bundle, phase: str, register: dict[str, Any], inputs: list[Path], root: Path
 ) -> list[str]:
@@ -511,6 +536,10 @@ def _phase_changes(
         if _not_imputed_removal(step.argv, record["planned_argv"], b, record_root, lineage):
             # The live lineage's publication recorded the drop of the generated
             # table's last name; the original record still names it (#618).
+            continue
+        if _not_imputed_addition(step.argv, record["planned_argv"], b, record_root, lineage):
+            # The live lineage's publication added the first Observed-Only Analysis;
+            # the original record names no table (#643).
             continue
         if _legacy_coverage_amendment(step.argv, record["planned_argv"], b):
             # Published before #341: its record names no coverage and the plan
