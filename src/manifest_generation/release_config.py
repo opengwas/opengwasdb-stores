@@ -175,16 +175,19 @@ class BuildRecipeShape:
 
 @dataclass(frozen=True)
 class DeclaredResolver:
-    """The resolver a release's Resolution Records come from, when it is not the pinned engine (#557).
+    """The resolver a release's Resolution Records come from, when it is not the pinned engine's default (#557).
 
     ``executable`` is an absolute path to an ``opengwasdb`` executable whose
-    install records ``commit``. ``variant_reference`` is the Variant Reference
-    the resolver is passed, or ``None`` for the build's own
+    install records ``commit``; both ``None`` for the pinned engine, which then
+    reads the release's own ``variant_reference`` (#643: OGS-00011's records,
+    resolved against a list the build no longer names, resolved again by the
+    pinned engine under a reviewed comparison). ``variant_reference`` is the
+    Variant Reference the resolver is passed, or ``None`` for the build's own
     (``build.options.variant-reference``).
     """
 
-    executable: str
-    commit: str
+    executable: str | None
+    commit: str | None
     variant_reference: str | None = None
 
 
@@ -1036,19 +1039,35 @@ def _redistribution(value: Any, where: str) -> Redistribution:
 
 
 def _declared_resolver(value: Any, where: str) -> DeclaredResolver:
-    """``resolver``: an absolute executable, the exact commit its install records, and its own axis."""
-    block = _block(value, where, ("executable", "commit"), ("variant-reference",))
-    executable = _text(block["executable"], f"{where}.executable")
-    if not Path(executable).is_absolute():
+    """``resolver``: an absolute executable, the exact commit its install records, and its own axis.
+
+    Without ``executable`` and ``commit`` the pinned engine resolves, against the
+    block's ``variant-reference``, which is then required.
+    """
+    block = _block(value, where, (), ("executable", "commit", "variant-reference"))
+    if ("executable" in block) != ("commit" in block):
         raise ReleaseConfigError(
-            f"{where}.executable {executable!r} must be an absolute path: the receipt records "
-            "the path it ran"
+            f"{where} names {'executable' if 'executable' in block else 'commit'} alone: an "
+            "executable is named with the commit its install records, or neither for the pinned engine"
         )
-    commit = _text(block["commit"], f"{where}.commit")
-    if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+    if "executable" not in block and "variant-reference" not in block:
         raise ReleaseConfigError(
-            f"{where}.commit {commit!r} must be the exact 40-character commit the install records"
+            f"{where} names no executable and no variant-reference: omit the block for the pinned "
+            "engine and the build's Variant Reference"
         )
+    executable = commit = None
+    if "executable" in block:
+        executable = _text(block["executable"], f"{where}.executable")
+        if not Path(executable).is_absolute():
+            raise ReleaseConfigError(
+                f"{where}.executable {executable!r} must be an absolute path: the receipt records "
+                "the path it ran"
+            )
+        commit = _text(block["commit"], f"{where}.commit")
+        if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+            raise ReleaseConfigError(
+                f"{where}.commit {commit!r} must be the exact 40-character commit the install records"
+            )
     variant_reference = None
     if "variant-reference" in block:
         axis = block["variant-reference"]

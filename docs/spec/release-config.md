@@ -337,6 +337,13 @@ resolution names the resolver its Resolution Records come from instead (#557):
   was released with. `build.yaml` keeps the build's own, and
   `sidecars/reference_overlap.tsv` names the one the resolver measured against.
 
+`executable` and `commit` come together or not at all. A block with only
+`variant-reference` resolves with the pinned engine against that list: a Store
+whose records were resolved against it keeps it, since it is part of the
+settings (#643, OGS-00011). Its Increments then resolve with a build other than
+the receipt's, which is refused unless a review in
+`docs/data/reviewed-resolvers.json` names both builds (ADR 0045 §1).
+
 An explicit `null` for the block or for `variant-reference` is refused. Omit
 the key instead.
 

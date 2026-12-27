@@ -377,14 +377,14 @@ indexed_subsets_opt_out: >-
   CPRA completion panels and LD Stores are registered (opengwas/opengwasdb#526,
   #576).
 
-# The resolver OGS-00011's Resolution Records come from (#557; owner ruling of
-# 4 Dec 2026 at Gate A): its 0.3.0 resolution is kept, not re-resolved at the
-# pinned engine. opengwasdb 0.14.1 (1230629a), read-only from the environment
-# #491's resolve ran in, against the format-1 gnomAD list with the same keys as
-# the build's CPRA list, which 0.14.1 cannot read. Its checkpoint is 79e2d2c3.
+# The resolver OGS-00011's Increments resolve with: the pinned engine, against
+# the format-1 gnomAD list OGS-00011's Resolution Records were resolved against,
+# which is part of its settings. Its 0.3.0 records came from opengwasdb 0.14.1
+# (1230629a; #557, owner ruling of 4 Dec 2026 at Gate A), whose environment is
+# gone. The owner accepted 0.14.1 and 0.45.0 as agreeing on 27 Dec 2026 (#643):
+# docs/data/reviewed-resolvers.json names both builds, and every Increment
+# records that review. A later engine pin needs a review naming it too.
 resolver:
-  executable: /data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb
-  commit: 1230629a2c0958851f8ed5e1bcc8db9472b7516a
   variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz
 
 defaults:

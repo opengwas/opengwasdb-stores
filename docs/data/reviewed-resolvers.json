@@ -1,4 +1,31 @@
 {
   "schema": "ogstores-reviewed-resolvers-v1",
-  "reviews": []
+  "reviews": [
+    {
+      "builds": [
+        {
+          "opengwasdb_version": "0.14.1",
+          "opengwasdb_resolver_sha256": "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478",
+          "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"
+        },
+        {
+          "opengwasdb_version": "0.45.0",
+          "opengwasdb_resolver_sha256": "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae",
+          "opengwasdb_commit": "f78ef45b5f32b0701c596bbcf5c823a2dcf6efe1"
+        }
+      ],
+      "reviewed": "Accepted by the owner, Gibran Hemani (explodecomputer), on 27 December 2026, for opengwas/opengwasdb-stores#643: OGS-00011's resolution under opengwasdb 0.14.1 against the same Analyses resolved again under 0.45.0 with the same settings, so that Increments to OGS-00011 may be resolved by the pinned engine.",
+      "evidence": [
+        "40 Analyses OGS-00011 resolved under 0.14.1 were resolved again under 0.45.0 with the same resolver settings: both receipts read back to formula-2 settings digest 8d99227262de4e58f5a68fd14cff8867895bdcdcb3c2252c4380f8f1a780be89.",
+        "40 of 40 admission decisions are identical: every Analysis is included or excluded, with the same reason and assigned ancestry, under both builds; 42 of the 44 analyses.tsv columns are identical (analysis_index differs for all 40, original_sd for 2).",
+        "Every numeric difference traces to opengwasdb#410 (bab5ca0e): resolve drops the harmonised hm_code 14 to 16 rows and does not count them. Each Analysis's rows_read difference equals its file's count of hm_code 14 to 16 SNVs (2225, 71, 73, 71, 14105, 11365 and 287521 rows). The owner ruled on those rows on 27 November 2026.",
+        "The other differences are additive or bookkeeping: the effect-consistency fields opengwasdb e91bd4b6 added, record fingerprints, metrics and analysis_index."
+      ],
+      "not_covered": [
+        "Analyses with many hm_code 14 to 16 rows: their counts, and any decision a count gates, could move more than these 40 did.",
+        "Any build other than these two, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
+      ],
+      "recorded": "2026-12-27"
+    }
+  ]
 }
