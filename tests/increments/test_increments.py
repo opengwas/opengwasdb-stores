@@ -1348,10 +1348,25 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
             ({"maf_threshold": "0.01"}, {}, "names no build input in `repaired` and moves no filter"),
             ({"maf_threshold": "0.01"}, dict(moved_filters={"sample_size": "0.01"}, filter_evidence=why),
              "`moved_filters` names 'sample_size', which is not a resolved filter"),
+            # A declared rise that removes the floor instead (F2 review: a stale --replacements row and a
+            # MAF exemption rendered NaN in place of 0.005 on the same checksum).
+            ({"maf_threshold": "NaN"}, dict(moved_filters={"maf_threshold": "0.01"}, filter_evidence=why),
+             "its row goes from '0.005' to 'NaN': a blank or NaN floor is no filter at all"),
+            ({"maf_threshold": ""}, dict(moved_filters={"maf_threshold": "0.01"}, filter_evidence=why),
+             "its row goes from '0.005' to '': a blank or NaN floor is no filter at all"),
+            ({"maf_threshold": "inf"}, dict(moved_filters={"maf_threshold": "inf"}, filter_evidence=why),
+             "`moved_filters` gives maf_threshold 'inf', which is not a floor"),
         ):
             with self.subTest(fragment=fragment):
                 published_source(changes, **entry)
                 self.assert_refused(fragment)
+        # Nor from no floor: a published NaN is no number to rise from.
+        published = self.root / "analyses.tsv"
+        rows = read_rows(published)
+        published.write_text(tsv(list(rows[0]), [{**r, "maf_threshold": "NaN"} if r["analysis_id"] == "A1" else r
+                                                 for r in rows]), encoding="utf-8")
+        published_source({"maf_threshold": "0.01"}, moved_filters={"maf_threshold": "0.01"}, filter_evidence=why)
+        self.assert_refused("its row goes from 'NaN' to '0.01': a blank or NaN floor is no filter at all")
 
     def test_eaf_source_is_set_by_a_readmission_and_never_changed_by_a_replacement(self) -> None:
         columns = (*COLUMNS, "eaf_source")

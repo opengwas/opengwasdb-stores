@@ -141,7 +141,8 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   with `eaf_orientation = unverified`, never `passed`. The comparison is a reviewed table,
   `release_policy.direction_checks`, bound to the checksum of the file resolved: it records the
   study compared, the variants, the correlation and the outcome, or that no comparison exists.
-  Agreement with a related trait, not the same one, is `related_only` and admits it `unverified`.
+  Agreement with a related trait, not the same one, is `related_only` and admits it `unverified`; a
+  negative correlation counts as agreement only where `negative_expected` is `yes`, with the reason.
   A panel-filled Analysis with no row for its file stays out (`orientation_unreviewed`): the
   engine's `unverified` is not a finding (#643 final review).
 - The observed MAF floor is set explicitly at 1%, not derived from the panel's frequencies.

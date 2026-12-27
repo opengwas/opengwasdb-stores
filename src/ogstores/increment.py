@@ -26,6 +26,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -720,7 +721,7 @@ def _moved_filters_errors(where: str, entry: Mapping[str, Any]) -> list[str]:
     ]
     errors += [
         f"{where}: `moved_filters` gives {column} {value!r}, which is not a floor"
-        for column, value in moved.items() if not (isinstance(value, str) and _numeric_filter(value))
+        for column, value in moved.items() if _floor(value) is None
     ]
     if not _declared_value_ok("filter_evidence", entry.get("filter_evidence")):
         errors.append(f"{where}: a replacement that moves a filter says why in `filter_evidence`")
@@ -734,6 +735,39 @@ def _whole(cell: str) -> int | None:
     except ValueError:
         return None
     return int(number) if number >= 0 and number == int(number) else None
+
+
+def _floor(value: Any) -> float | None:
+    """A floor read as a finite number, or ``None`` for blank, ``NaN``, an infinity or anything else."""
+    if not isinstance(value, str):
+        return None
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _moved_floor_errors(where: str, analysis_id: str, column: str, old: str, new: str, target: Any) -> list[str]:
+    """A declared move is from one finite floor to a strictly higher one, the one declared (ADR 0046 §11).
+
+    Blank or ``NaN`` on either side would turn the move into removing the filter, which no
+    `moved_filters` declares (#643 F2 review): it is refused, whatever `filter_evidence` says.
+    """
+    before, after, declared = _floor(old), _floor(new), _floor(target)
+    if before is None or after is None or declared is None:
+        return [
+            f"{where}: the replacement of {analysis_id!r} declares {column} moved to {target!r}, but a reviewed "
+            f"floor moves between two numbers, and its row goes from {old!r} to {new!r}: a blank or NaN floor "
+            "is no filter at all (ADR 0046 §11)"
+        ]
+    if after != declared:
+        return [f"{where}: the replacement of {analysis_id!r} moves {column} to {new!r}, not the {target!r} its "
+                "`moved_filters` declares"]
+    if not after > before:
+        return [f"{where}: the replacement of {analysis_id!r} moves {column} from {old!r} down to {new!r}: a "
+                "reviewed floor moves only upwards (ADR 0046 §11)"]
+    return []
 
 
 def _numeric_filter(cell: str) -> bool:
@@ -814,18 +848,8 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
                     f"its case counts' sum (n_cases + n_controls = {cases + controls})"
                 )
         elif column in REPLACEMENT_FILTER_COLUMNS:
-            if _numeric_filter(old) and _numeric_filter(new) and column in moved:
-                target = moved[column]
-                if not (isinstance(target, str) and _numeric_filter(target) and float(target) == float(new)):
-                    errors.append(
-                        f"{where}: the replacement of {analysis_id!r} moves {column} to {new!r}, not the "
-                        f"{target!r} its `moved_filters` declares"
-                    )
-                elif not float(new) > float(old):
-                    errors.append(
-                        f"{where}: the replacement of {analysis_id!r} moves {column} from {old!r} down to {new!r}: "
-                        "a reviewed floor moves only upwards (ADR 0046 §11)"
-                    )
+            if column in moved:
+                errors += _moved_floor_errors(where, analysis_id, column, old, new, moved[column])
             elif _numeric_filter(old) and _numeric_filter(new):
                 errors.append(
                     f"{where}: the replacement of {analysis_id!r} changes {column} from {old!r} to {new!r}: a "

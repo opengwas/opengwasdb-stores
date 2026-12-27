@@ -827,7 +827,8 @@ A file whose frequencies `panel-frequency` filled from the LD panel cannot have 
 direction tested by frequency, so the engine marks it `unverified` (ADR 0046 §8). Generation admits
 it only on a `direction-checks.tsv` row for the file it resolves, by sha256: `passed`, or
 `related_only` (it agrees with a related trait, not the same one) or `none_exists`, both admitted
-`unverified`. `failed` excludes it as `orientation_failure`, and no row as
+`unverified`. A `related_only` row with a negative correlation needs `negative_expected` set to `yes`
+and a reason saying why the inverse relation is expected. `failed` excludes it as `orientation_failure`, and no row as
 `orientation_unreviewed`. A repaired copy has other bytes, so it needs a row of its own.
 
 The table holds only what #640 recorded (`/data/opengwasdb/work/legacy-migration/duplicates/`),

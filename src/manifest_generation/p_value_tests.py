@@ -48,7 +48,7 @@ from ogstores.bundle import COUNTED_REPAIRS
 __all__ = [
     "DIRECTION_CHECK_COLUMNS",
     "DIRECTION_OUTCOMES",
-    "EXPECTED_INVERSE",
+    "NEGATIVE_EXPECTED_VALUES",
     "DirectionCheck",
     "SCREEN_COLUMNS",
     "ScaleScreen",
@@ -98,15 +98,17 @@ REVIEWED_EXCLUSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason"
 #: are the LD panel's, the comparison of its effect direction with an independent study of the same
 #: trait, bound to the checksum of the file it is read from.
 DIRECTION_CHECK_COLUMNS: tuple[str, ...] = (
-    "analysis_id", "source_sha256", "compared_with", "variants", "correlation", "outcome", "source", "reason",
+    "analysis_id", "source_sha256", "compared_with", "variants", "correlation", "outcome", "negative_expected",
+    "source", "reason",
 )
 #: ``passed``: a comparison with an independent study of the same trait agrees; ``failed``: one
 #: contradicts it; ``related_only``: it agrees with a related trait, not the same one, so it is admitted
 #: ``unverified``; ``none_exists``: there is nothing to compare with, also admitted ``unverified``.
 DIRECTION_OUTCOMES: tuple[str, ...] = ("passed", "failed", "related_only", "none_exists")
-#: The words a ``related_only`` row with a negative correlation must use to say why the inverse
-#: relation is expected (a protective trait against a risk one, say).
-EXPECTED_INVERSE = "expected"
+#: ``negative_expected``: ``yes`` where a ``related_only`` comparison's negative correlation is the
+#: relation expected (a protective trait against a risk one, say), with the reason why; blank
+#: otherwise. It is read as a flag, never from the reason's prose (#643 F2 review).
+NEGATIVE_EXPECTED_VALUES: tuple[str, ...] = ("yes", "")
 #: The columns ``release_policy.effect_scale_screen`` reads of ``effect-scale-screen``'s output
 #: (ADR 0046 §9): its verdict on the declared scale, bound to the checksum of the file it read.
 #: ``measured_status`` is the verdict the file gave, which no ``--decisions`` row rewrites; the
@@ -131,6 +133,7 @@ class DirectionCheck:
     variants: str
     correlation: str
     outcome: str
+    negative_expected: str
     source: str
     reason: str
 
@@ -280,14 +283,19 @@ def _direction_check(cells: dict[str, str]) -> DirectionCheck:
             raise ValueError(f"correlation must be a number, not {check.correlation!r}") from None
         if not -1 <= r <= 1:
             raise ValueError(f"correlation must be in [-1, 1], not {check.correlation}")
+    if check.negative_expected not in NEGATIVE_EXPECTED_VALUES:
+        raise ValueError(f"negative_expected is 'yes' or blank, not {check.negative_expected!r}")
+    negative = bool(check.correlation) and float(check.correlation) < 0
     if check.outcome == "related_only":
         if not check.correlation:
             raise ValueError("a related_only comparison gives its correlation")
-        if float(check.correlation) < 0 and EXPECTED_INVERSE not in check.reason.lower():
+        if negative and check.negative_expected != "yes":
             raise ValueError(
-                f"a related_only comparison with a negative correlation ({check.correlation}) agrees only "
-                f"where the inverse relation is {EXPECTED_INVERSE}: its reason says why"
+                f"a related_only comparison with a negative correlation ({check.correlation}) agrees only where "
+                "the inverse relation is expected: negative_expected must be 'yes', and its reason say why"
             )
+    if check.negative_expected and not (check.outcome == "related_only" and negative):
+        raise ValueError("negative_expected applies only to a related_only comparison with a negative correlation")
     return check
 
 

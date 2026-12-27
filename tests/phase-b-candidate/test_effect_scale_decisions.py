@@ -184,7 +184,7 @@ class DecisionFixture:
         for analysis_id, outcome in rows:
             compared = ("", "", "") if outcome == "none_exists" else (
                 "GCST90099999", "230000", "-0.92" if outcome == "failed" else "0.61")
-            lines.append("\t".join((analysis_id, self.sha256_of(analysis_id), *compared, outcome,
+            lines.append("\t".join((analysis_id, self.sha256_of(analysis_id), *compared, outcome, "",
                                     "#640 (fixture)", "reviewed")) + "\n")
         return self.policy("direction_checks", DIRECTIONS_HEADER, "".join(lines))
 
@@ -593,24 +593,33 @@ class EffectScaleDecisionTests(unittest.TestCase):
 
     def test_a_direction_check_that_cannot_stand_is_refused_by_row(self) -> None:
         sha = "a" * 64
-        for row, why in (
-            (f"GCST90000001\t{sha}\t\t\t\tpassed\t#640\tr", "names what it compared with"),
-            (f"GCST90000001\t{sha}\tGCST1\t5\t\tunsure\t#640\tr", "outcome must be one of"),
-            (f"GCST90000001\t{sha}\tGCST1\t5\t0.3\tnone_exists\t#640\tr", "none_exists compares with nothing"),
-            (f"GCST90000001\tabc\tGCST1\t5\t0.3\tpassed\t#640\tr", "source_sha256 must be"),
-            (f"GCST90000001\t{sha}\tGCST1\t5\t-1.3\tfailed\t#640\tr", r"correlation must be in \[-1, 1\]"),
-            (f"GCST90000001\t{sha}\tGCST1\t5\t\trelated_only\t#640\tr", "related_only comparison gives its correlation"),
-            (f"GCST90000001\t{sha}\tGCST1\t5\t-0.4\trelated_only\t#640\tagrees with depression",
-             "where the inverse relation is expected: its reason says why"),
-        ):
+        for number, (row, why) in enumerate((
+            (f"GCST90000001\t{sha}\t\t\t\tpassed\t\t#640\tr", "names what it compared with"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t\tunsure\t\t#640\tr", "outcome must be one of"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t0.3\tnone_exists\t\t#640\tr", "none_exists compares with nothing"),
+            (f"GCST90000001\tabc\tGCST1\t5\t0.3\tpassed\t\t#640\tr", "source_sha256 must be"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t-1.3\tfailed\t\t#640\tr", r"correlation must be in \[-1, 1\]"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t\trelated_only\t\t#640\tr", "related_only comparison gives its correlation"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t-0.4\trelated_only\t\t#640\tagrees with depression",
+             "negative_expected must be 'yes', and its reason say why"),
+            # The prose is not read: "unexpected" holds "expected" (F2 review), and admitted it.
+            (f"GCST90000001\t{sha}\tGCST1\t5\t-0.4\trelated_only\t\t#640\t"
+             "Unexpected inverse correlation needs investigation", "negative_expected must be 'yes'"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t-0.4\trelated_only\ttrue\t#640\tr",
+             "negative_expected is 'yes' or blank, not 'true'"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t0.4\trelated_only\tyes\t#640\tr",
+             "negative_expected applies only to a related_only comparison with a negative correlation"),
+            (f"GCST90000001\t{sha}\tGCST1\t5\t-0.4\tpassed\tyes\t#640\tr",
+             "negative_expected applies only to a related_only comparison with a negative correlation"),
+        )):
             with self.subTest(why=why):
-                panel = self.fixture(why[:12].replace(" ", "-"))
+                panel = self.fixture(f"row-{number}")
                 panel.policy("direction_checks", DIRECTIONS_HEADER, row + "\n")
                 with self.assertRaisesRegex(CandidateError, f"direction.*:2: GCST90000001: .*{why}"):
                     load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
         panel = self.fixture("inverse")
         panel.policy("direction_checks", DIRECTIONS_HEADER, f"GCST90000001\t{sha}\tGCST1\t5\t-0.4\trelated_only\t"
-                     "#640\twell-being: an inverse relation to neuroticism is expected\n")
+                     "yes\t#640\twell-being: an inverse relation to neuroticism\n")
         config = load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
         self.assertEqual(config.direction_checks["GCST90000001"].eaf_orientation, "unverified")
 
