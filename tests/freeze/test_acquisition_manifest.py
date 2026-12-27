@@ -36,7 +36,7 @@ SHA_ORIGINAL = "c" * 64
 HEADER = (
     "source_analysis_id", "status", "location", "bytes", "sha256", "source_url",
     "sidecar_location", "sidecar_url", "sidecar_bytes", "error",
-    "original_location", "original_sha256", "reformat_tool", "original_bytes", "region_policy",
+    "original_location", "original_sha256", "reformat_tool", "original_bytes", "fault", "repair", "region_policy",
     "source_probe_id", "members",
 )
 
@@ -225,6 +225,14 @@ class AcquisitionManifestTest(unittest.TestCase):
     def test_lineage_on_a_file_acquisition_did_not_produce_is_refused(self) -> None:
         unavailable = dict(REFORMATTED, status="data_failed", location="", bytes="", sha256="")
         self.assertRefused([unavailable], "lineage", "A3")
+
+    def test_a_repaired_file_records_its_fault_and_repair(self) -> None:
+        repaired = dict(REFORMATTED, fault="rounded_se", repair="se_from_p")
+        lineage = load_acquisition_manifest(write_manifest(self.tmp, [repaired])).entry("A3").lineage
+        self.assertEqual((lineage.fault, lineage.repair), ("rounded_se", "se_from_p"))
+        self.assertEqual(lineage.as_dict()["repair"], "se_from_p")
+        self.assertRefused([dict(REFORMATTED, fault="rounded_se")], "fault", "repair")
+        self.assertRefused([dict(REFORMATTED, repair="se_from_p")], "fault", "repair")
 
     # -- region-filtered files (#300) ----------------------------------------
 

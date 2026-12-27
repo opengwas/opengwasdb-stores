@@ -22,10 +22,11 @@ A file acquisition changed carries its lineage, so a Release Bundle traces
 back to what the provider published: the original's location and sha256 and
 the tool that changed it. Acquisition changes a file in two cases (ADR 0036,
 clarified by #300): a structural change a Column Map cannot express, such as
-splitting one file into one per Analysis, and filtering it to a release's
-region policy, for scale. A region-filtered file's lineage also records the
-policy's parameters (``region_policy``, ``manifest_generation.region_filter``),
-and its original is deleted once that lineage is recorded.
+splitting one file into one per Analysis; filtering it to a release's region
+policy, for scale; or repairing a reviewed fault (ADR 0046 §9). A repair's
+lineage also names its ``fault`` and ``repair``. A region-filtered file's lineage
+records the policy's parameters (``region_policy``, ``manifest_generation.region_filter``),
+and its original is deleted once that lineage is recorded. A repaired original is kept.
 
 Loading is a gate: an unknown column or status, a ready file missing its
 location, size or checksum, a partial lineage, or a duplicate Analysis or file
@@ -78,7 +79,7 @@ LINEAGE_COLUMNS: tuple[str, ...] = ("original_location", "original_sha256", "ref
 
 #: Lineage a file may add: the original's size, and for a region-filtered file
 #: the region policy it was filtered to, one canonical JSON object.
-OPTIONAL_LINEAGE_COLUMNS: tuple[str, ...] = ("original_bytes", "region_policy")
+OPTIONAL_LINEAGE_COLUMNS: tuple[str, ...] = ("original_bytes", "fault", "repair", "region_policy")
 
 #: A BESD file set several Analyses share (#291): the probe each Analysis reads
 #: and the members' sizes and checksums, one canonical JSON object. Both or neither.
@@ -128,14 +129,17 @@ class Lineage:
     """Where a changed file came from, and what changed it.
 
     ``original_sha256`` is empty only for an original filtered before it was
-    checksummed, which ``original_bytes`` then identifies. ``region_policy``
-    is the parsed policy a region-filtered file was filtered to.
+    checksummed, which ``original_bytes`` then identifies. ``fault`` and ``repair``
+    name a reviewed source defect and its correction. ``region_policy`` is the
+    parsed policy a region-filtered file was filtered to.
     """
 
     original_location: str
     original_sha256: str
     reformat_tool: str
     original_bytes: int | None = None
+    fault: str = ""
+    repair: str = ""
     region_policy: Mapping[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -146,6 +150,9 @@ class Lineage:
         }
         if self.original_bytes is not None:
             document["original_bytes"] = self.original_bytes
+        if self.fault:
+            document["fault"] = self.fault
+            document["repair"] = self.repair
         if self.region_policy is not None:
             document["region_policy"] = dict(self.region_policy)
         return document
@@ -291,6 +298,8 @@ def _row_problems(row: Mapping[str, str]) -> list[str]:
             problems.append(f"lineage needs {', '.join(LINEAGE_COLUMNS)}; {', '.join(absent)} empty")
         if status not in READY_STATUSES:
             problems.append(f"lineage is recorded on a {status or 'status-less'!r} entry with no ready file")
+        if bool(value("fault")) != bool(value("repair")):
+            problems.append("a repaired file needs both fault and repair")
         if value("region_policy"):
             problems.extend(_region_policy_problems(value("region_policy")))
     return problems
@@ -440,6 +449,7 @@ def _entry(row: Mapping[str, str]) -> AcquisitionEntry:
         Lineage(
             *(row.get(column, "") for column in LINEAGE_COLUMNS),
             original_bytes=int(row["original_bytes"]) if row.get("original_bytes") else None,
+            fault=row.get("fault", ""), repair=row.get("repair", ""),
             region_policy=_canonical_policy(json.loads(row["region_policy"])) if row.get("region_policy") else None,
         )
         if row.get("original_location")
