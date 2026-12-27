@@ -1159,7 +1159,7 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
         self.assertEqual(self.errors(), [])
         accept(directory)
         self.assertEqual(self.errors(), [])
-        reviewed = yaml.safe_load((directory / "increment.yaml").read_text())["acceptance"]["reviewed_analysis_ids"]
+        reviewed = yaml.safe_load((directory / increment.INCREMENT_FILE).read_text())["acceptance"]["reviewed_analysis_ids"]
         self.assertEqual(reviewed, ["A1", "A2", "N1", "X1"])
 
     def test_the_superseded_rows_are_the_bundles_rows_as_they_stand(self) -> None:
@@ -1867,6 +1867,19 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
                 shutil.rmtree(self.root / "increments", ignore_errors=True)
                 self.repair(1, "A1", text)
                 self.assert_refused(fragment)
+
+    def test_a_z_to_beta_replacements_erratum_says_its_sd_was_estimated_from_z_scores(self) -> None:
+        # The Catalog says it on the row; the Release Erratum that lists the replacement says it too (#643).
+        record = source_repairs("A1", repair="z_to_beta", parameters="").replace("\tlinear_0_1\t", "\teffect_is_a_z_score\t")
+        self.repair(1, "A1", record)
+        self.assert_refused("the erratum does not say the z_to_beta Analyses ['A1'] are now "
+                            "'per SD, estimated from Z-scores'")
+        shutil.rmtree(self.root / "increments")
+        directory = self.repair(1, "A1", record)
+        declaration = yaml.safe_load((directory / increment.INCREMENT_FILE).read_text(encoding="utf-8"))
+        declaration["erratum"] = {**ERRATUM, "text": "A1 held a Z-score; it is now per SD, estimated from Z-scores."}
+        (directory / increment.INCREMENT_FILE).write_text(yaml.safe_dump(declaration), encoding="utf-8")
+        self.assertEqual(self.errors(), [])
 
     def test_the_bundles_own_record_is_checked_against_its_rows(self) -> None:
         (self.root / "sidecars" / "source_repairs.tsv").write_text(source_repairs("A2"), encoding="utf-8")

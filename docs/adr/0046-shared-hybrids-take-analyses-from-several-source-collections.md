@@ -196,13 +196,14 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
     (owner, 27 December 2026, for GCST90278651 to GCST90278674). It reads the copies we hold (z in
     `beta`, SE 1) or the GWAS Catalog's corrected copy (a z-score column, SE blank), whose z-score
     column becomes `beta`, and refuses a file in neither form, or whose `|z|` differs from the z of
-    its P by over 1e-5 in more than 1 row in 10,000. A row with a z and no usable frequency or `n`
-    is blanked and counted. The result is per SD of the trait **estimated from Z-scores**: built
+    its P by over 1e-5 in more than 1 row in 10,000, or, in the corrected form, whose SE is
+    anything but missing. A row with no usable z, frequency or `n` is blanked and counted. The result is per SD of the trait **estimated from Z-scores**: built
     `sd` with `original_effect_scale` `z_score` and `original_sd_method` `declared_standardised`,
     the one method that divides by no SD, so no estimated SD divides it again. `declared` there is
     the repair's, not the source's: `z_score` and the copy's `source_repairs.tsv` row (fault
-    `effect_is_a_z_score`) say so in the bundle and the Analysis Catalog, and an Increment's
-    replacement of them declares that fault, which its Release Erratum lists;
+    `effect_is_a_z_score`) say so in the bundle, the Analysis Catalog's `effect_scale_note` reads
+    "per SD, estimated from Z-scores" from that row, and an Increment's replacement of them
+    declares that fault, and its Release Erratum lists it in those words;
   - an odds ratio written as `beta` and negated where harmonisation swapped the alleles
     (`or_to_log_or`) becomes `beta = sign(beta) ln|beta|`, the log of `|beta|^sign(beta)`; its SE
     is already on the log scale and stays. The repair refuses a file whose median `ln|beta|` is
