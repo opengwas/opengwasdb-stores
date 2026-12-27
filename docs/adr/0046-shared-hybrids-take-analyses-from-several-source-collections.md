@@ -2,9 +2,10 @@
 
 ## Status
 
-**Proposed**, for the owner's review. On 25 December 2026 the owner, Gibran Hemani
-(`explodecomputer`), agreed to relax the one-source rule so that legacy OpenGWAS datasets can
-join the per-ancestry Hybrids. The rules below are this draft's, and each needs that review.
+**Accepted** by the owner, Gibran Hemani (`explodecomputer`), on 27 December 2026
+([#646](https://github.com/opengwas/opengwasdb-stores/pull/646)). On 25 December they had agreed to
+relax the one-source rule so that legacy OpenGWAS datasets can join the per-ancestry Hybrids.
+Nothing here is implemented until the registry and engine changes under Consequences land.
 
 Amends:
 
@@ -17,7 +18,7 @@ Amends:
   excluded audit row or to replace an Analysis; and its 17 December amendment, whose corrections
   cannot change a scale.
 
-The owner's rulings of 26 December 2026 this draft builds on: a study with no allele frequency
+The owner's rulings of 26 December 2026 it builds on: a study with no allele frequency
 takes the EUR LD panel's (#640); the legacy datasets and #640's go in one splice; and OGS-00011's
 mislabelled effect scales (#643) are corrected at that splice, not before. On 27 December the
 owner chose how an SE its source rounded is repaired (§9).
