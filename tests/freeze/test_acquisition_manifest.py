@@ -17,6 +17,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -423,12 +424,16 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
         return path
 
     def lifted(self, name: str = "ieu-x-1") -> tuple[Path, str]:
+        vcf = self.root / "vcf" / f"{name}.vcf.gz"
+        vcf.parent.mkdir(parents=True, exist_ok=True)
+        vcf.write_bytes(b"a legacy VCF")
+        self.vcf_sha = sha256_file(vcf)
         lifted = self.root / "ieu-ab" / f"{name}.h.tsv.gz"
         sha = self.gz(lifted, ["1\t100\t0.2\t0.1\n", "1\t200\t0.3\t-0.1\n"])
         self.record(lifted.parent / f"{name}.conversion.json", analysis_id=name, converter_version=1,
                     tools="bcftools 1.22; liftover plugin 2024-09-27", grch37_sha256="3" * 64,
-                    grch38_sha256="8" * 64, chain_sha256="c" * 64, source_file=f"/vcf/{name}.vcf.gz",
-                    source_sha256="0" * 64, output_file=str(lifted), output_sha256=sha, output_bytes=1,
+                    grch38_sha256="8" * 64, chain_sha256="c" * 64, source_file=str(vcf),
+                    source_sha256=self.vcf_sha, output_file=str(lifted), output_sha256=sha, output_bytes=1,
                     rows_read=3, rows_written=2, rows_lost=1, lost_by_reason={"UnmappedAnchors": 1})
         return lifted, sha
 
@@ -460,7 +465,7 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
         self.assertEqual((acquired.row["original_location"], acquired.row["original_sha256"]), (str(filled), filled_sha))
         self.assertEqual((acquired.row["fault"], acquired.row["repair"]), ("rounded_se", "se_from_p"))
         self.assertEqual([step["step"] for step in acquired.derivation], ["lift", "panel_frequency", "repair"])
-        self.assertEqual(acquired.derivation[0]["inputs"][0]["sha256"], "0" * 64)
+        self.assertEqual(acquired.derivation[0]["inputs"][0]["sha256"], self.vcf_sha)
         # A fill recorded before --fill-gaps (#649) filled every row.
         self.assertIs(acquired.derivation[1]["fill_gaps"], False)
 
@@ -471,7 +476,7 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
         filled, _ = self.filled(lifted, lifted_sha, fill_gaps=True)
         row = acquire_one("ieu-x-1", str(filled)).row
         self.assertEqual(row["status"], "ok", row.get("error"))
-        self.assertEqual(row["original_sha256"], "0" * 64)
+        self.assertEqual(row["original_sha256"], self.vcf_sha)
         self.assertIn("then panel_frequency", row["reformat_tool"])
         self.assertEqual(json.loads(row["lift"])["chain_sha256"], "c" * 64)
 
@@ -483,6 +488,54 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
         row = acquire_one("ieu-x-1", str(filled)).row
         self.assertEqual(row["status"], "checksum_mismatch")
         self.assertIn("f" * 64, row["error"])
+
+    def test_an_earlier_file_changed_since_its_record_is_not_ready(self) -> None:
+        """The records still agree with each other; the bytes do not (#647 review)."""
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, lifted_sha = self.lifted()
+        filled, filled_sha = self.filled(lifted, lifted_sha)
+        repaired, _ = self.repaired(filled, filled_sha)
+        self.gz(lifted, ["1\t100\t0.2\t0.1\n", "1\t200\t0.3\t-0.5\n"])
+        row = acquire_one("ieu-x-1", str(repaired)).row
+        self.assertEqual(row["status"], "checksum_mismatch")
+        self.assertIn(str(lifted), row["error"])
+        (self.root / "vcf" / "ieu-x-1.vcf.gz").write_bytes(b"another VCF")
+        lifted, lifted_sha = self.lifted()
+        (self.root / "vcf" / "ieu-x-1.vcf.gz").unlink()
+        row = acquire_one("ieu-x-1", str(lifted)).row
+        self.assertEqual(row["status"], "missing_file")
+        self.assertIn("vcf", row["error"])
+
+    def test_each_file_is_hashed_once_and_a_refresh_hashes_only_what_changed(self) -> None:
+        from unittest import mock
+
+        from manifest_generation.providers.opengwas import write_acquisition_manifest as writer
+
+        lifted, lifted_sha = self.lifted()
+        filled, _ = self.filled(lifted, lifted_sha)
+        cache_path = self.root / "hashes.tsv"
+        hashed: list[str] = []
+        real = writer.sha256_file
+
+        def counting(path):
+            if not str(path).endswith(".json"):  # records are hashed into the lineage, not cached
+                hashed.append(str(path))
+            return real(path)
+
+        expected = sorted([str(filled), str(lifted), str(self.root / "vcf" / "ieu-x-1.vcf.gz")])
+        with mock.patch.object(writer, "sha256_file", counting):
+            cache = writer.HashCache(cache_path)
+            rows = writer.acquire_all([("ieu-x-1", str(filled)), ("ieu-x-2", str(filled))], cache, workers=4)
+            cache.save()
+            self.assertEqual([r.row["status"] for r in rows], ["ok", "ok"])
+            self.assertEqual(sorted(hashed), expected)  # two studies, one file: hashed once
+            hashed.clear()
+            writer.acquire_all([("ieu-x-1", str(filled))], writer.HashCache(cache_path), workers=2)
+            self.assertEqual(hashed, [])
+            os.utime(lifted, ns=(1, 1))
+            writer.acquire_all([("ieu-x-1", str(filled))], writer.HashCache(cache_path), workers=2)
+            self.assertEqual(hashed, [str(lifted)])
 
     def test_a_frequency_dropped_copy_is_checked_row_by_row_against_its_lifted_file(self) -> None:
         from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one

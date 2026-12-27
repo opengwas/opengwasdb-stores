@@ -12,12 +12,16 @@ beside its output:
 | ``panel_frequency`` (#644, #649) | ``panel-frequency/ieu-ab/<id>.frequency.json`` | -> the file with the panel's frequencies |
 | ``repair`` (``repair-source``, ADR 0046 §9) | ``repaired/<id>.repair.json`` | -> the repaired copy |
 
-The writer walks each study's file back to its VCF, record by record, and refuses a link whose
-checksums do not meet: every step's recorded input must be the output its producer records. The
-one step with no record, ``drop_frequency``, is checked by reading both files: every line must be
-the lifted file's, with ``effect_allele_frequency`` ``NA``, and the dropped file must have the
-checksum the frequency record names. The file the study is read from is hashed once, here, and
-must be the last record's output. Workers each take whole studies, so every file is read once.
+The writer walks each study's file back to its VCF, record by record, collecting every checksum a
+record claims for a file: each step's input and output, the legacy VCF and the file the study is
+read from. Then every distinct file is hashed once, in parallel, and each claim is checked against
+the bytes: a file that is not what its record says is a ``checksum_mismatch`` row, a file that is
+gone a ``missing_file`` row, so a broken link makes the study not ready. Hashes are kept in a cache
+keyed by path, size and modification time (``HashCache``), so a refresh reads only what changed.
+The one step with no record, ``drop_frequency``, is checked by comparing both files with every
+column but ``effect_allele_frequency`` projected away, in native streaming batches (``pigz``,
+``cut``), and that column of the dropped file must be ``NA`` throughout; a verified pair is cached
+by both checksums.
 
 Each row records what Manifest Generation reads (``acquisition_manifest``): a repaired copy's
 lineage is the repair's (its input, ``fault``, ``repair``, ``repair_parameters``), because the
@@ -33,10 +37,11 @@ explained absence and the readiness report lists it.
 from __future__ import annotations
 
 import gzip
-import hashlib
 import json
 import os
-from concurrent.futures import ProcessPoolExecutor
+import shlex
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -98,10 +103,11 @@ def _step(kind: str, record: Path | None, inputs: Sequence[tuple[str, str]], out
 
 
 def derivation(path: Path, sha256: str) -> list[dict[str, Any]]:
-    """The steps that made `path` (whose checksum is `sha256`), first to last; refused if a link fails.
+    """The steps the records say made `path` as `sha256`, first to last; refused if a record is missing.
 
     Records are found beside the file each step wrote, by the study's name. A record must name
-    `path` as its output and `sha256` as the output's checksum.
+    `path` as its output and `sha256` as the output's checksum. This reads records only: the
+    checksums are claims, which :func:`check_claims` holds to the files' bytes.
     """
     path = Path(path)
     name, folder = _stem(path), path.parent
@@ -148,49 +154,142 @@ def derivation(path: Path, sha256: str) -> list[dict[str, Any]]:
         if not lifted_record.is_file():
             raise ChainError("error", f"{path}: the lifted file it was made from has no record ({lifted_record})")
         lifted_sha = _record(lifted_record).get("output_sha256", "")
-        rows = verify_frequency_dropped(lifted, lifted_sha, path, sha256)
         return [*derivation(lifted, lifted_sha),
                 _step("drop_frequency", folder / "README.txt" if (folder / "README.txt").is_file() else None,
-                      [(str(lifted), lifted_sha)], (str(path), sha256), verified_rows=rows)]
+                      [(str(lifted), lifted_sha)], (str(path), sha256))]
     raise ChainError("error", f"{path}: no record beside it says how it was made")
 
 
-def verify_frequency_dropped(lifted: Path, lifted_sha: str, dropped: Path, dropped_sha: str) -> int:
-    """Rows compared: `dropped` must be `lifted` with every effect_allele_frequency ``NA``.
+def claims(steps: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """Every file a derivation names, with the sha256 its records claim for it."""
+    claimed: dict[str, str] = {}
+    for step in steps:
+        for entry in [*step["inputs"], step["output"]]:
+            location, sha = str(entry["location"]), str(entry["sha256"])
+            if claimed.setdefault(location, sha) != sha:
+                raise ChainError("checksum_mismatch",
+                                 f"two records claim {location} is {claimed[location]} and {sha}")
+    return claimed
 
-    Both files are read once, line by line, and both checksums are taken from the bytes read.
+
+class HashCache:
+    """sha256 by ``(path, size, mtime_ns)``, kept in a TSV between runs; a changed file is hashed again."""
+
+    COLUMNS = ("path", "size", "mtime_ns", "sha256")
+
+    def __init__(self, path: Path | None) -> None:
+        self.path = Path(path) if path is not None else None
+        self.entries: dict[tuple[str, int, int], str] = {}
+        self.verified: set[tuple[str, str]] = set()
+        if self.path is not None and self.path.is_file():
+            for line in self.path.read_text(encoding="utf-8").splitlines()[1:]:
+                cells = line.split("\t")
+                if len(cells) == 4 and cells[0] == "drop_frequency_verified":
+                    self.verified.add((cells[1], cells[2]))
+                elif len(cells) == 4:
+                    self.entries[(cells[0], int(cells[1]), int(cells[2]))] = cells[3]
+
+    @staticmethod
+    def key(path: str) -> tuple[str, int, int] | None:
+        try:
+            stat = os.stat(path)
+        except FileNotFoundError:
+            return None
+        return (path, stat.st_size, stat.st_mtime_ns)
+
+    def hash_all(self, paths: Sequence[str], workers: int) -> dict[str, str | None]:
+        """Each path's sha256 (``None`` when it is not a file), hashing only what the cache lacks."""
+        found: dict[str, str | None] = {}
+        todo: list[tuple[str, tuple[str, int, int]]] = []
+        for path in dict.fromkeys(paths):
+            key = self.key(path)
+            if key is None or not Path(path).is_file():
+                found[path] = None
+            elif key in self.entries:
+                found[path] = self.entries[key]
+            else:
+                todo.append((path, key))
+        todo.sort(key=lambda item: -item[1][1])  # largest first, so the pool ends together
+        if todo:
+            with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+                for (path, key), digest in zip(todo, pool.map(lambda item: sha256_file(Path(item[0])), todo)):
+                    found[path] = self.entries[key] = digest
+        return found
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        rows = ["\t".join(self.COLUMNS)]
+        rows += [f"{p}\t{s}\t{m}\t{d}" for (p, s, m), d in sorted(self.entries.items())]
+        rows += [f"drop_frequency_verified\t{a}\t{b}\t-" for a, b in sorted(self.verified)]
+        staged = self.path.with_name(f".{self.path.name}.{os.getpid()}")
+        staged.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        os.replace(staged, self.path)
+
+
+def check_claims(claimed: Mapping[str, str], hashes: Mapping[str, str | None]) -> None:
+    """Refuse the first file that is gone or is not the bytes its records claim."""
+    for location, sha in claimed.items():
+        actual = hashes.get(location)
+        if actual is None:
+            raise ChainError("missing_file", f"{location}, which its records name as {sha}, is not a file")
+        if actual != sha:
+            raise ChainError("checksum_mismatch", f"{location} is sha256 {actual}, not the {sha} its records claim")
+
+
+def verify_frequency_dropped(lifted: Path, dropped: Path) -> int:
+    """Rows compared: `dropped` must be `lifted` with every ``effect_allele_frequency`` ``NA``.
+
+    Both files are streamed through ``pigz -dc | cut --complement`` with the frequency column
+    projected away and compared in 16 MiB batches; a second pass of `dropped` through ``cut`` and
+    ``grep`` counts frequency cells that are not ``NA``. Native code reads every byte; Python only
+    compares buffers. Checksums are the caller's (:class:`HashCache`).
     """
-    digests = {"lifted": hashlib.sha256(), "dropped": hashlib.sha256()}
+    with gzip.open(lifted, "rt", encoding="utf-8") as a, gzip.open(dropped, "rt", encoding="utf-8") as b:
+        header_a, header_b = a.readline().rstrip("\n").split("\t"), b.readline().rstrip("\n").split("\t")
+    if header_a != header_b or FREQUENCY_COLUMN not in header_a:
+        raise ChainError("error", f"{dropped}: its header is not {lifted}'s, with {FREQUENCY_COLUMN}")
+    field = str(header_a.index(FREQUENCY_COLUMN) + 1)
 
-    def lines(path: Path, which: str):
-        with path.open("rb") as raw:
-            class Tee:
-                def read(self, size: int = -1) -> bytes:
-                    chunk = raw.read(size)
-                    digests[which].update(chunk)
-                    return chunk
-            with gzip.open(Tee(), "rt", encoding="utf-8") as text:  # type: ignore[arg-type]
-                yield from text
-            while chunk := raw.read(1 << 20):  # anything after the gzip stream
-                digests[which].update(chunk)
+    def projected(path: Path) -> tuple[subprocess.Popen, subprocess.Popen]:
+        unzip = subprocess.Popen(["pigz", "-dc", str(path)], stdout=subprocess.PIPE)
+        cut = subprocess.Popen(["cut", "--complement", "-f", field], stdin=unzip.stdout, stdout=subprocess.PIPE)
+        unzip.stdout.close()
+        return unzip, cut
 
-    rows = 0
-    column = -1
-    left, right = lines(lifted, "lifted"), lines(dropped, "dropped")
-    for number, (a, b) in enumerate(zip(left, right, strict=True), 1):
-        cells_a, cells_b = a.rstrip("\n").split("\t"), b.rstrip("\n").split("\t")
-        if number == 1:
-            if cells_a != cells_b or FREQUENCY_COLUMN not in cells_a:
-                raise ChainError("error", f"{dropped}: its header is not {lifted}'s, with {FREQUENCY_COLUMN}")
-            column = cells_a.index(FREQUENCY_COLUMN)
-            continue
-        if cells_b[column] != "NA" or cells_a[:column] + cells_a[column + 1:] != cells_b[:column] + cells_b[column + 1:]:
-            raise ChainError("error", f"{dropped}: line {number} is not {lifted}'s with {FREQUENCY_COLUMN} NA")
-        rows += 1
-    for which, path, expected in (("lifted", lifted, lifted_sha), ("dropped", dropped, dropped_sha)):
-        if digests[which].hexdigest() != expected:
-            raise ChainError("checksum_mismatch", f"{path} is sha256 {digests[which].hexdigest()}, not {expected}")
-    return rows
+    left, right = projected(lifted), projected(dropped)
+    frequencies = subprocess.Popen(
+        f"pigz -dc {shlex.quote(str(dropped))} | tail -n +2 | cut -f {field} | LC_ALL=C grep -cvx NA",
+        shell=True, stdout=subprocess.PIPE)
+    lines, problem = 0, ""
+    try:
+        while True:
+            chunk_a, chunk_b = left[1].stdout.read(1 << 24), right[1].stdout.read(1 << 24)
+            if chunk_a != chunk_b:
+                size = min(len(chunk_a), len(chunk_b))
+                at = next((i for i in range(0, size, 4096) if chunk_a[i:i + 4096] != chunk_b[i:i + 4096]), size)
+                at = next((i for i in range(at, min(at + 4096, size)) if chunk_a[i] != chunk_b[i]), at)
+                problem = (f"{dropped}: line {lines + chunk_a.count(b'\n', 0, at) + 1} is not {lifted}'s "
+                           f"with {FREQUENCY_COLUMN} NA")
+                break
+            if not chunk_a:
+                break
+            lines += chunk_a.count(b"\n")
+    finally:
+        for unzip, cut in (left, right):
+            cut.stdout.close()
+            cut.wait()
+            unzip.wait()
+    not_na = int((frequencies.communicate()[0] or b"0").strip() or 0)
+    if problem:
+        raise ChainError("error", problem)
+    if not_na:
+        raise ChainError("error", f"{dropped}: {not_na} {FREQUENCY_COLUMN} cell(s) are not NA")
+    failed = [p.args for p in (*left, *right) if p.returncode not in (0, -13)]
+    if failed:
+        raise ChainError("error", f"reading {lifted} and {dropped} failed: {failed}")
+    return lines - 1
 
 
 @dataclass
@@ -202,25 +301,88 @@ class Acquired:
     derivation: list[dict[str, Any]] = field(default_factory=list)
 
 
-def acquire_one(analysis_id: str, source_file: str) -> Acquired:
-    """The study's Acquisition Manifest row: its file hashed once, then its chain followed back."""
-    path = Path(source_file)
-    row: dict[str, str] = {"source_analysis_id": analysis_id, "source_url": SOURCE_URL.format(analysis_id)}
-    sidecar = VCF_ROOT / analysis_id / f"{analysis_id}.json"
-    if sidecar.is_file():
-        row.update(sidecar_location=str(sidecar), sidecar_bytes=str(sidecar.stat().st_size))
-    if not path.is_file():
-        return Acquired(analysis_id, {**row, "status": "missing_file", "location": str(path),
-                                      "error": f"the splice list's source_file {path} does not exist"})
-    sha256 = sha256_file(path)
-    facts = {"location": str(path), "bytes": str(path.stat().st_size), "sha256": sha256}
-    try:
-        steps = derivation(path, sha256)
-        row.update(facts, status="ok", **lineage_cells(steps, sha256))
-    except (ChainError, AcquisitionManifestError) as exc:
-        status = exc.status if isinstance(exc, ChainError) else "error"
-        return Acquired(analysis_id, {**row, **facts, "status": status, "error": str(exc)})
-    return Acquired(analysis_id, row, steps)
+def acquire_all(jobs: Sequence[tuple[str, str]], cache: HashCache, *, workers: int) -> list[Acquired]:
+    """Every study's row: records walked, every distinct file hashed once, every claim checked."""
+    files = [path for _, path in jobs]
+    hashes = cache.hash_all(files, workers)
+    walked: dict[str, tuple[list[dict[str, Any]], dict[str, str]] | ChainError] = {}
+    for analysis_id, source_file in jobs:
+        sha = hashes.get(source_file)
+        if sha is None:
+            continue
+        try:
+            steps = derivation(Path(source_file), sha)
+            walked[analysis_id] = (steps, claims(steps))
+        except ChainError as exc:
+            walked[analysis_id] = exc
+    named = [loc for item in walked.values() if not isinstance(item, ChainError) for loc in item[1]]
+    hashes.update(cache.hash_all(named, workers))
+    pairs = {}
+    for analysis_id, item in walked.items():
+        if isinstance(item, ChainError):
+            continue
+        for step in item[0]:
+            if step["step"] == "drop_frequency":
+                pair = (step["inputs"][0]["sha256"], step["output"]["sha256"])
+                if pair not in cache.verified:
+                    pairs[pair] = (Path(step["inputs"][0]["location"]), Path(step["output"]["location"]))
+    verified: dict[tuple[str, str], int | ChainError] = {}
+    if pairs:
+        def check(pair):
+            # Only a pair whose files are the claimed bytes is worth reading.
+            lifted, dropped = pairs[pair]
+            if hashes.get(str(lifted)) != pair[0] or hashes.get(str(dropped)) != pair[1]:
+                return pair, None
+            try:
+                return pair, verify_frequency_dropped(lifted, dropped)
+            except ChainError as exc:
+                return pair, exc
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, len(pairs)))) as pool:
+            for pair, outcome in pool.map(check, pairs):
+                if outcome is not None:
+                    verified[pair] = outcome
+                    if not isinstance(outcome, ChainError):
+                        cache.verified.add(pair)
+    acquired: list[Acquired] = []
+    for analysis_id, source_file in jobs:
+        path = Path(source_file)
+        row: dict[str, str] = {"source_analysis_id": analysis_id, "source_url": SOURCE_URL.format(analysis_id)}
+        sidecar = VCF_ROOT / analysis_id / f"{analysis_id}.json"
+        if sidecar.is_file():
+            row.update(sidecar_location=str(sidecar), sidecar_bytes=str(sidecar.stat().st_size))
+        sha = hashes.get(source_file)
+        if sha is None:
+            acquired.append(Acquired(analysis_id, {**row, "status": "missing_file", "location": str(path),
+                                                   "error": f"the splice list's source_file {path} does not exist"}))
+            continue
+        facts = {"location": str(path), "bytes": str(path.stat().st_size), "sha256": sha}
+        item = walked[analysis_id]
+        try:
+            if isinstance(item, ChainError):
+                raise item
+            steps, claimed = item
+            check_claims(claimed, hashes)
+            for step in steps:
+                if step["step"] == "drop_frequency":
+                    pair = (step["inputs"][0]["sha256"], step["output"]["sha256"])
+                    outcome = verified.get(pair)
+                    if isinstance(outcome, ChainError):
+                        raise outcome
+                    step["verified"] = "every row compared, frequencies NA"
+                    if isinstance(outcome, int):
+                        step["verified_rows"] = outcome
+            row.update(facts, status="ok", **lineage_cells(steps, sha))
+        except (ChainError, AcquisitionManifestError) as exc:
+            status = exc.status if isinstance(exc, ChainError) else "error"
+            acquired.append(Acquired(analysis_id, {**row, **facts, "status": status, "error": str(exc)}))
+            continue
+        acquired.append(Acquired(analysis_id, row, steps))
+    return acquired
+
+
+def acquire_one(analysis_id: str, source_file: str, cache: HashCache | None = None) -> Acquired:
+    """One study's row (see :func:`acquire_all`)."""
+    return acquire_all([(analysis_id, source_file)], cache or HashCache(None), workers=4)[0]
 
 
 def lineage_cells(steps: Sequence[Mapping[str, Any]], sha256: str) -> dict[str, str]:
@@ -250,12 +412,9 @@ def lineage_cells(steps: Sequence[Mapping[str, Any]], sha256: str) -> dict[str, 
     }
 
 
-def _acquire(args: tuple[str, str]) -> Acquired:
-    return acquire_one(*args)
-
-
 def write_acquisition_manifest(
     snapshot: Snapshot, analysis_ids: Sequence[str], out: Path, *, workers: int = 32,
+    hash_cache: Path | None = None,
 ) -> tuple[list[Acquired], Path]:
     """Write the manifest for `analysis_ids` (their splice-list files) and its pass lineage."""
     out = Path(out)
@@ -263,12 +422,9 @@ def write_acquisition_manifest(
     unknown = [a for a in analysis_ids if not files.get(a)]
     if unknown:
         raise AcquisitionManifestError(f"the splice list gives no source_file for {', '.join(unknown[:10])}")
-    jobs = [(a, files[a]) for a in analysis_ids]
-    if workers > 1:
-        with ProcessPoolExecutor(max_workers=min(workers, len(jobs) or 1)) as pool:
-            acquired = list(pool.map(_acquire, jobs, chunksize=1))
-    else:
-        acquired = [_acquire(job) for job in jobs]
+    cache = HashCache(hash_cache)
+    acquired = acquire_all([(a, files[a]) for a in analysis_ids], cache, workers=workers)
+    cache.save()
     write_connector(out, ACQUISITION_MANIFEST, COLUMNS, [a.row for a in acquired])
     try:
         manifest = load_acquisition_manifest(out)
@@ -284,8 +440,8 @@ def write_acquisition_manifest(
         "written_by": "manifest_generation.providers.opengwas.write_acquisition_manifest",
         "snapshot": {"directory": repository_path(snapshot.directory), "taken_on": snapshot.taken_on,
                      "record_sha256": snapshot.record_sha256},
-        "rule": "each step's recorded input is the output its producer records; the file read is hashed here "
-                "and is the last record's output; drop_frequency, which has no record, is read and compared",
+        "rule": "every file a record names, the legacy VCF and the file read included, is hashed and must be the "
+                "bytes its records claim; drop_frequency, which has no record, is read and compared",
         "derivations": {a.analysis_id: a.derivation for a in acquired if a.derivation},
         "refused": {a.analysis_id: {"status": a.row["status"], "error": a.row.get("error", "")}
                     for a in acquired if not a.derivation},
