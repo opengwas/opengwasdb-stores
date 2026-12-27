@@ -863,7 +863,8 @@ floor of 1%, its frequencies being 1000 Genomes'.
   so there is nothing to replace. Their published records carry no Top Hits counts, so they need
   no hits decision.
 
-The rebuilds are 82, the scale decisions 306. False hits (past 5e-8 by beta/SE, P above 5e-7) at
+The scale decisions were 306 after this change; `derive_effect_scale_decisions --totals` prints
+today's. False hits (past 5e-8 by beta/SE, P above 5e-7) at
 the live floors are 4, 297, 108 and 85 for 227, 232, 238 and 244, 494 in all; after this change
 they are 4, 206, 108 and 28, 346 in all (`tmp/O1/magic2.py`). At 1%, neither 232 nor 244 reaches
 the engine's 5% hits rule. OGS-00032's GCST90002237 and 243 are unchanged.
@@ -874,7 +875,7 @@ them: a repair no decision names is refused.
 
 ## Repairing a reviewed source fault
 
-The reviewed source repairs run before resolution, ADR 0046 §9's seven and three for effects given for the wrong allele:
+The reviewed source repairs run before resolution, ADR 0046 §9's seven, three for effects given for the wrong allele and one for betas in the odds ratio column:
 
 ```sh
 pixi run repair-source reviewed-repairs.tsv --out-dir <new directory> --jobs 16
@@ -887,8 +888,10 @@ The reviewed table has exactly `analysis_id`, `source_file`, `repair`, `n_cases`
 for one on a standardised phenotype too, `per_genotype_sd_lmor` for one a per-allele log-odds
 conversion has already scaled, `linear_0_1` for the case-fraction conversion,
 `neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`, `reverse_effects` where every
-effect is for the other allele, `reverse_common_allele` where effects are for the minor allele, or
-`reverse_swapped_z` for a z-score that kept its sign where harmonisation swapped the alleles.
+effect is for the other allele, `reverse_common_allele` where effects are for the minor allele,
+`reverse_swapped_z` for a z-score that kept its sign where harmonisation swapped the alleles, or
+`beta_in_odds_ratio` for betas filed in the `odds_ratio` column, which harmonisation inverted where it
+swapped the alleles.
 The command keeps the original and writes `<analysis_id>.h.tsv.gz` plus
 `<analysis_id>.repair.json`; the JSON records the fault, review, tool version, both checksums
 and row counts. An Acquisition Manifest for the corrected file carries `fault`, `repair`, its own
