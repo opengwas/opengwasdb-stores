@@ -518,7 +518,9 @@ class EffectScaleDecisionTests(unittest.TestCase):
         self.assertIn("GCST90000001", panel.derived())
         sha = panel.sha256_of("GCST90000001")
         for cells, why in (
-            (dict(scale_status="hold"), "the screen's scale_status is 'hold', not 'pass'"),
+            (dict(measured_status="hold"), "the screen measured 'hold', not 'pass'"),
+            # A decision the screen was given (`--decisions`) is no verdict of the file's (F2 review):
+            (dict(scale_status="pass", measured_status="hold"), "the screen measured 'hold', not 'pass'"),
             (dict(checksum="0" * 64), f"the screen read other bytes \\(0{{64}}\\), not {sha}"),
             (dict(declared_scale="log_or"), "the screen tested 'log_or', not 'sd'"),
             (dict(analysis_id="GCST90000999"), "the effect-scale screen has no row for it"),
@@ -529,11 +531,18 @@ class EffectScaleDecisionTests(unittest.TestCase):
                                                             rf"'sd' before it is resolved: {why}"):
                     panel.derived()
                 self.screened(panel, cells.get("analysis_id", "GCST90000001"), analysis_id="GCST90000001",
-                              checksum=sha, declared_scale="sd", scale_status="pass")
-        self.screened(panel, "GCST90000001", scale_status="hold")
+                              checksum=sha, declared_scale="sd", scale_status="pass", measured_status="pass")
+        self.screened(panel, "GCST90000001", scale_status="hold", measured_status="hold")
         # A reviewed scale decides it, whatever the screen said.
         panel.decide("GCST90000001\tlog_or\t\t1000\t9000\tPMID 1\tthe paper's logistic model\n")
         self.assertEqual(panel.derived()["GCST90000001"].stored_effect_scale, "log_or")
+        # A screen rewritten by `--decisions` still says what it measured.
+        screened = effect_scale_screen.apply_decision(
+            effect_scale_screen.Screened(**{**{f.name: "" for f in fields(effect_scale_screen.Screened)},
+                                            "analysis_id": "GCST90000001", "declared_scale": "sd",
+                                            "status": "hold", "scale_status": "hold"}),
+            {"analysis_id": "GCST90000001", "scale": "sd", "source": "#643", "reason": "superseded"})
+        self.assertEqual((screened.scale_status, screened.measured_status), ("pass", "hold"))
         # So does the Store's published row, while the file and scale are the ones it was published from.
         panel.decide("")
         config = load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
@@ -545,6 +554,14 @@ class EffectScaleDecisionTests(unittest.TestCase):
                 manifest = derive_resolver_manifest(rows, config, metadata, published=published)
                 refusal = next(r.refusal for r in manifest if r.analysis_id == "GCST90000001")
                 self.assertEqual(bool(refusal), refused, refusal)
+        # A Candidate Bundle the generator itself emitted has published nothing: preparing again with no
+        # screen row for its file is refused, as it is against an empty registry (#643 F2 review).
+        self.screened(panel, "GCST90000001", scale_status="pass", measured_status="pass")
+        panel.run()
+        self.screened(panel, "GCST90000001", analysis_id="GCST90000999")
+        prepared = _run_cli(panel.fixture, "--stage", "prepare")
+        self.assertNotEqual(prepared.returncode, 0)
+        self.assertIn("GCST90000001: no scale verdict for its declared 'sd'", prepared.stderr)
 
     def test_a_release_outside_the_scale_review_is_not_gated(self) -> None:
         """Only a release that names a scale table, a shared Hybrid or an Increment needs a verdict."""

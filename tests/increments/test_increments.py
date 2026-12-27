@@ -1618,6 +1618,24 @@ class TestCandidateGenerationCarriesReplacementsAndReadmissions(IncrementTestCas
             row("X2", excluded="ancestry_unassigned"),
         ])
 
+    def test_only_what_a_built_release_and_its_published_increments_hold_is_published(self) -> None:
+        """The scale gate exempts a row still on the file and scale a Store published (ADR 0046 §9). A
+        Candidate Bundle, or an accepted one not yet built, has published nothing, and an open
+        Increment's rows are not published either: neither may exempt its own rows (#643 F2 review)."""
+        self.assertEqual(sorted(generate_candidate.published_sources(STORE_ID, self.registry)),
+                         ["A1", "A2", "A3", "X1", "X2"])
+        added = write_increment(self.root, 1, rows=[row("N1")])
+        for status in ("candidate", "accepted"):
+            edit_increment(added, status=status)
+            self.assertNotIn("N1", generate_candidate.published_sources(STORE_ID, self.registry))
+        edit_increment(added, status="published")
+        self.assertIn("N1", generate_candidate.published_sources(STORE_ID, self.registry))
+        release = self.root / "release.yaml"
+        for status in ("candidate", "accepted", "withdrawn"):
+            document = yaml.safe_load(release.read_text(encoding="utf-8"))
+            release.write_text(yaml.safe_dump({**document, "status": status}), encoding="utf-8")
+            self.assertEqual(generate_candidate.published_sources(STORE_ID, self.registry), {}, status)
+
     def test_one_entry_per_fault_read_from_a_table_of_ids(self) -> None:
         table = write_declarations(Path(self._tmp.name) / "replacements.tsv",
                                    ("analysis_id", "fault", "issue", "repaired"), [

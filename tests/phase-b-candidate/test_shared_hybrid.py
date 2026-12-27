@@ -205,9 +205,9 @@ class SharedHybridIncrementTests(unittest.TestCase):
             document["release_policy"]["p_value_tests"] = str(table)
             # effect-scale-screen's pass for each file the inventory froze (ADR 0046 §9).
             screen = root / "effect-scale-screen.tsv"
-            _write_tsv(screen, ["analysis_id", "checksum", "declared_scale", "scale_status"], [
+            _write_tsv(screen, ["analysis_id", "checksum", "declared_scale", "scale_status", "measured_status"], [
                 {"analysis_id": row.analysis_id, "checksum": row.sha256, "declared_scale": "sd",
-                 "scale_status": "pass"}
+                 "scale_status": "pass", "measured_status": "pass"}
                 for row in read_inventory(inventory / f"{LEGACY_SNAPSHOT}.tsv")])
             document["release_policy"]["effect_scale_screen"] = str(screen)
 

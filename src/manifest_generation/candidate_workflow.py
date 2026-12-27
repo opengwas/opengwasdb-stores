@@ -1713,18 +1713,21 @@ def scale_verdict_refusal(
 ) -> str:
     """Why ``row`` may not be resolved on ``declared_scale``, or ``""`` (ADR 0046 §9, #643 final review).
 
-    It may when a reviewed ``effect_scale_decisions`` row decides its scale, when it is still the
-    file and scale the Store published it from, or when ``effect-scale-screen`` passed this scale
-    for these bytes (``release_policy.effect_scale_screen``, matched by sha256).
+    It may when a row of the release's own, current ``effect_scale_decisions`` decides the scale it
+    is resolved on, when it is still the file and scale a published Store Release took it from, or
+    when ``effect-scale-screen`` measured a pass for this scale on these bytes
+    (``release_policy.effect_scale_screen``, matched by sha256). The screen's ``measured_status`` is
+    read, never its ``scale_status``: a decision the screen was given is no verdict of the file's.
     """
     analysis_id = row.analysis_id
-    if analysis_id in config.effect_scale_decisions:
+    decision = config.effect_scale_decisions.get(analysis_id)
+    if decision is not None and decision.scale == declared_scale:
         return ""
     if published.get(analysis_id) == (row.sha256, declared_scale):
         return ""
     screened = config.effect_scale_screen.get(analysis_id)
     if screened is not None and screened.checksum == row.sha256 \
-            and screened.declared_scale == declared_scale and screened.scale_status == "pass":
+            and screened.declared_scale == declared_scale and screened.measured_status == "pass":
         return ""
     if screened is None:
         found = ("the release names no effect-scale screen (release_policy.effect_scale_screen)"
@@ -1734,7 +1737,7 @@ def scale_verdict_refusal(
     elif screened.declared_scale != declared_scale:
         found = f"the screen tested {screened.declared_scale!r}, not {declared_scale!r}"
     else:
-        found = f"the screen's scale_status is {screened.scale_status or '(blank)'!r}, not 'pass'"
+        found = f"the screen measured {screened.measured_status or '(blank)'!r}, not 'pass'"
     return (
         f"{analysis_id}: no scale verdict for its declared {declared_scale!r} before it is resolved: {found}, "
         "and no release_policy.effect_scale_decisions row decides it. Screen it, or record the reviewed "

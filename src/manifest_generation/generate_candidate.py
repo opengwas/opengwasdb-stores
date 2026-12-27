@@ -478,19 +478,27 @@ def admitted_fingerprints(
     return fingerprints
 
 
+#: The Release Statuses whose rows a Store has published: built, and so in a Store, and not retired.
+PUBLISHED_RELEASE_STATUSES: frozenset[str] = frozenset({"built", "validated"})
+
+
 def published_sources(store_id: str, registry_root: Path) -> dict[str, tuple[str, str]]:
     """``analysis_id -> (checksum, stored_effect_scale)`` of each row the Store publishes.
 
-    The release's rows, admitted or excluded, folded with each standing Increment's (a later row
+    The release's rows, admitted or excluded, folded with each published Increment's (a later row
     replaces an earlier one; a drop removes it). Keyed by ``analysis_id`` and by
     ``source_analysis_id``, so a shared Hybrid's source-keyed rows find theirs. Empty for a Store
-    not yet registered. An Analysis still on the file and scale of its published row needs no new
+    not yet registered or not built: a Candidate Bundle, or an accepted one not yet built, has
+    published nothing, and neither has an open Increment, so neither can exempt its own rows
+    (#643 F2 review). An Analysis still on the file and scale of its published row needs no new
     scale verdict (ADR 0046 §9): a rebuild from source decides it as before, and a re-admission
     carries new bytes.
     """
     if not (registry_root / store_id / "release.yaml").is_file():
         return {}
     b = bundle_module.load(store_id, registry_root=registry_root)
+    if b.status not in PUBLISHED_RELEASE_STATUSES:
+        return {}
     with b.analyses_path.open(newline="", encoding="utf-8") as handle:
         rows: dict[str, dict[str, str]] = {
             row["analysis_id"]: row for row in csv.DictReader(handle, delimiter="\t")
@@ -500,7 +508,7 @@ def published_sources(store_id: str, registry_root: Path) -> dict[str, tuple[str
     except increment_module.IncrementError as exc:
         raise CandidateError(str(exc)) from exc
     for inc in increments:
-        if inc.status == "withdrawn":
+        if inc.status != "published":
             continue
         for analysis_id in inc.drop_ids:
             rows.pop(analysis_id, None)

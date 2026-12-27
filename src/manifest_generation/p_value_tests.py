@@ -109,7 +109,9 @@ DIRECTION_OUTCOMES: tuple[str, ...] = ("passed", "failed", "related_only", "none
 EXPECTED_INVERSE = "expected"
 #: The columns ``release_policy.effect_scale_screen`` reads of ``effect-scale-screen``'s output
 #: (ADR 0046 §9): its verdict on the declared scale, bound to the checksum of the file it read.
-SCREEN_COLUMNS: tuple[str, ...] = ("analysis_id", "checksum", "declared_scale", "scale_status")
+#: ``measured_status`` is the verdict the file gave, which no ``--decisions`` row rewrites; the
+#: screen's ``scale_status`` may carry a reviewed one, and generation never reads it (ADR 0046 §9).
+SCREEN_COLUMNS: tuple[str, ...] = ("analysis_id", "checksum", "declared_scale", "measured_status")
 
 #: A Source Trait Label that names a test other than a 1-df Wald test: "(2df test)",
 #: "(2df)", "2-df", "(MR-MEGA)".
@@ -144,7 +146,7 @@ class ScaleScreen:
 
     checksum: str
     declared_scale: str
-    scale_status: str
+    measured_status: str
 
 
 @dataclass(frozen=True)
@@ -312,7 +314,7 @@ def read_scale_screen(path: Path | None) -> dict[str, ScaleScreen]:
                 raise ReviewedTableError(f"{path}:{number}: analysis_id and the sha256 checksum it screened are needed")
             if analysis_id in found:
                 raise ReviewedTableError(f"{path}:{number}: duplicate analysis_id {analysis_id!r}")
-            found[analysis_id] = ScaleScreen(cells["checksum"], cells["declared_scale"], cells["scale_status"])
+            found[analysis_id] = ScaleScreen(cells["checksum"], cells["declared_scale"], cells["measured_status"])
     return found
 
 

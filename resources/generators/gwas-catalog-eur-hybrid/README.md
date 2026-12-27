@@ -817,7 +817,9 @@ than 5% of that side's hits, holds the Analysis. `hits_beta_se`, `hits_p`, `hits
 below 0.005), unusable statistics and SEs derived from P are not compared. No comparable rows gives
 `hits_status: untested`; an Analysis whose `p_value_test` is `joint_2df` gives `skipped`.
 `scale_status` and `hits_status` keep both findings visible: a hits hold does not erase a scale
-conversion or hold, and a reviewed scale decision does not settle a hits hold.
+conversion or hold, and a reviewed scale decision does not settle a hits hold. `measured_status` keeps
+the scale verdict the file gave, which `--decisions` never rewrites; generation reads only that, and
+admits a held Analysis only on a row of the release's current `effect-scale-decisions.tsv`.
 
 ## Checking a panel-filled file's effect direction
 

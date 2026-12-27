@@ -315,10 +315,10 @@ class FixtureBuilder:
         # passes for the bytes it read (ADR 0046 §9). A test of the gate edits a row.
         designs = {row[0]: row[1] for row in all_rows}
         screen_path = self.root / "effect-scale-screen.tsv"
-        _write_tsv(screen_path, ["analysis_id", "checksum", "declared_scale", "scale_status"], [
+        _write_tsv(screen_path, ["analysis_id", "checksum", "declared_scale", "scale_status", "measured_status"], [
             {"analysis_id": row["source_analysis_id"], "checksum": row["sha256"],
              "declared_scale": "log_or" if designs[row["source_analysis_id"]] == "case-control" else "sd",
-             "scale_status": "pass"}
+             "scale_status": "pass", "measured_status": "pass"}
             for row in manifest_rows if row.get("sha256")
         ])
 

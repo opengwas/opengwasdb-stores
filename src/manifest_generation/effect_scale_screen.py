@@ -41,7 +41,10 @@ verdicts stay separate in ``scale_status`` and ``hits_status``; either hold sets
 to ``hold`` without hiding the other reason.
 
 A reviewed ``--decisions`` table (analysis_id, scale, source, reason) settles held and
-untested scale verdicts. It cannot hide a hits hold. The screen reads and writes files only.
+untested scale verdicts in ``scale_status``. It cannot hide a hits hold, and it never rewrites
+``measured_status``, the scale verdict the file itself gave: generation reads only that, and
+admits an Analysis it does not pass only on a decision in the release's own current table
+(ADR 0046 §9). The screen reads and writes files only.
 """
 
 from __future__ import annotations
@@ -56,7 +59,7 @@ import re
 import sys
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from statistics import NormalDist, StatisticsError, linear_regression, median
 
@@ -172,6 +175,9 @@ class Screened:
     #: The sha256 of the bytes the screen read, hashed as it read them: generation admits a new
     #: Analysis on a ``pass`` only for this file (``release_policy.effect_scale_screen``, ADR 0046 §9).
     checksum: str = ""
+    #: The scale verdict as measured, which no ``--decisions`` row rewrites: generation goes by this,
+    #: and a reviewed verdict counts only as a decision in the release's current table.
+    measured_status: str = ""
 
 
 @dataclass(frozen=True)
@@ -557,6 +563,7 @@ def _combined_status(scale_status: str, hits_status: str) -> str:
 def with_hits(result: Screened, hits: HitsEvidence | None) -> Screened:
     """Keep the scale verdict and the significant-variant verdict visible independently."""
     scale_status = result.scale_status or result.status
+    result = replace(result, measured_status=result.measured_status or scale_status)
     if hits is None:
         return Screened(**{**asdict(result), "scale_status": scale_status, "hits_status": "skipped",
                            "status": _combined_status(scale_status, "skipped"),
@@ -584,6 +591,7 @@ def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Scre
     """A reviewed decision settles a held or untested Analysis; it cannot hide a conversion."""
     if decision is None:
         return result
+    result = replace(result, measured_status=result.measured_status or result.scale_status or result.status)
     scale, source = decision["scale"], decision["source"].strip()
     if scale not in SCALES or not source or not decision["reason"].strip():
         raise ScreenError(

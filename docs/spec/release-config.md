@@ -277,7 +277,7 @@ fallback (opengwasdb#277).
 | `hits_decisions` | No | The reviewed Analyses whose Top Hits by beta/SE and by P disagree and which are kept (opengwasdb ADR 0124, #643): a TSV of exactly `analysis_id`, `source` and `reason`, the format `effect-scale-screen --hits-decisions` reads. A Resolution Record that says `diagnostics.effect_consistency.hits_disagree: true` excludes its Analysis as `hits_disagree_unreviewed`, its counts in the detail, unless this table lists it. A scale decision never settles a hits hold. An Analysis outside the release is refused. |
 | `reviewed_exclusions` | No | The owner's removals (#643): a TSV of exactly `analysis_id`, `source` and `reason`. A listed Analysis is excluded as `reviewed_exclusion` (category `review`), its reason and source in the detail, before anything its Resolution Record says is read, so a joint test whose hits the engine never measures goes as surely as one it measured. An Analysis it lists may have no `effect_scale_decisions` or `hits_decisions` row: one review decides each Analysis. An Analysis outside the release is refused. OGS-00011's is derived by `derive_effect_scale_decisions` from the reviews' removals and the owner's 33 joint tests, frozen in `effect-scale-review/joint-tests.tsv`. |
 | `direction_checks` | No | The reviewed effect direction of each Analysis whose frequencies are the LD panel's (ADR 0046 §8, #640, #643): a TSV of exactly `analysis_id`, `source_sha256` (the sha256 of the file it is resolved from, a filled file or its repaired copy), `compared_with`, `variants`, `correlation`, `outcome` (`passed`, `failed`, `related_only` or `none_exists`), `source` and `reason`. `passed` and `failed` compare with an independent study of the same trait, and `related_only` with a related trait, not the same one; each names what was compared and a positive variant count; `correlation` is optional, in [-1, 1], and its sign is read against what it was compared with, which may itself be reversed. `related_only` also gives its correlation, and a negative one is refused unless its reason says why the inverse relation is expected (it contains the word `expected`). `none_exists` leaves the three comparison cells blank. The engine marks every panel-filled Analysis `unverified`, so this table decides its `eaf_orientation` Quality Check: `passed` passes and the ancestry sidecar records `passed` with the correlation; `related_only` and `none_exists` pass and record `unverified`; `failed` excludes it as `orientation_failure`; no row, or a row for other bytes, excludes it as `orientation_unreviewed`. A study's own frequencies are the engine's to test and the table is never read for them. An Analysis outside the release is refused. |
-| `effect_scale_screen` | No | `effect-scale-screen`'s output (ADR 0046 §9): its `analysis_id`, `checksum`, `declared_scale` and `scale_status` columns are read. See [the screen gate](#the-effect-scale-screen-gate). |
+| `effect_scale_screen` | No | `effect-scale-screen`'s output (ADR 0046 §9): its `analysis_id`, `checksum`, `declared_scale` and `measured_status` columns are read, never `scale_status`. See [the screen gate](#the-effect-scale-screen-gate). |
 | `not_imputed` | No | The reviewed Analyses a Hybrid completion leaves Observed-Only (#618; opengwasdb #579): a JSON object of `analysis_id` to a non-empty reason, the engine's `complete-hybrid --not-imputed` file contract. It is read by its documented format (`bundle.read_not_imputed_table`), not through an engine import, and the engine reads it again when it completes (a duplicate key, a blank id or reason, or an empty object is refused). Every name must be an Analysis the release builds. The bundle carries it as `sidecars/not_imputed.json`, and `build.yaml` binds its sha256 (`not_imputed: {sha256}`). The build phase never reads it. A later `complete-hybrid` is given its staged copy as `--not-imputed` ([Not-imputed table](store-release-workflow.md#not-imputed-table)). It is declared apart from `sample_size_column_exclusions`, and neither is inferred from the other. |
 
 #### The effect-scale screen gate
@@ -286,15 +286,22 @@ A new Analysis is resolved only on a scale verdict for the file it is read from 
 gate applies to a release that names `effect_scale_decisions` or `effect_scale_screen`, to a shared
 Hybrid, and to every Increment. Each row the resolver manifest would carry must have one of:
 
-- an `effect_scale_decisions` row, which decides its scale whatever the screen said;
-- the destination Store's published row (admitted or excluded, its Increments folded in) with the
-  same `checksum` and `stored_effect_scale`, so a rebuild from source is unaffected;
+- a row of the release's own, current `effect_scale_decisions`, on the scale it decides, whatever
+  the screen said;
+- the destination Store's published row (admitted or excluded, its published Increments folded in)
+  with the same `checksum` and `stored_effect_scale`, so a rebuild from source is unaffected. Only a
+  `built` or `validated` release publishes: a Candidate Bundle, an accepted release not yet built and
+  an open Increment exempt nothing, not even their own rows;
 - an `effect_scale_screen` row whose `checksum` is the file's sha256, whose `declared_scale` is the
-  scale the row is declared on, and whose `scale_status` is `pass`.
+  scale the row is declared on, and whose `measured_status` is `pass`.
+
+`measured_status` is the verdict the file gave. `effect-scale-screen --decisions` settles a hold in
+`scale_status` and leaves `measured_status` as measured, so a decision the screen was given, perhaps
+one the release has since dropped, never stands in for one in the release's current table.
 
 `effect-scale-screen` writes `checksum` itself, hashing the bytes as it reads them. A row with none
 of these refuses the resolver manifest, naming what was found: no screen, no screen row, other
-bytes, another scale or a status other than `pass`. On OGS-00011's full config, the filled
+bytes, another scale or a measured verdict other than `pass`. On OGS-00011's full config, the filled
 GCST90000512 (screened `hold`, likely log odds, declared `sd`) is refused this way.
 
 ### `region_policy`

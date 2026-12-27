@@ -7,5 +7,8 @@
   each file's `checksum`, hashed in the same read at no extra cost (18.6 s against 22.4 s on a 583 MB file).
   A release that names `release_policy.effect_scale_screen` or `effect_scale_decisions`, a shared Hybrid and
   every Increment refuse a row with no screen `pass` for that checksum and declared scale and no reviewed
-  decision. A row still on the file and scale its Store published is unaffected. On OGS-00011's full
+  decision. The screen's `measured_status` is read, which `--decisions` never rewrites, so a decision
+  the screen was given counts only if it is still in the release's table. A row still on the file and
+  scale a built release or a published Increment holds is unaffected; a Candidate Bundle or an open
+  Increment exempts nothing. On OGS-00011's full
   config, the filled GCST90000512, screened `hold` as log odds and declared `sd`, is refused.
