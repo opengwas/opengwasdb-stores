@@ -95,6 +95,8 @@ REPLACEMENT_FILTER_COLUMNS: tuple[str, ...] = ("maf_threshold", "info_score_thre
 #: Analysis admitted because a panel's frequencies now stand in for its missing EAF); a
 #: replacement keeps it, since a repaired source does not change where its EAF comes from.
 EAF_SOURCE_COLUMN: str = "eaf_source"
+#: What a blank `eaf_source` means, and what a bundle without the column holds (opengwasdb ADR 0123).
+EAF_SOURCE_DEFAULT: str = "study"
 #: What a source's repair, and its resolution, may change: the file and its checksums, the
 #: resolution's outcome, and the scale and SD columns (ADR 0046 §9, §11). Any column on none of
 #: these lists refuses, so a column added to the schema is kept until someone places it.
@@ -682,7 +684,13 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
     """Why a replacement's row is not the same Analysis repaired (ADR 0046 §11, #643); empty when it is."""
     kept = {column: kind for kind, columns in REPLACEMENT_KEPT_COLUMNS.items() for column in columns}
     inputs = {column for columns in REPLACEMENT_BUILD_INPUTS.values() for column in columns}
-    changed = [column for column in header if before.get(column, "") != after.get(column, "")]
+    changed = [
+        column for column in header
+        if before.get(column, "") != after.get(column, "") and not (
+            column == EAF_SOURCE_COLUMN
+            and (before.get(column) or EAF_SOURCE_DEFAULT) == (after.get(column) or EAF_SOURCE_DEFAULT)
+        )
+    ]
     named = set(entry.get("repaired") or [])
     errors: list[str] = []
     changed_inputs = set(changed) & inputs
@@ -835,7 +843,9 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
                 )
                 continue
             if kind == "replacement":
-                errors += _changed_column_errors(where, analysis_id, header, held[0], new, entries[analysis_id])
+                # A bundle without `eaf_source` holds the study's own; a replacement keeps that too.
+                columns = header if EAF_SOURCE_COLUMN in header else [*header, EAF_SOURCE_COLUMN]
+                errors += _changed_column_errors(where, analysis_id, columns, held[0], new, entries[analysis_id])
     if not errors and inc.superseding_ids:
         errors += _check_superseded_copies(b, inc)
     return errors
@@ -1224,6 +1234,29 @@ def _check_tied_sidecars(b: Bundle, inc: Increment, ids: list[str], refused: lis
     return errors
 
 
+def adds_eaf_source(header: Sequence[str], bundle_header: Sequence[str]) -> bool:
+    """Whether an increment's `header` is the bundle's with `eaf_source` added last: its first use.
+
+    A bundle older than the column holds no `eaf_source` (opengwasdb ADR 0123: an absent
+    column is the study's own frequencies), so the first increment that sets it brings the
+    column, and the fold adds it to the bundle, blank for every older row.
+    """
+    return EAF_SOURCE_COLUMN not in bundle_header and list(header) == [*bundle_header, EAF_SOURCE_COLUMN]
+
+
+def header_fits(header: Sequence[str], bundle_header: Sequence[str], *, open_: bool) -> bool:
+    """Whether an increment's `analyses.tsv` header folds into a bundle with `bundle_header`.
+
+    The bundle's own, exactly; or the bundle's with `eaf_source` added last (`adds_eaf_source`).
+    A closed increment may also predate the column: the bundle's without `eaf_source`.
+    """
+    if list(header) == list(bundle_header) or adds_eaf_source(header, bundle_header):
+        return True
+    return not open_ and EAF_SOURCE_COLUMN not in header and list(header) == [
+        c for c in bundle_header if c != EAF_SOURCE_COLUMN
+    ]
+
+
 def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered: set[str],
                 admitted_in_bundle: set[str]) -> tuple[list[str], list[str], set[str]]:
     """Errors, the increment's row ids, and those it admits."""
@@ -1235,7 +1268,7 @@ def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered:
     except IncrementError as exc:
         return [f"{where}: {exc}"], [], set()
     errors: list[str] = []
-    if header != bundle_header:
+    if not header_fits(header, bundle_header, open_=inc.is_open):
         errors.append(f"{where}: analyses.tsv columns are not the bundle's columns in the bundle's order")
     ids = [r.get("analysis_id", "") for r in rows]
     admitted = {r.get("analysis_id", "") for i, r in enumerate(rows) if not _excluded(r, i)}
@@ -1301,6 +1334,8 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
             continue
         found = bundle_rows.get(analysis_id) or []
         expected = {k: v for k, v in r.items() if k != "analysis_index"}
+        if found and EAF_SOURCE_COLUMN in found[0] and EAF_SOURCE_COLUMN not in expected:
+            expected[EAF_SOURCE_COLUMN] = ""  # folded before the column's first use, so blank
         if analysis_id in later_drops:
             expected["exclude_from_build"] = "true"
             expected.pop("inclusion_reason", None)
@@ -1673,6 +1708,11 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
 
     lines = _lines(b.analyses_path)
     header = lines[0].split("\t")
+    added = _lines(inc.analyses_path) if inc.adds_rows else []
+    if added and adds_eaf_source(added[0].split("\t"), header):
+        # The column's first use: every row the bundle already holds is the study's own, blank.
+        lines = [f"{lines[0]}\t{EAF_SOURCE_COLUMN}", *(f"{line}\t" for line in lines[1:])]
+        header = [*header, EAF_SOURCE_COLUMN]
     for column in ("analysis_id", "exclude_from_build", "inclusion_reason"):
         if column not in header:
             raise IncrementError(f"{b.analyses_path} has no {column!r} column, so it cannot fold")
@@ -1706,7 +1746,6 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
     if gone:
         lines = [lines[0], *(line for line in lines[1:] if line.split("\t")[id_at] not in gone)]
     if inc.adds_rows:
-        added = _lines(inc.analyses_path)
         if added[0].split("\t") != header:
             raise IncrementError(f"increment {directory_name(number)}'s columns are not the bundle's")
         missing = sorted(gone - {line.split("\t")[id_at] for line in added[1:]})

@@ -1321,18 +1321,47 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
         columns = (*COLUMNS, "eaf_source")
         shutil.rmtree(self.root)
         self.root = write_hybrid_bundle(self.registry, columns=columns, rows=[
-            {**row("A1"), "eaf_source": "source"}, row("A2"), row("A3"),
+            {**row("A1"), "eaf_source": "study"}, row("A2"), row("A3"),
             row("X1", excluded="no_build_eligible_rows"), row("X2", excluded="ancestry_unassigned"),
         ])
-        set_by_readmission = [row("N1"), {**repaired("A1"), "eaf_source": "source"},
-                              {**repaired("X1"), "eaf_source": "panel"}]
+        set_by_readmission = [row("N1"), {**repaired("A1"), "eaf_source": "study"},
+                              {**repaired("X1"), "eaf_source": "reference_panel"}]
         write_mixed_increment(self.root, rows=set_by_readmission, columns=columns)
         self.assertEqual(self.errors(), [])
         shutil.rmtree(self.root / "increments")
         write_mixed_increment(self.root, superseded=False, columns=columns, rows=[
-            row("N1"), {**repaired("A1"), "eaf_source": "panel"}, repaired("X1")])
+            row("N1"), {**repaired("A1"), "eaf_source": "reference_panel"}, repaired("X1")])
         self.assert_refused("the replacement of 'A1' changes eaf_source, where its EAF comes from: a "
                             "replacement keeps it, and only a re-admission sets it")
+
+    def test_eaf_source_enters_a_bundle_without_it_blank_for_its_older_rows(self) -> None:
+        """OGS-00011 has no `eaf_source`; its first panel-frequency re-admission adds it (ADR 0123: blank is `study`)."""
+        accept(write_increment(self.root, rows=[row("N0")]))
+        publish(self.root, 1, self.artifacts)
+        columns = (*COLUMNS, "eaf_source")
+        first_use = write_mixed_increment(self.root, number=2, columns=columns, rows=[
+            row("N1"), {**repaired("A1"), "eaf_source": "study"}, {**repaired("X1"), "eaf_source": "reference_panel"},
+        ])
+        self.assertEqual(self.errors(), [])
+        accept(first_use)
+        publish(self.root, 2, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        rows = read_rows(self.root / "analyses.tsv")
+        self.assertEqual(list(rows[0])[-1], "eaf_source")
+        self.assertEqual({r["analysis_id"]: r["eaf_source"] for r in rows}, {
+            "A2": "", "A3": "", "X2": "", "N0": "", "N1": "", "A1": "study", "X1": "reference_panel",
+        })
+        write_increment(self.root, 3, rows=[row("N2")])
+        self.assert_refused("increment 0003: analyses.tsv columns are not the bundle's columns in the bundle's order")
+
+    def test_eaf_source_first_use_is_its_last_column_and_a_replacement_leaves_it_blank(self) -> None:
+        moved = ("analysis_index", "eaf_source", *COLUMNS[1:])
+        write_mixed_increment(self.root, columns=moved, rows=[row("N1"), repaired("A1"), repaired("X1")])
+        self.assert_refused("increment 0001: analyses.tsv columns are not the bundle's columns in the bundle's order")
+        shutil.rmtree(self.root / "increments")
+        write_mixed_increment(self.root, superseded=False, columns=(*COLUMNS, "eaf_source"), rows=[
+            row("N1"), {**repaired("A1"), "eaf_source": "reference_panel"}, repaired("X1")])
+        self.assert_refused("the replacement of 'A1' changes eaf_source")
 
     def test_a_withdrawn_mixed_increment_leaves_its_retry_free_to_publish(self) -> None:
         first = write_mixed_increment(self.root)

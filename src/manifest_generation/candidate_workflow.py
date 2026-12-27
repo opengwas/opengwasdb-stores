@@ -76,7 +76,7 @@ from ogstores.bundle import (
     not_imputed_unbuilt,
     render_not_imputed,
 )
-from manifest_generation import quality_checks
+from manifest_generation import panel_frequency, quality_checks
 from manifest_generation.completion import (
     CompletionRecipe,
     acceptance as completion_acceptance,
@@ -222,10 +222,14 @@ TARGET_ANALYSES_COLUMNS: tuple[str, ...] = (
 )
 #: The measured tissue and assay context, rendered when any Analysis has one.
 CONTEXT_ANALYSES_COLUMNS: tuple[str, ...] = ("tissue", "context")
+#: Whose allele frequencies an Analysis holds (opengwasdb ADR 0123): `reference_panel` for a
+#: source the LD panel's were filled into (#640), blank for the study's own. Rendered when any
+#: Analysis has the panel's, last, so a bundle that predates it gains it at its end.
+EAF_SOURCE_COLUMN = "eaf_source"
 #: Where those columns go after ``ANALYSES_COLUMNS``, when present: OGS-00007's order.
 OPTIONAL_ANALYSES_COLUMNS: tuple[str, ...] = (
     "trait_chr", "trait_bp", "tissue", "context", "mhc", "target_resolution_method", "n_target_rows",
-    "sample_size_column_exclusion_reason",
+    "sample_size_column_exclusion_reason", EAF_SOURCE_COLUMN,
 )
 
 #: ``sidecars/analysis_targets.tsv`` (#300): every targeted Analysis's target
@@ -3340,9 +3344,13 @@ def increment_analyses_columns(
     """An Increment's ``analyses.tsv`` header: its parent's, exactly (ADR 0045 §2, #618).
 
     An optional column the parent has and these rows leave blank is kept, blank;
-    one these rows need and the parent lacks is refused, never dropped.
+    one these rows need and the parent lacks is refused, never dropped. The one
+    exception is `eaf_source`, which a parent older than it gains last, blank for
+    its own rows (opengwasdb ADR 0123; ``ogstores.increment.adds_eaf_source``).
     """
     missing = [column for column in analyses_columns(outcomes, rows) if column not in parent]
+    if missing == [EAF_SOURCE_COLUMN]:
+        return (*parent, EAF_SOURCE_COLUMN)
     if missing:
         raise CandidateError(
             f"the Increment's Analyses need analyses.tsv column(s) {missing}, which the parent bundle's "
@@ -3362,6 +3370,8 @@ def analyses_columns(
         present.update(CONTEXT_ANALYSES_COLUMNS)
     if any(row.get("sample_size_column_exclusion_reason") for row in rows):
         present.add("sample_size_column_exclusion_reason")
+    if any(row.get(EAF_SOURCE_COLUMN) for row in rows):
+        present.add(EAF_SOURCE_COLUMN)
     return ANALYSES_COLUMNS + tuple(column for column in OPTIONAL_ANALYSES_COLUMNS if column in present)
 
 
@@ -3700,6 +3710,9 @@ def _analyses_row(
         "p_value_test": _p_value_test(row, config, resolved),
         "sample_size_column_exclusion_reason": config.sample_size_column_exclusions.get(
             row.analysis_id, ""
+        ),
+        EAF_SOURCE_COLUMN: (
+            panel_frequency.eaf_source(Path(row.data_file), row.sha256) if row.data_file else ""
         ),
         "inclusion_reason": inclusion_reason,
         "exclude_from_build": exclude,

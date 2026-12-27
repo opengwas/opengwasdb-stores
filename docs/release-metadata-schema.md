@@ -1165,9 +1165,17 @@ also change the source file's other columns (`source_file`,
 `checksum_algorithm`, `size_bytes`) and the resolution's (`assigned_ancestry`,
 `ancestry_assignment_method`, `imputation_score_*`, `inclusion_reason`). Any other column refuses until it is placed on one of
 these lists, `license`, `source_genome_build`, `p_value_test` and
-`sample_size_column_exclusion_reason` among them. `eaf_source`, where the
-Analysis's EAF comes from, is never changed by a replacement; a re-admission may
-set it. Staging holds the build to the declaration: before any step runs, each
+`sample_size_column_exclusion_reason` among them. `eaf_source`, whose allele
+frequencies the Analysis holds, is never changed by a replacement; a re-admission
+may set it. A blank cell, and a bundle without the column, mean the study's own
+(opengwasdb ADR 0123), so a replacement that writes `study` over a blank keeps
+it. The generator renders `reference_panel` for a source the LD panel's
+frequencies were filled into (#640), read from the `<id>.frequency.json` record
+beside it, and blank otherwise; the column appears when any row has the panel's.
+A bundle older than the column gains it from the first increment that carries
+it, last in that increment's header: the fold adds it to the bundle, blank for
+every older row, and increments published before it still check without it
+(`ogstores.increment.header_fits`). Every later increment carries it. Staging holds the build to the declaration: before any step runs, each
 replacement whose `repaired` names `checksum` has its `source_file` hashed
 against the declared sha256 (the engine reads the file and does not hash it),
 and after the splice the staged Store's own `analyses.tsv` must hold each
