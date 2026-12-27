@@ -29,13 +29,21 @@ panel. It must agree with the panel (r of at least 0.9 over SNPs that are not
 palindromic), or the file is refused: r near -1 is a column on the other allele.
 
 `frequency_source` says on every row where its frequency came from: the panel's
-id, `source:<column>`, or `NA`. A file that does report a usable frequency is
-refused, so no study's own frequency is overwritten or mixed with the panel's.
+id, `source:<column>`, `reported`, or `NA`. A file that does report a usable
+frequency is refused, so no study's own frequency is overwritten or mixed with
+the panel's by accident.
+
+`--fill-gaps` is for files that report a frequency on some rows only. Every
+frequency a file reports stays as written, 0 and 1 included, and is marked
+`reported`; only a row without one takes the panel's. The reported frequencies
+must agree with the panel (r of at least 0.9, as above), which also refuses a
+file that has none. Reported does not mean measured in the study: some files,
+GLGC's and GIANT's among them, give HapMap's or 1000 Genomes' frequencies.
 
 Usage:
     python3 -m manifest_generation.panel_frequency --panel PANEL/EUR \\
         --panel-id OGL-00007 --out-dir DIR [--jobs N] \\
-        [--frequency-columns TSV] {--inputs TSV | FILE.h.tsv.gz ...}
+        [--frequency-columns TSV | --fill-gaps] {--inputs TSV | FILE.h.tsv.gz ...}
 
 `--inputs` is a table with `analysis_id` and `source_file` columns. Writes
 `<id>.h.tsv.gz`, then `<id>.frequency.json`. A file whose record names the same
@@ -73,17 +81,17 @@ MIN_PANEL_CORRELATION = 0.9
 COUNTS = (
     "rows", "rows_with_frequency", "rows_on_panel", "snps", "snps_on_panel", "indels",
     "indels_on_panel", "rows_on_panel_maf_1pct", "alleles_complemented", "strand_unknown",
-    "correlation_rows",
+    "correlation_rows", "rows_with_reported_frequency",
 )
 
 # One worker. Reads the panel, says `ready`, then answers each job line on stdin
 # with one line. A job is: input, output, own column (or empty), complement (0/1),
-# the text `frequency_source` holds.
+# the text `frequency_source` holds, fill gaps only (0/1).
 WORKER = r"""
 function fail(message) { problem = message; return 0 }
 function quoted(path) { return "'" path "'" }
-function fill(source, sink, own, complement, label,   \
-              read, write, i, n, header, chrom, pos, e, o, f, x, usable, palindrome, D, status) {
+function fill(source, sink, own, complement, label, gaps,   \
+              read, write, i, n, header, chrom, pos, e, o, f, x, usable, reported, palindrome, D, status) {
   read = bgzip " -dc " quoted(source); write = bgzip " -c -@ 2 > " quoted(sink)
   delete at; delete count; problem = ""; sx = sy = sxx = syy = sxy = 0; r = "NA"
   if ((read | getline header) <= 0) { close(read); return fail("the file is empty") }
@@ -103,8 +111,8 @@ function fill(source, sink, own, complement, label,   \
   print header, "frequency_source" | write
   while ((status = (read | getline)) > 0) {
     sub(/\r$/, ""); count["rows"]++
-    x = $F
-    if (x ~ /^[0-9.]/ && x + 0 > 0 && x + 0 < 1) {
+    x = $F; reported = gaps && x ~ /^[0-9.]/
+    if (!gaps && x ~ /^[0-9.]/ && x + 0 > 0 && x + 0 < 1) {
       close(read); close(write); return fail("the file reports usable frequencies of its own") }
     chrom = $C; sub(/^[cC][hH][rR]/, "", chrom); if (chrom in alias) chrom = alias[chrom]
     pos = $P; e = toupper($E); o = toupper($O); f = ""
@@ -118,15 +126,16 @@ function fill(source, sink, own, complement, label,   \
     } else { count["indels"]++
       if ((x = chrom ":" pos ":" o ":" e) in panel) { f = panel[x]; count["indels_on_panel"]++ } }
     if (f != "") { count["rows_on_panel"]++; if (f >= 0.01 && f <= 0.99) count["rows_on_panel_maf_1pct"]++ }
-    if (W) {
-      x = $W; usable = x ~ /^[0-9.]/ && x + 0 > 0 && x + 0 < 1
+    if (W || reported) {
+      x = reported ? $F : $W; usable = x ~ /^[0-9.]/ && x + 0 > 0 && x + 0 < 1
       if (usable && complement) x = sprintf("%.10g", 1 - x)
       palindrome = e o; palindrome = palindrome == "AT" || palindrome == "TA" || palindrome == "CG" || palindrome == "GC"
       if (usable && f != "" && length(e) == length(o) && !palindrome) {
         count["correlation_rows"]++; sx += x; sy += f; sxx += x * x; syy += f * f; sxy += x * f }
-      f = usable ? x : ""
+      if (!reported) f = usable ? x : ""
     } else if (f != "") f = sprintf("%.9g", f)
-    if (f == "") { $F = "NA"; $S = "NA" } else { count["rows_with_frequency"]++; $F = f; $S = label }
+    if (reported) { count["rows_with_reported_frequency"]++; count["rows_with_frequency"] += usable; $S = "reported" }
+    else if (f == "") { $F = "NA"; $S = "NA" } else { count["rows_with_frequency"]++; $F = f; $S = label }
     print | write
   }
   if (status < 0) fail("the file could not be read")
@@ -150,7 +159,7 @@ BEGIN {
   ncounts = split(counts, counted, " ")
   while ((getline job < "/dev/stdin") > 0) {
     split(job, field, "\t")
-    ok = fill(field[1], field[2], field[3], field[4], field[5])
+    ok = fill(field[1], field[2], field[3], field[4], field[5], field[6] + 0)
     line = ok ? "ok" : "failed" OFS problem
     if (ok) { line = line OFS r; for (i = 1; i <= ncounts; i++) line = line OFS count[counted[i]] + 0 }
     print line; fflush() } }
@@ -208,6 +217,10 @@ def analysis_id(path: Path) -> str:
 
 def eaf_source(path: Path, sha256: str) -> str:
     """`reference_panel` when `path`, with digest `sha256`, is a file filled from the panel; blank otherwise.
+
+    Filled wholly or, with ``--fill-gaps``, on the rows that reported none (``fill_gaps: true``):
+    either way some of its frequencies are the panel's, and the engine has only `study` and
+    `reference_panel`, so a partly filled file is `reference_panel` too (#640).
 
     What a release renders as the Analysis's `eaf_source`, where a blank cell is the
     study's own frequencies (opengwasdb ADR 0123). The record beside a filled file
@@ -286,8 +299,8 @@ class Worker:
             raise FrequencyError(f"gawk stopped: {self._errors.read().strip()[-400:] or 'no diagnostic'}")
         return line.rstrip("\n").split("\t")
 
-    def fill(self, source: Path, sink: Path, own: OwnColumn | None, label: str) -> tuple[float | None, dict[str, int]]:
-        cells = (str(source), str(sink), own.name if own else "", str(int(bool(own and own.complement))), label)
+    def fill(self, source: Path, sink: Path, own: OwnColumn | None, label: str, gaps: bool = False) -> tuple[float | None, dict[str, int]]:
+        cells = (str(source), str(sink), own.name if own else "", str(int(bool(own and own.complement))), label, str(int(gaps)))
         if any(character in cell for cell in cells for character in "\t\n'"):
             raise FrequencyError(f"{source}: a path or column name holds a tab, newline or quote")
         assert self._process.stdin is not None
@@ -314,7 +327,7 @@ class Worker:
         self._errors.close()
 
 
-def _judge(name: str, counts: dict[str, int], r: float | None, own: OwnColumn | None, min_matched: float) -> None:
+def _judge(name: str, counts: dict[str, int], r: float | None, own: OwnColumn | None, min_matched: float, gaps: bool) -> None:
     if not counts["rows"]:
         raise FrequencyError("the file holds no variants")
     if counts["rows_on_panel"] < min_matched * counts["rows"]:
@@ -322,37 +335,40 @@ def _judge(name: str, counts: dict[str, int], r: float | None, own: OwnColumn | 
             f"only {counts['rows_on_panel']} of {counts['rows']} rows are on the panel, under the "
             f"{min_matched:.0%} required; is the file on GRCh38?"
         )
-    if own is not None and (r is None or r < MIN_PANEL_CORRELATION):
+    if (own is not None or gaps) and (r is None or r < MIN_PANEL_CORRELATION):
         raise FrequencyError(
-            f"its {own.name} column has r = {r} with the panel, under {MIN_PANEL_CORRELATION}: "
-            "it is not the frequency of the allele the table says"
+            f"its {own.name if own else 'effect_allele_frequency'} column has r = {r} with the panel, under {MIN_PANEL_CORRELATION}: "
+            f"it is not the frequency of the {'allele the table says' if own else 'effect allele'}"
         )
 
 
 def fill_file(
     name: str, source: Path, out_dir: Path, panel: Panel, worker: Callable[[], Worker],
-    own: OwnColumn | None = None, *, min_matched: float = MIN_MATCHED_FRACTION,
+    own: OwnColumn | None = None, *, min_matched: float = MIN_MATCHED_FRACTION, gaps: bool = False,
 ) -> dict[str, Any]:
     """Fill one file and return its record; an up-to-date one is not redone."""
     table, record_path = out_dir / f"{name}.h.tsv.gz", out_dir / f"{name}.frequency.json"
     if table.exists() and source.samefile(table):
         raise FrequencyError("the output would replace the source")
+    if own and gaps:
+        raise FrequencyError("a file takes its own column or has its gaps filled, not both")
     label = f"source:{own.name}" if own else panel.panel_id
     identity = {
         "filler_version": FILLER_VERSION, "frequency_source": label,
         "frequency_allele": "other" if own and own.complement else "effect",
         "panel_id": panel.panel_id, "panel_sha256": panel.sha256,
-        "source_file": str(source), "source_sha256": sha256(source),
+        "source_file": str(source), "source_sha256": sha256(source), "fill_gaps": gaps,
     }
     if record_path.exists() and table.exists():
         record = json.loads(record_path.read_text())
+        record.setdefault("fill_gaps", False)  # Records from before the option.
         if all(record.get(key) == value for key, value in identity.items()):
             return {**record, "skipped": True}
     record_path.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{name}.", dir=out_dir) as directory:
         work = Path(directory)
-        r, counts = worker().fill(source, work / table.name, own, label)
-        _judge(name, counts, r, own, min_matched)
+        r, counts = worker().fill(source, work / table.name, own, label, gaps)
+        _judge(name, counts, r, own, min_matched, gaps)
         record = {
             "analysis_id": name, **identity,
             "output_file": str(table), "output_sha256": sha256(work / table.name),
@@ -368,7 +384,7 @@ def fill_file(
 def fill_all(
     inputs: Sequence[tuple[str, Path]], out_dir: Path, panel: Panel, columns: dict[str, OwnColumn],
     *, jobs: int, gawk: str, bgzip: str, min_matched: float = MIN_MATCHED_FRACTION,
-    report: Callable[[str, dict[str, Any] | Exception], None],
+    gaps: bool = False, report: Callable[[str, dict[str, Any] | Exception], None],
 ) -> int:
     """Fill every file, ``jobs`` at a time, and return how many failed.
 
@@ -398,7 +414,7 @@ def fill_all(
                 outcome: dict[str, Any] | Exception
                 try:
                     outcome = fill_file(
-                        name, source, out_dir, panel, worker, columns.get(name), min_matched=min_matched)
+                        name, source, out_dir, panel, worker, columns.get(name), min_matched=min_matched, gaps=gaps)
                 except (FrequencyError, OSError) as exc:
                     outcome = exc
                     if held and held[0]._process.poll() is not None:
@@ -430,12 +446,15 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--panel-id", required=True, help="written to frequency_source, e.g. OGL-00007")
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--frequency-columns", type=Path, help="reviewed TSV of the studies' own columns")
+    parser.add_argument("--fill-gaps", action="store_true", help="keep the frequencies a file reports; fill only the rest")
     parser.add_argument("--jobs", type=int, default=1, help="files at once; each holds the panel in memory")
     parser.add_argument("--min-matched", type=float, default=MIN_MATCHED_FRACTION)
     args = parser.parse_args(None if argv is None else list(argv))
 
     if bool(args.files) == bool(args.inputs):
         parser.error("give either files or --inputs")
+    if args.fill_gaps and args.frequency_columns:
+        parser.error("give either --frequency-columns or --fill-gaps")
     inputs = read_inputs(args.inputs) if args.inputs else [(analysis_id(path), path) for path in args.files]
     if repeated := sorted(name for name, count in Counter(name for name, _path in inputs).items() if count > 1):
         parser.error(f"more than one input for {', '.join(repeated)}")
@@ -456,7 +475,7 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     failed = fill_all(
         inputs, args.out_dir, panel, columns, jobs=args.jobs, gawk=_program("gawk"),
-        bgzip=_program("bgzip"), min_matched=args.min_matched, report=report,
+        bgzip=_program("bgzip"), min_matched=args.min_matched, gaps=args.fill_gaps, report=report,
     )
     if failed:
         print(f"{failed} of {len(inputs)} files failed", file=sys.stderr)

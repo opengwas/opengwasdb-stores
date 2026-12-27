@@ -78,6 +78,7 @@ class DecisionFixture:
 
     def __init__(self, root: Path, *, repairs: dict[str, str] | None = None,
                  panel: tuple[str, ...] = (), no_ancestry: tuple[str, ...] = (),
+                 fill_gaps: tuple[str, ...] = (),
                  outcomes: dict[str, dict] | None = None) -> None:
         self.fixture = FixtureBuilder(root).build(freeze=False)
         acq = self.fixture.acquisition_manifest_path
@@ -100,7 +101,10 @@ class DecisionFixture:
             if row["source_analysis_id"] in panel:
                 data = Path(row["location"])
                 record = {"analysis_id": row["source_analysis_id"], "frequency_source": PANEL_ID,
-                          "panel_id": PANEL_ID, "output_file": str(data), "output_sha256": _sha256(data)}
+                          "panel_id": PANEL_ID, "output_file": str(data), "output_sha256": _sha256(data),
+                          # `panel-frequency --fill-gaps` (#649): the file's own frequencies kept, marked
+                          # `reported`; the panel's on the rows without one, under the same record fields.
+                          "fill_gaps": row["source_analysis_id"] in fill_gaps}
                 data.with_name(data.name.removesuffix(".h.tsv.gz") + ".frequency.json").write_text(
                     json.dumps(record), encoding="utf-8")
         if no_ancestry:
@@ -320,6 +324,19 @@ class EffectScaleDecisionTests(unittest.TestCase):
                                                             / "sidecars/ancestry.tsv")}
         self.assertEqual(ancestry["GCST90000001"]["gate_reason"], "panel_frequencies")
 
+    def test_a_partly_filled_source_is_the_panels_as_a_wholly_filled_one_is(self) -> None:
+        """Some of its frequencies are the panel's, and the engine has two values, so it never claims
+        the study's own: the publication's ancestry, the reference-MAF SD and the 1% floor (#640)."""
+        partly = self.fixture(panel=("GCST90000001",), fill_gaps=("GCST90000001",))
+        analyses, header, manifest = partly.run()
+        self.assertEqual(header, [*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS])
+        request = {r["analysis_id"]: r for r in manifest}["GCST90000001"]
+        self.assertEqual((request["eaf_source"], request["assigned_ancestry"], request["original_sd_method"],
+                          request["maf_threshold"]), ("reference_panel", "EUR", "estimated_from_reference_maf", "0.01"))
+        row = analyses["GCST90000001"]
+        self.assertEqual((row["eaf_source"], row["assigned_ancestry"], row["ancestry_assignment_method"],
+                          row["maf_threshold"]), ("reference_panel", "EUR", "source_trusted_no_af", "0.01"))
+
     # -- refusals --------------------------------------------------------------------------
 
     def test_a_decided_repair_the_acquisition_manifest_does_not_carry_is_refused(self) -> None:
@@ -418,6 +435,21 @@ class EffectScaleDecisionTests(unittest.TestCase):
                               .read_text())["contract"]
         self.assertFalse({"effect_scale_decisions", "hits_decisions"} & set(contract))
         self.assertFalse((plain.fixture.registry_root / STORE_ID / amendment.SOURCE_REPAIRS_SIDECAR).exists())
+
+
+class BundleSourceRepairsTests(unittest.TestCase):
+    """The record a bundle or Increment carries: its own Analyses, by the Store's ids (#643)."""
+
+    def test_it_keeps_the_emitted_analyses_under_their_store_ids(self) -> None:
+        from manifest_generation.candidate_workflow import SOURCE_REPAIRS_COLUMNS, bundle_source_repairs
+        head = "\t".join(SOURCE_REPAIRS_COLUMNS) + "\n"
+        evidence = {"source_repairs.tsv": head + "S1\tlinear_0_1\tf\t" + "a" * 64 + "\t" + "b" * 64 + "\n"
+                    + "S2\tse_from_p\tf\t" + "c" * 64 + "\t" + "d" * 64 + "\n"}
+        analyses = "analysis_index\tanalysis_id\tsource_analysis_id\n0\tOGS-A\tS1\n1\tOGS-B\tS3\n"
+        self.assertEqual(bundle_source_repairs(evidence, analyses),
+                         {"source_repairs.tsv": head + "OGS-A\tlinear_0_1\tf\t" + "a" * 64 + "\t" + "b" * 64 + "\n"})
+        self.assertEqual(bundle_source_repairs(evidence, analyses.replace("S1", "S4")), {})
+        self.assertEqual(bundle_source_repairs({}, analyses), {})
 
 
 class CommittedTablesTests(unittest.TestCase):

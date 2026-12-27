@@ -64,12 +64,14 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import yaml
 
+from ogstores import bundle as bundle_module
 from ogstores import engine
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
     NOT_IMPUTED_KEY,
     NOT_IMPUTED_SIDECAR,
     read_not_imputed_table,
+    read_sidecar_text,
     SUPERPOPULATIONS,
     ColumnMapBinding,
     is_valid_column_map_file,
@@ -1126,8 +1128,8 @@ ACQUISITION_EVIDENCE_SIDECARS: Mapping[str, str] = {
 }
 #: The repaired sources the Selection reads (ADR 0046 §9), from their Acquisition Manifest
 #: lineage: what a forced rebuild of a rescaled release checks (``amendment.SOURCE_REPAIRS_SIDECAR``).
-SOURCE_REPAIRS_SIDECAR = "source_repairs.tsv"
-SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = ("analysis_id", "repair", "fault", "original_sha256", "sha256")
+SOURCE_REPAIRS_SIDECAR = Path(bundle_module.SOURCE_REPAIRS_SIDECAR).name
+SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = bundle_module.SOURCE_REPAIRS_COLUMNS
 
 
 def acquisition_evidence(config: ReleaseConfig, analysis_ids: Iterable[str]) -> dict[str, str]:
@@ -1169,6 +1171,28 @@ def acquisition_evidence(config: ReleaseConfig, analysis_ids: Iterable[str]) -> 
     if repairs:
         carried[SOURCE_REPAIRS_SIDECAR] = repairs
     return carried
+
+
+def bundle_source_repairs(evidence: Mapping[str, str], analyses_tsv: str) -> dict[str, str]:
+    """``source_repairs.tsv`` as the bundle or Increment carrying `analyses_tsv` holds it, or nothing.
+
+    Acquisition records a repair by the source's id; the bundle names the Analysis by its own
+    (``source_analysis_id`` -> ``analysis_id``, #288), and keeps the rows of the Analyses it emits,
+    so an Increment carries only its own. Empty when none reads a repaired copy, so every other
+    bundle and increment is what it was.
+    """
+    text = evidence.get(SOURCE_REPAIRS_SIDECAR, "")
+    if not text:
+        return {}
+    header, rows = read_sidecar_text(analyses_tsv)
+    store_id = {r[header.index("source_analysis_id")]: r[header.index("analysis_id")] for r in rows}
+    head, *lines = text.splitlines(True)
+    kept = []
+    for line in lines:
+        source_id, rest = line.split("\t", 1)
+        if source_id in store_id:
+            kept.append(f"{store_id[source_id]}\t{rest}")
+    return {SOURCE_REPAIRS_SIDECAR: head + "".join(kept)} if kept else {}
 
 
 def source_repairs(acquired: AcquisitionManifest | None, analysis_ids: Iterable[str]) -> str:
@@ -4815,6 +4839,7 @@ __all__ = [
     "ANALYSIS_TARGETS_COLUMNS",
     "besd_source_snapshot",
     "acquisition_evidence",
+    "bundle_source_repairs",
     "ANCESTRY_SIDECAR_COLUMNS",
     "ANALYSES_COLUMNS",
     "OPTIONAL_ANALYSES_COLUMNS",

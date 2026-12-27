@@ -110,6 +110,7 @@ from manifest_generation.candidate_workflow import (
     CandidateTables,
     account_records,
     acquisition_evidence,
+    bundle_source_repairs,
     apply_release_policy,
     build_candidate_tables,
     build_resolution_receipt,
@@ -794,7 +795,7 @@ def render_candidate(
             reason=pipeline.args.reason,
             commands=tuple(commands),
             analyses_tsv=tables.analyses_tsv,
-            sidecars=sidecars,
+            sidecars=increment_sidecars(tables),
             generator_version=generator_version,
             source_snapshot={
                 "inventory_snapshot_id": pipeline.config.base.inventory_snapshot_id,
@@ -851,6 +852,7 @@ def render_candidate(
             completion=pipeline.config.completion,
         ),
         sidecars=sidecars | dict(tables.acquisition_evidence)
+        | bundle_source_repairs(tables.acquisition_evidence, tables.analyses_tsv)
         | render_not_imputed_sidecar(pipeline.config, tables.analyses_tsv),
     )
     write_rendered(candidate, pipeline.rendered_path)
@@ -869,6 +871,14 @@ def rendered_sidecars(tables: CandidateTables) -> dict[str, str]:
         "quality_checks.tsv": tables.quality_checks_tsv,
     # Only a release with targeted Analyses carries the target sidecar (#300).
     } | ({"analysis_targets.tsv": tables.analysis_targets_tsv} if tables.analysis_targets_tsv else {})
+
+
+def increment_sidecars(tables: CandidateTables) -> dict[str, str]:
+    """An Increment's sidecars: the rendered ones, and the record of each repaired copy its rows read.
+
+    A replacement from a repaired copy carries its record, so the bundle stays rebuildable (#643).
+    """
+    return rendered_sidecars(tables) | bundle_source_repairs(tables.acquisition_evidence, tables.analyses_tsv)
 
 
 def write_rendered_increment(candidate: IncrementCandidate, directory: Path) -> None:
@@ -1217,10 +1227,10 @@ def render_shared_increment(
         *(" ".join(str(t) for t in r["argv"]) for r in receipts if isinstance(r.get("argv"), list) and r["argv"]),
     ]))
     analyses = merge_tables([tables.analyses_tsv for _source, tables in rendered], "analyses.tsv", renumber=True)
-    names = list(dict.fromkeys(name for _source, tables in rendered for name in rendered_sidecars(tables)))
+    each = [increment_sidecars(tables) for _source, tables in rendered]
     sidecars = {
-        name: merge_tables([rendered_sidecars(tables).get(name, "") for _source, tables in rendered], name)
-        for name in names
+        name: merge_tables([own.get(name, "") for own in each], name)
+        for name in dict.fromkeys(name for own in each for name in own)
     }
     sidecars[increment_module.SOURCE_COLLECTIONS_SIDECAR] = render_source_collections(rendered)
     sources = []

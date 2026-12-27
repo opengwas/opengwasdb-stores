@@ -199,7 +199,8 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `effect_consistency_median_abs_delta`, `effect_consistency_median_delta`,
   `effect_consistency_n`): they are all present on a Store built since #510 and all
   absent on one built before, `format_version` does not move, and the catalog
-  carries none of them. A Store that recorded `refused` fails `validate`
+  carries none of them, nor the scan counts opengwasdb ADR 0124 added beside
+  them; of that ADR's columns it carries `se_from_p_value` only, below. A Store that recorded `refused` fails `validate`
   (`effect_consistency.evidence`) and is never registered, so no catalog row
   says it. `p_value_test` is a bundle column, not a Store one, and is not served.
   `opengwasdb_version` names one engine even when a later step of the phase ran
@@ -221,7 +222,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   A column a bundle lacks, and an empty cell, are `NULL`, never `0` or `''`.
   `sample_size`, `n_cases`, `n_controls` and `trait_bp` are `INTEGER`;
   `original_sd`, `maf_threshold` and `info_score_threshold` are `REAL`.
-  Five further columns come from the built Store Release's own
+  Seven further columns come from the built Store Release's own
   `<store-root>/<store_id>/store.opengwasdb/analyses.tsv`, read once per Store
   Release and joined to the admitted Release Manifest rows by `analysis_id`
   (#616). `completion_observed_maf_floor` (`REAL`) is the smallest MAF among an
@@ -233,7 +234,13 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   by an Observed-Only build. `n_loci_5e8` (`INTEGER`) is the Analysis's number
   of clumped loci in its observed 5e-8 Top-Hit tier, and `n_unclumped_5e8`
   (`INTEGER`) is the tier's number of rows left absent or ambiguous by clumping;
-  both are NULL for an Analysis that was not clumped. An Observed-Only Store has no completion
+  both are NULL for an Analysis that was not clumped. `eaf_source` (`TEXT`) is
+  where the Analysis's allele frequencies came from: `study`, or
+  `reference_panel` when some or all of them are the LD panel's (opengwasdb ADR
+  0123). `se_from_p_value` (`REAL`) is the fraction of the rows its
+  effect-consistency scan read with a P value whose SE the build derived from
+  that P (opengwasdb ADR 0124); the scan's own counts stay in the Store (#643).
+  Stores built before either leave it NULL. An Observed-Only Store has no completion
   measurements, and older Stores may lack `observed_maf_floor` or either clump
   count column. A missing Store table, column, row or empty cell is `NULL`,
   never `0`, `''`, or a value substituted from the Release Manifest. When the

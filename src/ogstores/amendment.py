@@ -1039,7 +1039,7 @@ def refuse_changed_bundles(
 
 #: The bundle's record of the repaired sources its rows read (ADR 0046 §9), written by Manifest
 #: Generation (``candidate_workflow.SOURCE_REPAIRS_SIDECAR``) when any Analysis reads one.
-SOURCE_REPAIRS_SIDECAR = "sidecars/source_repairs.tsv"
+SOURCE_REPAIRS_SIDECAR = bundle_module.SOURCE_REPAIRS_SIDECAR
 #: The rescale bases whose factor is in the source's bytes, so only a repaired copy applies it.
 #: ``undo_sd`` and ``label_only`` are applied by the rows' scale columns alone: the build divides by
 #: ``original_sd`` only when a row gives one.
