@@ -47,6 +47,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+from ogstores.bundle import (
+    COUNTED_REPAIRS,
+    REPAIR_PARAMETERS,
+    parse_repair_parameters,
+    repair_parameters_text,
+)
+
 from manifest_generation.connector_tsv import (
     ConnectorSpec,
     FreezeError,
@@ -79,7 +86,12 @@ LINEAGE_COLUMNS: tuple[str, ...] = ("original_location", "original_sha256", "ref
 
 #: Lineage a file may add: the original's size, and for a region-filtered file
 #: the region policy it was filtered to, one canonical JSON object.
-OPTIONAL_LINEAGE_COLUMNS: tuple[str, ...] = ("original_bytes", "fault", "repair", "region_policy")
+OPTIONAL_LINEAGE_COLUMNS: tuple[str, ...] = (
+    "original_bytes", "fault", "repair", "repair_parameters", "region_policy",
+)
+
+#: ``repair_parameters`` (#643): what a repaired copy was made with, one canonical JSON object
+#: bound to the copy by the row's ``sha256`` (``ogstores.bundle.REPAIR_PARAMETERS``).
 
 #: A BESD file set several Analyses share (#291): the probe each Analysis reads
 #: and the members' sizes and checksums, one canonical JSON object. Both or neither.
@@ -141,6 +153,8 @@ class Lineage:
     fault: str = ""
     repair: str = ""
     region_policy: Mapping[str, Any] | None = None
+    #: ``repair_parameters``: what the copy was made with, by name (:data:`REPAIR_PARAMETERS`).
+    repair_parameters: Mapping[str, float] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         document: dict[str, Any] = {
@@ -153,6 +167,8 @@ class Lineage:
         if self.fault:
             document["fault"] = self.fault
             document["repair"] = self.repair
+        if self.repair_parameters is not None:
+            document["repair_parameters"] = dict(self.repair_parameters)
         if self.region_policy is not None:
             document["region_policy"] = dict(self.region_policy)
         return document
@@ -302,9 +318,24 @@ def _row_problems(row: Mapping[str, str]) -> list[str]:
             problems.append("a repaired file needs both fault and repair")
         if value("repair") and not value("original_sha256"):
             problems.append("a repaired file needs the original's original_sha256, not only original_bytes")
+        if value("repair_parameters"):
+            problems.extend(_repair_parameters_problems(value("repair"), value("repair_parameters")))
         if value("region_policy"):
             problems.extend(_region_policy_problems(value("region_policy")))
     return problems
+
+
+def _repair_parameters_problems(repair: str, text: str) -> list[str]:
+    if not repair:
+        return ["repair_parameters belong to a repaired file, and this row names no repair"]
+    try:
+        parameters = parse_repair_parameters(text)
+    except ValueError as exc:
+        return [str(exc)]
+    missing = [name for name in COUNTED_REPAIRS.get(repair, ()) if name not in parameters]
+    if missing:
+        return [f"a {repair} copy's repair_parameters need {', '.join(missing)}"]
+    return []
 
 
 def members_text(members: Mapping[str, Mapping[str, Any]]) -> str:
@@ -452,6 +483,7 @@ def _entry(row: Mapping[str, str]) -> AcquisitionEntry:
             *(row.get(column, "") for column in LINEAGE_COLUMNS),
             original_bytes=int(row["original_bytes"]) if row.get("original_bytes") else None,
             fault=row.get("fault", ""), repair=row.get("repair", ""),
+            repair_parameters=parse_repair_parameters(row["repair_parameters"]) if row.get("repair_parameters") else None,
             region_policy=_canonical_policy(json.loads(row["region_policy"])) if row.get("region_policy") else None,
         )
         if row.get("original_location")

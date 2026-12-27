@@ -1,0 +1,188 @@
+analysis_id	basis	scale	n_cases	n_controls	counts	pmid	model
+GCST90668049	undo_sd	log_or	1164	404647	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668050	undo_sd	log_or	1155	404656	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668051	undo_sd	log_or	559	405252	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668052	undo_sd	log_or	729	405082	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668053	undo_sd	log_or	60914	344897	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668054	undo_sd	log_or	36927	368884	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668055	undo_sd	log_or	27627	378184	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668056	undo_sd	log_or	23364	382447	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668057	undo_sd	log_or	16135	389676	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668058	undo_sd	log_or	11342	394469	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668059	undo_sd	log_or	9068	396743	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668060	undo_sd	log_or	15859	389952	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668061	undo_sd	log_or	9569	396242	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668062	undo_sd	log_or	9164	396647	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668063	undo_sd	log_or	10513	395298	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668064	undo_sd	log_or	5941	399870	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668065	undo_sd	log_or	3144	402667	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668066	undo_sd	log_or	3813	401998	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668067	undo_sd	log_or	606	405205	source file	40753274	PLINK logistic; SAIGE for lupus
+GCST90668068	undo_sd	log_or	350	405461	source file	40753274	PLINK logistic; SAIGE for lupus
+GCST90668069	undo_sd	log_or	373	405438	source file	40753274	PLINK logistic; SAIGE for lupus
+GCST90668070	undo_sd	log_or	27574	378237	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668071	undo_sd	log_or	20431	385380	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90668072	undo_sd	log_or	19878	385933	estimated from SE	40753274	PLINK logistic; SAIGE for lupus
+GCST90320055	undo_sd	log_or	16321	743479	source file	38671320	SAIGE and REGENIE logistic
+GCST90320056	undo_sd	log_or	2193	740816	source file	38671320	SAIGE and REGENIE logistic
+GCST90320058	undo_sd	log_or	14627	738190	source file	38671320	SAIGE and REGENIE logistic
+GCST90320059	undo_sd	log_or	1841	736478	source file	38671320	SAIGE and REGENIE logistic
+GCST90320285	undo_sd	log_or	727	253	paper	39232002	logistic (PLINK), file gives odds ratios
+GCST90435353	undo_sd	log_or	19965	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435354	undo_sd	log_or	11835	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435355	undo_sd	log_or	4950	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435356	undo_sd	log_or	1908	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435357	undo_sd	log_or	669	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435358	undo_sd	log_or	424	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435359	undo_sd	log_or	206	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435360	undo_sd	log_or	315	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435361	undo_sd	log_or	196	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435362	undo_sd	log_or	80	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435363	undo_sd	log_or	180	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435364	undo_sd	log_or	520	386861	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435365	undo_sd	log_or	24214	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435366	undo_sd	log_or	13924	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435367	undo_sd	log_or	6239	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435368	undo_sd	log_or	2302	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435369	undo_sd	log_or	906	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435370	undo_sd	log_or	546	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435371	undo_sd	log_or	303	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435372	undo_sd	log_or	393	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435373	undo_sd	log_or	265	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435374	undo_sd	log_or	123	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435375	undo_sd	log_or	212	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90435376	undo_sd	log_or	695	519013	solved from the sample sizes	39948438	REGENIE logistic
+GCST90627994	undo_sd	log_or	17812	1081	paper	40593737	logistic regression, correct v incorrect
+GCST90627995	undo_sd	log_or	9634	504	paper	40593737	logistic regression, correct v incorrect
+GCST90627996	undo_sd	log_or	8178	577	paper	40593737	logistic regression, correct v incorrect
+GCST90627997	undo_sd	log_or	15509	3382	paper	40593737	logistic regression, correct v incorrect
+GCST90627998	undo_sd	log_or	8253	1883	paper	40593737	logistic regression, correct v incorrect
+GCST90627999	undo_sd	log_or	7256	1499	paper	40593737	logistic regression, correct v incorrect
+GCST90628000	undo_sd	log_or	13560	5326	paper	40593737	logistic regression, correct v incorrect
+GCST90628001	undo_sd	log_or	7262	2873	paper	40593737	logistic regression, correct v incorrect
+GCST90628002	undo_sd	log_or	6298	2453	paper	40593737	logistic regression, correct v incorrect
+GCST90628003	undo_sd	log_or	17967	922	paper	40593737	logistic regression, correct v incorrect
+GCST90628004	undo_sd	log_or	9751	383	paper	40593737	logistic regression, correct v incorrect
+GCST90628005	undo_sd	log_or	8216	539	paper	40593737	logistic regression, correct v incorrect
+GCST90628006	undo_sd	log_or	17159	1727	paper	40593737	logistic regression, correct v incorrect
+GCST90628007	undo_sd	log_or	9284	852	paper	40593737	logistic regression, correct v incorrect
+GCST90628008	undo_sd	log_or	7875	875	paper	40593737	logistic regression, correct v incorrect
+GCST90628009	undo_sd	log_or	9732	9149	paper	40593737	logistic regression, correct v incorrect
+GCST90628010	undo_sd	log_or	5274	4858	paper	40593737	logistic regression, correct v incorrect
+GCST90628011	undo_sd	log_or	4458	4291	paper	40593737	logistic regression, correct v incorrect
+GCST90628012	undo_sd	log_or	16773	2108	paper	40593737	logistic regression, correct v incorrect
+GCST90628013	undo_sd	log_or	9261	872	paper	40593737	logistic regression, correct v incorrect
+GCST90628014	undo_sd	log_or	7512	1236	paper	40593737	logistic regression, correct v incorrect
+GCST90628015	undo_sd	log_or	17228	1654	paper	40593737	logistic regression, correct v incorrect
+GCST90628016	undo_sd	log_or	9332	801	paper	40593737	logistic regression, correct v incorrect
+GCST90628017	undo_sd	log_or	7896	853	paper	40593737	logistic regression, correct v incorrect
+GCST90628018	undo_sd	log_or	16876	2008	paper	40593737	logistic regression, correct v incorrect
+GCST90628019	undo_sd	log_or	9407	727	paper	40593737	logistic regression, correct v incorrect
+GCST90628020	undo_sd	log_or	7469	1281	paper	40593737	logistic regression, correct v incorrect
+GCST90628021	undo_sd	log_or	12425	6458	paper	40593737	logistic regression, correct v incorrect
+GCST90628022	undo_sd	log_or	6833	3301	paper	40593737	logistic regression, correct v incorrect
+GCST90628023	undo_sd	log_or	5592	3157	paper	40593737	logistic regression, correct v incorrect
+GCST90628024	undo_sd	log_or	17441	1439	paper	40593737	logistic regression, correct v incorrect
+GCST90628025	undo_sd	log_or	9640	492	paper	40593737	logistic regression, correct v incorrect
+GCST90628026	undo_sd	log_or	7801	947	paper	40593737	logistic regression, correct v incorrect
+GCST90628027	undo_sd	log_or	17283	1597	paper	40593737	logistic regression, correct v incorrect
+GCST90628028	undo_sd	log_or	9440	692	paper	40593737	logistic regression, correct v incorrect
+GCST90628029	undo_sd	log_or	7843	905	paper	40593737	logistic regression, correct v incorrect
+GCST90551833	undo_sd	log_or	10952	118065	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551834	undo_sd	log_or	7003	122014	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551835	undo_sd	log_or	9108	119909	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551836	undo_sd	log_or	3266	125751	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551837	undo_sd	log_or	10314	118703	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551839	undo_sd	log_or	3451	53526	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551840	undo_sd	log_or	2847	54130	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551841	undo_sd	log_or	4117	52860	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551842	undo_sd	log_or	1379	55598	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551843	undo_sd	log_or	3022	53955	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551845	undo_sd	log_or	7253	64787	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551846	undo_sd	log_or	4004	68036	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551847	undo_sd	log_or	4878	67162	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551848	undo_sd	log_or	1838	70202	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90551849	undo_sd	log_or	7090	64950	estimated from SE	39979475	REGENIE v1, binary trait
+GCST90006884	undo_sd	log_or	8316	419	paper, percent seropositive	33204752	case-control
+GCST90006886	undo_sd	log_or	1654	7081	estimated from SE	33204752	case-control
+GCST90006893	undo_sd	log_or	3286	5449	estimated from SE	33204752	case-control
+GCST90006897	undo_sd	log_or	475	8260	estimated from SE	33204752	case-control
+GCST90006902	undo_sd	log_or	759	7976	estimated from SE	33204752	case-control
+GCST90006903	undo_sd	log_or	6778	1957	paper, percent seropositive	33204752	case-control
+GCST90006905	undo_sd	log_or	1751	6984	estimated from SE	33204752	case-control
+GCST90006908	undo_sd	log_or	430	8305	estimated from SE	33204752	case-control
+GCST90006910	undo_sd	log_or	2394	6341	estimated from SE	33204752	case-control
+GCST90006917	undo_sd	log_or	6027	2708	paper, percent seropositive	33204752	case-control
+GCST90006919	undo_sd	log_or	1345	7390	paper, percent seropositive	33204752	case-control
+GCST90006921	undo_sd	log_or	4979	3756	paper, percent seropositive	33204752	case-control
+GCST90006923	undo_sd	log_or	5748	2987	paper, percent seropositive	33204752	case-control
+GCST90006925	undo_sd	log_or	2309	6426	estimated from SE	33204752	case-control
+GCST90006928	undo_sd	log_or	7381	1354	paper, percent seropositive	33204752	case-control
+GCST003378	undo_sd	log_or	703	1860	paper	26806518	logistic regression
+GCST012486	undo_sd	log_or	571	1772	estimated from SE	26806518	logistic regression
+GCST90012877	undo_sd	log_or	75024	397844	paper	33589840	case-control GWAS plus family history converted to log odds
+GCST90455661	undo_sd	log_or	19883	378355	paper	41266372	logistic, combined with hazard ratios in BRCA carriers
+GCST90627758	undo_sd	log_or	6454	31541	estimated from SE	41644669	SAIGE or REGENIE logistic
+GCST90627773	undo_sd	log_or	5441	26131	estimated from SE	41644669	SAIGE or REGENIE logistic
+GCST007542	undo_sd	log_or	1228	3682	paper, top quartile	30206230	top quartile v the rest; model not stated
+GCST009236	undo_sd	log_hazard	958	2229	estimated from SE	31379025	Cox, time to asthma onset
+GCST009237	undo_sd	log_hazard	1438	3648	estimated from SE	31379025	Cox, time to asthma onset
+GCST009238	undo_sd	log_hazard	2396	5877	sum of the two exposure groups, estimated from SE	31379025	Cox, SNP x smoke exposure
+GCST90244553	undo_sd	log_hazard	530	164	estimated from SE	36790221	Cox
+GCST90267408	undo_sd	log_hazard	847	2800	paper	37539667	Cox, SNP x treatment
+GCST90267409	undo_sd	log_hazard	1085	2559	paper	37539667	Cox, SNP x treatment
+GCST90267410	undo_sd	log_hazard	850	92	paper	37539667	Cox, SNP x treatment
+GCST90267411	undo_sd	log_hazard	895	45	paper	37539667	Cox, SNP x treatment
+GCST90295971	undo_sd	log_hazard	890	591	paper	36780644	Cox
+GCST90455659	undo_sd	log_hazard	2147	17528	estimated from SE	41266372	hazard ratio in BRCA carriers
+GCST90455660	undo_sd	log_hazard	756	12182	estimated from SE	41266372	hazard ratio in BRCA carriers
+GCST90568462	undo_sd	log_hazard	1390	2038	estimated from SE	40746155	Cox
+GCST90568463	undo_sd	log_hazard	3157	759	estimated from SE	40746155	Cox
+GCST90568464	undo_sd	log_hazard	4574	2778	estimated from SE	40746155	Cox
+GCST90568465	undo_sd	log_hazard	605	1180	estimated from SE	40746155	Cox
+GCST90568466	undo_sd	log_hazard	562	601	estimated from SE	40746155	Cox
+GCST90568467	undo_sd	log_hazard	1302	1821	estimated from SE	40746155	Cox
+GCST90827692	undo_sd	log_hazard	10055	40379	estimated from SE	42017882	Cox; Fine-Gray for the second
+GCST90827693	undo_sd	log_hazard	9696	40668	estimated from SE	42017882	Cox; Fine-Gray for the second
+GCST90292553	per_genotype_sd	log_hazard	125697	47727	paper	37543033	Cox mixed model, standardised genotypes
+GCST90029005	linear_0_1	log_or	92068	155263	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029006	linear_0_1	log_or	50563	195234	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029012	linear_0_1	log_or	131940	339001	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029015	linear_0_1	log_or	56930	412254	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029016	linear_0_1	log_or	9047	410559	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029017	linear_0_1	log_or	101894	359305	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029018	linear_0_1	log_or	48948	396917	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029019	linear_0_1	log_or	131837	345970	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029020	linear_0_1	log_or	19320	439959	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029021	linear_0_1	log_or	53645	411091	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029022	linear_0_1	log_or	23079	450624	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029023	linear_0_1	log_or	61480	390712	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029024	linear_0_1	log_or	19574	448724	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029029	linear_0_1	log_or	211634	241262	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029031	linear_0_1	log_or	64477	469888	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029032	linear_0_1	log_or	220067	311704	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029034	linear_0_1	log_or	137257	212975	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90029035	linear_0_1	log_or	202383	311153	estimated from SE	29892013	BOLT-LMM on 0/1
+GCST90271688	linear_0_1	log_or	25724	113364	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271689	linear_0_1	log_or	24366	114893	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271690	linear_0_1	log_or	24907	114338	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271691	linear_0_1	log_or	59801	79366	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271692	linear_0_1	log_or	5812	132580	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271693	linear_0_1	log_or	30280	108685	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271694	linear_0_1	log_or	7909	131293	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271695	linear_0_1	log_or	58302	80853	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271696	linear_0_1	log_or	26378	112406	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271698	linear_0_1	log_or	167251	245947	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271699	linear_0_1	log_or	148697	273086	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271700	linear_0_1	log_or	114269	305279	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271701	linear_0_1	log_or	70165	347302	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271702	linear_0_1	log_or	156377	261878	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271703	linear_0_1	log_or	110416	301258	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271704	linear_0_1	log_or	73164	350646	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271705	linear_0_1	log_or	155337	268073	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271706	linear_0_1	log_or	160487	259920	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271707	linear_0_1	log_or	86527	328514	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271708	linear_0_1	log_or	95003	324460	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90271709	linear_0_1	log_or	156903	262565	estimated from SE	38375614	BOLT-LMM on 0/1
+GCST90012878	linear_0_1	log_or	53042	355900	paper	33589840	BOLT-LMM on family history
+GCST90399869	linear_0_1	log_or	22420	118855	estimated from SE	38977853	BOLT-LMM on 0/1

@@ -290,6 +290,12 @@ ordinary absence. The builder opens no association payload. This is the
 sidecar-of-OpenGWASDB-output route the Consequences section reserved, and
 supersedes its statement that no per-Analysis built-Store facts are carried.
 
+Two more come by the same route (#643): `eaf_source`, whether the
+Analysis's frequencies are the study's own or some or all the LD panel's
+(opengwasdb ADR 0123), and `se_from_p_value`, the fraction of its scanned rows
+whose SE was derived from P (opengwasdb ADR 0124). Users need both to judge an
+Analysis; the effect-consistency scan counts stay in the Store.
+
 Absent tables, columns, rows and cells remain `NULL`; in particular an
 Observed-Only Store has no completion floor, and older Stores may have no
 clump counts. A path that now holds another physical `release_id` supplies no

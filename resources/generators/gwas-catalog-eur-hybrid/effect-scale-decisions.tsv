@@ -1,0 +1,309 @@
+analysis_id	scale	repair	n_cases	n_controls	source	reason
+GCST003378	log_or		703	1860	PMID 26806518	rescale undo_sd: logistic regression; counts: paper
+GCST005327	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST005902	log_or	linear_0_1	113769	208811	PMID 29662059	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST005903	log_or	linear_0_1	8276	209308	PMID 29662059	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST005904	log_or	linear_0_1	30603	143916	PMID 29662059	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006098	log_or	linear_0_1	98060	162995	PMID 29899525	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006100	log_or	linear_0_1	124842	225650	PMID 29899525	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006685	log_or	linear_0_1	10102	81204	PMID 27494321	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006686	log_or	linear_0_1	28980	81208	PMID 27494321	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006810	log_or	linear_0_1	113882	322354	PMID 30271922	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST007542	log_or		1228	3682	PMID 30206230	rescale undo_sd: top quartile v the rest; model not stated; counts: paper, top quartile
+GCST008396	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST009236	log_hazard		958	2229	PMID 31379025	rescale undo_sd: Cox, time to asthma onset; counts: estimated from SE
+GCST009237	log_hazard		1438	3648	PMID 31379025	rescale undo_sd: Cox, time to asthma onset; counts: estimated from SE
+GCST009238	log_hazard		2396	5877	PMID 31379025	rescale undo_sd: Cox, SNP x smoke exposure; counts: sum of the two exposure groups, estimated from SE
+GCST009761	log_or	linear_0_1	151836	255230	PMID 32060260	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST009762	log_or	linear_0_1	90806	99165	PMID 32060260	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST009763	log_or	linear_0_1	61792	156554	PMID 32060260	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST009979	log_or	per_genotype_sd_lmor	29475	63482	PMID 31969693; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_lmor: BGenie linear regression, phenotype and genotype standardised; beta then turned into an OR by LMOR with the observed sample prevalence; SE from P and OR; counts file n_cas/n_con (= GWAS Catalog sample; paper Table 1 for MDD rows)
+GCST009980	log_or	per_genotype_sd_lmor	13393	10701	PMID 31969693; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_lmor: BGenie linear regression, phenotype and genotype standardised; beta then turned into an OR by LMOR with the observed sample prevalence; SE from P and OR; counts file n_cas/n_con (= GWAS Catalog sample; paper Table 1 for MDD rows)
+GCST009981	log_or	per_genotype_sd_lmor	9487	39677	PMID 31969693; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_lmor: BGenie linear regression, phenotype and genotype standardised; beta then turned into an OR by LMOR with the observed sample prevalence; SE from P and OR; counts file n_cas/n_con (= GWAS Catalog sample; paper Table 1 for MDD rows)
+GCST009982	log_or	per_genotype_sd_lmor	35269	63451	PMID 31969693; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_lmor: BGenie linear regression, phenotype and genotype standardised; beta then turned into an OR by LMOR with the observed sample prevalence; SE from P and OR; counts file n_cas/n_con (= GWAS Catalog sample; paper Table 1 for MDD rows)
+GCST009983	log_or	per_genotype_sd_lmor	13393	9487	PMID 31969693; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_lmor: BGenie linear regression, phenotype and genotype standardised; beta then turned into an OR by LMOR with the observed sample prevalence; SE from P and OR; counts file n_cas/n_con (= GWAS Catalog sample; paper Table 1 for MDD rows)
+GCST009984	log_or	per_genotype_sd_lmor	10701	39677	PMID 31969693; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_lmor: BGenie linear regression, phenotype and genotype standardised; beta then turned into an OR by LMOR with the observed sample prevalence; SE from P and OR; counts file n_cas/n_con (= GWAS Catalog sample; paper Table 1 for MDD rows)
+GCST012486	log_or		571	1772	PMID 26806518	rescale undo_sd: logistic regression; counts: estimated from SE
+GCST90002227	sd	se_from_p			PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:se_from_p: METAL fixed-effect IVW, double genomic control
+GCST90002232	sd	se_from_p			PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:se_from_p: METAL fixed-effect IVW, double genomic control
+GCST90002238	sd	se_from_p			PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:se_from_p: METAL fixed-effect IVW, double genomic control
+GCST90002244	sd	se_from_p			PMID 34059833; owner review, 27 December 2026 (#643)	rebuild:se_from_p: METAL fixed-effect IVW, double genomic control
+GCST90006884	log_or		8316	419	PMID 33204752	rescale undo_sd: case-control; counts: paper, percent seropositive
+GCST90006886	log_or		1654	7081	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
+GCST90006893	log_or		3286	5449	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
+GCST90006897	log_or		475	8260	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
+GCST90006902	log_or		759	7976	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
+GCST90006903	log_or		6778	1957	PMID 33204752	rescale undo_sd: case-control; counts: paper, percent seropositive
+GCST90006905	log_or		1751	6984	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
+GCST90006908	log_or		430	8305	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
+GCST90006910	log_or		2394	6341	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
+GCST90006917	log_or		6027	2708	PMID 33204752	rescale undo_sd: case-control; counts: paper, percent seropositive
+GCST90006919	log_or		1345	7390	PMID 33204752	rescale undo_sd: case-control; counts: paper, percent seropositive
+GCST90006921	log_or		4979	3756	PMID 33204752	rescale undo_sd: case-control; counts: paper, percent seropositive
+GCST90006923	log_or		5748	2987	PMID 33204752	rescale undo_sd: case-control; counts: paper, percent seropositive
+GCST90006925	log_or		2309	6426	PMID 33204752	rescale undo_sd: case-control; counts: estimated from SE
+GCST90006928	log_or		7381	1354	PMID 33204752	rescale undo_sd: case-control; counts: paper, percent seropositive
+GCST90012791	log_or	linear_0_1	96035	119092	PMID 33563987	rescale linear_0_1: linear on 0/1; the paper converts the same beta to its odds ratio with the same factor
+GCST90012793	log_or	linear_0_1	361501	89535	PMID 33563987	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90012794	log_or	linear_0_1	336633	114464	PMID 33563987	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90012877	log_or		75024	397844	PMID 33589840	rescale undo_sd: case-control GWAS plus family history converted to log odds; counts: paper
+GCST90012878	log_or	linear_0_1	53042	355900	PMID 33589840	rescale linear_0_1: BOLT-LMM on family history; counts: paper
+GCST90013474	log_or	linear_0_1	245351	206951	PMID 33888908	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90014287	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90014426	log_or	per_genotype_sd_standardised	4887	232552	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014427	log_or	per_genotype_sd_standardised	4887	57805	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014428	log_or	per_genotype_sd_standardised	28982	232552	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014429	log_or	per_genotype_sd_standardised	28982	57805	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014430	log_or	per_genotype_sd_standardised	57321	232552	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014431	log_or	per_genotype_sd_standardised	57321	57805	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014432	log_or	per_genotype_sd_standardised	9738	232552	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014433	log_or	per_genotype_sd_standardised	9738	57805	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014434	log_or	per_genotype_sd_standardised	21468	232552	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014435	log_or	per_genotype_sd_standardised	21468	57805	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
+GCST90014436	log_or	per_genotype_sd_standardised	65075	232552	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014437	log_or	per_genotype_sd_standardised	14625	232552	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014438	log_or	per_genotype_sd_standardised	1344	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014439	log_or	per_genotype_sd_standardised	413	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014440	log_or	per_genotype_sd_standardised	859	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014441	log_or	per_genotype_sd_standardised	607	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014442	log_or	per_genotype_sd_standardised	2364	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014443	log_or	per_genotype_sd_standardised	1260	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014444	log_or	per_genotype_sd_standardised	5105	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014445	log_or	per_genotype_sd_standardised	3538	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014446	log_or	per_genotype_sd_standardised	234	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014447	log_or	per_genotype_sd_standardised	147	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014448	log_or	per_genotype_sd_standardised	1683	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014449	log_or	per_genotype_sd_standardised	1154	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014450	log_or	per_genotype_sd_standardised	1555	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014451	log_or	per_genotype_sd_standardised	423	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014452	log_or	per_genotype_sd_standardised	1627	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014453	log_or	per_genotype_sd_standardised	898	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014454	log_or	per_genotype_sd_standardised	1107	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014455	log_or	per_genotype_sd_standardised	779	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014456	log_or	per_genotype_sd_standardised	5459	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014457	log_or	per_genotype_sd_standardised	2759	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014458	log_or	per_genotype_sd_standardised	6360	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014459	log_or	per_genotype_sd_standardised	3451	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014460	log_or	per_genotype_sd_standardised	647	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014461	log_or	per_genotype_sd_standardised	389	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014462	log_or	per_genotype_sd_standardised	624	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014463	log_or	per_genotype_sd_standardised	362	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014464	log_or	per_genotype_sd_standardised	2751	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90014465	log_or	per_genotype_sd_standardised	2292	324074	PMID 34278373; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 2 (counts; 324,074 or 232,552 controls)
+GCST90018120	log_or	linear_0_1	1369	435866	PMID 33197388	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90029005	log_or	linear_0_1	92068	155263	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029006	log_or	linear_0_1	50563	195234	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029012	log_or	linear_0_1	131940	339001	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029015	log_or	linear_0_1	56930	412254	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029016	log_or	linear_0_1	9047	410559	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029017	log_or	linear_0_1	101894	359305	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029018	log_or	linear_0_1	48948	396917	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029019	log_or	linear_0_1	131837	345970	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029020	log_or	linear_0_1	19320	439959	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029021	log_or	linear_0_1	53645	411091	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029022	log_or	linear_0_1	23079	450624	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029023	log_or	linear_0_1	61480	390712	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029024	log_or	linear_0_1	19574	448724	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029029	log_or	linear_0_1	211634	241262	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029031	log_or	linear_0_1	64477	469888	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029032	log_or	linear_0_1	220067	311704	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029034	log_or	linear_0_1	137257	212975	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029035	log_or	linear_0_1	202383	311153	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90102618	log_or	linear_0_1	10203	173918	PMID 35835912	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102619	log_or	linear_0_1	5185	173918	PMID 35835912	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102620	log_or	linear_0_1	2041	173918	PMID 35835912	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102621	log_or	linear_0_1	4049	173918	PMID 35835912	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102622	log_or	linear_0_1	6154	173918	PMID 35835912	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90103632	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90103633	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90103634	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90103635	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90225516	log_or	linear_0_1	40282	98623	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225517	log_or	linear_0_1	23589	115171	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225518	log_or	linear_0_1	33331	105549	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225519	log_or	linear_0_1	38854	99911	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225520	log_or	linear_0_1	16693	122416	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225521	log_or	linear_0_1	40314	98699	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225522	log_or	linear_0_1	44438	94432	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225524	log_or	linear_0_1	1809	500672	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225525	log_or	linear_0_1	1909	500553	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225526	log_or	linear_0_1	3769	498711	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225527	log_or	linear_0_1	16079	486398	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225528	log_or	linear_0_1	21606	480868	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225529	log_or	linear_0_1	19596	482872	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225530	log_or	linear_0_1	2060	500421	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90243956	log_or	se_from_p	5065	21286	PMID 35507331; owner review, 27 December 2026 (#643)	rebuild:se_from_p: SNPTEST score per dataset, GWAMA fixed-effect IVW
+GCST90244553	log_hazard		530	164	PMID 36790221	rescale undo_sd: Cox; counts: estimated from SE
+GCST90244669	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90267361	log_or	neff_z_to_log_or	25008	337630	PMID 36525587; owner review, 27 December 2026 (#643)	rebuild:neff_z_to_log_or: METAL sample-size (Z) meta weighted by Neff
+GCST90267408	log_hazard		847	2800	PMID 37539667	rescale undo_sd: Cox, SNP x treatment; counts: paper
+GCST90267409	log_hazard		1085	2559	PMID 37539667	rescale undo_sd: Cox, SNP x treatment; counts: paper
+GCST90267410	log_hazard		850	92	PMID 37539667	rescale undo_sd: Cox, SNP x treatment; counts: paper
+GCST90267411	log_hazard		895	45	PMID 37539667	rescale undo_sd: Cox, SNP x treatment; counts: paper
+GCST90271688	log_or	linear_0_1	25724	113364	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271689	log_or	linear_0_1	24366	114893	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271690	log_or	linear_0_1	24907	114338	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271691	log_or	linear_0_1	59801	79366	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271692	log_or	linear_0_1	5812	132580	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271693	log_or	linear_0_1	30280	108685	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271694	log_or	linear_0_1	7909	131293	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271695	log_or	linear_0_1	58302	80853	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271696	log_or	linear_0_1	26378	112406	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271698	log_or	linear_0_1	167251	245947	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271699	log_or	linear_0_1	148697	273086	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271700	log_or	linear_0_1	114269	305279	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271701	log_or	linear_0_1	70165	347302	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271702	log_or	linear_0_1	156377	261878	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271703	log_or	linear_0_1	110416	301258	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271704	log_or	linear_0_1	73164	350646	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271705	log_or	linear_0_1	155337	268073	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271706	log_or	linear_0_1	160487	259920	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271707	log_or	linear_0_1	86527	328514	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271708	log_or	linear_0_1	95003	324460	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271709	log_or	linear_0_1	156903	262565	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90275041	log_or	linear_0_1	6623	26318	PMID 37235137	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90275044	log_or	linear_0_1	810	12804	PMID 37235137	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90275047	log_or	linear_0_1	3069	10641	PMID 37235137	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90275050	log_or	linear_0_1	2744	2873	PMID 37235137	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90295949	sd	se_from_p			PMID 38200128; owner review, 27 December 2026 (#643)	rebuild:se_from_p: SAIGE linear mixed model on rank-based inverse-normal TG:HDL-C; P adjusted by the LD score intercept
+GCST90295950	sd	se_from_p			PMID 38200128; owner review, 27 December 2026 (#643)	rebuild:se_from_p: SAIGE linear mixed model on rank-based inverse-normal TG:HDL-C; P adjusted by the LD score intercept
+GCST90295951	sd	se_from_p			PMID 38200128; owner review, 27 December 2026 (#643)	rebuild:se_from_p: SAIGE linear mixed model on rank-based inverse-normal TG:HDL-C; P adjusted by the LD score intercept
+GCST90295971	log_hazard		890	591	PMID 36780644; owner review, 26 December 2026 (#643)	rebuild from the same source: its rescaled SE is too large to store in place; Cox; counts paper
+GCST90320055	log_or		16321	743479	PMID 38671320	rescale undo_sd: SAIGE and REGENIE logistic; counts: source file
+GCST90320056	log_or		2193	740816	PMID 38671320	rescale undo_sd: SAIGE and REGENIE logistic; counts: source file
+GCST90320058	log_or		14627	738190	PMID 38671320	rescale undo_sd: SAIGE and REGENIE logistic; counts: source file
+GCST90320059	log_or		1841	736478	PMID 38671320	rescale undo_sd: SAIGE and REGENIE logistic; counts: source file
+GCST90320285	log_or		727	253	PMID 39232002	rescale undo_sd: logistic (PLINK), file gives odds ratios; counts: paper
+GCST90399869	log_or	linear_0_1	22420	118855	PMID 38977853	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90435353	log_or		19965	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435354	log_or		11835	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435355	log_or		4950	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435356	log_or		1908	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435357	log_or		669	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435358	log_or		424	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435359	log_or	se_from_p	206	386861	PMID 39948438; owner review, 27 December 2026 (#643)	rebuild:se_from_p: REGENIE Firth logistic: P Firth, SE Wald
+GCST90435360	log_or		315	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435361	log_or		196	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435362	log_or	se_from_p	80	386861	PMID 39948438; owner review, 27 December 2026 (#643)	rebuild:se_from_p: REGENIE Firth logistic: P Firth, SE Wald
+GCST90435363	log_or		180	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435364	log_or		520	386861	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435365	log_or		24214	519013	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435366	log_or		13924	519013	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435367	log_or		6239	519013	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435368	log_or		2302	519013	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435369	log_or		906	519013	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435370	log_or		546	519013	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435371	log_or	se_from_p_single_cohort	303	519013	PMID 39948438; owner review, 27 December 2026 (#643)	rebuild:se_from_p_single_cohort: METAL: IVW beta and SE; P from the P-value-based method; rows found in one cohort only (HetPVal = 1) carry that cohort's REGENIE Firth P with a Wald SE
+GCST90435372	log_or		393	519013	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435373	log_or	se_from_p_single_cohort	265	519013	PMID 39948438; owner review, 27 December 2026 (#643)	rebuild:se_from_p_single_cohort: METAL: IVW beta and SE; P from the P-value-based method; rows found in one cohort only (HetPVal = 1) carry that cohort's REGENIE Firth P with a Wald SE
+GCST90435374	log_or	se_from_p_single_cohort	123	519013	PMID 39948438; owner review, 27 December 2026 (#643)	rebuild:se_from_p_single_cohort: METAL: IVW beta and SE; P from the P-value-based method; rows found in one cohort only (HetPVal = 1) carry that cohort's REGENIE Firth P with a Wald SE
+GCST90435375	log_or		212	519013	PMID 39948438	rescale undo_sd: REGENIE logistic; counts: solved from the sample sizes
+GCST90435376	log_or	se_from_p_single_cohort	695	519013	PMID 39948438; owner review, 27 December 2026 (#643)	rebuild:se_from_p_single_cohort: METAL: IVW beta and SE; P from the P-value-based method; rows found in one cohort only (HetPVal = 1) carry that cohort's REGENIE Firth P with a Wald SE
+GCST90444391	log_or	linear_0_1	67848	57955	PMID 39237691	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90444392	log_or	linear_0_1	6625	57955	PMID 39237691	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90444393	log_or	linear_0_1	18225	57955	PMID 39237691	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90444394	log_or	linear_0_1	42998	57955	PMID 39237691	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90455659	log_hazard		2147	17528	PMID 41266372	rescale undo_sd: hazard ratio in BRCA carriers; counts: estimated from SE
+GCST90455660	log_hazard		756	12182	PMID 41266372	rescale undo_sd: hazard ratio in BRCA carriers; counts: estimated from SE
+GCST90455661	log_or		19883	378355	PMID 41266372	rescale undo_sd: logistic, combined with hazard ratios in BRCA carriers; counts: paper
+GCST90551833	log_or		10952	118065	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551834	log_or		7003	122014	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551835	log_or		9108	119909	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551836	log_or		3266	125751	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551837	log_or		10314	118703	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551839	log_or		3451	53526	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551840	log_or		2847	54130	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551841	log_or		4117	52860	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551842	log_or		1379	55598	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551843	log_or		3022	53955	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551845	log_or		7253	64787	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551846	log_or		4004	68036	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551847	log_or		4878	67162	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551848	log_or		1838	70202	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90551849	log_or		7090	64950	PMID 39979475	rescale undo_sd: REGENIE v1, binary trait; counts: estimated from SE
+GCST90568462	log_hazard		1390	2038	PMID 40746155	rescale undo_sd: Cox; counts: estimated from SE
+GCST90568463	log_hazard		3157	759	PMID 40746155	rescale undo_sd: Cox; counts: estimated from SE
+GCST90568464	log_hazard		4574	2778	PMID 40746155	rescale undo_sd: Cox; counts: estimated from SE
+GCST90568465	log_hazard		605	1180	PMID 40746155	rescale undo_sd: Cox; counts: estimated from SE
+GCST90568466	log_hazard		562	601	PMID 40746155	rescale undo_sd: Cox; counts: estimated from SE
+GCST90568467	log_hazard		1302	1821	PMID 40746155	rescale undo_sd: Cox; counts: estimated from SE
+GCST90572735	log_or	neff_z_to_log_or	20464	954921	PMID 40849414; owner review, 27 December 2026 (#643)	rebuild:neff_z_to_log_or: METAL weighted-sum scheme with Neff
+GCST90572736	log_or	neff_z_to_log_or	5963	588794	PMID 40849414; owner review, 27 December 2026 (#643)	rebuild:neff_z_to_log_or: METAL weighted-sum scheme with Neff
+GCST90572737	log_or	neff_z_to_log_or	3998	583468	PMID 40849414; owner review, 27 December 2026 (#643)	rebuild:neff_z_to_log_or: METAL weighted-sum scheme with Neff
+GCST90627758	log_or		6454	31541	PMID 41644669	rescale undo_sd: SAIGE or REGENIE logistic; counts: estimated from SE
+GCST90627773	log_or		5441	26131	PMID 41644669	rescale undo_sd: SAIGE or REGENIE logistic; counts: estimated from SE
+GCST90627994	log_or		17812	1081	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90627995	log_or		9634	504	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90627996	log_or		8178	577	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90627997	log_or		15509	3382	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90627998	log_or		8253	1883	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90627999	log_or		7256	1499	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628000	log_or		13560	5326	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628001	log_or		7262	2873	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628002	log_or		6298	2453	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628003	log_or		17967	922	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628004	log_or		9751	383	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628005	log_or		8216	539	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628006	log_or		17159	1727	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628007	log_or		9284	852	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628008	log_or		7875	875	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628009	log_or		9732	9149	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628010	log_or		5274	4858	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628011	log_or		4458	4291	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628012	log_or		16773	2108	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628013	log_or		9261	872	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628014	log_or		7512	1236	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628015	log_or		17228	1654	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628016	log_or		9332	801	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628017	log_or		7896	853	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628018	log_or		16876	2008	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628019	log_or		9407	727	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628020	log_or		7469	1281	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628021	log_or		12425	6458	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628022	log_or		6833	3301	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628023	log_or		5592	3157	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628024	log_or		17441	1439	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628025	log_or		9640	492	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628026	log_or		7801	947	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628027	log_or		17283	1597	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628028	log_or		9440	692	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90628029	log_or		7843	905	PMID 40593737	rescale undo_sd: logistic regression, correct v incorrect; counts: paper
+GCST90668049	log_or		1164	404647	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668050	log_or		1155	404656	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668051	log_or		559	405252	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668052	log_or		729	405082	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668053	log_or		60914	344897	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668054	log_or		36927	368884	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668055	log_or		27627	378184	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668056	log_or		23364	382447	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668057	log_or		16135	389676	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668058	log_or		11342	394469	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668059	log_or		9068	396743	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668060	log_or		15859	389952	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668061	log_or		9569	396242	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668062	log_or		9164	396647	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668063	log_or		10513	395298	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668064	log_or		5941	399870	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668065	log_or		3144	402667	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668066	log_or		3813	401998	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668067	log_or		606	405205	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: source file
+GCST90668068	log_or		350	405461	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: source file
+GCST90668069	log_or		373	405438	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: source file
+GCST90668070	log_or		27574	378237	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668071	log_or		20431	385380	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668072	log_or		19878	385933	PMID 40753274	rescale undo_sd: PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90672046	sd	per_genotype_sd			PMID 41325371; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd: SNPTEST per cohort, METAL meta-analysis; deposited beta = z/sqrt(N), SE = 1/sqrt(N); counts none
+GCST90704627	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90704629	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90704630	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90704632	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90704633	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90704638	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90704639	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90704640	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90809807	log_or	linear_0_1	1120	8113	PMID 41882355	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90809808	log_or	linear_0_1	1372	417877	PMID 41882355	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90809809	log_or	linear_0_1	4560	414689	PMID 41882355	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90827692	log_hazard		10055	40379	PMID 42017882	rescale undo_sd: Cox; Fine-Gray for the second; counts: estimated from SE
+GCST90827693	log_hazard		9696	40668	PMID 42017882; owner review, 26 December 2026 (#643)	rebuild from the same source: its rescaled SE is too large to store in place; Cox; Fine-Gray for the second; counts estimated from SE
+GCST90837378	log_or	se_from_p	263	12757	PMID 42634071; owner review, 27 December 2026 (#643)	rebuild:se_from_p: REGENIE logistic, Firth correction for p<0.01

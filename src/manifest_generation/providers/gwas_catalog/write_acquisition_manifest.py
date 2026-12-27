@@ -47,8 +47,10 @@ import yaml
 
 from manifest_generation.acquisition_manifest import (
     ACQUISITION_MANIFEST,
+    REPAIR_PARAMETERS,
     load_acquisition_manifest,
     pass_lineage_path,
+    repair_parameters_text,
 )
 from manifest_generation.connector_tsv import write_connector
 from manifest_generation.source_inventory import (
@@ -325,6 +327,12 @@ def read_repair_records(path: Path) -> dict[str, tuple[Path, dict[str, Any]]]:
     return records
 
 
+def _repair_parameters(record: Mapping[str, Any]) -> str:
+    """The record's ``repair_parameters`` cell: its case fraction and expected effective N, or blank."""
+    parameters = {name: record[name] for name in REPAIR_PARAMETERS if record.get(name) is not None}
+    return repair_parameters_text(parameters) if parameters else ""
+
+
 def _require_repair_of(row: dict[str, str], repair: dict[str, Any]) -> None:
     """Refuse a repair that was not made from the download this manifest keeps.
 
@@ -377,7 +385,7 @@ def write_from_passes(
         raise InventoryError(f"repair records for Analyses not acquired: {', '.join(unknown[:5])}")
     columns = [canonical for _, canonical in COLUMN_MAP]
     if repair_records:
-        columns += ["original_location", "original_sha256", "reformat_tool", "fault", "repair"]
+        columns += ["original_location", "original_sha256", "reformat_tool", "fault", "repair", "repair_parameters"]
     rows = []
     for row in merged:
         canonical = {name: row[column] for column, name in COLUMN_MAP}
@@ -392,6 +400,9 @@ def write_from_passes(
                 "original_sha256": repair["source_sha256"],
                 "reformat_tool": f"{repair['repair_tool']} {repair['repair_tool_version']}",
                 "fault": repair["fault"], "repair": repair["repair"],
+                # What the copy was made with, bound to it by its sha256 (#643): generation compares it
+                # with the reviewed counts, so a copy made with other counts is never built under them.
+                "repair_parameters": _repair_parameters(repair),
             })
         rows.append(canonical)
     out = Path(out)

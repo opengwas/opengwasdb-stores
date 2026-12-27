@@ -257,6 +257,14 @@ class ReleaseConfig:
     #: ``resolver`` (#557): the resolver the release's records come from, or
     #: ``None`` for the pinned engine with the build's Variant Reference.
     resolver: DeclaredResolver | None = None
+    #: The reviewed per-Analysis effect scales (``release_policy.effect_scale_decisions``,
+    #: ADR 0046 §9, #643), or ``None``: every Analysis takes its method tier's scale.
+    effect_scale_decisions_path: Path | None = None
+    #: The reviewed decisions that settle a Resolution Record's ``hits_disagree``
+    #: (``release_policy.hits_decisions``, opengwasdb ADR 0124, #643), or ``None``.
+    hits_decisions_path: Path | None = None
+    #: The owner's removals (``release_policy.reviewed_exclusions``, #643), or ``None``.
+    reviewed_exclusions_path: Path | None = None
 
     # -- what preflight reads ---------------------------------------------------
 
@@ -322,6 +330,7 @@ RELEASE_POLICY_OPTIONAL = (
     "maf_filter_exempt_genotyping_technologies", "maf_filter_exempt_analyses",
     "effect_placeholder_exclusions", "keep_unassigned_ancestry_as_warning",
     "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed", "case_count_overrides",
+    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions",
 )
 RESOURCE_REQUIRED = ("resource_id", "kind", "location")
 RESOURCE_OPTIONAL = (
@@ -888,6 +897,15 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         ),
         case_count_overrides_path=_optional_path(
             policy, "case_count_overrides", _where(path, "release_policy"), repo_root
+        ),
+        effect_scale_decisions_path=_optional_path(
+            policy, "effect_scale_decisions", _where(path, "release_policy"), repo_root
+        ),
+        hits_decisions_path=_optional_path(
+            policy, "hits_decisions", _where(path, "release_policy"), repo_root
+        ),
+        reviewed_exclusions_path=_optional_path(
+            policy, "reviewed_exclusions", _where(path, "release_policy"), repo_root
         ),
         maf_threshold_overrides_path=_maf_threshold_overrides_path(
             policy, maf_threshold, _where(path, "release_policy"), repo_root

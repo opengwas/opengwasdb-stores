@@ -362,12 +362,18 @@ rows, was tolerated by name until #478 re-emitted it with CURIEs.
 | `imputation_score_kind` | No | `imputation_info` or `imputation_r2`. Manifest Generation's rules reject any other non-empty value. |
 | `imputation_score_provenance` | No | Independent provider semantic evidence (for example a provider data dictionary) for the declared column. A header guess, the column name itself, or MAF/EAF is not provenance. |
 | `maf_threshold` | No | Optional per-Analysis MAF floor in `[0, 0.5]`; `0` disables filtering and literal `NaN` means no MAF filter. A numeric value is emitted only on resolver evidence: the record reports a usable `maf_state` (`disabled` for an explicit zero, `filtered` for a positive floor) and the per-Analysis fingerprint still binds the same value. Every other Analysis -- no configured default, a MAF-exempt genotyping technology, a legacy record without the diagnostics, or a changed fingerprint -- emits literal `NaN`. The frequency is the reader's `af_alt` (GWAS-SSF `effect_allele_frequency`); `MAF = min(af, 1 - af)`. A row whose `af` is missing, non-finite or outside `[0, 1]` is retained, not dropped. Manifest Generation's rules reject any non-`NaN` value outside `[0, 0.5]`. This value alone does not imply any variants were filtered. Omission remains valid for older bundles. |
+| `eaf_source` | No | Whose allele frequencies the Analysis's source holds (opengwasdb ADR 0123, #643): `study`, or `reference_panel` for a source some or all of whose frequencies are the LD panel's (#640): a file `panel-frequency` filled wholly, and one it completed with `--fill-gaps`, which keeps the frequencies the file reports (marked `reported`) and takes the panel's for the rest. The engine records only these two values, so a partly filled file is never the study's own, and is treated exactly as a wholly filled one. A blank cell, and a bundle without the column, mean `study`. Manifest Generation writes the column only when some row is `reference_panel` (read from the `<id>.frequency.json` record beside its file), so every other bundle is what it was. A `reference_panel` row's Assigned Ancestry is its publication's (`source_superpopulation`), its `ancestry_assignment_method` is `source_trusted_no_af` (never `af_assigned`: its frequencies cannot test its ancestry), an SD estimated from frequency is `estimated_from_reference_maf`, and a wholly filled file's `maf_threshold` is the 1% observed floor (`0.01`) unless `release_policy.maf_threshold_overrides` gives another; a `--fill-gaps` file keeps the release's ordinary floor (owner's decision, 27 December 2026; ADR 0046 §8). A repaired copy of a filled file is `reference_panel` too: the record beside its original, which the copy's Acquisition Manifest lineage names by checksum, says so. The resolver manifest carries `eaf_source` and `assigned_ancestry` for the same rows, and `opengwasdb validate` fails a contradicting row (`analyses.eaf_source`) and warns on a panel row (`eaf_orientation.panel_frequencies`). |
 | `p_value_test` | No | The test the Analysis's source `p_value` comes from, one of `wald_1df`, `joint_2df` or `mr_mega` (opengwasdb ADR 0085, #371, #510). Every bundle Manifest Generation emits from #563 carries it, from `release_policy.p_value_tests`: a listed Analysis takes its reviewed value and an unlisted one is `wald_1df`. The derived build manifest keeps the column, so every builder that checks effect consistency reads it: `joint_2df` skips the check (`skipped: joint_test_p_value`), `mr_mega` refuses the Analysis unread, and `wald_1df` is checked. The column is optional in a build manifest, where a blank cell is checked as `wald_1df`, so a bundle emitted before it builds as it did. |
 | `effect_consistency` | Store only | The build's check of each stored z against its source's own p-value (opengwasdb spec §7a, §9.2, #510): `passed` or `skipped` on every row, never written as `refused` (validation fails a release that records it). All five `effect_consistency*` columns are present on a Store built since #510 and absent on one built before; a bundle never carries them. |
 | `effect_consistency_reason` | Store only | When `skipped`, one of `no_source_p_value`, `all_se_from_p_value`, `too_few_rows` or `joint_test_p_value`; blank on a pass. |
 | `effect_consistency_median_abs_delta` | Store only | A finite float: the median \|log10 p implied by beta/se − log10 p reported\|; blank when skipped. |
 | `effect_consistency_median_delta` | Store only | A finite float: the median signed difference; blank when skipped. |
 | `effect_consistency_n` | Store only | A positive integer: the source rows the medians were taken over; blank when skipped. |
+| `effect_consistency_n_hits_z`, `effect_consistency_n_hits_p` | Store only | The source rows significant at 5e-8 by beta/SE and by the source's own P (opengwasdb ADR 0124, #643); blank when not scanned. These six scan columns and `se_from_p_value` are present on a Store built by an engine that writes them and absent on an older one; a bundle never carries them, and a splice keeps a blank cell blank. |
+| `effect_consistency_n_z_only_far`, `effect_consistency_n_p_only_far` | Store only | Of those, the rows significant by one test whose other test is far from it; blank when not scanned. |
+| `effect_consistency_n_rows_scanned` | Store only | The usable source rows the scan read; blank when not scanned. |
+| `effect_consistency_hits_disagree` | Store only | `true` or `false`: whether the Top Hits by beta/SE and by P disagree. Manifest Generation holds an Analysis whose Resolution Record says `true` (`diagnostics.effect_consistency.hits_disagree`) unless `release_policy.hits_decisions` lists it ([exclusions sidecar](#exclusions-sidecar), `hits_disagree_unreviewed`); a build of a kept one warns `effect_consistency.hits_disagreement`. |
+| `se_from_p_value` | Store only | The fraction of scanned rows whose SE was derived from P; blank when not scanned or not recorded. |
 | `exclude_from_build` | No | `true` only for rows retained for audit but intentionally skipped by the build. The registry honours it at build time: it materialises a derived build manifest (`<artifact-root>/<store-id>/work/analyses.tsv`) with every `true` row removed and points the builder at that, so `opengwasdb` never sees an excluded row. The row itself stays in the committed bundle, with its `inclusion_reason`, as the audit record of why the Analysis is absent. See [ADR 0025](adr/0025-registry-filters-excluded-analyses.md). |
 | `ancestry_prop_*` | No | Optional family of columns for estimated reference ancestry proportions. |
 
@@ -1355,7 +1361,7 @@ reason. The same reason is carried in the excluded `analyses.tsv` row's
 | `source_analysis_id` | No | Upstream analysis identifier. |
 | `study_design` | No | The frozen inventory's `study_design`. |
 | `category` | Yes | `ancestry`, `orientation`, `effect_scale`, `resolution`, `metadata`, or `store_composition`. |
-| `reason` | Yes | Controlled vocabulary: `resolution_failed`, `effect_consistency_refused` (the resolver measured the stored z against the source's own p-value and refused it, `diagnostics.effect_consistency.refused`; opengwasdb#510, [ADR 0069](https://github.com/opengwas/opengwasdb/blob/main/docs/adr/0069-refuse-an-effect-that-contradicts-its-sources-p-value.md); it is the reason a build's `effect_consistency=refused` error says to exclude by), `ancestry_unassigned`, `ancestry_not_eur`, `orientation_failure`, `sd_no_reference_resource_for_ancestry`, `sd_no_qualifying_evidence`, `sd_no_usable_sample_size`, `sd_failed`, `missing_sample_size`, `missing_case_control_counts`, `no_build_eligible_rows`, `effect_placeholder_rows` (a reviewed listing of Analyses whose source writes unestimated effects as a `±2.2e-308` placeholder with `standard_error` 0), or `not_maf_filtered` (an otherwise admissible Analysis with no applied MAF floor while `store_composition.require_maf_filtered` is on; [ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)). |
+| `reason` | Yes | Controlled vocabulary: `resolution_failed`, `effect_consistency_refused` (the resolver measured the stored z against the source's own p-value and refused it, `diagnostics.effect_consistency.refused`; opengwasdb#510, [ADR 0069](https://github.com/opengwas/opengwasdb/blob/main/docs/adr/0069-refuse-an-effect-that-contradicts-its-sources-p-value.md); it is the reason a build's `effect_consistency=refused` error says to exclude by), `ancestry_unassigned`, `ancestry_not_eur`, `orientation_failure`, `sd_no_reference_resource_for_ancestry`, `sd_no_qualifying_evidence`, `sd_no_usable_sample_size`, `sd_failed`, `missing_sample_size`, `missing_case_control_counts`, `no_build_eligible_rows`, `effect_placeholder_rows` (a reviewed listing of Analyses whose source writes unestimated effects as a `±2.2e-308` placeholder with `standard_error` 0), `hits_disagree_unreviewed` (category `resolution`: the Resolution Record says its Top Hits by beta/SE and by P disagree, its `detail` gives the record's `n_hits_z`, `n_hits_p`, `n_z_only_far`, `n_p_only_far` and `n_rows_scanned`, and no `release_policy.hits_decisions` row settles it; opengwasdb ADR 0124, #643), `hits_not_measured` (category `resolution`: the record lacks those counts and is not the record the published Analysis was admitted on, matched by `fingerprint_digest` against the Resolution Receipts the release and its Increments name; its `detail` names the build and the missing fields; #643), `reviewed_exclusion` (category `review`: `release_policy.reviewed_exclusions` lists it, the owner's removal, its `detail` the reason and the review that decided it; #643), or `not_maf_filtered` (an otherwise admissible Analysis with no applied MAF floor while `store_composition.require_maf_filtered` is on; [ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)). |
 | `detail` | No | The concrete evidence (assigned ancestry, gate reason, resolver error, missing field). |
 | `resolver_status` | No | The resolver record's status (`success`, `controlled_failure`, or `missing`). |
 | `exclude_from_build` | Yes | Always `true`; the exclusion is enforced at build time per [ADR 0025](adr/0025-registry-filters-excluded-analyses.md). |
@@ -1364,8 +1370,8 @@ Nine of these reasons are written by an exclusion Quality Check (see the
 [Quality Check sidecar](#quality-check-sidecar)): `no_build_eligible_rows`,
 `effect_placeholder_rows`, `orientation_failure`, the Assigned Ancestry check's
 `ancestry_unassigned` and `ancestry_not_eur`, and the four `sd_*` reasons. The
-other five are release policy, with no measurement to test:
-`resolution_failed` (no Resolution Record), `effect_consistency_refused` (a Resolution Record whose own measurement is a refusal, kept apart so a reviewer can exclude by it), `missing_sample_size` and
+other six are release policy, with no measurement to test:
+`resolution_failed` (no Resolution Record), `effect_consistency_refused` (a Resolution Record whose own measurement is a refusal, kept apart so a reviewer can exclude by it), `hits_disagree_unreviewed` (a disagreement the owner has not reviewed), `hits_not_measured` (a Resolution Record without the Top Hits counts: not measured is never a pass, and a hits decision does not admit it. Only the record the published Analysis was admitted on, by its fingerprint, stands without them; an older engine's record for an Analysis new to the Store is held), `missing_sample_size` and
 `missing_case_control_counts` (candidate-table metadata), and the Store
 Composition Rule's `not_maf_filtered` ([ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)).
 
@@ -1498,6 +1504,43 @@ the shared filter does not write, so the same files give the same bytes.
 | `suggestive_leads` | Yes | Suggestive leads kept. |
 | `qc_panel_rows` | Yes | Rows kept at QC-panel positions. |
 | `output_file`, `output_bytes`, `checksum_algorithm`, `checksum` | Yes | The filtered file, as the Acquisition Manifest records it. |
+
+### Source-repairs sidecar
+
+Path: `sidecars/source_repairs.tsv` (ADR 0046 §9, #643). One row per Analysis
+of the Selection whose file is a repaired copy, from its Acquisition Manifest
+lineage, named by the Store's `analysis_id`; written only when one is, so every
+other bundle carries what it did. `bundle.check()` holds each row to
+`analyses.tsv`: the Analysis is a row, named once, with a repair and the
+original's checksum, and `sha256` is that row's `checksum`. A row of a counted repair
+(`linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`) must
+record the `parameters` its copy was made with.
+
+An Increment carries the rows of its own Analyses that read a repaired copy,
+held to its rows the same way. Its fold appends them, and creates the file in a
+bundle that has none; a replaced Analysis's old row goes, so a replacement from
+an unrepaired source takes its Analysis out of the record. A repair published
+through an Increment therefore leaves the bundle as rebuildable as a fresh
+generation.
+A forced rebuild of a release that `opengwasdb rescale-effects` corrected by
+`linear_0_1` goes ahead only when the corrected Analysis's row reads the copy
+this sidecar names (`ogstores.amendment`): its file holds the 0/1 effects
+otherwise, and the rebuild would store SEs `1/(k(1-k))` times too small under
+the corrected labels. The copy's recorded case fraction must also be the one
+the row's `n_cases` and `n_controls` give: a copy made with other counts
+(GCST90029031's first, k 0.414 where the approved counts give 0.121) would
+store effects on another scale than the counts beside them. Manifest
+Generation makes the same comparison with `release_policy.effect_scale_decisions`
+before it resolves the Analysis.
+
+| Field | Required | Description |
+|---|---:|---|
+| `analysis_id` | Yes | Registry Analysis ID matching `analyses.tsv`. |
+| `repair` | Yes | The repair (`source_repair.REPAIRS`): `se_from_p`, `se_from_p_single_cohort`, `per_genotype_sd`, `linear_0_1` or `neff_z_to_log_or`. |
+| `fault` | Yes | The reviewed fault it corrects. |
+| `original_sha256` | Yes | The original file's checksum. |
+| `sha256` | Yes | The repaired copy's checksum: the row's `checksum`. |
+| `parameters` | For the counted repairs: `linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised` and `per_genotype_sd_lmor` | What the copy was made with, one canonical JSON object from its Acquisition Manifest `repair_parameters`: `case_fraction`, and for `neff_z_to_log_or` also `neff_expected` (4Nk(1-k)). Blank for the other repairs. |
 
 ### General derivation sidecar
 

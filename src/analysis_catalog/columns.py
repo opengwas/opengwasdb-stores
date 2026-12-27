@@ -86,6 +86,11 @@ STORE_ANALYSIS_COLUMNS: dict[str, str] = {
     "observed_maf_floor": "REAL",
     "n_loci_5e8": "INTEGER",
     "n_unclumped_5e8": "INTEGER",
+    # Where the Analysis's frequencies came from, `study` or `reference_panel` (some or all
+    # the LD panel's), and the fraction of its scanned rows with a P value whose SE was derived
+    # from P (opengwasdb ADRs 0123, 0124; #643). The effect-consistency scan counts stay in the Store.
+    "eaf_source": "TEXT",
+    "se_from_p_value": "REAL",
 }
 
 # Release Manifest columns the built release decides, so its own analyses.tsv

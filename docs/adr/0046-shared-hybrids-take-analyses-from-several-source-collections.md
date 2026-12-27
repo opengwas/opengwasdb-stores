@@ -140,6 +140,13 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   An Analysis whose direction is contradicted stays out. One with nothing to compare is admitted
   with `eaf_orientation = unverified`, never `passed`.
 - The observed MAF floor is set explicitly at 1%, not derived from the panel's frequencies.
+  **Owner's decision, 27 December 2026:** only a file with no frequencies of its own takes the 1%
+  floor. A file `panel-frequency --fill-gaps` completed, which keeps the frequencies it reports and
+  takes the panel's for the rest, keeps the release's ordinary floor (0.5% for OGS-00011). The
+  frequency record's `fill_gaps` tells the two apart; both are `reference_panel`.
+- A repaired copy of a filled file keeps the panel's marker. Its record sits beside the filled
+  original, so generation follows the repair's lineage checksum by checksum: the copy's checksum,
+  the original's that its Acquisition Manifest lineage names, and the record that names that one.
 - **An excluded audit row may be re-admitted** by an Increment that names it, says what changed
   and carries its new evidence. The old row and its reason stay in the increment's record. The
   bundle still holds one row per `analysis_id`. A row dropped as a defect is not covered.

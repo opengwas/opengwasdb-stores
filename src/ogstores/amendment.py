@@ -1018,10 +1018,11 @@ def refuse_changed_bundles(
     if rescaled:
         listed = "\n".join(f"  {line}" for line in rescaled)
         raise AmendmentError(
-            "Refusing to rebuild: these releases carry an accepted effect-scale correction (ADR 0046 §10), which "
-            "the bundle's rows record but its sources and Build Recipe do not apply. A rebuild would store their "
-            f"effects on the scale the correction undid, under the corrected labels:\n{listed}\n"
-            "Nothing was written. A rebuild waits until the generator applies the reviewed table."
+            "Refusing to rebuild: these releases carry an accepted effect-scale correction (ADR 0046 §10) that "
+            "the bundle's rows and sources do not apply. A rebuild would store their effects on the scale the "
+            f"correction undid, under the corrected labels:\n{listed}\n"
+            "Nothing was written. A rebuild waits until the bundle is generated under "
+            "release_policy.effect_scale_decisions from the repaired sources (ADR 0046 §9)."
         )
     if changes:
         listed = "\n".join(f"  {change}" for change in changes)
@@ -1036,15 +1037,121 @@ def refuse_changed_bundles(
     return frozenset(deferred)
 
 
+#: The bundle's record of the repaired sources its rows read (ADR 0046 §9), written by Manifest
+#: Generation (``candidate_workflow.SOURCE_REPAIRS_SIDECAR``) when any Analysis reads one.
+SOURCE_REPAIRS_SIDECAR = bundle_module.SOURCE_REPAIRS_SIDECAR
+#: The rescale bases whose factor is in the source's bytes, so only a repaired copy applies it.
+#: ``undo_sd`` and ``label_only`` are applied by the rows' scale columns alone: the build divides by
+#: ``original_sd`` only when a row gives one.
+_REPAIRED_BASES = frozenset({"linear_0_1"})
+
+
 def _rescaled_releases(b: Bundle) -> list[str]:
-    """Each accepted effect-scale correction the bundle's Validation Record carries, named for a refusal."""
+    """Each accepted effect-scale correction the bundle's inputs do not apply, named for a refusal.
+
+    A rebuild applies a correction when, for every Analysis it rescaled that the bundle still
+    builds, the row's scale columns are those the correction left, and a basis whose factor is
+    in the source's bytes (``linear_0_1``) reads the copy repaired for it: ``source_repairs.tsv``
+    names that repair, and the bytes it names are the row's ``checksum``.
+    """
     from ogstores.correction_review import CorrectionReviewRefused, effect_scale_history
+    record = b.validation if isinstance(b.validation, Mapping) else None
     try:
-        history = effect_scale_history(b.validation if isinstance(b.validation, Mapping) else None)
+        history = effect_scale_history(record)
     except CorrectionReviewRefused as exc:
         return [f"{b.store_id}: {exc}"]
-    return [f"{b.store_id}: {entry.get('release_id')} rescaled {len(entry.get('rescaled') or [])} Analyses from "
-            f"{(entry.get('table') or {}).get('path')}" for entry in history]
+    if not history:
+        return []
+    try:
+        rows = _built_rows(b.analyses_path)
+        repairs = _source_repairs(b.root / SOURCE_REPAIRS_SIDECAR)
+    except (OSError, ValueError) as exc:
+        return [f"{b.store_id}: {exc}"]
+    corrected: dict[str, dict[str, str]] = {}
+    bases: dict[str, dict[str, Any]] = {}
+    origin: dict[str, Mapping[str, Any]] = {}
+    for entry in history:
+        for item in entry.get("rescaled") or []:
+            if not isinstance(item, Mapping):
+                continue
+            analysis_id = str(item.get("analysis_id"))
+            corrected.setdefault(analysis_id, {}).update({str(k): str(v) for k, v in (item.get("to") or {}).items()})
+            bases.setdefault(analysis_id, {})[str(item.get("basis"))] = item.get("factor")
+            origin[analysis_id] = entry
+    unapplied: dict[int, list[str]] = {}
+    for analysis_id in sorted(corrected):
+        row = rows.get(analysis_id)
+        if row is None:
+            continue  # the bundle no longer builds it
+        reason = _unapplied(analysis_id, row, corrected[analysis_id], bases[analysis_id], repairs.get(analysis_id))
+        if reason:
+            unapplied.setdefault(id(origin[analysis_id]), []).append(reason)
+    lines = []
+    for entry in history:
+        reasons = unapplied.get(id(entry))
+        if reasons:
+            lines.append(
+                f"{b.store_id}: {entry.get('release_id')} rescaled {len(entry.get('rescaled') or [])} Analyses from "
+                f"{(entry.get('table') or {}).get('path')}; the bundle does not apply it to {len(reasons)}: "
+                + "; ".join(reasons[:5]) + ("; ..." if len(reasons) > 5 else "")
+            )
+    return lines
+
+
+def _unapplied(analysis_id: str, row: Mapping[str, str], to: Mapping[str, str], bases: Mapping[str, Any],
+               repair: Mapping[str, str] | None) -> str:
+    """Why a rebuild from this row would not give what the correction gave, or blank."""
+    differ = sorted(k for k, v in to.items() if k in row and row[k] != v)
+    if differ:
+        return f"{analysis_id}'s row has " + ", ".join(f"{k}={row[k]!r} (corrected: {to[k]!r})" for k in differ)
+    for basis in sorted(set(bases) & _REPAIRED_BASES):
+        rescaled = f"{analysis_id} was rescaled by {basis} (x{_factor(bases[basis])})"
+        if repair is None or repair.get("repair") != basis:
+            return f"{rescaled}, and {SOURCE_REPAIRS_SIDECAR} names no {basis} copy of its source"
+        if repair.get("sha256") != row.get("checksum"):
+            return f"{rescaled}, and its row reads {row.get('checksum')!r}, not the {basis} copy {repair.get('sha256')!r}"
+        # The copy's factor is its own case fraction's: it must be the one the row's counts give (#643).
+        if not repair.get("parameters"):
+            return f"{rescaled}, and its {basis} copy records no parameters to hold to the row's counts"
+        try:
+            recorded = bundle_module.parse_repair_parameters(repair["parameters"])
+        except ValueError as exc:
+            return f"{rescaled}, and its {basis} copy's {exc}"
+        differs = bundle_module.repair_parameters_differences(
+            basis, recorded, row.get("n_cases", ""), row.get("n_controls", ""))
+        if differs is None:
+            return f"{rescaled}, and its row has no positive case and control counts to hold the copy to"
+        if differs:
+            return (f"{rescaled}, and its {basis} copy was made with {'; '.join(differs)} as its row's counts "
+                    f"{row.get('n_cases')} and {row.get('n_controls')} give")
+    return ""
+
+
+def _factor(value: Any) -> str:
+    try:
+        return f"{float(value):.4g}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _built_rows(path: Path) -> dict[str, dict[str, str]]:
+    """The bundle's ``analyses.tsv`` rows it builds, by id."""
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        return {r["analysis_id"]: r for r in reader
+                if (r.get("exclude_from_build") or "").strip().lower() not in {"true", "1", "yes"}}
+
+
+def _source_repairs(path: Path) -> dict[str, dict[str, str]]:
+    """``source_repairs.tsv`` by id, or nothing when the bundle reads no repaired source."""
+    if not path.is_file():
+        return {}
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        missing = {"analysis_id", "repair", "sha256"} - set(reader.fieldnames or ())
+        if missing:
+            raise ValueError(f"{SOURCE_REPAIRS_SIDECAR} lacks {', '.join(sorted(missing))}")
+        return {r["analysis_id"]: r for r in reader}
 
 
 __all__ = [

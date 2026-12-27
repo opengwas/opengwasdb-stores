@@ -23,6 +23,7 @@ import contextlib
 import csv
 import functools
 import io
+import json
 import os
 import re
 import shutil
@@ -2592,16 +2593,25 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.assertEqual(published["correction"]["after_increments"], 1)
         self.assertEqual(amendment.membership_changes(self.load(), self.artifacts), [])
 
-    def test_a_forced_rebuild_of_a_rescaled_release_is_refused_by_name(self) -> None:
+    def test_a_forced_rebuild_of_a_rescaled_release_is_refused_by_name_until_its_rows_apply_it(self) -> None:
         self.build()
         amendment.refuse_changed_bundles([STORE_ID], registry_root=self.registry, artifact_root=self.artifacts,
                                          forced=[STORE_ID])
         self.publish()
+        # undo_sd is in the rows alone: log odds with no SD, as the correction left them.
+        amendment.refuse_changed_bundles([STORE_ID], registry_root=self.registry, artifact_root=self.artifacts,
+                                         forced=[STORE_ID])
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        reader = csv.DictReader(io.StringIO(text), delimiter="\t")
+        before = {k: v for k, v in A1_BEFORE.items() if k != "original_sd_dispersion"}
+        rows = [{**r, **before} if r["analysis_id"] == "A1" else r for r in reader]
+        (self.root / "analyses.tsv").write_text(store_table(rows, tuple(reader.fieldnames or ())), encoding="utf-8")
         with self.assertRaises(amendment.AmendmentError) as caught:
             amendment.refuse_changed_bundles([STORE_ID], registry_root=self.registry, artifact_root=self.artifacts,
                                              forced=[STORE_ID])
         self.assertIn(RESCALED_ID, str(caught.exception))
         self.assertIn("corrections/effect-scale-20261227.tsv", str(caught.exception))
+        self.assertIn("original_sd='2.5' (corrected: '')", str(caught.exception))
 
     def serving_invocation(self) -> Any:
         from ogstores import paths, release
@@ -2659,6 +2669,98 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
 
     def load(self) -> bundle.Bundle:
         return bundle.load(STORE_ID, registry_root=self.registry)
+
+
+class TestARebuildOfGCST90029005(unittest.TestCase):
+    """A forced rebuild of a rescaled release waits until its bundle applies the correction (ADR 0046 §9-10).
+
+    GCST90029005 is BOLT-LMM on a 0/1 trait with 92,068 cases of 247,331: `rescale-effects` multiplied its
+    effects by 1/(k(1-k)) = 4.279 to make log odds. Its file holds the 0/1 effects, so a rebuild from it under
+    the corrected labels would store SEs 4.279 times too small; only its linear_0_1 copy holds log odds.
+    """
+
+    ID = "GCST90029005"
+    ORIGINAL = "d690245f33159c59f10d5a27a1ae548264e063cd4b26f661ecad71af4b33d300"
+    REPAIRED = "5" * 64
+    TO = {"stored_effect_scale": "log_or", "original_effect_scale": "log_or", "original_sd": "",
+          "original_sd_method": "binary_trait", "original_sd_dispersion": "", "sample_size_kind": "case_control",
+          "n_cases": "92068", "n_controls": "155263"}
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(temporary.cleanup)
+        self.registry = Path(temporary.name) / "stores"
+        self.registry.mkdir()
+        k = 92068 / (92068 + 155263)
+        self.factor = 1 / (k * (1 - k))
+        self.assertAlmostEqual(self.factor, 4.279, places=3)
+        corrected = {**row(self.ID), **{c: v for c, v in self.TO.items() if c != "original_sd_dispersion"},
+                     "sample_size": "247331", "checksum": self.ORIGINAL, REASON_COLUMN: ""}
+        self.root = write_hybrid_bundle(self.registry, rows=[corrected, {**row("A2"), "original_sd": "",
+                                        "n_cases": "", "n_controls": "", REASON_COLUMN: ""}],
+                                        columns=SCALE_BUNDLE_COLUMNS)
+        record = yaml.safe_load((self.root / "validation.yaml").read_text(encoding="utf-8"))
+        record[correction_review.EFFECT_SCALE_HISTORY] = [{
+            "release_id": RESCALED_ID, "table": {"path": "corrections/effect-scale-20261227.tsv", "sha256": "c" * 64},
+            "rescaled": [{"analysis_id": self.ID, "basis": "linear_0_1", "factor": self.factor,
+                          "from": {"stored_effect_scale": "sd", "original_sd": "0.483403"}, "to": dict(self.TO)}]}]
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")
+
+    def refusal(self) -> str | None:
+        try:
+            amendment.refuse_changed_bundles([STORE_ID], registry_root=self.registry,
+                                             artifact_root=self.registry.parent / "artifacts", forced=[STORE_ID])
+        except amendment.AmendmentError as exc:
+            return str(exc)
+        return None
+
+    def set_checksum(self, checksum: str) -> None:
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        reader = csv.DictReader(io.StringIO(text), delimiter="\t")
+        rows = [{**r, "checksum": checksum} if r["analysis_id"] == self.ID else r for r in reader]
+        (self.root / "analyses.tsv").write_text(store_table(rows, tuple(reader.fieldnames or ())), encoding="utf-8")
+
+    def record_repair(self, repair: str, sha256: str, case_fraction: float | None = 92068 / 247331) -> None:
+        parameters = json.dumps({"case_fraction": case_fraction}) if case_fraction is not None else ""
+        (self.root / "sidecars").mkdir(exist_ok=True)
+        (self.root / amendment.SOURCE_REPAIRS_SIDECAR).write_text(
+            "analysis_id\trepair\tfault\toriginal_sha256\tsha256\tparameters\n"
+            f"{self.ID}\t{repair}\teffect_on_0_1_scale\t{self.ORIGINAL}\t{sha256}\t{parameters}\n", encoding="utf-8")
+
+    def test_from_its_original_file_the_rebuild_is_refused_with_its_factor(self) -> None:
+        found = self.refusal()
+        self.assertIsNotNone(found)
+        self.assertIn(f"{self.ID} was rescaled by linear_0_1 (x4.279)", found)
+        self.assertIn("names no linear_0_1 copy", found)
+
+    def test_a_repair_record_for_other_bytes_does_not_lift_it(self) -> None:
+        self.record_repair("linear_0_1", self.REPAIRED)
+        self.assertIn(f"not the linear_0_1 copy '{self.REPAIRED}'", self.refusal() or "")
+        self.set_checksum(self.REPAIRED)
+        self.record_repair("se_from_p", self.REPAIRED)
+        self.assertIn("names no linear_0_1 copy", self.refusal() or "")
+
+    def test_from_its_linear_0_1_copy_under_the_corrected_columns_it_is_let_through(self) -> None:
+        self.set_checksum(self.REPAIRED)
+        self.record_repair("linear_0_1", self.REPAIRED)
+        self.assertIsNone(self.refusal())
+
+    def test_a_copy_made_with_other_counts_than_its_row_does_not_lift_it(self) -> None:
+        """GCST90029031's first copy took k = 0.414 where the approved counts give 0.121, so its effects
+        would be 56% too small under them; the gate compares the copy's k with the row's counts (#643)."""
+        self.set_checksum(self.REPAIRED)
+        self.record_repair("linear_0_1", self.REPAIRED, case_fraction=0.413837911)
+        self.assertIn("case_fraction 0.413838, not 0.372246", self.refusal() or "")
+        self.record_repair("linear_0_1", self.REPAIRED, case_fraction=None)
+        self.assertIn("records no parameters", self.refusal() or "")
+
+    def test_an_analysis_the_bundle_no_longer_builds_needs_nothing(self) -> None:
+        text = (self.root / "analyses.tsv").read_text(encoding="utf-8")
+        reader = csv.DictReader(io.StringIO(text), delimiter="\t")
+        rows = [{**r, "exclude_from_build": "true", "inclusion_reason": "excluded: remove: owner"}
+                if r["analysis_id"] == self.ID else r for r in reader]
+        (self.root / "analyses.tsv").write_text(store_table(rows, tuple(reader.fieldnames or ())), encoding="utf-8")
+        self.assertIsNone(self.refusal())
 
 
 class TestTheTopHitTierRead(unittest.TestCase):

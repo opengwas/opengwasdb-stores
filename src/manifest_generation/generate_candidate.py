@@ -75,6 +75,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shlex
@@ -93,6 +94,7 @@ from manifest_generation.candidate_workflow import (
     CandidateTables,
     account_records,
     acquisition_evidence,
+    bundle_source_repairs,
     apply_release_policy,
     build_candidate_tables,
     build_resolution_receipt,
@@ -345,6 +347,46 @@ def registered_analysis_ids(b: bundle_module.Bundle) -> set[str]:
         if inc.status != "withdrawn":
             ids |= {row.get("analysis_id", "") for row in inc.rows()[1]}
     return ids
+
+
+def admitted_fingerprints(store_id: str, registry_root: Path) -> dict[str, str]:
+    """``analysis_id -> fingerprint_digest`` of the Resolution Record each published Analysis was admitted on.
+
+    Read from the Resolution Receipts the release and each standing Increment name
+    (``source_snapshot.resolver_receipt``), each only when its bytes are the recorded sha256,
+    and only for the Analyses the folded Store admits. Empty for a Store not yet registered.
+    A record without the Top Hits counts stands only where it is this one (#643).
+    """
+    if not (registry_root / store_id / "release.yaml").is_file():
+        return {}
+    b = bundle_module.load(store_id, registry_root=registry_root)
+    snapshots = [(b.release.get("source_snapshot") or {}, set(bundle_module.membership_ids(b)[0]))]
+    admitted = set(snapshots[0][1])
+    try:
+        increments = increment_module.load(b)
+    except increment_module.IncrementError as exc:
+        raise CandidateError(str(exc)) from exc
+    for inc in increments:
+        if inc.status == "withdrawn":
+            continue
+        admitted -= set(inc.drop_ids)
+        added = {row["analysis_id"] for row in inc.rows()[1] if row.get("exclude_from_build") != "true"}
+        admitted = (admitted - {row["analysis_id"] for row in inc.rows()[1]}) | added
+        snapshots.append((inc.document.get("source_snapshot") or {}, added))
+    fingerprints: dict[str, str] = {}
+    for snapshot, ids in snapshots:
+        path, sha256 = snapshot.get("resolver_receipt"), snapshot.get("resolver_receipt_sha256")
+        receipt_path = Path(path) if path else None
+        if receipt_path is None or not receipt_path.is_file():
+            continue
+        if sha256 and hashlib.sha256(receipt_path.read_bytes()).hexdigest() != sha256:
+            continue
+        records = read_resolution_receipt(receipt_path).get("records") or {}
+        for analysis_id in ids & admitted:
+            entry = records.get(analysis_id)
+            if isinstance(entry, dict) and entry.get("fingerprint_digest"):
+                fingerprints[analysis_id] = str(entry["fingerprint_digest"])
+    return fingerprints
 
 
 def _recorded_config(b: bundle_module.Bundle) -> str | None:
@@ -643,7 +685,7 @@ def stage_render(
         rows = [row for row in rows if row.analysis_id in selected]
     outcomes = apply_release_policy(rows, pipeline.config, metadata, {
         record["analysis_id"]: record for record in records
-    }, manifest_rows=manifest)
+    }, manifest_rows=manifest, admitted_on=admitted_fingerprints(pipeline.store_id, pipeline.registry_root))
     tables = build_candidate_tables(
         inventory_rows=rows,
         outcomes=outcomes,
@@ -733,7 +775,8 @@ def stage_render(
             reason=pipeline.args.reason,
             commands=tuple(commands),
             analyses_tsv=tables.analyses_tsv,
-            sidecars=sidecars,
+            # A replacement from a repaired copy carries its record, so the bundle stays rebuildable (#643).
+            sidecars=sidecars | bundle_source_repairs(tables.acquisition_evidence, tables.analyses_tsv),
             generator_version=generator_version,
             source_snapshot={
                 "inventory_snapshot_id": pipeline.config.base.inventory_snapshot_id,
@@ -790,6 +833,7 @@ def stage_render(
             completion=pipeline.config.completion,
         ),
         sidecars=sidecars | dict(tables.acquisition_evidence)
+        | bundle_source_repairs(tables.acquisition_evidence, tables.analyses_tsv)
         | render_not_imputed_sidecar(pipeline.config, tables.analyses_tsv),
     )
     write_rendered(candidate, pipeline.rendered_path)

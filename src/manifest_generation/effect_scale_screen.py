@@ -542,11 +542,36 @@ def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Scre
         raise ScreenError(
             f"{result.analysis_id}: a decision needs a scale ({', '.join(SCALES)}), a source and a reason"
         )
+    # The release's `effect_scale_decisions` table names the scale the Analysis is built on and
+    # the repair that puts its source there (ADR 0046 §9); a source still to be repaired is on
+    # the repair's own scale.
+    repair = (decision.get("repair") or "").strip()
+    if repair in ("linear_0_1", "per_genotype_sd"):
+        scale = repair
     factor, status = "", "pass"
-    if scale == "linear_0_1":
+    if repair == "neff_z_to_log_or":
+        factor, status = "2", "convert"
+
+    def case_fraction(name: str) -> float:
         k = _number(result.case_fraction)
+        cases, controls = _number(decision.get("n_cases") or ""), _number(decision.get("n_controls") or "")
+        if cases > 0 and controls > 0:
+            k = cases / (cases + controls)
         if not 0 < k < 1:
-            raise ScreenError(f"{result.analysis_id}: linear_0_1 needs case and control counts")
+            raise ScreenError(f"{result.analysis_id}: {name} needs case and control counts")
+        return k
+
+    if repair in ("per_genotype_sd_standardised", "per_genotype_sd_lmor"):
+        # Per SD of genotype, and beside 1/sqrt(2p(1-p)) a factor of the case fraction: 1/sqrt(k(1-k))
+        # where the phenotype was standardised too, sqrt(k(1-k)) where that went through a
+        # log-odds conversion meant for per-allele effects (ADR 0046 §9).
+        k = case_fraction(repair)
+        root = math.sqrt(k * (1 - k))
+        scale = "per_genotype_sd"
+        factor = f"{_format(1 / root if repair == 'per_genotype_sd_standardised' else root)}/sqrt(2p(1-p))"
+        status = "convert"
+    elif scale == "linear_0_1":
+        k = case_fraction("linear_0_1")
         factor, status = _format(1 / (k * (1 - k))), "convert"
     elif scale == "per_genotype_sd":
         factor, status = PER_VARIANT, "convert"

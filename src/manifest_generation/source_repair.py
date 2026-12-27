@@ -53,6 +53,7 @@ import numpy as np
 from scipy import stats as _scipy_stats
 
 from manifest_generation.effect_scale_screen import MIN_MAF
+from ogstores.bundle import COUNTED_REPAIRS
 
 REPAIR_TOOL_VERSION = "5"
 REPAIRS = {
@@ -64,8 +65,9 @@ REPAIRS = {
     "per_genotype_sd_standardised": "per_genotype_sd_and_standardised_phenotype",
     "per_genotype_sd_lmor": "per_genotype_sd_through_lmor",
 }
-#: Repairs whose factor or guard reads the reviewed case and control counts.
-COUNTED = ("linear_0_1", "neff_z_to_log_or", "per_genotype_sd_standardised", "per_genotype_sd_lmor")
+#: Repairs whose factor or guard reads the reviewed case and control counts: the copies'
+#: contract's, whose receipts record the case fraction (``ogstores.bundle.COUNTED_REPAIRS``).
+COUNTED = tuple(COUNTED_REPAIRS)
 #: Repairs that divide by sqrt(2p(1-p)) row by row, then multiply by a constant from k.
 GENOTYPE_SD = ("per_genotype_sd", "per_genotype_sd_standardised", "per_genotype_sd_lmor")
 REVIEW_COLUMNS = ("analysis_id", "source_file", "repair", "n_cases", "n_controls", "source", "reason")

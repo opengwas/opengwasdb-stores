@@ -177,6 +177,18 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
         document = yaml.safe_load(lineage.read_text())
         self.assertEqual(document["repairs"]["analyses"]["GCST1"]["sha256"], sha256_file(record))
 
+    def test_a_counted_repair_carries_its_parameters_bound_to_the_copy(self) -> None:
+        base = self.write_pass("base", [ready("GCST1", "a")])
+        repairs = self.tmp / "repairs"
+        repairs.mkdir()
+        (repairs / "GCST1.repair.json").write_text(json.dumps(self.repair_record(
+            fault="effect_written_as_z_over_sqrt_2pq_neff", repair="neff_z_to_log_or",
+            case_fraction=0.25, neff_expected=3000.0, neff_observed=3100.0)))
+        write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
+        entry = load_acquisition_manifest(self.out).entry("GCST1")
+        self.assertEqual((entry.sha256, entry.lineage.repair_parameters),
+                         ("d" * 64, {"case_fraction": 0.25, "neff_expected": 3000.0}))
+
     def test_a_repair_without_an_original_checksum_is_refused(self) -> None:
         base = self.write_pass("base", [ready("GCST1", "a")])
         repairs = self.tmp / "repairs"

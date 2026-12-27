@@ -36,7 +36,8 @@ SHA_ORIGINAL = "c" * 64
 HEADER = (
     "source_analysis_id", "status", "location", "bytes", "sha256", "source_url",
     "sidecar_location", "sidecar_url", "sidecar_bytes", "error",
-    "original_location", "original_sha256", "reformat_tool", "original_bytes", "fault", "repair", "region_policy",
+    "original_location", "original_sha256", "reformat_tool", "original_bytes", "fault", "repair",
+    "repair_parameters", "region_policy",
     "source_probe_id", "members",
 )
 
@@ -235,6 +236,35 @@ class AcquisitionManifestTest(unittest.TestCase):
         self.assertRefused([dict(REFORMATTED, repair="se_from_p")], "fault", "repair")
         without_original = dict(repaired, original_sha256="", original_bytes="100")
         self.assertRefused([without_original], "repair", "original_sha256")
+
+    def test_a_counted_repair_records_the_parameters_its_copy_was_made_with(self) -> None:
+        """A linear_0_1 copy's factor is 1/(k(1-k)): its k, bound to the copy, is what generation
+        compares with the reviewed counts (#643)."""
+        linear = dict(REFORMATTED, fault="linear_0_1", repair="linear_0_1",
+                      repair_parameters='{"case_fraction":0.120660971}')
+        lineage = load_acquisition_manifest(write_manifest(self.tmp, [linear])).entry("A3").lineage
+        self.assertEqual(lineage.repair_parameters, {"case_fraction": 0.120660971})
+        self.assertEqual(lineage.as_dict()["repair_parameters"], {"case_fraction": 0.120660971})
+        cases = (
+            (dict(linear, repair_parameters=""), None),
+            (dict(linear, repair_parameters="{}"), "non-empty"),
+            (dict(linear, repair_parameters='{"case_fraction":1.2}'), "below 1"),
+            (dict(linear, repair_parameters='{"k":0.1}'), "name ['k']"),
+            (dict(linear, repair_parameters='{"neff_expected":10}'), "case_fraction"),
+            (dict(REFORMATTED, fault="neff", repair="neff_z_to_log_or", repair_parameters='{"case_fraction":0.5}'),
+             "neff_expected"),
+            (dict(REFORMATTED, repair_parameters='{"case_fraction":0.5}'), "names no repair"),
+            (dict(REFORMATTED, fault="per_genotype_sd", repair="per_genotype_sd_standardised",
+                  repair_parameters='{"neff_expected":10}'), "case_fraction"),
+            (dict(REFORMATTED, fault="per_genotype_sd", repair="per_genotype_sd_lmor",
+                  repair_parameters='{"neff_expected":10}'), "case_fraction"),
+        )
+        for row, fragment in cases:
+            with self.subTest(fragment=fragment):
+                if fragment is None:  # Written before #643: the gate refuses it at generation.
+                    load_acquisition_manifest(write_manifest(self.tmp, [row]))
+                else:
+                    self.assertRefused([row], fragment, "A3")
 
     # -- region-filtered files (#300) ----------------------------------------
 

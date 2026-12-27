@@ -310,6 +310,35 @@ class BuiltAnalysisColumnsTest(TempDirCase):
             [(None, None, 0.005, 7, 8)],
         )
 
+    def test_the_eaf_source_and_the_se_from_p_fraction_are_read_with_them(self) -> None:
+        """Users need where an Analysis's frequencies came from and how much of its SE was derived from P
+        (engine ADRs 0123, 0124; #643). The scan's counts stay in the Store."""
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "eaf_source": "reference_panel", "se_from_p_value": "0.4375",
+             "effect_consistency_n_hits_z": "12"},
+            {"analysis_id": "A2", "eaf_source": "study", "se_from_p_value": "0",
+             "effect_consistency_n_hits_z": "3"},
+            {"analysis_id": "A3", "eaf_source": "", "se_from_p_value": "", "effect_consistency_n_hits_z": ""},
+        ], columns=("eaf_source", "se_from_p_value", "effect_consistency_n_hits_z"))
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT eaf_source, se_from_p_value, typeof(se_from_p_value) FROM analyses "
+                             "ORDER BY analysis_id"),
+            [("reference_panel", 0.4375, "real"), ("study", 0.0, "real"), (None, None, "null")],
+        )
+        columns = [r[1] for r in query(self.root, "PRAGMA table_info(analyses)")]
+        self.assertNotIn("effect_consistency_n_hits_z", columns)
+
+    def test_a_store_built_before_them_leaves_them_null(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "observed_maf_floor": "0.01"}],
+                             columns=("observed_maf_floor",))
+        self.build()
+        self.assertEqual(query(self.root, "SELECT eaf_source, se_from_p_value FROM analyses"), [(None, None)])
+
     def test_a_store_without_clump_count_columns_keeps_them_null(self) -> None:
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
         write_store_analyses(

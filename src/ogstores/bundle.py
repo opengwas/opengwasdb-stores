@@ -17,6 +17,7 @@ import functools
 import hashlib
 import io
 import json
+import math
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -398,6 +399,84 @@ SPARSE_REGIONS_SIDECAR: str = "sidecars/sparse_regions.tsv"
 #: Analyses a completion fills. A completion phase is given its staged copy
 #: (``paths.not_imputed_path``) as ``--not-imputed``; the build phase never reads it.
 NOT_IMPUTED_SIDECAR: str = "sidecars/not_imputed.json"
+#: ``sidecars/source_repairs.tsv`` (ADR 0046 §9, #643): the repaired copies the bundle's rows read,
+#: one row per Analysis, each copy's checksum its row's ``checksum``. Manifest Generation writes it
+#: when any row reads one; an Increment's replacement from a repaired copy carries its row, and the
+#: fold creates the file in a bundle that has none. A forced rebuild of a release corrected by
+#: ``linear_0_1`` goes ahead only from the copy it names (``ogstores.amendment``).
+SOURCE_REPAIRS_SIDECAR: str = "sidecars/source_repairs.tsv"
+SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "repair", "fault", "original_sha256", "sha256", "parameters",
+)
+#: What a repaired copy was made with (#643), by name: the case fraction a ``linear_0_1`` or
+#: ``neff_z_to_log_or`` copy used, and the effective N the latter checked its SEs against. One
+#: canonical JSON object, the Acquisition Manifest's ``repair_parameters`` and this sidecar's
+#: ``parameters``, bound to the copy by its checksum, and compared with the reviewed counts
+#: before resolution and before a forced rebuild: a copy made with other counts carries
+#: effects on another scale than the counts it is emitted with.
+REPAIR_PARAMETERS: tuple[str, ...] = ("case_fraction", "neff_expected")
+#: The repairs whose copy depends on counts, and the parameters each must record. The two
+#: ``per_genotype_sd_*`` repairs (ADR 0046 §9, the owner's decision of 27 December 2026) scale a
+#: per-SD-of-genotype effect by sqrt(k(1-k)) or its inverse besides 1/sqrt(2p(1-p)).
+COUNTED_REPAIRS: Mapping[str, tuple[str, ...]] = {
+    "linear_0_1": ("case_fraction",),
+    "neff_z_to_log_or": ("case_fraction", "neff_expected"),
+    "per_genotype_sd_standardised": ("case_fraction",),
+    "per_genotype_sd_lmor": ("case_fraction",),
+}
+#: The tool records the fraction it computed from the same counts, so only rounding may differ.
+REPAIR_PARAMETER_TOLERANCE: float = 1e-9
+
+
+def repair_parameters_text(parameters: Mapping[str, float]) -> str:
+    """Repair parameters as a table cell holds them: one canonical JSON object."""
+    return json.dumps(dict(parameters), sort_keys=True, separators=(",", ":"))
+
+
+def parse_repair_parameters(text: str) -> dict[str, float]:
+    """A repair-parameters cell's object, or raise ``ValueError`` saying why it is not one."""
+    try:
+        parameters = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"repair parameters {text!r} are not JSON: {exc}") from None
+    if not isinstance(parameters, dict) or not parameters:
+        raise ValueError(f"repair parameters {text!r} are not a non-empty JSON object")
+    unknown = sorted(set(parameters) - set(REPAIR_PARAMETERS))
+    if unknown:
+        raise ValueError(f"repair parameters name {unknown}, not among {list(REPAIR_PARAMETERS)}")
+    for name, number in parameters.items():
+        if type(number) not in (int, float) or not math.isfinite(number) or number <= 0:
+            raise ValueError(f"repair parameter {name} {number!r} is not a positive finite number")
+    if parameters.get("case_fraction", 0.5) >= 1:
+        raise ValueError(f"repair parameter case_fraction {parameters['case_fraction']!r} is not below 1")
+    return {name: float(number) for name, number in parameters.items()}
+
+
+def expected_repair_parameters(repair: str, n_cases: str, n_controls: str) -> dict[str, float] | None:
+    """What a ``repair`` copy made from these counts records, or ``None`` for unusable counts."""
+    try:
+        cases, controls = float(n_cases), float(n_controls)
+    except ValueError:
+        return None
+    if not (cases > 0 and controls > 0 and math.isfinite(cases + controls)):
+        return None
+    expected = {"case_fraction": cases / (cases + controls),
+                "neff_expected": 4 * cases * controls / (cases + controls)}
+    return {name: expected[name] for name in COUNTED_REPAIRS[repair]}
+
+
+def repair_parameters_differences(
+    repair: str, recorded: Mapping[str, float], n_cases: str, n_controls: str
+) -> list[str] | None:
+    """Each recorded parameter these counts would not give, by name; ``None`` for unusable counts."""
+    expected = expected_repair_parameters(repair, n_cases, n_controls)
+    if expected is None:
+        return None
+    return [
+        f"{name} {recorded.get(name, math.nan):.6g}, not {value:.6g}"
+        for name, value in expected.items()
+        if not math.isclose(recorded.get(name, math.nan), value, rel_tol=REPAIR_PARAMETER_TOLERANCE)
+    ]
 #: The Build Recipe key binding it: ``not_imputed: {sha256: <64 lower-case hex>}``.
 NOT_IMPUTED_KEY: str = "not_imputed"
 #: How many row-level errors one sidecar reports before summarising the rest.
@@ -2102,6 +2181,55 @@ def _exclusion_reasons(bundle: Bundle) -> dict[str, str] | None:
     return {row[id_at]: row[reason_at] for row in body}
 
 
+def source_repairs_errors(
+    where: str, header: Sequence[str], body: Sequence[Sequence[str]], checksums: Mapping[str, str], scope: str
+) -> list[str]:
+    """Why a ``source_repairs.tsv`` table does not describe the rows whose checksums are `checksums`.
+
+    Exactly :data:`SOURCE_REPAIRS_COLUMNS`; one row per Analysis, each one of `scope` (the rows that
+    table's checksums come from), naming a repair, and naming its row's ``checksum`` as the copy.
+    """
+    if tuple(header) != SOURCE_REPAIRS_COLUMNS:
+        return [f"{where} has columns {list(header)}, not {list(SOURCE_REPAIRS_COLUMNS)}"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for cells in body:
+        record = dict(zip(header, cells))
+        analysis_id = record["analysis_id"]
+        if analysis_id in seen:
+            errors.append(f"{where}: {analysis_id!r} is named twice")
+        seen.add(analysis_id)
+        if analysis_id not in checksums:
+            errors.append(f"{where}: {analysis_id!r} is not {scope}")
+        elif record["sha256"] != checksums[analysis_id]:
+            errors.append(f"{where}: {analysis_id!r} names the copy {record['sha256']!r}, not its row's checksum "
+                          f"{checksums[analysis_id]!r}")
+        if not record["repair"].strip() or not record["original_sha256"].strip():
+            errors.append(f"{where}: {analysis_id!r} names no repair or no original checksum")
+        if record["parameters"]:
+            try:
+                parse_repair_parameters(record["parameters"])
+            except ValueError as exc:
+                errors.append(f"{where}: {analysis_id!r}: {exc}")
+        elif record["repair"] in COUNTED_REPAIRS:
+            errors.append(f"{where}: {analysis_id!r} is a {record['repair']} copy that records no parameters")
+    return errors
+
+
+def _check_source_repairs(bundle: Bundle) -> list[str]:
+    """Validate ``sidecars/source_repairs.tsv`` against ``analyses.tsv`` when the bundle carries one (#643)."""
+    path = bundle.root / SOURCE_REPAIRS_SIDECAR
+    if not path.is_file():
+        return []
+    header, body = read_sidecar_rows(path)
+    rows_header, rows = read_sidecar_rows(bundle.analyses_path)
+    if "analysis_id" not in rows_header or "checksum" not in rows_header:
+        return [f"{SOURCE_REPAIRS_SIDECAR}: analyses.tsv has no analysis_id and checksum to hold it to"]
+    id_at, checksum_at = rows_header.index("analysis_id"), rows_header.index("checksum")
+    checksums = {r[id_at]: r[checksum_at] for r in rows}
+    return source_repairs_errors(SOURCE_REPAIRS_SIDECAR, header, body, checksums, "an analyses.tsv row")
+
+
 def _check_quality_checks(
     bundle: Bundle, analyses: Callable[[], opengwasdb_analyses.AnalysesTable]
 ) -> list[str]:
@@ -2694,6 +2822,7 @@ def check(
         (QUALITY_CHECKS_SIDECAR, lambda: (_check_quality_checks(bundle, analyses), [])),
         (SPARSE_REGIONS_SIDECAR, lambda: (_check_sparse_regions(bundle), [])),
         (NOT_IMPUTED_SIDECAR, lambda: (_check_not_imputed(bundle), [])),
+        (SOURCE_REPAIRS_SIDECAR, lambda: (_check_source_repairs(bundle), [])),
         ("Column Map", lambda: _check_column_map(bundle, analyses)),
         ("increments", lambda: (_check_increments(bundle, registry_root), [])),
         ("increment transitions", lambda: (_check_increment_transitions(bundle, previous_status), [])),
@@ -2738,6 +2867,14 @@ __all__ = [
     "NotBuildableError",
     "RELEASE_REQUIRED_KEYS",
     "SPARSE_REGIONS_SIDECAR",
+    "SOURCE_REPAIRS_COLUMNS",
+    "COUNTED_REPAIRS",
+    "REPAIR_PARAMETERS",
+    "parse_repair_parameters",
+    "repair_parameters_differences",
+    "repair_parameters_text",
+    "SOURCE_REPAIRS_SIDECAR",
+    "source_repairs_errors",
     "NOT_IMPUTED_SIDECAR",
     "NOT_IMPUTED_KEY",
     "render_not_imputed",
