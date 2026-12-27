@@ -372,6 +372,7 @@ def agreement_errors(
         errors.append("the Store is declared a shared Hybrid, but neither its receipt nor release.yaml's "
                       "shared_hybrid.policy_digest pins the admission policy its rows met (ADR 0046 §2)")
     review: dict[str, Any] | None = None
+    moved = False
     for label, receipt in receipts:
         try:
             settings, files = read_back(receipt)
@@ -400,6 +401,7 @@ def agreement_errors(
         if build is None or own_build is None:
             errors.append(f"{label} or the Store's receipt records no resolver build")
             continue
+        moved = moved or tuple(build) != tuple(own_build)
         try:
             found = build_review(own_build, build, what="the Store", now=label, path=reviews_path)
         except AgreementError as exc:
@@ -415,7 +417,7 @@ def agreement_errors(
     elif review is not None and declared_review is None:
         errors.append(f"the Increment's rows were resolved by {review['to']['opengwasdb_version']}, not the Store's "
                       f"{review['from']['opengwasdb_version']}, and it declares no resolver.build_review")
-    elif review is None and declared_review is not None:
+    elif not moved and declared_review is not None:
         errors.append("the Increment declares a resolver.build_review, but no receipt behind it moves the build")
     return errors, review
 

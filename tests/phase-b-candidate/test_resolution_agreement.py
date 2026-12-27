@@ -160,6 +160,12 @@ class AgreementTests(unittest.TestCase):
         self.assertEqual(self.errors(moved, reviews=reviews, declared=review), ([], review))
         found, _ = self.errors(moved, reviews=reviews, declared={**review, "recorded": "2026-01-01"})
         self.assertTrue(any("but the review naming its builds is" in e for e in found), found)
+        # A moved build with its review gone is refused for that, not for declaring one.
+        found, _ = self.errors(moved, declared=review)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("no reviewed comparison", found[0])
+        found, _ = self.errors(copy.deepcopy(self.store), declared=review)
+        self.assertEqual(found, ["the Increment declares a resolver.build_review, but no receipt behind it moves the build"])
 
 
 if __name__ == "__main__":
