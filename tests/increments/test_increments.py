@@ -1245,5 +1245,85 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
         self.assert_refused("declares a correction")
 
 
+class TestTheFoldOfReplacementsAndReadmissions(IncrementTestCase):
+    """The fold puts each replaced or re-admitted Analysis's new row in its old one's place (ADR 0046 §11)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+            row("X2", excluded="ancestry_unassigned"),
+        ])
+
+    def test_one_row_per_id_in_the_spliced_order_and_the_old_rows_kept(self) -> None:
+        directory = write_mixed_increment(self.root)
+        accept(directory)
+
+        texts = increment.fold(self.load(), 1)
+
+        folded = [dict(zip(COLUMNS, line.split("\t"))) for line in texts["analyses.tsv"].splitlines()[1:]]
+        # Kept rows keep their order; the increment's follow in its own order (ADR 0112 §2).
+        self.assertEqual([(r["analysis_index"], r["analysis_id"]) for r in folded],
+                         [("0", "A2"), ("1", "A3"), ("2", "X2"), ("3", "N1"), ("4", "A1"), ("5", "X1")])
+        by_id = {r["analysis_id"]: r for r in folded}
+        self.assertEqual(by_id["A1"]["source_file"], "/data/repaired/A1.tsv")
+        self.assertEqual((by_id["X1"]["exclude_from_build"], by_id["X1"]["inclusion_reason"]), ("", ""))
+        self.assertEqual(by_id["A2"]["inclusion_reason"],
+                         "excluded: removed_in_increment_0001: P is a joint test (joint_2df), not the 1-df Wald test")
+        qc = [line.split("\t") for line in texts["sidecars/quality_checks.tsv"].splitlines()[1:]]
+        self.assertEqual([(r[0], r[1]) for r in qc],
+                         [("A2", "true"), ("A3", ""), ("X2", "true"), ("N1", ""), ("A1", ""), ("X1", "")])
+        # X1's exclusion reason is replaced, never left beside its admitted row.
+        exclusions = [line.split("\t")[0] for line in texts["sidecars/exclusions.tsv"].splitlines()[1:]]
+        self.assertEqual(exclusions, ["X2", "A2"])
+        ancestry = [line.split("\t")[0] for line in texts["sidecars/ancestry.tsv"].splitlines()[1:]]
+        self.assertEqual(ancestry, ["A2", "A3", "X2", "N1", "A1", "X1"])
+
+        publish(self.root, 1, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        kept = read_rows(directory / "superseded" / "analyses.tsv")
+        self.assertEqual([(r["analysis_id"], r["source_file"], r["exclude_from_build"]) for r in kept],
+                         [("A1", "/data/source/A1.tsv", ""), ("X1", "/data/source/X1.tsv", "true")])
+        derived = paths.build_manifest_path(STORE_ID, root=self.artifacts).read_text().splitlines()
+        self.assertEqual([line.split("\t")[:2] for line in derived[1:]],
+                         [["0", "A3"], ["1", "N1"], ["2", "A1"], ["3", "X1"]])
+
+    def test_a_published_replacement_is_checked_as_folded(self) -> None:
+        accept(write_mixed_increment(self.root))
+        publish(self.root, 1, self.artifacts)
+        text = (self.root / "analyses.tsv").read_text()
+        (self.root / "analyses.tsv").write_text(text.replace("/data/repaired/A1.tsv", "/data/source/A1.tsv"))
+        self.assert_refused("increment 0001 row 'A1' is not folded")
+
+    def test_a_later_increment_may_replace_an_earlier_addition(self) -> None:
+        accept(write_increment(self.root, rows=[row("N5")]))
+        publish(self.root, 1, self.artifacts)
+        directory = write_increment(self.root, 2, rows=[repaired("N5")], erratum=ERRATUM,
+                                    replacements=[{**FAULT, "analysis_ids": ["N5"]}])
+        b = self.load()
+        write_texts(directory, increment.superseded(b, increment.get(b, 2)))
+        accept(directory)
+        self.assertEqual(self.errors(), [])
+        publish(self.root, 2, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        self.assertEqual([r["source_file"] for r in read_rows(self.root / "analyses.tsv") if r["analysis_id"] == "N5"],
+                         ["/data/repaired/N5.tsv"])
+
+    def test_the_not_imputed_table_stays_right(self) -> None:
+        # A1 is replaced and stays built, so its entry stands; X1 was never built, so it has none.
+        table = carry_not_imputed(self.root, {"A1": "sparse source", "A3": "sparse source"})
+        recipe = (self.root / "build.yaml").read_bytes()
+        accept(write_mixed_increment(self.root, drops=[]))
+        b = self.load()
+        texts = increment.fold(b, 1)
+        self.assertNotIn(bundle.NOT_IMPUTED_SIDECAR, texts)
+        self.assertNotIn("build.yaml", texts)
+        self.assertIsNone(increment.not_imputed_change(b, 1))
+        publish(self.root, 1, self.artifacts)
+        self.assertEqual((self.root / bundle.NOT_IMPUTED_SIDECAR).read_bytes(), table)
+        self.assertEqual((self.root / "build.yaml").read_bytes(), recipe)
+        self.assertEqual(self.errors(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

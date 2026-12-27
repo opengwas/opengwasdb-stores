@@ -1308,7 +1308,7 @@ def fold(b: Bundle, number: int) -> dict[str, str]:
     `ogstores.correction.rehearse` folds a correction, after validating it.
     """
     inc = _ordinary(b, number)
-    texts = _fold(b, inc, frozenset())
+    texts = _fold(b, inc, frozenset(inc.replaced_ids), readmitted=frozenset(inc.readmitted_ids))
     rebound, _removed, _change = _fold_not_imputed(b, inc)
     return texts | rebound
 
@@ -1446,13 +1446,19 @@ def _rebind_not_imputed(path: Path, old: str, new: str | None, where: str) -> st
     return result
 
 
-def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]:
-    """`fold`'s one implementation. `replaced` is non-empty only from `ogstores.correction.rehearse`.
+def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
+          readmitted: frozenset[str] = frozenset()) -> dict[str, str]:
+    """`fold`'s one implementation, for an ordinary increment and `ogstores.correction.rehearse` alike.
 
-    Each replaced Analysis's active row and per-Analysis sidecar rows are
-    swapped for the increment's, which follow the kept rows in the splice's
-    order (ADR 0112 §2: a replace is a drop and an add), and every row's
-    ``analysis_index`` is renumbered. No removal exclusion is written for it.
+    `replaced` names admitted Analyses (a declared replacement, or a validated
+    correction) and `readmitted` excluded audit rows (ADR 0046 §8). Each one's
+    bundle row and per-Analysis sidecar rows are swapped for the increment's,
+    which follow the kept rows in the splice's order (ADR 0112 §2: a replace is
+    a drop and an add), and every row's ``analysis_index`` is renumbered. No
+    removal exclusion is written for it. A replacement takes its own row in
+    every sidecar that held one; a re-admission's old exclusion rows go, so its
+    excluded reason is never left beside its admitted row. The old rows stay in
+    the increment's ``superseded/``.
     """
     number = inc.number
     texts: dict[str, str] = {}
@@ -1483,13 +1489,19 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
                 f"increment {directory_name(number)} replaces {analysis_id!r}, not an admitted Analysis: "
                 "a correction never re-admits"
             )
-    if replaced:
-        lines = [lines[0], *(line for line in lines[1:] if line.split("\t")[id_at] not in replaced)]
+    for analysis_id in readmitted:
+        if analysis_id not in rows_by_id or analysis_id in admitted:
+            raise IncrementError(
+                f"increment {directory_name(number)} re-admits {analysis_id!r}, not an excluded audit row of the bundle"
+            )
+    gone = replaced | readmitted
+    if gone:
+        lines = [lines[0], *(line for line in lines[1:] if line.split("\t")[id_at] not in gone)]
     if inc.adds_rows:
         added = _lines(inc.analyses_path)
         if added[0].split("\t") != header:
             raise IncrementError(f"increment {directory_name(number)}'s columns are not the bundle's")
-        missing = sorted(replaced - {line.split("\t")[id_at] for line in added[1:]})
+        missing = sorted(gone - {line.split("\t")[id_at] for line in added[1:]})
         if missing:
             raise IncrementError(f"increment {directory_name(number)} replaces {missing} without their rows")
         next_index = len(lines) - 1
@@ -1497,9 +1509,9 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
             if "analysis_index" in header:
                 line = _replace_fields(line, header, {"analysis_index": str(next_index + offset)})
             lines.append(line)
-    elif replaced:
-        raise IncrementError(f"increment {directory_name(number)} replaces {sorted(replaced)} without their rows")
-    if replaced and "analysis_index" in header:
+    elif gone:
+        raise IncrementError(f"increment {directory_name(number)} replaces {sorted(gone)} without their rows")
+    if gone and "analysis_index" in header:
         lines[1:] = [_replace_fields(line, header, {"analysis_index": str(i)}) for i, line in enumerate(lines[1:])]
     texts[ANALYSES_FILE] = "\n".join(lines) + "\n"
 
@@ -1518,6 +1530,10 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
                     f"increment {directory_name(number)} replaces {held} but carries no "
                     f"{SIDECARS_DIRNAME}/{path.name}: a replacement takes its own sidecar rows"
                 )
+    if readmitted:
+        for path in _sidecar_paths(b.root).values():
+            if path.name not in sidecar_names and readmitted & set(_sidecar_ids(path)):
+                sidecar_names.add(path.name)
     analyses_header = header
     analyses_lines = _lines(b.analyses_path)
     for name in sorted(sidecar_names):
@@ -1544,7 +1560,9 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
                     f"increment {directory_name(number)}'s {relative} has no row for replaced "
                     f"{sorted(held - carried)}: a replacement takes its own sidecar rows"
                 )
-            side = [side[0], *(line for line in side[1:] if line.split("\t")[id_col] not in replaced)]
+        if gone and "analysis_id" in side_header:
+            id_col = side_header.index("analysis_id")
+            side = [side[0], *(line for line in side[1:] if line.split("\t")[id_col] not in gone)]
         if (inc.root / relative).is_file():
             extra = _lines(inc.root / relative)
             if extra[0].split("\t") != side_header:

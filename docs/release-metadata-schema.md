@@ -1010,7 +1010,13 @@ it and folds it in (#560): its rows are appended to `analyses.tsv` (with
 becomes `exclude_from_build: true` with `inclusion_reason`
 `excluded: removed_in_increment_<nnnn>: <reason>`. `quality_checks.tsv` sets the
 drop's exclusion columns to `true` and `removed_in_increment_<nnnn>`, and
-`exclusions.tsv` gains its row. `source_readiness.tsv` is inventory-scoped and
+`exclusions.tsv` gains its row. A replaced or re-admitted Analysis's bundle row,
+and its rows in every sidecar, are taken out and its increment rows put in their
+place, after the kept rows in the increment's order, with `analysis_index`
+renumbered: one row per id, and a re-admitted row's exclusion reason never left
+beside it. Its old rows stay in the increment's `superseded/`. The not-imputed
+table keeps a replaced Analysis's entry, since it is still built, and a
+re-admitted one never had one. `source_readiness.tsv` is inventory-scoped and
 stays in the increment's directory, unfolded. `ogstores.increment.fold` is that
 fold, and is pure. Manifest Generation writes an increment, never over one past
 `candidate`:
