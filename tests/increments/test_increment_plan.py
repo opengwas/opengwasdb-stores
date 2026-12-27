@@ -14,7 +14,9 @@ import yaml
 from ogstores import bundle, increment, paths, run
 from ogstores.increment_plan import IncrementPlan, declared_increment_references, plan_increment
 from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SHA, TABLE
-from test_increments import SOURCE_RECORD, STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment
+from test_increments import (
+    SOURCE_RECORD, STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment, write_mixed_increment,
+)
 
 
 class TestIncrementPlan(unittest.TestCase):
@@ -107,6 +109,36 @@ class TestIncrementPlan(unittest.TestCase):
         (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).write_bytes(data if table is None else table)
         self.recipe[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(data).hexdigest()}
         self.write_recipe()
+
+    def test_a_replacement_is_planned_apart_from_the_drops(self) -> None:
+        shutil.rmtree(self.bundle_root)
+        self.bundle_root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+            row("X2", excluded="ancestry_unassigned"),
+        ])
+        self.write_recipe()
+        materialise_work(self.bundle_root, self.artifacts)
+        accept(write_mixed_increment(self.bundle_root))
+        planned = self.plan()
+        self.assertEqual((planned.drops, planned.replaced, planned.readmitted), (("A2",), ("A1",), ("X1",)))
+        splice = planned.steps[-1]
+        dropped = [splice.argv[i + 1] for i, flag in enumerate(splice.argv) if flag == "--drop"]
+        # The engine reads an add whose id is also dropped as a replacement (ADR 0112 §1).
+        self.assertEqual(dropped, ["A2", "A1"])
+        self.assertIn("--add", splice.argv)
+
+    def test_a_replacement_of_a_name_the_parents_table_holds_is_refused_by_name(self) -> None:
+        shutil.rmtree(self.bundle_root)
+        self.bundle_root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+        ])
+        self.write_recipe()
+        self.carry_not_imputed({"A1": "sparse source (fixture)"})
+        materialise_work(self.bundle_root, self.artifacts)
+        accept(write_mixed_increment(self.bundle_root))
+        with self.assertRaises(ValueError) as raised:
+            self.plan()
+        self.assertIn("replaces A1", str(raised.exception))
 
     def test_an_increment_disjoint_from_the_parents_table_is_planned_without_it(self) -> None:
         """The parent's table describes the parent: an Increment admitting none of its names is not given it (#618)."""

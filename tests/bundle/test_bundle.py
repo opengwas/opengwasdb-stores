@@ -2156,6 +2156,17 @@ class TestAnalysisIdRule(unittest.TestCase):
             with self.subTest(analysis_id=analysis_id):
                 self.assertEqual(self.check_id(analysis_id), [])
 
+    def test_an_analysis_id_on_two_rows_is_refused_and_names_both(self) -> None:
+        """A Store holds an Analysis once, so the Release Manifest lists it once (#643)."""
+        base = self.make_bundle()
+        header, row = (base.root / "analyses.tsv").read_text().strip().split("\n")
+        excluded = row.replace("FIXTURE_1", "FIXTURE_2")
+        checked = self.make_bundle(analyses="\n".join([header, row, excluded, row]) + "\n")
+        record_check()
+        errors = bundle.check(checked, registry_root=self.tmp_dir)
+        self.assertIn("analysis_id 'FIXTURE_1' is on analyses.tsv rows 1 and 3; a Release Manifest "
+                      "lists each Analysis once", errors)
+
     def test_the_two_legacy_releases_tolerate_their_namespaced_ids(self) -> None:
         """Only OGS-00001 and OGS-00002 are exempt, and only as a disclosed gap."""
         self.assertEqual(

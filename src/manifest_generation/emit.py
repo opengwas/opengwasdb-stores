@@ -116,6 +116,11 @@ class IncrementCandidate:
     #: Where the roster was read from, and its bytes' sha256, recorded in `increment.yaml`.
     selection_path: str | None = None
     selection_sha256: str | None = None
+    #: Each `{fault, issue, repaired, analysis_ids[, filter_evidence]}`: Analyses the bundle admits,
+    #: rebuilt from a repaired source under their own ids (ADR 0046 §11). Each id is also a row.
+    replacements: Sequence[Mapping[str, Any]] = ()
+    #: Each `{changed, evidence, analysis_ids[, never_admitted]}`: excluded audit rows admitted now (ADR 0046 §8).
+    readmissions: Sequence[Mapping[str, Any]] = ()
 
 
 #: The column of a roster file that names each Analysis: `analysis_id`, or `accession` as #557's joiners table has it.
@@ -141,6 +146,59 @@ def read_selection(path: Path | str) -> tuple[str, ...]:
     if duplicates:
         raise EmitError(f"selection {path} lists {duplicates} twice")
     return tuple(ids)
+
+
+def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
+    """A table of replacements or re-admissions, one row per id, as `increment.yaml`'s entries (#643).
+
+    The table has an `analysis_id` (or `accession`) column and the entry's
+    fields (`fault`, `issue` and `repaired` for `replacements`, `repaired`
+    naming its build inputs separated by commas; `changed` and `evidence` for
+    `readmissions`), and may add the optional text fields
+    (`filter_evidence`; `never_admitted`), blank where an id has none. Rows
+    that share every field become one entry naming their ids in the table's
+    order, so 70 replacements of two faults are two entries. Refuses a missing
+    column, a blank field and a repeated id.
+    """
+    path = Path(path)
+    if key not in increment.DECLARED_FIELDS:
+        raise EmitError(f"{key!r} is not a declaration an increment takes")
+    try:
+        header, body = bundle.read_sidecar_rows(path)
+    except (OSError, UnicodeDecodeError, ValueError, csv.Error) as exc:
+        raise EmitError(f"{key} {path} {exc}") from exc
+    column = next((c for c in SELECTION_COLUMNS if c in header), None)
+    if column is None:
+        raise EmitError(f"{key} {path} names no {' or '.join(SELECTION_COLUMNS)} column")
+    required = increment.DECLARED_FIELDS[key]
+    for field_name in required:
+        if field_name not in header:
+            raise EmitError(f"{key} {path} names no {field_name} column")
+    optional = [f for f in increment.OPTIONAL_DECLARED_FIELDS[key] if f in header]
+    entries: dict[tuple[Any, ...], dict[str, Any]] = {}
+    seen: list[str] = []
+    for values in body:
+        cells = dict(zip(header, values))
+        analysis_id = cells[column].strip()
+        blank = [f for f in (column, *required) if not cells[f].strip()]
+        if blank:
+            raise EmitError(f"{key} {path} has a blank {blank[0]}" + (f" for {analysis_id!r}" if analysis_id else ""))
+        fields: dict[str, Any] = {
+            f: [n.strip() for n in cells[f].split(",") if n.strip()] if f in increment.LIST_DECLARED_FIELDS
+            else cells[f].strip()
+            for f in required
+        }
+        fields |= {f: cells[f].strip() for f in optional if cells[f].strip()}
+        grouping = tuple(sorted((f, tuple(v) if isinstance(v, list) else v) for f, v in fields.items()))
+        entry = entries.setdefault(grouping, {**fields, "analysis_ids": []})
+        entry["analysis_ids"].append(analysis_id)
+        seen.append(analysis_id)
+    if not seen:
+        raise EmitError(f"{key} {path} lists no Analysis")
+    duplicates = sorted({a for a in seen if seen.count(a) > 1})
+    if duplicates:
+        raise EmitError(f"{key} {path} lists {duplicates} twice")
+    return tuple(entries.values())
 
 
 def render_yaml(document: Mapping[str, Any]) -> str:
@@ -207,6 +265,13 @@ def _increment_document(candidate: IncrementCandidate, number: int) -> dict[str,
     document.update({
         "require_added": list(candidate.require_added),
         "drops": [dict(d) for d in candidate.drops],
+    })
+    # Written only when declared, so an increment with neither keeps its bytes and its digest.
+    for key, declared in ((increment.REPLACEMENTS_KEY, candidate.replacements),
+                          (increment.READMISSIONS_KEY, candidate.readmissions)):
+        if declared:
+            document[key] = [{**dict(e), "analysis_ids": list(e.get("analysis_ids") or [])} for e in declared]
+    document.update({
         "erratum": dict(candidate.erratum) if candidate.erratum else None,
         "acceptance": None,
         "accepted_warnings": [],
@@ -234,6 +299,11 @@ def _reconcile_selection(candidate: IncrementCandidate) -> None:
     rows = list(csv.DictReader(candidate.analyses_tsv.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE))
     ids = [r.get("analysis_id", "") for r in rows]
     listed = set(candidate.selection)
+    declared = [
+        str(a) for entry in (*candidate.replacements, *candidate.readmissions) for a in entry.get("analysis_ids") or []
+    ]
+    if off_roster := [a for a in declared if a not in listed and a not in set(ids)]:
+        raise EmitError(f"{candidate.store_id}: {off_roster[:10]} are declared but neither listed nor rows")
     extra = [a for a in ids if a not in listed]
     missing = [a for a in candidate.selection if a not in set(ids)]
     if extra:
@@ -284,7 +354,8 @@ def emit_increment(candidate: IncrementCandidate, registry_root: Path | str) -> 
         if candidate.analyses_tsv is not None:
             bundle_sums = _checksums(loaded.analyses_path.read_text(encoding="utf-8"))
             for checksum, analysis_id in _checksums(candidate.analyses_tsv).items():
-                if checksum in bundle_sums:
+                # The same id from the same file is a re-admission, not another Analysis (ADR 0046 §8).
+                if checksum in bundle_sums and bundle_sums[checksum] != analysis_id:
                     raise EmitError(
                         f"{store_id}: increment row {analysis_id!r} has the checksum of bundle row "
                         f"{bundle_sums[checksum]!r}: the same file under another id"
@@ -308,6 +379,13 @@ def emit_increment(candidate: IncrementCandidate, registry_root: Path | str) -> 
                 render_yaml(_increment_document(candidate, number)), encoding="utf-8"
             )
             staged_loaded = bundle.load(store_id, registry_root=stage_parent)
+            # The bundle's rows a replacement or re-admission takes the place of are kept in the
+            # increment, under the owner's acceptance (ADR 0046 §11).
+            staged_increment = increment.get(staged_loaded, number)
+            if staged_increment.superseding_ids:
+                for relative, text in increment.superseded(staged_loaded, staged_increment).items():
+                    (staged / relative).parent.mkdir(parents=True, exist_ok=True)
+                    (staged / relative).write_text(text, encoding="utf-8")
             errors = list(generation_rules.check_with_contract(staged_loaded, registry_root=registry_root))
             if candidate.analyses_tsv is not None:
                 inc = increment.get(staged_loaded, number)
@@ -365,6 +443,8 @@ def read_rendered_increment(
         drops=tuple(declaration.get("drops") or ()),
         erratum=declaration.get("erratum"),
         created_at=declaration.get("created_at"),
+        replacements=tuple(declaration.get(increment.REPLACEMENTS_KEY) or ()),
+        readmissions=tuple(declaration.get(increment.READMISSIONS_KEY) or ()),
         **selection_fields(selection),
     )
 

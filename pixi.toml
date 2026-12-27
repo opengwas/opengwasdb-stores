@@ -121,6 +121,8 @@ gwas-vcf-to-ssf = { cmd = "python3 -m manifest_generation.gwas_vcf_to_ssf" }
 #
 #   pixi run -e gwas-vcf panel-frequency --panel PANEL/EUR --panel-id OGL-00007 \
 #     --out-dir DIR --jobs 24 --inputs TSV
+#
+# --fill-gaps is for files that report one on some rows: it fills only the others.
 panel-frequency = { cmd = "python3 -m manifest_generation.panel_frequency" }
 # Its tests, which skip in every environment without the plugin, CI's included.
 test-gwas-vcf-to-ssf = { cmd = "python3 tests/gwas-vcf-to-ssf/test_gwas_vcf_to_ssf.py" }
