@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import functools
 import io
 import os
 import re
@@ -1801,6 +1802,28 @@ def _store_fingerprint(store: Path) -> dict[str, Any]:
             "sha256": hashlib.sha256(seen.encode() + meta).hexdigest()}
 
 
+@functools.lru_cache(maxsize=None)
+def _tier_files(hits: tuple[tuple[int, int, float, float, float], ...]) -> tuple[tuple[str, bytes], ...]:
+    """A top-hit tier's files as the engine writes one: Zarr arrays in Analysis order, with `analysis_offsets`."""
+    import numpy as np
+    import zarr
+    ordered = sorted(hits, key=lambda c: (c[1], c[0]))
+    scratch = Path(tempfile.mkdtemp())
+    try:
+        group = zarr.open_group(str(scratch), mode="w")
+        columns = {"variant_index": ("uint32", [c[0] for c in ordered]), "z": ("float32", [c[2] for c in ordered]),
+                   "se": ("float32", [c[3] for c in ordered]), "eaf": ("float32", [c[4] for c in ordered]),
+                   "analysis_index": ("uint32", [c[1] for c in ordered]),
+                   "analysis_offsets": ("uint64", np.concatenate(
+                       [[0], np.cumsum(np.bincount([c[1] for c in ordered], minlength=2))]))}
+        for name, (dtype, values) in columns.items():
+            group.create_array(name, data=np.asarray(values, dtype=dtype), chunks=(max(len(values), 1),))
+        return tuple((str(f.relative_to(scratch)), f.read_bytes())
+                     for f in sorted(scratch.rglob("*")) if f.is_file())
+    finally:
+        shutil.rmtree(scratch)
+
+
 def _cells(root: Path, part: str) -> list[list[Any]]:
     import json
     path = root / part
@@ -2019,22 +2042,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             target.write_bytes(data)
 
         def tier(part: str, hits: list[tuple[int, int, float, float, float]]) -> None:
-            """A top-hit tier as the engine writes one: Zarr arrays in Analysis order, with `analysis_offsets`."""
-            import numpy as np
-            import zarr
-            ordered = sorted(hits, key=lambda c: (c[1], c[0]))
-            scratch = Path(tempfile.mkdtemp(dir=path.parent))
-            group = zarr.open_group(str(scratch), mode="w")
-            columns = {"variant_index": ("uint32", [c[0] for c in ordered]), "z": ("float32", [c[2] for c in ordered]),
-                       "se": ("float32", [c[3] for c in ordered]), "eaf": ("float32", [c[4] for c in ordered]),
-                       "analysis_index": ("uint32", [c[1] for c in ordered]),
-                       "analysis_offsets": ("uint64", np.concatenate(
-                           [[0], np.cumsum(np.bincount([c[1] for c in ordered], minlength=2))]))}
-            for name, (dtype, values) in columns.items():
-                group.create_array(name, data=np.asarray(values, dtype=dtype), chunks=(max(len(values), 1),))
-            for file in sorted(f for f in scratch.rglob("*") if f.is_file()):
-                put(f"{part}/{file.relative_to(scratch)}", file.read_bytes())
-            shutil.rmtree(scratch)
+            for name, data in _tier_files(tuple(hits)):
+                put(f"{part}/{name}", data)
 
         manifest = json.dumps({
             "store_id": STORE_ID, "release_id": release_id, "format_version": "0.3.0", "n_analyses": 2,
