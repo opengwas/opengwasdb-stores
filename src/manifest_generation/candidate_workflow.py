@@ -3259,6 +3259,7 @@ def apply_release_policy(
     metadata: Mapping[str, AnalysisMetadata],
     records: Mapping[str, Mapping[str, Any]],
     manifest_rows: Sequence[ResolverRow] = (),
+    admitted_on: Mapping[str, str] | None = None,
 ) -> list[AnalysisOutcome]:
     """Decide membership for every selected ready Analysis, with a reason.
 
@@ -3285,6 +3286,11 @@ def apply_release_policy(
     decide the emitted threshold (stores #175). Omitting them emits ``NaN`` for
     every Analysis, the no-declaration behaviour, so the Store-composition gate
     refuses to run without them rather than exclude every Analysis.
+
+    ``admitted_on`` maps each Analysis the published Store admits to the
+    ``fingerprint_digest`` of the Resolution Record it was admitted on
+    (:func:`manifest_generation.generate_candidate.admitted_fingerprints`). Only
+    that record may stand without the Top Hits counts (#643).
     """
     if config.require_maf_filtered and not manifest_rows:
         raise CandidateError(
@@ -3308,6 +3314,7 @@ def apply_release_policy(
                 record=records.get(row.analysis_id),
                 config=config,
                 declaration=declaration_by_id.get(row.analysis_id),
+                admitted_on=(admitted_on or {}).get(row.analysis_id),
             )
         except quality_checks.QualityCheckError as exc:
             raise CandidateError(str(exc)) from exc
@@ -3360,6 +3367,7 @@ def _decide(
     record: Mapping[str, Any] | None,
     config: CandidateConfiguration,
     declaration: ResolverRow | None = None,
+    admitted_on: str | None = None,
 ) -> AnalysisOutcome:
     """One Analysis's membership: release policy, with Quality Checks in its slots.
 
@@ -3468,7 +3476,7 @@ def _decide(
     # the Analysis is held until a person has read its paper and listed it in
     # release_policy.hits_decisions (#643).
     # A record resolved afresh without the counts was not measured, and that is never a pass.
-    unmeasured = _hits_not_measured(record)
+    unmeasured = _hits_not_measured(record, admitted_on)
     if unmeasured:
         return make(included=False, reason="hits_not_measured", detail=unmeasured)
     held = _unreviewed_hits_disagreement(record, row.analysis_id, config)
@@ -3574,42 +3582,39 @@ def _decide(
     )
 
 
-#: The first engine whose Resolution Records carry the Top Hits counts (opengwasdb ADR 0124).
-HITS_MEASURED_SINCE: tuple[int, ...] = (0, 45, 0)
-#: Their names in a record's ``diagnostics.effect_consistency``.
+#: Their names in a record's ``diagnostics.effect_consistency`` (opengwasdb ADR 0124; an engine
+#: before 0.45.0 records none of them).
 HITS_FIELDS: tuple[str, ...] = (
     "n_hits_z", "n_hits_p", "n_z_only_far", "n_p_only_far", "n_rows_scanned", "hits_disagree",
 )
 
 
-def _hits_not_measured(record: Mapping[str, Any]) -> str:
-    """The hold detail of a record resolved afresh without the Top Hits counts, else blank (#643).
+def _hits_not_measured(record: Mapping[str, Any], admitted_on: str | None) -> str:
+    """The hold detail of a record without the Top Hits counts that may not stand so, else blank (#643).
 
-    Not measured is never a pass. The build that counts is the record's own
-    (``fingerprints.opengwasdb_version``), not the config's: a record an engine from
-    :data:`HITS_MEASURED_SINCE` wrote, or one naming no build, was resolved afresh, and is held
-    when its counts are absent. (A source with no P at all, a GWAS-VCF or BESD file, records
-    zero counts: nothing could disagree, so it is not held.) A record an earlier build
-    wrote is the one kept for an Analysis nothing has changed, since any change is resolved
-    afresh by the pinned engine (ADR 0045 §1), so it stands without them.
+    Not measured is never a pass. The one exception is the record the published Analysis was
+    admitted on, matched by its ``fingerprint_digest`` (`admitted_on`, from the published
+    Resolution Receipts): nothing about that Analysis has changed, and the engine that resolved
+    it (0.14.1 for OGS-00011) recorded no counts. Any other record without them is held, an
+    older build's included: an Analysis new to the Store, or one resolved afresh. (A source
+    with no P at all, a GWAS-VCF or BESD file, records zero counts: nothing could disagree, so
+    it is not held.)
     """
-    build = str(record_section(record, "fingerprints").get("opengwasdb_version") or "")
-    if build and not _version_at_least(build, HITS_MEASURED_SINCE):
-        return ""
     measured = record_section(record_section(record, "diagnostics"), "effect_consistency")
     absent = [name for name in HITS_FIELDS if measured.get(name) is None]
     if not absent:
         return ""
+    fingerprints = record_section(record, "fingerprints")
+    digest = fingerprints.get("fingerprint_digest")
+    if admitted_on is not None and digest == admitted_on:
+        return ""
+    build = str(fingerprints.get("opengwasdb_version") or "(no recorded build)")
+    why = ("it is not the record its published Analysis was admitted on" if admitted_on is not None
+           else "it is new to the Store")
     return (
-        f"Top Hits by beta/SE and by P were not measured: resolved by opengwasdb {build or '(no recorded build)'}, "
-        f"its record lacks {', '.join(absent)}; not measured is never a pass (opengwasdb ADR 0124, #643)"
+        f"Top Hits by beta/SE and by P were not measured: resolved by opengwasdb {build}, its record "
+        f"lacks {', '.join(absent)}, and {why}; not measured is never a pass (opengwasdb ADR 0124, #643)"
     )
-
-
-def _version_at_least(version: str, floor: tuple[int, ...]) -> bool:
-    """True when a recorded ``X.Y.Z`` is at least `floor`; an unreadable one counts as recent."""
-    parts = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
-    return parts is None or tuple(int(part) for part in parts.groups()) >= floor
 
 
 def _unreviewed_hits_disagreement(

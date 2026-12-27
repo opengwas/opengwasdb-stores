@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import importlib.metadata
 import json
 import shutil
@@ -372,12 +373,13 @@ class EffectScaleDecisionTests(unittest.TestCase):
         analyses, _, _ = quiet.run()
         self.assertEqual(analyses["GCST90000002"]["exclude_from_build"], "")
 
-    def test_a_record_by_a_build_that_measures_hits_but_without_them_is_held_as_not_measured(self) -> None:
-        """Not measured is never a pass (#643): held where it was resolved afresh, by a build that
-        records hits, whatever a hits decision says; kept where an earlier build's record stands
-        for an Analysis nothing has changed. The build is the record's own, not the config's."""
+    def test_a_record_without_hits_counts_is_held_as_not_measured_unless_published_on_it(self) -> None:
+        """Not measured is never a pass (#643), whatever build wrote the record and whatever a hits
+        decision says: an Analysis new to the Store is held, an older engine's record included. Only
+        the record the published Analysis was admitted on stands without the counts."""
         unmeasured = {"sd": 0.8, "sd_dispersion": 0.05, "hits_measured": False}
         for name, outcome, decided in (("fresh", unmeasured, False), ("decided", unmeasured, True),
+                                       ("older", {**unmeasured, "opengwasdb_version": "0.14.1"}, False),
                                        ("null", {"sd": 0.8, "sd_dispersion": 0.05, "hits_disagree": None}, False)):
             with self.subTest(name=name):
                 held = self.fixture(name, outcomes={"GCST90000002": outcome})
@@ -387,16 +389,33 @@ class EffectScaleDecisionTests(unittest.TestCase):
                 row = analyses["GCST90000002"]
                 self.assertEqual(row["exclude_from_build"], "true")
                 self.assertIn("hits_not_measured", row["inclusion_reason"])
-                self.assertIn(f"opengwasdb {TOOL_VERSION}", row["inclusion_reason"])
+                self.assertIn("new to the Store", row["inclusion_reason"])
+                self.assertIn(f"opengwasdb {outcome.get('opengwasdb_version', TOOL_VERSION)}", row["inclusion_reason"])
                 exclusions = {r["analysis_id"]: r for r in _read_tsv(held.fixture.registry_root / STORE_ID
                                                                       / "sidecars/exclusions.tsv")}
                 self.assertEqual((exclusions["GCST90000002"]["reason"], exclusions["GCST90000002"]["category"]),
                                  ("hits_not_measured", "resolution"))
                 self.assertEqual({a for a, r in analyses.items() if "hits_not_measured" in r["inclusion_reason"]},
                                  {"GCST90000002"})
-        kept = self.fixture("kept", outcomes={"GCST90000002": {**unmeasured, "opengwasdb_version": "0.14.1"}})
-        analyses, _, _ = kept.run()
-        self.assertEqual(analyses["GCST90000002"]["exclude_from_build"], "")
+
+    def test_the_published_record_of_each_admitted_analysis_is_read_from_its_receipt(self) -> None:
+        """admitted_fingerprints: each Analysis the registered Store admits, and the fingerprint of the
+        record its receipt names; none for an excluded one, and none from a receipt whose bytes moved."""
+        from manifest_generation.generate_candidate import admitted_fingerprints
+
+        published = self.fixture("published")
+        analyses, _, _ = published.run()
+        registry = published.fixture.registry_root
+        release = yaml.safe_load((registry / STORE_ID / "release.yaml").read_text())
+        receipt_path = Path(release["source_snapshot"]["resolver_receipt"])
+        receipt = json.loads(receipt_path.read_text())
+        admitted = {a for a, r in analyses.items() if r["exclude_from_build"] != "true"}
+        self.assertTrue(admitted and admitted != set(analyses))
+        self.assertEqual(admitted_fingerprints(STORE_ID, registry),
+                         {a: receipt["records"][a]["fingerprint_digest"] for a in admitted})
+        self.assertEqual(admitted_fingerprints("OGS-99999", registry), {})
+        receipt_path.write_text(receipt_path.read_text() + "\n")
+        self.assertEqual(admitted_fingerprints(STORE_ID, registry), {})
 
     # -- the LD panel's frequencies --------------------------------------------------------
 
@@ -650,9 +669,14 @@ class CommittedTablesTests(unittest.TestCase):
                      if r["set"] == "published"])
         removals = {r["analysis_id"] for r in review if r["owner_decision"].split(" ")[0] in
                     ("remove", "remove_until_settled")}
-        published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
-        joint = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "p-value-tests.tsv")
-                 if r["p_value_test"] == "joint_2df" and published[r["analysis_id"]]["exclude_from_build"] != "true"}
+        # The owner's 33, frozen as reviewed on 27 December: each declared a joint test, and the two
+        # other joint tests already excluded then (no build-eligible rows) (#643).
+        frozen = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/joint-tests.tsv")
+        joint = {r["analysis_id"] for r in frozen}
+        declared = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "p-value-tests.tsv")
+                    if r["p_value_test"] == "joint_2df"}
+        self.assertEqual({(r["owner_decision"], r["decided"]) for r in frozen}, {("remove", "2026-12-27")})
+        self.assertEqual(declared - joint, {"GCST90016585", "GCST90016590"})
         self.assertEqual((len(removals), len(joint)), (18, 33))
         self.assertLessEqual({"GCST90292553", "GCST90841466"}, removals)
         self.assertEqual(set(excluded), removals | joint)
@@ -679,6 +703,14 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertEqual({a: (decided[a].scale, decided[a].repair) for a in ("GCST90295971", "GCST90827693")},
                          {"GCST90295971": ("log_hazard", ""), "GCST90827693": ("log_hazard", "")})
         self.assertIn("GCST90292553", excluded)
+
+    def test_the_counted_repairs_are_one_list(self) -> None:
+        """The copies' contract names them; the repair tool and the decisions' log-odds rule read it."""
+        from manifest_generation import p_value_tests, source_repair
+
+        self.assertEqual(source_repair.COUNTED, tuple(bundle.COUNTED_REPAIRS))
+        self.assertEqual(p_value_tests._LOG_ODDS_REPAIRS, frozenset(bundle.COUNTED_REPAIRS))
+        self.assertLessEqual(set(bundle.COUNTED_REPAIRS), set(REPAIRS))
 
     def test_the_rounded_ses_are_rebuilt_from_p_on_their_published_scale(self) -> None:
         """The owner's decision on #643: the published beta with Z from P, SE = |beta| / z(P)."""
@@ -709,6 +741,46 @@ class CommittedTablesTests(unittest.TestCase):
                              ("log_or", repair, row["n_cases"], row["n_controls"]), row["analysis_id"])
         self.assertEqual(sum(d.repair == "per_genotype_sd_standardised" for d in decided.values()), 40)
         self.assertEqual(sum(d.repair == "per_genotype_sd_lmor" for d in decided.values()), 6)
+
+    def test_the_tables_stand_when_the_splice_drops_replaces_and_rescales_published_rows(self) -> None:
+        """Nothing the tables derive from moves with the rows this splice changes (#643): a real
+        drop-only Increment of the 51 removals, folded, then the decided rows as the rescale and a
+        replacement write them (the decided scale and counts, a new copy's checksum)."""
+        from manifest_generation.emit import IncrementCandidate, emit_increment
+        from ogstores import increment
+
+        before = derive_effect_scale_decisions.cross_check(REPO_ROOT)
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp)
+            registry = probe / "stores"
+            shutil.copytree(REPO_ROOT / "stores/OGS-00011", registry / "OGS-00011")
+            (probe / derive_effect_scale_decisions.GENERATOR).parent.mkdir(parents=True)
+            (probe / derive_effect_scale_decisions.GENERATOR).symlink_to(
+                REPO_ROOT / derive_effect_scale_decisions.GENERATOR, target_is_directory=True)
+            candidate = IncrementCandidate(
+                store_id="OGS-00011", reason="#643: the owner's removals", commands=("drop-only probe",),
+                drops=tuple({"analysis_id": a, "reason": "#643 owner's removal", "defect": True} for a in sorted(excluded)),
+                erratum={"issue": "https://github.com/opengwas/opengwasdb-stores/issues/643", "text": "removals"})
+            loaded = bundle.load("OGS-00011", registry_root=registry)
+            folded = increment.fold(loaded, int(emit_increment(candidate, registry).name))
+            rows = list(csv.DictReader(io.StringIO(folded["analyses.tsv"]), delimiter="\t"))
+            self.assertEqual({r["analysis_id"] for r in rows if r["analysis_id"] in excluded
+                              and r["exclude_from_build"] == "true"}, set(excluded))
+            for row in rows:
+                decision = decided.get(row["analysis_id"])
+                if decision is not None:
+                    row.update(stored_effect_scale=decision.scale, checksum=hashlib.sha256(row["checksum"].encode()).hexdigest())
+                    if decision.n_cases:
+                        row.update(n_cases=decision.n_cases, n_controls=decision.n_controls)
+            with (registry / "OGS-00011/analyses.tsv").open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n",
+                                        quoting=csv.QUOTE_NONE, quotechar=None, escapechar="\\")
+                writer.writeheader()
+                writer.writerows(rows)
+            self.assertEqual(derive_effect_scale_decisions.main(["--repo-root", str(probe), "--check"]), 0)
+            self.assertEqual(derive_effect_scale_decisions.cross_check(probe), before)
 
     def test_every_decided_published_analysis_is_in_exactly_one_table(self) -> None:
         """Both ways (#643): each published Analysis the issue or effect-scale-review decides is in

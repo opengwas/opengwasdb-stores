@@ -574,6 +574,28 @@ class QualityCheckTests(unittest.TestCase):
 
     # -- a measurement the policy cannot use is never a silent pass --------------
 
+    def test_only_the_record_a_published_analysis_was_admitted_on_stands_without_hits_counts(self) -> None:
+        """#643: an older engine's record without the Top Hits counts is the published one only when its
+        fingerprint is the one the published Analysis was admitted on; any other is held."""
+        record = _synthetic_resolver_record()
+        del record["diagnostics"]["effect_consistency"]
+        record["fingerprints"] = {"opengwasdb_version": "0.14.1", "fingerprint_digest": "a" * 64}
+        row = _synthetic_inventory_row(study_design="quantitative", sample_size="5000")
+        metadata = _synthetic_analysis_metadata(sample_size="5000", n_cases="", n_controls="")
+        record["analysis_id"] = row.analysis_id
+        for admitted_on, reason, why in ((None, "hits_not_measured", "new to the Store"),
+                                         ("b" * 64, "hits_not_measured", "not the record its published Analysis"),
+                                         ("a" * 64, "", "")):
+            with self.subTest(admitted_on=admitted_on):
+                (outcome,) = apply_release_policy(
+                    [row], self.config, {row.analysis_id: metadata}, {row.analysis_id: record},
+                    admitted_on={row.analysis_id: admitted_on} if admitted_on else None,
+                )
+                self.assertEqual(outcome.exclusion_reason, reason)
+                self.assertIn(why, outcome.exclusion_detail)
+                if reason:
+                    self.assertIn("opengwasdb 0.14.1", outcome.exclusion_detail)
+
     def _decide_one(self, record, *, sample_size="5000", design="quantitative", config=None):
         row = _synthetic_inventory_row(study_design=design, sample_size=sample_size)
         metadata = _synthetic_analysis_metadata(

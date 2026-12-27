@@ -11,8 +11,8 @@ The EUR Hybrid's release config names three reviewed tables (ADR 0046 §9):
   whose Top Hits by beta/SE and by P disagree, and which the owner kept.
 - ``release_policy.reviewed_exclusions`` (``reviewed-exclusions.tsv``): each published
   Analysis the owner ordered out: the ``remove`` and ``remove_until_settled`` of the paper and
-  genotype-SD reviews, and every included Analysis declared ``joint_2df`` (owner's decision,
-  27 December 2026).
+  genotype-SD reviews, and the 33 joint tests of ``effect-scale-review/joint-tests.tsv``: every
+  Analysis declared ``joint_2df`` that the Store admitted when the owner decided, 27 December 2026.
 
 Both are derived, never typed, from ``effect-scale-review/`` so that a rebuild from source
 gives what ``opengwasdb rescale-effects`` gave the published Store:
@@ -35,6 +35,9 @@ gives what ``opengwasdb rescale-effects`` gave the published Store:
   agree, so it gets none: if it still disagrees, it is held.
 
 An Analysis is decided by one source only, and an excluded one has no scale or hits decision.
+Nothing is read from the published rows this splice changes: its drops set
+``exclude_from_build``, and its replacements and the rescale write the decided scale and counts,
+which are what the derivation reads (the rescale table's blank counts, the rounded SEs' scale).
 :func:`cross_check` holds the committed tables to every decision the other way round, and
 ``--totals`` prints them by table and by decision.
 
@@ -87,6 +90,8 @@ GENOTYPE_SD_REVIEWED = "owner review, 27 December 2026 (#643, genotype-sd.tsv)"
 #: The removals of the paper review, and the joint tests: what the owner ordered out of the Store.
 REMOVALS = ("remove", "remove_until_settled")
 JOINT_TESTS = "joint_2df"
+#: The owner's 33, frozen as decided: the Analyses declared joint_2df the Store admitted then.
+JOINT_REVIEW = REVIEW / "joint-tests.tsv"
 JOINT_SOURCE = "owner's decision, 27 December 2026 (#643): every Analysis declared joint_2df leaves the Store"
 #: The review's ``true_scale`` -> the Stored Effect Scale it is built on. Standardised effects
 #: are SD units; an effect written as ``z/sqrt(2pq Neff)`` is half a log odds, doubled by its repair.
@@ -109,6 +114,16 @@ def _clean(text: str) -> str:
 def _genotype_sd(root: Path) -> list[dict[str, str]]:
     """The genotype-SD review's published rows: the candidates are the splice's to decide."""
     return [row for row in _read(root / REVIEW / "genotype-sd.tsv") if row["set"] == "published"]
+
+
+def _joint_tests(root: Path) -> list[dict[str, str]]:
+    """The owner's frozen joint tests, each still declared ``joint_2df`` in the release's table."""
+    declared = {row["analysis_id"] for row in _read(root / P_VALUE_TESTS) if row["p_value_test"] == JOINT_TESTS}
+    rows = _read(root / JOINT_REVIEW)
+    undeclared = sorted(row["analysis_id"] for row in rows if row["analysis_id"] not in declared)
+    if undeclared:
+        raise ValueError(f"{', '.join(undeclared)}: removed as joint tests, but p-value-tests.tsv declares no joint_2df")
+    return rows
 
 
 def derive(root: Path) -> tuple[str, str, str]:
@@ -205,10 +220,8 @@ def _derive(root: Path) -> tuple[dict[str, dict[str, str]], ...]:
                 "source": f"PMID {row['pmid']}; {reviewed}",
                 "reason": _clean(f"{row['owner_decision']}: {row['reason'] or row['model']}"),
             }
-    for row in _read(root / P_VALUE_TESTS):
-        held = published.get(row["analysis_id"])
-        if row["p_value_test"] == JOINT_TESTS and held is not None and held["exclude_from_build"] != "true":
-            exclusions[row["analysis_id"]] = {"source": JOINT_SOURCE, "reason": _clean(f"joint_2df: {row['reason']}")}
+    for row in _joint_tests(root):
+        exclusions[row["analysis_id"]] = {"source": JOINT_SOURCE, "reason": _clean(f"joint_2df: {row['reason']}")}
     both = sorted(set(exclusions) & (set(decisions) | set(hits)))
     if both:
         raise ValueError(f"{', '.join(both)}: excluded, and decided in another table too")
@@ -268,10 +281,8 @@ def cross_check(root: Path) -> dict[str, object]:
                 raise ValueError(f"{row['analysis_id']}: an unknown decision {decision!r} in the {label}")
     for analysis_id in ROUNDED_SE:
         decide(analysis_id, "rounded SE: rebuild:se_from_p", "effect_scale_decisions", ("", ""))
-    for row in _read(root / P_VALUE_TESTS):
-        held = published.get(row["analysis_id"])
-        if row["p_value_test"] == JOINT_TESTS and held is not None and held["exclude_from_build"] != "true":
-            decide(row["analysis_id"], "joint test: joint_2df", "reviewed_exclusions", None)
+    for row in _joint_tests(root):
+        decide(row["analysis_id"], "joint test: joint_2df", "reviewed_exclusions", None)
 
     problems: list[str] = []
     for analysis_id, (decision, table, counts) in sorted(wanted.items()):

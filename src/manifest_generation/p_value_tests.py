@@ -43,6 +43,8 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from ogstores.bundle import COUNTED_REPAIRS
+
 __all__ = [
     "EFFECT_SCALE_DECISION_COLUMNS",
     "EFFECT_SCALE_DECISION_SCALES",
@@ -77,9 +79,8 @@ EFFECT_SCALE_DECISION_COLUMNS: tuple[str, ...] = (
 EFFECT_SCALE_DECISION_SCALES: tuple[str, ...] = ("sd", "log_or", "log_hazard")
 #: The repairs that convert a source to log odds, from its case fraction: the decision
 #: must name log odds and the counts the repair used (``source_repair``).
-_LOG_ODDS_REPAIRS: frozenset[str] = frozenset(
-    {"linear_0_1", "neff_z_to_log_or", "per_genotype_sd_standardised", "per_genotype_sd_lmor"}
-)
+#: The counted repairs, every one of which gives log odds from the counts it converted with.
+_LOG_ODDS_REPAIRS: frozenset[str] = frozenset(COUNTED_REPAIRS)
 HITS_DECISION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
 #: ``release_policy.reviewed_exclusions`` (#643): an Analysis the owner ordered out of the
 #: release, with the review that decided it and why. Generation excludes it, whatever its record says.
@@ -204,13 +205,10 @@ def _non_empty_source(raw: str) -> str:
 
 
 def _effect_scale_decision(cells: dict[str, str]) -> EffectScaleDecision:
-    # Imported here: the repair vocabulary is the repair tool's, which needs nothing of this module,
-    # with every counted repair of the copies' contract: one decided before the tool can make it
-    # leaves its Analysis refused at resolution, its copy not yet acquired (ADR 0046 §9).
+    # Imported here: the repair vocabulary is the repair tool's, which needs nothing of this module.
     from manifest_generation.source_repair import REPAIRS
-    from ogstores.bundle import COUNTED_REPAIRS
 
-    repairs = [*REPAIRS, *(name for name in COUNTED_REPAIRS if name not in REPAIRS)]
+    repairs = list(REPAIRS)
 
     decision = EffectScaleDecision(**{name: cells[name] for name in EFFECT_SCALE_DECISION_COLUMNS[1:]})
     if decision.scale not in EFFECT_SCALE_DECISION_SCALES:
