@@ -37,6 +37,7 @@ from manifest_generation.candidate_workflow import (
     derive_resolver_manifest,
     load_candidate_configuration,
     read_analysis_metadata,
+    render_resolver_manifest,
 )
 from manifest_generation.freeze import freeze as freeze_connectors
 from manifest_generation.freeze import write_frozen_inventory
@@ -137,7 +138,9 @@ class DecisionFixture:
         rows = read_inventory(self.fixture.inventory_path)
         metadata = read_analysis_metadata(self.fixture.provenance_path,
                                           (row.analysis_id for row in rows if row.ready))
-        return {row.analysis_id: row for row in derive_resolver_manifest(rows, config, metadata)}
+        manifest = derive_resolver_manifest(rows, config, metadata)
+        render_resolver_manifest(manifest)  # where a row that may not be resolved refuses
+        return {row.analysis_id: row for row in manifest}
 
     def receipt(self) -> dict:
         return json.loads((self.fixture.work_root / STORE_ID / "resolver" / "resolution_receipt.json").read_text())
@@ -313,6 +316,12 @@ class EffectScaleDecisionTests(unittest.TestCase):
         undecided = self.fixture("undecided", repairs={"GCST90000001": "se_from_p"})
         with self.assertRaisesRegex(CandidateError, r"GCST90000001.*se_from_p.*no release_policy"):
             undecided.derived()
+        # Derived, it is only kept: a run that does not resolve it (an Increment's roster) is not refused.
+        config = load_candidate_configuration(undecided.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(undecided.fixture.inventory_path)
+        metadata = read_analysis_metadata(undecided.fixture.provenance_path, (r.analysis_id for r in rows if r.ready))
+        manifest = derive_resolver_manifest(rows, config, metadata)
+        render_resolver_manifest([row for row in manifest if row.analysis_id != "GCST90000001"])
 
     def test_a_decision_for_an_analysis_the_release_does_not_hold_is_refused(self) -> None:
         for key, header, row in (

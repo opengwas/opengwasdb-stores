@@ -1319,6 +1319,10 @@ class ResolverRow:
     #: (opengwasdb ADR 0123); with it, the publication's super-population.
     eaf_source: str = field(default="", kw_only=True)
     assigned_ancestry: str = field(default="", kw_only=True)
+    #: Why this row may not be resolved (a decided repair its file lacks, a panel source with
+    #: no publication ancestry), or blank. Kept, not raised, while the whole inventory is
+    #: derived: only the rows a run resolves are refused (:func:`render_resolver_manifest`).
+    refusal: str = field(default="", kw_only=True, compare=False)
 
     def as_dict(self) -> dict[str, str]:
         return {name: getattr(self, name) for name in (*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS)}
@@ -1445,10 +1449,10 @@ def _panel_sd_method(method: str, eaf_source: str) -> str:
     return method
 
 
-def require_decided_repair(
+def decided_repair_refusal(
     analysis_id: str, decision: EffectScaleDecision | None, metadata: AnalysisMetadata | None
-) -> None:
-    """Refuse to resolve an Analysis from a file that is not the one its decision needs.
+) -> str:
+    """Why an Analysis may not be resolved from its file, or blank.
 
     A decision's repair (ADR 0046 §9) must be the repair the frozen Acquisition Manifest
     records for the file: resolving the original would store its effects on the scale the
@@ -1458,14 +1462,14 @@ def require_decided_repair(
     wanted = decision.repair if decision is not None else ""
     carried = metadata.acquisition_repair if metadata is not None else ""
     if wanted == carried:
-        return
+        return ""
     if not carried:
-        raise CandidateError(
+        return (
             f"{analysis_id}: release_policy.effect_scale_decisions builds it from a source repaired by "
             f"{wanted}, but its Acquisition Manifest row carries no repair: acquire the repaired copy "
             "(pixi run repair-source) before it is resolved (ADR 0046 §9)"
         )
-    raise CandidateError(
+    return (
         f"{analysis_id}: its Acquisition Manifest row carries the repair {carried}, but "
         + (f"release_policy.effect_scale_decisions names {wanted}" if wanted
            else "no release_policy.effect_scale_decisions row names it")
@@ -1508,7 +1512,9 @@ def derive_resolver_manifest(
         if not row.sha256.strip():
             raise CandidateError(f"{row.analysis_id}: ready row has no sha256")
         resolved = metadata.get(row.analysis_id)
-        require_decided_repair(row.analysis_id, config.effect_scale_decisions.get(row.analysis_id), resolved)
+        refusal = decided_repair_refusal(
+            row.analysis_id, config.effect_scale_decisions.get(row.analysis_id), resolved
+        )
         tier = decided_tier(row.analysis_id, tier, config)
         sample_size, _, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
@@ -1518,7 +1524,7 @@ def derive_resolver_manifest(
         if eaf_source == REFERENCE_PANEL_EAF_SOURCE:
             declared_ancestry = resolved.source_superpopulation if resolved else ""
             if not declared_ancestry:
-                raise CandidateError(
+                refusal = refusal or (
                     f"{row.analysis_id}: its frequencies are the LD panel's (#640), so its Assigned "
                     "Ancestry is its publication's, and the Source Metadata Table gives no "
                     "source_superpopulation (ADR 0046 §8, opengwasdb ADR 0123)"
@@ -1548,6 +1554,7 @@ def derive_resolver_manifest(
                 p_value_test=_p_value_test(row, config, resolved),
                 eaf_source=eaf_source,
                 assigned_ancestry=declared_ancestry,
+                refusal=refusal,
             )
         )
     if not manifest:
@@ -1569,7 +1576,11 @@ def render_resolver_manifest(rows: Sequence[ResolverRow]) -> str:
     """Render the resolver manifest TSV, one row per ready selected Analysis.
 
     The panel columns are written only when an Analysis's frequencies are the LD panel's,
-    so every other manifest is what it was."""
+    so every other manifest is what it was. A row that may not be resolved refuses the whole
+    manifest, every such row named."""
+    refusals = [row.refusal for row in rows if row.refusal]
+    if refusals:
+        raise CandidateError("refusing to resolve:\n  - " + "\n  - ".join(refusals))
     panel = any(row.eaf_source for row in rows)
     return _render_tsv(
         RESOLVER_MANIFEST_COLUMNS + (PANEL_RESOLVER_COLUMNS if panel else ()),
