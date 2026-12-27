@@ -33,8 +33,9 @@ REPAIRS = {"se_from_p": "rounded_se", "per_genotype_sd": "per_genotype_sd", "lin
 REVIEW_COLUMNS = ("analysis_id", "source_file", "repair", "n_cases", "n_controls", "source", "reason")
 COUNT_NAMES = (
     "rows_read", "rows_written", "rows_lost", "se_blanked", "se_retained_p_zero",
-    "se_retained_beta_zero", "se_retained_invalid_p", "se_retained_no_effect",
-    "rows_scaled", "rows_blanked_no_frequency",
+    "se_retained_beta_zero", "se_retained_p_one", "se_retained_missing_p",
+    "se_retained_invalid_p", "se_retained_no_effect", "rows_scaled",
+    "rows_blanked_no_frequency", "intervals_blanked_not_beta_scale",
 )
 
 
@@ -90,15 +91,36 @@ def read_reviewed(path: Path) -> list[ReviewedRepair]:
 # double round trip; absent and malformed numeric cells stay absent rather than becoming zero.
 AWK = r"""
 function numeric(s) {
+  if (s ~ /^["']/ || s ~ /["']$/) { print "quoted numeric cells are not supported" > "/dev/stderr"; failed=1; exit 1 }
   return s ~ /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/
 }
+function missing(s) { return s == "" || toupper(s) == "NA" || toupper(s) == "NAN" }
+function present(s) { return !missing(s) }
 function need(name) { if (!at[name]) { print "the source has no " name " column" > "/dev/stderr"; failed=1; exit 1 } }
 function one(name) { if (at[name] == "many") { print "the header names " name " more than once" > "/dev/stderr"; failed=1; exit 1 } }
 function scaled(s, factor) { return numeric(s) ? sprintf("%.17g", strtonum(s) * factor) : s }
 function refuse_ratio() {
-  if (repair != "se_from_p" && !numeric($at["beta"]) && at["odds_ratio"] && numeric($at["odds_ratio"]) && strtonum($at["odds_ratio"]) > 0) {
+  if (repair !~ /^se_from_p/ && !numeric($at["beta"]) && at["odds_ratio"] && numeric($at["odds_ratio"]) && strtonum($at["odds_ratio"]) > 0) {
     print repair " refuses an effect held as an odds ratio" > "/dev/stderr"; failed=1; exit 1
   }
+}
+function scale_effects(factor,   beta_valid,se_valid,interval_present,interval_valid,low,high) {
+  refuse_ratio()
+  beta_valid=numeric($at["beta"]); se_valid=numeric($at["standard_error"]) && strtonum($at["standard_error"]) > 0
+  interval_present=at["ci_lower"] && (present($at["ci_lower"]) || present($at["ci_upper"]))
+  interval_valid=interval_present && beta_valid && numeric($at["ci_lower"]) && numeric($at["ci_upper"])
+  if (interval_valid) {
+    low=strtonum($at["ci_lower"]); high=strtonum($at["ci_upper"])
+    interval_valid=low < high && low <= strtonum($at["beta"]) && strtonum($at["beta"]) <= high
+  }
+  if (interval_present && !interval_valid) {
+    $at["ci_lower"]=""; $at["ci_upper"]=""; intervals_blanked_not_beta_scale++
+  }
+  if (!se_valid && !interval_valid) {
+    print repair " would leave a row with neither a usable SE nor a beta-scale interval" > "/dev/stderr"; failed=1; exit 1
+  }
+  $at["beta"]=scaled($at["beta"], factor); $at["standard_error"]=scaled($at["standard_error"], factor)
+  if (interval_valid) { $at["ci_lower"]=scaled($at["ci_lower"], factor); $at["ci_upper"]=scaled($at["ci_upper"], factor) }
 }
 BEGIN { RS="\r?\n"; FS=OFS="\t"; failed=0 }
 NR == 1 {
@@ -124,6 +146,8 @@ NR == 1 {
       effect=log(strtonum($at["odds_ratio"])); effect_valid=1
     }
     if (p_valid && p == 0) se_retained_p_zero++
+    else if (p_valid && p == 1) se_retained_p_one++
+    else if (missing($at["p_value"])) se_retained_missing_p++
     else if (!p_valid || !(p > 0 && p < 1)) se_retained_invalid_p++
     else if (!effect_valid) se_retained_no_effect++
     else if (effect == 0) se_retained_beta_zero++
@@ -140,16 +164,12 @@ NR == 1 {
       rows_blanked_no_frequency++
     } else {
       divisor=sqrt(2*p*(1-p))
-      $at["beta"]=scaled($at["beta"], 1/divisor); $at["standard_error"]=scaled($at["standard_error"], 1/divisor)
-      if (at["ci_lower"]) $at["ci_lower"]=scaled($at["ci_lower"], 1/divisor)
-      if (at["ci_upper"]) $at["ci_upper"]=scaled($at["ci_upper"], 1/divisor)
+      scale_effects(1/divisor)
       rows_scaled++
     }
   } else {
     refuse_ratio()
-    $at["beta"]=scaled($at["beta"], factor); $at["standard_error"]=scaled($at["standard_error"], factor)
-    if (at["ci_lower"]) $at["ci_lower"]=scaled($at["ci_lower"], factor)
-    if (at["ci_upper"]) $at["ci_upper"]=scaled($at["ci_upper"], factor)
+    scale_effects(factor)
     rows_scaled++
   }
   printf "%s%s", $0, RT; rows_written++
@@ -162,10 +182,13 @@ END {
   print "se_blanked=" se_blanked+0 > counts
   print "se_retained_p_zero=" se_retained_p_zero+0 > counts
   print "se_retained_beta_zero=" se_retained_beta_zero+0 > counts
+  print "se_retained_p_one=" se_retained_p_one+0 > counts
+  print "se_retained_missing_p=" se_retained_missing_p+0 > counts
   print "se_retained_invalid_p=" se_retained_invalid_p+0 > counts
   print "se_retained_no_effect=" se_retained_no_effect+0 > counts
   print "rows_scaled=" rows_scaled+0 > counts
   print "rows_blanked_no_frequency=" rows_blanked_no_frequency+0 > counts
+  print "intervals_blanked_not_beta_scale=" intervals_blanked_not_beta_scale+0 > counts
 }
 """
 

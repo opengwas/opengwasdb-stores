@@ -8,6 +8,7 @@ import gzip
 import io
 import hashlib
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,11 +20,11 @@ from manifest_generation import source_repair
 COLUMNS = (
     "chromosome", "base_pair_location", "effect_allele", "other_allele", "beta",
     "standard_error", "ci_lower", "ci_upper", "effect_allele_frequency", "p_value",
-    "rsid", "n", "z_score", "odds_ratio",
+    "rsid", "n", "z_score", "odds_ratio", "HetPVal",
 )
 UNCHANGED = (
     "chromosome", "base_pair_location", "effect_allele", "other_allele",
-    "effect_allele_frequency", "p_value", "rsid", "n", "z_score", "odds_ratio",
+    "effect_allele_frequency", "p_value", "rsid", "n", "z_score", "odds_ratio", "HetPVal",
 )
 
 
@@ -96,6 +97,49 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual(record["rows_blanked_no_frequency"], 2)
         self.assertEqual(record["rows_written"], 4)
 
+    def test_only_an_interval_that_encloses_beta_on_its_own_scale_is_scaled(self) -> None:
+        common = dict(chromosome="1", base_pair_location="611317", effect_allele="A", other_allele="G",
+                      rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")
+        for repair in ("per_genotype_sd", "linear_0_1"):
+            with self.subTest(repair=repair):
+                source = self.write_source([
+                    dict(common, beta=str(math.log(0.980522)), odds_ratio="0.980522", standard_error="0.03",
+                         ci_lower="0.927652", ci_upper="1.03641", effect_allele_frequency="0.5"),
+                    dict(common, beta="0.01", odds_ratio="", standard_error="0.02",
+                         ci_lower="-0.1", ci_upper="0.1", effect_allele_frequency="0.5"),
+                ], name=f"{repair}-interval.h.tsv.gz")
+                record, rows = self.repair(source, repair, "25", "75")
+                self.assertEqual((rows[0]["ci_lower"], rows[0]["ci_upper"]), ("", ""))
+                self.assertEqual(record["intervals_blanked_not_beta_scale"], 1)
+                self.assertNotEqual(rows[0]["standard_error"], "")
+                divisor = math.sqrt(0.5) if repair == "per_genotype_sd" else 1 / (0.25 * 0.75)
+                self.assertAlmostEqual(float(rows[1]["ci_lower"]), -0.1 / divisor if repair == "per_genotype_sd" else -0.1 * divisor)
+                self.assertAlmostEqual(float(rows[1]["ci_upper"]), 0.1 / divisor if repair == "per_genotype_sd" else 0.1 * divisor)
+
+    def test_a_scale_repair_refuses_a_row_left_without_se_or_a_beta_scale_interval(self) -> None:
+        source = self.write_source([
+            dict(beta=str(math.log(0.980522)), odds_ratio="0.980522", standard_error="NA",
+                 ci_lower="0.927652", ci_upper="1.03641", effect_allele_frequency="0.5", p_value="0.5",
+                 rsid="rs1", n="100", z_score="", HetPVal="", chromosome="1", base_pair_location="611317",
+                 effect_allele="A", other_allele="G"),
+        ])
+        table = self.write_review([("A1", source, "per_genotype_sd", "", "", "PMID 1", "reviewed")])
+        code, error = self.invoke(table, self.dir / "refused")
+        self.assertEqual(code, 2)
+        self.assertIn("neither a usable SE nor a beta-scale interval", error)
+        self.assertFalse((self.dir / "refused" / "A1.h.tsv.gz").exists())
+
+    def test_quoted_numeric_cells_are_refused_not_read_as_missing(self) -> None:
+        path = self.dir / "quoted.h.tsv.gz"
+        with gzip.open(path, "wt", newline="") as handle:
+            handle.write("\t".join(COLUMNS) + "\r\n")
+            handle.write('1\t1\tA\tG\t0.1\t0.02\t-0.1\t0.1\t"0.25"\t1e-8\t\t\t\t\t\r\n')
+        table = self.write_review([("A1", path, "per_genotype_sd", "", "", "PMID 1", "reviewed")])
+        code, error = self.invoke(table, self.dir / "refused")
+        self.assertEqual(code, 2)
+        self.assertIn("quoted numeric", error)
+        self.assertFalse((self.dir / "refused" / "A1.h.tsv.gz").exists())
+
     def test_linear_0_1_uses_the_reviewed_case_fraction(self) -> None:
         source = self.write_source([
             dict(beta="0.15", standard_error="0.3", ci_lower="-0.15", ci_upper="0.45",
@@ -165,7 +209,7 @@ class SourceRepair(unittest.TestCase):
         table = self.write_review([("A1", source, "se_from_p", "", "", "PMID 1", "reviewed")])
         code, error = self.invoke(table, self.dir / "out")
         self.assertEqual(code, 2)
-        self.assertIn("expected 14", error)
+        self.assertIn(f"expected {len(COLUMNS)}", error)
         self.assertFalse((self.dir / "out" / "A1.h.tsv.gz").exists())
 
     def test_se_from_p_keeps_rows_it_cannot_derive_and_records_every_kind(self) -> None:
@@ -188,6 +232,12 @@ class SourceRepair(unittest.TestCase):
             dict(beta="0.6", standard_error="0.6", ci_lower="0.3", ci_upper="0.9",
                  effect_allele_frequency="0.45", p_value="not-a-number", rsid="rs6", n="1005", z_score="1",
                  chromosome="6", base_pair_location="60", effect_allele="C", other_allele="G"),
+            dict(beta="0.7", standard_error="0.7", ci_lower="0.4", ci_upper="1.0",
+                 effect_allele_frequency="0.45", p_value="", rsid="rs7", n="1006", z_score="1",
+                 chromosome="7", base_pair_location="70", effect_allele="C", other_allele="G"),
+            dict(beta="0.8", standard_error="0.8", ci_lower="0.5", ci_upper="1.1",
+                 effect_allele_frequency="0.45", p_value="NA", rsid="rs8", n="1007", z_score="1",
+                 chromosome="8", base_pair_location="80", effect_allele="C", other_allele="G"),
         ])
         with gzip.open(source, "rt", newline="") as handle:
             original = list(csv.DictReader(handle, delimiter="\t"))
@@ -204,13 +254,15 @@ class SourceRepair(unittest.TestCase):
         for before, after in zip(original, rows):
             self.assertEqual(tuple(after[column] for column in UNCHANGED),
                              tuple(before[column] for column in UNCHANGED))
-        self.assertEqual(record["rows_read"], 6)
-        self.assertEqual(record["rows_written"], 6)
+        self.assertEqual(record["rows_read"], 8)
+        self.assertEqual(record["rows_written"], 8)
         self.assertEqual(record["rows_lost"], 0)
         self.assertEqual(record["se_blanked"], 1)
         self.assertEqual(record["se_retained_p_zero"], 2)
         self.assertEqual(record["se_retained_beta_zero"], 1)
-        self.assertEqual(record["se_retained_invalid_p"], 2)
+        self.assertEqual(record["se_retained_p_one"], 1)
+        self.assertEqual(record["se_retained_missing_p"], 2)
+        self.assertEqual(record["se_retained_invalid_p"], 1)
         self.assertEqual(record["source_sha256"], original_sha)
         self.assertEqual(record["output_sha256"], sha256(self.dir / "out" / "A1.h.tsv.gz"))
         self.assertEqual((record["fault"], record["repair"]), ("rounded_se", "se_from_p"))
