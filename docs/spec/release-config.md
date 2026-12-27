@@ -311,8 +311,9 @@ one the release has since dropped, never stands in for one in the release's curr
 
 `effect-scale-screen` writes `checksum` itself, hashing the bytes as it reads them. A row with none
 of these refuses the resolver manifest, naming what was found: no screen, no screen row, other
-bytes, another scale or a measured verdict other than `pass`. On OGS-00011's full config, the filled
-GCST90000512 (screened `hold`, likely log odds, declared `sd`) is refused this way.
+bytes, another scale or a measured verdict other than `pass`. A candidate that passes on another
+scale than the release declares is refused too, so it needs an `effect_scale_decisions` row: OGS-00011's
+GCST90000512 (log odds, declared `sd`) has one.
 
 ### `region_policy`
 
