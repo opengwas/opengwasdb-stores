@@ -159,9 +159,10 @@ Z_P_TOLERANCE = 1e-4
 OR_CENTRE_TOLERANCE = 0.05
 #: or_to_log_or: at most this share of the converted |beta| under OR_SMALL_BETA. An odds ratio
 #: is never near 0, and an ordinary beta nearly always is, so a file of betas near +-1 that
-#: passes the centring still fails here. Chosen from real files (#643): GCST002047 has none, 59
-#: of 61 sampled GWAS Catalog odds_ratio columns 0.04% or fewer, while 279 of 286 sampled beta
-#: columns have more than 1%, and the 7 others are refused by the centring.
+#: passes the centring still fails here. Chosen from real files (#643): GCST002047 has none,
+#: and 59 of 61 sampled GWAS Catalog odds_ratio columns 0.04% or fewer (the other two hold log
+#: odds ratios, and fail the centring); 279 of 285 sampled beta columns have more than 1%,
+#: and the 6 others fail the centring.
 OR_SMALL_BETA = 0.1
 OR_SMALL_SHARE = 0.01
 BAND_BYTES = 8 << 20

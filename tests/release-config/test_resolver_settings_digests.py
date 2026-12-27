@@ -23,6 +23,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import json
+import gzip
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -42,7 +43,6 @@ FIXED_IDENTITY = ("0.0.0-pinned", "0" * 64)
 #: Computed by 199f3ff3's resolver_settings_digest under FIXED_IDENTITY.
 BASE_DIGESTS_FIXED_IDENTITY = {
     "finngen-r13/release-r13-full.yaml": "62e571afdeb90b75ece54db60cab5e8a0f06a112b3066b1d4bb50e5f867a7af1",
-    "gwas-catalog-eas-hybrid/release-eas-hybrid-full.yaml": "213f7672ba34cc1ebf8c8411b30e8ba764232706d1919bbe836ba13e6f64059d",
     "ukb-b/release-full.yaml": "0d2f047c9efc665e73ed006d3c23ae51e2090f93907aa0d730b82f42c71201ae",
     "gwas-catalog-ragged/release-chen-2023-european.yaml": "7cdcb07d65eda43ab9603ae9790cc40ff1750c860b3c9896655919f506e35bff",
 }
@@ -84,6 +84,22 @@ class SettingsDigestCompatibilityTests(unittest.TestCase):
                     candidate_workflow, "_opengwasdb_tool_identity", return_value=FIXED_IDENTITY
                 ):
                     self.assertEqual(release_checkpoint_digest(config), expected)
+
+    def test_the_east_asian_and_african_hybrids_resolve_against_their_marked_format_1_axes(self) -> None:
+        # Left to the build's CPRA list (format 2), the pinned resolver refuses an Increment's
+        # Analysis before it scans a row; so does the unmarked list their 0.3.0 records read (#643).
+        from opengwasdb.variants.reference import REFERENCE_FIRST_MARKER
+
+        for ancestry, axis in (("eas", "EAS"), ("afr", "AFR")):
+            with self.subTest(ancestry=ancestry):
+                config = self._config(f"gwas-catalog-{ancestry}-hybrid/release-{ancestry}-hybrid-full.yaml")
+                expected = f"/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/{axis}-variants.txt.gz"
+                self.assertEqual(config.base.resolver.variant_reference, expected)
+                self.assertIsNone(config.base.resolver.executable)
+                settings = resolver_settings(config)
+                self.assertEqual(settings[settings.index("--variant-reference") + 1], expected)
+                with gzip.open(expected, "rt") as handle:
+                    self.assertEqual(handle.readline(), REFERENCE_FIRST_MARKER)
 
     def test_finngen_r13_full_keeps_its_real_digest_under_its_engine(self) -> None:
         if candidate_workflow._opengwasdb_tool_identity() != FINNGEN_R13_FULL_ENGINE:
