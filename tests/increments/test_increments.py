@@ -1545,6 +1545,17 @@ class TestTheRouteChecksReplacementsApartFromDrops(IncrementTestCase):
                 changes = amendment.increment_changes(self.load(), 1, self.artifacts, splice_report=wrong)
                 self.assertTrue(any(fragment in c for c in changes), changes)
 
+    def test_eaf_source_first_use_leaves_every_kept_analysis_as_published(self) -> None:
+        """The published manifest predates `eaf_source`; the folded one has it, blank for each kept row."""
+        root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+            row("X2", excluded="ancestry_unassigned"),
+        ])
+        materialise_work(root, self.artifacts)
+        accept(write_mixed_increment(root, columns=(*COLUMNS, "eaf_source"), rows=[
+            row("N1"), repaired("A1"), {**repaired("X1"), "eaf_source": "reference_panel"}]))
+        self.assertEqual(amendment.increment_changes(self.load(), 1, self.artifacts), [])
+
     def test_an_ordinary_report_without_replaced_is_read_as_before(self) -> None:
         root = write_hybrid_bundle(self.registry)
         materialise_work(root, self.artifacts)

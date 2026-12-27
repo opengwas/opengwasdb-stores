@@ -1175,7 +1175,8 @@ beside it, and blank otherwise; the column appears when any row has the panel's.
 A bundle older than the column gains it from the first increment that carries
 it, last in that increment's header: the fold adds it to the bundle, blank for
 every older row, and increments published before it still check without it
-(`ogstores.increment.header_fits`). Every later increment carries it. Staging holds the build to the declaration: before any step runs, each
+(`ogstores.increment.header_fits`). Publication reads a kept Analysis blank
+there as the published one (`amendment.increment_changes`). Every later increment carries it. Staging holds the build to the declaration: before any step runs, each
 replacement whose `repaired` names `checksum` has its `source_file` hashed
 against the declared sha256 (the engine reads the file and does not hash it),
 and after the splice the staged Store's own `analyses.tsv` must hold each

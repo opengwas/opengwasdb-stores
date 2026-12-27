@@ -858,7 +858,11 @@ def increment_changes(
         if after is None or analysis_id in dropped | replaced:
             continue
         keep = {k: v for k, v in before.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
-        if keep != {k: v for k, v in after.items() if k != manifest.ANALYSIS_INDEX_COLUMN}:
+        now = {k: v for k, v in after.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
+        if increment_module.EAF_SOURCE_COLUMN not in keep and not now.get(increment_module.EAF_SOURCE_COLUMN):
+            # The increment brings `eaf_source`: a kept row is blank there, the study's own, as before.
+            now.pop(increment_module.EAF_SOURCE_COLUMN, None)
+        if keep != now:
             changes.append(f"{store_id}: increment {name}: kept analysis {analysis_id!r} changed")
     expected_excluded = (old_excluded - readmitted) | dropped | refused
     if new_excluded != expected_excluded:
