@@ -2574,6 +2574,40 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         return bundle.load(STORE_ID, registry_root=self.registry)
 
 
+class TestTheTopHitTierRead(unittest.TestCase):
+    """A Top-Hit tier is read once per shard it touches, whatever the number of rescaled Analyses in it."""
+
+    def test_each_shard_of_each_array_is_read_once(self) -> None:
+        import numpy as np
+        import zarr
+        from ogstores import correction_review
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as scratch:
+            group = zarr.open_group(scratch, mode="w")
+            # Three Analyses' hits over six rows, in shards of four: rows 0-3 and 4-5.
+            columns = {"analysis_offsets": np.array([0, 1, 3, 6], dtype="uint64"),
+                       "variant_index": np.arange(6, dtype="uint32"), "z": np.arange(6, dtype="float32") + 5,
+                       "se": np.arange(6, dtype="float32") / 8 + 0.125, "eaf": np.full(6, 0.25, dtype="float32")}
+            for name, data in columns.items():
+                if name == "analysis_offsets":
+                    group.create_array(name, data=data, chunks=(4,))
+                else:
+                    group.create_array(name, data=data, chunks=(2,), shards=(4,))
+            reads: list[str] = []
+            real = zarr.Array.__getitem__
+
+            def counted(array: Any, selection: Any) -> Any:
+                reads.append(array.basename)
+                return real(array, selection)
+
+            with mock.patch.object(zarr.Array, "__getitem__", counted):
+                got = correction_review._tier_columns(Path(scratch), [0, 1, 2], "the fixture tier")
+        self.assertEqual(got["variant_index"].tolist(), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(got["analysis_index"].tolist(), [0, 1, 1, 2, 2, 2])
+        self.assertEqual(got["se"].tolist(), [0.125, 0.25, 0.375, 0.5, 0.625, 0.75])
+        self.assertEqual({name: reads.count(name) for name in set(reads)},
+                         {"analysis_offsets": 1, "variant_index": 2, "z": 2, "se": 2, "eaf": 2})
+
+
 class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
     """An Analysis a published Increment admitted keeps its declared row there; an accepted effect-scale correction
     may change that row's scale columns in the bundle, and nothing else (ADR 0046 §10)."""

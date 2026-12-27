@@ -1686,21 +1686,37 @@ def _tier_columns(group: Path, indexes: Sequence[int], where: str) -> dict[str, 
     try:
         root = zarr.open_group(str(group), mode="r")
         offsets = np.asarray(root["analysis_offsets"][:], dtype=np.int64)
-        arrays = {key: root[key] for key in ("variant_index", "z", "se")}
-        eaf = root["eaf"] if "eaf" in root else None
-        parts: dict[str, list[Any]] = {key: [] for key in ("variant_index", "analysis_index", *_VALUES)}
-        for index in indexes:
-            lo, hi = int(offsets[index]), int(offsets[index + 1])
-            parts["analysis_index"].append(np.full(hi - lo, index, dtype=np.int64))
-            parts["variant_index"].append(np.asarray(arrays["variant_index"][lo:hi], dtype=np.int64))
-            for key in ("z", "se"):
-                parts[key].append(np.asarray(arrays[key][lo:hi], dtype=float))
-            parts["eaf"].append(np.asarray(eaf[lo:hi], dtype=float) if eaf is not None else np.full(hi - lo, np.nan))
-            parts["beta"].append(np.full(hi - lo, np.nan))
+        ranges = [(int(offsets[i]), int(offsets[i + 1])) for i in indexes]
+        columns = {"variant_index": _read_ranges(root["variant_index"], ranges).astype(np.int64)}
+        for key in ("z", "se"):
+            columns[key] = _read_ranges(root[key], ranges).astype(float)
+        total = sum(hi - lo for lo, hi in ranges)
+        columns["eaf"] = _read_ranges(root["eaf"], ranges).astype(float) if "eaf" in root else np.full(total, np.nan)
     except (KeyError, IndexError, ValueError, OSError, TypeError) as exc:
         raise CorrectionReviewRefused(f"the read-back of {where} cannot read the tier at {group}: {exc!r}") from exc
-    return {key: (np.concatenate(values) if values else np.zeros(0, dtype=np.int64 if key.endswith("index") else float))
-            for key, values in parts.items()}
+    columns["analysis_index"] = np.repeat(np.asarray(indexes, dtype=np.int64),
+                                          [hi - lo for lo, hi in ranges]).astype(np.int64)
+    columns["beta"] = np.full(total, np.nan)
+    return columns
+
+
+def _read_ranges(array: Any, ranges: Sequence[tuple[int, int]]) -> Any:
+    """The rows `ranges` select from a 1-D Zarr array, concatenated, reading each shard they touch once.
+
+    Ranges of many Analyses share shards (on OGS-00011's Dense tier, up to 34 Analyses a shard), and a
+    slice per range would fetch and decode the same shard again for each.
+    """
+    import numpy as np
+
+    size = int((getattr(array, "shards", None) or array.chunks)[0])
+    touched = sorted({k for lo, hi in ranges if hi > lo for k in range(lo // size, (hi - 1) // size + 1)})
+    shards = {k: np.asarray(array[k * size: min((k + 1) * size, array.shape[0])]) for k in touched}
+    pieces = []
+    for lo, hi in ranges:
+        for k in range(lo // size, (hi - 1) // size + 1) if hi > lo else ():
+            start, stop = max(lo, k * size) - k * size, min(hi, (k + 1) * size) - k * size
+            pieces.append(shards[k][start:stop])
+    return np.concatenate(pieces) if pieces else np.zeros(0, dtype=array.dtype)
 
 
 # -- the record a published rescale leaves, which later work reads ---------------------------------
