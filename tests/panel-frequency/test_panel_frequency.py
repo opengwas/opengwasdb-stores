@@ -96,6 +96,16 @@ class PanelFrequency(unittest.TestCase):
         self.assertEqual((record["rows"], record["rows_with_frequency"]), (26, 26))
         self.assertEqual(json.loads((self.out / "a.frequency.json").read_text()), record)
 
+    def test_a_filled_file_says_its_frequencies_are_the_panels_only_for_the_bytes_its_record_names(self) -> None:
+        """What a renderer writes as `eaf_source` (opengwasdb ADR 0123): blank, the study's own, unless the panel's."""
+        source = _write(self.root / "a.h.tsv.gz", [*_common(), "1 2000 T C 0.1 0.01 NA 0.5"])
+        record = self.fill(source)["a"]
+        filled = self.out / "a.h.tsv.gz"
+        self.assertEqual(filler.eaf_source(filled, str(record["output_sha256"])), "reference_panel")
+        with self.assertRaisesRegex(filler.FrequencyError, "a.frequency.json names other bytes than"):
+            filler.eaf_source(filled, "0" * 64)
+        self.assertEqual(filler.eaf_source(source, str(record["source_sha256"])), "")
+
     def test_an_indel_matches_only_with_the_reference_as_its_other_allele(self) -> None:
         self.fill(_write(self.root / "a.h.tsv.gz", [
             *_common(), "1 3000 AT A 0.1 0.01 NA 0.5", "1 3000 A AT 0.1 0.01 NA 0.5"]))

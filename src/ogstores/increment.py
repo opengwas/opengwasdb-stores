@@ -47,6 +47,65 @@ SIDECARS_DIRNAME: str = "sidecars"
 #: whatever its value, refuses the contract and the fold: only `ogstores.correction` reads it, and
 #: folds it in memory; no route applies one yet (#626).
 CORRECTIONS_KEY: str = "corrections"
+#: Published Analyses the increment rebuilds from a repaired source, under their own ids (ADR 0046 §11).
+#: Each entry is ``{fault, issue, repaired, analysis_ids[, filter_evidence]}``: one fault, many ids.
+REPLACEMENTS_KEY: str = "replacements"
+#: Excluded audit rows the increment admits, under their own ids (ADR 0046 §8).
+#: Each entry is ``{changed, evidence, analysis_ids[, never_admitted]}``.
+READMISSIONS_KEY: str = "readmissions"
+#: The fields each entry of a declaration needs beside `analysis_ids`, and the ones it may add.
+DECLARED_FIELDS: dict[str, tuple[str, ...]] = {
+    REPLACEMENTS_KEY: ("fault", "issue", "repaired"), READMISSIONS_KEY: ("changed", "evidence"),
+}
+#: Optional text: a replacement's `filter_evidence` says why whether its MAF or INFO filter applies
+#: changed; a re-admission's `never_admitted` says why release.yaml's mention of it is no removal.
+OPTIONAL_DECLARED_FIELDS: dict[str, tuple[str, ...]] = {
+    REPLACEMENTS_KEY: ("filter_evidence",), READMISSIONS_KEY: ("never_admitted",),
+}
+#: The declared fields that hold a list of names rather than text: a replacement's `repaired`,
+#: the build inputs its repair changed (`REPLACEMENT_BUILD_INPUTS`).
+LIST_DECLARED_FIELDS: frozenset[str] = frozenset({"repaired"})
+#: Where an increment keeps the bundle's rows its replacements and re-admissions supersede:
+#: ``superseded/analyses.tsv`` and ``superseded/sidecars/*.tsv``, byte for byte as the bundle held
+#: them when the increment was emitted (ADR 0046 §11). They are never folded.
+SUPERSEDED_DIRNAME: str = "superseded"
+#: The columns a replacement keeps, by what they describe: a change to any is a new Analysis with
+#: its own id (ADR 0046 §11, #643).
+REPLACEMENT_KEPT_COLUMNS: dict[str, tuple[str, ...]] = {
+    "identity": ("analysis_id", "source_analysis_id"),
+    "trait": ("source_label", "analysis_label", "trait_ontology_label", "trait_ontology_id",
+              "trait_ontology_mapping_method"),
+    "publication": ("publication_doi", "publication_pmid", "consortium", "first_author"),
+    "sample": ("source_ancestry_label", "sample_size_scope", "analysis_group_id"),
+}
+#: The build inputs a repair changes, by what they are. A replacement changes at least one, names
+#: each it changes in `repaired`, and changes each it names: an unchanged source under an
+#: unchanged scale and count would publish the same Analysis as a repair (#643). The counts are
+#: case-count semantics only: `sample_size_kind` becomes `case_control` with corrected counts, and
+#: `sample_size` changes only to their sum, for the same sample (`sample_size_scope` is kept).
+REPLACEMENT_BUILD_INPUTS: dict[str, tuple[str, ...]] = {
+    "source": ("checksum",),
+    "scale": ("original_effect_scale", "original_sd", "original_sd_method", "stored_effect_scale"),
+    "counts": ("sample_size_kind", "n_cases", "n_controls", "sample_size"),
+}
+#: The resolved filters the build applies. A repair keeps their values; a change in whether one
+#: applies (a number to `NaN` or back) needs the declaration's `filter_evidence`.
+REPLACEMENT_FILTER_COLUMNS: tuple[str, ...] = ("maf_threshold", "info_score_threshold")
+#: Where an Analysis's EAF comes from, which the engine records. A re-admission may set it (an
+#: Analysis admitted because a panel's frequencies now stand in for its missing EAF); a
+#: replacement keeps it, since a repaired source does not change where its EAF comes from.
+EAF_SOURCE_COLUMN: str = "eaf_source"
+#: What a blank `eaf_source` means, and what a bundle without the column holds (opengwasdb ADR 0123).
+EAF_SOURCE_DEFAULT: str = "study"
+#: What a source's repair, and its resolution, may change: the file and its checksums, the
+#: resolution's outcome, and the scale and SD columns (ADR 0046 §9, §11). Any column on none of
+#: these lists refuses, so a column added to the schema is kept until someone places it.
+REPLACEMENT_CHANGEABLE_COLUMNS: frozenset[str] = frozenset({
+    "analysis_index", "source_file", "source_reader_capability", "source_url", "source_bundle_id",
+    "downloaded_file", "checksum_algorithm", "size_bytes",
+    "assigned_ancestry", "ancestry_assignment_method",
+    "imputation_score_column", "imputation_score_kind", "imputation_score_provenance", "inclusion_reason",
+})
 
 STATUSES: tuple[str, ...] = ("candidate", "accepted", "published", "withdrawn")
 OPEN_STATUSES: frozenset[str] = frozenset({"candidate", "accepted"})
@@ -156,6 +215,39 @@ class Increment:
     @property
     def drop_ids(self) -> list[str]:
         return [str(d.get("analysis_id")) for d in self.drops]
+
+    def _declared(self, key: str) -> list[Mapping[str, Any]]:
+        value = self.document.get(key) or []
+        return [e for e in value if isinstance(e, Mapping)] if isinstance(value, list) else []
+
+    def _declared_ids(self, key: str) -> list[str]:
+        return [
+            str(a) for entry in self._declared(key)
+            for a in (entry.get("analysis_ids") if isinstance(entry.get("analysis_ids"), list) else [])
+        ]
+
+    @property
+    def replacements(self) -> list[Mapping[str, Any]]:
+        """The declared replacements, each a fault with its ids (ADR 0046 §11)."""
+        return self._declared(REPLACEMENTS_KEY)
+
+    @property
+    def replaced_ids(self) -> list[str]:
+        return self._declared_ids(REPLACEMENTS_KEY)
+
+    @property
+    def readmissions(self) -> list[Mapping[str, Any]]:
+        """The declared re-admissions, each a change with its ids (ADR 0046 §8)."""
+        return self._declared(READMISSIONS_KEY)
+
+    @property
+    def readmitted_ids(self) -> list[str]:
+        return self._declared_ids(READMISSIONS_KEY)
+
+    @property
+    def superseding_ids(self) -> frozenset[str]:
+        """Every id whose bundle row the increment's own row takes the place of."""
+        return frozenset([*self.replaced_ids, *self.readmitted_ids])
 
     @property
     def declares_correction(self) -> bool:
@@ -457,8 +549,18 @@ def _check_declaration(b: Bundle, inc: Increment) -> list[str]:
         if not isinstance(item.get("defect"), bool):
             errors.append(f"{where}: the drop of {analysis_id!r} must say `defect: true` or `false`")
         defect = defect or item.get("defect") is True
+    errors += _check_superseding_declaration(where, doc, seen)
     erratum = doc.get("erratum")
-    if defect and not (
+    replaces = bool(doc.get(REPLACEMENTS_KEY))
+    if replaces and not (
+        isinstance(erratum, Mapping)
+        and all(isinstance(erratum.get(k), str) and erratum[k].strip() for k in ("issue", "text"))
+    ):
+        errors.append(
+            f"{where}: every replacement is listed in a Release Erratum; `erratum` needs `issue` and `text` "
+            "(ADR 0046 §11)"
+        )
+    elif defect and not (
         isinstance(erratum, Mapping)
         and all(isinstance(erratum.get(k), str) and erratum[k].strip() for k in ("issue", "text"))
     ):
@@ -503,6 +605,350 @@ def _check_declaration(b: Bundle, inc: Increment) -> list[str]:
                 ]
     elif published not in (None, {}):
         errors.append(f"{where}: only a published increment carries a `published` block")
+    return errors
+
+
+def _check_superseding_declaration(where: str, doc: Mapping[str, Any], dropped: set[str]) -> list[str]:
+    """`replacements` and `readmissions` are lists of entries, each naming its ids once (ADR 0046 §8, §11)."""
+    errors: list[str] = []
+    named: dict[str, str] = {}
+    for key, noun in ((REPLACEMENTS_KEY, "replacement"), (READMISSIONS_KEY, "re-admission")):
+        value = doc.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, list):
+            errors.append(f"{where}: `{key}` must be a list")
+            continue
+        required = DECLARED_FIELDS[key]
+        allowed = {*required, *OPTIONAL_DECLARED_FIELDS[key], "analysis_ids"}
+        shape = f"each {noun} needs " + ", ".join(f"`{f}`" for f in required) + " and `analysis_ids`"
+        inputs = {c for columns in REPLACEMENT_BUILD_INPUTS.values() for c in columns}
+        for entry in value:
+            ids = entry.get("analysis_ids") if isinstance(entry, Mapping) else None
+            if (
+                not isinstance(entry, Mapping)
+                or not all(_declared_value_ok(f, entry.get(f)) for f in required)
+                or not isinstance(ids, list) or not ids
+                or not all(isinstance(a, str) and a for a in ids)
+            ):
+                errors.append(f"{where}: {shape}, a non-empty list of analysis ids")
+                continue
+            if extra := sorted(set(entry) - allowed):
+                errors.append(f"{where}: a {noun} has unknown keys {extra}")
+            for optional in OPTIONAL_DECLARED_FIELDS[key]:
+                if optional in entry and not _declared_value_ok(optional, entry[optional]):
+                    errors.append(f"{where}: a {noun}'s `{optional}` must be non-empty text")
+            for name in entry.get("repaired") or []:
+                if name not in inputs:
+                    errors.append(
+                        f"{where}: `repaired` names {name!r}, which is not a build input "
+                        f"({', '.join(sorted(inputs))})"
+                    )
+            for analysis_id in ids:
+                if analysis_id in named:
+                    errors.append(f"{where}: declares {analysis_id!r} twice")
+                elif analysis_id in dropped:
+                    errors.append(
+                        f"{where}: declares {analysis_id!r} both a {noun} and a drop; "
+                        "a replaced or re-admitted Analysis is not dropped"
+                    )
+                named[analysis_id] = noun
+    return errors
+
+
+def _declared_value_ok(field_name: str, value: object) -> bool:
+    if field_name in LIST_DECLARED_FIELDS:
+        return isinstance(value, list) and bool(value) and all(isinstance(v, str) and v for v in value)
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _whole(cell: str) -> int | None:
+    """A recorded count read exactly, or ``None`` if it is not a non-negative whole number."""
+    try:
+        number = float(cell)
+    except ValueError:
+        return None
+    return int(number) if number >= 0 and number == int(number) else None
+
+
+def _numeric_filter(cell: str) -> bool:
+    """Whether a resolved filter cell holds a floor (a number) rather than no filter (blank or ``NaN``)."""
+    try:
+        return float(cell) == float(cell)
+    except ValueError:
+        return False
+
+
+def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], before: Mapping[str, str],
+                           after: Mapping[str, str], entry: Mapping[str, Any]) -> list[str]:
+    """Why a replacement's row is not the same Analysis repaired (ADR 0046 §11, #643); empty when it is."""
+    kept = {column: kind for kind, columns in REPLACEMENT_KEPT_COLUMNS.items() for column in columns}
+    inputs = {column for columns in REPLACEMENT_BUILD_INPUTS.values() for column in columns}
+    changed = [
+        column for column in header
+        if before.get(column, "") != after.get(column, "") and not (
+            column == EAF_SOURCE_COLUMN
+            and (before.get(column) or EAF_SOURCE_DEFAULT) == (after.get(column) or EAF_SOURCE_DEFAULT)
+        )
+    ]
+    named = set(entry.get("repaired") or [])
+    errors: list[str] = []
+    changed_inputs = set(changed) & inputs
+    if not changed_inputs:
+        errors.append(
+            f"{where}: the replacement of {analysis_id!r} changes none of its build inputs (its source's checksum, "
+            "scale or case counts): a repair that changes nothing would publish the same Analysis (ADR 0046 §11)"
+        )
+    else:
+        errors += [
+            f"{where}: the replacement of {analysis_id!r} names {column} in `repaired`, but leaves it unchanged"
+            for column in sorted(named - set(changed))
+        ]
+        errors += [
+            f"{where}: the replacement of {analysis_id!r} changes {column}, a build input its declaration does "
+            "not name in `repaired`"
+            for column in sorted(changed_inputs - named)
+        ]
+    corrected = {"n_cases", "n_controls"} & set(changed)
+    for column in changed:
+        old, new = before.get(column, ""), after.get(column, "")
+        if column == "sample_size_kind":
+            if not corrected:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size_kind to {new!r} with no "
+                    "corrected case count; only corrected counts make a sample case-control"
+                )
+            elif new != "case_control":
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size_kind to {new!r}; corrected "
+                    "case counts make it case_control"
+                )
+        elif column == "sample_size":
+            cases, controls = _whole(after.get("n_cases", "")), _whole(after.get("n_controls", ""))
+            if not corrected:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size with no corrected case "
+                    "count; a total changes only to the sum of corrected counts for the same sample"
+                )
+            elif after.get("sample_size_kind") != "case_control" or cases is None or controls is None:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size to {new!r}, but its case "
+                    "counts are not whole numbers of a case_control sample"
+                )
+            elif _whole(new) != cases + controls:
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes sample_size to {new!r}, which is not "
+                    f"its case counts' sum (n_cases + n_controls = {cases + controls})"
+                )
+        elif column in REPLACEMENT_FILTER_COLUMNS:
+            if _numeric_filter(old) and _numeric_filter(new):
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes {column} from {old!r} to {new!r}: a "
+                    "repair keeps the resolved filter"
+                )
+            elif not entry.get("filter_evidence"):
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes whether its {column} filter applies "
+                    f"({old!r} to {new!r}); its declaration's `filter_evidence` says why"
+                )
+    for column in changed:
+        if column in inputs or column in REPLACEMENT_FILTER_COLUMNS:
+            continue
+        if column in kept:
+            errors.append(
+                f"{where}: the replacement of {analysis_id!r} changes {column} ({kept[column]}): a different "
+                "trait, sample or publication is a new Analysis with its own id (ADR 0046 §11)"
+            )
+        elif column == EAF_SOURCE_COLUMN:
+            errors.append(
+                f"{where}: the replacement of {analysis_id!r} changes {column}, where its EAF comes from: a "
+                "replacement keeps it, and only a re-admission sets it (ADR 0046 §8, §11)"
+            )
+        elif column not in REPLACEMENT_CHANGEABLE_COLUMNS:
+            errors.append(
+                f"{where}: the replacement of {analysis_id!r} changes {column}, which is not on the list of "
+                "columns a replacement may change (ADR 0046 §11)"
+            )
+    return errors
+
+
+_REMOVED_RE = re.compile(r"excluded: removed_in_increment_(\d{4}):")
+
+
+def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[dict[str, str]],
+                       bundle_rows: Mapping[str, list[dict[str, str]]], admitted_in_bundle: set[str],
+                       drop_owner: Mapping[str, int]) -> list[str]:
+    """An open increment replaces only admitted Analyses and re-admits only never-admitted audit rows.
+
+    Each with its own admitted row, and the bundle's rows it supersedes kept in
+    `superseded/` as they stand (ADR 0046 §8, §11). A replacement that fails
+    resolution fails the increment: it never becomes a drop.
+    """
+    where = f"increment {directory_name(inc.number)}"
+    errors: list[str] = []
+    by_id = {r.get("analysis_id", ""): (i, r) for i, r in enumerate(rows)}
+    failed = _failed_quality_checks(inc)
+    entries = {
+        a: entry for entry in (*inc.replacements, *inc.readmissions) for a in entry.get("analysis_ids") or []
+    }
+    named_in_release = _named_in_release(b, inc.readmitted_ids)
+    for kind, ids in (("replacement", inc.replaced_ids), ("re-admission", inc.readmitted_ids)):
+        verb = "replaces" if kind == "replacement" else "re-admits"
+        for analysis_id in ids:
+            held = bundle_rows.get(analysis_id) or []
+            if not held:
+                errors.append(f"{where}: {verb} {analysis_id!r}, which the bundle does not hold; a new id is an add")
+                continue
+            if analysis_id not in by_id:
+                errors.append(f"{where}: declares {analysis_id!r} but carries no row for it")
+                continue
+            if kind == "replacement" and analysis_id not in admitted_in_bundle:
+                errors.append(
+                    f"{where}: replaces {analysis_id!r}, which the bundle does not admit; an excluded audit row "
+                    "is re-admitted, not replaced"
+                )
+                continue
+            if kind == "re-admission":
+                if analysis_id in admitted_in_bundle:
+                    errors.append(f"{where}: re-admits {analysis_id!r}, which the bundle admits; that is a replacement")
+                    continue
+                removed = _REMOVED_RE.match(held[0].get("inclusion_reason") or "")
+                owner = drop_owner.get(analysis_id) or (int(removed.group(1)) if removed else None)
+                if owner is not None:
+                    errors.append(
+                        f"{where}: {analysis_id!r} was dropped by increment {directory_name(owner)}; a dropped "
+                        "Analysis never comes back by re-admission (ADR 0046 §8)"
+                    )
+                    continue
+                if analysis_id in named_in_release and not entries[analysis_id].get("never_admitted"):
+                    errors.append(
+                        f"{where}: re-admits {analysis_id!r}, which release.yaml names; a removal made before "
+                        "increments existed is recorded only there, and a removed Analysis never comes back by "
+                        "re-admission (ADR 0046 §8). If it was never admitted, its declaration's `never_admitted` "
+                        "says so"
+                    )
+                    continue
+            index, new = by_id[analysis_id]
+            if _excluded(new, index):
+                errors.append(
+                    f"{where}: the {kind} of {analysis_id!r} is refused at resolution ({new.get('inclusion_reason')}); "
+                    "it fails the increment, and never becomes a drop (ADR 0046 §11)"
+                )
+                continue
+            if failed.get(analysis_id):
+                errors.append(
+                    f"{where}: the {kind} of {analysis_id!r} is admitted, but its Quality Check "
+                    f"{', '.join(failed[analysis_id])} failed; a failed check excludes the row, and it fails "
+                    "the increment (ADR 0046 §11)"
+                )
+                continue
+            if kind == "replacement":
+                # A bundle without `eaf_source` holds the study's own; a replacement keeps that too.
+                columns = header if EAF_SOURCE_COLUMN in header else [*header, EAF_SOURCE_COLUMN]
+                errors += _changed_column_errors(where, analysis_id, columns, held[0], new, entries[analysis_id])
+    if not errors and inc.superseding_ids:
+        errors += _check_superseded_copies(b, inc)
+    return errors
+
+
+def _named_in_release(b: Bundle, ids: Collection[str]) -> set[str]:
+    """The ids among `ids` that the bundle's release.yaml names, as whole ids anywhere in its text.
+
+    Before increments existed, an Analysis was removed by a forced rebuild, and only release.yaml's
+    notes record it (OGS-00033's GCST90278111). Notes also name ids for other reasons, so a
+    mention is a question the declaration answers (`never_admitted`), never proof of a removal.
+    """
+    try:
+        text = (b.root / "release.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    # One pass: every whole token, a sentence's full stop taken off its end.
+    tokens = {token.rstrip(".") for token in re.findall(r"[A-Za-z0-9._:-]+", text)}
+    return set(ids) & tokens
+
+
+def _failed_quality_checks(inc: Increment) -> dict[str, list[str]]:
+    """``analysis_id -> the Quality Checks its row in the increment's quality_checks.tsv reports failed``.
+
+    Empty when the increment carries no such sidecar, or one whose columns the
+    sidecar check refuses on its own.
+    """
+    path = inc.root / bundle_module.QUALITY_CHECKS_SIDECAR
+    if not path.is_file() or path.is_symlink():
+        return {}
+    try:
+        header, body = bundle_module.read_sidecar_rows(path)
+    except (OSError, UnicodeDecodeError, ValueError, csv.Error):
+        return {}
+    leading = len(bundle_module.QUALITY_CHECK_LEADING_COLUMNS)
+    if tuple(header[:leading]) != bundle_module.QUALITY_CHECK_LEADING_COLUMNS:
+        return {}
+    names = header[leading::2]
+    return {
+        values[0]: [n for n, v in zip(names, values[leading::2]) if v == "failed"]
+        for values in body if values
+    }
+
+
+def superseded(b: Bundle, inc: Increment) -> dict[str, str]:
+    """The bundle's rows `inc` supersedes, as its `superseded/` files hold them, by path relative to the increment.
+
+    ``superseded/analyses.tsv`` with the bundle's header and each replaced or
+    re-admitted Analysis's line, and ``superseded/sidecars/<name>`` for each
+    sidecar holding a row of one of them: every line byte for byte, in the
+    bundle's order. Pure; the emit writes them before the owner accepts the
+    increment, so the acceptance digest covers them (ADR 0046 §11).
+    """
+    ids = inc.superseding_ids
+    texts: dict[str, str] = {}
+    for relative, path in [(ANALYSES_FILE, b.analyses_path),
+                           *((f"{SIDECARS_DIRNAME}/{n}", p) for n, p in _sidecar_paths(b.root).items())]:
+        lines = _lines(path)
+        header = lines[0].split("\t")
+        if "analysis_id" not in header:
+            continue
+        at = header.index("analysis_id")
+        kept = [line for line in lines[1:] if line.split("\t")[at] in ids]
+        if kept or relative == ANALYSES_FILE:
+            texts[f"{SUPERSEDED_DIRNAME}/{relative}"] = "\n".join([lines[0], *kept]) + "\n"
+    return texts
+
+
+def _check_superseded_copies(b: Bundle, inc: Increment) -> list[str]:
+    where = f"increment {directory_name(inc.number)}"
+    try:
+        expected = superseded(b, inc)
+    except (IncrementError, OSError, ValueError) as exc:
+        return [f"{where}: the rows it supersedes cannot be read: {exc}"]
+    root = inc.root / SUPERSEDED_DIRNAME
+    present = {
+        p.relative_to(inc.root).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink()
+    } if root.is_dir() else set()
+    errors = [f"{where}: {r} is not a row the bundle holds for what it supersedes" for r in sorted(present - set(expected))]
+    for relative, text in expected.items():
+        path = inc.root / relative
+        if relative not in present:
+            errors.append(
+                f"{where}: keeps no {relative}: the bundle's rows a replacement or re-admission takes the place "
+                "of stay in its increment (ADR 0046 §11)"
+            )
+            continue
+        if path.is_symlink():
+            errors.append(f"{where}: {relative} is a symbolic link")
+            continue
+        actual = path.read_text(encoding="utf-8")
+        if actual == text:
+            continue
+        lines = text.split("\n")
+        header = lines[0].split("\t")
+        at = header.index("analysis_id")
+        found = {line.split("\t")[at]: line for line in actual.split("\n")[1:] if line}
+        wrong = [line.split("\t")[at] for line in lines[1:] if line and found.get(line.split("\t")[at]) != line]
+        target = "row" if relative.endswith(ANALYSES_FILE) and "sidecars" not in relative else "rows"
+        errors.append(
+            f"{where}: {relative} is not the bundle's {target} for "
+            + (", ".join(map(repr, wrong)) if wrong else "what it supersedes, in the bundle's order")
+        )
     return errors
 
 
@@ -787,6 +1233,29 @@ def _check_tied_sidecars(b: Bundle, inc: Increment, ids: list[str], refused: lis
     return errors
 
 
+def adds_eaf_source(header: Sequence[str], bundle_header: Sequence[str]) -> bool:
+    """Whether an increment's `header` is the bundle's with `eaf_source` added last: its first use.
+
+    A bundle older than the column holds no `eaf_source` (opengwasdb ADR 0123: an absent
+    column is the study's own frequencies), so the first increment that sets it brings the
+    column, and the fold adds it to the bundle, blank for every older row.
+    """
+    return EAF_SOURCE_COLUMN not in bundle_header and list(header) == [*bundle_header, EAF_SOURCE_COLUMN]
+
+
+def header_fits(header: Sequence[str], bundle_header: Sequence[str], *, open_: bool) -> bool:
+    """Whether an increment's `analyses.tsv` header folds into a bundle with `bundle_header`.
+
+    The bundle's own, exactly; or the bundle's with `eaf_source` added last (`adds_eaf_source`).
+    A closed increment may also predate the column: the bundle's without `eaf_source`.
+    """
+    if list(header) == list(bundle_header) or adds_eaf_source(header, bundle_header):
+        return True
+    return not open_ and EAF_SOURCE_COLUMN not in header and list(header) == [
+        c for c in bundle_header if c != EAF_SOURCE_COLUMN
+    ]
+
+
 def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered: set[str],
                 admitted_in_bundle: set[str]) -> tuple[list[str], list[str], set[str]]:
     """Errors, the increment's row ids, and those it admits."""
@@ -798,17 +1267,18 @@ def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered:
     except IncrementError as exc:
         return [f"{where}: {exc}"], [], set()
     errors: list[str] = []
-    if header != bundle_header:
+    if not header_fits(header, bundle_header, open_=inc.is_open):
         errors.append(f"{where}: analyses.tsv columns are not the bundle's columns in the bundle's order")
     ids = [r.get("analysis_id", "") for r in rows]
     admitted = {r.get("analysis_id", "") for i, r in enumerate(rows) if not _excluded(r, i)}
     duplicates = sorted({a for a in ids if ids.count(a) > 1})
     errors += [f"{where}: analysis_id {a!r} appears twice" for a in duplicates]
     if inc.status != "published":
+        declared = inc.superseding_ids
         errors += [
-            f"{where}: analysis_id {a!r} is already in the bundle; a replace or a re-admission is not "
-            "supported yet (ADR 0045 §2)"
-            for a in ids if a in registered
+            f"{where}: analysis_id {a!r} is already in the bundle; a replace or a re-admission is declared "
+            f"in `{REPLACEMENTS_KEY}` or `{READMISSIONS_KEY}` (ADR 0046 §8, §11)"
+            for a in ids if a in registered and a not in declared
         ]
     for i, r in enumerate(rows):
         if _excluded(r, i) and not (r.get("inclusion_reason") or "").strip():
@@ -824,9 +1294,13 @@ def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered:
 
 
 def _check_drops(inc: Increment, ids: list[str], admitted_in_bundle: set[str]) -> list[str]:
-    """An open increment drops only Analyses the bundle admits, and none it adds itself."""
+    """An open increment drops only Analyses the bundle admits, and none it adds itself.
+
+    A published increment is held to its fold instead, and a withdrawn one's
+    drops are history: a retry may already have published them.
+    """
     where = f"increment {directory_name(inc.number)}"
-    if inc.status == "published":
+    if not inc.is_open:
         return []
     errors = [f"{where}: drops {a!r}, which it also adds" for a in inc.drop_ids if a in ids]
     errors += [
@@ -836,9 +1310,71 @@ def _check_drops(inc: Increment, ids: list[str], admitted_in_bundle: set[str]) -
     return errors
 
 
+def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict[str, dict[str, str]]]:
+    """For each published increment, the scale columns effect-scale corrections published after it set, by id.
+
+    An accepted effect-scale correction gives the rows the Store held when it was
+    published their corrected scale columns in the bundle, and changes no other
+    cell (ADR 0046 §10). A row an increment published later keeps what it
+    declared: OGS-00011 is rescaled, then spliced with replacements of rescaled
+    Analyses. Each correction is placed by the release it rescaled
+    (`replaced_release_id`): one an increment published (`published.release_id`)
+    or was spliced onto (`source_release_id`), or an earlier correction's. Else
+    by the release it published, where an increment was spliced onto that: a
+    correction before the first increment rescaled the release Phase A built,
+    which no increment names. Later corrections apply last. A correction that
+    cannot be placed while increments are published is refused.
+    """
+    from ogstores.correction_review import CorrectionReviewRefused, effect_scale_history
+
+    try:
+        history = effect_scale_history(b.validation if isinstance(b.validation, Mapping) else None)
+    except CorrectionReviewRefused as exc:
+        raise IncrementError(str(exc)) from exc
+    published = sorted((inc for inc in increments if inc.status == "published"), key=lambda inc: inc.number)
+    overlays: dict[int, dict[str, dict[str, str]]] = {inc.number: {} for inc in published}
+    if not published or not history:
+        return overlays
+    blocks = [inc.document.get("published") or {} for inc in published]
+    # How many increments were published before each release.
+    before: dict[str, int] = {}
+    for count, block in enumerate(blocks):
+        if isinstance(block, Mapping):
+            if block.get("source_release_id"):
+                before.setdefault(str(block["source_release_id"]), count)
+            if block.get("release_id"):
+                before[str(block["release_id"])] = count + 1
+    for entry in history:
+        rescaled_on, published_as = str(entry.get("replaced_release_id")), str(entry.get("release_id"))
+        if rescaled_on not in before and published_as in before:
+            rescaled_on = published_as
+        if rescaled_on not in before:
+            raise IncrementError(
+                f"the effect-scale correction {entry.get('release_id')!r} rescaled release {rescaled_on!r}, which "
+                "no published increment, the release they were spliced onto, or an earlier correction made, so "
+                "which increments' rows it corrected is unknown"
+            )
+        count = before[rescaled_on]
+        before.setdefault(published_as, count)
+        for inc in published[:count]:
+            for item in entry.get("rescaled") or []:
+                if isinstance(item, Mapping) and isinstance(item.get("to"), Mapping):
+                    overlays[inc.number].setdefault(str(item.get("analysis_id")), {}).update(
+                        {str(k): str(v) for k, v in item["to"].items()})
+    return overlays
+
+
+def _as_folded(row: Mapping[str, str], rescaled: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
+    """An increment's row as the bundle holds it after the corrections published since: its scale columns theirs."""
+    expected = {k: v for k, v in row.items() if k != "analysis_index"}
+    expected.update({k: v for k, v in rescaled.get(row.get("analysis_id", ""), {}).items() if k in expected})
+    return expected
+
+
 def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[str, str]]],
                   bundle_order: list[str], later_drops: dict[str, int],
-                  superseded: Collection[str] = ()) -> tuple[list[str], list[int]]:
+                  superseded: Collection[str] = (),
+                  rescaled: Mapping[str, Mapping[str, str]] | None = None) -> tuple[list[str], list[int]]:
     """A published increment's rows are in the bundle, as declared, and its drops are excluded.
 
     Returns the errors and the positions its rows hold in `analyses.tsv`, which
@@ -853,20 +1389,15 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
     except IncrementError as exc:
         return [f"{where}: {exc}"], []
     positions: list[int] = []
-    # An accepted effect-scale correction gives a row its corrected scale columns in the bundle, and changes
-    # no other cell: the increment's row keeps the values it declared (ADR 0046 §10).
-    from ogstores.correction_review import CorrectionReviewRefused, rescaled_columns
-    try:
-        rescaled = rescaled_columns(b.validation if isinstance(b.validation, Mapping) else None)
-    except CorrectionReviewRefused as exc:
-        return [f"{where}: {exc}"], []
     for r in rows:
         analysis_id = r.get("analysis_id", "")
         if analysis_id in superseded:
             continue
         found = bundle_rows.get(analysis_id) or []
-        expected = {k: v for k, v in r.items() if k != "analysis_index"}
-        expected.update({k: v for k, v in rescaled.get(analysis_id, {}).items() if k in expected})
+        # `rescaled`: the effect-scale corrections published after this increment (`rescaled_since`).
+        expected = _as_folded(r, rescaled or {})
+        if found and EAF_SOURCE_COLUMN in found[0] and EAF_SOURCE_COLUMN not in expected:
+            expected[EAF_SOURCE_COLUMN] = ""  # folded before the column's first use, so blank
         if analysis_id in later_drops:
             expected["exclude_from_build"] = "true"
             expected.pop("inclusion_reason", None)
@@ -950,6 +1481,11 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
 
     registered = set(order)
     published_numbers = {inc.number for inc in increments if inc.status == "published"}
+    try:
+        rescaled = rescaled_since(b, increments)
+    except IncrementError as exc:
+        errors.append(str(exc))
+        rescaled = {}
     drop_owner: dict[str, int] = {}
     for inc in increments:
         if inc.status == "published":
@@ -959,6 +1495,11 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
     last_position = -1
     for inc in increments:
         errors += _check_declaration(b, inc)
+        if inc.declares_correction and inc.superseding_ids:
+            errors.append(
+                f"increment {directory_name(inc.number)} declares a correction beside replacements or "
+                "re-admissions; a correction stands alone (ADR 0045, 17 December amendment)"
+            )
         if corrections is None and inc.declares_correction:
             errors.append(
                 f"increment {directory_name(inc.number)} declares a correction (`{CORRECTIONS_KEY}`); no route "
@@ -971,21 +1512,36 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
         }
         replacing = (corrections or {}).get(inc.number, frozenset())
         if inc.status == "withdrawn":
-            replacing = (withdrawn or {}).get(inc.number, frozenset())
+            # Its declared replacements and re-admissions that its rows carry, and its adds a
+            # later verified publication admitted, as for a withdrawn correction (#626, #643).
+            carried = frozenset(_safe_ids(inc))
+            replacing = (withdrawn or {}).get(inc.number, frozenset()) | (
+                frozenset(inc.superseding_ids) & carried) | admitted_later(b, increments, inc.number, carried)
         row_errors, ids, added = _check_rows(b, inc, header, others - replacing, admitted)
         errors += row_errors
         errors += _check_drops(inc, ids, admitted)
+        if inc.is_open and inc.superseding_ids:
+            # Run on an absent or empty table too: each declared id names its missing row.
+            try:
+                _, inc_rows = inc.rows() if inc.adds_rows else ([], [])
+            except IncrementError:
+                inc_rows = []
+            errors += _check_superseding(b, inc, header, inc_rows, bundle_rows, admitted, drop_owner)
         errors += _check_sidecars(b, inc, ids)
         errors += _check_tied_sidecars(b, inc, ids, [a for a in ids if a not in added])
         errors += _check_acceptance(inc, ids)
         errors += _check_source_record(b, inc)
         if inc.status == "published":
             later = {a: n for a, n in drop_owner.items() if n > inc.number}
-            superseded = {
+            superseded_ids = {
                 a for n, replaced in (corrections or {}).items() if n > inc.number and n in published_numbers
                 for a in replaced
+            } | {
+                a for other in increments if other.number > inc.number and other.status == "published"
+                for a in other.superseding_ids
             }
-            fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later, superseded)
+            fold_errors, positions = _check_folded(b, inc, bundle_rows, order, later, superseded_ids,
+                                                   rescaled.get(inc.number))
             errors += fold_errors
             if positions and positions[0] <= last_position:
                 errors.append(
@@ -994,6 +1550,46 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
                 )
             last_position = max([last_position, *positions])
     return _Contract(errors, header, rows, frozenset(admitted))
+
+
+def admitted_later(b: Bundle, increments: list[Increment], number: int,
+                   carried: frozenset[str]) -> frozenset[str]:
+    """The ids withdrawn increment `number` carried that the bundle holds only from a later ordinary publication.
+
+    Withdrawal is the remedy for a mixture or a refused increment, so its
+    ordinary new add stays free once a later published increment admits or
+    refuses that id. The admission is proved here: the later increment
+    declares no correction, and the bundle's one row for the id is that
+    increment's row, apart from `analysis_index` and, after a later published
+    drop, its two exclusion columns. An id the bundle held before, or holds by
+    any other row, frees nothing.
+    """
+    try:
+        header, body = _read_table(b.analyses_path)
+    except (IncrementError, OSError):
+        return frozenset()
+    held: dict[str, list[dict[str, str]]] = {}
+    for values in body:
+        held.setdefault(dict(zip(header, values)).get("analysis_id", ""), []).append(dict(zip(header, values)))
+    published = [inc for inc in increments if inc.status == "published"]
+    try:
+        rescaled = rescaled_since(b, increments)
+    except IncrementError:
+        rescaled = {}  # the contract reports it; nothing is freed by a guess
+    freed: set[str] = set()
+    for later in (inc for inc in published if inc.number > number and not inc.declares_correction):
+        try:
+            rows = {r.get("analysis_id", ""): r for r in later.rows()[1]} if later.adds_rows else {}
+        except IncrementError:
+            continue
+        for analysis_id in carried & rows.keys():
+            found = held.get(analysis_id) or []
+            dropped = any(analysis_id in inc.drop_ids for inc in published if inc.number > later.number)
+            ignored = {"analysis_index", *(("exclude_from_build", "inclusion_reason") if dropped else ())}
+            expected = _as_folded(rows[analysis_id], rescaled.get(later.number, {}))
+            if len(found) == 1 and all(found[0].get(k) == v for k, v in expected.items() if k not in ignored):
+                freed.add(analysis_id)
+    return frozenset(freed)
 
 
 def _safe_ids(inc: Increment) -> list[str]:
@@ -1028,7 +1624,7 @@ def fold(b: Bundle, number: int) -> dict[str, str]:
     `ogstores.correction.rehearse` folds a correction, after validating it.
     """
     inc = _ordinary(b, number)
-    texts = _fold(b, inc, frozenset())
+    texts = _fold(b, inc, frozenset(inc.replaced_ids), readmitted=frozenset(inc.readmitted_ids))
     rebound, _removed, _change = _fold_not_imputed(b, inc)
     return texts | rebound
 
@@ -1166,19 +1762,30 @@ def _rebind_not_imputed(path: Path, old: str, new: str | None, where: str) -> st
     return result
 
 
-def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]:
-    """`fold`'s one implementation. `replaced` is non-empty only from `ogstores.correction.rehearse`.
+def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
+          readmitted: frozenset[str] = frozenset()) -> dict[str, str]:
+    """`fold`'s one implementation, for an ordinary increment and `ogstores.correction.rehearse` alike.
 
-    Each replaced Analysis's active row and per-Analysis sidecar rows are
-    swapped for the increment's, which follow the kept rows in the splice's
-    order (ADR 0112 §2: a replace is a drop and an add), and every row's
-    ``analysis_index`` is renumbered. No removal exclusion is written for it.
+    `replaced` names admitted Analyses (a declared replacement, or a validated
+    correction) and `readmitted` excluded audit rows (ADR 0046 §8). Each one's
+    bundle row and per-Analysis sidecar rows are swapped for the increment's,
+    which follow the kept rows in the splice's order (ADR 0112 §2: a replace is
+    a drop and an add), and every row's ``analysis_index`` is renumbered. No
+    removal exclusion is written for it. A replacement takes its own row in
+    every sidecar that held one; a re-admission's old exclusion rows go, so its
+    excluded reason is never left beside its admitted row. The old rows stay in
+    the increment's ``superseded/``.
     """
     number = inc.number
     texts: dict[str, str] = {}
 
     lines = _lines(b.analyses_path)
     header = lines[0].split("\t")
+    added = _lines(inc.analyses_path) if inc.adds_rows else []
+    if added and adds_eaf_source(added[0].split("\t"), header):
+        # The column's first use: every row the bundle already holds is the study's own, blank.
+        lines = [f"{lines[0]}\t{EAF_SOURCE_COLUMN}", *(f"{line}\t" for line in lines[1:])]
+        header = [*header, EAF_SOURCE_COLUMN]
     for column in ("analysis_id", "exclude_from_build", "inclusion_reason"):
         if column not in header:
             raise IncrementError(f"{b.analyses_path} has no {column!r} column, so it cannot fold")
@@ -1203,13 +1810,18 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
                 f"increment {directory_name(number)} replaces {analysis_id!r}, not an admitted Analysis: "
                 "a correction never re-admits"
             )
-    if replaced:
-        lines = [lines[0], *(line for line in lines[1:] if line.split("\t")[id_at] not in replaced)]
+    for analysis_id in readmitted:
+        if analysis_id not in rows_by_id or analysis_id in admitted:
+            raise IncrementError(
+                f"increment {directory_name(number)} re-admits {analysis_id!r}, not an excluded audit row of the bundle"
+            )
+    gone = replaced | readmitted
+    if gone:
+        lines = [lines[0], *(line for line in lines[1:] if line.split("\t")[id_at] not in gone)]
     if inc.adds_rows:
-        added = _lines(inc.analyses_path)
         if added[0].split("\t") != header:
             raise IncrementError(f"increment {directory_name(number)}'s columns are not the bundle's")
-        missing = sorted(replaced - {line.split("\t")[id_at] for line in added[1:]})
+        missing = sorted(gone - {line.split("\t")[id_at] for line in added[1:]})
         if missing:
             raise IncrementError(f"increment {directory_name(number)} replaces {missing} without their rows")
         next_index = len(lines) - 1
@@ -1217,9 +1829,9 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
             if "analysis_index" in header:
                 line = _replace_fields(line, header, {"analysis_index": str(next_index + offset)})
             lines.append(line)
-    elif replaced:
-        raise IncrementError(f"increment {directory_name(number)} replaces {sorted(replaced)} without their rows")
-    if replaced and "analysis_index" in header:
+    elif gone:
+        raise IncrementError(f"increment {directory_name(number)} replaces {sorted(gone)} without their rows")
+    if gone and "analysis_index" in header:
         lines[1:] = [_replace_fields(line, header, {"analysis_index": str(i)}) for i, line in enumerate(lines[1:])]
     texts[ANALYSES_FILE] = "\n".join(lines) + "\n"
 
@@ -1238,6 +1850,10 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
                     f"increment {directory_name(number)} replaces {held} but carries no "
                     f"{SIDECARS_DIRNAME}/{path.name}: a replacement takes its own sidecar rows"
                 )
+    if readmitted:
+        for path in _sidecar_paths(b.root).values():
+            if path.name not in sidecar_names and readmitted & set(_sidecar_ids(path)):
+                sidecar_names.add(path.name)
     analyses_header = header
     analyses_lines = _lines(b.analyses_path)
     for name in sorted(sidecar_names):
@@ -1264,7 +1880,9 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str]) -> dict[str, str]
                     f"increment {directory_name(number)}'s {relative} has no row for replaced "
                     f"{sorted(held - carried)}: a replacement takes its own sidecar rows"
                 )
-            side = [side[0], *(line for line in side[1:] if line.split("\t")[id_col] not in replaced)]
+        if gone and "analysis_id" in side_header:
+            id_col = side_header.index("analysis_id")
+            side = [side[0], *(line for line in side[1:] if line.split("\t")[id_col] not in gone)]
         if (inc.root / relative).is_file():
             extra = _lines(inc.root / relative)
             if extra[0].split("\t") != side_header:
@@ -1303,8 +1921,12 @@ def _sidecar_ids(path: Path) -> list[str]:
 
 
 __all__ = [
+    "admitted_later",
     "ACCEPTANCE_KEYS",
     "CORRECTIONS_KEY",
+    "READMISSIONS_KEY",
+    "REPLACEMENTS_KEY",
+    "SUPERSEDED_DIRNAME",
     "INCREMENTS_DIRNAME",
     "INCREMENT_FILE",
     "Increment",
@@ -1330,6 +1952,7 @@ __all__ = [
     "removal_code",
     "removed_reason",
     "scan",
+    "superseded",
     "transition_errors",
     "validate_transition",
 ]

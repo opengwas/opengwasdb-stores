@@ -9,7 +9,7 @@ Covered by `tests/increments/test_increments.py`:
 - **The contract** (`bundle.check`, and `bundle-check` through
   `manifest_generation.check_bundles`): a candidate increment passes and leaves
   `analyses.tsv` as it was; the increment's columns must be the bundle's; an id
-  already in the bundle (a replace or re-admission) is refused; numbering,
+  already in the bundle is refused unless declared a replacement or re-admission; numbering,
   at most one open increment, and stray entries; only a validated
   Reference-Completed Hybrid takes one; drops name admitted Analyses and a
   defect drop needs an erratum; `require_added` must be admitted; sidecar
@@ -17,6 +17,16 @@ Covered by `tests/increments/test_increments.py`:
   `content_sha256`, so an edit after acceptance fails; an accepted increment
   carries an attested `source-record.json`; status transitions; a published
   increment carries its `published` block, and its rows are folded as declared.
+- **Replacements and re-admissions** (`TestReplacementsAndReadmissions`, ADR 0046 §8, §11;
+  #643): an increment that adds, replaces, re-admits and drops passes, with the
+  bundle's superseded rows kept in `superseded/`; each refusal is named (an
+  undeclared held id, a replacement of an excluded or unknown id, a re-admission
+  of an admitted or dropped one, a declared id without its row, a row refused at
+  resolution, a changed trait, sample or publication column, an undeclared case
+  count, a column off the may-change list, an id declared twice or also dropped,
+  a malformed entry, a replacement without an erratum, a correction beside them).
+  `TestAnIncrementWithNeitherDeclarationIsUnchanged` holds an ordinary
+  increment's acceptance digest and the emit's bytes to their values before #643.
 - **The fold** (`ogstores.increment.fold`): rows appended with `analysis_index`
   continuing, drops' exclusion columns set in `analyses.tsv` and
   `quality_checks.tsv`, a drop row appended to `exclusions.tsv`, every other
