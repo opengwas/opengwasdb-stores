@@ -2430,6 +2430,35 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.build(cells=cells)
         self.refused("read-back")
 
+    def test_exchanged_factors_on_a_residual_se_plane_are_refused(self) -> None:
+        # OGS-00009's ukb-b-588 and ukb-b-1998 divide by factors 0.086% apart, inside 2**-10: on a residual
+        # plane, where the rescale moves only each intercept, the engine holds every SE to its factor within
+        # 5e-7, and so does the read-back.
+        import numpy as np
+
+        from ogstores import correction_review
+        factors = np.array([1.1476444597463706, 1.1486331265793706])
+        parent = {"variant_index": np.array([0, 0]), "analysis_index": np.array([0, 1]),
+                  "z": np.array([3.0, -2.0]), "eaf": np.array([0.3, 0.3]), "se": np.array([0.01, 0.02])}
+        parent["beta"] = parent["z"] * parent["se"]
+
+        def candidate(applied: Any, wobble: float = 0.0) -> dict[str, Any]:
+            se = (parent["se"] * applied).astype(np.float32).astype(np.float64) * (1 + wobble)
+            return {**parent, "se": se, "beta": parent["z"] * se}
+
+        residual = correction_review.read_back_rtol({"data.zarr/se_coefficients/c/0/0": (8, 0)})
+        self.assertLessEqual(residual, 1e-6)
+        self.assertEqual(correction_review.read_back_rtol({"data.zarr/se/c/0/0": (8, 0)}),
+                         correction_review.READ_BACK_RTOL, "a float16 plane keeps its bound")
+        exchanged = candidate(factors[::-1])
+        self.assertEqual(correction_review._compare(parent, exchanged, factors, ["a", "b"], "w").problems, [],
+                         "2**-10 cannot tell the two factors apart")
+        self.assertEqual(len(correction_review._compare(parent, exchanged, factors, ["a", "b"], "w",
+                                                        rtol=residual).problems), 2)
+        # The full OGS-00009 rescale came within 3.5e-7 of the parent's times the factor.
+        self.assertEqual(correction_review._compare(parent, candidate(factors, 3.5e-7), factors, ["a", "b"], "w",
+                                                    rtol=residual).problems, [])
+
     def test_an_undeclared_cell_that_moved_is_refused(self) -> None:
         cells = [RESCALED_CELLS[0], (0, 1, -2.0, 0.5, 0.3), *RESCALED_CELLS[2:]]
         self.build(cells=cells)

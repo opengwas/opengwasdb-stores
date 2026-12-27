@@ -1053,10 +1053,16 @@ TIER_COPY_RTOL: float = 1e-6
 #: At most this many engine queries run at once during the read-back.
 READ_BACK_WORKERS: int = 4
 #: How far a read-back SE or beta may sit from its parent's times the factor: twice the relative
-#: rounding of a `float16` SE, which the command rounds once more (ADR 0122). A residual SE plane
-#: (`int8_residual`, OGS-00009) is rescaled by moving each intercept, not by re-rounding its cells: its
-#: decoded SEs came within 3.5e-7 of the parent's times the factor over 365,107 cells (27 Dec 2026).
+#: rounding of a `float16` SE, which the command rounds once more (ADR 0122).
 READ_BACK_RTOL: float = 2.0 ** -10
+#: The same beside a residual SE plane (`int8_residual`, OGS-00009). The command rescales it by moving
+#: each Analysis's intercept, held to its factor within 5e-7 (engine `effect_rescale.INTERCEPT_RTOL`),
+#: and every copy of an SE beside it is `float32`: so 5e-7, and one `float32` rounding of the SE and of
+#: beta on each side. 2**-10 would pass two factors 0.086% apart exchanged (ukb-b-588 and ukb-b-1998);
+#: the full OGS-00009 rescale came within 3.5e-7 over 365,107 cells (27 Dec 2026).
+RESIDUAL_READ_BACK_RTOL: float = 5e-7 + 4 * 2.0 ** -24
+#: The array beside a residual SE plane that only such a plane has (engine `effect_rescale._RESIDUAL_LEAVES`).
+_RESIDUAL_COEFFICIENTS = "se_coefficients"
 
 
 @dataclass(frozen=True)
@@ -1607,12 +1613,19 @@ class _Compared:
     parent_rows: int = 0
 
 
+def read_back_rtol(inventory: Inventory) -> float:
+    """The read-back's bound for a release: RESIDUAL_READ_BACK_RTOL where it holds a residual SE plane."""
+    residual = any(_RESIDUAL_COEFFICIENTS in Path(name).parts for name in inventory)
+    return RESIDUAL_READ_BACK_RTOL if residual else READ_BACK_RTOL
+
+
 def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, ids: Sequence[str],
-             where: str) -> _Compared:
+             where: str, *, rtol: float = READ_BACK_RTOL) -> _Compared:
     """Hold one answer of the candidate to its parent's, every cell at once.
 
     A rescaled Analysis's Z and EAF are its parent's and its SE and beta its parent's times its factor,
-    to READ_BACK_RTOL; every cell of every other Analysis is its parent's. Both must hold the same cells.
+    to `rtol` (`read_back_rtol`); every cell of every other Analysis is its parent's. Both must hold the
+    same cells.
     """
     import numpy as np
 
@@ -1645,7 +1658,7 @@ def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, i
         old, new = b[key], a[key]
         want = old * np.where(declared, f, 1.0)
         with np.errstate(invalid="ignore"):
-            close = np.abs(new - want) <= np.maximum(READ_BACK_RTOL * np.abs(want), 2.0 ** -24)
+            close = np.abs(new - want) <= np.maximum(rtol * np.abs(want), 2.0 ** -24)
         scaled = same(want, new) | (np.isfinite(old) & np.isfinite(new) & close)
         bad |= np.where(declared, ~scaled, ~same(old, new))
     problems = []
@@ -1662,7 +1675,7 @@ def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, i
 
 
 def _stream_compare(commands: Sequence[list[str]], factor: Any, ids: Sequence[str], where: str,
-                    runner: Runner | None) -> _Compared:
+                    runner: Runner | None, *, rtol: float = READ_BACK_RTOL) -> _Compared:
     """`_compare` over two engine answers read as streams, both in step, READ_BACK_BATCH_ROWS at a time.
 
     Both releases answer the same question in the same order, so batch k of one holds the
@@ -1683,7 +1696,7 @@ def _stream_compare(commands: Sequence[list[str]], factor: Any, ids: Sequence[st
                     total.problems.append(f"the read-back of {where}: the candidate and its parent answer "
                                           "different numbers of associations")
                     break
-                part = _compare(_columns(old, where), _columns(new, where), factor, ids, where)
+                part = _compare(_columns(old, where), _columns(new, where), factor, ids, where, rtol=rtol)
                 total.declared = total.declared + part.declared
                 total.unchanged += part.unchanged
                 total.parent_rows += part.parent_rows
@@ -1774,6 +1787,7 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
     for aid, value in review.factors.items():
         factor[position[aid]] = value
     hybrid = "dense/manifest.json" in inventory
+    rtol = read_back_rtol(inventory)
 
     def query(argv: list[str], where: str) -> dict[str, Any]:
         result = run_engine([*argv, "--format", "json"], runner)
@@ -1798,7 +1812,8 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
         where = f"{chromosome}:{start}-{end}"
         args = [chromosome, str(start), str(end)]
         compared = _compare(query(["opengwasdb", "query-range-phewas", str(live), *args], where),
-                            query(["opengwasdb", "query-range-phewas", str(staged), *args], where), factor, ids, where)
+                            query(["opengwasdb", "query-range-phewas", str(staged), *args], where), factor, ids, where,
+                            rtol=rtol)
         plane = compared.declared
         if hybrid:
             dense = query(["opengwasdb", "query-range-phewas", str(staged / "dense"), *args], where)
@@ -1819,7 +1834,7 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
         """Each sampled tier row of the candidate against the association it copies (engine rule `top_hits.se`).
 
         Comparing each copy only with its predecessor lets the tier and the plane drift apart by up to
-        READ_BACK_RTOL each; the engine writes the tier from the decoded plane, bit for bit, and holds it
+        the read-back's bound each; the engine writes the tier from the decoded plane, bit for bit, and holds it
         to 1e-6 relative. Up to READ_BACK_TIER_SAMPLE rows, spread over the rescaled Analyses' rows, are
         each found through a one-base regional PheWAS of the candidate.
         """
@@ -1867,7 +1882,8 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
                      indexes: list[int] = indexes) -> dict[str, Any]:
             where = f"{', '.join(tier_ids[i] for i in indexes)} in {TOP_HITS} {tier}"
             written = _tier_columns(staged / tier, indexes, where)
-            compared = _compare(_tier_columns(live / tier, indexes, where), written, tier_factor, tier_ids, where)
+            compared = _compare(_tier_columns(live / tier, indexes, where), written, tier_factor, tier_ids, where,
+                                rtol=rtol)
             compared.problems += copies_associations(written, tier, tier_ids, where)
             counts = np.zeros(len(ids), dtype=np.int64)
             for i, count in enumerate(compared.declared):
@@ -1888,7 +1904,7 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
             argv = [chosen, "--indexed-subset", name, "--format", "json"]
             where = f"{chosen} in {_subset_copy(name)}"
             compared = _stream_compare([["opengwasdb", "query-analysis", str(store), *argv] for store in (live, staged)],
-                                       factor, ids, where, runner)
+                                       factor, ids, where, runner, rtol=rtol)
             return {_subset_copy(name): compared.declared, "all": compared,
                     "holds": {_subset_copy(name): bool(compared.parent_rows)}}
         tasks.append((_subset_copy(name), subset))
@@ -1934,7 +1950,7 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
         raise CorrectionReviewRefused("; ".join(found))
     return {"windows": list(windows), "copies": {copy: n for copy, n in copies.items() if n},
             "rescaled_cells": int(per_analysis.sum()),
-            "unchanged_cells": unchanged, "rtol": READ_BACK_RTOL, "notes": notes,
+            "unchanged_cells": unchanged, "rtol": rtol, "notes": notes,
             "held_none": [copy for copy, held_here in holds.items() if not held_here],
             "tier_rows_copying_their_association": sum(checked)}
 
@@ -2138,4 +2154,5 @@ __all__ = [
     "inventory", "inventory_errors", "read_back", "rescale_lines", "rescale_record_errors", "rescale_row_errors",
     "rescale_table", "rescale_writes", "rescaled_bundle_text", "rescaled_columns", "review_rescale",
     "DIVIDE_SD_METHOD", "DIVIDE_SD_WORDS", "IMPLIED_SD", "SOURCE_UNIT", "divided_erratum_errors",
+    "RESIDUAL_READ_BACK_RTOL", "read_back_rtol",
 ]
