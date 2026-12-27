@@ -1,0 +1,225 @@
+analysis_id	basis	stored_effect_scale	n_cases	n_controls	source	reason
+GCST90668049	undo_sd	log_or	1164	404647	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668050	undo_sd	log_or	1155	404656	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668051	undo_sd	log_or	559	405252	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668052	undo_sd	log_or	729	405082	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668053	undo_sd	log_or	60914	344897	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668054	undo_sd	log_or	36927	368884	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668055	undo_sd	log_or	27627	378184	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668056	undo_sd	log_or	23364	382447	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668057	undo_sd	log_or	16135	389676	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668058	undo_sd	log_or	11342	394469	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668059	undo_sd	log_or	9068	396743	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668060	undo_sd	log_or	15859	389952	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668061	undo_sd	log_or	9569	396242	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668062	undo_sd	log_or	9164	396647	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668063	undo_sd	log_or	10513	395298	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668064	undo_sd	log_or	5941	399870	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668065	undo_sd	log_or	3144	402667	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668066	undo_sd	log_or	3813	401998	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668067	undo_sd	log_or	606	405205	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: source file
+GCST90668068	undo_sd	log_or	350	405461	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: source file
+GCST90668069	undo_sd	log_or	373	405438	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: source file
+GCST90668070	undo_sd	log_or	27574	378237	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668071	undo_sd	log_or	20431	385380	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90668072	undo_sd	log_or	19878	385933	PMID 40753274	PLINK logistic; SAIGE for lupus; counts: estimated from SE
+GCST90320055	undo_sd	log_or	16321	743479	PMID 38671320	SAIGE and REGENIE logistic; counts: source file
+GCST90320056	undo_sd	log_or	2193	740816	PMID 38671320	SAIGE and REGENIE logistic; counts: source file
+GCST90320058	undo_sd	log_or	14627	738190	PMID 38671320	SAIGE and REGENIE logistic; counts: source file
+GCST90320059	undo_sd	log_or	1841	736478	PMID 38671320	SAIGE and REGENIE logistic; counts: source file
+GCST90320285	undo_sd	log_or	727	253	PMID 39232002	logistic (PLINK), file gives odds ratios; counts: paper
+GCST90435353	undo_sd	log_or	19965	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435354	undo_sd	log_or	11835	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435355	undo_sd	log_or	4950	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435356	undo_sd	log_or	1908	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435357	undo_sd	log_or	669	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435358	undo_sd	log_or	424	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435360	undo_sd	log_or	315	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435361	undo_sd	log_or	196	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435363	undo_sd	log_or	180	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435364	undo_sd	log_or	520	386861	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435365	undo_sd	log_or	24214	519013	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435366	undo_sd	log_or	13924	519013	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435367	undo_sd	log_or	6239	519013	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435368	undo_sd	log_or	2302	519013	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435369	undo_sd	log_or	906	519013	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435370	undo_sd	log_or	546	519013	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435372	undo_sd	log_or	393	519013	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90435375	undo_sd	log_or	212	519013	PMID 39948438	REGENIE logistic; counts: solved from the sample sizes
+GCST90627994	undo_sd	log_or	17812	1081	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90627995	undo_sd	log_or	9634	504	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90627996	undo_sd	log_or	8178	577	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90627997	undo_sd	log_or	15509	3382	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90627998	undo_sd	log_or	8253	1883	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90627999	undo_sd	log_or	7256	1499	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628000	undo_sd	log_or	13560	5326	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628001	undo_sd	log_or	7262	2873	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628002	undo_sd	log_or	6298	2453	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628003	undo_sd	log_or	17967	922	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628004	undo_sd	log_or	9751	383	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628005	undo_sd	log_or	8216	539	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628006	undo_sd	log_or	17159	1727	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628007	undo_sd	log_or	9284	852	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628008	undo_sd	log_or	7875	875	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628009	undo_sd	log_or	9732	9149	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628010	undo_sd	log_or	5274	4858	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628011	undo_sd	log_or	4458	4291	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628012	undo_sd	log_or	16773	2108	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628013	undo_sd	log_or	9261	872	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628014	undo_sd	log_or	7512	1236	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628015	undo_sd	log_or	17228	1654	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628016	undo_sd	log_or	9332	801	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628017	undo_sd	log_or	7896	853	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628018	undo_sd	log_or	16876	2008	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628019	undo_sd	log_or	9407	727	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628020	undo_sd	log_or	7469	1281	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628021	undo_sd	log_or	12425	6458	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628022	undo_sd	log_or	6833	3301	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628023	undo_sd	log_or	5592	3157	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628024	undo_sd	log_or	17441	1439	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628025	undo_sd	log_or	9640	492	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628026	undo_sd	log_or	7801	947	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628027	undo_sd	log_or	17283	1597	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628028	undo_sd	log_or	9440	692	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90628029	undo_sd	log_or	7843	905	PMID 40593737	logistic regression, correct v incorrect; counts: paper
+GCST90551833	undo_sd	log_or	10952	118065	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551834	undo_sd	log_or	7003	122014	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551835	undo_sd	log_or	9108	119909	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551836	undo_sd	log_or	3266	125751	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551837	undo_sd	log_or	10314	118703	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551839	undo_sd	log_or	3451	53526	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551840	undo_sd	log_or	2847	54130	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551841	undo_sd	log_or	4117	52860	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551842	undo_sd	log_or	1379	55598	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551843	undo_sd	log_or	3022	53955	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551845	undo_sd	log_or	7253	64787	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551846	undo_sd	log_or	4004	68036	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551847	undo_sd	log_or	4878	67162	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551848	undo_sd	log_or	1838	70202	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90551849	undo_sd	log_or	7090	64950	PMID 39979475	REGENIE v1, binary trait; counts: estimated from SE
+GCST90006884	undo_sd	log_or	8316	419	PMID 33204752	case-control; counts: paper, percent seropositive
+GCST90006886	undo_sd	log_or	1654	7081	PMID 33204752	case-control; counts: estimated from SE
+GCST90006893	undo_sd	log_or	3286	5449	PMID 33204752	case-control; counts: estimated from SE
+GCST90006897	undo_sd	log_or	475	8260	PMID 33204752	case-control; counts: estimated from SE
+GCST90006902	undo_sd	log_or	759	7976	PMID 33204752	case-control; counts: estimated from SE
+GCST90006903	undo_sd	log_or	6778	1957	PMID 33204752	case-control; counts: paper, percent seropositive
+GCST90006905	undo_sd	log_or	1751	6984	PMID 33204752	case-control; counts: estimated from SE
+GCST90006908	undo_sd	log_or	430	8305	PMID 33204752	case-control; counts: estimated from SE
+GCST90006910	undo_sd	log_or	2394	6341	PMID 33204752	case-control; counts: estimated from SE
+GCST90006917	undo_sd	log_or	6027	2708	PMID 33204752	case-control; counts: paper, percent seropositive
+GCST90006919	undo_sd	log_or	1345	7390	PMID 33204752	case-control; counts: paper, percent seropositive
+GCST90006921	undo_sd	log_or	4979	3756	PMID 33204752	case-control; counts: paper, percent seropositive
+GCST90006923	undo_sd	log_or	5748	2987	PMID 33204752	case-control; counts: paper, percent seropositive
+GCST90006925	undo_sd	log_or	2309	6426	PMID 33204752	case-control; counts: estimated from SE
+GCST90006928	undo_sd	log_or	7381	1354	PMID 33204752	case-control; counts: paper, percent seropositive
+GCST003378	undo_sd	log_or	703	1860	PMID 26806518	logistic regression; counts: paper
+GCST012486	undo_sd	log_or	571	1772	PMID 26806518	logistic regression; counts: estimated from SE
+GCST90012877	undo_sd	log_or	75024	397844	PMID 33589840	case-control GWAS plus family history converted to log odds; counts: paper
+GCST90455661	undo_sd	log_or	19883	378355	PMID 41266372	logistic, combined with hazard ratios in BRCA carriers; counts: paper
+GCST90627758	undo_sd	log_or	6454	31541	PMID 41644669	SAIGE or REGENIE logistic; counts: estimated from SE
+GCST90627773	undo_sd	log_or	5441	26131	PMID 41644669	SAIGE or REGENIE logistic; counts: estimated from SE
+GCST007542	undo_sd	log_or	1228	3682	PMID 30206230	top quartile v the rest; model not stated; counts: paper, top quartile
+GCST009236	undo_sd	log_hazard	958	2229	PMID 31379025	Cox, time to asthma onset; counts: estimated from SE
+GCST009237	undo_sd	log_hazard	1438	3648	PMID 31379025	Cox, time to asthma onset; counts: estimated from SE
+GCST009238	undo_sd	log_hazard	2396	5877	PMID 31379025	Cox, SNP x smoke exposure; counts: sum of the two exposure groups, estimated from SE
+GCST90244553	undo_sd	log_hazard	530	164	PMID 36790221	Cox; counts: estimated from SE
+GCST90267408	undo_sd	log_hazard	847	2800	PMID 37539667	Cox, SNP x treatment; counts: paper
+GCST90267409	undo_sd	log_hazard	1085	2559	PMID 37539667	Cox, SNP x treatment; counts: paper
+GCST90267410	undo_sd	log_hazard	850	92	PMID 37539667	Cox, SNP x treatment; counts: paper
+GCST90267411	undo_sd	log_hazard	895	45	PMID 37539667	Cox, SNP x treatment; counts: paper
+GCST90455659	undo_sd	log_hazard	2147	17528	PMID 41266372	hazard ratio in BRCA carriers; counts: estimated from SE
+GCST90455660	undo_sd	log_hazard	756	12182	PMID 41266372	hazard ratio in BRCA carriers; counts: estimated from SE
+GCST90568462	undo_sd	log_hazard	1390	2038	PMID 40746155	Cox; counts: estimated from SE
+GCST90568463	undo_sd	log_hazard	3157	759	PMID 40746155	Cox; counts: estimated from SE
+GCST90568464	undo_sd	log_hazard	4574	2778	PMID 40746155	Cox; counts: estimated from SE
+GCST90568465	undo_sd	log_hazard	605	1180	PMID 40746155	Cox; counts: estimated from SE
+GCST90568466	undo_sd	log_hazard	562	601	PMID 40746155	Cox; counts: estimated from SE
+GCST90568467	undo_sd	log_hazard	1302	1821	PMID 40746155	Cox; counts: estimated from SE
+GCST90827692	undo_sd	log_hazard	10055	40379	PMID 42017882	Cox; Fine-Gray for the second; counts: estimated from SE
+GCST90029005	linear_0_1	log_or	92068	155263	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029006	linear_0_1	log_or	50563	195234	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029012	linear_0_1	log_or	131940	339001	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029015	linear_0_1	log_or	56930	412254	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029016	linear_0_1	log_or	9047	410559	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029017	linear_0_1	log_or	101894	359305	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029018	linear_0_1	log_or	48948	396917	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029019	linear_0_1	log_or	131837	345970	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029020	linear_0_1	log_or	19320	439959	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029021	linear_0_1	log_or	53645	411091	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029022	linear_0_1	log_or	23079	450624	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029023	linear_0_1	log_or	61480	390712	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029024	linear_0_1	log_or	19574	448724	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029029	linear_0_1	log_or	211634	241262	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029031	linear_0_1	log_or	64477	469888	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029032	linear_0_1	log_or	220067	311704	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029034	linear_0_1	log_or	137257	212975	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90029035	linear_0_1	log_or	202383	311153	PMID 29892013	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271688	linear_0_1	log_or	25724	113364	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271689	linear_0_1	log_or	24366	114893	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271690	linear_0_1	log_or	24907	114338	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271691	linear_0_1	log_or	59801	79366	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271692	linear_0_1	log_or	5812	132580	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271693	linear_0_1	log_or	30280	108685	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271694	linear_0_1	log_or	7909	131293	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271695	linear_0_1	log_or	58302	80853	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271696	linear_0_1	log_or	26378	112406	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271698	linear_0_1	log_or	167251	245947	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271699	linear_0_1	log_or	148697	273086	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271700	linear_0_1	log_or	114269	305279	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271701	linear_0_1	log_or	70165	347302	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271702	linear_0_1	log_or	156377	261878	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271703	linear_0_1	log_or	110416	301258	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271704	linear_0_1	log_or	73164	350646	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271705	linear_0_1	log_or	155337	268073	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271706	linear_0_1	log_or	160487	259920	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271707	linear_0_1	log_or	86527	328514	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271708	linear_0_1	log_or	95003	324460	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90271709	linear_0_1	log_or	156903	262565	PMID 38375614	BOLT-LMM on 0/1; counts: estimated from SE
+GCST90012878	linear_0_1	log_or	53042	355900	PMID 33589840	BOLT-LMM on family history; counts: paper
+GCST90399869	linear_0_1	log_or	22420	118855	PMID 38977853	BOLT-LMM on 0/1; counts: estimated from SE
+GCST005902	linear_0_1	log_or			PMID 29662059	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST005903	linear_0_1	log_or			PMID 29662059	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST005904	linear_0_1	log_or			PMID 29662059	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006098	linear_0_1	log_or			PMID 29899525	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006100	linear_0_1	log_or			PMID 29899525	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006685	linear_0_1	log_or			PMID 27494321	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006686	linear_0_1	log_or			PMID 27494321	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST006810	linear_0_1	log_or			PMID 30271922	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST009761	linear_0_1	log_or			PMID 32060260	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST009762	linear_0_1	log_or			PMID 32060260	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST009763	linear_0_1	log_or			PMID 32060260	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90012793	linear_0_1	log_or			PMID 33563987	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90012794	linear_0_1	log_or			PMID 33563987	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90013474	linear_0_1	log_or			PMID 33888908	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90018120	linear_0_1	log_or			PMID 33197388	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102618	linear_0_1	log_or			PMID 35835912	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102619	linear_0_1	log_or			PMID 35835912	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102620	linear_0_1	log_or			PMID 35835912	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102621	linear_0_1	log_or			PMID 35835912	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90102622	linear_0_1	log_or			PMID 35835912	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225516	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225517	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225518	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225519	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225520	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225521	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225522	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225524	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225525	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225526	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225527	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225528	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225529	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90225530	linear_0_1	log_or			PMID 37259642	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90275041	linear_0_1	log_or			PMID 37235137	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90275044	linear_0_1	log_or			PMID 37235137	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90275047	linear_0_1	log_or			PMID 37235137	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90275050	linear_0_1	log_or			PMID 37235137	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90444391	linear_0_1	log_or			PMID 39237691	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90444392	linear_0_1	log_or			PMID 39237691	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90444393	linear_0_1	log_or			PMID 39237691	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90444394	linear_0_1	log_or			PMID 39237691	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90809807	linear_0_1	log_or			PMID 41882355	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90809808	linear_0_1	log_or			PMID 41882355	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90809809	linear_0_1	log_or			PMID 41882355	case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90012791	linear_0_1	log_or			PMID 33563987	linear on 0/1; the paper converts the same beta to its odds ratio with the same factor
