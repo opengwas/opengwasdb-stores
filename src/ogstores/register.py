@@ -1154,15 +1154,20 @@ def write_text_atomically(text: str, dest_path: Path) -> None:
     writes mean an existing file holds either the previous content or the new
     one, never a half-written mix, so this comparison never sees a torn file.
     """
+    write_bytes_atomically(text.encode("utf-8"), dest_path)
+
+
+def write_bytes_atomically(data: bytes, dest_path: Path) -> None:
+    """`write_text_atomically` for bytes, written exactly as given: no newline is translated."""
     try:
-        if dest_path.read_bytes() == text.encode("utf-8"):
+        if dest_path.read_bytes() == data:
             return
     except OSError:
         pass
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = dest_path.with_name(f".{dest_path.name}.tmp.{os.getpid()}.{time.time_ns()}")
-    with open(temp_path, "w", encoding="utf-8") as f:
-        f.write(text)
+    with open(temp_path, "wb") as f:
+        f.write(data)
         f.flush()
         os.fsync(f.fileno())
     os.replace(temp_path, dest_path)
@@ -1685,12 +1690,13 @@ def _apply_correction_work(work: Mapping[str, Any], store_id: str, root: Path, a
             continue
         if current != hashes.get("before"):
             raise stuck(f"{live} is neither the file the correction replaces nor its replacement (sha256 {current})")
+        # Bytes, not text: the hashes are of the bytes, and a CRLF file read as text would come back LF.
         kept = archive / kept_as
         if not _exists(kept):
-            write_text_atomically(live.read_text(encoding="utf-8"), kept)
+            write_bytes_atomically(live.read_bytes(), kept)
         if not new.is_file() or _sha256(new) != hashes.get("after"):
             raise stuck(f"the staged replacement {new} is missing or not the file the marker recorded")
-        write_text_atomically(new.read_text(encoding="utf-8"), live)
+        write_bytes_atomically(new.read_bytes(), live)
         run.fault_boundary("correction-work-written")
     if _exists(staged):
         shutil.rmtree(staged)

@@ -132,7 +132,7 @@ class _Publication:
     #: An effect-scale correction's: the reviewed table, kept in the bundle and bound by the acceptance.
     table: correction_review.File | None = None
     #: An effect-scale correction's: the bundle's `analyses.tsv` as it was, and with the scale columns corrected.
-    bundle_text: tuple[str, str] | None = None
+    bundle_text: tuple[bytes, bytes] | None = None
     #: An effect-scale correction's: what its read-back compared.
     read_back: Mapping[str, Any] | None = None
     #: An effect-scale correction's: the reviewed opt-outs of per-variant N the replaced record accepted unrecorded,
@@ -472,16 +472,16 @@ def _stage_bundle_rows(p: _Publication, staging: Path) -> tuple[Path, dict[str, 
     assert p.bundle_text is not None and isinstance(p.acceptance, correction_review.RescaleAcceptance)
     assert isinstance(p.review, correction_review.RescaleReview)
     before, after = p.bundle_text
-    if p.bundle.analyses_path.read_text(encoding="utf-8") != before:
+    if p.bundle.analyses_path.read_bytes() != before:
         raise register.RegisterError(f"{p.bundle.analyses_path} changed after it was reviewed: look before publishing again")
-    register.write_text_atomically(after, staging / register.CORRECTION_BUNDLE_ROWS)
+    register.write_bytes_atomically(after, staging / register.CORRECTION_BUNDLE_ROWS)
     registry = staging / _STAGED_BUNDLE
     copy = registry / p.bundle.store_id
     shutil.copytree(p.bundle.root, copy, symlinks=True)
     for sibling in p.bundle.root.parent.iterdir():
         if sibling.name != p.bundle.store_id:
             (registry / sibling.name).symlink_to(sibling)
-    (copy / "analyses.tsv").write_text(after, encoding="utf-8")
+    (copy / "analyses.tsv").write_bytes(after)
     previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
     pending = {**previous, correction_review.EFFECT_SCALE_HISTORY: [
         *correction_review.effect_scale_history(previous), correction_review.history_entry(p.acceptance, p.review)]}
@@ -493,8 +493,7 @@ def _stage_bundle_rows(p: _Publication, staging: Path) -> tuple[Path, dict[str, 
         raise register.RegisterError(
             "the bundle with its rescaled rows does not describe the release: " + "; ".join(agreement.errors[:10]))
     digest = hashlib.sha256
-    return copy / "analyses.tsv", {"before": digest(before.encode("utf-8")).hexdigest(),
-                                   "after": digest(after.encode("utf-8")).hexdigest()}
+    return copy / "analyses.tsv", {"before": digest(before).hexdigest(), "after": digest(after).hexdigest()}
 
 
 def _fsync_file(path: Path) -> None:
@@ -535,7 +534,7 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
         # Its review stands where `validate` would: the engine proved what it wrote, and the registry checked
         # the inventory, the rows and the record it wrote and read a sample back (owner, 12 Dec 2026).
         assert p.table is not None and p.bundle_text is not None
-        before, after = (hashlib.sha256(text.encode("utf-8")).hexdigest() for text in p.bundle_text)
+        before, after = (hashlib.sha256(data).hexdigest() for data in p.bundle_text)
         previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
         history = previous.get("increments")
         block.update({

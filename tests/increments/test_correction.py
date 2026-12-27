@@ -2391,6 +2391,76 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.assertEqual(self.bundle_rows()["A1"]["stored_effect_scale"], "log_or")
         self.assertEqual(self.bundle_rows()["A2"]["stored_effect_scale"], "sd")
 
+    def crlf(self) -> bytes:
+        """Respell the bundle's rows with CRLF, as Python's csv writer writes them by default; bundle-check accepts it."""
+        path = self.root / "analyses.tsv"
+        data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        path.write_bytes(data)
+        materialise_work(self.root, self.artifacts)
+        self.bundle_before = data
+        self.assertEqual(data.count(b"\r\n"), data.count(b"\n"), "every line ends CRLF")
+        return data
+
+    def assert_crlf_rescaled(self, before: bytes) -> None:
+        after = (self.root / "analyses.tsv").read_bytes()
+        self.assertEqual(after.count(b"\r\n"), after.count(b"\n"), "the rows keep the file's own line endings")
+        self.assertEqual(self.bundle_rows()["A1"]["stored_effect_scale"], "log_or")
+        a2 = [line for line in before.split(b"\r\n") if line.startswith(b"A2\t")]
+        self.assertEqual([line for line in after.split(b"\r\n") if line.startswith(b"A2\t")], a2)
+        kept = list((self.live.parent / "replaced").glob("*/bundle/analyses.tsv"))
+        self.assertEqual([k.read_bytes() for k in kept], [before], "the archive keeps the original bytes")
+
+    def test_a_crlf_bundle_is_published_with_its_own_line_endings(self) -> None:
+        self.build()
+        before = self.crlf()
+        self.publish()
+        self.assert_published()
+        self.assert_crlf_rescaled(before)
+
+    def test_a_crlf_bundle_stopped_after_the_swap_is_finished_by_recovery(self) -> None:
+        from ogstores import release, run
+
+        class Stopped(Exception):
+            pass
+
+        def stop(name: str) -> None:
+            if name == "store-published":
+                raise Stopped(name)
+
+        self.build()
+        before = self.crlf()
+        with mock.patch.object(run, "fault_boundary", side_effect=stop), self.assertRaises(Stopped):
+            self.publish()
+        release.recover_publication(self.serving_invocation(), STORE_ID, self.artifacts)
+        self.assert_published()
+        self.assert_crlf_rescaled(before)
+
+    def test_a_crlf_bundle_killed_before_its_marker_agrees_with_the_store_after_a_snapshot_restore(self) -> None:
+        import json
+        from ogstores import paths, release, run, staged_publication
+
+        class Killed(BaseException):
+            pass
+
+        def kill(name: str) -> None:
+            if name == "publication-started":
+                raise Killed(name)
+
+        self.build()
+        before = self.crlf()
+        with mock.patch.object(run, "fault_boundary", side_effect=kill), \
+                mock.patch.object(staged_publication, "_roll_back", return_value=[]), self.assertRaises(Killed):
+            self.publish()
+        release.resolve_snapshot(self.serving_invocation(), STORE_ID, self.artifacts, "restore")
+        self.assertEqual(json.loads((self.live / "manifest.json").read_text())["release_id"], PARENT_ID)
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), before, "the bundle describes the Store that serves")
+        for leftover in paths.work_dir(STORE_ID, root=self.artifacts).glob("correction-*"):
+            shutil.rmtree(leftover)
+        paths.partial_store_path(STORE_ID, root=self.artifacts).rename(self.staged)
+        self.publish()
+        self.assert_published()
+        self.assert_crlf_rescaled(before)
+
     def test_a_recorded_unrecorded_opt_out_of_per_variant_n_is_carried_through(self) -> None:
         import csv
         text = (self.root / "analyses.tsv").read_text(encoding="utf-8")

@@ -1748,17 +1748,20 @@ def carried_exclusions(record: Mapping[str, Any] | None) -> tuple[UnrecordedExcl
     return _unrecorded(value or [], f"validation.yaml correction.{_UNRECORDED_KEY}")
 
 
-def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[str, str]:
-    """The bundle's `analyses.tsv` as it is, and with each rescaled Analysis's scale columns corrected.
+def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes]:
+    """The bundle's `analyses.tsv` bytes as they are, and with each rescaled Analysis's scale columns corrected.
 
     Only the scale columns the bundle carries change; its header never does (a column only the
     engine writes, `original_sd_dispersion`, stays the Store's). Each cell must be the parent's
     value (`from`), and becomes the corrected one (`to`), or already be the corrected one: rows
     written before a run that stopped short of its marker, or by hand. Any other value means the
-    bundle does not describe the parent, and refuses. Every other byte is kept.
+    bundle does not describe the parent, and refuses. Every other byte is kept, each line's own
+    ending (LF or CRLF) included: the marker binds these bytes and replay hashes the file's.
     """
-    text = b.analyses_path.read_text(encoding="utf-8")
-    records = text.split("\n")
+    data = b.analyses_path.read_bytes()
+    records = data.decode("utf-8").split("\n")
+    endings = ["\r" if record.endswith("\r") else "" for record in records]
+    records = [record[: len(record) - len(end)] for record, end in zip(records, endings)]
     header = records[0].split("\t")
     at = {column: header.index(column) for column in EFFECT_SCALE_COLUMNS if column in header}
     if "analysis_id" not in header:
@@ -1790,7 +1793,7 @@ def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[str, str]:
         found.append(f"analyses.tsv has no active row for the rescaled {missing[:10]}")
     if found:
         raise CorrectionReviewRefused("; ".join(found[:10]))
-    return text, "\n".join(records)
+    return data, "\n".join(record + end for record, end in zip(records, endings)).encode("utf-8")
 
 
 __all__ = [
