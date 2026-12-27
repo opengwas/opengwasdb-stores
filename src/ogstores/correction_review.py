@@ -1037,7 +1037,7 @@ _SAYS_STANDARDISED = re.compile(
 DIVIDE_SD_METHOD: str = "estimated_from_source_maf"
 #: The words a Release Erratum uses for a `divide_sd` Analysis's new scale: its SD is the one the study's SEs
 #: imply, not the trait's own (engine ADR 0122, decision 15).
-DIVIDE_SD_WORDS: str = "per SD, estimated from the study's SEs"
+DIVIDE_SD_WORDS: str = bundle_module.DIVIDE_SD_WORDS
 _TRAITS_OWN_SD = re.compile(r"trait'?s\s+own\s+(?:sd|standard\s+deviation)", re.IGNORECASE)
 #: A clause that denies it ("this is not the trait's own SD") says what the erratum must, so it is allowed.
 _DENIED = re.compile(r"\b(?:not|never|no|isn't|nor|neither|rather\s+than|instead\s+of)\b", re.IGNORECASE)
@@ -2065,7 +2065,7 @@ def _read_ranges(array: Any, ranges: Sequence[tuple[int, int]]) -> Any:
 
 #: The Validation Record's (and register record's) list of the effect-scale corrections the Store's
 #: releases carry, oldest first. Every later publication carries it forward, as it carries `increments`.
-EFFECT_SCALE_HISTORY: str = "effect_scale_corrections"
+EFFECT_SCALE_HISTORY: str = bundle_module.EFFECT_SCALE_HISTORY
 
 
 def effect_scale_history(record: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:

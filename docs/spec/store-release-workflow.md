@@ -432,7 +432,7 @@ again (ADR 0045, amendment of 17 Dec 2026).
     is marked `confirmed` (`by`, `at` and `where`, the public comment holding
     the owner's confirmation); a review without that mark, as one prepared
     for the owner is, names no engine, and neither does the receipt holding
-    it (`ogstores.owner_confirmation`). The same mark holds each review in
+    it (`ogstores.engine.confirmation_problem`). The same mark holds each review in
     `docs/data/reviewed-resolvers.json`, where it is not part of the
     `sha256` an Increment records, so confirming a review moves nothing an
     Increment declared. A review of a new build is appended and names only

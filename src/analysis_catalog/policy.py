@@ -358,25 +358,23 @@ def trait_class(context: str | None, tissue: str | None, trait_chr: str | None) 
 def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
     """What each Analysis's stored scale means, by id, where the Validation Record's effect-scale
     corrections say more than its code: the latest correction of an Analysis that divided it by the SD
-    its own SEs imply (`divide_sd`) makes it `correction_review.DIVIDE_SD_WORDS`, never the trait's
+    its own SEs imply (`divide_sd`) makes it `bundle.DIVIDE_SD_WORDS`, never the trait's
     own SD (#643). Read from the recorded corrections, never from the cells, which a Store with a
     source SD of the same method would share."""
-    from ogstores.correction_review import DIVIDE_SD_WORDS, EFFECT_SCALE_HISTORY
-
-    entries = _mapping(bundle.validation).get(EFFECT_SCALE_HISTORY)
+    entries = _mapping(bundle.validation).get(release_bundle.EFFECT_SCALE_HISTORY)
     if entries is None:
         return {}
     if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
-        raise RefusedRow(f"validation.yaml's {EFFECT_SCALE_HISTORY} is not a list of corrections")
+        raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} is not a list of corrections")
     latest: dict[str, str] = {}
     for entry in entries:
         for item in entry.get("rescaled") or []:
             if not (isinstance(item, Mapping) and isinstance(item.get("analysis_id"), str)
                     and isinstance(item.get("basis"), str)):
-                raise RefusedRow(f"validation.yaml's {EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
+                raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
                                  f"without an analysis_id and basis: {item!r:.120}")
             latest[item["analysis_id"]] = item["basis"]
-    return {aid: DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"}
+    return {aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"}
 
 
 def _analysis_row(

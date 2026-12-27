@@ -63,7 +63,7 @@ from typing import Any
 import yaml
 
 from ogstores import engine, paths
-from ogstores.owner_confirmation import CONFIRMED, confirmation_problem
+from ogstores.engine import CONFIRMED, confirmation_problem
 from ogstores.bundle import (
     COMPLETED_RELEASE_SUFFIX,
     NOT_IMPUTED_SIDECAR,

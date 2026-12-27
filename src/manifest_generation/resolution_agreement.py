@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from manifest_generation import REPO_ROOT
-from ogstores.owner_confirmation import CONFIRMED, confirmation_problem
+from ogstores.engine import CONFIRMED, confirmation_problem
 
 #: The reviewed comparisons that let a resolver build move (ADR 0045 §1, owner 27 Dec 2026).
 REVIEWED_RESOLVERS: Path = REPO_ROOT / "docs" / "data" / "reviewed-resolvers.json"
