@@ -1,0 +1,20 @@
+placed_on: '2026-12-27'
+placed_by: manifest_generation.providers.opengwas.legacy place-reviewed
+origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/pilot/legacy
+checksums_listed: false
+tables:
+  direction-checks.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/pilot/legacy/direction-checks.tsv
+    sha256: 809952e2b9c6fa308b84337b729cca78a6e7019aaaeca2d0987438b19e4a8478
+    rows: 5
+  effect-scale-decisions.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/pilot/legacy/effect-scale-decisions.tsv
+    sha256: 8ec023485a9e22c03ad5bf50767ddcea2dc4ce14c70a9916d6deb827938b5779
+    rows: 4
+checked_not_placed:
+  effect-scale-screen.tsv:
+    origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/pilot/legacy/effect-scale-screen.tsv
+    sha256: 6d575c7d927ad503d181aff78639eb5f16a313049be622b942d358038da62e6f
+    rows: 15
+    placed: false
+    why: equal to the snapshot's screen, which is read

@@ -1295,5 +1295,56 @@ class SharedHybridConfigTests(unittest.TestCase):
                     self.load(edit)
 
 
+LEGACY_CONFIG = REPO_ROOT / "resources/generators/opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml"
+OGS_00011_CONFIG = REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml"
+
+
+class LegacyCollectionConfigTests(unittest.TestCase):
+    """The legacy OpenGWAS collection's committed config is a source of OGS-00011's shared Hybrid (#647)."""
+
+    #: The top-level keys and ``defaults``/``release_policy`` keys ``shared_policy`` reads.
+    SHARED_KEYS = ("association_coverage", "build", "indexed_subsets", "resolver", "reference_resources",
+                   "ancestry_assignment", "effect_scale_validation", "trait_ontology_mapping", "quality_checks",
+                   "completion", "region_policy")
+    SHARED_DEFAULTS = ("maf_threshold", "info_score_threshold")
+    SHARED_POLICY = ("selection_superpopulation", "store_composition", "trust_source_ancestry_without_af",
+                     "keep_unassigned_ancestry_as_warning", "maf_filter_exempt_genotyping_technologies")
+
+    def test_it_declares_ogs_00011s_shared_settings_word_for_word(self) -> None:
+        legacy = yaml.safe_load(LEGACY_CONFIG.read_text(encoding="utf-8"))
+        own = yaml.safe_load(OGS_00011_CONFIG.read_text(encoding="utf-8"))
+        self.assertIs(legacy["shared_hybrid"], True)
+        self.assertEqual(legacy.get("access_posture", "public"), own.get("access_posture", "public"))
+        for key in self.SHARED_KEYS:
+            self.assertEqual(legacy.get(key), own.get(key), key)
+        for key in self.SHARED_DEFAULTS:
+            self.assertEqual(legacy["defaults"].get(key), own["defaults"].get(key), key)
+        for key in self.SHARED_POLICY:
+            self.assertEqual(legacy["release_policy"].get(key), own["release_policy"].get(key), key)
+
+    def test_it_names_none_of_the_gwas_catalogs_tables_and_records_permitted_terms(self) -> None:
+        legacy = yaml.safe_load(LEGACY_CONFIG.read_text(encoding="utf-8"))
+        tables = [value for value in legacy["release_policy"].values()
+                  if isinstance(value, str) and "gwas-catalog-eur-hybrid" in value]
+        self.assertEqual(tables, [])
+        terms = load_release_config(LEGACY_CONFIG, REPO_ROOT).redistribution
+        self.assertEqual(terms.status, "permitted")
+        self.assertIn("issuecomment-8130376157", terms.url)
+
+    @unittest.skipUnless(Path("/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz").is_file(),
+                         "needs the build host's reference files")
+    def test_on_the_build_host_its_shared_policy_is_ogs_00011s(self) -> None:
+        def shared(document: dict) -> None:
+            document["shared_hybrid"] = True
+
+        with tempfile.TemporaryDirectory(prefix="legacy-config-") as tmp:
+            own = Path(tmp) / "release-eur-hybrid-full.yaml"
+            own.write_text(OGS_00011_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+            _edit_config(own, shared)
+            mine = load_candidate_configuration(own, REPO_ROOT)
+            theirs = load_candidate_configuration(LEGACY_CONFIG, REPO_ROOT)
+            self.assertEqual(candidate_workflow.shared_policy_differences(mine, theirs), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

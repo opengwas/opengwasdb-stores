@@ -1,0 +1,6 @@
+analysis_id	source_sha256	compared_with	variants	correlation	outcome	negative_expected	source	reason
+ieu-b-114	7c4bf0cdcb55313ad133831153be9bfbb4f40d1ee740bad5883e001184468c12	GCST90002232	8557	0.642	passed		opengwasdb-stores#640, whole-study direction check, 27 December 2026	fasting glucose; both are MAGIC meta-analyses
+ieu-b-2	e286b20416613c73159940769f9210787db305a6fc7c8536e75251639d40c4c8	GCST90012877	238627	0.685	passed		opengwasdb-stores#640, whole-study direction check, 27 December 2026	Alzheimer's disease; the two share the IGAP cohorts, and GCST90704648 agrees too
+ieu-b-4830	3a73f90a172960131d0cf292851c5caa89712a7710cc43589916accb075bc366	GCST90029009	233149	0.359	passed		opengwasdb-stores#640, whole-study direction check, 27 December 2026	waist-hip ratio; the two share UK Biobank
+ieu-b-4898	c21c3fc641fcb3abdf38e1ed667e1660ae8cafbfbcbe2a053ab700f603ba4d86				none_exists		opengwasdb-stores#640, whole-study direction check, 27 December 2026	no published study of IgG to casein or a related response; linked variants agree in sign (0 of 6,637 pairs wrong) and half of minor alleles (0.501) have a positive effect
+ieu-b-5122	3d735e0e585913490b2e7eab14ffde6e8b888606edafe62f9527c3dc840e5454	GCST90029038	157828	0.860	passed		opengwasdb-stores#640, whole-study direction check, 27 December 2026	number of children ever born; the two share UK Biobank

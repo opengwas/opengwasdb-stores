@@ -1,0 +1,210 @@
+# Release config for the legacy OpenGWAS Source Collection opengwas-ieu-ab (#647).
+#
+# One source of OGS-00011's shared European Hybrid (ADR 0046 §1, §2): the legacy
+# ieu-a/ieu-b studies the splice list takes, each lifted from its GRCh37 GWAS-VCF
+# to a GRCh38 GWAS-SSF file (ADR 0046 §3), some given the EUR LD panel's
+# frequencies (§8) or repaired in a copy (§9). It is read only through
+# `generate-candidate OGS-00011 --increment --collection-config` with OGS-00011's
+# own config, so every setting shared_policy names is OGS-00011's, copied here
+# unchanged; a difference is refused by name. What is this collection's own: its
+# source_collection, selection, the license text, and its reviewed tables.
+#
+# The inputs are a dated, checksummed copy of the data session's tables
+# (inputs/inputs.meta.yaml), and the connectors are written from that copy:
+#
+#   pixi run opengwas-legacy snapshot
+#   pixi run opengwas-legacy connectors        # also points this file at them
+#   pixi run opengwas-legacy place-reviewed    # when reviewed-rows/ exists
+#
+# README.md beside this file says what each table is and where it came from.
+
+release_config_version: 1
+
+label: opengwas-ieu-ab-eur-hybrid
+association_coverage: gwas
+access_posture: public
+description: >
+  Legacy OpenGWAS ieu-a and ieu-b studies of European ancestry, lifted to GRCh38,
+  for OGS-00011's shared European Hybrid (#647, ADR 0046).
+notes: >
+  Read only as a --collection-config of OGS-00011's Increments. Its label,
+  description, notes and output are not read by an Increment.
+
+source_collection:
+  source_collection_id: opengwas-ieu-ab
+  inventory:
+    snapshot_id: opengwas-ieu-ab-2026-12-27
+    directory: resources/inventories
+  connectors:
+    source_metadata_table: /data/opengwasdb/work/opengwas-ieu-ab/connectors/2026-12-27/opengwas-ieu-ab.source-metadata.tsv
+    acquisition_manifest: /data/opengwasdb/work/opengwas-ieu-ab/connectors/2026-12-27/opengwas-ieu-ab.acquisition-manifest.tsv
+  # ADR 0046 §6. Only `permitted` enters a public Store.
+  redistribution:
+    terms: >-
+      Owner's decision of 27 December 2026: the legacy OpenGWAS studies may be
+      redistributed, all of them, recorded as permitted under ADR 0046 §6. The
+      PGC and SSGAC datasets among them (pgc-ssgac.tsv) were already permitted
+      by the owner's confirmation of 26 December 2026, recorded in ADR 0046 §6.
+    url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8130376157
+    read_on: "2026-12-27"
+    status: permitted
+
+# Every study in the Source Metadata Table: the legacy studies the snapshot's
+# splice list takes (status in). An Increment's roster names which it adds.
+selection:
+  all: true
+
+# The observed-only Hybrid Build Recipe the candidate carries (issue #153).
+# It is a registry fact plus opengwasdb flags: the artifact root is deployment
+# configuration, never a bundle field (issue #126), and `command` names a
+# subcommand, never an import path (ADR 0023).
+build:
+  layout: hybrid
+  completion_state: observed_only
+  command: build-hybrid
+  options:
+    # The Dense Component axis: gnomAD v4.1 common variants at MAF >= 1%
+    # (13,718,605 ALIDs; chr1-22, X, Y, MT), declared by
+    # resources/reference-resources/gnomad-v4-common-hg38. The X, Y and MT rows
+    # do not resolve yet (opengwas/opengwasdb#216) and route to the Ragged
+    # Overflow.
+    #
+    # The regenerated, reference-first generation (opengwasdb ADR 0079, #381).
+    # The engine refuses the first generation, which OGS-00011's 2026-10
+    # Store was built from (13,415,936 ALIDs, sorted indels), at its first
+    # indel; #478's rebuild moves to this one.
+    variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz
+    # Pass 2 forks only when this is > 1; a Hybrid build reads every row.
+    # Throughput is flat above 8 workers (#154) and the build shares the host.
+    # 10, not 24: at engine 0.14.1 a worker held about 34 GB (PSS + swap), and
+    # 24 of them beside the host's LD API exhausted its 1,006 GB (#478,
+    # 2026-11-22). --checkpoint lets a failed build --resume (#227).
+    n-workers: 10
+    checkpoint: true
+    # #225's on-rsid-conflict: drop is not carried (#566): with --dbsnp the
+    # 0.4.0 builder names every variant from the dbSNP table and does not
+    # consult it, and the Increment route refuses a 0.4.0 Build declaring it.
+    source-reader-capability: opengwasdb.gwas-ssf
+    source-assembly: hg38
+    # The 0.4.0 Build Recipe (#566, #572): the GRCh38 Byte Genome and the
+    # derived dbSNP 157 table cpra-rsids-v4b (decided on #566's run, 2 Dec 2026).
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+  post:
+    top_hits: false
+    overview: true
+
+# Stage 1 of the 0.4.0 rebuild (#566) declares no Indexed Variant Subset; the
+# hm3 subset follows on the staged Release (opengwas/opengwasdb#526, #576).
+indexed_subsets: []
+indexed_subsets_opt_out: >-
+  Staged 0.4.0 Observed-Only build, stage 1 of the owner's order of 1 Dec 2026
+  (#566): the HM3 Indexed Variant Subset follows on the staged Release once the
+  CPRA completion panels and LD Stores are registered (opengwas/opengwasdb#526,
+  #576).
+
+# The resolver OGS-00011's Increments resolve with: the pinned engine, against
+# the format-1 gnomAD list OGS-00011's Resolution Records were resolved against,
+# which is part of its settings. Its 0.3.0 records came from opengwasdb 0.14.1
+# (1230629a; #557, owner ruling of 4 Dec 2026 at Gate A), whose environment is
+# gone. The owner accepted 0.14.1 and 0.45.0 as agreeing on 27 Dec 2026 (#643):
+# docs/data/reviewed-resolvers.json names both builds, and every Increment
+# records that review. A later engine pin needs a review naming it too.
+resolver:
+  variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz
+
+defaults:
+  # Every file is lifted to GRCh38 in acquisition (ADR 0046 §3).
+  source_genome_build: GRCh38
+  license: Legacy OpenGWAS (MRC IEU), redistribution permitted by the owner on 27 December 2026 (stores#647)
+  sample_size_scope: analysis_level
+  # Shared with OGS-00011 (shared_policy): its INFO and MAF floors.
+  info_score_threshold: 0.6
+  maf_threshold: 0.005
+  # The method tiers are OGS-00011's. The adapter writes case-control when the
+  # legacy metadata gives both counts, as the data session's screen declared it.
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      original_effect_scale: sd
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+    case-control:
+      stored_effect_scale: log_or
+      original_effect_scale: log_or
+      original_sd_method: binary_trait
+      sample_size_kind: case_control
+
+release_policy:
+  # Shared with OGS-00011 (shared_policy).
+  selection_superpopulation: EUR
+  store_composition:
+    require_maf_filtered: true
+  maf_filter_exempt_genotyping_technologies:
+    - Whole genome sequencing
+    - Exome-wide sequencing
+  # This collection's own tables. The GWAS Catalog's name none of its studies.
+  #
+  # The data session's effect-scale screen of every study on the splice list,
+  # at the file it is built from (inputs/effect-scale-screen.tsv). Generation
+  # admits a new Analysis only on a `pass` for its file's checksum, or a row of
+  # effect_scale_decisions (ADR 0046 §9).
+  effect_scale_screen: resources/generators/opengwas-legacy-eur-hybrid/inputs/effect-scale-screen.tsv
+  # The splice list's not-imputed studies (ADR 0046 §3), written by
+  # `opengwas-legacy connectors`.
+  not_imputed: resources/generators/opengwas-legacy-eur-hybrid/not-imputed.json
+  # The reviewed rows (direction, scale, hits, exclusions, MAF floors, p-value
+  # tests) are named here once `opengwas-legacy place-reviewed` has placed them.
+  direction_checks: resources/generators/opengwas-legacy-eur-hybrid/direction-checks.tsv
+  effect_scale_decisions: resources/generators/opengwas-legacy-eur-hybrid/effect-scale-decisions.tsv
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+    # Canonical declaration: resources/reference-resources/ukb-ancestry-mixture-hg38/resource.yaml
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "3"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  maf_floor: 0.01
+  # Method A, the full 5.8M reference scan, is retained: the 10k qc-panel-hg38
+  # failed the preregistered concordance gate (#152,
+  # docs/qc-panel-concordance-report.md).
+  extraction_panel: null
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 5000
+    residual_max: 0.06
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  # Source-AF-only (#152, Option 3): no reference-AF fallback is declared, so a
+  # quantitative Analysis lacking usable source AF is excluded.
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  # Issue #150 caps this release at 64 cores; preflight refuses more.
+  cores: 64
+  min_free_gb: 50
+
+output:
+  work_root: /data/opengwasdb/work/opengwas-ieu-ab
+
+shared_hybrid: true

@@ -1,0 +1,5 @@
+analysis_id	scale	repair	n_cases	n_controls	source	reason
+ieu-a-1001	sd	se_from_p			owner's decision, 27 December 2026 (#643): rounded SEs	rounded SEs (steps of 31% of the median); SE = |beta| / z(P)
+ieu-a-1283	sd	per_genotype_sd			PMID 28937693; owner's decision, 27 December 2026 (#643)	effects per SD of genotype and of phenotype
+ieu-b-4830	sd	se_from_p			owner's decision, 27 December 2026 (#643): rounded SEs	rounded SEs (steps of 27% of the median); SE = |beta| / z(P)
+ieu-b-4959	log_or	linear_0_1	23694	372016	owner's decision, 27 December 2026 (#643): candidates-linear.tsv	linear on 0/1: implied SD is 1.002 of sqrt(k(1-k)); case and control counts published with the dataset
