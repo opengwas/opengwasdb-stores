@@ -1844,6 +1844,15 @@ def _cells(root: Path, part: str) -> list[list[Any]]:
     return json.loads(path.read_text()) if path.is_file() else []
 
 
+@contextlib.contextmanager
+def rescale_stream(argv: list[str]) -> Any:
+    """The fixture engine's answer as the stream `store_info.stream_engine` reads; a failure refuses."""
+    result = rescale_engine(argv)
+    if result.returncode != 0:
+        raise ValueError(result.stderr)
+    yield io.StringIO(result.stdout)
+
+
 def rescale_engine(argv: Any) -> subprocess.CompletedProcess[str]:
     """`opengwasdb info` and the read-back queries for a fake Hybrid; a whole-store digest is refused.
 
@@ -1950,6 +1959,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.marker = paths.publication_marker(STORE_ID, root=self.artifacts)
         identity = engine.EngineIdentity(executable="/fake/bin/opengwasdb", commit="c" * 40, version="0.44.0")
         for patcher in (mock.patch.object(store_info, "_default_runner", rescale_engine),
+                        mock.patch.object(store_info, "_default_stream", rescale_stream),
                         mock.patch.object(engine, "identify", return_value=identity),
                         mock.patch.object(runtime, "verify_runtime_for_releases", return_value=None)):
             patcher.start()
@@ -2342,6 +2352,27 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.build(top_hits=[c for c in RESCALED_TOP_HITS if c[1] != 0],
                    parent_top_hits=[c for c in PARENT_TOP_HITS if c[1] != 0])
         self.assertEqual(self.publish()["correction"]["read_back"]["held_none"], ["the Top-Hit tier"])
+
+    def test_a_subset_answer_is_compared_in_bounded_batches(self) -> None:
+        # query-analysis takes no region; its answer is decoded as a stream, both releases in step, a batch at a time.
+        from ogstores import correction_review
+        seen: list[int] = []
+        real = correction_review._columns
+
+        def columns(rows: Any, where: str) -> Any:
+            if "Indexed Variant Subset" in where:
+                seen.append(len(rows))
+            return real(rows, where)
+
+        self.build()
+        with mock.patch.object(correction_review, "READ_BACK_BATCH_ROWS", 1), \
+                mock.patch.object(correction_review, "_columns", columns):
+            self.publish()
+        self.assertEqual(seen, [1, 1, 1, 1], "A1's two subset rows, from each release, one row a batch")
+        with self.subTest("a subset row that was not rescaled, in its own batch"):
+            self.build(subset=PARENT_SUBSET)
+            with mock.patch.object(correction_review, "READ_BACK_BATCH_ROWS", 1):
+                self.refused("Indexed Variant Subset hm3")
 
     def test_a_tier_row_must_copy_its_association_in_the_candidate(self) -> None:
         # 0.3126 sits within 2**-10 of its predecessor's 0.125 times 2.5, but not within the engine's 1e-6 of

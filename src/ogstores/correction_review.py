@@ -1008,6 +1008,9 @@ READ_BACK_BAND_BP: int = 25_000
 READ_BACK_MAX_BANDS: int = 64
 #: The Top-Hit tier the read-back reads (the 5e-8 tier, which every release with Top-Hit Index holds).
 READ_BACK_TOP_HIT_THRESHOLD: float = 5e-8
+#: The most associations of one engine answer the read-back decodes and compares at once, for an answer it
+#: cannot ask by region (`query-analysis --indexed-subset`): about a 25 kb band's worth on OGS-00011.
+READ_BACK_BATCH_ROWS: int = 250_000
 #: How many of a tier's rescaled rows the read-back holds to the associations they copy.
 READ_BACK_TIER_SAMPLE: int = 6
 #: How far a tier's SE and beta may sit from the association they copy: the engine's own `top_hits.se`
@@ -1439,6 +1442,7 @@ def _subset_copy(name: str) -> str:
 
 def _columns(rows: Any, where: str) -> dict[str, Any]:
     """One engine answer as columns: the cell's keys and its values, `null` and the infinities as floats."""
+    # The registry reads a Store through the engine's commands (ADR 0023); this Python walk over their JSON stays.
     import numpy as np
 
     if not isinstance(rows, list):
@@ -1519,6 +1523,79 @@ def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, i
     seen = np.isfinite(a["se"]) & ~bad
     return _Compared(np.bincount(analysis[seen & declared], minlength=n), int((seen & ~declared).sum()), problems,
                      len(order_b))
+
+
+def _stream_compare(commands: Sequence[list[str]], factor: Any, ids: Sequence[str], where: str,
+                    runner: Runner | None) -> _Compared:
+    """`_compare` over two engine answers read as streams, both in step, READ_BACK_BATCH_ROWS at a time.
+
+    Both releases answer the same question in the same order, so batch k of one holds the
+    associations of batch k of the other; the registry never holds a whole answer.
+    """
+    import itertools
+
+    import numpy as np
+
+    from ogstores.store_info import stream_engine
+
+    total = _Compared(np.zeros(len(ids), dtype=np.int64), 0, [], 0)
+    try:
+        with stream_engine(commands[0], runner) as before, stream_engine(commands[1], runner) as after:
+            for old, new in itertools.zip_longest(_json_batches(before, READ_BACK_BATCH_ROWS, where),
+                                                  _json_batches(after, READ_BACK_BATCH_ROWS, where)):
+                if old is None or new is None:
+                    total.problems.append(f"the read-back of {where}: the candidate and its parent answer "
+                                          "different numbers of associations")
+                    break
+                part = _compare(_columns(old, where), _columns(new, where), factor, ids, where)
+                total.declared = total.declared + part.declared
+                total.unchanged += part.unchanged
+                total.parent_rows += part.parent_rows
+                total.problems += part.problems
+                if len(total.problems) >= 10:
+                    break
+    except ValueError as exc:
+        raise CorrectionReviewRefused(f"the read-back of {where} failed: {exc}") from exc
+    return total
+
+
+def _json_batches(stream: Any, size: int, where: str) -> Any:
+    """The objects of the JSON list `stream` holds, `size` at a time, decoded as the text arrives."""
+    decoder = json.JSONDecoder()
+    buffer, at, opened, batch = "", 0, False, []
+
+    def more() -> bool:
+        nonlocal buffer, at
+        chunk = stream.read(1 << 20)
+        buffer, at = buffer[at:] + chunk, 0
+        return bool(chunk)
+
+    while True:
+        while at < len(buffer) and buffer[at] in " \t\r\n,"[: 4 if not opened else 5]:
+            at += 1
+        if at == len(buffer):
+            if not more():
+                raise CorrectionReviewRefused(f"the read-back of {where}: the engine's answer ended before its list did")
+            continue
+        if not opened:
+            if buffer[at] != "[":
+                raise CorrectionReviewRefused(f"the read-back of {where}: the engine did not answer a list")
+            opened, at = True, at + 1
+            continue
+        if buffer[at] == "]":
+            break
+        try:
+            item, at = decoder.raw_decode(buffer, at)
+        except json.JSONDecodeError:
+            if not more():
+                raise CorrectionReviewRefused(f"the read-back of {where}: the engine's answer is not JSON") from None
+            continue
+        batch.append(item)
+        if len(batch) >= size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
 
 
 def _bands(windows: Sequence[str]) -> list[tuple[str, int, int]]:
@@ -1672,10 +1749,10 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
         subsets = []
     for name in subsets:
         def subset(name: str = name) -> dict[str, Any]:
-            argv = [chosen, "--indexed-subset", name]
+            argv = [chosen, "--indexed-subset", name, "--format", "json"]
             where = f"{chosen} in {_subset_copy(name)}"
-            compared = _compare(query(["opengwasdb", "query-analysis", str(live), *argv], where),
-                                query(["opengwasdb", "query-analysis", str(staged), *argv], where), factor, ids, where)
+            compared = _stream_compare([["opengwasdb", "query-analysis", str(store), *argv] for store in (live, staged)],
+                                       factor, ids, where, runner)
             return {_subset_copy(name): compared.declared, "all": compared,
                     "holds": {_subset_copy(name): bool(compared.parent_rows)}}
         tasks.append((_subset_copy(name), subset))
