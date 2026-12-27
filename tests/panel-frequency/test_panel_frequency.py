@@ -65,12 +65,12 @@ class PanelFrequency(unittest.TestCase):
         self.out.mkdir()
         self.panel = _panel(self.root / "panel" / "EUR")
 
-    def fill(self, *sources: Path, jobs: int = 1, **columns: filler.OwnColumn) -> dict[str, object]:
+    def fill(self, *sources: Path, jobs: int = 1, gaps: bool = False, **columns: filler.OwnColumn) -> dict[str, object]:
         outcomes: dict[str, object] = {}
         inputs = [(filler.analysis_id(path), path) for path in sources]
         failed = filler.fill_all(
             inputs, self.out, self.panel, columns, jobs=jobs, gawk=str(GAWK), bgzip=str(BGZIP),
-            report=outcomes.__setitem__)
+            gaps=gaps, report=outcomes.__setitem__)
         self.assertEqual(failed, sum(isinstance(value, Exception) for value in outcomes.values()))
         self.assertEqual([path.name for path in self.out.iterdir() if path.name.startswith(".")], [])
         return outcomes
@@ -177,6 +177,44 @@ class PanelFrequency(unittest.TestCase):
         self.assertIn("r = -1", str(self.fill(source, a=filler.OwnColumn("af", False))["a"]))
         self.fill(source, a=filler.OwnColumn("af", True))
         self.assertEqual(self.rows("a")["1001", "G", "A"]["effect_allele_frequency"], "0.04")
+
+    def partial(self, own: object, *extra: str) -> Path:
+        """Fifteen of the common SNPs with a frequency of the file's own, five without."""
+        rows = [f"1 {pos} G A 0.1 0.01 {'NA' if i % 4 == 0 else own(f)} 0.5" for i, (pos, f) in enumerate(COMMON.items())]
+        return _write(self.root / "a.h.tsv.gz", [*rows, *extra])
+
+    def test_filling_gaps_keeps_every_frequency_the_file_reports(self) -> None:
+        source = self.partial(
+            lambda f: f"{f + 0.01:.4f}", "1 2000 T C -0.2 0.03 NA 1e-9", "1 5000 A G 0.1 0.01 0 0.5",
+            "1 1500 G A 0.1 0.01 0.1100 0.5", "1 1501 G A 0.1 0.01 NA 0.5")
+        self.assertIn("usable frequencies of its own", str(self.fill(source)["a"]))
+        record = self.fill(source, gaps=True)["a"]
+        before, after = _read(source), _read(self.out / "a.h.tsv.gz")
+        for old, new in zip(before, after, strict=True):
+            self.assertEqual({k: v for k, v in old.items() if k != "effect_allele_frequency"},
+                             {k: v for k, v in new.items() if k not in ("effect_allele_frequency", "frequency_source")})
+            if old["effect_allele_frequency"] != "NA":
+                self.assertEqual((new["effect_allele_frequency"], new["frequency_source"]),
+                                 (old["effect_allele_frequency"], "reported"))
+        rows = self.rows("a")
+        self.assertEqual(rows["1001", "G", "A"]["effect_allele_frequency"], "0.04")
+        self.assertEqual(rows["1001", "G", "A"]["frequency_source"], "OGL-TEST")
+        self.assertEqual(rows["2000", "T", "C"]["effect_allele_frequency"], "0.0335009992")
+        self.assertEqual(rows["1501", "G", "A"]["frequency_source"], "NA")
+        self.assertEqual((record["rows"], record["rows_with_reported_frequency"], record["rows_with_frequency"]), (24, 17, 22))
+
+    def test_gaps_are_not_filled_beside_frequencies_of_the_other_allele_or_none(self) -> None:
+        self.assertIn("r = -1", str(self.fill(self.partial(lambda f: round(1 - f, 3)), gaps=True)["a"]))
+        self.assertIn("r = None", str(self.fill(_write(self.root / "b.h.tsv.gz", _common()), gaps=True)["b"]))
+
+    def test_a_record_from_before_the_option_is_still_up_to_date(self) -> None:
+        source = _write(self.root / "a.h.tsv.gz", _common())
+        self.fill(source)
+        path = self.out / "a.frequency.json"
+        record = json.loads(path.read_text())
+        del record["fill_gaps"]
+        path.write_text(json.dumps(record))
+        self.assertTrue(self.fill(source)["a"]["skipped"])
 
     def test_a_truncated_file_fails_alone(self) -> None:
         good = _write(self.root / "good.h.tsv.gz", _common())
