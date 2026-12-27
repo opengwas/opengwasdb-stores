@@ -1217,7 +1217,7 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
                 replacements=[{**FAULT, "repaired": ["license"], "analysis_ids": ["A1"]}]),
              "`repaired` names 'license', which is not a build input"),
             ("a repair naming nothing", dict(replacements=[{**FAULT, "repaired": [], "analysis_ids": ["A1"]}]),
-             "each replacement needs `fault`, `issue`, `repaired` and `analysis_ids`"),
+             "a replacement names no build input in `repaired` and moves no filter in `moved_filters`"),
             ("a changed column off the list", dict(
                 rows=[row("N1"), repaired("A1", source_genome_build="GRCh37"), repaired("X1")]),
              "changes source_genome_build, which is not on the list of columns a replacement may change"),
@@ -1316,6 +1316,57 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
         self.replace("A1", [], columns, changes={"maf_threshold": "NaN"},
                      filter_evidence="the repaired source reports no allele frequency, so no MAF floor applies")
         self.assertEqual(self.errors(), [])
+
+    def test_a_reviewed_floor_moves_only_upwards_and_only_as_declared(self) -> None:
+        """The owner's decision of 27 December 2026 (MAGIC, #643): GCST90002232 and 244 keep their published
+        source and take a 1% floor. A replacement that changes no build input but moves a floor the declaration
+        names, upwards, with its reason, is that change; anything else about the floor is refused."""
+        columns = self.counted_bundle()
+        why = "owner, 27 December 2026: 1000 Genomes frequencies, a 1% observed floor"
+
+        def published_source(changes: dict, **entry: Any) -> None:
+            """A replacement row on the published source and scale, the declaration naming no repair."""
+            shutil.rmtree(self.root / "increments", ignore_errors=True)
+            held = {r["analysis_id"]: r for r in read_rows(self.root / "analyses.tsv")}
+            directory = write_increment(self.root, rows=[{**held["A1"], **changes}], columns=columns,
+                                        erratum=ERRATUM, replacements=[
+                                            {**FAULT, "repaired": [], "analysis_ids": ["A1"], **entry}])
+            b = self.load()
+            write_texts(directory, increment.superseded(b, increment.get(b, 1)))
+
+        published_source({"maf_threshold": "0.01"}, moved_filters={"maf_threshold": "0.01"}, filter_evidence=why)
+        self.assertEqual(self.errors(), [])
+        for changes, entry, fragment in (
+            ({"maf_threshold": "0.001"}, dict(moved_filters={"maf_threshold": "0.001"}, filter_evidence=why),
+             "moves maf_threshold from '0.005' down to '0.001': a reviewed floor moves only upwards"),
+            ({"maf_threshold": "0.02"}, dict(moved_filters={"maf_threshold": "0.01"}, filter_evidence=why),
+             "moves maf_threshold to '0.02', not the '0.01' its `moved_filters` declares"),
+            ({}, dict(moved_filters={"maf_threshold": "0.01"}, filter_evidence=why),
+             "declares maf_threshold moved to '0.01' in `moved_filters`, but its row keeps '0.005'"),
+            ({"maf_threshold": "0.01"}, dict(moved_filters={"maf_threshold": "0.01"}),
+             "a replacement that moves a filter says why in `filter_evidence`"),
+            ({"maf_threshold": "0.01"}, {}, "names no build input in `repaired` and moves no filter"),
+            ({"maf_threshold": "0.01"}, dict(moved_filters={"sample_size": "0.01"}, filter_evidence=why),
+             "`moved_filters` names 'sample_size', which is not a resolved filter"),
+            # A declared rise that removes the floor instead (F2 review: a stale --replacements row and a
+            # MAF exemption rendered NaN in place of 0.005 on the same checksum).
+            ({"maf_threshold": "NaN"}, dict(moved_filters={"maf_threshold": "0.01"}, filter_evidence=why),
+             "its row goes from '0.005' to 'NaN': a blank or NaN floor is no filter at all"),
+            ({"maf_threshold": ""}, dict(moved_filters={"maf_threshold": "0.01"}, filter_evidence=why),
+             "its row goes from '0.005' to '': a blank or NaN floor is no filter at all"),
+            ({"maf_threshold": "inf"}, dict(moved_filters={"maf_threshold": "inf"}, filter_evidence=why),
+             "`moved_filters` gives maf_threshold 'inf', which is not a floor"),
+        ):
+            with self.subTest(fragment=fragment):
+                published_source(changes, **entry)
+                self.assert_refused(fragment)
+        # Nor from no floor: a published NaN is no number to rise from.
+        published = self.root / "analyses.tsv"
+        rows = read_rows(published)
+        published.write_text(tsv(list(rows[0]), [{**r, "maf_threshold": "NaN"} if r["analysis_id"] == "A1" else r
+                                                 for r in rows]), encoding="utf-8")
+        published_source({"maf_threshold": "0.01"}, moved_filters={"maf_threshold": "0.01"}, filter_evidence=why)
+        self.assert_refused("its row goes from 'NaN' to '0.01': a blank or NaN floor is no filter at all")
 
     def test_eaf_source_is_set_by_a_readmission_and_never_changed_by_a_replacement(self) -> None:
         columns = (*COLUMNS, "eaf_source")
@@ -1582,6 +1633,24 @@ class TestCandidateGenerationCarriesReplacementsAndReadmissions(IncrementTestCas
             row("X2", excluded="ancestry_unassigned"),
         ])
 
+    def test_only_what_a_built_release_and_its_published_increments_hold_is_published(self) -> None:
+        """The scale gate exempts a row still on the file and scale a Store published (ADR 0046 §9). A
+        Candidate Bundle, or an accepted one not yet built, has published nothing, and an open
+        Increment's rows are not published either: neither may exempt its own rows (#643 F2 review)."""
+        self.assertEqual(sorted(generate_candidate.published_sources(STORE_ID, self.registry)),
+                         ["A1", "A2", "A3", "X1", "X2"])
+        added = write_increment(self.root, 1, rows=[row("N1")])
+        for status in ("candidate", "accepted"):
+            edit_increment(added, status=status)
+            self.assertNotIn("N1", generate_candidate.published_sources(STORE_ID, self.registry))
+        edit_increment(added, status="published")
+        self.assertIn("N1", generate_candidate.published_sources(STORE_ID, self.registry))
+        release = self.root / "release.yaml"
+        for status in ("candidate", "accepted", "withdrawn"):
+            document = yaml.safe_load(release.read_text(encoding="utf-8"))
+            release.write_text(yaml.safe_dump({**document, "status": status}), encoding="utf-8")
+            self.assertEqual(generate_candidate.published_sources(STORE_ID, self.registry), {}, status)
+
     def test_one_entry_per_fault_read_from_a_table_of_ids(self) -> None:
         table = write_declarations(Path(self._tmp.name) / "replacements.tsv",
                                    ("analysis_id", "fault", "issue", "repaired"), [
@@ -1603,8 +1672,17 @@ class TestCandidateGenerationCarriesReplacementsAndReadmissions(IncrementTestCas
             {"fault": "linear 0/1", "issue": "#643", "repaired": ["checksum"],
              "filter_evidence": "the source now has INFO", "analysis_ids": ["A3"]},
         ))
+        floors = write_declarations(Path(self._tmp.name) / "floors.tsv",
+                                    ("analysis_id", "fault", "issue", "repaired", "filter_evidence", "maf_threshold"),
+                                    [("A1", "SE from P withdrawn", "#643", "", "1% floor", "0.01"),
+                                     ("A2", "SE from P withdrawn", "#643", "", "1% floor", "0.01")])
+        self.assertEqual(emitter.read_declarations(floors, increment.REPLACEMENTS_KEY), (
+            {"fault": "SE from P withdrawn", "issue": "#643", "repaired": [], "filter_evidence": "1% floor",
+             "moved_filters": {"maf_threshold": "0.01"}, "analysis_ids": ["A1", "A2"]},
+        ))
         for rows, header, fragment in (
             ([("A1", "", "#643", "checksum")], ("analysis_id", "fault", "issue", "repaired"), "blank fault"),
+            ([("A1", "x", "#643", "")], ("analysis_id", "fault", "issue", "repaired"), "blank repaired"),
             ([("A1", "x", "#643", "checksum"), ("A1", "y", "#643", "checksum")],
              ("analysis_id", "fault", "issue", "repaired"), "lists ['A1'] twice"),
             ([("A1", "x", "checksum")], ("analysis_id", "fault", "repaired"), "names no issue column"),
@@ -1713,12 +1791,16 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
         write_texts(directory, increment.superseded(b, increment.get(b, number)))
         return directory
 
-    def rescaled(self, analysis_id: str) -> list[str]:
-        """The forced-rebuild refusal, with `analysis_id` recorded as rescaled by linear_0_1."""
+    def rescaled(self, analysis_id: str, after: str = "release-1") -> list[str]:
+        """The forced-rebuild refusal, with `analysis_id` recorded as rescaled by linear_0_1 on release `after`.
+
+        The correction is placed in publication order by the release it rescaled, as the fold places it.
+        """
         held = next(r for r in read_rows(self.root / "analyses.tsv") if r["analysis_id"] == analysis_id)
         before = (self.root / "validation.yaml").read_text(encoding="utf-8")
         record = yaml.safe_load(before)
-        record["effect_scale_corrections"] = [{"release_id": "R1", "table": {"path": "t.tsv"}, "rescaled": [
+        record["effect_scale_corrections"] = [{"release_id": "R1", "replaced_release_id": after,
+                                               "table": {"path": "t.tsv"}, "rescaled": [
             {"analysis_id": analysis_id, "basis": "linear_0_1", "factor": 4.279,
              "to": {k: held[k] for k in ("stored_effect_scale", "original_effect_scale", "sample_size_kind")}}]}]
         (self.root / "validation.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")

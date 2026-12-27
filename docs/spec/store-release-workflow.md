@@ -616,7 +616,28 @@ a registered parent needed for lineage resolution), never opens a Store, never
 stats a source path, and never inspects any Release Artifact. The
 `pixi run bundle-check` task discovers and checks every directory under
 `stores/`, and CI runs that gate explicitly so a newly committed bundle cannot
-bypass the contract.
+bypass the contract. For an open Increment it also reads the Resolution
+Receipts behind its rows, by their recorded sha256, and finds a receipt the
+Work Root no longer holds in the Resolution Areas under the resolution root:
+`--resolution-root`, else `OPENGWASDB_RESOLUTION_ROOT`, else `ogstores.yaml`.
+Generation and `emit` (also `emit --increment --from`) look in the same Areas.
+It refuses a candidate or accepted Store Release, and an open Increment, whose
+rows were rendered under reviewed decisions (exclusions, scale, hits, direction)
+that the release config has since changed; a built release and a published
+Increment are history and are not compared. `pixi run publish-increment` and
+`pixi run release` (and `release-dry`) run the same check first, through one gate
+(`manifest_generation.render_gate`), before they hand over to
+`ogstores.publish_increment` or `workflow/release.py` and before anything is
+written or Snakemake starts: a decision made after acceptance, which changes no
+accepted byte, is not published past, on a first build, a dry run, a staged retry
+or `--config force=1` alike. A built release, which a forced rebuild rebuilds from
+its own published rows, an Increment publication whose Store is already swapped,
+and `--recover-publication` or `--resolve-snapshot` are handed over unchecked.
+These checks need the Resolution Receipts. On a host with no resolution root at
+all, as in CI, which has no `/data`, `bundle-check` does not run them: it prints an
+`UNCHECKED` line naming them for each bundle and passes, since `emit`, the gate and
+publication run them and refuse what they cannot check. Where the root exists, a
+missing or altered receipt fails `bundle-check` as before.
 
 `summarise` reads only the loaded bundle's `analyses.tsv` and derives admission
 counts (manifest, admitted, excluded) plus first author, publication PMID,
@@ -1036,7 +1057,7 @@ Recovery is manual and confined to the Store (ADR 0045's amendment). The catalog
 
 Nothing is written into the catalogue by this route; `pixi run catalog` rebuilds it after publication. Until it does, the published Store is newer than the catalogue's description of it. The publication plan names that window and bounds it. The catalogue's promotion lock and forward-only rule (`docs/spec/analysis-catalog.md`) keep a concurrent release's version from being dropped.
 
-**Publishing an accepted effect-scale correction** (#643, [ADR 0046](../adr/0046-effect-scale-validation-against-source-standard-errors.md) §10, opengwasdb ADR 0122). The third same-ID outcome, `effect_scale_corrected`, fixes Analyses whose declared effect scale was wrong: their stored SE is multiplied by one factor each, and their scale columns are corrected. It is never an Increment's declaration (`correction.REFUSED_OUTCOMES`) and never shares a release with another change. The reviewed table, `analysis_id basis stored_effect_scale n_cases n_controls source reason`, is kept in the Release Bundle (by convention under `corrections/`). `opengwasdb rescale-effects <store> --table <bundle>/corrections/<name>.tsv --into <store>.rescaled` writes the corrected release beside the live one, with a fresh `release_id`. The owner accepts it, and the same command as above publishes it:
+**Publishing an accepted effect-scale correction** (#643, [ADR 0046](../adr/0046-shared-hybrids-take-analyses-from-several-source-collections.md) §10, opengwasdb ADR 0122). The third same-ID outcome, `effect_scale_corrected`, fixes Analyses whose declared effect scale was wrong: their stored SE is multiplied by one factor each, and their scale columns are corrected. It is never an Increment's declaration (`correction.REFUSED_OUTCOMES`) and never shares a release with another change. The reviewed table, `analysis_id basis stored_effect_scale n_cases n_controls source reason`, is kept in the Release Bundle (by convention under `corrections/`). `opengwasdb rescale-effects <store> <bundle>/corrections/<name>.tsv --into <store>.rescaled` writes the corrected release beside the live one, with a fresh `release_id`: the table is the second positional argument, and the engine has no `--table` option. `--plan` in place of `--into` prints every factor and writes nothing; on the live OGS-00011 it planned all 224 Analyses of `effect-scale-review/rescale-ogs-00011.tsv` in 1.5 s. The owner accepts it, and the same command as above publishes it:
 
 ```text
 pixi run publish-correction OGS-00011 \

@@ -14,6 +14,7 @@ score-declarations.tsv                 reviewed INFO score declarations (derive_
 maf-filter-exemptions.tsv              reviewed per-Analysis MAF-floor exemptions (#176)
 effect-placeholder-exclusions.tsv      reviewed effect-placeholder listing (#285)
 frequency-columns.tsv                  reviewed columns holding a study's own frequency under another name (#640)
+direction-checks.tsv                   reviewed effect-direction comparisons of panel-filled files (ADR 0046 §8, #640)
 config-full.yaml, config-pilot-10.yaml, config-quant-pilot-10.yaml
                                        pre-#287 configs, kept as the history
                                        OGS-00011, OGS-00004 and OGS-00005 cite.
@@ -799,6 +800,12 @@ pixi run effect-scale-screen analyses.tsv --out effect-scale.tsv --decisions dec
 `n_cases`, `n_controls` and optionally `trait_uri` and `p_value_test`. Leave `hold` and `untested` Analyses off the
 roster until a reviewer has read the paper and added a row to `decisions.tsv` (`analysis_id`,
 `scale`, `source`, `reason`). `convert` gives the factor for beta and SE; it does not rewrite the file.
+Each row's `checksum` is the sha256 of the bytes the screen read. Named as the release's
+`release_policy.effect_scale_screen`, the output is what generation reads before it resolves a new
+Analysis: a `pass` for that checksum and declared scale, or a reviewed decision, or the Store's
+published row for the same file and scale, and nothing else (docs/spec/release-config.md). The full
+config names no screen yet, so a new Analysis there needs an `effect-scale-decisions.tsv` row until
+the splice's files are screened.
 Two holds are not about the scale's name: an SE that ignores allele frequency (`per_genotype_sd`,
 whose factor differs by variant), and an SE rounded so coarsely that its z is better taken from the
 P-value.
@@ -810,7 +817,60 @@ than 5% of that side's hits, holds the Analysis. `hits_beta_se`, `hits_p`, `hits
 below 0.005), unusable statistics and SEs derived from P are not compared. No comparable rows gives
 `hits_status: untested`; an Analysis whose `p_value_test` is `joint_2df` gives `skipped`.
 `scale_status` and `hits_status` keep both findings visible: a hits hold does not erase a scale
-conversion or hold, and a reviewed scale decision does not settle a hits hold.
+conversion or hold, and a reviewed scale decision does not settle a hits hold. `measured_status` keeps
+the scale verdict the file gave, which `--decisions` never rewrites; generation reads only that, and
+admits a held Analysis only on a row of the release's current `effect-scale-decisions.tsv`.
+
+## Checking a panel-filled file's effect direction
+
+A file whose frequencies `panel-frequency` filled from the LD panel cannot have its effect
+direction tested by frequency, so the engine marks it `unverified` (ADR 0046 §8). Generation admits
+it only on a `direction-checks.tsv` row for the file it resolves, by sha256: `passed`, or
+`related_only` (it agrees with a related trait, not the same one) or `none_exists`, both admitted
+`unverified`. A `related_only` row with a negative correlation needs `negative_expected` set to `yes`
+and a reason saying why the inverse relation is expected. `failed` excludes it as `orientation_failure`, and no row as
+`orientation_unreviewed`. A repaired copy has other bytes, so it needs a row of its own.
+
+The table holds only what #640 recorded (`/data/opengwasdb/work/legacy-migration/duplicates/`),
+written from those files and each record's `output_sha256`:
+
+- GCST90000512 `passed`: its z-scores run opposite to GCST90000513 (r = -0.915 at 231,128
+  variants, `matches.tsv`), and 513 is the reversed one, opposite to FinnGen R12 at 5 of 5 leads.
+- `failed`: GCST90000513 and GCST90012115 (FinnGen R12, 5 of 5 and 15 of 15 leads); van der
+  Meer's 14 (GCST90267347 to 360) and Xia's 30 (GCST90264121 to 150), against the closest
+  published trait in `direction.tsv`; Shah's GCST90239748 and 749 and the urticaria file
+  GCST90565360, by linked pairs in `ldsign.tsv`.
+
+**No evidence is recorded for the rest.** Of the 729 panel-filled Analyses the splice list admits
+(710 filled, 19 gap-filled), 683 have no row and are held: 343 correlate with no published trait at
+|r| ≥ 0.15, which #640 says tells nothing; 293 correlate at r ≥ 0.15 and 47 at r ≤ -0.15 with their
+closest published trait, which is not shown to be the same trait. Their rows are #640's to record:
+a same-trait comparison `passed`, a related trait's `related_only`, nothing `none_exists`.
+
+## MAGIC keeps its own beta and SE
+
+The owner withdrew the SE-from-P repair of MAGIC's GCST90002227, 232, 238 and 244 on 27 December
+2026 (#643): the source takes beta and SE from the raw trait and P from a separate inverse-normal
+analysis, and the study's own beta and SE are kept, from the original file, with an observed MAF
+floor of 1%, its frequencies being 1000 Genomes'.
+
+- **GCST90002232 and 244 are rebuilt.** `effect-scale-review/published.tsv` records
+  `rebuild:original`, so `effect-scale-decisions.tsv` decides `sd` with no repair, and
+  `maf-threshold-overrides.tsv` raises their floor from 0.5% to 1%. The splice's `--replacements`
+  table declares each with `maf_threshold` 0.01 and its reason (`moved_filters`).
+- **GCST90002227 and 238 stay as published** (`keep:published`). The live Store already holds the
+  study's own beta and SE at their reviewed 4% and 2.5% floors (opengwasdb#371), stricter than 1%,
+  so there is nothing to replace. Their published records carry no Top Hits counts, so they need
+  no hits decision.
+
+The rebuilds are 82, the scale decisions 306. False hits (past 5e-8 by beta/SE, P above 5e-7) at
+the live floors are 4, 297, 108 and 85 for 227, 232, 238 and 244, 494 in all; after this change
+they are 4, 206, 108 and 28, 346 in all (`tmp/O1/magic2.py`). At 1%, neither 232 nor 244 reaches
+the engine's 5% hits rule. OGS-00032's GCST90002237 and 243 are unchanged.
+
+**The four repaired copies in `/data/opengwasdb/raw/gwas-ssf/repaired/` (`GCST90002227.h.tsv.gz` and
+the others, with their `.repair.json`) stay on disk, unused.** An Acquisition Manifest must not name
+them: a repair no decision names is refused.
 
 ## Repairing a reviewed source fault
 

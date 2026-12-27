@@ -116,7 +116,7 @@ class IncrementCandidate:
     #: Where the roster was read from, and its bytes' sha256, recorded in `increment.yaml`.
     selection_path: str | None = None
     selection_sha256: str | None = None
-    #: Each `{fault, issue, repaired, analysis_ids[, filter_evidence]}`: Analyses the bundle admits,
+    #: Each `{fault, issue, repaired, analysis_ids[, filter_evidence, moved_filters]}`: Analyses the bundle admits,
     #: rebuilt from a repaired source under their own ids (ADR 0046 §11). Each id is also a row.
     replacements: Sequence[Mapping[str, Any]] = ()
     #: Each `{changed, evidence, analysis_ids[, never_admitted]}`: excluded audit rows admitted now (ADR 0046 §8).
@@ -155,7 +155,10 @@ def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
     fields (`fault`, `issue` and `repaired` for `replacements`, `repaired`
     naming its build inputs separated by commas; `changed` and `evidence` for
     `readmissions`), and may add the optional text fields
-    (`filter_evidence`; `never_admitted`), blank where an id has none. Rows
+    (`filter_evidence`; `never_admitted`), blank where an id has none. A
+    replacements table may add `maf_threshold` or `info_score_threshold`: the
+    reviewed floor the replacement moves to, declared as `moved_filters` with
+    `filter_evidence` its reason; `repaired` may then be blank. Rows
     that share every field become one entry naming their ids in the table's
     order, so 70 replacements of two faults are two entries. Refuses a missing
     column, a blank field and a repeated id.
@@ -174,13 +177,17 @@ def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
     for field_name in required:
         if field_name not in header:
             raise EmitError(f"{key} {path} names no {field_name} column")
-    optional = [f for f in increment.OPTIONAL_DECLARED_FIELDS[key] if f in header]
+    optional = [f for f in increment.OPTIONAL_DECLARED_FIELDS[key]
+                if f in header and f != increment.MOVED_FILTERS_KEY]
+    # A replacement's reviewed floor: a filter column, its new value (ADR 0046 §11).
+    moving = [c for c in increment.REPLACEMENT_FILTER_COLUMNS if key == increment.REPLACEMENTS_KEY and c in header]
     entries: dict[tuple[Any, ...], dict[str, Any]] = {}
     seen: list[str] = []
     for values in body:
         cells = dict(zip(header, values))
         analysis_id = cells[column].strip()
-        blank = [f for f in (column, *required) if not cells[f].strip()]
+        blank = [f for f in (column, *required) if not cells[f].strip()
+                 and not (f == "repaired" and any(cells[c].strip() for c in moving))]
         if blank:
             raise EmitError(f"{key} {path} has a blank {blank[0]}" + (f" for {analysis_id!r}" if analysis_id else ""))
         fields: dict[str, Any] = {
@@ -189,7 +196,12 @@ def read_declarations(path: Path | str, key: str) -> tuple[dict[str, Any], ...]:
             for f in required
         }
         fields |= {f: cells[f].strip() for f in optional if cells[f].strip()}
-        grouping = tuple(sorted((f, tuple(v) if isinstance(v, list) else v) for f, v in fields.items()))
+        moved = {c: cells[c].strip() for c in moving if cells[c].strip()}
+        if moved:
+            fields[increment.MOVED_FILTERS_KEY] = moved
+        grouping = tuple(sorted(
+            (f, tuple(v) if isinstance(v, list) else tuple(sorted(v.items())) if isinstance(v, dict) else v)
+            for f, v in fields.items()))
         entry = entries.setdefault(grouping, {**fields, "analysis_ids": []})
         entry["analysis_ids"].append(analysis_id)
         seen.append(analysis_id)
@@ -208,8 +220,11 @@ def render_yaml(document: Mapping[str, Any]) -> str:
     )
 
 
-def emit(candidate: CandidateBundle, registry_root: Path | str) -> Path:
-    """Emit `candidate` into `<registry_root>/<store_id>/` and return that path."""
+def emit(candidate: CandidateBundle, registry_root: Path | str, *, resolution_root: Path | str | None = None) -> Path:
+    """Emit `candidate` into `<registry_root>/<store_id>/` and return that path.
+
+    ``resolution_root`` is where kept receipts are found (`generation_rules.check_with_contract`).
+    """
     release = _release_document(candidate)
     registry_root = Path(registry_root)
     staging_root = registry_root / STAGING_DIRNAME
@@ -221,7 +236,8 @@ def emit(candidate: CandidateBundle, registry_root: Path | str) -> Path:
             _stage(candidate, release, staging)
             staged = bundle.load(candidate.store_id, registry_root=staging_root)
             # Lineage resolves against the real registry: a parent is never staged.
-            errors = generation_rules.check_with_contract(staged, registry_root=registry_root)
+            errors = generation_rules.check_with_contract(
+                staged, registry_root=registry_root, resolution_root=resolution_root)
             if errors:
                 raise EmitError(
                     f"{candidate.store_id} fails the Release Bundle contract or a Manifest Generation "
@@ -324,7 +340,9 @@ def _reconcile_selection(candidate: IncrementCandidate) -> None:
         )
 
 
-def emit_increment(candidate: IncrementCandidate, registry_root: Path | str) -> Path:
+def emit_increment(
+    candidate: IncrementCandidate, registry_root: Path | str, *, resolution_root: Path | str | None = None
+) -> Path:
     """Emit `candidate` as `<registry_root>/<id>/increments/<nnnn>/` and return that path (ADR 0045 §3).
 
     Nothing else in the bundle changes. Refused, with nothing written: a bundle
@@ -401,7 +419,8 @@ def emit_increment(candidate: IncrementCandidate, registry_root: Path | str) -> 
                 for relative, text in increment.superseded(staged_loaded, staged_increment).items():
                     (staged / relative).parent.mkdir(parents=True, exist_ok=True)
                     (staged / relative).write_text(text, encoding="utf-8")
-            errors = list(generation_rules.check_with_contract(staged_loaded, registry_root=registry_root))
+            errors = list(generation_rules.check_with_contract(
+                staged_loaded, registry_root=registry_root, resolution_root=resolution_root))
             if candidate.analyses_tsv is not None:
                 inc = increment.get(staged_loaded, number)
                 errors += [f"increment {name}: {e}" for e in generation_rules.check(inc.as_bundle(staged_loaded))]
@@ -677,6 +696,11 @@ def _emit_main(argv: Sequence[str]) -> int:
         help="a generator command that produced it, in order (repeat for each)",
     )
     parser.add_argument("--registry-root", default=str(REPO_ROOT / "stores"))
+    parser.add_argument(
+        "--resolution-root",
+        help="where kept Resolution Receipts are found, as generation's --resolution-root "
+        "(default: OPENGWASDB_RESOLUTION_ROOT, then ogstores.yaml resolution_root)",
+    )
     increment_options = parser.add_argument_group("increment mode (ADR 0045)")
     increment_options.add_argument("--increment", action="store_true",
                                    help="emit an Increment Bundle into a validated bundle")
@@ -693,7 +717,8 @@ def _emit_main(argv: Sequence[str]) -> int:
     if not args.rendered or not args.commands:
         parser.error("--from and --command are required, except for a drop-only --increment")
     try:
-        emitted = emit(read_rendered(args.rendered, args.store_id, args.commands), args.registry_root)
+        emitted = emit(read_rendered(args.rendered, args.store_id, args.commands), args.registry_root,
+                       resolution_root=args.resolution_root)
     except EmitError as exc:
         print(f"emit: {exc}", file=sys.stderr)
         return 1
@@ -728,7 +753,7 @@ def _emit_increment_main(args: argparse.Namespace, argv: Sequence[str]) -> int:
                 store_id=args.store_id, reason=args.reason, commands=tuple(commands),
                 drops=tuple(drops), erratum=erratum,
             )
-        emitted = emit_increment(candidate, args.registry_root)
+        emitted = emit_increment(candidate, args.registry_root, resolution_root=args.resolution_root)
     except (EmitError, increment.IncrementError, OSError) as exc:
         print(f"emit: {exc}", file=sys.stderr)
         return 1

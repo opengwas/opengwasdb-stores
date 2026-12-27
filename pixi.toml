@@ -340,9 +340,12 @@ materialise-gwas-ssf-ragged = { cmd = "Rscript src/manifest_generation/providers
 #   pixi run release OGS-00003 --config artifact_root=/path
 #   pixi run release OGS-00005 --config force=1   # replace it; the old one is archived
 #
-# Running snakemake directly bypasses that guard.
-release = { cmd = "python3 workflow/release.py" }
-release-dry = { cmd = "python3 workflow/release.py --dry-run" }
+# Running snakemake directly bypasses that guard. Manifest Generation's gate
+# (`manifest_generation.render_gate`, #643) runs first: a candidate or accepted release
+# whose rows no longer carry the reviewed decisions now in force is refused before
+# Snakemake starts; a built release, and a recovery, are handed over unchecked.
+release = { cmd = "python3 -m manifest_generation.render_gate release" }
+release-dry = { cmd = "python3 -m manifest_generation.render_gate release --dry-run" }
 # Publish a release `opengwasdb rewrite-release` staged beside the published one
 # (#533, ADR 0043): records the operator's run of the rewrite from its evidence
 # files, validates the staged release, and publishes it through the release
@@ -368,8 +371,11 @@ publish-correction = { cmd = "python3 -m ogstores.publish_correction" }
 #       --artifact-root <staged artifacts> --registry-root <staged checkout>/stores
 #
 # It never writes a configured serving root, and it leaves the Analysis Catalog to the
-# separate staged `pixi run catalog --stage` (ADR 0045 §8).
-publish-increment = { cmd = "python3 -m ogstores.publish_increment" }
+# separate staged `pixi run catalog --stage` (ADR 0045 §8). Manifest Generation's gate runs
+# first (#643): an accepted Increment whose rows no longer carry the reviewed decisions now in
+# force is refused before anything is written, on a first run or a staged retry; a swapped
+# Store still finishes. `--resolution-root` says where kept receipts are, as for bundle-check.
+publish-increment = { cmd = "python3 -m manifest_generation.render_gate publish-increment" }
 # Write an open Increment Bundle's owner-attested source-record.json from the
 # published release's records (ADR 0045 §6, #546):
 #

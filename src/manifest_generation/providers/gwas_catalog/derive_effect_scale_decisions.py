@@ -20,7 +20,9 @@ gives what ``opengwasdb rescale-effects`` gave the published Store:
 - every row of ``rescale-ogs-00011.tsv``: ``undo_sd`` is log odds from the original source
   (no repair), ``linear_0_1`` is log odds from the ``linear_0_1`` repaired copy. A blank
   count is the published row's, as ``rescale-effects`` reads it;
-- every ``rebuild:<repair>`` of ``published.tsv``: its true scale, through its repair;
+- every ``rebuild:<repair>`` of ``published.tsv``: its true scale, through its repair; ``rebuild:original``
+  (MAGIC, owner's decision of 27 December 2026) through none, from the study's own beta and SE, and
+  ``keep:published`` neither a decision nor a hits row;
 - every row of ``sd-labelled.tsv`` (the owner's 26 December review of the 187 labelled ``sd``)
   that neither of those decides, nor a later review removes: a rebuild from source the issue
   names, in :data:`REBUILT_FROM_SOURCE`, with its reviewed scale and counts. Any other is refused;
@@ -99,6 +101,14 @@ SCALES = {"sd": "sd", "standardised": "sd", "log_or": "log_or"}
 NEFF_SCALE = "log_or"
 #: Rebuilds after which a residual hits disagreement is the owner's accepted erratum (27 Dec 2026).
 HITS_ACCEPTED_REBUILDS = ("se_from_p_single_cohort",)
+#: ``rebuild:original``: rebuilt from the original source with the study's own beta and SE, no repair.
+#: The owner withdrew MAGIC's SE-from-P repair on 27 December 2026 (#643): GCST90002232 and 244 keep
+#: their beta and SE and rise from 0.5% to a 1% observed floor (``maf-threshold-overrides.tsv``).
+ORIGINAL = "original"
+#: ``keep:published``: MAGIC's GCST90002227 and 238, which the live Store already holds on the study's own
+#: beta and SE at their reviewed 4% and 2.5% floors (opengwasdb#371), stricter than 1%: nothing to
+#: replace. Their published records carry no Top Hits counts, so they need no hits decision either.
+KEPT_AS_PUBLISHED = "keep:published"
 REVIEWED = "owner review, 27 December 2026 (#643)"
 
 
@@ -161,12 +171,13 @@ def _derive(root: Path) -> tuple[dict[str, dict[str, str]], ...]:
             scale = NEFF_SCALE if repair == "neff_z_to_log_or" else SCALES[row["true_scale"]]
             counts = (row["n_cases"], row["n_controls"]) if row["n_cases"] and row["n_controls"] else ("", "")
             decisions[analysis_id] = {
-                "scale": scale, "repair": repair, "n_cases": counts[0], "n_controls": counts[1],
+                "scale": scale, "repair": "" if repair == ORIGINAL else repair,
+                "n_cases": counts[0], "n_controls": counts[1],
                 "source": source, "reason": _clean(f"{decision}: {row['model']}"),
             }
         elif kind == "rescale" and analysis_id not in decisions:
             raise ValueError(f"{analysis_id}: the owner approved its rescale, but rescale-ogs-00011.tsv lacks it")
-        if "hits" in row["old_disposition"] and (
+        if "hits" in row["old_disposition"] and decision != KEPT_AS_PUBLISHED and (
             kind in ("keep", "rescale") or (kind == "rebuild" and repair in HITS_ACCEPTED_REBUILDS)
         ):
             hits[analysis_id] = {

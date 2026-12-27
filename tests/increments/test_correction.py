@@ -2883,6 +2883,30 @@ class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
         self.replace(2, "A1", n_cases="320", n_controls="680")
         self.assertEqual(self.errors(), [])
 
+    def forced(self) -> None:
+        amendment.refuse_changed_bundles([STORE_ID], artifact_root=self.artifacts, registry_root=self.registry,
+                                         forced={STORE_ID})
+
+    def test_a_forced_rebuild_holds_a_row_to_the_corrections_published_before_it_only(self) -> None:
+        """The guard places corrections in publication order, as the fold does (#643 final review).
+
+        A1 was rescaled to 300/700, then replaced by an increment with 320/680: the replacement's row
+        is what a rebuild builds, and the rescale never touched it.
+        """
+        self.rescale("A1", after="the-release-phase-a-built", release_id="release-0")
+        self.replace(2, "A1", n_cases="320", n_controls="680")
+        self.assertEqual(self.errors(), [])
+        self.forced()
+        # A later correction of the replacement governs it again.
+        self.rescale("A1", after="release-2", release_id="rescaled-2", n_cases="330", n_controls="670")
+        self.assertEqual(self.errors(), [])
+        self.forced()
+        self.edit("A1", n_cases="320", n_controls="680")
+        with self.assertRaises(amendment.AmendmentError) as caught:
+            self.forced()
+        self.assertIn("rescaled-2", str(caught.exception))
+        self.assertNotIn("release-0 rescaled", str(caught.exception))
+
     def test_a_correction_placed_on_no_release_of_the_bundle_is_refused(self) -> None:
         self.rescale("N1", after="a-release-no-increment-or-correction-made")
         self.assertTrue(any("rescaled release 'a-release-no-increment-or-correction-made'" in e
@@ -2973,6 +2997,53 @@ class TestARescaleOfAnIncrementsAnalysis(unittest.TestCase):
         self.edit_n1(**corrected, sample_size="2000")
         self.record_rescale(corrected)
         self.assertTrue(any("'N1' is not folded" in e for e in self.errors()))
+
+
+class TestDocumentedCorrectionCommands(unittest.TestCase):
+    """Every `rescale-effects` and `publish-correction` command the workflow spec shows parses as written.
+
+    The spec once passed the table as `--table`, which the pinned engine refuses before staging
+    anything (#643 final review): the table is `rescale-effects`' second positional argument.
+    """
+
+    SPEC = Path(candidate_workflow.REPO_ROOT) / "docs" / "spec" / "store-release-workflow.md"
+
+    def commands(self, program: str) -> list[list[str]]:
+        """Each shown command for `program`: inline code and code blocks, continuations joined."""
+        import shlex
+        text = self.SPEC.read_text(encoding="utf-8").replace("\\\n", " ")
+        found = []
+        for snippet in re.findall(r"`([^`\n]+)`", text) + re.findall(r"```[a-z]*\n(.*?)```", text, re.S):
+            for line in snippet.splitlines():
+                if program in line and line.strip().startswith(("opengwasdb ", "pixi run ")):
+                    tokens = shlex.split(line.replace("<", "").replace(">", ""))
+                    if program in tokens and tokens[tokens.index(program) + 1:]:
+                        found.append(tokens[tokens.index(program) + 1:])
+        return found
+
+    def test_each_rescale_effects_command_parses_under_the_pinned_engine(self) -> None:
+        shown = self.commands("rescale-effects")
+        self.assertTrue(shown, "the spec shows no rescale-effects command")
+        executable = shutil.which("opengwasdb")
+        if executable is None:
+            self.skipTest("no opengwasdb on PATH")
+        for arguments in shown:
+            with self.subTest(command=" ".join(arguments)):
+                # The engine parses every argument before its eager --help answers, so an unknown
+                # option still fails here, and nothing is read or written.
+                run = subprocess.run([executable, "rescale-effects", *arguments, "--help"],
+                                     capture_output=True, text=True, timeout=120)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_each_publish_correction_command_parses(self) -> None:
+        from ogstores import publish_correction
+        shown = self.commands("publish-correction")
+        self.assertGreaterEqual(len(shown), 2, "the spec shows both publish-correction commands")
+        for arguments in shown:
+            with self.subTest(command=" ".join(arguments)):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    parsed = publish_correction.parse_args(arguments)
+                self.assertEqual(parsed.store_id, "OGS-00011")
 
 
 if __name__ == "__main__":

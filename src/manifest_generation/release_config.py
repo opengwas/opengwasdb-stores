@@ -302,6 +302,12 @@ class ReleaseConfig:
     redistribution: Redistribution | None = None
     #: The owner's removals (``release_policy.reviewed_exclusions``, #643), or ``None``.
     reviewed_exclusions_path: Path | None = None
+    #: The reviewed effect-direction comparisons of panel-filled Analyses
+    #: (``release_policy.direction_checks``, ADR 0046 §8), or ``None``.
+    direction_checks_path: Path | None = None
+    #: ``effect-scale-screen``'s verdicts, by checksum (``release_policy.effect_scale_screen``,
+    #: ADR 0046 §9), or ``None``.
+    effect_scale_screen_path: Path | None = None
 
     # -- what preflight reads ---------------------------------------------------
 
@@ -367,7 +373,8 @@ RELEASE_POLICY_OPTIONAL = (
     "maf_filter_exempt_genotyping_technologies", "maf_filter_exempt_analyses",
     "effect_placeholder_exclusions", "keep_unassigned_ancestry_as_warning",
     "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed", "case_count_overrides",
-    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions",
+    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions", "direction_checks",
+    "effect_scale_screen",
 )
 RESOURCE_REQUIRED = ("resource_id", "kind", "location")
 RESOURCE_OPTIONAL = (
@@ -948,6 +955,12 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         ),
         reviewed_exclusions_path=_optional_path(
             policy, "reviewed_exclusions", _where(path, "release_policy"), repo_root
+        ),
+        direction_checks_path=_optional_path(
+            policy, "direction_checks", _where(path, "release_policy"), repo_root
+        ),
+        effect_scale_screen_path=_optional_path(
+            policy, "effect_scale_screen", _where(path, "release_policy"), repo_root
         ),
         maf_threshold_overrides_path=_maf_threshold_overrides_path(
             policy, maf_threshold, _where(path, "release_policy"), repo_root

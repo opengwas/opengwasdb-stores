@@ -41,7 +41,10 @@ verdicts stay separate in ``scale_status`` and ``hits_status``; either hold sets
 to ``hold`` without hiding the other reason.
 
 A reviewed ``--decisions`` table (analysis_id, scale, source, reason) settles held and
-untested scale verdicts. It cannot hide a hits hold. The screen reads and writes files only.
+untested scale verdicts in ``scale_status``. It cannot hide a hits hold, and it never rewrites
+``measured_status``, the scale verdict the file itself gave: generation reads only that, and
+admits an Analysis it does not pass only on a decision in the release's own current table
+(ADR 0046 §9). The screen reads and writes files only.
 """
 
 from __future__ import annotations
@@ -49,12 +52,14 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import hashlib
+import io
 import math
 import re
 import sys
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from statistics import NormalDist, StatisticsError, linear_regression, median
 
@@ -167,6 +172,12 @@ class Screened:
     hits_both: int | None = 0
     hits_disagree_beta_se: int | None = 0
     hits_disagree_p: int | None = 0
+    #: The sha256 of the bytes the screen read, hashed as it read them: generation admits a new
+    #: Analysis on a ``pass`` only for this file (``release_policy.effect_scale_screen``, ADR 0046 §9).
+    checksum: str = ""
+    #: The scale verdict as measured, which no ``--decisions`` row rewrites: generation goes by this,
+    #: and a reviewed verdict counts only as a decision in the release's current table.
+    measured_status: str = ""
 
 
 @dataclass(frozen=True)
@@ -322,8 +333,50 @@ def _add_hits(total: HitsEvidence, chunk: HitsEvidence) -> HitsEvidence:
     return HitsEvidence(*(getattr(total, f.name) + getattr(chunk, f.name) for f in fields(HitsEvidence)))
 
 
+class _Hashing(io.RawIOBase):
+    """A file's bytes, hashed as they are read, so the checksum costs no second pass."""
+
+    def __init__(self, handle: io.BufferedReader) -> None:
+        self.handle, self.digest = handle, hashlib.sha256()
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer) -> int:
+        n = self.handle.readinto(buffer)
+        self.digest.update(memoryview(buffer)[:n])
+        return n
+
+    def close(self) -> None:
+        self.handle.close()
+        super().close()
+
+    def hexdigest(self) -> str:
+        """The digest of the whole file: what the parse left unread is read here."""
+        while chunk := self.handle.read(1 << 20):
+            self.digest.update(chunk)
+        return self.digest.hexdigest()
+
+
 def measure_and_hits(path: Path) -> tuple[Evidence, HitsEvidence]:
     """Read a source once, gathering the existing scale evidence and whole-file hit counts."""
+    evidence, hits, _ = measure_hits_and_checksum(path)
+    return evidence, hits
+
+
+def measure_hits_and_checksum(path: Path) -> tuple[Evidence, HitsEvidence, str]:
+    """:func:`measure_and_hits`, with the sha256 of the file's bytes, hashed in the same read."""
+    raw = _Hashing(open(path, "rb"))
+    try:
+        buffered = io.BufferedReader(raw, 1 << 20)
+        source = gzip.GzipFile(fileobj=buffered) if Path(path).suffix == ".gz" else buffered
+        evidence, hits = _measure(path, source)
+        return evidence, hits, raw.hexdigest()
+    finally:
+        raw.close()
+
+
+def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     header = list(pd.read_csv(path, sep="\t", nrows=0).columns)
     wanted = {"beta", "standard_error", "p_value", "odds_ratio", "effect_allele_frequency",
               "ci_lower", "ci_upper"}
@@ -339,7 +392,7 @@ def measure_and_hits(path: Path) -> tuple[Evidence, HitsEvidence]:
     hits = HitsEvidence()
     read = 0
     scale_done = not selected
-    for raw in pd.read_csv(path, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS):
+    for raw in pd.read_csv(source, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS, compression=None):
         raw.columns = [name.strip() for name in raw.columns]
         frame = _numeric(raw)
         hits = _add_hits(hits, _hits_counts(frame))
@@ -510,6 +563,7 @@ def _combined_status(scale_status: str, hits_status: str) -> str:
 def with_hits(result: Screened, hits: HitsEvidence | None) -> Screened:
     """Keep the scale verdict and the significant-variant verdict visible independently."""
     scale_status = result.scale_status or result.status
+    result = replace(result, measured_status=result.measured_status or scale_status)
     if hits is None:
         return Screened(**{**asdict(result), "scale_status": scale_status, "hits_status": "skipped",
                            "status": _combined_status(scale_status, "skipped"),
@@ -537,6 +591,7 @@ def apply_decision(result: Screened, decision: Mapping[str, str] | None) -> Scre
     """A reviewed decision settles a held or untested Analysis; it cannot hide a conversion."""
     if decision is None:
         return result
+    result = replace(result, measured_status=result.measured_status or result.scale_status or result.status)
     scale, source = decision["scale"], decision["source"].strip()
     if scale not in SCALES or not source or not decision["reason"].strip():
         raise ScreenError(
@@ -606,9 +661,10 @@ def apply_hits_decision(result: Screened, decision: Mapping[str, str] | None) ->
 
 
 def screen(row: Mapping[str, str]) -> Screened:
-    evidence, hits = measure_and_hits(Path(row["source_file"]))
+    evidence, hits, checksum = measure_hits_and_checksum(Path(row["source_file"]))
     result = judge(row, evidence)
-    return with_hits(result, None if row.get("p_value_test") == "joint_2df" else hits)
+    result = with_hits(result, None if row.get("p_value_test") == "joint_2df" else hits)
+    return Screened(**{**asdict(result), "checksum": checksum})
 
 
 def main(argv: list[str] | None = None) -> int:

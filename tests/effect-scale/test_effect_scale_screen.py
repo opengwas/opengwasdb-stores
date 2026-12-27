@@ -238,6 +238,25 @@ class Screen(unittest.TestCase):
         self.assertIn("paper checked", reviewed.reason)
         self.assertIn("beta/SE only", reviewed.reason)
 
+    def test_each_verdict_is_bound_to_the_sha256_of_the_bytes_it_read(self) -> None:
+        """Generation admits a new Analysis on a pass only for the file screened (ADR 0046 §9)."""
+        import hashlib
+
+        path = self.hits_source()
+        row = dict(analysis_id="A1", source_file=str(path), stored_effect_scale="log_or",
+                   sample_size="100000", n_cases="5000", n_controls="95000", trait="Height")
+        result = screen.screen(row)
+        self.assertEqual(result.checksum, hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(screen.apply_decision(result, dict(scale="log_or", source="PMID 1", reason="r")).checksum,
+                         result.checksum)
+        out = path.with_name("screen.tsv")
+        roster = path.with_name("roster.tsv")
+        roster.write_text("\t".join(row) + "\n" + "\t".join(row.values()) + "\n", encoding="utf-8")
+        self.assertEqual(screen.main([str(roster), "--out", str(out), "--jobs", "1"]), 0)
+        with out.open(encoding="utf-8") as handle:
+            written = next(csv.DictReader(handle, delimiter="\t"))
+        self.assertEqual(written["checksum"], result.checksum)
+
     def test_joint_2df_and_no_comparable_rows_are_not_hit_test_passes(self) -> None:
         joint = dict(analysis_id="A1", source_file=str(self.hits_source()), stored_effect_scale="log_or",
                      sample_size="100000", n_cases="5000", n_controls="95000", trait="Height",

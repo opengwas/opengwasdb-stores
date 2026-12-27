@@ -308,6 +308,7 @@ class QualityCheckTests(unittest.TestCase):
             "no_build_eligible_rows": ("build_eligible_rows", 1),
             "effect_placeholder_rows": ("effect_placeholder_rows", None),
             "orientation_failure": ("eaf_orientation", None),
+            "orientation_unreviewed": ("eaf_orientation", None),
             "ancestry_unassigned": ("assigned_ancestry", None),
             "ancestry_not_eur": ("assigned_ancestry", None),
             "sd_no_reference_resource_for_ancestry": ("phenotype_sd", None),

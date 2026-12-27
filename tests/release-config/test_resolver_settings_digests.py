@@ -56,6 +56,8 @@ OGS_00011_SETTINGS = "8d99227262de4e58f5a68fd14cff8867895bdcdcb3c2252c4380f8f1a7
 OGS_00011_RESOLVER = Path("/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb")
 #: The build OGS-00011's receipt records.
 OGS_00011_BUILD = ("0.14.1", "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478")
+#: The build the owner's review of 27 December 2026 names beside it (docs/data/reviewed-resolvers.json).
+REVIEWED_PIN = ("0.45.0", "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae")
 
 
 def _files_present(config) -> list[str]:
@@ -95,18 +97,28 @@ class SettingsDigestCompatibilityTests(unittest.TestCase):
         self.assertEqual(candidate_workflow.resolver_executable(config), candidate_workflow.DEFAULT_RESOLVER_BIN)
         self.assertEqual(candidate_workflow.release_settings_digest(config), OGS_00011_SETTINGS)
 
-    def test_the_pinned_engine_is_reviewed_against_ogs_00011s_build(self) -> None:
-        """OGS-00011's Increments resolve with the pinned engine only under a review naming both builds.
+    def test_the_reviewed_builds_agree_and_any_other_build_is_refused(self) -> None:
+        """The review of OGS-00011's build lets exactly the builds it names move, whatever engine is installed.
 
-        0.45.1 and 0.46.0 hold the same resolve_manifest.py as 0.45.0, but a build is its version
-        and that module's checksum: a pin move fails here until a review names the new build.
+        Fixtures, not the installed engine: a routine pin move must not fail this suite (AGENTS.md,
+        #643 final review). An Increment resolved by an unreviewed build is still refused live, when
+        it is resolved (``phase-b-candidate/shared-hybrid``'s moved-build tests).
         """
         from manifest_generation import resolution_agreement
 
-        pinned = candidate_workflow._opengwasdb_tool_identity()
-        review = resolution_agreement.build_review(OGS_00011_BUILD, pinned, what="OGS-00011")
+        review = resolution_agreement.build_review(OGS_00011_BUILD, REVIEWED_PIN, what="OGS-00011")
         self.assertEqual((review["from"]["opengwasdb_version"], review["to"]["opengwasdb_version"]),
-                         (OGS_00011_BUILD[0], pinned[0]))
+                         ("0.14.1", "0.45.0"))
+        self.assertIsNone(resolution_agreement.build_review(OGS_00011_BUILD, OGS_00011_BUILD, what="OGS-00011"))
+        # A later engine whose resolve module has the same checksum is another build (the review's not_covered).
+        for unreviewed in (("0.46.0", REVIEWED_PIN[1]), ("0.45.0", "f" * 64)):
+            with self.subTest(build=unreviewed), self.assertRaises(resolution_agreement.AgreementError) as caught:
+                resolution_agreement.build_review(OGS_00011_BUILD, unreviewed, what="OGS-00011")
+            self.assertIn(f"opengwasdb {unreviewed[0]}", str(caught.exception))
+        # The installed engine plays no part: an unreviewed pin leaves both answers as they are.
+        with mock.patch.object(candidate_workflow, "_opengwasdb_tool_identity", return_value=("0.46.0", "e" * 64)):
+            self.assertEqual(resolution_agreement.build_review(OGS_00011_BUILD, REVIEWED_PIN, what="OGS-00011"),
+                             review)
 
 
 #: OGS-00011's registered receipt, which stores 79e2d2c3... by formula 1 (settings and build).
