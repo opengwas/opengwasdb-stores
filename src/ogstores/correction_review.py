@@ -1008,6 +1008,11 @@ READ_BACK_BAND_BP: int = 25_000
 READ_BACK_MAX_BANDS: int = 64
 #: The Top-Hit tier the read-back reads (the 5e-8 tier, which every release with Top-Hit Index holds).
 READ_BACK_TOP_HIT_THRESHOLD: float = 5e-8
+#: How many of a tier's rescaled rows the read-back holds to the associations they copy.
+READ_BACK_TIER_SAMPLE: int = 6
+#: How far a tier's SE and beta may sit from the association they copy: the engine's own `top_hits.se`
+#: tolerance, since the tier is written from the decoded plane bit for bit.
+TIER_COPY_RTOL: float = 1e-6
 #: At most this many engine queries run at once during the read-back.
 READ_BACK_WORKERS: int = 4
 #: How far a read-back SE or beta may sit from its parent's times the factor: twice the relative
@@ -1595,6 +1600,45 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
             plane = np.where(np.isnan(factor), 0, np.minimum(plane, compared.declared))
         return {PLANE: plane, OVERFLOW: compared.declared - plane, "all": compared}
 
+    checked: list[int] = []  # tier rows held to their associations, by tier (list.append is thread-safe)
+
+    def copies_associations(written: dict[str, Any], tier: str, tier_ids: list[str], where: str) -> list[str]:
+        """Each sampled tier row of the candidate against the association it copies (engine rule `top_hits.se`).
+
+        Comparing each copy only with its predecessor lets the tier and the plane drift apart by up to
+        READ_BACK_RTOL each; the engine writes the tier from the decoded plane, bit for bit, and holds it
+        to 1e-6 relative. Up to READ_BACK_TIER_SAMPLE rows, spread over the rescaled Analyses' rows, are
+        each found through a one-base regional PheWAS of the candidate.
+        """
+        n = len(written["se"])
+        if not n:
+            return []
+        rows = np.unique(np.linspace(0, n - 1, min(n, READ_BACK_TIER_SAMPLE)).astype(np.int64))
+        checked.append(len(rows))
+        shared = written["variant_index"][rows]
+        if tier.startswith("dense/"):
+            shared = _dense_to_shared(staged)[shared]
+        problems: list[str] = []
+        for variant in np.unique(shared):
+            chromosome, base = _variant_position(staged, int(variant))
+            answer = query(["opengwasdb", "query-range-phewas", str(staged), chromosome, str(base), str(base)],
+                           f"{where} at {chromosome}:{base}")
+            found = {(int(v), int(a)): j for j, (v, a) in
+                     enumerate(zip(answer["variant_index"], answer["analysis_index"]))}
+            for r in rows[shared == variant]:
+                aid = tier_ids[int(written["analysis_index"][r])]
+                j = found.get((int(variant), position[aid]))
+                se, beta = float(written["se"][r]), float(written["z"][r] * written["se"][r])
+                if j is None:
+                    problems.append(f"the read-back of {where}: {aid}'s tier row at variant {int(variant)} has no "
+                                    "association in the candidate to copy")
+                elif not (np.isclose(answer["se"][j], se, rtol=TIER_COPY_RTOL, atol=0.0, equal_nan=True)
+                          and np.isclose(answer["beta"][j], beta, rtol=TIER_COPY_RTOL, atol=0.0, equal_nan=True)):
+                    problems.append(f"the read-back of {where}: {aid}'s tier row at variant {int(variant)} does not copy "
+                                    f"its association: SE {se!r} and beta {beta!r}, the association's "
+                                    f"{float(answer['se'][j])!r} and {float(answer['beta'][j])!r}")
+        return problems
+
     tasks: list[tuple[str, Any]] = [(f"band {b}", (lambda b=b: band(*b))) for b in _bands(windows)]
     tiers = sorted({f.split("/se/c/")[0] for f in inventory if _TOP_HIT_TIER.search(f)})
     rescaled = [position[aid] for aid in ids if aid in review.factors]
@@ -1609,8 +1653,9 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
         def top_hits(tier: str = tier, tier_ids: list[str] = tier_ids, tier_factor: Any = tier_factor,
                      indexes: list[int] = indexes) -> dict[str, Any]:
             where = f"{', '.join(tier_ids[i] for i in indexes)} in {TOP_HITS} {tier}"
-            compared = _compare(_tier_columns(live / tier, indexes, where), _tier_columns(staged / tier, indexes, where),
-                                tier_factor, tier_ids, where)
+            written = _tier_columns(staged / tier, indexes, where)
+            compared = _compare(_tier_columns(live / tier, indexes, where), written, tier_factor, tier_ids, where)
+            compared.problems += copies_associations(written, tier, tier_ids, where)
             counts = np.zeros(len(ids), dtype=np.int64)
             for i, count in enumerate(compared.declared):
                 if count:
@@ -1677,13 +1722,38 @@ def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence
     return {"windows": list(windows), "copies": {copy: n for copy, n in copies.items() if n},
             "rescaled_cells": int(per_analysis.sum()),
             "unchanged_cells": unchanged, "rtol": READ_BACK_RTOL, "notes": notes,
-            "held_none": [copy for copy, held_here in holds.items() if not held_here]}
+            "held_none": [copy for copy, held_here in holds.items() if not held_here],
+            "tier_rows_copying_their_association": sum(checked)}
 
 
 def _subset_names(inventory: Inventory) -> list[str]:
     """The Indexed Variant Subsets a release holds, by the attributes file each keeps."""
     return sorted({f.split("/")[-2] for f in inventory if f.endswith("/zarr.json")
                    and "/indexed_subsets/" in f and len(f.split("/indexed_subsets/")[1].split("/")) == 2})
+
+
+def _dense_to_shared(store: Path) -> Any:
+    """A Hybrid Dense Component's variant rows on the shared variant axis (`dense/dense_to_shared.npy`)."""
+    import numpy as np
+
+    try:
+        return np.load(store / "dense" / "dense_to_shared.npy", mmap_mode="r")
+    except (OSError, ValueError) as exc:
+        raise CorrectionReviewRefused(f"the read-back cannot read {store}/dense/dense_to_shared.npy: {exc}") from exc
+
+
+def _variant_position(store: Path, variant: int) -> tuple[str, int]:
+    """The chromosome and position of a shared variant row, from the release's position arrays."""
+    import numpy as np
+
+    try:
+        positions = np.load(store / "variant_position.npy", mmap_mode="r")
+        offsets = np.load(store / "variant_position_chromosome_offsets.npy")
+        names = np.load(store / "variant_position_chromosomes.npy")
+        chromosome = int(np.searchsorted(offsets, variant, side="right")) - 1
+        return names[chromosome].decode("ascii"), int(positions[variant])
+    except (OSError, ValueError, IndexError) as exc:
+        raise CorrectionReviewRefused(f"the read-back cannot place variant {variant} of {store}: {exc}") from exc
 
 
 def _overflow_holds(store: Path, inventory: Inventory, indexes: Sequence[int]) -> bool:

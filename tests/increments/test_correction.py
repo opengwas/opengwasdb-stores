@@ -2049,6 +2049,8 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         leaves every file it does not rewrite."""
         import json
 
+        import numpy as np
+
         def put(part: str, text: str | bytes) -> None:
             target = path / part
             data = text.encode("utf-8") if isinstance(text, str) else text
@@ -2071,6 +2073,14 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         put("analyses.tsv", store_table(rows, columns))
         put(PLANE, json.dumps(cells))
         put(OVERFLOW, json.dumps(overflow))
+        # The variant axis: the plane's variants 0 and 1 and the Overflow's 2, at three positions on chromosome 1.
+        for name, array in (("variant_position.npy", np.array([100, 200, 300], dtype="uint32")),
+                            ("variant_position_chromosomes.npy", np.array([b"1"], dtype="S2")),
+                            ("variant_position_chromosome_offsets.npy", np.array([0, 3], dtype="uint64")),
+                            ("dense/dense_to_shared.npy", np.array([0, 1], dtype="int32"))):
+            buffer = io.BytesIO()
+            np.save(buffer, array)
+            put(name, buffer.getvalue())
         counts = overflow_counts or tuple(sum(1 for c in overflow if c[1] == a) for a in (0, 1))
         for name, data in _offsets_files(tuple(counts)):
             put(f"data.zarr/ragged/offsets/{name}", data)
@@ -2304,7 +2314,9 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             return [c for c in cells if c[0:2] != (0, 0) and c[1] != 0]
 
         cases = {
-            "the Dense plane": {"cells": without_a1(RESCALED_CELLS), "parent_cells": without_a1(PARENT_CELLS)},
+            # Without A1's plane cells its tier rows would copy nothing, a refusal of its own: take those too.
+            "the Dense plane": {"cells": without_a1(RESCALED_CELLS), "parent_cells": without_a1(PARENT_CELLS),
+                                "top_hits": without_a1(RESCALED_TOP_HITS), "parent_top_hits": without_a1(PARENT_TOP_HITS)},
             # The Overflow holds A1's cells (its offsets say so), but no window reaches one.
             "the Overflow": {"overflow": without_a1(RESCALED_OVERFLOW), "parent_overflow": without_a1(PARENT_OVERFLOW),
                              "overflow_counts": (1, 1)},
@@ -2330,6 +2342,18 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.build(top_hits=[c for c in RESCALED_TOP_HITS if c[1] != 0],
                    parent_top_hits=[c for c in PARENT_TOP_HITS if c[1] != 0])
         self.assertEqual(self.publish()["correction"]["read_back"]["held_none"], ["the Top-Hit tier"])
+
+    def test_a_tier_row_must_copy_its_association_in_the_candidate(self) -> None:
+        # 0.3126 sits within 2**-10 of its predecessor's 0.125 times 2.5, but not within the engine's 1e-6 of
+        # the plane's 0.3125 it copies: the two copies would drift apart.
+        drifted = [(0, 0, 4.0, 0.3126, 0.3), (0, 1, -2.0, 0.25, 0.3)]
+        self.build()
+        # A1's one row in each tier, held to the plane's 0.3125.
+        self.assertEqual(self.publish()["correction"]["read_back"]["tier_rows_copying_their_association"], 2)
+        self.build(top_hits=drifted)
+        self.refused("does not copy its association")
+        self.build(top_hits=RESCALED_TOP_HITS, dense_top_hits=drifted)
+        self.refused("does not copy its association")
 
     def test_each_top_hit_tier_is_read_back_for_the_rescaled_analyses(self) -> None:
         # The engine's query-top-hits cannot ask for one Analysis, so each 5e-8 tier is read by its offsets.
