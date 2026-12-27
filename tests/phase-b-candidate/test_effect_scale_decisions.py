@@ -51,7 +51,7 @@ from manifest_generation.p_value_tests import (
 )
 from manifest_generation.selection import parse_selection
 from manifest_generation.source_inventory import read_inventory
-from manifest_generation.source_repair import REPAIRS
+from manifest_generation.source_repair import REPAIRS, REVERSALS
 from ogstores import amendment, bundle
 from manifest_generation.providers.gwas_catalog import derive_effect_scale_decisions
 
@@ -888,7 +888,13 @@ class CommittedTablesTests(unittest.TestCase):
         published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
         rescaled = _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/rescale-ogs-00011.tsv")
         self.assertEqual(len(rescaled), 224)
+        excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
+        # Removed after they were approved for the rescale: their directions cannot be recovered.
+        self.assertEqual({r["analysis_id"] for r in rescaled} & set(excluded),
+                         {"GCST90267408", "GCST90267409", "GCST90267410", "GCST90267411"})
         for row in rescaled:
+            if row["analysis_id"] in excluded:
+                continue
             decision = decided[row["analysis_id"]]
             held = published[row["analysis_id"]]
             self.assertEqual(decision.scale, row["stored_effect_scale"])
@@ -909,17 +915,17 @@ class CommittedTablesTests(unittest.TestCase):
                 document["release_policy"][key] = self.ROOT + name
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
-        self.assertEqual(len(config.effect_scale_decisions), 306)
+        self.assertEqual(len(config.effect_scale_decisions), 318)
         self.assertEqual(len(config.hits_decisions), 38)
-        self.assertEqual(len(config.reviewed_exclusions), 51)
+        self.assertEqual(len(config.reviewed_exclusions), 65)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
         self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
         self.assertEqual(release["release_policy"]["hits_decisions"], self.ROOT + "hits-decisions.tsv")
         self.assertEqual(release["release_policy"]["reviewed_exclusions"], self.ROOT + "reviewed-exclusions.tsv")
 
     def test_the_owners_removals_are_all_excluded_and_decided_nowhere_else(self) -> None:
-        """The 16 removals of the paper review, the 2 of the genotype-SD review and the 33 included
-        joint tests (#643)."""
+        """The 16 removals of the paper review, the 2 of the genotype-SD review, the 33 included
+        joint tests and the 14 with wrong directions or another study's data (#643)."""
         excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
         review = (_read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/published.tsv")
                   + [r for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/genotype-sd.tsv")
@@ -936,7 +942,10 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertEqual(declared - joint, {"GCST90016585", "GCST90016590"})
         self.assertEqual((len(removals), len(joint)), (18, 33))
         self.assertLessEqual({"GCST90292553", "GCST90841466"}, removals)
-        self.assertEqual(set(excluded), removals | joint)
+        directions = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/directions.tsv")
+                      if r["owner_decision"] in ("remove", "remove_until_settled")}
+        self.assertEqual(len(directions), 14)
+        self.assertEqual(set(excluded), removals | joint | directions)
         self.assertIn("GCST90809398", excluded)  # the joint test the review saw readmitted
         decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
         hits = _read_tsv(REPO_ROOT / self.ROOT / "hits-decisions.tsv")
@@ -960,6 +969,16 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertEqual({a: (decided[a].scale, decided[a].repair) for a in ("GCST90295971", "GCST90827693")},
                          {"GCST90295971": ("log_hazard", ""), "GCST90827693": ("log_hazard", "")})
         self.assertIn("GCST90292553", excluded)
+
+    def test_the_reversed_analyses_are_rebuilt_on_their_published_scale(self) -> None:
+        """A reversal changes the sign alone, so the scale stays the published row's (#643)."""
+        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+        published = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
+        reversed_ = {a: d for a, d in decided.items() if d.repair in REVERSALS}
+        self.assertEqual(len(reversed_), 16)
+        for analysis_id, decision in reversed_.items():
+            self.assertEqual(decision.scale, published[analysis_id]["stored_effect_scale"], analysis_id)
+            self.assertEqual((decision.n_cases, decision.n_controls), ("", ""))
 
     def test_the_counted_repairs_are_one_list(self) -> None:
         """The copies' contract names them; the repair tool and the decisions' log-odds rule read it."""
@@ -1001,7 +1020,7 @@ class CommittedTablesTests(unittest.TestCase):
 
     def test_the_tables_stand_when_the_splice_drops_replaces_and_rescales_published_rows(self) -> None:
         """Nothing the tables derive from moves with the rows this splice changes (#643): a real
-        drop-only Increment of the 51 removals, folded, then the decided rows as the rescale and a
+        drop-only Increment of the 65 removals, folded, then the decided rows as the rescale and a
         replacement write them (the decided scale and counts, a new copy's checksum)."""
         from manifest_generation.emit import IncrementCandidate, emit_increment
         from ogstores import increment
@@ -1044,8 +1063,8 @@ class CommittedTablesTests(unittest.TestCase):
         exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        self.assertEqual(totals["tables"], {"effect_scale_decisions": 306, "hits_decisions": 38,
-                                            "reviewed_exclusions": 51})
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 318, "hits_decisions": 38,
+                                            "reviewed_exclusions": 65})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
 

@@ -31,6 +31,9 @@ gives what ``opengwasdb rescale-effects`` gave the published Store:
   ``per_genotype_sd``;
 - the 16 published Analyses with rounded SEs (:data:`ROUNDED_SE`): their published scale, through
   ``se_from_p``, the owner's decision on #643;
+- every row of ``directions.tsv``, the published Analyses whose effects are for the wrong allele
+  or are another study's (:data:`DIRECTIONS`): a rebuild keeps the published scale, through its reversal, and a removal
+  overrides any earlier scale or hits decision;
 - a hits decision for every published Analysis whose disposition was a hits disagreement
   and which the owner kept, rescaled, or rebuilt from single-cohort SEs with the residual
   false hits accepted for the erratum. A rebuild from SEs derived from P is expected to
@@ -95,6 +98,9 @@ JOINT_TESTS = "joint_2df"
 #: The owner's 33, frozen as decided: the Analyses declared joint_2df the Store admitted then.
 JOINT_REVIEW = REVIEW / "joint-tests.tsv"
 JOINT_SOURCE = "owner's decision, 27 December 2026 (#643): every Analysis declared joint_2df leaves the Store"
+#: Effects for the wrong allele, found by the signs of variants in strong LD, and files holding another study's data (#652).
+DIRECTIONS = REVIEW / "directions.tsv"
+DIRECTIONS_SOURCE = "owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)"
 #: The review's ``true_scale`` -> the Stored Effect Scale it is built on. Standardised effects
 #: are SD units; an effect written as ``z/sqrt(2pq Neff)`` is half a log odds, doubled by its repair.
 SCALES = {"sd": "sd", "standardised": "sd", "log_or": "log_or"}
@@ -225,6 +231,21 @@ def _derive(root: Path) -> tuple[dict[str, dict[str, str]], ...]:
             "reason": "rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)",
         }
     exclusions: dict[str, dict[str, str]] = {}
+    for row in _read(root / DIRECTIONS):
+        analysis_id, decision = row["analysis_id"], row["owner_decision"]
+        kind, _, repair = decision.partition(":")
+        if kind in REMOVALS:
+            decisions.pop(analysis_id, None)
+            hits.pop(analysis_id, None)
+            exclusions[analysis_id] = {"source": DIRECTIONS_SOURCE, "reason": _clean(f"{decision}: {row['reason']}")}
+        elif analysis_id in decisions:
+            raise ValueError(f"{analysis_id}: its effects are reversed, and its scale is decided before")
+        else:
+            decisions[analysis_id] = {
+                "scale": published[analysis_id]["stored_effect_scale"], "repair": repair,
+                "n_cases": "", "n_controls": "", "source": DIRECTIONS_SOURCE,
+                "reason": _clean(f"{decision}: {row['reason']}"),
+            }
     for row, reviewed in [*((r, REVIEWED) for r in review), *((r, GENOTYPE_SD_REVIEWED) for r in genotype_sd)]:
         if row["owner_decision"].split(" ")[0] in REMOVALS:
             exclusions[row["analysis_id"]] = {
@@ -292,6 +313,12 @@ def cross_check(root: Path) -> dict[str, object]:
                 raise ValueError(f"{row['analysis_id']}: an unknown decision {decision!r} in the {label}")
     for analysis_id in ROUNDED_SE:
         decide(analysis_id, "rounded SE: rebuild:se_from_p", "effect_scale_decisions", ("", ""))
+    for row in _read(root / DIRECTIONS):
+        kind = row["owner_decision"].partition(":")[0]
+        if kind in REMOVALS:
+            decide(row["analysis_id"], f"directions: {row['owner_decision']}", "reviewed_exclusions", None)
+        else:
+            decide(row["analysis_id"], f"directions: {row['owner_decision']}", "effect_scale_decisions", ("", ""))
     for row in _joint_tests(root):
         decide(row["analysis_id"], "joint test: joint_2df", "reviewed_exclusions", None)
 

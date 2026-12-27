@@ -116,6 +116,16 @@ GCST90103632	sd	se_from_p			owner's decision, 27 December 2026 (#643): the publi
 GCST90103633	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
 GCST90103634	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
 GCST90103635	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
+GCST90129599	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90129600	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134626	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134627	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134628	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134629	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134630	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134631	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134632	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90134633	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
 GCST90225516	log_or	linear_0_1	40282	98623	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90225517	log_or	linear_0_1	23589	115171	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90225518	log_or	linear_0_1	33331	105549	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
@@ -131,13 +141,13 @@ GCST90225528	log_or	linear_0_1	21606	480868	PMID 37259642	rescale linear_0_1: ca
 GCST90225529	log_or	linear_0_1	19596	482872	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90225530	log_or	linear_0_1	2060	500421	PMID 37259642	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90243956	log_or	se_from_p	5065	21286	PMID 35507331; owner review, 27 December 2026 (#643)	rebuild:se_from_p: SNPTEST score per dataset, GWAMA fixed-effect IVW
+GCST90244092	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90244093	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90244094	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
+GCST90244095	sd	reverse_swapped_z			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_swapped_z: about 49% of linked variant pairs disagree in sign as given: the file holds only a z-score, which kept its sign where harmonisation swapped the alleles
 GCST90244553	log_hazard		530	164	PMID 36790221	rescale undo_sd: Cox; counts: estimated from SE
 GCST90244669	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
 GCST90267361	log_or	neff_z_to_log_or	25008	337630	PMID 36525587; owner review, 27 December 2026 (#643)	rebuild:neff_z_to_log_or: METAL sample-size (Z) meta weighted by Neff
-GCST90267408	log_hazard		847	2800	PMID 37539667	rescale undo_sd: Cox, SNP x treatment; counts: paper
-GCST90267409	log_hazard		1085	2559	PMID 37539667	rescale undo_sd: Cox, SNP x treatment; counts: paper
-GCST90267410	log_hazard		850	92	PMID 37539667	rescale undo_sd: Cox, SNP x treatment; counts: paper
-GCST90267411	log_hazard		895	45	PMID 37539667	rescale undo_sd: Cox, SNP x treatment; counts: paper
 GCST90271688	log_or	linear_0_1	25724	113364	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
 GCST90271689	log_or	linear_0_1	24366	114893	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
 GCST90271690	log_or	linear_0_1	24907	114338	PMID 38375614	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
@@ -305,3 +315,5 @@ GCST90809809	log_or	linear_0_1	4560	414689	PMID 41882355	rescale linear_0_1: cas
 GCST90827692	log_hazard		10055	40379	PMID 42017882	rescale undo_sd: Cox; Fine-Gray for the second; counts: estimated from SE
 GCST90827693	log_hazard		9696	40668	PMID 42017882; owner review, 26 December 2026 (#643)	rebuild from the same source: its rescaled SE is too large to store in place; Cox; Fine-Gray for the second; counts estimated from SE
 GCST90837378	log_or	se_from_p	263	12757	PMID 42634071; owner review, 27 December 2026 (#643)	rebuild:se_from_p: REGENIE logistic, Firth correction for p<0.01
+GCST90838684	log_or	reverse_common_allele			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_common_allele: effects are for the minor allele: 99% of linked pairs disagree where one stated allele is the commoner and the other the rarer
+GCST90838685	log_or	reverse_common_allele			owner's decision, 27 December 2026 (#643): effect directions and copied files (#652)	rebuild:reverse_common_allele: effects are for the minor allele: 99% of linked pairs disagree where one stated allele is the commoner and the other the rarer
