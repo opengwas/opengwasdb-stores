@@ -368,6 +368,9 @@ POLICY_EXCLUSION_CATEGORIES: Mapping[str, str] = {
     # The record's Top Hits by beta/SE and by P disagree (opengwasdb ADR 0124), and no
     # release_policy.hits_decisions row says a reviewer read the paper (#643).
     "hits_disagree_unreviewed": "resolution",
+    # Resolved afresh by a build that records Top Hits, without them: not measured is never a
+    # pass (#643).
+    "hits_not_measured": "resolution",
     # The owner ordered it out (release_policy.reviewed_exclusions, #643): a paper review's
     # removal, or a joint test, whose record cannot be trusted to hold it back.
     "reviewed_exclusion": "review",
@@ -3464,6 +3467,10 @@ def _decide(
     # Top Hits by beta/SE and by P that disagree (opengwasdb ADR 0124) are a review prompt:
     # the Analysis is held until a person has read its paper and listed it in
     # release_policy.hits_decisions (#643).
+    # A record resolved afresh without the counts was not measured, and that is never a pass.
+    unmeasured = _hits_not_measured(record)
+    if unmeasured:
+        return make(included=False, reason="hits_not_measured", detail=unmeasured)
     held = _unreviewed_hits_disagreement(record, row.analysis_id, config)
     if held:
         return make(included=False, reason="hits_disagree_unreviewed", detail=held)
@@ -3565,6 +3572,44 @@ def _decide(
         original_sd=format_sidecar_float(float(estimate["sd"])),
         sd_method=str(estimate.get("method") or tier.original_sd_method),
     )
+
+
+#: The first engine whose Resolution Records carry the Top Hits counts (opengwasdb ADR 0124).
+HITS_MEASURED_SINCE: tuple[int, ...] = (0, 45, 0)
+#: Their names in a record's ``diagnostics.effect_consistency``.
+HITS_FIELDS: tuple[str, ...] = (
+    "n_hits_z", "n_hits_p", "n_z_only_far", "n_p_only_far", "n_rows_scanned", "hits_disagree",
+)
+
+
+def _hits_not_measured(record: Mapping[str, Any]) -> str:
+    """The hold detail of a record resolved afresh without the Top Hits counts, else blank (#643).
+
+    Not measured is never a pass. The build that counts is the record's own
+    (``fingerprints.opengwasdb_version``), not the config's: a record an engine from
+    :data:`HITS_MEASURED_SINCE` wrote, or one naming no build, was resolved afresh, and is held
+    when its counts are absent. (A source with no P at all, a GWAS-VCF or BESD file, records
+    zero counts: nothing could disagree, so it is not held.) A record an earlier build
+    wrote is the one kept for an Analysis nothing has changed, since any change is resolved
+    afresh by the pinned engine (ADR 0045 §1), so it stands without them.
+    """
+    build = str(record_section(record, "fingerprints").get("opengwasdb_version") or "")
+    if build and not _version_at_least(build, HITS_MEASURED_SINCE):
+        return ""
+    measured = record_section(record_section(record, "diagnostics"), "effect_consistency")
+    absent = [name for name in HITS_FIELDS if measured.get(name) is None]
+    if not absent:
+        return ""
+    return (
+        f"Top Hits by beta/SE and by P were not measured: resolved by opengwasdb {build or '(no recorded build)'}, "
+        f"its record lacks {', '.join(absent)}; not measured is never a pass (opengwasdb ADR 0124, #643)"
+    )
+
+
+def _version_at_least(version: str, floor: tuple[int, ...]) -> bool:
+    """True when a recorded ``X.Y.Z`` is at least `floor`; an unreadable one counts as recent."""
+    parts = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
+    return parts is None or tuple(int(part) for part in parts.groups()) >= floor
 
 
 def _unreviewed_hits_disagreement(

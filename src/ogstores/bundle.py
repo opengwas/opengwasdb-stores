@@ -415,10 +415,14 @@ SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = (
 #: before resolution and before a forced rebuild: a copy made with other counts carries
 #: effects on another scale than the counts it is emitted with.
 REPAIR_PARAMETERS: tuple[str, ...] = ("case_fraction", "neff_expected")
-#: The repairs whose copy depends on counts, and the parameters each must record.
+#: The repairs whose copy depends on counts, and the parameters each must record. The two
+#: ``per_genotype_sd_*`` repairs (ADR 0046 §9, the owner's decision of 27 December 2026) scale a
+#: per-SD-of-genotype effect by sqrt(k(1-k)) or its inverse besides 1/sqrt(2p(1-p)).
 COUNTED_REPAIRS: Mapping[str, tuple[str, ...]] = {
     "linear_0_1": ("case_fraction",),
     "neff_z_to_log_or": ("case_fraction", "neff_expected"),
+    "per_genotype_sd_standardised": ("case_fraction",),
+    "per_genotype_sd_lmor": ("case_fraction",),
 }
 #: The tool records the fraction it computed from the same counts, so only rounding may differ.
 REPAIR_PARAMETER_TOLERANCE: float = 1e-9

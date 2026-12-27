@@ -39,3 +39,13 @@
 - OGS-00011's scale table gains the three rebuilds from source the review named: GCST90295971 and
   GCST90827693 (log hazard, same source) and GCST90292553 (log hazard, its `per_genotype_sd` copy),
   derived from the owner's 187-row review, now committed as `effect-scale-review/sd-labelled.tsv`.
+- **Not measured is never a pass.** A Resolution Record its own build says was resolved afresh (an
+  engine from 0.45.0, which records opengwasdb ADR 0124's Top Hits counts, or one naming no build)
+  and that lacks those counts is held as `hits_not_measured`. An earlier build's record, kept for an
+  Analysis nothing has changed, stands.
+- OGS-00011's tables take the owner's decisions of 27 December 2026: the 16 rounded-SE Analyses are
+  rebuilt by `se_from_p`; the genotype-SD review's 46 published log-odds Analyses by the counted
+  repairs `per_genotype_sd_standardised` and `per_genotype_sd_lmor`, with the papers' counts, and
+  GCST90672046 by `per_genotype_sd` on the SD scale; GCST90292553 and GCST90841466 leave the Store.
+  The two new repairs are counted: their copies record the case fraction. `derive_effect_scale_decisions
+  --totals` holds the tables to every decision both ways and totals them.

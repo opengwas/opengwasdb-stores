@@ -77,7 +77,9 @@ EFFECT_SCALE_DECISION_COLUMNS: tuple[str, ...] = (
 EFFECT_SCALE_DECISION_SCALES: tuple[str, ...] = ("sd", "log_or", "log_hazard")
 #: The repairs that convert a source to log odds, from its case fraction: the decision
 #: must name log odds and the counts the repair used (``source_repair``).
-_LOG_ODDS_REPAIRS: frozenset[str] = frozenset({"linear_0_1", "neff_z_to_log_or"})
+_LOG_ODDS_REPAIRS: frozenset[str] = frozenset(
+    {"linear_0_1", "neff_z_to_log_or", "per_genotype_sd_standardised", "per_genotype_sd_lmor"}
+)
 HITS_DECISION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
 #: ``release_policy.reviewed_exclusions`` (#643): an Analysis the owner ordered out of the
 #: release, with the review that decided it and why. Generation excludes it, whatever its record says.
@@ -202,16 +204,21 @@ def _non_empty_source(raw: str) -> str:
 
 
 def _effect_scale_decision(cells: dict[str, str]) -> EffectScaleDecision:
-    # Imported here: the repair vocabulary is the repair tool's, which needs nothing of this module.
+    # Imported here: the repair vocabulary is the repair tool's, which needs nothing of this module,
+    # with every counted repair of the copies' contract: one decided before the tool can make it
+    # leaves its Analysis refused at resolution, its copy not yet acquired (ADR 0046 §9).
     from manifest_generation.source_repair import REPAIRS
+    from ogstores.bundle import COUNTED_REPAIRS
+
+    repairs = [*REPAIRS, *(name for name in COUNTED_REPAIRS if name not in REPAIRS)]
 
     decision = EffectScaleDecision(**{name: cells[name] for name in EFFECT_SCALE_DECISION_COLUMNS[1:]})
     if decision.scale not in EFFECT_SCALE_DECISION_SCALES:
         raise ValueError(
             f"scale must be one of {', '.join(EFFECT_SCALE_DECISION_SCALES)}, not {decision.scale!r}"
         )
-    if decision.repair and decision.repair not in REPAIRS:
-        raise ValueError(f"repair must be blank or one of {', '.join(REPAIRS)}, not {decision.repair!r}")
+    if decision.repair and decision.repair not in repairs:
+        raise ValueError(f"repair must be blank or one of {', '.join(repairs)}, not {decision.repair!r}")
     if not decision.source:
         raise ValueError("source must be non-empty: where the decision was read")
     if bool(decision.n_cases) != bool(decision.n_controls):

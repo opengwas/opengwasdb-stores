@@ -254,6 +254,10 @@ class AcquisitionManifestTest(unittest.TestCase):
             (dict(REFORMATTED, fault="neff", repair="neff_z_to_log_or", repair_parameters='{"case_fraction":0.5}'),
              "neff_expected"),
             (dict(REFORMATTED, repair_parameters='{"case_fraction":0.5}'), "names no repair"),
+            (dict(REFORMATTED, fault="per_genotype_sd", repair="per_genotype_sd_standardised",
+                  repair_parameters='{"neff_expected":10}'), "case_fraction"),
+            (dict(REFORMATTED, fault="per_genotype_sd", repair="per_genotype_sd_lmor",
+                  repair_parameters='{"neff_expected":10}'), "case_fraction"),
         )
         for row, fragment in cases:
             with self.subTest(fragment=fragment):

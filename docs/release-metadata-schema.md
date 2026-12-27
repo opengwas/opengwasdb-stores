@@ -1361,7 +1361,7 @@ reason. The same reason is carried in the excluded `analyses.tsv` row's
 | `source_analysis_id` | No | Upstream analysis identifier. |
 | `study_design` | No | The frozen inventory's `study_design`. |
 | `category` | Yes | `ancestry`, `orientation`, `effect_scale`, `resolution`, `metadata`, or `store_composition`. |
-| `reason` | Yes | Controlled vocabulary: `resolution_failed`, `effect_consistency_refused` (the resolver measured the stored z against the source's own p-value and refused it, `diagnostics.effect_consistency.refused`; opengwasdb#510, [ADR 0069](https://github.com/opengwas/opengwasdb/blob/main/docs/adr/0069-refuse-an-effect-that-contradicts-its-sources-p-value.md); it is the reason a build's `effect_consistency=refused` error says to exclude by), `ancestry_unassigned`, `ancestry_not_eur`, `orientation_failure`, `sd_no_reference_resource_for_ancestry`, `sd_no_qualifying_evidence`, `sd_no_usable_sample_size`, `sd_failed`, `missing_sample_size`, `missing_case_control_counts`, `no_build_eligible_rows`, `effect_placeholder_rows` (a reviewed listing of Analyses whose source writes unestimated effects as a `±2.2e-308` placeholder with `standard_error` 0), `hits_disagree_unreviewed` (category `resolution`: the Resolution Record says its Top Hits by beta/SE and by P disagree, its `detail` gives the record's `n_hits_z`, `n_hits_p`, `n_z_only_far`, `n_p_only_far` and `n_rows_scanned`, and no `release_policy.hits_decisions` row settles it; opengwasdb ADR 0124, #643), `reviewed_exclusion` (category `review`: `release_policy.reviewed_exclusions` lists it, the owner's removal, its `detail` the reason and the review that decided it; #643), or `not_maf_filtered` (an otherwise admissible Analysis with no applied MAF floor while `store_composition.require_maf_filtered` is on; [ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)). |
+| `reason` | Yes | Controlled vocabulary: `resolution_failed`, `effect_consistency_refused` (the resolver measured the stored z against the source's own p-value and refused it, `diagnostics.effect_consistency.refused`; opengwasdb#510, [ADR 0069](https://github.com/opengwas/opengwasdb/blob/main/docs/adr/0069-refuse-an-effect-that-contradicts-its-sources-p-value.md); it is the reason a build's `effect_consistency=refused` error says to exclude by), `ancestry_unassigned`, `ancestry_not_eur`, `orientation_failure`, `sd_no_reference_resource_for_ancestry`, `sd_no_qualifying_evidence`, `sd_no_usable_sample_size`, `sd_failed`, `missing_sample_size`, `missing_case_control_counts`, `no_build_eligible_rows`, `effect_placeholder_rows` (a reviewed listing of Analyses whose source writes unestimated effects as a `±2.2e-308` placeholder with `standard_error` 0), `hits_disagree_unreviewed` (category `resolution`: the Resolution Record says its Top Hits by beta/SE and by P disagree, its `detail` gives the record's `n_hits_z`, `n_hits_p`, `n_z_only_far`, `n_p_only_far` and `n_rows_scanned`, and no `release_policy.hits_decisions` row settles it; opengwasdb ADR 0124, #643), `hits_not_measured` (category `resolution`: the record was resolved afresh, by an engine from 0.45.0 or one naming no build in `fingerprints.opengwasdb_version`, and lacks those counts; its `detail` names the build and the missing fields; #643), `reviewed_exclusion` (category `review`: `release_policy.reviewed_exclusions` lists it, the owner's removal, its `detail` the reason and the review that decided it; #643), or `not_maf_filtered` (an otherwise admissible Analysis with no applied MAF floor while `store_composition.require_maf_filtered` is on; [ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)). |
 | `detail` | No | The concrete evidence (assigned ancestry, gate reason, resolver error, missing field). |
 | `resolver_status` | No | The resolver record's status (`success`, `controlled_failure`, or `missing`). |
 | `exclude_from_build` | Yes | Always `true`; the exclusion is enforced at build time per [ADR 0025](adr/0025-registry-filters-excluded-analyses.md). |
@@ -1371,7 +1371,7 @@ Nine of these reasons are written by an exclusion Quality Check (see the
 `effect_placeholder_rows`, `orientation_failure`, the Assigned Ancestry check's
 `ancestry_unassigned` and `ancestry_not_eur`, and the four `sd_*` reasons. The
 other six are release policy, with no measurement to test:
-`resolution_failed` (no Resolution Record), `effect_consistency_refused` (a Resolution Record whose own measurement is a refusal, kept apart so a reviewer can exclude by it), `hits_disagree_unreviewed` (a disagreement the owner has not reviewed), `missing_sample_size` and
+`resolution_failed` (no Resolution Record), `effect_consistency_refused` (a Resolution Record whose own measurement is a refusal, kept apart so a reviewer can exclude by it), `hits_disagree_unreviewed` (a disagreement the owner has not reviewed), `hits_not_measured` (a Resolution Record its own build says was resolved afresh, an engine from 0.45.0 or one naming none, that lacks the Top Hits counts: not measured is never a pass, and a hits decision does not admit it; an earlier build's record, kept for an Analysis nothing has changed, is not held), `missing_sample_size` and
 `missing_case_control_counts` (candidate-table metadata), and the Store
 Composition Rule's `not_maf_filtered` ([ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)).
 
@@ -1512,8 +1512,9 @@ of the Selection whose file is a repaired copy, from its Acquisition Manifest
 lineage, named by the Store's `analysis_id`; written only when one is, so every
 other bundle carries what it did. `bundle.check()` holds each row to
 `analyses.tsv`: the Analysis is a row, named once, with a repair and the
-original's checksum, and `sha256` is that row's `checksum`. A `linear_0_1` or
-`neff_z_to_log_or` row must record the `parameters` its copy was made with.
+original's checksum, and `sha256` is that row's `checksum`. A row of a counted repair
+(`linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`) must
+record the `parameters` its copy was made with.
 
 An Increment carries the rows of its own Analyses that read a repaired copy,
 held to its rows the same way. Its fold appends them, and creates the file in a
@@ -1539,7 +1540,7 @@ before it resolves the Analysis.
 | `fault` | Yes | The reviewed fault it corrects. |
 | `original_sha256` | Yes | The original file's checksum. |
 | `sha256` | Yes | The repaired copy's checksum: the row's `checksum`. |
-| `parameters` | For `linear_0_1` and `neff_z_to_log_or` | What the copy was made with, one canonical JSON object from its Acquisition Manifest `repair_parameters`: `case_fraction`, and for `neff_z_to_log_or` also `neff_expected` (4Nk(1-k)). Blank for the other repairs. |
+| `parameters` | For the counted repairs: `linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised` and `per_genotype_sd_lmor` | What the copy was made with, one canonical JSON object from its Acquisition Manifest `repair_parameters`: `case_fraction`, and for `neff_z_to_log_or` also `neff_expected` (4Nk(1-k)). Blank for the other repairs. |
 
 ### General derivation sidecar
 
