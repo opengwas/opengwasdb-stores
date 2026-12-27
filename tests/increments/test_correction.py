@@ -1413,6 +1413,26 @@ class TestTheBundleAgreesWithThePhysicalRelease(CorrectionTestCase):
         errors = correction_review.bundle_errors(self.load(), self.candidate)
         self.assertIn("regenerate the bundle from its reviewed inputs", " ".join(errors))
 
+    def test_a_bundle_without_the_column_stands_where_nothing_records_an_opt_out(self) -> None:
+        # OGS-00009's published bundle predates the column, and neither its release nor an acceptance records an
+        # opt-out: the absent column says the same as an empty one, and nothing is added to the bundle.
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, rows=BASE_ROWS)
+        before = (self.root / "analyses.tsv").read_bytes()
+        none_recorded = _info("C", ["A1", "A2", "A3"], "6")
+        found = correction_review.bundle_agreement(self.load(), none_recorded)
+        self.assertEqual(found.errors, [])
+        self.assertTrue(any(REASON_COLUMN in note for note in found.notes), found.notes)
+        self.assertEqual((self.root / "analyses.tsv").read_bytes(), before)
+        with self.subTest("an opt-out the acceptance names still needs the column"):
+            errors = correction_review.bundle_agreement(self.load(), none_recorded, unrecorded=[self.deviation]).errors
+            self.assertIn("regenerate the bundle from its reviewed inputs", " ".join(errors))
+        with self.subTest("any other absent column is still refused"):
+            shutil.rmtree(self.root)
+            self.root = write_hybrid_bundle(self.registry, rows=[{k: v for k, v in r.items() if k != "sample_size"}
+                                                                 for r in BASE_ROWS])
+            self.assertNotEqual(correction_review.bundle_errors(self.load(), none_recorded), [])
+
 
 class TestTheLiveParentIsBoundToTheRegistry(unittest.TestCase):
     """The live parent is the registered release, or its in-place descendant, named; bound by full fingerprint.

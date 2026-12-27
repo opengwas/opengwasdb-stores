@@ -1026,7 +1026,7 @@ A refusal names the count, the missing and extra ids and the first index differe
 
 - every active `analyses.tsv` row is a physical Analysis, and every physical Analysis has one active row;
 - the bundle passes its contract, `bundle.check`, which holds its sidecars to `analyses.tsv` row by row, and `exclusions.tsv` names no physical Analysis;
-- each reviewed opt-out of per-variant N (`sample_size_column_exclusion_reason`) is the one the release records in `provenance.sample_size.excluded`, byte for byte.
+- each reviewed opt-out of per-variant N (`sample_size_column_exclusion_reason`) is the one the release records in `provenance.sample_size.excluded`, byte for byte. A bundle that predates the column, as OGS-00009's does, stands only where neither the release nor the acceptance records an opt-out, and the review notes it; the column is never added to a published bundle.
 
 The one exception is an `unrecorded_exclusions` entry. It is accepted only when all of these hold:
 

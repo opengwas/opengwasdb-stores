@@ -739,7 +739,9 @@ def bundle_agreement(b: Bundle, candidate: Mapping[str, Any], *,
     bundle row carries its reason and reviewed `sample_size`, the release
     records no opt-out and stores no per-variant N for it, and the release's
     own row keeps that `sample_size` (`physical_rows`). It is returned as a
-    named deviation, never passed silently.
+    named deviation, never passed silently. A bundle without the opt-out
+    column stands only where neither the release nor the acceptance records
+    an opt-out, as a note.
     """
     found: list[str] = []
     deviations: list[str] = []
@@ -763,9 +765,16 @@ def bundle_agreement(b: Bundle, candidate: Mapping[str, Any], *,
     physical_reasons = {e.get("analysis_id"): e.get("reason") for e in recorded or [] if isinstance(e, Mapping)}
     accepted = {u.analysis_id: u for u in unrecorded}
     if SAMPLE_SIZE_EXCLUSION_COLUMN not in header:
-        found.append(f"analyses.tsv has no {SAMPLE_SIZE_EXCLUSION_COLUMN} column, but the release records "
-                     f"{len(physical_reasons)} reviewed opt-outs of per-variant N: regenerate the bundle from its "
-                     "reviewed inputs (release_policy.sample_size_column_exclusions)")
+        if physical_reasons or accepted:
+            found.append(f"analyses.tsv has no {SAMPLE_SIZE_EXCLUSION_COLUMN} column, but the release records "
+                         f"{len(physical_reasons)} reviewed opt-outs of per-variant N and the acceptance names "
+                         f"{len(accepted)}: regenerate the bundle from its reviewed inputs "
+                         "(release_policy.sample_size_column_exclusions)")
+        else:
+            # A bundle that predates the column (OGS-00009's): with no opt-out recorded anywhere, its absence
+            # says what an empty column would. Nothing adds the column to a published bundle.
+            notes.append(f"analyses.tsv predates the {SAMPLE_SIZE_EXCLUSION_COLUMN} column; neither the release nor "
+                         "the acceptance records an opt-out of per-variant N, so it is read as empty")
     else:
         by_id = {r["analysis_id"]: r for r in rows if not _excluded(r)}
         bundle_reasons = {a: r[SAMPLE_SIZE_EXCLUSION_COLUMN] for a, r in by_id.items() if r.get(SAMPLE_SIZE_EXCLUSION_COLUMN)}
