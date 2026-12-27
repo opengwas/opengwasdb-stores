@@ -1758,7 +1758,7 @@ def _check_validation(bundle: Bundle) -> list[str]:
 def _check_analysis_ids(
     bundle: Bundle, table: opengwasdb_analyses.AnalysesTable
 ) -> tuple[list[str], list[ToleratedGap]]:
-    """Every row's ``analysis_id`` must be one path segment (issue #319).
+    """Every row's ``analysis_id`` must be one path segment (issue #319), on one row only.
 
     Callers split ``<store_id>:<analysis_id>`` on ``:``, so the value may not
     contain it -- nor anything else that would make the id two segments or no
@@ -1778,14 +1778,25 @@ def _check_analysis_ids(
         # per-row echo of it here would only be noise.
         return [], []
     offending: list[tuple[int, str | None]] = []
+    numbers: dict[str, list[int]] = {}
     for number, row in enumerate(table.rows, start=1):
         value = row.get("analysis_id")
         if not isinstance(value, str) or _ANALYSIS_ID_RE.fullmatch(value) is None:
             offending.append((number, value))
+        if isinstance(value, str) and value:
+            numbers.setdefault(value, []).append(number)
+    # A Store holds an Analysis once, so its Release Manifest lists it once, an
+    # excluded audit row included: a second row would leave the fold and the
+    # build to choose between them (#643).
+    repeated = [
+        f"analysis_id {value!r} is on analyses.tsv rows "
+        f"{', '.join(map(str, rows[:-1]))} and {rows[-1]}; a Release Manifest lists each Analysis once"
+        for value, rows in numbers.items() if len(rows) > 1
+    ]
     if not offending:
-        return [], []
+        return repeated, []
     if bundle.store_id in LEGACY_ANALYSIS_ID_RELEASES:
-        return [], [
+        return repeated, [
             ToleratedGap(
                 store_id=bundle.store_id,
                 count=len(offending),
@@ -1798,7 +1809,7 @@ def _check_analysis_ids(
         "segment; an Analysis is addressed as <store_id>:<analysis_id>, split on "
         f"':', so analysis_id must match {_ANALYSIS_ID_RE.pattern}"
         for number, value in offending
-    ], []
+    ] + repeated, []
 
 
 def _check_analyses(
