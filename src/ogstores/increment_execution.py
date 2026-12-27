@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -185,6 +188,110 @@ def _run_increment_steps(
     _object(preflight.stdout, preflight.record_path)
     records.append(execute(splice))
     return preflight, tuple(records)
+
+
+def _declared_replacements(change: increment.Increment) -> list[tuple[dict[str, str], list[str]]]:
+    """Each replaced Analysis's declared row, and the build inputs its declaration names repaired."""
+    _, rows = change.rows()
+    by_id = {r.get("analysis_id", ""): r for r in rows}
+    return [
+        (by_id[analysis_id], list(entry.get("repaired") or []))
+        for entry in change.replacements for analysis_id in entry.get("analysis_ids") or [] if analysis_id in by_id
+    ]
+
+
+def _sha256_of(path: Path) -> str | OSError:
+    try:
+        with path.open("rb") as handle:
+            return hashlib.file_digest(handle, "sha256").hexdigest()
+    except OSError as exc:
+        return exc
+
+
+def _hashed_sources(change: increment.Increment) -> list[tuple[str, dict[str, str]]]:
+    """The rows whose source staging hashes before the build, each with what it is: every replacement's."""
+    return [("replacement", row) for row, _ in _declared_replacements(change)]
+
+
+def _require_declared_sources(change: increment.Increment) -> None:
+    """Each hashed row's source is, at build time, the bytes its accepted row names (`checksum`).
+
+    The engine reads `source_file` and does not hash it. A source re-acquired or
+    restored at its path after acceptance would be built under the accepted
+    checksum, whatever the repair named (#643). Each source is read once,
+    before any step runs, on as many threads as there are files or CPUs this
+    process may use (hashing releases the GIL).
+    """
+    rows = _hashed_sources(change)
+    errors = [
+        f"the {kind} of {row.get('analysis_id')!r} declares a {row.get('checksum_algorithm')!r} checksum, "
+        "and only sha256 is checked"
+        for kind, row in rows if (row.get("checksum_algorithm") or "sha256") != "sha256"
+    ]
+    rows = [(kind, row) for kind, row in rows if (row.get("checksum_algorithm") or "sha256") == "sha256"]
+    digests: list[str | OSError] = []
+    if rows:
+        with ThreadPoolExecutor(max_workers=min(len(rows), len(os.sched_getaffinity(0)))) as pool:
+            digests = list(pool.map(_sha256_of, [Path(row.get("source_file", "")) for _, row in rows]))
+    for (kind, row), digest in zip(rows, digests):
+        analysis_id, path = row.get("analysis_id", ""), row.get("source_file", "")
+        if isinstance(digest, OSError):
+            errors.append(f"the {kind} of {analysis_id!r} declares its source {path}, which cannot be read: {digest}")
+        elif digest != row.get("checksum"):
+            errors.append(
+                f"the {kind} of {analysis_id!r} declares its source {path} as sha256 {row.get('checksum')}, but it "
+                f"hashes to {digest}: the Increment would not be built from the accepted input"
+            )
+    if errors:
+        raise IncrementExecutionRefused("\n".join(errors))
+
+
+def _same_value(held: str, declared: str) -> bool:
+    if held == declared:
+        return True
+    blank = {"", "nan", "na"}
+    if held.strip().lower() in blank and declared.strip().lower() in blank:
+        return True
+    try:
+        return float(held) == float(declared)
+    except ValueError:
+        return False
+
+
+def _require_built_as_declared(change: increment.Increment, staged: Path) -> None:
+    """The staged Store holds each replaced Analysis once, with the scale and counts its repair declared.
+
+    Reads the staged Store's own `analyses.tsv` once. A source repair is held
+    to its bytes before the build (`_require_declared_sources`); the columns
+    the Store records are held here, so the replacement in the release is the
+    one the declaration reviewed (#643).
+    """
+    declared = _declared_replacements(change)
+    if not declared:
+        return
+    try:
+        with (staged / increment.ANALYSES_FILE).open(encoding="utf-8", newline="") as handle:
+            stored = list(csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE))
+    except OSError as exc:
+        raise IncrementExecutionRefused(f"the staged Store's analyses.tsv cannot be read: {exc}") from exc
+    by_id: dict[str, list[dict[str, str]]] = {}
+    for r in stored:
+        by_id.setdefault(r.get("analysis_id") or "", []).append(r)
+    errors = []
+    for row, repaired in declared:
+        analysis_id = row.get("analysis_id", "")
+        held = by_id.get(analysis_id) or []
+        if len(held) != 1:
+            errors.append(f"the staged Store holds {analysis_id!r} {len(held)} times, not once")
+            continue
+        for column in repaired:
+            if column in held[0] and column in row and not _same_value(held[0][column], row[column]):
+                errors.append(
+                    f"the staged Store holds {analysis_id!r} with {column} {held[0][column]!r}, not the declared "
+                    f"{row[column]!r}"
+                )
+    if errors:
+        raise IncrementExecutionRefused("\n".join(errors))
 
 
 def _check_lineage(
@@ -390,12 +497,15 @@ def _run(
     identity = ready.engine
     parent = paths.store_path(store_id, root)
     register_path = paths.record_path(store_id, "completion-register", root)
+    declared = _require_accepted_content(ready.release, number, accepted)
+    _require_declared_sources(declared)
     preflight, records = _run_increment_steps(
         ready.release, root, ready.plan, identity, number=number, accepted=accepted, timeout=timeout,
         lock_fds=private.fds(),
     )
     report = _object(records[-1].stdout, records[-1].record_path)
     staged = paths.partial_store_path(store_id, root)
+    _require_built_as_declared(declared, staged)
     candidate = _info(staged, identity.executable)
     _validate_source(ready.release, candidate)
     if candidate["release_id"] == source["release_id"]:

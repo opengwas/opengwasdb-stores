@@ -326,12 +326,26 @@ class ChainVerificationTests(unittest.TestCase):
 
     def test_an_absent_chain_stops_the_resolve_stage_by_name(self) -> None:
         absent = self.fixture.root / "reference" / "absent.over.chain.gz"
+        # Present when the preflight read it, gone when the resolve stage runs.
+        absent.write_bytes(self.chain_path.read_bytes())
         self._declare_chain_at(absent)
+        self.assertEqual(_run_cli(self.fixture, "--stage", "preflight").returncode, 0)
+        absent.unlink()
         run = _run_cli(self.fixture, "--stage", "resolve")
         self.assertNotEqual(run.returncode, 0)
         self.assertIn(f"liftover chain {absent}", run.stderr)
         self.assertIn("is not a file", run.stderr)
         self.assertFalse((self.fixture.registry_root / STORE_ID).exists())
+
+    def test_a_later_stage_without_a_preflight_report_runs_the_preflight_first(self) -> None:
+        """A staged run that skipped the preflight is checked by it before anything resolves (review round 2)."""
+        absent = self.fixture.root / "reference" / "absent.over.chain.gz"
+        self._declare_chain_at(absent)
+        run = _run_cli(self.fixture, "--stage", "resolve")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("running the preflight stage first", run.stdout)
+        self.assertIn(f"(liftover_chain) is not present at '{absent}'", run.stderr)
+        self.assertFalse((self.fixture.work_root / STORE_ID / "resolver" / "resolve.log").exists())
 
 
 class MappedCandidateTests(unittest.TestCase):

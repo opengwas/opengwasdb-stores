@@ -32,7 +32,10 @@ from [CONTEXT.md](../../CONTEXT.md).
 
 - **The keys.** Each entry is exactly `{analysis_id, outcome, reason}`.
   - `analysis_id` is a non-empty string, read as written.
-  - `outcome` is `imputation_corrected` or `study_count_n_excluded`.
+  - `outcome` is `imputation_corrected` or `study_count_n_excluded`. The third outcome,
+    `effect_scale_corrected`, refuses here with its own reason: an effect-scale correction is
+    its own release, which `opengwasdb rescale-effects` makes and `publish-correction`
+    publishes (ADR 0046 §10). Its scale columns stay columns no Increment's correction changes.
   - Each id is declared once.
   - A key written twice, `corrections` itself or one inside an entry, refuses as the file is
     read, before YAML keeps only the last. Keys are counted as SafeLoader constructs them. A

@@ -34,6 +34,8 @@ from pathlib import Path
 from ogstores import bundle as bundle_module
 from ogstores import increment
 from ogstores.bundle import EXCLUSIONS_SIDECAR, Bundle
+# The publication side owns the third outcome's name; the rehearsal only refuses it.
+from ogstores.correction_review import EFFECT_SCALE_CORRECTED
 
 #: The column the generator emits for a reviewed sample-size-column exclusion (#618, opengwasdb
 #: ADR 0117): the durable per-ID reason a build stores no per-variant N for the Analysis.
@@ -49,10 +51,12 @@ OUTCOMES: dict[str, frozenset[str]] = {
     # OGS-00011's study-count N: the ID is kept and its per-variant N excluded, with its reviewed reason.
     "study_count_n_excluded": frozenset({SAMPLE_SIZE_EXCLUSION_COLUMN}),
 }
-#: Outcomes the correction route never carries, and where each goes instead.
+#: Outcomes an Increment's correction never carries, and where each goes instead.
 REFUSED_OUTCOMES: dict[str, str] = {
     "material_change": "a change of source, Trait, selection or Build Recipe takes a new Store ID (ADR 0004)",
     "defect_removal": "a defect removal is ADR 0045 §2's drop, with a Release Erratum",
+    EFFECT_SCALE_CORRECTED: "an effect-scale correction is its own release: `opengwasdb rescale-effects` makes it "
+                            "and `publish-correction` publishes it, never an Increment (ADR 0046 §10)",
 }
 #: `analyses.tsv` columns whose change is a material change (ADR 0004): the source, the Trait and the
 #: selection. Any other column a correction may not change is refused as unsupported.
@@ -139,7 +143,7 @@ def _check(b: Bundle) -> _Checked:
     A withdrawn increment's well-formed declaration is audited history: the
     ids it names and its rows actually carry, and the ordinary adds it
     carried that a later verified ordinary publication admitted
-    (`_admitted_later`), are spared only §2's collision check (`withdrawn`),
+    (`increment.admitted_later`), are spared only §2's collision check (`withdrawn`),
     so a later increment can be opened (ADR 0045 §3). It is never rehearsed,
     replaces nothing and supersedes nothing.
     """
@@ -155,7 +159,7 @@ def _check(b: Bundle) -> _Checked:
             errors += malformed
             if found and inc.status == "withdrawn":
                 carried = frozenset(_row_ids(inc))
-                withdrawn[inc.number] = (frozenset(c.analysis_id for c in found) & carried) | _admitted_later(
+                withdrawn[inc.number] = (frozenset(c.analysis_id for c in found) & carried) | increment.admitted_later(
                     b, increments, inc.number, carried)
             elif found:
                 declared[inc.number] = found
@@ -168,40 +172,6 @@ def _check(b: Bundle) -> _Checked:
     errors += contract.errors
     errors += _history_errors(b, increments, replacing)
     return _Checked(errors, contract, declared)
-
-
-def _admitted_later(b: Bundle, increments: list[increment.Increment], number: int,
-                    carried: frozenset[str]) -> frozenset[str]:
-    """The ids withdrawn increment `number` carried that the bundle holds only from a later ordinary publication.
-
-    Withdrawal is the remedy for a mixture, so its ordinary new add stays
-    free once a later published increment admits or refuses that id. The admission is
-    proved here: the later increment declares no correction, and the
-    bundle's one row for the id is that increment's row, apart from
-    `analysis_index` and, after a later published drop, its two exclusion
-    columns. An id the bundle held before, or holds by any other row, frees nothing.
-    """
-    try:
-        header, body = increment._read_table(b.analyses_path)
-    except (increment.IncrementError, OSError):
-        return frozenset()
-    held: dict[str, list[dict[str, str]]] = {}
-    for values in body:
-        held.setdefault(dict(zip(header, values)).get("analysis_id", ""), []).append(dict(zip(header, values)))
-    published = [inc for inc in increments if inc.status == "published"]
-    freed: set[str] = set()
-    for later in (inc for inc in published if inc.number > number and not inc.declares_correction):
-        try:
-            rows = {r.get("analysis_id", ""): r for r in later.rows()[1]} if later.adds_rows else {}
-        except increment.IncrementError:
-            continue
-        for analysis_id in carried & rows.keys():
-            found = held.get(analysis_id) or []
-            dropped = any(analysis_id in inc.drop_ids for inc in published if inc.number > later.number)
-            ignored = {"analysis_index", *(("exclude_from_build", "inclusion_reason") if dropped else ())}
-            if len(found) == 1 and all(found[0].get(k) == v for k, v in rows[analysis_id].items() if k not in ignored):
-                freed.add(analysis_id)
-    return frozenset(freed)
 
 
 def _row_ids(inc: increment.Increment) -> list[str]:
@@ -485,7 +455,8 @@ def _history_errors(b: Bundle, increments: list[increment.Increment],
     """Each published increment's active rows still carry its own sidecar evidence in the bundle.
 
     A row a later published correction actually replaced (`_replacements`),
-    or a later published increment dropped, is history: it is not looked for.
+    or a later published increment dropped, replaced or re-admitted, is
+    history: it is not looked for.
     """
     published = [inc for inc in increments if inc.status == "published"]
     found: list[str] = []
@@ -495,6 +466,8 @@ def _history_errors(b: Bundle, increments: list[increment.Increment],
             later = [other for other in published if other.number > inc.number]
             retired = {a for other in later for a in replacing.get(other.number, frozenset())}
             retired |= {a for other in later for a in other.drop_ids}
+            # A later published replacement or re-admission carries the evidence now (#643).
+            retired |= {a for other in later for a in other.superseding_ids}
             _, rows = inc.rows()
             active = [r.get("analysis_id", "") for r in rows if r.get("analysis_id", "") not in retired]
             for name, own in _tables(inc.root).items():

@@ -616,7 +616,28 @@ a registered parent needed for lineage resolution), never opens a Store, never
 stats a source path, and never inspects any Release Artifact. The
 `pixi run bundle-check` task discovers and checks every directory under
 `stores/`, and CI runs that gate explicitly so a newly committed bundle cannot
-bypass the contract.
+bypass the contract. For an open Increment it also reads the Resolution
+Receipts behind its rows, by their recorded sha256, and finds a receipt the
+Work Root no longer holds in the Resolution Areas under the resolution root:
+`--resolution-root`, else `OPENGWASDB_RESOLUTION_ROOT`, else `ogstores.yaml`.
+Generation and `emit` (also `emit --increment --from`) look in the same Areas.
+It refuses a candidate or accepted Store Release, and an open Increment, whose
+rows were rendered under reviewed decisions (exclusions, scale, hits, direction)
+that the release config has since changed; a built release and a published
+Increment are history and are not compared. `pixi run publish-increment` and
+`pixi run release` (and `release-dry`) run the same check first, through one gate
+(`manifest_generation.render_gate`), before they hand over to
+`ogstores.publish_increment` or `workflow/release.py` and before anything is
+written or Snakemake starts: a decision made after acceptance, which changes no
+accepted byte, is not published past, on a first build, a dry run, a staged retry
+or `--config force=1` alike. A built release, which a forced rebuild rebuilds from
+its own published rows, an Increment publication whose Store is already swapped,
+and `--recover-publication` or `--resolve-snapshot` are handed over unchecked.
+These checks need the Resolution Receipts. On a host with no resolution root at
+all, as in CI, which has no `/data`, `bundle-check` does not run them: it prints an
+`UNCHECKED` line naming them for each bundle and passes, since `emit`, the gate and
+publication run them and refuse what they cannot check. Where the root exists, a
+missing or altered receipt fails `bundle-check` as before.
 
 `summarise` reads only the loaded bundle's `analyses.tsv` and derives admission
 counts (manifest, admitted, excluded) plus first author, publication PMID,
@@ -813,7 +834,10 @@ Analysis map to the one its source, drop list and Increment manifest give.
 It then holds the Release Bundle to the physical release by id. The route
 validates the candidate and publishes it through `staged_publication`. It
 never imports the in-memory rehearsal, `correction.py`. See Safety,
-*Publishing an accepted same-ID correction*.
+*Publishing an accepted same-ID correction*. The same route publishes a
+release `opengwasdb rescale-effects` wrote, reviewed without reading a plane
+(`correction_review.review_rescale`, `rescale_row_errors`, `read_back`): see
+*Publishing an accepted effect-scale correction*.
 
 ### `staged_publication.py`
 
@@ -1032,6 +1056,52 @@ Recovery is manual and confined to the Store (ADR 0045's amendment). The catalog
 - **After the marker**, only `pixi run release OGS-00011 --recover-publication` finishes the publication. Before either Store moves, it checks that both `work/` files can be replayed: each is the old file with its staged replacement intact, or the new file. A live file that is neither, or a staged replacement a crash lost, is refused with nothing moved (#619 review 2). The staged files, their directory and its parent are fsynced before the marker is written. Recovery re-reads the content digest before it moves anything, then puts the `work/` files in place and gives the Store's files their write bit back.
 
 Nothing is written into the catalogue by this route; `pixi run catalog` rebuilds it after publication. Until it does, the published Store is newer than the catalogue's description of it. The publication plan names that window and bounds it. The catalogue's promotion lock and forward-only rule (`docs/spec/analysis-catalog.md`) keep a concurrent release's version from being dropped.
+
+**Publishing an accepted effect-scale correction** (#643, [ADR 0046](../adr/0046-shared-hybrids-take-analyses-from-several-source-collections.md) §10, opengwasdb ADR 0122). The third same-ID outcome, `effect_scale_corrected`, fixes Analyses whose declared effect scale was wrong: their stored SE is multiplied by one factor each, and their scale columns are corrected. It is never an Increment's declaration (`correction.REFUSED_OUTCOMES`) and never shares a release with another change. The reviewed table, `analysis_id basis stored_effect_scale n_cases n_controls source reason`, is kept in the Release Bundle (by convention under `corrections/`). `opengwasdb rescale-effects <store> <bundle>/corrections/<name>.tsv --into <store>.rescaled` writes the corrected release beside the live one, with a fresh `release_id`: the table is the second positional argument, and the engine has no `--table` option. `--plan` in place of `--into` prints every factor and writes nothing; on the live OGS-00011 it planned all 224 Analyses of `effect-scale-review/rescale-ogs-00011.tsv` in 1.5 s. The owner accepts it, and the same command as above publishes it:
+
+```text
+pixi run publish-correction OGS-00011 \
+    --staged /data/opengwasdb/stores-0.4.0/OGS-00011/store.opengwasdb.rescaled \
+    --acceptance <reviewed>/rescale-acceptance.yaml
+```
+
+The acceptance record (`ogstores-effect-rescale-acceptance-v1`) names the owner's approval, the reason, the registered release, the live parent and the candidate by `release_id` and fingerprint, the table by its path inside the bundle and its sha256, and the erratum text. Two keys have no default and an acceptance without them is refused:
+
+- `read_back`: the regions the read-back asks, each `CHROM:START-END`, at least one. The owner picks them for the Store, so that they hold variants of every rescaled Analysis and reach every stored copy of the SE (below). Together they span at most 64 bands of 25 kb: each band is an engine query of each release, about 2 s of start-up apiece on OGS-00011, so wider regions are refused rather than left to run for hours.
+- `unsettled`: the Analyses the review could not settle, left as they are. Each must be named in the erratum text. An empty list says there are none; it is never assumed.
+
+The factor is never typed: it is read from the engine's record, `provenance.effect_rescale`, on the candidate's root manifest. The review reads no plane:
+
+- **Identity.** Each release is read once through `opengwasdb info --fingerprint --analysis-map`, side by side, without `--content-digest`. Both must be the accepted releases, of the same Store and format, and both Reference-Completed (`completion_state`, as the Stores report it): an Observed-Only release is a build phase's, which a correction does not replace. The candidate's `release_id` is new and its Analysis map is the parent's.
+- **The file inventory.** Both releases are listed by `lstat` alone (`correction_review.inventory`), and may differ only in the files `rescale-effects` writes (`correction_review.rescale_writes`): each manifest and `analyses.tsv`, the overview, each Indexed Variant Subset's `zarr.json`, and the chunks of every `se`, `se_*` and `beta` array. Every other file keeps its size and modification time, as the engine's copy leaves it. A file the live Store holds and the candidate lacks (an Indexed Variant Subset added to the live Store after the copy, say) refuses, since publishing would lose it; so does any other changed or added file, named. On OGS-00011 the listing takes under a second per release.
+- **One standalone step.** The candidate's lineage is the parent's with exactly one `opengwasdb rescale-effects` entry after it. That entry was made from the live parent, by `release_id` and fingerprint, adds and drops nothing, names no Increment, and keeps the count. Every other provenance key is the parent's. A rescale made after another unaccepted change, or beside an Increment, is refused.
+- **The engine's record against the table.** The parent's record lines, if any, come first and unchanged; the rest are this run's. They must name exactly the table's ids, each once, in the engine's shape, with the table's basis, target scale, counts (a blank count is the one the release held), source and reason. A `label_only` line has factor 1. A missing record, an extra Analysis or an absent one refuses.
+- **The rows.** Both releases' `analyses.tsv` are read once. The candidate's header is the parent's with any scale column it lacked appended, in the engine's order. A rescaled row's scale columns are its line's `to`, after a `from` that is the parent's. Every other cell, `sample_size` included, and every cell of every other Analysis, is the parent's.
+- **A read-back** (owner, 12 Dec 2026: "after a targeted repair, check the file inventory, the rules that read what was written, and an ogquery read-back"). Both releases are asked the same questions through the engine's queries, with `--format json`, at most four at a time (`correction_review.read_back`). Each answer is compared whole, as arrays: the same associations must come back, a rescaled Analysis's Z and EAF are its parent's and its SE and beta its parent's times the factor, to 2⁻¹⁰ relative, and every cell of every other Analysis is its parent's. Each stored copy of the SE the candidate holds, as its inventory shows, is read:
+  - the Dense plane and the Overflow, by `query-range-phewas` over each band (at most 25 kb) of the `read_back` regions. A Hybrid's Dense Component, `<store>/dense`, asked the same, tells the plane's cells from the Overflow's;
+  - each 5e-8 Top-Hit tier (a Hybrid has two: its Overflow's at the root and its Dense Component's), for every rescaled Analysis. `query-top-hits` cannot be asked for one Analysis: it answers every Analysis's hits in map order, and OGS-00011's 5e-8 tiers hold 31 million rows. So the registry slices the tier's own arrays read-only by its `analysis_offsets`, one or two chunks per Analysis, and compares Z, SE and EAF with its predecessor's (a tier stores no beta). Comparing each copy only with its own predecessor would let the tier and the plane drift apart, so up to six of each tier's rescaled rows are also held, in the candidate, to the association each copies, found by a one-base `query-range-phewas`: SE, and the tier's Z times SE against the association's beta, to the engine's own `top_hits.se` tolerance of 1e-6 relative. The record counts them (`tier_rows_copying_their_association`);
+  - each Indexed Variant Subset, by `query-analysis --indexed-subset` for the first rescaled Analysis the Dense Component holds. That command takes no region, so its answer is read as a stream (`store_info.stream_engine`) and both releases are compared in step, at most 250,000 associations at a time (`READ_BACK_BATCH_ROWS`), the bound the 25 kb bands give the regional queries.
+
+  The registry reads a Store through the engine's commands (ADR 0023), and decoding their JSON in Python stays: the whole read-back took 75 s of the 10-minute budget on OGS-00011.
+
+  A copy is required only where it holds data of a rescaled Analysis: a Hybrid's Dense plane for the Analyses its Dense Component maps, the Overflow where its per-Analysis `ragged/offsets` hold cells, a tier or subset where the parent's own rows are found. A required copy with no compared cell of a rescaled Analysis refuses, naming it, and the record names each copy that held none (`correction.read_back.held_none`): an Analysis stored only in the Dense plane, as two of OGS-00011's are, is rescaled alone; so does a rescaled Analysis with no compared cell anywhere, named, and no compared cell of an Analysis left as it was. The engine cannot run named `validate` rules on chosen parts of a release (`validate` has no rule selection), so the read-back stands for "the rules that read what was written".
+- **The bundle.** Each rescaled active row's scale columns, as far as the bundle carries them, must be the parent's (they become the corrected ones) or already the corrected ones. Any other value refuses. The bundle's header never changes: `original_sd_dispersion`, which the engine writes and the bundle does not carry, is compared only where both hold it. As it stands, the bundle must describe the live release by id and row, as any correction's does above. The reviewed opt-outs of per-variant N the replaced Validation Record accepted unrecorded (`correction.unrecorded_exclusions`) are carried through this check and the second one below, each checked again against the release's own rows (`correction_review.carried_exclusions`). OGS-00011's GCST90854190, whose `n` column is a placeholder (owner ruling 24 Dec 2026), is one.
+- `sd_estimation.tsv` is left as it is. It records how each Analysis's SD was estimated, and no reader takes an effect scale from it.
+
+The engine has already proven what it wrote: every rescaled shard read back, every other file held to its size and time. So the route runs no `validate`, which reads every plane (about 30–40 minutes on OGS-00011). The replaced Validation Record's verdict and warnings stand. Its `correction.validation` says so; its `observed.validation_elapsed_s` is the review's.
+
+Then, under the run lock, the shared publication path runs as above, with these differences:
+
+- The bundle's own `analyses.tsv` is not written before the Store is swapped, so the bundle never describes a release that is not serving. The corrected rows are staged with the derived `work/` files, as `bundle-analyses.tsv` in `work/correction-<UTC>/`. A copy of the bundle with those rows, and with this correction in its Validation Record's history, is held to the candidate there, with the candidate's sample sizes and the carried opt-outs. The derived `work/` files are made from that copy, and the copy is then removed. The marker's `correction_work.bundle_analyses` binds the bundle file's sha256 before and after. Both are hashes of the file's bytes: the rows are rewritten keeping each line's own ending, so a CRLF bundle stays CRLF, and replay writes and archives bytes, never text.
+- `register.complete_publication` writes the rows after the Store swap and the `work/` files, as one more staged file. The old file is kept in the archive as `bundle/analyses.tsv`. Recovery checks it can be replayed before either Store moves, like the `work/` files. A run stopped before the marker leaves the bundle as it was, and a snapshot restore ends with bundle and Store agreeing. A run stopped after the marker is finished by `--recover-publication`, which writes the rows.
+- The `correction` step record's inputs are the acceptance and the table. The register record's only input is that record, and the replaced `validate` record is archived with the rest.
+- The `correction` block adds `outcome: effect_scale_corrected`, the table, and each rescaled Analysis with its basis, factor and scale columns before and after (`rescaled`). It also records the read-back's regions and counts by copy, the bundle's `analyses.tsv` sha256 before and after, the carried `unrecorded_exclusions`, `unsettled`, and `after_increments`: how many Increments were published before it.
+- Both live records carry the previous `increments` list forward unchanged. They also gain an entry in `effect_scale_corrections`: the release, the table by path and sha256, `rescaled`, the erratum and `unsettled`. Every later publication carries that list as it carries `increments`.
+- The marker binds the candidate by `release_id` and fingerprint, with no content digest; the seal holds its bytes from the review to the rename.
+
+After publication it is the completion phase's producer like any correction. `amendment.correction_current`, `published_store_changes`, `membership_changes` and `post_additions` read it as current. While `increments` still has `after_increments` entries, it is the latest publisher, and the `work/` files are held to its hashes. A published Increment's row of a rescaled Analysis is read with the corrected scale columns that `effect_scale_corrections` records, and with no other change, but only for corrections published after that Increment. Each correction is placed by the release it rescaled (`replaced_release_id`), which an Increment published (`published.release_id`), the first Increment was spliced onto, or an earlier correction published. So a replacement published after a correction keeps the row it declared, and a later correction applies over it (`increment.rescaled_since`, used by `_check_folded` and by `admitted_later` for a withdrawn add's retry). A correction that cannot be placed while Increments are published is refused. A later splice, a catalogue rebuild or an amendment starts from it.
+
+A forced rebuild of a release whose bundle holds an accepted effect-scale correction is refused, naming each correction (`amendment.refuse_changed_bundles`). The Build Recipe and the sources do not yet apply the reviewed table, so a rebuild would store linear effects labelled as log odds. The refusal stays until the generator applies the table.
 
 **Adding missing post steps to a published Store** (#528, [ADR 0044](../adr/0044-missing-post-steps-are-added-to-a-published-store-in-place.md)). A recipe that gains `post.rho`, `post.clumps` (with `post.ld_stores`) or a standalone `post.top_hits` after its Store was published gains them with one command, with no `--config force=1` and no rebuild:
 
@@ -1873,6 +1943,9 @@ always find the same area and the same lock.
     index.json                  Analysis, and the last run's index only
   records/<analysis_id>/<fingerprint_digest>/<record_sha256>.json
                               kept Resolution Records, write-once
+  evidence/<sha256><suffix>   kept copies of the receipts and preflight reports
+                              an Increment names, write-once (a later resolve
+                              rewrites the Work Root's, never these)
 
 <work-root>/<store-id>/       this Store Release's Work Root
   preflight/<snapshot>.json
@@ -1903,7 +1976,13 @@ always find the same area and the same lock.
   file they name -- the checksum a Reference Resource declares where one does
   (the liftover chain), so composing it reads no host file that is declared --
   and the installed resolver's identity; it is recorded in the
-  receipt as `resolver.settings_digest`. It is only a routing key: the
+  receipt as `resolver.checkpoint_digest` (a receipt written before 27 December
+  2026 records it as `resolver.settings_digest`). Since then `settings_digest`
+  is the same digest without the resolver's identity, marked
+  `settings_formula: 2`: the settings an Increment must match exactly, while
+  its build is compared on its own (ADR 0045, 27 December amendment). A
+  receipt without `settings_formula` is checked by the old formula, with the
+  build its own contract records. The checkpoint digest is only a routing key: the
   resolver still checks every Analysis's full fingerprint, so a setting the
   digest misses causes a re-resolve, never a wrong reuse. Per-Analysis inputs
   (file, method tier, sample size, MAF and INFO requests) are not in the
@@ -2038,8 +2117,7 @@ intent, its fingerprint must digest to the value it stores, and the
 `source_file`/`source_recorded_sha256`/`source_recorded_bytes` it bound must be
 the ones the collection's Acquisition Manifest records. Only a successful record
 is seeded; a failed one would claim a measurement it does not have. The digest is
-`resolver_settings_digest(resolver_settings(config))` in
-`manifest_generation.candidate_workflow`. The resolver resumes each record whose
+`release_checkpoint_digest(config)` in `manifest_generation.candidate_workflow`. The resolver resumes each record whose
 fingerprint still matches, and re-resolves the rest, exactly as it would its own.
 
 **Release policy and controlled exclusions (issue #152).** The registry, not the

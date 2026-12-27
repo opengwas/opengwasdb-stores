@@ -25,7 +25,8 @@ from ogstores.publish_increment import main as publish_increment_main
 from ogstores.release import ReleaseInProgressError, ReleaseLocks
 from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
 from test_increments import (
-    STORE_ID, accept, carry_not_imputed, edit_increment, materialise_work, row, write_hybrid_bundle, write_increment,
+    CHANGE, ERRATUM, FAULT, STORE_ID, accept, carry_not_imputed, edit_increment, materialise_work, read_rows, row,
+    write_hybrid_bundle, write_increment, write_mixed_increment,
 )
 
 
@@ -507,6 +508,66 @@ class TestIncrementPublication(unittest.TestCase):
                 finally:
                     case.doCleanups()
 
+    def replace_and_readmit(self) -> None:
+        """The increment adds N1, replaces A1 from a repaired source, re-admits X1 and drops A2 (#643)."""
+        self.parent_info["format_version"] = "0.3.0"
+        self.declare_references()
+        shutil.rmtree(self.change)
+        self.change = write_mixed_increment(self.bundle_root)
+        accept(self.change)
+        self.digest = increment.content_sha256(self.change)
+        lineage = self.candidate_info["provenance"]["lineage"][-1]
+        # The engine's own account (ADR 0112 §1): a replaced id is added and dropped, and named replaced.
+        membership = {"added": ["N1", "A1", "X1"], "dropped": ["A2", "A1"], "replaced": ["A1"],
+                      "increment_release_id": "private"}
+        lineage.update(membership)
+        self.candidate_info["n_analyses"] = 3
+        self.report.update(membership, n_analyses_after=3)
+        for directory, info in ((self.parent, self.parent_info), (self.candidate, self.candidate_info)):
+            (directory / "manifest.json").write_text(json.dumps(info), encoding="utf-8")
+        self.write_step()
+
+    def assert_replaced_and_readmitted(self) -> None:
+        loaded = bundle.load(STORE_ID, registry_root=self.registry)
+        self.assertEqual(bundle.check(loaded, registry_root=self.registry), [])
+        rows = read_rows(self.bundle_root / "analyses.tsv")
+        self.assertEqual([r["analysis_id"] for r in rows], ["A2", "N1", "A1", "X1"])
+        by_id = {r["analysis_id"]: r for r in rows}
+        self.assertEqual(by_id["A1"]["source_file"], "/data/repaired/A1.tsv")
+        self.assertEqual(by_id["X1"]["exclude_from_build"], "")
+        kept = read_rows(self.change / "superseded" / "analyses.tsv")
+        self.assertEqual([(r["analysis_id"], r["source_file"]) for r in kept],
+                         [("A1", "/data/source/A1.tsv"), ("X1", "/data/source/X1.tsv")])
+        self.assertEqual([line.split("\t")[1] for line in self.manifest.read_text().splitlines()[1:]],
+                         ["N1", "A1", "X1"])
+        entry = yaml.safe_load(self.validation.read_text(encoding="utf-8"))["increments"][-1]
+        self.assertEqual(entry["replaced"], [{"analysis_id": "A1", **FAULT}])
+        self.assertEqual(entry["readmitted"], [{"analysis_id": "X1", **CHANGE}])
+        self.assertEqual([d["analysis_id"] for d in entry["dropped"]], ["A2"])
+        self.assertEqual(entry["erratum"], {**ERRATUM, "replaced": ["A1"]})
+        self.assertEqual(run.read_record(self.register)["increments"][-1]["replaced"], entry["replaced"])
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
+
+    def test_a_replacement_and_a_readmission_publish_beside_an_add_and_a_drop(self) -> None:
+        self.replace_and_readmit()
+        self.publish()
+        self.assert_replaced_and_readmitted()
+
+    def test_an_interrupted_replacement_recovers_at_every_bundle_boundary(self) -> None:
+        for boundary in ("increment-work-prepared", "publication-started", "increment-bundle-exchanged",
+                         "increment-work-1-written"):
+            with self.subTest(boundary=boundary):
+                case = TestIncrementPublication()
+                case.setUp()
+                try:
+                    case.replace_and_readmit()
+                    case.crash(boundary)
+                    if case.recover() is None:
+                        case.publish()
+                    case.assert_replaced_and_readmitted()
+                finally:
+                    case.doCleanups()
+
     def test_add_regenerates_summary_in_the_atomic_fold(self) -> None:
         self.parent_info["format_version"] = "0.3.0"
         self.declare_references()
@@ -849,6 +910,36 @@ class TestSuccessiveIncrementsAfterANamedDrop(unittest.TestCase):
         self.assertEqual([s.name for s in self.plan(2)][-1], "increment-0002-splice")
         self.assertEqual(self.walk(), [])
         self.assertEqual(producer.read_bytes(), recorded)
+
+    def test_the_first_observed_only_addition_does_not_block_later_releases(self) -> None:
+        """An Increment that adds the first named sparse Analysis binds the table; the lineage proves it (#643).
+
+        The original completion record names no ``--not-imputed``. The ordinary release's guard
+        and the next Increment's plan accept the addition the publication recorded, and only it:
+        the table placed elsewhere, or its lineage unrecorded, is still refused.
+        """
+        case = self.case
+        producer = paths.record_path(STORE_ID, "complete", case.root)
+        self.assertNotIn("--not-imputed", run.read_record(producer)["planned_argv"])
+        shutil.rmtree(case.change)
+        self.stage(1, rows=[row("N1")])
+        (case.change / "sidecars").mkdir(exist_ok=True)
+        (case.change / "sidecars" / increment.NOT_IMPUTED_NAME).write_bytes(
+            bundle.render_not_imputed({"N1": "sparse targeted array"}))
+        accept(case.change)
+        case.digest = increment.content_sha256(case.change)
+        case.write_step()
+        case.publish()
+        bound = self.binding()
+        expected = {"sha256_before": None, "removed": [], "sha256_after": bound, "added": ["N1"]}
+        self.assertEqual(self.evidence(1), (expected, expected, expected))
+        self.assertEqual(self.walk(), [])
+        self.stage(2, rows=[row("N2")])
+        self.assertEqual([s.name for s in self.plan(2)][-1], "increment-0002-splice")
+        # Only the addition the lineage records: without it, the flag is a recipe change again.
+        self.edit_register(lambda record: record["increments"][0].pop("not_imputed"))
+        self.edit_published(1, lambda published: published.pop("not_imputed"))
+        self.assertTrue(any("became `--not-imputed" in change for change in self.walk()), self.walk())
 
     def test_partial_drops_and_unrelated_increments_carry_the_lineage_to_later_ones(self) -> None:
         case = self.case

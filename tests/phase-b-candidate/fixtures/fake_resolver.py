@@ -250,6 +250,10 @@ def compute_fingerprints(row: dict, options: dict) -> dict:
         })
     if row.get("maf_threshold") not in (None, "", "NaN"):
         fingerprints["resolution_config"]["maf_threshold"] = float(row["maf_threshold"])
+    if row.get("eaf_source") == "reference_panel":
+        # opengwasdb ADR 0123: bound only for the LD panel's frequencies.
+        fingerprints["resolution_config"]["eaf_source"] = "reference_panel"
+        fingerprints["resolution_config"]["declared_ancestry"] = row.get("assigned_ancestry") or None
     if row.get("source_probe_id"):
         fingerprints["source_member_files"] = besd_member_stats(row["source_file"])
         fingerprints["resolution_config"]["source_probe_id"] = row["source_probe_id"]
@@ -374,19 +378,37 @@ def scan_diagnostics(row: dict, options: dict, outcome: dict) -> dict:
     else:
         diagnostics["build_eligible_rows_on_variant_reference"] = None
         diagnostics["build_eligible_rows_off_variant_reference"] = None
+    # The medians, and opengwasdb ADR 0124's exact counts beside them, which every record of
+    # an engine from 0.45.0 carries. ``hits_measured: False`` writes a record without the
+    # counts, as an earlier build's is; ``hits_disagree: None`` one whose verdict is null.
     if outcome.get("effect_consistency_refused"):
         # The record's measurement as opengwasdb#510's resolver writes it for an
         # Analysis whose stored z contradicts its source's own p-value.
-        diagnostics["effect_consistency"] = {
-            "n_rows_considered": rows_read, "n_rows_compared": rows_read, "sampled": False,
-            "median_abs_delta": 1732.0, "median_delta": 1732.0, "skip_reason": None,
-            "refused": True, "refused_by": "median_abs_delta",
-        }
+        measured = {"median_abs_delta": 1732.0, "median_delta": 1732.0, "refused": True,
+                    "refused_by": "median_abs_delta"}
+    else:
+        measured = {"median_abs_delta": 0.01, "median_delta": 0.0, "refused": False, "refused_by": None}
+    diagnostics["effect_consistency"] = {
+        "n_rows_considered": rows_read, "n_rows_compared": rows_read, "sampled": False,
+        "skip_reason": None, **measured,
+    }
+    if outcome.get("hits_measured", True):
+        disagree = outcome.get("hits_disagree", False)
+        diagnostics["effect_consistency"].update({
+            "n_hits_z": 4610 if disagree else 12, "n_hits_p": 596 if disagree else 12,
+            "n_z_only_far": 4014 if disagree else 0, "n_p_only_far": 0,
+            "n_rows_scanned": rows_read, "hits_disagree": disagree,
+            "se_from_p_value": 0.0,
+        })
     return diagnostics
 
 
 def record_for(row: dict, options: dict, outcome: dict) -> dict:
     fingerprints = compute_fingerprints(row, options)
+    if outcome.get("opengwasdb_version"):
+        # A record another build wrote, kept for an Analysis nothing has changed (#643).
+        fingerprints["opengwasdb_version"] = outcome["opengwasdb_version"]
+        fingerprints["fingerprint_digest"] = fingerprint_digest(fingerprints)
     status = outcome.get("status", "success")
     # A declared score with no usable scores is no longer a controlled failure:
     # every row is retained and the record reports info_score_state
@@ -404,14 +426,24 @@ def record_for(row: dict, options: dict, outcome: dict) -> dict:
             "warnings": [],
             "metrics": _metrics(),
         }
+    ancestry, phenotype_sd = ancestry_payload(outcome), phenotype_sd_payload(outcome)
+    if row.get("eaf_source") == "reference_panel":
+        # No fit: the publication's super-population stands (opengwasdb ADR 0123), and an
+        # SD is estimated from the frequencies the file holds, which are the panel's.
+        declared = row.get("assigned_ancestry") or None
+        ancestry.update(assigned_ancestry=declared, dominant_superpop=None, gate_reason="panel_frequencies",
+                        eaf_orientation="unverified", eaf_orientation_r=None, af_overlap=0,
+                        superpop_composition={})
+        if phenotype_sd["estimate"] is not None:
+            phenotype_sd["estimate"]["method"] = row.get("original_sd_method")
     return {
         "record_schema_version": RECORD_SCHEMA_VERSION,
         "analysis_id": row["analysis_id"],
         "status": "success",
         "fingerprints": fingerprints,
         "diagnostics": scan_diagnostics(row, options, outcome),
-        "ancestry": ancestry_payload(outcome),
-        "phenotype_sd": phenotype_sd_payload(outcome),
+        "ancestry": ancestry,
+        "phenotype_sd": phenotype_sd,
         "error": None,
         "warnings": [],
         "metrics": _metrics(),

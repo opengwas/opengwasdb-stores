@@ -310,6 +310,35 @@ class BuiltAnalysisColumnsTest(TempDirCase):
             [(None, None, 0.005, 7, 8)],
         )
 
+    def test_the_eaf_source_and_the_se_from_p_fraction_are_read_with_them(self) -> None:
+        """Users need where an Analysis's frequencies came from and how much of its SE was derived from P
+        (engine ADRs 0123, 0124; #643). The scan's counts stay in the Store."""
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "eaf_source": "reference_panel", "se_from_p_value": "0.4375",
+             "effect_consistency_n_hits_z": "12"},
+            {"analysis_id": "A2", "eaf_source": "study", "se_from_p_value": "0",
+             "effect_consistency_n_hits_z": "3"},
+            {"analysis_id": "A3", "eaf_source": "", "se_from_p_value": "", "effect_consistency_n_hits_z": ""},
+        ], columns=("eaf_source", "se_from_p_value", "effect_consistency_n_hits_z"))
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT eaf_source, se_from_p_value, typeof(se_from_p_value) FROM analyses "
+                             "ORDER BY analysis_id"),
+            [("reference_panel", 0.4375, "real"), ("study", 0.0, "real"), (None, None, "null")],
+        )
+        columns = [r[1] for r in query(self.root, "PRAGMA table_info(analyses)")]
+        self.assertNotIn("effect_consistency_n_hits_z", columns)
+
+    def test_a_store_built_before_them_leaves_them_null(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "observed_maf_floor": "0.01"}],
+                             columns=("observed_maf_floor",))
+        self.build()
+        self.assertEqual(query(self.root, "SELECT eaf_source, se_from_p_value FROM analyses"), [(None, None)])
+
     def test_a_store_without_clump_count_columns_keeps_them_null(self) -> None:
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
         write_store_analyses(
@@ -356,10 +385,10 @@ class BuiltAnalysisColumnsTest(TempDirCase):
         self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(None,)])
         self.assertEqual(query(self.root, "SELECT decision FROM selection"), [("listed",)])
 
-    def _record_releases(self, **blocks: Any) -> None:
+    def _record_releases(self, observed: str = "OGS-00001", **blocks: Any) -> None:
         path = self.registry / "OGS-00001" / "validation.yaml"
         record = yaml.safe_load(path.read_text(encoding="utf-8"))
-        record["observed"]["release_id"] = "OGS-00001"
+        record["observed"]["release_id"] = observed
         record.update(blocks)
         path.write_text(yaml.safe_dump(record), encoding="utf-8")
 
@@ -367,9 +396,10 @@ class BuiltAnalysisColumnsTest(TempDirCase):
         path = write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "n_loci_5e8": "4"}])
         (path.parent / "manifest.json").write_text(json.dumps({"release_id": release_id}), encoding="utf-8")
 
-    def test_a_later_increments_release_supersedes_the_observed_one(self) -> None:
+    def test_a_later_increments_release_is_the_one_its_record_observes(self) -> None:
+        # Each publication states its release in `observed`; the history only follows it (#643).
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
-        self._record_releases(increments=[
+        self._record_releases(observed="OGS-00001-inc2", increments=[
             {"release_id": "OGS-00001-inc1", "published_at": "2026-11-01T00:00:00Z"},
             {"release_id": "OGS-00001-inc2", "published_at": "2026-12-01T00:00:00Z"},
         ])
@@ -379,9 +409,10 @@ class BuiltAnalysisColumnsTest(TempDirCase):
 
         self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
 
-    def test_the_latest_of_an_addition_and_an_increment_wins_by_time(self) -> None:
+    def test_the_latest_of_an_addition_and_an_increment_is_the_one_its_record_observes(self) -> None:
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
         self._record_releases(
+            observed="OGS-00001-add1",
             increments=[{"release_id": "OGS-00001-inc1", "published_at": "2026-11-01T00:00:00Z"}],
             post_additions=[{"release_id": "OGS-00001-add1", "added_at": "2026-12-01T00:00:00Z"}],
         )
@@ -389,6 +420,18 @@ class BuiltAnalysisColumnsTest(TempDirCase):
 
         self.build()
 
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
+
+    def test_a_correction_after_an_increment_keeps_its_physical_measurements(self) -> None:
+        # A correction carries the Increment history forward and states its own release in `observed` (#643).
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        self._record_releases(observed="OGS-00001-c1",
+                              increments=[{"release_id": "OGS-00001-i1", "published_at": "2026-11-01T00:00:00Z"}])
+        self._physical_release("OGS-00001-c1")
+
+        self.build()
+
+        self.assertEqual(query(self.root, "SELECT release_id FROM stores"), [("OGS-00001-c1",)])
         self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
 
     def test_a_record_with_only_an_observed_release_still_matches_it(self) -> None:

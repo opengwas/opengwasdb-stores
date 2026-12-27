@@ -324,7 +324,7 @@ rows, was tolerated by name until #478 re-emitted it with CURIEs.
 
 | Field | Required | Description |
 |---|---:|---|
-| `analysis_id` | Yes | Stable registry Analysis ID. Usually source-derived unless the source lacks stable IDs. It is one path segment matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`: the Analysis Catalog ([ADR 0039](adr/0039-analysis-catalog.md)) names an Analysis `<store_id>:<analysis_id>`, so the value must never contain `:`, and it is also the filename of the resolver's per-Analysis record (issue #319). |
+| `analysis_id` | Yes | Stable registry Analysis ID. Usually source-derived unless the source lacks stable IDs. It is one path segment matching `^[A-Za-z0-9][A-Za-z0-9._-]*$`: the Analysis Catalog ([ADR 0039](adr/0039-analysis-catalog.md)) names an Analysis `<store_id>:<analysis_id>`, so the value must never contain `:`, and it is also the filename of the resolver's per-Analysis record (issue #319). Each id is on one row only, excluded rows included: `bundle.check()` names the rows of an id listed twice (#643). |
 | `source_analysis_id` | No | Upstream analysis identifier, such as a GCST accession or OpenGWAS ID, when the Source Collection provides one. |
 | `source_label` | Yes | Upstream trait or phenotype label preserved as source provenance. Registry-only; kept separate from `analysis_label` even when both hold the same source text. |
 | `analysis_label` | Yes | Free-text, non-unique display label for the Analysis, carried into the built store. Typically the same source text as `source_label`; for a single-target gene-centric Analysis it is the resolved gene symbol, and for an aggregate assay it is the SomaScan SeqId, SomaLogic's stable assay identifier (issue #141). |
@@ -362,12 +362,18 @@ rows, was tolerated by name until #478 re-emitted it with CURIEs.
 | `imputation_score_kind` | No | `imputation_info` or `imputation_r2`. Manifest Generation's rules reject any other non-empty value. |
 | `imputation_score_provenance` | No | Independent provider semantic evidence (for example a provider data dictionary) for the declared column. A header guess, the column name itself, or MAF/EAF is not provenance. |
 | `maf_threshold` | No | Optional per-Analysis MAF floor in `[0, 0.5]`; `0` disables filtering and literal `NaN` means no MAF filter. A numeric value is emitted only on resolver evidence: the record reports a usable `maf_state` (`disabled` for an explicit zero, `filtered` for a positive floor) and the per-Analysis fingerprint still binds the same value. Every other Analysis -- no configured default, a MAF-exempt genotyping technology, a legacy record without the diagnostics, or a changed fingerprint -- emits literal `NaN`. The frequency is the reader's `af_alt` (GWAS-SSF `effect_allele_frequency`); `MAF = min(af, 1 - af)`. A row whose `af` is missing, non-finite or outside `[0, 1]` is retained, not dropped. Manifest Generation's rules reject any non-`NaN` value outside `[0, 0.5]`. This value alone does not imply any variants were filtered. Omission remains valid for older bundles. |
+| `eaf_source` | No | Whose allele frequencies the Analysis's source holds (opengwasdb ADR 0123, #643): `study`, or `reference_panel` for a source some or all of whose frequencies are the LD panel's (#640): a file `panel-frequency` filled wholly, and one it completed with `--fill-gaps`, which keeps the frequencies the file reports (marked `reported`) and takes the panel's for the rest. The engine records only these two values, so a partly filled file is never the study's own, and is treated exactly as a wholly filled one. A blank cell, and a bundle without the column, mean `study`. Manifest Generation writes the column only when some row is `reference_panel` (read from the `<id>.frequency.json` record beside its file), so every other bundle is what it was. A `reference_panel` row's Assigned Ancestry is its publication's (`source_superpopulation`), its `ancestry_assignment_method` is `source_trusted_no_af` (never `af_assigned`: its frequencies cannot test its ancestry), an SD estimated from frequency is `estimated_from_reference_maf`, and a wholly filled file's `maf_threshold` is the 1% observed floor (`0.01`) unless `release_policy.maf_threshold_overrides` gives another; a `--fill-gaps` file keeps the release's ordinary floor (owner's decision, 27 December 2026; ADR 0046 §8). A repaired copy of a filled file is `reference_panel` too: the record beside its original, which the copy's Acquisition Manifest lineage names by checksum, says so. The resolver manifest carries `eaf_source` and `assigned_ancestry` for the same rows, and `opengwasdb validate` fails a contradicting row (`analyses.eaf_source`) and warns on a panel row (`eaf_orientation.panel_frequencies`). |
 | `p_value_test` | No | The test the Analysis's source `p_value` comes from, one of `wald_1df`, `joint_2df` or `mr_mega` (opengwasdb ADR 0085, #371, #510). Every bundle Manifest Generation emits from #563 carries it, from `release_policy.p_value_tests`: a listed Analysis takes its reviewed value and an unlisted one is `wald_1df`. The derived build manifest keeps the column, so every builder that checks effect consistency reads it: `joint_2df` skips the check (`skipped: joint_test_p_value`), `mr_mega` refuses the Analysis unread, and `wald_1df` is checked. The column is optional in a build manifest, where a blank cell is checked as `wald_1df`, so a bundle emitted before it builds as it did. |
 | `effect_consistency` | Store only | The build's check of each stored z against its source's own p-value (opengwasdb spec §7a, §9.2, #510): `passed` or `skipped` on every row, never written as `refused` (validation fails a release that records it). All five `effect_consistency*` columns are present on a Store built since #510 and absent on one built before; a bundle never carries them. |
 | `effect_consistency_reason` | Store only | When `skipped`, one of `no_source_p_value`, `all_se_from_p_value`, `too_few_rows` or `joint_test_p_value`; blank on a pass. |
 | `effect_consistency_median_abs_delta` | Store only | A finite float: the median \|log10 p implied by beta/se − log10 p reported\|; blank when skipped. |
 | `effect_consistency_median_delta` | Store only | A finite float: the median signed difference; blank when skipped. |
 | `effect_consistency_n` | Store only | A positive integer: the source rows the medians were taken over; blank when skipped. |
+| `effect_consistency_n_hits_z`, `effect_consistency_n_hits_p` | Store only | The source rows significant at 5e-8 by beta/SE and by the source's own P (opengwasdb ADR 0124, #643); blank when not scanned. These six scan columns and `se_from_p_value` are present on a Store built by an engine that writes them and absent on an older one; a bundle never carries them, and a splice keeps a blank cell blank. |
+| `effect_consistency_n_z_only_far`, `effect_consistency_n_p_only_far` | Store only | Of those, the rows significant by one test whose other test is far from it; blank when not scanned. |
+| `effect_consistency_n_rows_scanned` | Store only | The usable source rows the scan read; blank when not scanned. |
+| `effect_consistency_hits_disagree` | Store only | `true` or `false`: whether the Top Hits by beta/SE and by P disagree. Manifest Generation holds an Analysis whose Resolution Record says `true` (`diagnostics.effect_consistency.hits_disagree`) unless `release_policy.hits_decisions` lists it ([exclusions sidecar](#exclusions-sidecar), `hits_disagree_unreviewed`); a build of a kept one warns `effect_consistency.hits_disagreement`. |
+| `se_from_p_value` | Store only | The fraction of scanned rows whose SE was derived from P; blank when not scanned or not recorded. |
 | `exclude_from_build` | No | `true` only for rows retained for audit but intentionally skipped by the build. The registry honours it at build time: it materialises a derived build manifest (`<artifact-root>/<store-id>/work/analyses.tsv`) with every `true` row removed and points the builder at that, so `opengwasdb` never sees an excluded row. The row itself stays in the committed bundle, with its `inclusion_reason`, as the audit record of why the Analysis is absent. See [ADR 0025](adr/0025-registry-filters-excluded-analyses.md). |
 | `ancestry_prop_*` | No | Optional family of columns for estimated reference ancestry proportions. |
 
@@ -953,6 +959,17 @@ workflow specification's "The Release Status a Validation Record gives"). A `can
 | `rewrite.source_release_id`, `rewrite.source_format_version` | Yes, in the block | The replaced release's, as `opengwasdb info --format json` reported them before it was replaced. |
 | `rewrite.deviations` | Yes, in the block | The deviations the conversion records that `validate` reported, as rule names: the rules of its warnings. Empty for a 0.2.3 rewrite, which records none. A rebuild from source clears them. |
 | `rewrite.carried_warnings` | Yes, in the block | The messages of warnings the replaced Validation Record carried unchanged and the staged release still reports, apart from the deviations. Empty when it carried none. |
+| `correction` | No | Written when the published release is a same-ID correction published by `pixi run publish-correction` (#626, ADR 0045's amendment; ADR 0046 §10). The same block is in the completion register record. It carries the acceptance by value, the review's summary, `producer: correction`, the step record, the staged path, the published and replaced `release_id`s, the carried warnings, the deviations and the sha256 of the two derived `work/` files. The rows below are the keys an effect-scale correction adds. |
+| `correction.outcome` | Effect-scale only | `effect_scale_corrected`. |
+| `correction.table` | Effect-scale only | The reviewed table `opengwasdb rescale-effects` read, kept in the bundle, as `{path, sha256}`; the acceptance binds the same sha256. |
+| `correction.rescaled` | Effect-scale only | Each rescaled Analysis, in physical order: `analysis_id`, `basis`, `factor` and its scale columns `from` and `to`, as the engine recorded them in `provenance.effect_rescale`. |
+| `correction.read_back` | Effect-scale only | What the read-back compared: the acceptance's `windows`, the compared cells of rescaled Analyses by stored copy of the SE (`copies`: the Dense plane, the Overflow, the 5e-8 Top-Hit tiers, each Indexed Variant Subset), `rescaled_cells`, `unchanged_cells`, the tolerance `rtol`, `held_none`, the copies that hold no data of a rescaled Analysis and so were not required, `tier_rows_copying_their_association` (tier rows held to the associations they copy, at 1e-6 relative), and `notes`. |
+| `correction.validation` | Effect-scale only | Why no `validate` ran: the engine proved what it wrote and the registry checked the inventory, the rows and the record and read a sample back (owner, 12 Dec 2026). `status` and `warnings` are the replaced record's. |
+| `correction.bundle_analyses_sha256` | Effect-scale only | The bundle's `analyses.tsv` sha256 `before` and `after` its rescaled rows were corrected. |
+| `correction.unsettled` | Effect-scale only | Analyses whose scale the review left unsettled, named in the erratum, unchanged. The acceptance states it, empty or not. |
+| `correction.unrecorded_exclusions` | No | The reviewed opt-outs of per-variant N the release holds without recording them, each `{analysis_id, sample_size, reason}`. A correction carries the replaced record's through and checks each again. |
+| `correction.after_increments` | Effect-scale only | How many entries `increments` held when it published. While it still holds that many, the correction is the latest publisher of the derived `work/` files. |
+| `effect_scale_corrections` | No | Every effect-scale correction the Store's releases carry, oldest first, each `{release_id, replaced_release_id, table: {path, sha256}, rescaled, erratum, unsettled}`. Also in the completion register record, and carried by every later publication. A later Increment's row of a rescaled Analysis is read with the corrected scale columns it records, and a forced rebuild is refused while it is present. |
 | `acceptance` | No | The accepted bundle's Phase B acceptance evidence, kept apart from this run's findings (#195). See above for when `register` writes it. Absent when there is none to keep. |
 | `acceptance.recorded_at` | Yes, in the block | The candidate record's own `validated_at`. |
 | `acceptance.commit` | Yes, in the block | The commit the candidate record came from, or `null` when the file was untracked or modified since its last commit, so no commit describes it. |
@@ -986,6 +1003,23 @@ describes one check and cannot override the record: a record reads
 in its place is the "wrong answer that looks like a right answer" CONTRIBUTING
 names as the worst outcome.
 
+**An effect-scale correction's rows (#643, ADR 0046 §10).** A published bundle's
+`analyses.tsv` also changes when `pixi run publish-correction` publishes an
+effect-scale correction. For each Analysis the engine rescaled, the scale
+columns the bundle carries (`stored_effect_scale`, `original_effect_scale`,
+`original_sd`, `original_sd_method`, `sample_size_kind`, `n_cases`,
+`n_controls`) take the corrected values from the engine's record; every other
+cell and the header stay as they were. `original_sd_dispersion`, which the
+engine writes into the Store, is not a bundle column, and it is compared only
+where both tables hold it. The reviewed table the engine read is kept at
+`corrections/<name>.tsv`, with the engine's columns `analysis_id basis
+stored_effect_scale n_cases n_controls source reason`, and the acceptance
+binds it by sha256. `sidecars/sd_estimation.tsv` is left as the build
+recorded it: it says how each SD was estimated, and no reader takes a scale
+from it. The rows are written only after the corrected Store is in place
+(`register.complete_publication`, from the marker's `correction_work`), so a
+run stopped earlier leaves the bundle describing the release that serves.
+
 ## Increment Bundles
 
 A validated Reference-Completed Hybrid that completes its own Store may change
@@ -998,6 +1032,9 @@ stores/OGS-00011/increments/0001/
   increment.yaml       the declaration, the owner's acceptance, the publication
   analyses.tsv         the rows it adds, in the bundle's columns and order (absent when it only drops)
   sidecars/*.tsv       their evidence, each with the bundle's sidecar header
+  superseded/          the bundle's rows its replacements and re-admissions take the place of
+    analyses.tsv         byte for byte as the bundle held them, with its header
+    sidecars/*.tsv       their sidecar rows, likewise (only sidecars that held one)
   source-record.json   the owner-attested facts the published release did not record
 ```
 
@@ -1007,19 +1044,64 @@ it and folds it in (#560): its rows are appended to `analyses.tsv` (with
 becomes `exclude_from_build: true` with `inclusion_reason`
 `excluded: removed_in_increment_<nnnn>: <reason>`. `quality_checks.tsv` sets the
 drop's exclusion columns to `true` and `removed_in_increment_<nnnn>`, and
-`exclusions.tsv` gains its row. `source_readiness.tsv` is inventory-scoped and
+`exclusions.tsv` gains its row. A replaced or re-admitted Analysis's bundle row,
+and its rows in every sidecar, are taken out and its increment rows put in their
+place, after the kept rows in the increment's order, with `analysis_index`
+renumbered: one row per id, and a re-admitted row's exclusion reason never left
+beside it. Its old rows stay in the increment's `superseded/`. The not-imputed
+table keeps a replaced Analysis's entry, since it is still built, and a
+re-admitted one never had one. `source_readiness.tsv` is inventory-scoped and
 stays in the increment's directory, unfolded. `ogstores.increment.fold` is that
 fold, and is pure. Manifest Generation writes an increment, never over one past
 `candidate`:
 
 - `python3 -m manifest_generation.generate_candidate <id> --config <the bundle's own release config> --increment --reason … --selection <roster.tsv> [--require-added ID]`
   resolves and renders exactly the roster's Analyses (an `analysis_id` or
-  `accession` column; each a ready inventory row the bundle has never held);
+  `accession` column; each a ready inventory row the bundle has never held,
+  unless `--replacements <table>` or `--readmissions <table>` declares it, with
+  `--erratum-issue`/`--erratum-text` for replacements). A table has one row per
+  id (`analysis_id, fault, issue, repaired[, filter_evidence, maf_threshold,
+  info_score_threshold]`, `repaired` naming build inputs separated by commas,
+  and a floor column the reviewed floor the replacement moves to, with
+  `filter_evidence` its reason and `repaired` then possibly blank, or
+  `analysis_id, changed, evidence[, never_admitted]`), and rows that share every field become one
+  entry (`emit.read_declarations`). The emit writes the bundle's superseded rows
+  into `superseded/`, and lets a re-admitted row keep its own bundle row's
+  `checksum`;
+- a Shared Hybrid's (ADR 0046 §1, §2) adds `--collection-config <config>` once for each other
+  Source Collection it takes Analyses from. Each config declares `shared_hybrid: true` and
+  shares every setting of the bundle's own but its Source Collection, defaults and reviewed
+  per-Analysis tables (`candidate_workflow.shared_policy`; the Column Map is shared, as the
+  build reads every row through the parent's): a difference is refused, naming the setting.
+  The bundle's `release.yaml` must declare `shared_hybrid` with the configs' ancestry and
+  `policy_digest`, the digest of the shared policy (`generate-candidate --print-shared-declaration`
+  prints both for a config). A config whose shared policy has another digest is refused before
+  anything resolves, so every admission rule the generator has is pinned, not only those the
+  receipt contract records. Ids
+  whose files share a checksum are refused and sent to alias review, as the emit refuses
+  two increment rows with one checksum. Each collection the roster takes rows from records its
+  redistribution terms, and in a public Store only `permitted` enters (§6). Each roster id
+  comes from the one frozen inventory that holds it; an id two hold is refused;
 - `python3 -m manifest_generation.emit <id> --increment --from <dir> --selection <roster.tsv>`
   emits one rendered elsewhere, reconciled to the roster. A rendered `increment.yaml` with a
   `corrections` key refuses, and nothing is written (#626);
 - `python3 -m manifest_generation.emit <id> --increment --drop ID=REASON --reason …`
   writes a drop-only one.
+
+Every route that adds rows passes one check (`manifest_generation.resolution_agreement`),
+which `generation_rules.check_with_contract` runs on each open Increment: the emit, from
+generation or `--from`, holds the Increment it stages to it, and `bundle-check` a finished one.
+It reads the Store's receipt (`release.yaml` `source_snapshot.resolver_receipt`) and each
+receipt the Increment names, each only where its bytes are the recorded sha256, else the copy
+kept by content in a Resolution Area's `evidence/`. Each receipt's settings are read back from
+its own argv and contract and must give the digest it stored, by its own formula. Then each
+must agree with the Store's: the same settings and files; the same admission settings in the
+contract (`PINNED_CONTRACT_KEYS`); for a Shared Hybrid, the `shared_policy_digest` the Store
+pins, in its receipt or its `shared_hybrid.policy_digest`; for any other Store, the same Source
+Collection, by the Resolution Area its receipts name; and the same build, or two builds a review
+in `docs/data/reviewed-resolvers.json` names together, which the Increment declares as
+`resolver.build_review`. Generation runs the same comparisons first, before it resolves. A new
+candidate's `release.yaml` names the kept copy of its receipt.
 
 ### `increment.yaml`
 
@@ -1027,20 +1109,50 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
 |---|---|---|
 | `increment` | Yes | Its number, equal to the directory's. |
 | `store_id` | Yes | The bundle's id. |
-| `status` | Yes | `candidate` → `accepted` → `published`; `candidate` or `accepted` → `withdrawn`. A bundle has at most one open (`candidate` or `accepted`) increment, and its own Release Status stays `validated`. |
+| `status` | Yes | `candidate` → `accepted` → `published`; `candidate` or `accepted` → `withdrawn`. A bundle has at most one open (`candidate` or `accepted`) increment, and its own Release Status stays `validated`. An open increment's drops must be admitted Analyses, and each replacement or re-admission it declares must be carried as a row, whether or not it has an `analyses.tsv`. A withdrawn one keeps its shape checks, and its ids stay held, except the replacements and re-admissions it declared and carried and the adds a later verified publication admitted (`increment.admitted_later`); its drops are history. So a retry of it can publish (#626, #643). |
 | `reason` | Yes | Why the increment is made. |
 | `created_at` | Yes | When it was emitted. |
 | `generator` | When it adds rows | `commands` that produced it, in order, and the generator's `version`. |
-| `source_snapshot` | When it adds rows | The frozen Source Inventory and resolution receipt its rows came from, as in `release.yaml`. |
-| `resolver` | When generate-candidate wrote it | `argv`, `settings_digest`, `opengwasdb_version` and `opengwasdb_git_hash`, from the verified receipt's `resolver` block. |
+| `source_snapshot` | When it adds rows | The frozen Source Inventory and resolution receipt its rows came from, as in `release.yaml`. A Shared Hybrid's increment from several Source Collections records instead `shared_policy_digest`, the digest of the policy every collection shares (`candidate_workflow.shared_policy_digest` of the bundle's own config), and `sources`, one entry per collection it takes rows from: `source_collection_id`, `inventory_snapshot_id`, `inventory_tsv_sha256`, `preflight_report`, `resolver_receipt`, `resolver_receipt_sha256`, `resolver` (`argv`, `settings_digest`, `settings_formula`), `collection_policy_digest` (its own tables and defaults, `candidate_workflow.collection_policy`), `redistribution` (`terms`, `url`, `read_on`, `status`) and `rows`. `bundle-check` refuses a missing or extra key, a repeated collection, a count `sidecars/source_collections.tsv` does not match, in a public Store terms that are not `permitted`, a `read_on` after the increment's `created_at`, a Shared Hybrid's increment that adds rows without `sources`, and `sources` in a bundle whose `release.yaml` declares no `shared_hybrid` (ADR 0046 §2, §6). |
+| `resolver` | When generate-candidate wrote it | `argv`, `settings_digest`, `opengwasdb_version` and `opengwasdb_git_hash`, from the verified receipt's `resolver` block, with `settings_formula: 2` when the receipt's digest holds the settings only (ADR 0045, 27 December amendment). `build_review` is present when the build differs from the bundle receipt's: the review's `recorded` date and `sha256` in `docs/data/reviewed-resolvers.json`, and the `from` and `to` builds (`opengwasdb_version`, `opengwasdb_resolver_sha256`). `preflight_report` and `resolver_receipt` name kept copies under the Resolution Area's `evidence/<sha256><suffix>`, so a later resolve cannot change what the Increment recorded. An increment from several Source Collections records only `opengwasdb_version` and `opengwasdb_git_hash`, which every collection's receipt must share; each source's own `argv` and `settings_digest` are in its `source_snapshot.sources` entry. |
 | `selection` | When it adds rows | The roster its rows are reconciled to: `path`, `sha256` and `n`. |
 | `require_added` | No | Ids the increment must admit; ruling 6 names GCST90132314 for OGS-00011's first. |
 | `drops` | No | Each `{analysis_id, reason, defect}`: an Analysis the bundle admits, to remove. |
-| `erratum` | When a drop has `defect: true` | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005). |
+| `replacements` | No | Published Analyses rebuilt from a repaired source under their own ids (ADR 0046 §11). Each entry is `{fault, issue, repaired, analysis_ids}`: `repaired` names the build inputs the repair changed (`checksum`, a scale column, or a count column; see below), and `filter_evidence` says why whether a MAF or INFO filter applies changed, where it did. `moved_filters`, `{maf_threshold or info_score_threshold: new floor}`, declares a reviewed floor the replacement raises, with `filter_evidence` its reason; `repaired` may then be empty. One entry names one fault, so 70 replacements of two faults are two entries. Absent, not empty, when there are none. |
+| `readmissions` | No | Excluded audit rows the bundle never admitted, admitted now under their own ids (ADR 0046 §8). Each entry is `{changed, evidence, analysis_ids}`: what changed since the exclusion, and where its new evidence is. `never_admitted` says why release.yaml's mention of an id is not a removal, where it names one. Absent, not empty, when there are none. |
+| `erratum` | When a drop has `defect: true`, or it replaces | `{issue, text}`: a defect removal is a Release Erratum (ADR 0005), and every replacement is listed in one (ADR 0046 §11). |
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
-| `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). |
+| `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). The third outcome, `effect_scale_corrected`, is never declared here: it is its own release (ADR 0046 §10), published by `publish-correction` from a table kept under the bundle's `corrections/`. |
 | `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. When its fold changed the bundle's generated not-imputed declaration, `not_imputed: {sha256_before, removed, sha256_after}` too: the binding it replaced, the named Analyses its drops took out, and the binding it left (`null` once the last name went). The register record's `increments` entry carries the same; see [Not-imputed table](spec/store-release-workflow.md#not-imputed-table) (#618). |
+
+### An Increment's own `sidecars/not_imputed.json` and `sidecars/source_lifts.tsv`
+
+`not_imputed.json` is the Increment's own Observed-Only decisions: the names its collection's
+`release_policy.not_imputed` gives for the Analyses it builds, with their reasons. `bundle-check`
+refuses a name it does not build. Its plan passes the file to the completion as
+`--not-imputed`, in place of the parent's, and the fold adds the names to the bundle's table,
+adding `build.yaml`'s `not_imputed` binding where the bundle had none. The publication's
+not-imputed evidence then also carries `added`, and `sha256_before` is `null` where there was
+no table.
+
+`source_lifts.tsv` (also a bundle sidecar) lists each row whose file was lifted from GRCh37
+(ADR 0046 §3): `analysis_id`, `original_sha256`, `sha256` (the row's `checksum`),
+`chain_sha256`, `source_reference_sha256`, `target_reference_sha256`, `converter`,
+`rows_read`, `rows_lost`, `lost_by_reason` (canonical JSON, adding to `rows_lost`) and
+`receipt_sha256`, from the Acquisition Manifest's `lift` cell. The fold creates it where the
+bundle has none.
+
+### `sidecars/source_collections.tsv`
+
+A Shared Hybrid's increment from several Source Collections names each row's here:
+`analysis_id` and `source_collection_id`, one line per row of its `analyses.tsv`,
+admitted or refused. `bundle-check` refuses a row named twice or not at all, a
+name that is not a row, and a collection `source_snapshot.sources` does not list.
+Like `source_readiness.tsv` it stays in the increment and is never folded, so the
+Store's sources are the bundle's own and those its published increments name
+(`ogstores.increment.store_sources`). An increment from one Source Collection
+carries none.
 
 `content_sha256` is `ogstores.increment.content_sha256`: the sha256 of a
 path-sorted listing of `<sha256>  <relative path>` for every file of the
@@ -1103,14 +1215,77 @@ one open increment, on a validated Reference-Completed Hybrid; with the previous
 bundle given, a legal transition for each increment and none removed; at least
 one row in its `analyses.tsv`, in the bundle's columns, passing the bundle's
 Analysis and Quality Check rules, with strictly read `exclude_from_build` flags
-and ids new to the bundle and every earlier increment (a replace or re-admission
-is refused for now); its own `quality_checks.tsv` and `exclusions.tsv` where the
+and ids new to the bundle and every earlier increment, unless declared as a
+replacement or re-admission; its own `quality_checks.tsv` and `exclusions.tsv` where the
 bundle carries them; non-blank ancestry evidence for every row when the bundle
 carries `sidecars/ancestry.tsv`; drops of admitted Analyses only; `require_added`
 admitted; the acceptance bound to its ids and bytes; an attested
 `source-record.json` from `accepted` on; and, once published, its rows folded
 into `analyses.tsv` in its order, after every earlier increment's rows, and its
 drops excluded.
+
+**Replacements and re-admissions** (ADR 0046 §8, §11; #643). While the increment
+is open, each declared id has exactly one admitted row in its `analyses.tsv`,
+and is declared once, never also dropped. A replacement names an Analysis the
+bundle admits; a re-admission names an excluded audit row that was never
+admitted, so a row an increment dropped never comes back this way. Before
+increments existed, a published Analysis was removed by a forced rebuild, and
+only release.yaml's notes record it (OGS-00033's GCST90278111); a re-admission
+of an id release.yaml names is refused unless its entry's `never_admitted` says
+why the mention is no removal. A row refused
+at resolution fails the increment by name: a replacement never turns into a
+drop. So does an admitted replacement or re-admission whose own row in the
+increment's `sidecars/quality_checks.tsv` reports a failed check, whoever
+rendered it. A replacement keeps the Analysis: its identity (`analysis_id`,
+`source_analysis_id`), Trait (`source_label`, `analysis_label`,
+`trait_ontology_label`, `trait_ontology_id`, `trait_ontology_mapping_method`),
+publication (`publication_doi`, `publication_pmid`, `consortium`,
+`first_author`) and sample (`source_ancestry_label`, `sample_size_scope`,
+`analysis_group_id`) refuse, naming the column. A repair changes at least one
+build input, names each it changes in `repaired`, and changes each it names, so
+an unchanged source under an unchanged scale never publishes as a repair
+(`increment.REPLACEMENT_BUILD_INPUTS`): the source's `checksum`; the scale
+(`original_effect_scale`, `original_sd`, `original_sd_method`,
+`stored_effect_scale`); and the case counts (`n_cases`, `n_controls`,
+`sample_size_kind`, `sample_size`). The counts are case-count semantics only:
+`sample_size_kind` changes only to `case_control` with a corrected count, and
+`sample_size` only to the sum `n_cases + n_controls` of corrected counts, for
+the same sample. The resolved filters (`maf_threshold`,
+`info_score_threshold`) keep their values; a change in whether one applies (a
+number to `NaN`, or back) needs the entry's `filter_evidence`. A floor moves
+from one number to another only where the entry's `moved_filters` names that
+column and the new value, the new floor is above the old, and
+`filter_evidence` gives the reason (owner's decision, 27 December 2026; ADR
+0046 §11). That move is itself the replacement's change, so a replacement may
+keep its published source; a declared move the row does not make is refused.
+The reviewed floor reaches the row through
+`release_policy.maf_threshold_overrides`. The repair may
+also change the source file's other columns (`source_file`,
+`source_reader_capability`, `source_url`, `source_bundle_id`, `downloaded_file`,
+`checksum_algorithm`, `size_bytes`) and the resolution's (`assigned_ancestry`,
+`ancestry_assignment_method`, `imputation_score_*`, `inclusion_reason`). Any other column refuses until it is placed on one of
+these lists, `license`, `source_genome_build`, `p_value_test` and
+`sample_size_column_exclusion_reason` among them. `eaf_source`, whose allele
+frequencies the Analysis holds, is never changed by a replacement; a re-admission
+may set it. A blank cell, and a bundle without the column, mean the study's own
+(opengwasdb ADR 0123), so a replacement that writes `study` over a blank keeps
+it. The generator renders `reference_panel` for a source the LD panel's
+frequencies were filled into (#640), read from the `<id>.frequency.json` record
+beside it, and blank otherwise; the column appears when any row has the panel's.
+A bundle older than the column gains it from the first increment that carries
+it, last in that increment's header: the fold adds it to the bundle, blank for
+every older row, and increments published before it still check without it
+(`ogstores.increment.header_fits`). Publication reads a kept Analysis blank
+there as the published one (`amendment.increment_changes`). Every later increment carries it. Staging holds the build to the declaration: before any step runs, every
+replacement's `source_file` is hashed against its accepted sha256, whatever its
+`repaired` names, because the engine reads the file and does not hash it, and a
+file re-acquired at its path after acceptance would otherwise be built as the
+repair. One parallel pass over 1,120 OGS-00011 sources (444 GB) took 75 s, so
+additions and re-admissions are not hashed: their bytes at build time are not
+checked against their accepted checksum. After the splice the staged Store's own `analyses.tsv` must hold each
+replaced Analysis once, with the scale and count columns its repair named. `superseded/` must hold
+exactly the bundle's current rows for the declared ids (`ogstores.increment.superseded`).
+An increment that also declares `corrections` is refused.
 
 ADR 0045's amendment of 17 December 2026 (#625) records the conditions under which a future correction may keep its Store and Analysis IDs. Until #626 and #627 implement them, an increment with a `corrections` key fails the contract, whatever the key's value, and the checks above are otherwise unchanged. #627 adds one check here: the staged release's `release_id` is one the Store has never served, archived releases included.
 
@@ -1129,8 +1304,12 @@ The fold moves the replacement after the kept rows, renumbers `analysis_index`, 
 The increment route's republication carries every block the replaced record
 had, and appends to an `increments` list, one entry per publication:
 `increment`, `bundle`, `reason`, `release_id`, `source_release_id`,
-`source_fingerprint`, `increment_release_id`, `added`, `dropped` (each id and
-reason), `erratum`, `n_analyses_before`, `n_analyses_after`,
+`source_fingerprint`, `increment_release_id`, `added` (the splice's, as the
+Store's own lineage records it: replaced and re-admitted ids are in it, since
+the engine adds each anew), `dropped` (each declared drop's id and reason; a
+replaced id is not one), `erratum` (with `replaced`, every replaced id, when the increment
+replaces), `replaced` (each `{analysis_id, fault, issue}`) and `readmitted`
+(each `{analysis_id, changed, evidence}`) when declared, `n_analyses_before`, `n_analyses_after`,
 `n_variants_before`, `n_variants_after`, the count of rsID and `source_alid`
 changes, `accepted_warnings`, `steps` (each `{step, record, elapsed_s}`),
 `elapsed_s`, the splice's phase timings, `manifest_sha256`,
@@ -1248,7 +1427,7 @@ reason. The same reason is carried in the excluded `analyses.tsv` row's
 | `source_analysis_id` | No | Upstream analysis identifier. |
 | `study_design` | No | The frozen inventory's `study_design`. |
 | `category` | Yes | `ancestry`, `orientation`, `effect_scale`, `resolution`, `metadata`, or `store_composition`. |
-| `reason` | Yes | Controlled vocabulary: `resolution_failed`, `effect_consistency_refused` (the resolver measured the stored z against the source's own p-value and refused it, `diagnostics.effect_consistency.refused`; opengwasdb#510, [ADR 0069](https://github.com/opengwas/opengwasdb/blob/main/docs/adr/0069-refuse-an-effect-that-contradicts-its-sources-p-value.md); it is the reason a build's `effect_consistency=refused` error says to exclude by), `ancestry_unassigned`, `ancestry_not_eur`, `orientation_failure`, `sd_no_reference_resource_for_ancestry`, `sd_no_qualifying_evidence`, `sd_no_usable_sample_size`, `sd_failed`, `missing_sample_size`, `missing_case_control_counts`, `no_build_eligible_rows`, `effect_placeholder_rows` (a reviewed listing of Analyses whose source writes unestimated effects as a `±2.2e-308` placeholder with `standard_error` 0), or `not_maf_filtered` (an otherwise admissible Analysis with no applied MAF floor while `store_composition.require_maf_filtered` is on; [ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)). |
+| `reason` | Yes | Controlled vocabulary: `resolution_failed`, `effect_consistency_refused` (the resolver measured the stored z against the source's own p-value and refused it, `diagnostics.effect_consistency.refused`; opengwasdb#510, [ADR 0069](https://github.com/opengwas/opengwasdb/blob/main/docs/adr/0069-refuse-an-effect-that-contradicts-its-sources-p-value.md); it is the reason a build's `effect_consistency=refused` error says to exclude by), `ancestry_unassigned`, `ancestry_not_eur`, `orientation_failure` (also a panel-filled Analysis whose `release_policy.direction_checks` row is `failed`), `orientation_unreviewed` (category `orientation`: its frequencies are the LD panel's, so the engine cannot test its direction, and no `release_policy.direction_checks` row names the file it is resolved from; ADR 0046 §8, #643), `sd_no_reference_resource_for_ancestry`, `sd_no_qualifying_evidence`, `sd_no_usable_sample_size`, `sd_failed`, `missing_sample_size`, `missing_case_control_counts`, `no_build_eligible_rows`, `effect_placeholder_rows` (a reviewed listing of Analyses whose source writes unestimated effects as a `±2.2e-308` placeholder with `standard_error` 0), `hits_disagree_unreviewed` (category `resolution`: the Resolution Record says its Top Hits by beta/SE and by P disagree, its `detail` gives the record's `n_hits_z`, `n_hits_p`, `n_z_only_far`, `n_p_only_far` and `n_rows_scanned`, and no `release_policy.hits_decisions` row settles it; opengwasdb ADR 0124, #643), `hits_not_measured` (category `resolution`: the record lacks those counts and is not the record the published Analysis was admitted on, matched by `fingerprint_digest` against the Resolution Receipts the release and its Increments name; its `detail` names the build and the missing fields; #643), `reviewed_exclusion` (category `review`: `release_policy.reviewed_exclusions` lists it, the owner's removal, its `detail` the reason and the review that decided it; #643), or `not_maf_filtered` (an otherwise admissible Analysis with no applied MAF floor while `store_composition.require_maf_filtered` is on; [ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)). |
 | `detail` | No | The concrete evidence (assigned ancestry, gate reason, resolver error, missing field). |
 | `resolver_status` | No | The resolver record's status (`success`, `controlled_failure`, or `missing`). |
 | `exclude_from_build` | Yes | Always `true`; the exclusion is enforced at build time per [ADR 0025](adr/0025-registry-filters-excluded-analyses.md). |
@@ -1257,8 +1436,8 @@ Nine of these reasons are written by an exclusion Quality Check (see the
 [Quality Check sidecar](#quality-check-sidecar)): `no_build_eligible_rows`,
 `effect_placeholder_rows`, `orientation_failure`, the Assigned Ancestry check's
 `ancestry_unassigned` and `ancestry_not_eur`, and the four `sd_*` reasons. The
-other five are release policy, with no measurement to test:
-`resolution_failed` (no Resolution Record), `effect_consistency_refused` (a Resolution Record whose own measurement is a refusal, kept apart so a reviewer can exclude by it), `missing_sample_size` and
+other six are release policy, with no measurement to test:
+`resolution_failed` (no Resolution Record), `effect_consistency_refused` (a Resolution Record whose own measurement is a refusal, kept apart so a reviewer can exclude by it), `hits_disagree_unreviewed` (a disagreement the owner has not reviewed), `hits_not_measured` (a Resolution Record without the Top Hits counts: not measured is never a pass, and a hits decision does not admit it. Only the record the published Analysis was admitted on, by its fingerprint, stands without them; an older engine's record for an Analysis new to the Store is held), `missing_sample_size` and
 `missing_case_control_counts` (candidate-table metadata), and the Store
 Composition Rule's `not_maf_filtered` ([ADR 0033](adr/0033-shared-stores-admit-only-maf-filtered-analyses.md)).
 
@@ -1291,7 +1470,7 @@ The `<check>` column pairs follow the registry's order. The built-in checks are:
 |---|---|---|---|---|---|---|
 | `build_eligible_rows` | exclusion | `resolved` | the record's `diagnostics.build_eligible_rows` (rows with a finite effect and positive standard error, after any INFO and MAF floor); `unmeasured` when absent, `invalid` when not a non-negative integer | `1` (minimum rows) | fewer rows than the threshold | `no_build_eligible_rows` |
 | `effect_placeholder_rows` | exclusion | `resolved` | the reviewed `release_policy.effect_placeholder_exclusions` listing, because OpenGWASDB does not count placeholder rows yet (ADR 0036, clarified by #285); `_measured` is the listing's reason, or `not_listed` | none | the Analysis is listed | `effect_placeholder_rows` |
-| `eaf_orientation` | exclusion | `ancestry_read` | the record's `ancestry.eaf_orientation`, `gate_reason` and `eaf_orientation_r`; `passed` and `unverified` pass, no outcome is `unmeasured`, a value outside the vocabulary `invalid` | none | `eaf_orientation = failed` or `gate_reason = eaf_orientation` | `orientation_failure` |
+| `eaf_orientation` | exclusion | `ancestry_read` | the record's `ancestry.eaf_orientation`, `gate_reason` and `eaf_orientation_r`; `passed` and `unverified` pass, no outcome is `unmeasured`, a value outside the vocabulary `invalid`. For a panel-filled Analysis (`eaf_source = reference_panel`) the engine's `unverified` proves nothing, and its `release_policy.direction_checks` row for the file it is resolved from decides (ADR 0046 §8) | none | `eaf_orientation = failed` or `gate_reason = eaf_orientation`; for a panel-filled Analysis, a `failed` row, or no row for its file | `orientation_failure`, `orientation_unreviewed` |
 | `assigned_ancestry` | exclusion | `selection` | the record's `ancestry.assigned_ancestry` against the Selection's super-population (`release_policy.selection_superpopulation`, `EUR` for OGS-00011). A record showing no allele frequency (under a MAF request, `diagnostics.maf_rows_missing` equal to `canonical_rows_observed`, with `ancestry_sites` 0) is unmeasurable: with `release_policy.trust_source_ancestry_without_af` its Source Metadata Table `source_superpopulation` stands in, and matching the Selection is a `warning` result (Ancestry Assignment Method `source_trusted_no_af`, #287) | none | no assignment, or not a super-population code, or unmeasurable without the opt-in or a source super-population (`ancestry_unassigned`); a different super-population, measured or trusted (`ancestry_not_eur`) | `ancestry_unassigned`, `ancestry_not_eur` |
 | `phenotype_sd` | exclusion | `target_ancestry` | the record's `phenotype_sd` status, reason and estimate; `not_applicable` for `log_or`/`log_hazard`; a non-numeric estimate is `invalid` | none | not a positive finite estimate | `sd_no_qualifying_evidence`, `sd_no_reference_resource_for_ancestry`, `sd_no_usable_sample_size`, `sd_failed` |
 
@@ -1391,6 +1570,47 @@ the shared filter does not write, so the same files give the same bytes.
 | `suggestive_leads` | Yes | Suggestive leads kept. |
 | `qc_panel_rows` | Yes | Rows kept at QC-panel positions. |
 | `output_file`, `output_bytes`, `checksum_algorithm`, `checksum` | Yes | The filtered file, as the Acquisition Manifest records it. |
+
+### Source-repairs sidecar
+
+Path: `sidecars/source_repairs.tsv` (ADR 0046 §9, #643). One row per Analysis
+of the Selection whose file is a repaired copy, from its Acquisition Manifest
+lineage, named by the Store's `analysis_id`; written only when one is, so every
+other bundle carries what it did. `bundle.check()` holds each row to
+`analyses.tsv`: the Analysis is a row, named once, with a repair and the
+original's checksum, and `sha256` is that row's `checksum`. A row of a counted repair
+(`linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`) must
+record the `parameters` its copy was made with.
+
+An Increment carries the rows of its own Analyses that read a repaired copy,
+held to its rows the same way. Its fold appends them, and creates the file in a
+bundle that has none; a replaced Analysis's old row goes, so a replacement from
+an unrepaired source takes its Analysis out of the record. A repair published
+through an Increment therefore leaves the bundle as rebuildable as a fresh
+generation.
+A forced rebuild of a release that `opengwasdb rescale-effects` corrected by
+`linear_0_1` goes ahead only when the corrected Analysis's row reads the copy
+this sidecar names (`ogstores.amendment`): its file holds the 0/1 effects
+otherwise, and the rebuild would store SEs `1/(k(1-k))` times too small under
+the corrected labels. The copy's recorded case fraction must also be the one
+the row's `n_cases` and `n_controls` give: a copy made with other counts
+(GCST90029031's first, k 0.414 where the approved counts give 0.121) would
+store effects on another scale than the counts beside them. Manifest
+Generation makes the same comparison with `release_policy.effect_scale_decisions`
+before it resolves the Analysis. The gate holds each row only to the corrections
+that rescaled it: corrections are placed in publication order as the fold places
+them (`increment.correction_placements`), so a row an Increment published after
+a correction, such as a replacement of a rescaled Analysis with counts of its
+own, answers to the later corrections alone (`increment.row_publications`).
+
+| Field | Required | Description |
+|---|---:|---|
+| `analysis_id` | Yes | Registry Analysis ID matching `analyses.tsv`. |
+| `repair` | Yes | The repair (`source_repair.REPAIRS`): `se_from_p`, `se_from_p_single_cohort`, `per_genotype_sd`, `linear_0_1` or `neff_z_to_log_or`. |
+| `fault` | Yes | The reviewed fault it corrects. |
+| `original_sha256` | Yes | The original file's checksum. |
+| `sha256` | Yes | The repaired copy's checksum: the row's `checksum`. |
+| `parameters` | For the counted repairs: `linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised` and `per_genotype_sd_lmor` | What the copy was made with, one canonical JSON object from its Acquisition Manifest `repair_parameters`: `case_fraction`, and for `neff_z_to_log_or` also `neff_expected` (4Nk(1-k)). Blank for the other repairs. |
 
 ### General derivation sidecar
 

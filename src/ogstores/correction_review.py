@@ -35,8 +35,11 @@ records, apart from an owner-accepted `UnrecordedExclusion`, returned as a
 named deviation; the exclusion and quality sidecars agree. `judge_findings` accepts a
 validation warning only by its exact accepted message.
 
-It reads no Store file itself, and writes nothing. The physical facts the
-engine does not report, each Analysis's `sample_size` and scope, come from
+It writes nothing, and reads a Store's arrays itself only where the engine
+has no query for what an effect-scale review must see: a release's file
+inventory (`lstat`), a Top-Hit tier's rows for chosen Analyses, the
+Overflow's per-Analysis offsets and the variant positions (`read_back`).
+The physical facts the engine does not report, each Analysis's `sample_size` and scope, come from
 the release's own `analyses.tsv`, which the caller reads once
 (`publish_correction.physical_rows`).
 """
@@ -44,6 +47,9 @@ the release's own `analyses.tsv`, which the caller reads once
 from __future__ import annotations
 
 import hashlib
+import json
+import os
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -263,8 +269,12 @@ def _strings(value: Any, where: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def load_acceptance(path: Path | str) -> Acceptance:
-    """The acceptance record at `path`, read strictly: every key named, every value of its kind."""
+def load_acceptance(path: Path | str) -> Acceptance | RescaleAcceptance:
+    """The acceptance record at `path`, read strictly: every key named, every value of its kind.
+
+    Its `schema` says which producer it accepts: a completion and its splice links (`Acceptance`),
+    or an effect-scale correction (`RescaleAcceptance`, RESCALE_ACCEPTANCE_SCHEMA).
+    """
     path = Path(path)
     data = path.read_bytes()
     where = str(path)
@@ -272,6 +282,8 @@ def load_acceptance(path: Path | str) -> Acceptance:
         document = yaml.safe_load(data.decode("utf-8"))
     except (UnicodeDecodeError, yaml.YAMLError) as exc:
         raise _refuse(where, f"is not YAML: {exc}") from exc
+    if isinstance(document, Mapping) and document.get("schema") == RESCALE_ACCEPTANCE_SCHEMA:
+        return _load_rescale(path, data, document)
     doc = _keys(document, _ACCEPTANCE_KEYS, where, optional=frozenset({_UNRECORDED_KEY}))
     if doc["schema"] != ACCEPTANCE_SCHEMA:
         raise _refuse(f"{where}.schema", f"must be {ACCEPTANCE_SCHEMA!r}, not {doc['schema']!r}")
@@ -944,8 +956,1049 @@ def judge_findings(findings: Sequence[Mapping[str, Any]], accepted: Sequence[str
     return carried, refused
 
 
+# -- an effect-scale correction (ADR 0046 §10) -------------------------------------------------
+#
+# The third same-ID outcome. Its producer is `opengwasdb rescale-effects` (opengwasdb ADR 0122),
+# which writes a new release beside the published one, with each named Analysis's stored SE times
+# one factor and its scale columns corrected. The engine proves what it wrote (every rescaled shard
+# read back, every other file held to its size and time). The registry checks, without reading a
+# plane: the owner's acceptance, bound to the reviewed table the command read; the engine's own
+# record against that table; the release's rows against its parent's; one lineage step that
+# changes no membership; and a sample read back through the engine's query.
+
+#: The third outcome's name. `ogstores.correction` refuses it in an Increment's declaration.
+EFFECT_SCALE_CORRECTED: str = "effect_scale_corrected"
+#: The `analyses.tsv` columns `effect_scale_corrected` may change, and no other: the ones
+#: `opengwasdb rescale-effects` writes (engine `effect_rescale.SCALE_COLUMNS`). `sample_size` is
+#: not one, and the two other outcomes still change none of them.
+EFFECT_SCALE_COLUMNS: tuple[str, ...] = (
+    "stored_effect_scale", "original_effect_scale", "original_sd", "original_sd_method",
+    "original_sd_dispersion", "sample_size_kind", "n_cases", "n_controls",
+)
+#: The rescale acceptance record's schema name.
+RESCALE_ACCEPTANCE_SCHEMA: str = "ogstores-effect-rescale-acceptance-v1"
+_RESCALE_KEYS: frozenset[str] = frozenset({
+    "schema", "store_id", "reason", "approved", "registered", "parent", "candidate", "table", "erratum",
+    "unsettled", "read_back",
+})
+#: The Analyses whose scale the review has not settled: left as they are, and each named in the erratum. An
+#: empty list is stated, never assumed.
+_UNSETTLED_KEY: str = "unsettled"
+#: The regions the owner chose for the read-back, each `CHROM:START-END`: at least one.
+_READ_BACK_KEY: str = "read_back"
+_WINDOW = re.compile(r"^([^:\s]+):(\d+)-(\d+)$")
+#: The engine's command, as its lineage entry and record name it (engine `effect_rescale.COMMAND`).
+RESCALE_COMMAND: str = "opengwasdb rescale-effects"
+#: The engine's record of every rescale a release holds, on its root manifest (engine `effect_rescale.RECORD`).
+RESCALE_RECORD: str = "effect_rescale"
+#: The reviewed table `rescale-effects` reads (engine `effect_rescale.TABLE_COLUMNS`).
+RESCALE_TABLE_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "basis", "stored_effect_scale", "n_cases", "n_controls", "source", "reason",
+)
+_RESCALE_BASES: frozenset[str] = frozenset({"undo_sd", "linear_0_1", "label_only"})
+_RESCALE_LINE_KEYS: frozenset[str] = frozenset({
+    "analysis_id", "basis", "factor", "from", "to", "source", "reason", "opengwasdb_version", "at",
+})
+#: The longest region the read-back asks the engine for at once: a longer window is read in bands of this
+#: span, so what one band holds in memory stays bounded.
+READ_BACK_BAND_BP: int = 25_000
+#: The most bands the read-back asks for. Each band is one engine query of each release (and of a Hybrid's
+#: Dense Component), about 2 s of start-up apiece on OGS-00011 before any cell is read; this keeps the
+#: read-back within minutes.
+READ_BACK_MAX_BANDS: int = 64
+#: The Top-Hit tier the read-back reads (the 5e-8 tier, which every release with Top-Hit Index holds).
+READ_BACK_TOP_HIT_THRESHOLD: float = 5e-8
+#: The most associations of one engine answer the read-back decodes and compares at once, for an answer it
+#: cannot ask by region (`query-analysis --indexed-subset`): about a 25 kb band's worth on OGS-00011.
+READ_BACK_BATCH_ROWS: int = 250_000
+#: How many of a tier's rescaled rows the read-back holds to the associations they copy.
+READ_BACK_TIER_SAMPLE: int = 6
+#: How far a tier's SE and beta may sit from the association they copy: the engine's own `top_hits.se`
+#: tolerance, since the tier is written from the decoded plane bit for bit.
+TIER_COPY_RTOL: float = 1e-6
+#: At most this many engine queries run at once during the read-back.
+READ_BACK_WORKERS: int = 4
+#: How far a read-back SE or beta may sit from its parent's times the factor: twice the relative
+#: rounding of a `float16` SE, which the command rounds once more (ADR 0122).
+READ_BACK_RTOL: float = 2.0 ** -10
+
+
+@dataclass(frozen=True)
+class RescaleAcceptance:
+    """The owner's acceptance of one effect-scale correction (`load_acceptance`, RESCALE_ACCEPTANCE_SCHEMA).
+
+    `table` is the reviewed table `rescale-effects` read, as a path inside the Release Bundle and the
+    sha256 of its bytes (`table_file`).
+    """
+
+    path: Path
+    sha256: str
+    store_id: str
+    reason: str
+    approved: Mapping[str, Any]
+    registered: Release
+    parent: Release
+    candidate: Release
+    table_path: str
+    table_sha256: str
+    erratum: str
+    unsettled: tuple[str, ...]
+    read_back: tuple[str, ...]
+    outcome: str = EFFECT_SCALE_CORRECTED
+
+    def table_file(self, bundle_root: Path) -> File:
+        """The table, which the bundle keeps: a relative path that stays inside `bundle_root`."""
+        relative = Path(self.table_path)
+        where = (bundle_root / relative).resolve()
+        if relative.is_absolute() or not where.is_relative_to(bundle_root.resolve()) or not where.is_file():
+            raise CorrectionReviewRefused(
+                f"the accepted table {self.table_path} is not a file inside the bundle {bundle_root}: the reviewed "
+                "table is kept in the Release Bundle")
+        return File(where, self.table_sha256)
+
+    def record(self) -> dict[str, Any]:
+        """What a Validation Record keeps of the acceptance, by value."""
+        def release(r: Release) -> dict[str, Any]:
+            return r.identity()
+
+        return {
+            "acceptance": {"path": str(self.path), "sha256": self.sha256},
+            "outcome": self.outcome,
+            "reason": self.reason,
+            "approved": dict(self.approved),
+            "registered": release(self.registered),
+            "parent": release(self.parent),
+            "candidate": release(self.candidate),
+            "erratum": self.erratum,
+            _UNSETTLED_KEY: list(self.unsettled),
+            _READ_BACK_KEY: list(self.read_back),
+        }
+
+
+def _load_rescale(path: Path, data: bytes, document: Any) -> RescaleAcceptance:
+    where = str(path)
+    doc = _keys(document, _RESCALE_KEYS, where)
+    approved = _keys(doc["approved"], frozenset({"by", "at", "where"}), f"{where}.approved")
+    for key in ("by", "at", "where"):
+        _text(approved[key], f"{where}.approved.{key}")
+    table = _keys(doc["table"], _FILE_KEYS, f"{where}.table")
+    unsettled = doc[_UNSETTLED_KEY]
+    unsettled = () if unsettled == [] else _strings(unsettled, f"{where}.{_UNSETTLED_KEY}")
+    if len(set(unsettled)) != len(unsettled):
+        raise _refuse(f"{where}.{_UNSETTLED_KEY}", "names an Analysis twice")
+    erratum = _text(doc["erratum"], f"{where}.erratum")
+    unnamed = [aid for aid in unsettled if aid not in erratum]
+    if unnamed:
+        raise _refuse(f"{where}.erratum", f"does not name the unsettled {', '.join(unnamed)}: the Release Erratum "
+                                          "lists every Analysis left on a scale the review could not settle")
+    windows = doc[_READ_BACK_KEY]
+    windows = () if windows == [] else _strings(windows, f"{where}.{_READ_BACK_KEY}")
+    if not windows:
+        raise _refuse(f"{where}.{_READ_BACK_KEY}", "names no region: the owner chooses where the read-back looks")
+    for window in windows:
+        match = _WINDOW.match(window)
+        if match is None or int(match.group(2)) > int(match.group(3)):
+            raise _refuse(f"{where}.{_READ_BACK_KEY}", f"{window!r} is not CHROM:START-END")
+    if len(_bands(windows)) > READ_BACK_MAX_BANDS:
+        raise _refuse(f"{where}.{_READ_BACK_KEY}", f"the regions span {len(_bands(windows))} bands of "
+                      f"{READ_BACK_BAND_BP // 1000} kb, more than {READ_BACK_MAX_BANDS}: name narrower regions")
+    return RescaleAcceptance(
+        path=path.resolve(),
+        sha256=hashlib.sha256(data).hexdigest(),
+        store_id=_text(doc["store_id"], f"{where}.store_id"),
+        reason=_text(doc["reason"], f"{where}.reason"),
+        approved=dict(approved),
+        registered=_release(doc["registered"], f"{where}.registered"),
+        parent=_release(doc["parent"], f"{where}.parent"),
+        candidate=_release(doc["candidate"], f"{where}.candidate"),
+        table_path=_text(table["path"], f"{where}.table.path"),
+        table_sha256=_sha256(table["sha256"], f"{where}.table.sha256"),
+        erratum=erratum,
+        unsettled=tuple(unsettled),
+        read_back=tuple(windows),
+    )
+
+
+def rescale_table(table: File) -> dict[str, dict[str, str]]:
+    """The accepted table's rows by Analysis id, from its accepted bytes: the engine's columns, each id once."""
+    import csv
+    import io
+
+    try:
+        text = table.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CorrectionReviewRefused(f"the table {table.path} is not UTF-8: {exc}") from exc
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
+    if tuple(reader.fieldnames or ()) != RESCALE_TABLE_COLUMNS:
+        raise CorrectionReviewRefused(
+            f"the table {table.path} has columns {reader.fieldnames}, not {list(RESCALE_TABLE_COLUMNS)}")
+    rows: dict[str, dict[str, str]] = {}
+    for row in reader:
+        values = {key: (value or "").strip() for key, value in row.items()}
+        if not values["analysis_id"] or values["analysis_id"] in rows:
+            raise CorrectionReviewRefused(f"the table {table.path} has a blank id or names {values['analysis_id']!r} twice")
+        rows[values["analysis_id"]] = values
+    if not rows:
+        raise CorrectionReviewRefused(f"the table {table.path} names no Analysis")
+    return rows
+
+
+@dataclass(frozen=True)
+class RescaleReview:
+    """What `review_rescale` verified: the candidate's identity and map, and the engine's new lines by id."""
+
+    candidate: dict[str, Any]
+    identity: dict[str, Any]
+    map: list[str]
+    infos: dict[str, dict[str, Any]]
+    lines: dict[str, Mapping[str, Any]]
+
+    @property
+    def factors(self) -> dict[str, float]:
+        return {aid: float(line["factor"]) for aid, line in self.lines.items()}
+
+    def summary(self) -> list[dict[str, Any]]:
+        """Each rescaled Analysis, its basis, factor and scale columns before and after, in physical order."""
+        order = {aid: i for i, aid in enumerate(self.map)}
+        return [{"analysis_id": aid, "basis": line["basis"], "factor": float(line["factor"]),
+                 "from": dict(line["from"]), "to": dict(line["to"])}
+                for aid, line in sorted(self.lines.items(), key=lambda item: order[item[0]])]
+
+
+def _rescale_line_problems(line: Any) -> list[str]:
+    """Why `line` is not one `rescale-effects` writes; empty when it is (engine `effect_rescale._is_line`)."""
+    if not isinstance(line, Mapping) or set(line) != _RESCALE_LINE_KEYS:
+        return [f"{line!r:.160} is not a line {RESCALE_COMMAND} writes, with exactly {sorted(_RESCALE_LINE_KEYS)}"]
+    problems: list[str] = []
+    factor = line["factor"]
+    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not 0 < factor < float("inf"):
+        problems.append(f"its factor {factor!r} is not a positive finite number")
+    if line["basis"] not in _RESCALE_BASES:
+        problems.append(f"its basis {line['basis']!r} is none of {sorted(_RESCALE_BASES)}")
+    elif line["basis"] == "label_only" and factor != 1.0:
+        problems.append(f"a label_only correction has factor 1, not {factor!r}")
+    for side in ("from", "to"):
+        if not isinstance(line[side], Mapping) or set(line[side]) != set(EFFECT_SCALE_COLUMNS):
+            problems.append(f"its {side!r} is not the scale columns {list(EFFECT_SCALE_COLUMNS)}")
+    for key in ("analysis_id", "source", "reason", "opengwasdb_version", "at"):
+        if not isinstance(line[key], str) or not line[key]:
+            problems.append(f"its {key} is {line[key]!r}, not a non-empty string")
+    return problems
+
+
+def rescale_lines(candidate: Mapping[str, Any], parent: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The lines of the candidate's `provenance.effect_rescale` that its parent does not hold.
+
+    The engine appends a run's lines after those the release already records, so the parent's
+    lines must be the record's first ones, unchanged. A missing record, or one not in the
+    engine's shape, refuses: the factor is read from the engine, never typed or derived here.
+    """
+    record = (candidate.get("provenance") or {}).get(RESCALE_RECORD)
+    if record is None:
+        raise CorrectionReviewRefused(
+            f"the candidate carries no provenance.{RESCALE_RECORD}: it is not a release {RESCALE_COMMAND} wrote, "
+            "and its factors cannot be read")
+    if (not isinstance(record, Mapping) or set(record) != {"command", "analyses"}
+            or record["command"] != RESCALE_COMMAND or not isinstance(record["analyses"], list)):
+        raise CorrectionReviewRefused(
+            f"the candidate's provenance.{RESCALE_RECORD} is {record!r:.200}, not the record {RESCALE_COMMAND} writes")
+    held = ((parent.get("provenance") or {}).get(RESCALE_RECORD) or {}).get("analyses") or []
+    lines = record["analyses"]
+    if lines[:len(held)] != list(held):
+        raise CorrectionReviewRefused(
+            f"the candidate's provenance.{RESCALE_RECORD} does not begin with its parent's {len(held)} line(s): a "
+            "rescale adds lines, and never changes or drops one")
+    new = lines[len(held):]
+    problems = [f"provenance.{RESCALE_RECORD} line {len(held) + i}: {p}"
+                for i, line in enumerate(new) for p in _rescale_line_problems(line)]
+    if problems:
+        raise CorrectionReviewRefused("; ".join(problems[:10]))
+    return new
+
+
+def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str, Mapping[str, str]]) -> list[str]:
+    """Where the engine's new lines and the accepted table disagree: the ids, and each line's basis, target
+    scale, counts, source and reason. A blank count in the table is the one the release already held."""
+    named = Counter(str(line["analysis_id"]) for line in lines)
+    found = [f"the engine's record names {aid} {n} times in one run" for aid, n in sorted(named.items()) if n > 1]
+    extra, absent = sorted(set(named) - set(table)), sorted(set(table) - set(named))
+    if extra:
+        found.append(f"the engine's record rescaled {extra[:10]}, which the accepted table does not name")
+    if absent:
+        found.append(f"the accepted table names {absent[:10]}, which the engine's record did not rescale")
+    for line in lines:
+        row = table.get(str(line["analysis_id"]))
+        if row is None:
+            continue
+        aid, after = line["analysis_id"], line["to"]
+        expected = {
+            "basis": (line["basis"], row["basis"]),
+            "stored_effect_scale": (after["stored_effect_scale"], row["stored_effect_scale"]),
+            "n_cases": (after["n_cases"], row["n_cases"] or line["from"]["n_cases"]),
+            "n_controls": (after["n_controls"], row["n_controls"] or line["from"]["n_controls"]),
+            "source": (line["source"], row["source"]),
+            "reason": (line["reason"], row["reason"]),
+        }
+        found += [f"{aid}: the engine's record has {field} {recorded!r}, the accepted table {accepted!r}"
+                  for field, (recorded, accepted) in expected.items() if recorded != accepted]
+    return found
+
+
+def _rescale_lineage_errors(candidate: Mapping[str, Any], parent: Mapping[str, Any], parent_fingerprint: Any,
+                            n_analyses: int) -> list[str]:
+    """The candidate's lineage is its parent's with exactly one `rescale-effects` step after it, keeping
+    every Analysis: a rescale stands alone (ADR 0046 §10), never beside an Increment or another change."""
+    held = (parent.get("provenance") or {}).get("lineage") or []
+    lineage = (candidate.get("provenance") or {}).get("lineage")
+    if not isinstance(lineage, list) or len(lineage) != len(held) + 1 or lineage[:-1] != list(held):
+        steps = [e.get("tool") for e in lineage[len(held):]] if isinstance(lineage, list) else lineage
+        return [f"the candidate's lineage is not its parent's with one {RESCALE_COMMAND} step after it: it adds "
+                f"{steps!r}"]
+    last = lineage[-1]
+    if not isinstance(last, Mapping):
+        return [f"the candidate's last lineage entry is {last!r}"]
+    found: list[str] = []
+    if last.get("tool") != RESCALE_COMMAND:
+        found.append(f"the candidate's last lineage step is {last.get('tool')!r}, not {RESCALE_COMMAND}")
+    if last.get("source_release_id") != parent.get("release_id"):
+        found.append(f"the candidate was rescaled from {last.get('source_release_id')!r}, not the live Store "
+                     f"{parent.get('release_id')!r}")
+    if dict(last.get("source_fingerprint") or {}) != dict(parent_fingerprint or {}):
+        found.append("the candidate's lineage records another fingerprint for its parent than the live Store's")
+    if last.get("added") or last.get("dropped") or last.get("increment_release_id") is not None:
+        found.append(f"the candidate's last step adds {last.get('added')!r}, drops {last.get('dropped')!r} or names "
+                     f"Increment {last.get('increment_release_id')!r}: an effect-scale correction stands alone "
+                     "(ADR 0046 §10), and an Increment is its own release")
+    if not last.get("n_analyses_before") == last.get("n_analyses_after") == n_analyses:
+        found.append(f"the candidate's last step records {last.get('n_analyses_before')!r} Analyses before and "
+                     f"{last.get('n_analyses_after')!r} after, not {n_analyses} both")
+    return found
+
+
+def review_rescale(acceptance: RescaleAcceptance, table: File, *, live: Path, staged: Path,
+                   runner: Runner | None = None) -> RescaleReview:
+    """Hold the live Store and the staged rescaled release to `acceptance` and its table.
+
+    Each release is read once, through `opengwasdb info --fingerprint --analysis-map`, side by
+    side; no content digest is taken, so no plane is read (the owner's ruling of 12 Dec 2026 on a
+    targeted repair: the file inventory, the rules that read what was written, and a read-back).
+    Raises `CorrectionReviewRefused` naming every disagreement found.
+    """
+    accepted = rescale_table(table)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {what: pool.submit(_info, path, what, runner) for what, path in
+                   (("live Store", live), ("candidate", staged))}
+        parent, candidate = futures["live Store"].result(), futures["candidate"].result()
+    found = [*_identity_errors(parent, acceptance.parent, "live Store"),
+             *_identity_errors(candidate, acceptance.candidate, "candidate")]
+    for what, info in (("live Store", parent), ("candidate", candidate)):
+        if info.get("store_id") != acceptance.store_id:
+            found.append(f"the {what} is Store {info.get('store_id')!r}, not {acceptance.store_id}")
+        if info.get("completion_state") != REFERENCE_COMPLETED:
+            # A correction replaces the completion phase's Store; an Observed-Only one is a build phase's.
+            found.append(f"the {what} is {info.get('completion_state')!r}, not Reference-Completed: an effect-scale "
+                         "correction replaces a Reference-Completed Store only")
+    if candidate.get("format_version") != parent.get("format_version"):
+        found.append(f"the candidate is format {candidate.get('format_version')!r}, not the live Store's "
+                     f"{parent.get('format_version')!r}")
+    if candidate.get("release_id") == parent.get("release_id"):
+        found.append("the candidate reuses its parent's release_id; a correction is a fresh release")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    ids = map_ids(parent, "live Store")
+    check_map(map_ids(candidate, "candidate"), ids, "candidate")
+    found += _rescale_lineage_errors(candidate, parent, parent.get("fingerprint"), len(ids))
+    others = {key for info in (parent, candidate) for key in (info.get("provenance") or {})} - {"lineage", RESCALE_RECORD}
+    moved = sorted(key for key in others if (parent.get("provenance") or {}).get(key)
+                   != (candidate.get("provenance") or {}).get(key))
+    if moved:
+        found.append(f"the candidate's provenance {moved} differs from its parent's: an effect-scale correction "
+                     "writes only its lineage step and its own record, and stands alone (ADR 0046 §10)")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    lines = rescale_lines(candidate, parent)
+    found += rescale_record_errors(lines, accepted)
+    unheld = sorted(set(accepted) - set(ids))
+    if unheld:
+        found.append(f"the accepted table names {unheld[:10]}, which the live Store does not hold")
+    unsettled = set(acceptance.unsettled)
+    if unsettled - set(ids) or unsettled & set(accepted):
+        found.append(f"the erratum's unsettled Analyses {sorted(unsettled)[:10]} must be held by the Store and left "
+                     "out of the table")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    return RescaleReview(candidate=candidate, identity=acceptance.candidate.identity(), map=ids,
+                         infos={"parent": parent, "candidate": candidate},
+                         lines={str(line["analysis_id"]): line for line in lines})
+
+
+#: A release's own `analyses.tsv`: its header, and its rows by Analysis id (`publish_correction.physical_table`).
+PhysicalTable = tuple[Sequence[str], Mapping[str, Mapping[str, str]]]
+
+
+def rescale_row_errors(parent: PhysicalTable, candidate: PhysicalTable, review: RescaleReview) -> list[str]:
+    """Where the rescaled release's `analyses.tsv` differs from its parent's other than as the engine's record says.
+
+    The header is the parent's, with any scale column it lacked appended in the engine's order, as
+    the engine appends a column (engine `model.analyses.write_analysis_columns`). A rescaled row's
+    scale columns are its line's `to`, after a `from` that is the parent's; every other cell, and
+    every cell of every other Analysis, is the parent's, and an appended column is blank there.
+    """
+    (parent_header, parent_rows), (header, rows) = parent, candidate
+    expected_header = [*parent_header, *(c for c in EFFECT_SCALE_COLUMNS if c not in parent_header)]
+    if list(header) != expected_header:
+        extra = [c for c in header if c not in expected_header]
+        return [f"the candidate's analyses.tsv header is not its parent's with only the scale columns the engine "
+                f"writes appended: it adds {extra or 'them in another order'} and lacks "
+                f"{[c for c in expected_header if c not in header]}"]
+    if sorted(rows) != sorted(review.map) or sorted(parent_rows) != sorted(review.map):
+        return ["the analyses.tsv of the candidate or its parent does not hold the Analyses its Analysis map names"]
+    found: list[str] = []
+    for aid in review.map:
+        before, after, line = parent_rows[aid], rows[aid], review.lines.get(aid)
+        for column in header:
+            held = before.get(column, "") or ""
+            if line is not None and column in EFFECT_SCALE_COLUMNS:
+                if held != line["from"][column]:
+                    found.append(f"{aid}'s {column} is {held!r} in the parent, but the engine's record says it "
+                                 f"was {line['from'][column]!r}")
+                wanted = line["to"][column]
+            else:
+                wanted = held
+            if (after.get(column, "") or "") != wanted:
+                found.append(f"{aid}'s {column} is {after.get(column)!r} in the candidate, not {wanted!r}: an "
+                             f"effect-scale correction changes only the scale columns of the Analyses it names")
+    return found
+
+
+#: The completion state both releases of an effect-scale correction must report.
+REFERENCE_COMPLETED: str = "reference_completed"
+
+# -- what was written: the file inventory --------------------------------------------------------
+
+#: A release's files: each path inside it, with its size and modification time (ns).
+Inventory = Mapping[str, tuple[int, int]]
+
+
+def inventory(store: Path) -> dict[str, tuple[int, int]]:
+    """Every file and link of `store`, by `lstat` alone: no byte of a plane is read."""
+    found: dict[str, tuple[int, int]] = {}
+    for directory, dirs, files in os.walk(store):
+        for name in (*files, *(d for d in dirs if os.path.islink(os.path.join(directory, d)))):
+            path = os.path.join(directory, name)
+            st = os.lstat(path)
+            found[os.path.relpath(path, store).replace(os.sep, "/")] = (st.st_size, st.st_mtime_ns)
+    return found
+
+
+def rescale_writes(path: str) -> bool:
+    """Whether `rescale-effects` may rewrite this file (engine `effect_rescale._metadata_files`, `SeArray.files`).
+
+    Each manifest and `analyses.tsv`, the overview, each Indexed Variant Subset's attributes (which name the
+    release), and the chunks of every SE array: `se`, a residual plane's `se_*`, or a `beta`.
+    """
+    parts = path.split("/")
+    if "data.zarr" not in parts:
+        return parts[-1] in ("manifest.json", "analyses.tsv") or path == "overview.html"
+    inside = parts[parts.index("data.zarr") + 1:]
+    if len(inside) == 3 and inside[0] == "indexed_subsets" and inside[2] == "zarr.json":
+        return True
+    return any(leaf == "c" and (array in ("se", "beta") or array.startswith("se_"))
+               for array, leaf in zip(inside, inside[1:]))
+
+
+def inventory_errors(parent: Inventory, candidate: Inventory) -> list[str]:
+    """How the candidate's files differ from the live Store's other than as `rescale-effects` writes them.
+
+    The engine copies the live release and rewrites only `rescale_writes` files; every other file keeps
+    its size and time. A file the live Store holds and the candidate lacks (say, an Indexed Variant
+    Subset added after the copy) would be lost by the publication, and refuses.
+    """
+    found: list[str] = []
+    lacks = sorted(set(parent) - set(candidate))
+    if lacks:
+        found.append(f"the candidate lacks {len(lacks)} file(s) the live Store holds: {lacks[:10]}")
+    added = sorted(f for f in set(candidate) - set(parent) if not rescale_writes(f))
+    if added:
+        found.append(f"the candidate adds {len(added)} file(s) rescale-effects never writes: {added[:10]}")
+    changed = sorted(f for f in set(parent) & set(candidate) if parent[f] != candidate[f] and not rescale_writes(f))
+    if changed:
+        found.append(f"the candidate changes {len(changed)} files rescale-effects never writes: {changed[:10]}")
+    return found
+
+
+# -- what was written: the read-back -----------------------------------------------------------
+
+_VALUES: tuple[str, ...] = ("z", "se", "beta", "eaf")
+_NUMBERS: dict[Any, float] = {None: float("nan"), "Infinity": float("inf"), "-Infinity": float("-inf"),
+                              "NaN": float("nan")}
+#: The copies of the SE a read-back must reach, as the report names them.
+PLANE, OVERFLOW, TOP_HITS = "the Dense plane", "the Overflow", "the Top-Hit tier"
+
+
+def _subset_copy(name: str) -> str:
+    return f"the Indexed Variant Subset {name}"
+
+
+def _columns(rows: Any, where: str) -> dict[str, Any]:
+    """One engine answer as columns: the cell's keys and its values, `null` and the infinities as floats."""
+    # The registry reads a Store through the engine's commands (ADR 0023); this Python walk over their JSON stays.
+    import numpy as np
+
+    if not isinstance(rows, list):
+        raise CorrectionReviewRefused(f"the read-back {where} did not answer a list of associations")
+    try:
+        columns = {key: np.fromiter((r[key] for r in rows), dtype=np.int64, count=len(rows))
+                   for key in ("variant_index", "analysis_index")}
+        for key in _VALUES:
+            columns[key] = np.fromiter((_NUMBERS[v] if v is None or isinstance(v, str) else v
+                                        for v in (r.get(key) for r in rows)), dtype=float, count=len(rows))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CorrectionReviewRefused(f"the read-back {where} answered an association the registry cannot read: "
+                                      f"{exc!r}") from exc
+    return columns
+
+
+@dataclass
+class _Compared:
+    """What one comparison saw: the compared cells of each declared Analysis (by analysis_index), the compared
+    cells of the others, and the problems."""
+
+    declared: Any
+    unchanged: int
+    problems: list[str]
+    #: How many associations the parent answered: whether the copy holds anything for what was asked.
+    parent_rows: int = 0
+
+
+def _compare(before: Mapping[str, Any], after: Mapping[str, Any], factor: Any, ids: Sequence[str],
+             where: str) -> _Compared:
+    """Hold one answer of the candidate to its parent's, every cell at once.
+
+    A rescaled Analysis's Z and EAF are its parent's and its SE and beta its parent's times its factor,
+    to READ_BACK_RTOL; every cell of every other Analysis is its parent's. Both must hold the same cells.
+    """
+    import numpy as np
+
+    n = len(ids)
+    empty = np.zeros(n, dtype=np.int64)
+    for side, cols in (("parent", before), ("candidate", after)):
+        index = cols["analysis_index"]
+        if len(index) and (index.min() < 0 or index.max() >= n):
+            return _Compared(empty, 0, [f"the read-back of {where} names an analysis_index outside the map "
+                                        f"in the {side}'s answer"], len(before["analysis_index"]))
+    order_b = np.lexsort((before["analysis_index"], before["variant_index"]))
+    order_a = np.lexsort((after["analysis_index"], after["variant_index"]))
+    keys_b = (before["variant_index"][order_b], before["analysis_index"][order_b])
+    keys_a = (after["variant_index"][order_a], after["analysis_index"][order_a])
+    if len(order_a) != len(order_b) or not (np.array_equal(keys_a[0], keys_b[0])
+                                            and np.array_equal(keys_a[1], keys_b[1])):
+        return _Compared(empty, 0, [f"the read-back of {where} returns {len(order_a)} associations from the "
+                                    f"candidate and {len(order_b)} from its parent, not the same ones"], len(order_b))
+    b = {k: before[k][order_b] for k in _VALUES}
+    a = {k: after[k][order_a] for k in _VALUES}
+    analysis = keys_a[1]
+    f = factor[analysis]
+    declared = ~np.isnan(f)
+
+    def same(x: Any, y: Any) -> Any:
+        return (x == y) | (np.isnan(x) & np.isnan(y))
+
+    bad = ~same(b["z"], a["z"]) | ~same(b["eaf"], a["eaf"])
+    for key in ("se", "beta"):
+        old, new = b[key], a[key]
+        want = old * np.where(declared, f, 1.0)
+        with np.errstate(invalid="ignore"):
+            close = np.abs(new - want) <= np.maximum(READ_BACK_RTOL * np.abs(want), 2.0 ** -24)
+        scaled = same(want, new) | (np.isfinite(old) & np.isfinite(new) & close)
+        bad |= np.where(declared, ~scaled, ~same(old, new))
+    problems = []
+    for i in np.flatnonzero(bad)[:10]:
+        aid = ids[int(analysis[i])]
+        said = ", ".join(f"{k} {a[k][i]!r} (parent {b[k][i]!r})" for k in _VALUES)
+        problems.append(f"the read-back of {where}: {aid} at variant {int(keys_a[0][i])}: {said}"
+                        + (f", factor {f[i]!r}" if declared[i] else ", unchanged Analysis"))
+    if int(bad.sum()) > 10:
+        problems.append(f"the read-back of {where}: and {int(bad.sum()) - 10} more cells")
+    seen = np.isfinite(a["se"]) & ~bad
+    return _Compared(np.bincount(analysis[seen & declared], minlength=n), int((seen & ~declared).sum()), problems,
+                     len(order_b))
+
+
+def _stream_compare(commands: Sequence[list[str]], factor: Any, ids: Sequence[str], where: str,
+                    runner: Runner | None) -> _Compared:
+    """`_compare` over two engine answers read as streams, both in step, READ_BACK_BATCH_ROWS at a time.
+
+    Both releases answer the same question in the same order, so batch k of one holds the
+    associations of batch k of the other; the registry never holds a whole answer.
+    """
+    import itertools
+
+    import numpy as np
+
+    from ogstores.store_info import stream_engine
+
+    total = _Compared(np.zeros(len(ids), dtype=np.int64), 0, [], 0)
+    try:
+        with stream_engine(commands[0], runner) as before, stream_engine(commands[1], runner) as after:
+            for old, new in itertools.zip_longest(_json_batches(before, READ_BACK_BATCH_ROWS, where),
+                                                  _json_batches(after, READ_BACK_BATCH_ROWS, where)):
+                if old is None or new is None:
+                    total.problems.append(f"the read-back of {where}: the candidate and its parent answer "
+                                          "different numbers of associations")
+                    break
+                part = _compare(_columns(old, where), _columns(new, where), factor, ids, where)
+                total.declared = total.declared + part.declared
+                total.unchanged += part.unchanged
+                total.parent_rows += part.parent_rows
+                total.problems += part.problems
+                if len(total.problems) >= 10:
+                    break
+    except ValueError as exc:
+        raise CorrectionReviewRefused(f"the read-back of {where} failed: {exc}") from exc
+    return total
+
+
+def _json_batches(stream: Any, size: int, where: str) -> Any:
+    """The objects of the JSON list `stream` holds, `size` at a time, decoded as the text arrives."""
+    decoder = json.JSONDecoder()
+    buffer, at, opened, batch = "", 0, False, []
+
+    def more() -> bool:
+        nonlocal buffer, at
+        chunk = stream.read(1 << 20)
+        buffer, at = buffer[at:] + chunk, 0
+        return bool(chunk)
+
+    while True:
+        while at < len(buffer) and buffer[at] in " \t\r\n,"[: 4 if not opened else 5]:
+            at += 1
+        if at == len(buffer):
+            if not more():
+                raise CorrectionReviewRefused(f"the read-back of {where}: the engine's answer ended before its list did")
+            continue
+        if not opened:
+            if buffer[at] != "[":
+                raise CorrectionReviewRefused(f"the read-back of {where}: the engine did not answer a list")
+            opened, at = True, at + 1
+            continue
+        if buffer[at] == "]":
+            break
+        try:
+            item, at = decoder.raw_decode(buffer, at)
+        except json.JSONDecodeError:
+            if not more():
+                raise CorrectionReviewRefused(f"the read-back of {where}: the engine's answer is not JSON") from None
+            continue
+        batch.append(item)
+        if len(batch) >= size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+def _bands(windows: Sequence[str]) -> list[tuple[str, int, int]]:
+    """Each window as engine queries of at most READ_BACK_BAND_BP."""
+    bands: list[tuple[str, int, int]] = []
+    for window in windows:
+        match = _WINDOW.match(window)
+        if match is None:
+            raise CorrectionReviewRefused(f"the read-back window {window!r} is not CHROM:START-END")
+        chromosome, start, end = match.group(1), int(match.group(2)), int(match.group(3))
+        while start <= end:
+            stop = min(end, start + READ_BACK_BAND_BP - 1)
+            bands.append((chromosome, start, stop))
+            start = stop + 1
+    return bands
+
+
+def read_back(live: Path, staged: Path, review: RescaleReview, windows: Sequence[str], *,
+              inventory: Inventory, runner: Runner | None = None) -> dict[str, Any]:
+    """Ask both releases the same questions, and compare every cell they answer.
+
+    Each stored copy of the SE the candidate holds is read (its `inventory` says which): the Dense
+    plane and the Overflow through the engine's regional PheWAS of each band of the owner's
+    `windows` (a Hybrid's Dense Component, asked the same, tells the plane's cells from the
+    Overflow's); each 5e-8 Top-Hit tier, the Overflow's and the Dense Component's, for every
+    rescaled Analysis, sliced by the tier's offsets (`_tier_columns`: the engine cannot be asked
+    for one Analysis's top hits); and each Indexed Variant Subset through the engine's
+    `query-analysis --indexed-subset` of one rescaled Analysis. Each answer is compared whole
+    (`_compare`), then let go. Refused: any disagreeing cell; a copy the candidate holds with no
+    compared cell of a rescaled Analysis; a rescaled Analysis with no compared cell anywhere; and,
+    where there are other Analyses, no compared cell of one of them.
+    """
+    import numpy as np
+
+    from ogstores.store_info import run_engine
+
+    ids = list(review.map)
+    position = {aid: i for i, aid in enumerate(ids)}
+    factor = np.full(len(ids), np.nan)
+    for aid, value in review.factors.items():
+        factor[position[aid]] = value
+    hybrid = "dense/manifest.json" in inventory
+
+    def query(argv: list[str], where: str) -> dict[str, Any]:
+        result = run_engine([*argv, "--format", "json"], runner)
+        try:
+            rows = json.loads(result.stdout) if result.returncode == 0 else None
+        except json.JSONDecodeError:
+            rows = None
+        if rows is None:
+            raise CorrectionReviewRefused(f"the read-back `{' '.join(argv)}` failed: "
+                                          f"{(result.stderr or result.stdout).strip()[-500:]}")
+        return _columns(rows, where)
+
+    dense_ids: list[str] = []
+    if hybrid:
+        try:
+            component = store_info(staged / "dense", runner, analysis_map=True)
+        except (OSError, ValueError) as exc:
+            raise CorrectionReviewRefused(f"`opengwasdb info` cannot read the candidate's Dense Component: {exc}") from exc
+        dense_ids = map_ids(component, "candidate's Dense Component")
+
+    def band(chromosome: str, start: int, end: int) -> dict[str, Any]:
+        where = f"{chromosome}:{start}-{end}"
+        args = [chromosome, str(start), str(end)]
+        compared = _compare(query(["opengwasdb", "query-range-phewas", str(live), *args], where),
+                            query(["opengwasdb", "query-range-phewas", str(staged), *args], where), factor, ids, where)
+        plane = compared.declared
+        if hybrid:
+            dense = query(["opengwasdb", "query-range-phewas", str(staged / "dense"), *args], where)
+            seen = np.isfinite(dense["se"])
+            rows = dense["analysis_index"][seen]
+            if len(rows) and (rows.min() < 0 or rows.max() >= len(dense_ids)):
+                raise CorrectionReviewRefused(f"the read-back of {where}: the Dense Component names an "
+                                              "analysis_index outside its map")
+            plane = np.zeros(len(ids), dtype=np.int64)
+            for index, count in zip(*np.unique(rows, return_counts=True)):
+                plane[position[dense_ids[int(index)]]] = count
+            plane = np.where(np.isnan(factor), 0, np.minimum(plane, compared.declared))
+        return {PLANE: plane, OVERFLOW: compared.declared - plane, "all": compared}
+
+    checked: list[int] = []  # tier rows held to their associations, by tier (list.append is thread-safe)
+
+    def copies_associations(written: dict[str, Any], tier: str, tier_ids: list[str], where: str) -> list[str]:
+        """Each sampled tier row of the candidate against the association it copies (engine rule `top_hits.se`).
+
+        Comparing each copy only with its predecessor lets the tier and the plane drift apart by up to
+        READ_BACK_RTOL each; the engine writes the tier from the decoded plane, bit for bit, and holds it
+        to 1e-6 relative. Up to READ_BACK_TIER_SAMPLE rows, spread over the rescaled Analyses' rows, are
+        each found through a one-base regional PheWAS of the candidate.
+        """
+        n = len(written["se"])
+        if not n:
+            return []
+        rows = np.unique(np.linspace(0, n - 1, min(n, READ_BACK_TIER_SAMPLE)).astype(np.int64))
+        checked.append(len(rows))
+        shared = written["variant_index"][rows]
+        if tier.startswith("dense/"):
+            shared = _dense_to_shared(staged)[shared]
+        problems: list[str] = []
+        for variant in np.unique(shared):
+            chromosome, base = _variant_position(staged, int(variant))
+            answer = query(["opengwasdb", "query-range-phewas", str(staged), chromosome, str(base), str(base)],
+                           f"{where} at {chromosome}:{base}")
+            found = {(int(v), int(a)): j for j, (v, a) in
+                     enumerate(zip(answer["variant_index"], answer["analysis_index"]))}
+            for r in rows[shared == variant]:
+                aid = tier_ids[int(written["analysis_index"][r])]
+                j = found.get((int(variant), position[aid]))
+                se, beta = float(written["se"][r]), float(written["z"][r] * written["se"][r])
+                if j is None:
+                    problems.append(f"the read-back of {where}: {aid}'s tier row at variant {int(variant)} has no "
+                                    "association in the candidate to copy")
+                elif not (np.isclose(answer["se"][j], se, rtol=TIER_COPY_RTOL, atol=0.0, equal_nan=True)
+                          and np.isclose(answer["beta"][j], beta, rtol=TIER_COPY_RTOL, atol=0.0, equal_nan=True)):
+                    problems.append(f"the read-back of {where}: {aid}'s tier row at variant {int(variant)} does not copy "
+                                    f"its association: SE {se!r} and beta {beta!r}, the association's "
+                                    f"{float(answer['se'][j])!r} and {float(answer['beta'][j])!r}")
+        return problems
+
+    tasks: list[tuple[str, Any]] = [(f"band {b}", (lambda b=b: band(*b))) for b in _bands(windows)]
+    tiers = sorted({f.split("/se/c/")[0] for f in inventory if _TOP_HIT_TIER.search(f)})
+    rescaled = [position[aid] for aid in ids if aid in review.factors]
+    dense_position = {aid: i for i, aid in enumerate(dense_ids)}
+    for tier in tiers:
+        # The Dense Component's tier is indexed by its own map, the Hybrid's (Overflow) tier by the Hybrid's.
+        tier_ids = dense_ids if tier.startswith("dense/") else ids
+        tier_factor = factor if tier_ids is ids else np.array([review.factors.get(aid, np.nan) for aid in tier_ids])
+        indexes = list(rescaled) if tier_ids is ids else [dense_position[ids[i]] for i in rescaled
+                                                                 if ids[i] in dense_position]
+
+        def top_hits(tier: str = tier, tier_ids: list[str] = tier_ids, tier_factor: Any = tier_factor,
+                     indexes: list[int] = indexes) -> dict[str, Any]:
+            where = f"{', '.join(tier_ids[i] for i in indexes)} in {TOP_HITS} {tier}"
+            written = _tier_columns(staged / tier, indexes, where)
+            compared = _compare(_tier_columns(live / tier, indexes, where), written, tier_factor, tier_ids, where)
+            compared.problems += copies_associations(written, tier, tier_ids, where)
+            counts = np.zeros(len(ids), dtype=np.int64)
+            for i, count in enumerate(compared.declared):
+                if count:
+                    counts[position[tier_ids[i]]] = count
+            compared.declared = counts
+            # The parent's rows say whether this tier holds any hit of a rescaled Analysis.
+            return {TOP_HITS: counts, "all": compared, "holds": {TOP_HITS: bool(compared.parent_rows)}}
+        tasks.append((f"{TOP_HITS} {tier}", top_hits))
+    notes: list[str] = []
+    subsets = _subset_names(inventory)
+    # An Indexed Variant Subset is the Dense Component's: read it for a rescaled Analysis the Component holds.
+    chosen = next((aid for aid in ids if aid in review.factors and (not hybrid or aid in dense_position)), None)
+    if chosen is None:
+        subsets = []
+    for name in subsets:
+        def subset(name: str = name) -> dict[str, Any]:
+            argv = [chosen, "--indexed-subset", name, "--format", "json"]
+            where = f"{chosen} in {_subset_copy(name)}"
+            compared = _stream_compare([["opengwasdb", "query-analysis", str(store), *argv] for store in (live, staged)],
+                                       factor, ids, where, runner)
+            return {_subset_copy(name): compared.declared, "all": compared,
+                    "holds": {_subset_copy(name): bool(compared.parent_rows)}}
+        tasks.append((_subset_copy(name), subset))
+
+    # A copy is required only where it holds data of a rescaled Analysis: a Hybrid's Dense plane for the
+    # Analyses its Dense Component maps, the Overflow where its per-Analysis offsets hold cells, a tier or
+    # subset where the parent's own rows are found. No window can reach a cell a copy does not hold.
+    holds = {PLANE: not hybrid or any(aid in dense_position for aid in review.factors)}
+    if hybrid:
+        holds[OVERFLOW] = _overflow_holds(live, inventory, [position[aid] for aid in review.factors])
+    holds.update({_subset_copy(n): False for n in ([] if subsets else _subset_names(inventory))})
+    copies: dict[str, Any] = {}
+    per_analysis = np.zeros(len(ids), dtype=np.int64)
+    unchanged = 0
+    found: list[str] = []
+    with ThreadPoolExecutor(max_workers=READ_BACK_WORKERS) as pool:
+        for result in pool.map(lambda task: task[1](), tasks):
+            compared = result.pop("all")
+            for copy, held_here in result.pop("holds", {}).items():
+                holds[copy] = holds.get(copy, False) or held_here
+            found += compared.problems
+            per_analysis += compared.declared
+            unchanged += compared.unchanged
+            for copy, counts in result.items():
+                copies[copy] = copies.get(copy, 0) + int(np.asarray(counts).sum())
+    if found:
+        raise CorrectionReviewRefused("; ".join(found[:10]) + (f"; and {len(found) - 10} more" if len(found) > 10 else ""))
+    if tiers:
+        holds.setdefault(TOP_HITS, False)
+    held = [copy for copy, held_here in holds.items() if held_here]
+    for copy in held:
+        if not copies.get(copy):
+            found.append(f"the read-back saw no compared cell of a declared Analysis in {copy}: name read_back "
+                         "windows that reach it")
+    missing = [ids[i] for i in np.flatnonzero(~np.isnan(factor) & (per_analysis == 0))]
+    if missing:
+        found.append(f"the read-back saw no compared cell of the declared {missing[:10]}: name read_back windows "
+                     "that hold their variants")
+    if not unchanged and len(review.factors) < len(ids):
+        found.append(f"the read-back of {list(windows)} saw no compared cell of an Analysis left as it was: name "
+                     "read_back windows that hold their variants")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found))
+    return {"windows": list(windows), "copies": {copy: n for copy, n in copies.items() if n},
+            "rescaled_cells": int(per_analysis.sum()),
+            "unchanged_cells": unchanged, "rtol": READ_BACK_RTOL, "notes": notes,
+            "held_none": [copy for copy, held_here in holds.items() if not held_here],
+            "tier_rows_copying_their_association": sum(checked)}
+
+
+def _subset_names(inventory: Inventory) -> list[str]:
+    """The Indexed Variant Subsets a release holds, by the attributes file each keeps."""
+    return sorted({f.split("/")[-2] for f in inventory if f.endswith("/zarr.json")
+                   and "/indexed_subsets/" in f and len(f.split("/indexed_subsets/")[1].split("/")) == 2})
+
+
+def _dense_to_shared(store: Path) -> Any:
+    """A Hybrid Dense Component's variant rows on the shared variant axis (`dense/dense_to_shared.npy`)."""
+    import numpy as np
+
+    try:
+        return np.load(store / "dense" / "dense_to_shared.npy", mmap_mode="r")
+    except (OSError, ValueError) as exc:
+        raise CorrectionReviewRefused(f"the read-back cannot read {store}/dense/dense_to_shared.npy: {exc}") from exc
+
+
+def _variant_position(store: Path, variant: int) -> tuple[str, int]:
+    """The chromosome and position of a shared variant row, from the release's position arrays."""
+    import numpy as np
+
+    try:
+        positions = np.load(store / "variant_position.npy", mmap_mode="r")
+        offsets = np.load(store / "variant_position_chromosome_offsets.npy")
+        names = np.load(store / "variant_position_chromosomes.npy")
+        chromosome = int(np.searchsorted(offsets, variant, side="right")) - 1
+        return names[chromosome].decode("ascii"), int(positions[variant])
+    except (OSError, ValueError, IndexError) as exc:
+        raise CorrectionReviewRefused(f"the read-back cannot place variant {variant} of {store}: {exc}") from exc
+
+
+def _overflow_holds(store: Path, inventory: Inventory, indexes: Sequence[int]) -> bool:
+    """Whether a Hybrid's Overflow holds any cell of the Analyses at `indexes`, by its per-Analysis offsets.
+
+    Read-only, one small array. A release without the array is taken to hold some, so the Overflow stays required.
+    """
+    import numpy as np
+    import zarr
+
+    if "data.zarr/ragged/offsets/zarr.json" not in inventory:
+        return True
+    try:
+        offsets = np.asarray(zarr.open_array(str(store / "data.zarr/ragged/offsets"), mode="r")[:], dtype=np.int64)
+        return any(offsets[i + 1] > offsets[i] for i in indexes)
+    except (KeyError, IndexError, ValueError, OSError, TypeError) as exc:
+        raise CorrectionReviewRefused(f"the read-back cannot read the Overflow's offsets at {store}: {exc!r}") from exc
+
+
+#: A 5e-8 Top-Hit tier's SE chunks, at the root (a Dense Store's, or a Hybrid's Overflow's) or in a Dense Component.
+_TOP_HIT_TIER = re.compile(r"^(dense/)?data\.zarr/top_hits/p_5e_08/se/c/")
+
+
+def _tier_columns(group: Path, indexes: Sequence[int], where: str) -> dict[str, Any]:
+    """The top hits of the Analyses at `indexes` in one tier, read by its `analysis_offsets`.
+
+    `opengwasdb query-top-hits` answers every Analysis's hits in map order and cannot be asked for
+    one (OGS-00011's 5e-8 tiers hold 31 million), so the tier's own arrays are sliced: at most a
+    chunk or two of each array for each Analysis, read-only. A tier stores no beta.
+    """
+    import numpy as np
+    import zarr
+
+    try:
+        root = zarr.open_group(str(group), mode="r")
+        offsets = np.asarray(root["analysis_offsets"][:], dtype=np.int64)
+        ranges = [(int(offsets[i]), int(offsets[i + 1])) for i in indexes]
+        columns = {"variant_index": _read_ranges(root["variant_index"], ranges).astype(np.int64)}
+        for key in ("z", "se"):
+            columns[key] = _read_ranges(root[key], ranges).astype(float)
+        total = sum(hi - lo for lo, hi in ranges)
+        columns["eaf"] = _read_ranges(root["eaf"], ranges).astype(float) if "eaf" in root else np.full(total, np.nan)
+    except (KeyError, IndexError, ValueError, OSError, TypeError) as exc:
+        raise CorrectionReviewRefused(f"the read-back of {where} cannot read the tier at {group}: {exc!r}") from exc
+    columns["analysis_index"] = np.repeat(np.asarray(indexes, dtype=np.int64),
+                                          [hi - lo for lo, hi in ranges]).astype(np.int64)
+    columns["beta"] = np.full(total, np.nan)
+    return columns
+
+
+def _read_ranges(array: Any, ranges: Sequence[tuple[int, int]]) -> Any:
+    """The rows `ranges` select from a 1-D Zarr array, concatenated, reading each shard they touch once.
+
+    Ranges of many Analyses share shards (on OGS-00011's Dense tier, up to 34 Analyses a shard), and a
+    slice per range would fetch and decode the same shard again for each.
+    """
+    import numpy as np
+
+    size = int((getattr(array, "shards", None) or array.chunks)[0])
+    touched = sorted({k for lo, hi in ranges if hi > lo for k in range(lo // size, (hi - 1) // size + 1)})
+    shards = {k: np.asarray(array[k * size: min((k + 1) * size, array.shape[0])]) for k in touched}
+    pieces = []
+    for lo, hi in ranges:
+        for k in range(lo // size, (hi - 1) // size + 1) if hi > lo else ():
+            start, stop = max(lo, k * size) - k * size, min(hi, (k + 1) * size) - k * size
+            pieces.append(shards[k][start:stop])
+    return np.concatenate(pieces) if pieces else np.zeros(0, dtype=array.dtype)
+
+
+# -- the record a published rescale leaves, which later work reads ---------------------------------
+
+#: The Validation Record's (and register record's) list of the effect-scale corrections the Store's
+#: releases carry, oldest first. Every later publication carries it forward, as it carries `increments`.
+EFFECT_SCALE_HISTORY: str = "effect_scale_corrections"
+
+
+def effect_scale_history(record: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
+    """The accepted effect-scale corrections a Validation Record carries, oldest first."""
+    entries = (record or {}).get(EFFECT_SCALE_HISTORY) if isinstance(record, Mapping) else None
+    if entries is None:
+        return []
+    if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
+        raise CorrectionReviewRefused(f"the Validation Record's {EFFECT_SCALE_HISTORY} is not a list of entries")
+    return list(entries)
+
+
+def rescaled_columns(record: Mapping[str, Any] | None) -> dict[str, dict[str, str]]:
+    """Each rescaled Analysis's scale columns as the accepted corrections left them, the latest last."""
+    columns: dict[str, dict[str, str]] = {}
+    for entry in effect_scale_history(record):
+        for item in entry.get("rescaled") or []:
+            if isinstance(item, Mapping) and isinstance(item.get("to"), Mapping):
+                columns.setdefault(str(item.get("analysis_id")), {}).update(
+                    {str(k): str(v) for k, v in item["to"].items()})
+    return columns
+
+
+def history_entry(acceptance: RescaleAcceptance, review: RescaleReview) -> dict[str, Any]:
+    """This correction's entry in EFFECT_SCALE_HISTORY."""
+    return {"release_id": review.candidate.get("release_id"), "replaced_release_id": acceptance.parent.release_id,
+            "table": {"path": acceptance.table_path, "sha256": acceptance.table_sha256},
+            "rescaled": review.summary(), "erratum": acceptance.erratum, _UNSETTLED_KEY: list(acceptance.unsettled)}
+
+
+def carried_exclusions(record: Mapping[str, Any] | None) -> tuple[UnrecordedExclusion, ...]:
+    """The reviewed opt-outs of per-variant N the replaced release holds unrecorded, as its record accepted them.
+
+    A correction carries them through, and `bundle_agreement` checks again that each still applies.
+    """
+    block = (record or {}).get("correction") if isinstance(record, Mapping) else None
+    value = block.get(_UNRECORDED_KEY) if isinstance(block, Mapping) else None
+    return _unrecorded(value or [], f"validation.yaml correction.{_UNRECORDED_KEY}")
+
+
+def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes]:
+    """The bundle's `analyses.tsv` bytes as they are, and with each rescaled Analysis's scale columns corrected.
+
+    Only the scale columns the bundle carries change; its header never does (a column only the
+    engine writes, `original_sd_dispersion`, stays the Store's). Each cell must be the parent's
+    value (`from`), and becomes the corrected one (`to`), or already be the corrected one: rows
+    written before a run that stopped short of its marker, or by hand. Any other value means the
+    bundle does not describe the parent, and refuses. Every other byte is kept, each line's own
+    ending (LF or CRLF) included: the marker binds these bytes and replay hashes the file's.
+    """
+    data = b.analyses_path.read_bytes()
+    records = data.decode("utf-8").split("\n")
+    endings = ["\r" if record.endswith("\r") else "" for record in records]
+    records = [record[: len(record) - len(end)] for record, end in zip(records, endings)]
+    header = records[0].split("\t")
+    at = {column: header.index(column) for column in EFFECT_SCALE_COLUMNS if column in header}
+    if "analysis_id" not in header:
+        raise CorrectionReviewRefused(f"{b.analyses_path} has no analysis_id column")
+    at_id = header.index("analysis_id")
+    at_excluded = header.index("exclude_from_build") if "exclude_from_build" in header else None
+    found: list[str] = []
+    seen: set[str] = set()
+    for number, record in enumerate(records[1:], 1):
+        fields = record.split("\t")
+        if len(fields) != len(header):
+            continue
+        aid = fields[at_id]
+        line = review.lines.get(aid)
+        if line is None or (at_excluded is not None and fields[at_excluded].strip().lower() in {"true", "1", "yes"}):
+            continue
+        seen.add(aid)
+        for column, index in at.items():
+            held, was, now = fields[index], line["from"][column], line["to"][column]
+            if held == now:
+                continue
+            if held != was:
+                found.append(f"{aid}'s {column} in analyses.tsv is {held!r}: neither its parent's {was!r} nor the "
+                             f"corrected {now!r}, so the bundle does not describe the release it corrects")
+            fields[index] = now
+        records[number] = "\t".join(fields)
+    missing = sorted(set(review.lines) - seen)
+    if missing:
+        found.append(f"analyses.tsv has no active row for the rescaled {missing[:10]}")
+    if found:
+        raise CorrectionReviewRefused("; ".join(found[:10]))
+    return data, "\n".join(record + end for record, end in zip(records, endings)).encode("utf-8")
+
+
 __all__ = [
     "ACCEPTANCE_SCHEMA", "Acceptance", "Agreement", "COPIED_COLUMNS", "DECIDED_COLUMN", "CorrectionReviewRefused", "File", "Link", "PhysicalRows", "Release",
     "Review", "SAMPLE_SIZE_EXCLUSION_COLUMN", "UnrecordedExclusion", "bundle_agreement", "bundle_errors", "registered_parent", "stores_n", "check_map", "drop_ids", "expected_map",
     "judge_findings", "load_acceptance", "manifest_ids", "map_ids", "proof_errors", "review", "DEFERRED",
+    "EFFECT_SCALE_COLUMNS", "EFFECT_SCALE_CORRECTED", "EFFECT_SCALE_HISTORY", "RESCALE_ACCEPTANCE_SCHEMA",
+    "Inventory", "RescaleAcceptance", "RescaleReview", "carried_exclusions", "effect_scale_history", "history_entry",
+    "inventory", "inventory_errors", "read_back", "rescale_lines", "rescale_record_errors", "rescale_row_errors",
+    "rescale_table", "rescale_writes", "rescaled_bundle_text", "rescaled_columns", "review_rescale",
 ]

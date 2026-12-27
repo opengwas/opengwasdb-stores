@@ -36,6 +36,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,8 +47,10 @@ import yaml
 
 from manifest_generation.acquisition_manifest import (
     ACQUISITION_MANIFEST,
+    REPAIR_PARAMETERS,
     load_acquisition_manifest,
     pass_lineage_path,
+    repair_parameters_text,
 )
 from manifest_generation.connector_tsv import write_connector
 from manifest_generation.source_inventory import (
@@ -300,8 +304,66 @@ def retire_analyses(
     return kept, record
 
 
+def read_repair_records(path: Path) -> dict[str, tuple[Path, dict[str, Any]]]:
+    """Read repair-source records, refusing an incomplete identity before writing a manifest."""
+    records: dict[str, tuple[Path, dict[str, Any]]] = {}
+    digest = re.compile(r"\A[0-9a-f]{64}\Z")
+    for record_path in sorted(path.glob("*.repair.json")):
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        analysis_id = str(record.get("analysis_id") or "")
+        if not analysis_id or analysis_id in records:
+            raise InventoryError(f"{record_path}: missing or repeated repair analysis_id {analysis_id!r}")
+        for column in ("fault", "repair", "source_file", "output_file", "repair_tool", "repair_tool_version"):
+            if not str(record.get(column) or ""):
+                raise InventoryError(f"{record_path}: repair record needs {column}")
+        for column in ("source_sha256", "output_sha256"):
+            if not digest.fullmatch(str(record.get(column) or "")):
+                raise InventoryError(f"{record_path}: repair record needs a lower-case {column}")
+        if type(record.get("output_bytes")) is not int or record["output_bytes"] < 0:
+            raise InventoryError(f"{record_path}: repair record needs a non-negative integer output_bytes")
+        records[analysis_id] = (record_path, record)
+    if not records:
+        raise InventoryError(f"{path}: no *.repair.json records")
+    return records
+
+
+def _repair_parameters(record: Mapping[str, Any]) -> str:
+    """The record's ``repair_parameters`` cell: its case fraction and expected effective N, or blank."""
+    parameters = {name: record[name] for name in REPAIR_PARAMETERS if record.get(name) is not None}
+    return repair_parameters_text(parameters) if parameters else ""
+
+
+def _require_repair_of(row: dict[str, str], repair: dict[str, Any]) -> None:
+    """Refuse a repair that was not made from the download this manifest keeps.
+
+    A later pass can bring new bytes for an Analysis; a repair of the earlier bytes
+    would put them back. A repair counts only when its source is the winning
+    download, or the panel-frequency fill of it (``panel_frequency`` writes a
+    ``<id>.frequency.json`` beside the filled copy, naming both checksums).
+    """
+    download = row["sha256"]
+    if repair["source_sha256"] == download:
+        return
+    source = Path(repair["source_file"])
+    name = source.name.removesuffix(".gz").removesuffix(".tsv").removesuffix(".h")
+    fill_path = source.with_name(f"{name}.frequency.json")
+    fill = json.loads(fill_path.read_text(encoding="utf-8")) if fill_path.is_file() else {}
+    # A relative and an absolute spelling of one file are the same copy.
+    filled = Path(fill["output_file"]).resolve() if fill.get("output_file") else None
+    if (filled, fill.get("output_sha256"), fill.get("source_sha256")) == (
+        source.resolve(), repair["source_sha256"], download,
+    ):
+        return
+    raise InventoryError(
+        f"{row['analysis_id']}: the repair was made from sha256 {repair['source_sha256']}, but the "
+        f"download this manifest keeps is sha256 {download}, and no panel-frequency record "
+        f"({fill_path}) links them; repair the kept download again"
+    )
+
+
 def write_from_passes(
-    passes: Sequence[AcquisitionPass], out: Path, *, retire: Path | None = None
+    passes: Sequence[AcquisitionPass], out: Path, *, retire: Path | None = None,
+    repairs: Path | None = None,
 ) -> Path:
     """Overlay ``passes`` (earliest first) into one Acquisition Manifest; return its sidecar path.
 
@@ -317,13 +379,34 @@ def write_from_passes(
     retired: dict[str, dict[str, str]] = {}
     if retire is not None:
         merged, retired = retire_analyses(merged, read, read_retirements(retire))
+    repair_records = read_repair_records(repairs) if repairs is not None else {}
+    unknown = sorted(set(repair_records) - {row["analysis_id"] for row in merged})
+    if unknown:
+        raise InventoryError(f"repair records for Analyses not acquired: {', '.join(unknown[:5])}")
+    columns = [canonical for _, canonical in COLUMN_MAP]
+    if repair_records:
+        columns += ["original_location", "original_sha256", "reformat_tool", "fault", "repair", "repair_parameters"]
+    rows = []
+    for row in merged:
+        canonical = {name: row[column] for column, name in COLUMN_MAP}
+        if row["analysis_id"] in repair_records:
+            if row["status"] not in READY_STATUSES:
+                raise InventoryError(f"{row['analysis_id']}: a repair needs a ready source row")
+            _, repair = repair_records[row["analysis_id"]]
+            _require_repair_of(row, repair)
+            canonical.update({
+                "location": repair["output_file"], "bytes": str(repair["output_bytes"]),
+                "sha256": repair["output_sha256"], "original_location": repair["source_file"],
+                "original_sha256": repair["source_sha256"],
+                "reformat_tool": f"{repair['repair_tool']} {repair['repair_tool_version']}",
+                "fault": repair["fault"], "repair": repair["repair"],
+                # What the copy was made with, bound to it by its sha256 (#643): generation compares it
+                # with the reviewed counts, so a copy made with other counts is never built under them.
+                "repair_parameters": _repair_parameters(repair),
+            })
+        rows.append(canonical)
     out = Path(out)
-    write_connector(
-        out,
-        ACQUISITION_MANIFEST,
-        [canonical for _, canonical in COLUMN_MAP],
-        [{canonical: row[column] for column, canonical in COLUMN_MAP} for row in merged],
-    )
+    write_connector(out, ACQUISITION_MANIFEST, columns, rows)
     try:
         manifest = load_acquisition_manifest(out)
     except InventoryError:
@@ -351,6 +434,18 @@ def write_from_passes(
             for entry, (_, rows) in zip(passes, read)
         ],
     }
+    if repair_records:
+        document["repairs"] = {
+            "path": str(repairs),
+            "analyses": {
+                analysis_id: {
+                    "path": str(record_path), "sha256": sha256_file(record_path),
+                    "fault": record["fault"], "repair": record["repair"],
+                    "source_sha256": record["source_sha256"], "output_sha256": record["output_sha256"],
+                }
+                for analysis_id, (record_path, record) in repair_records.items()
+            },
+        }
     if retire is not None:
         document["retired"] = {
             "path": str(retire),
@@ -379,11 +474,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="one download pass; repeatable, earliest first")
     parser.add_argument("--retire", type=Path,
                         help="a reviewed TSV (analysis_id, reason) of Analyses to leave out (#491)")
+    parser.add_argument("--repairs", type=Path, help="directory of repair-source *.repair.json records")
     parser.add_argument("--out", required=True, type=Path, help="the Acquisition Manifest to write")
     args = parser.parse_args(argv)
     try:
         passes = passes_from_config(args.config) if args.config else parse_pass_arguments(args.passes, flag="--pass")
-        sidecar = write_from_passes(passes, args.out, retire=args.retire)
+        sidecar = write_from_passes(passes, args.out, retire=args.retire, repairs=args.repairs)
     except InventoryError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

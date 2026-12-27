@@ -311,6 +311,16 @@ class FixtureBuilder:
             manifest_rows.append(row)
         acquisition_manifest_path = self.acq / "acquisition-manifest.tsv"
         _write_tsv(acquisition_manifest_path, list(ACQUISITION_MANIFEST_HEADER), manifest_rows)
+        # effect-scale-screen's verdict on each file, as it would write it: each declared scale
+        # passes for the bytes it read (ADR 0046 §9). A test of the gate edits a row.
+        designs = {row[0]: row[1] for row in all_rows}
+        screen_path = self.root / "effect-scale-screen.tsv"
+        _write_tsv(screen_path, ["analysis_id", "checksum", "declared_scale", "scale_status", "measured_status"], [
+            {"analysis_id": row["source_analysis_id"], "checksum": row["sha256"],
+             "declared_scale": "log_or" if designs[row["source_analysis_id"]] == "case-control" else "sd",
+             "scale_status": "pass", "measured_status": "pass"}
+            for row in manifest_rows if row.get("sha256")
+        ])
 
         table_rows = []
         for analysis_id, design, sample_size, _readiness, _content, n_cases, n_controls in all_rows:
@@ -409,7 +419,7 @@ class FixtureBuilder:
                     },
                 },
             },
-            "release_policy": {"selection_superpopulation": "EUR"},
+            "release_policy": {"selection_superpopulation": "EUR", "effect_scale_screen": str(screen_path)},
             "reference_resources": [
                 {
                     "resource_id": ANCESTRY_RESOURCE_ID,
@@ -541,7 +551,7 @@ def _checkpoint(fixture: Fixture) -> Path:
     """The resolver records directory the candidate's run resolved into (#284)."""
     receipt = _receipt_of(fixture)
     return (
-        Path(receipt["resolution_area"]) / "checkpoint" / receipt["resolver"]["settings_digest"]
+        Path(receipt["resolution_area"]) / "checkpoint" / receipt["resolver"]["checkpoint_digest"]
     )
 
 
@@ -801,6 +811,11 @@ def _synthetic_resolver_record(
             # Measured by the build_eligible_rows Quality Check (#285): an
             # included Analysis must carry it.
             "build_eligible_rows": 100,
+            # opengwasdb ADR 0124's Top Hits counts, which a record resolved afresh must carry (#643).
+            "effect_consistency": {
+                "skip_reason": None, "refused": False, "n_hits_z": 0, "n_hits_p": 0,
+                "n_z_only_far": 0, "n_p_only_far": 0, "n_rows_scanned": 100, "hits_disagree": False,
+            },
         },
         "ancestry": {
             "assigned_ancestry": assigned_ancestry,
@@ -2057,7 +2072,9 @@ class CandidateWorkflowTests(unittest.TestCase):
         self.assertEqual(
             {key: found.value for key, found in config.maf_threshold_overrides.items()},
             {"GCST90572747": "0.1", "GCST90243957": "0.075", "GCST90243956": "0.075",
-             "GCST90002238": "0.025", "GCST90002227": "0.04"},
+             "GCST90002238": "0.025", "GCST90002227": "0.04",
+             # MAGIC's own beta and SE, on 1000 Genomes frequencies (owner, 27 December 2026, #643)
+             "GCST90002232": "0.01", "GCST90002244": "0.01"},
         )
 
     def test_declared_analysis_with_no_usable_scores_is_included_with_nan_info(self) -> None:
@@ -4385,6 +4402,131 @@ class EntryPointStageTests(unittest.TestCase):
         self.assertEqual(included, EXPECTED_INCLUDED)
         self.assertEqual(bundle_module.check(bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root), registry_root=self.fixture.registry_root), [])
 
+    def test_a_saved_one_source_render_is_held_to_the_reviewed_decisions_now_in_force(self) -> None:
+        """An ordinary candidate, not only an open Increment, is refused once its decisions move (#643 F2 review).
+
+        After a reviewed exclusion, a fresh render excluded GCST90000004 while standalone
+        ``emit --from`` and ``bundle-check`` accepted the earlier render with it admitted.
+        """
+        from manifest_generation import check_bundles, generation_rules, render_decisions
+
+        target, run_root = "GCST90000004", self.fixture.work_root / STORE_ID
+        self.stage("all")
+        stale = self.fixture.root / "stale-render"
+        shutil.copytree(run_root / "bundle", stale)
+        decisions = self.fixture.root / "reviewed-exclusions.tsv"
+        decisions.write_text(f"analysis_id\tsource\treason\n{target}\towner decision\tjoint test\n", encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text())
+        document["release_policy"]["reviewed_exclusions"] = str(decisions)
+        self.fixture.config_path.write_text(yaml.safe_dump(document))
+        for name in ("resolve", "render"):
+            self.stage(name)
+        fresh = {r["analysis_id"]: r["exclude_from_build"] for r in _read_tsv(run_root / "bundle" / "analyses.tsv")}
+        self.assertEqual(fresh[target], "true")
+
+        def emit_from(rendered: Path) -> subprocess.CompletedProcess:
+            commands = yaml.safe_load((rendered / "release.yaml").read_text())["generator"]["commands"]
+            return subprocess.run(
+                [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--from", str(rendered),
+                 *[arg for command in commands for arg in ("--command", command)],
+                 "--registry-root", str(self.fixture.registry_root),
+                 "--resolution-root", str(self.fixture.resolution_root)],
+                text=True, capture_output=True, cwd=REPO_ROOT, env={**os.environ, "PYTHONNOUSERSITE": "1"})
+
+        shutil.rmtree(self.fixture.registry_root / STORE_ID)
+        refused = emit_from(stale)
+        self.assertNotEqual(refused.returncode, 0, refused.stdout)
+        self.assertIn(f"row '{target}' was rendered under release_policy.reviewed_exclusions None", refused.stderr)
+        self.assertIn("render it again", refused.stderr)
+        self.assertFalse((self.fixture.registry_root / STORE_ID).exists())
+        emitted = emit_from(run_root / "bundle")
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+
+        def checked() -> tuple[int, str]:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = check_bundles.main(["--registry-root", str(self.fixture.registry_root),
+                                           "--resolution-root", str(self.fixture.resolution_root)])
+            return code, out.getvalue()
+
+        self.assertEqual(checked()[0], 0, checked()[1])
+        decisions.write_text("analysis_id\tsource\treason\n", encoding="utf-8")
+        code, said = checked()
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"row '{target}' was rendered under release_policy.reviewed_exclusions", said)
+        # CI has no /data: with no resolution root on the host, bundle-check names the check it did not run
+        # and passes; release and emit still run it (F2 review, round 3).
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = check_bundles.main(["--registry-root", str(self.fixture.registry_root),
+                                       "--resolution-root", str(self.fixture.root / "no-resolution-root")])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn(f"UNCHECKED {STORE_ID}: the resolution root does not exist on this host, so these were not "
+                      "run: the candidate release's rows against the reviewed decisions now in force", out.getvalue())
+
+        # `pixi run release` runs the same gate before Snakemake starts: a first build, a dry run, a forced
+        # run and one sized by --cores are refused alike, and nothing reaches workflow/release.py.
+        from manifest_generation import render_gate
+        from ogstores import release as release_module
+
+        handed: list[list[str]] = []
+        registry = f"registry_root={self.fixture.registry_root}"
+
+        def release(*args: str) -> tuple[int, str]:
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                code = render_gate.main(["release", *args],
+                                        hand_over=lambda route, argv: handed.append([route, *argv]) or 0)
+            return code, errors.getvalue()
+
+        for args in ((STORE_ID, "--config", registry), (STORE_ID, "--dry-run", "--config", registry),
+                     (STORE_ID, "--cores", "4", "--config", registry), ("all", "--config", registry),
+                     (STORE_ID, "--config", "force=1", registry), ("--config", registry)):
+            with self.subTest(args=args):
+                code, said = release(*args)
+                self.assertEqual(code, 1, said)
+                self.assertIn(f"{STORE_ID}: row '{target}' was rendered under release_policy.reviewed_exclusions",
+                              said)
+        self.assertEqual(handed, [])
+        pixi = (REPO_ROOT / "pixi.toml").read_text(encoding="utf-8").splitlines()
+        self.assertIn('release = { cmd = "python3 -m manifest_generation.render_gate release" }', pixi)
+        self.assertIn('release-dry = { cmd = "python3 -m manifest_generation.render_gate release --dry-run" }', pixi)
+        # A recovery finishes what the Store holds, unchecked.
+        self.assertEqual(release(STORE_ID, "--recover-publication", "--config", registry), (0, ""))
+        self.assertEqual(release(STORE_ID, "--resolve-snapshot", "restore", "--config", registry), (0, ""))
+        # Every documented invocation is handed over as it was given, and still parses, on the real registry.
+        handed.clear()
+        documented = ([], ["all"], ["OGS-00015"], ["--dry-run", "OGS-00015"], ["OGS-00003", "OGS-00004"],
+                      ["OGS-00005", "--config", "force=1"], ["OGS-00011", "--recover-publication"],
+                      ["OGS-00011", "--resolve-snapshot", "restore"], ["OGS-00011", "--resolve-snapshot", "delete"],
+                      ["OGS-00042", "--config", "artifact_root=/path"], ["OGS-00015", "--cores", "8"],
+                      ["OGS-00015", "--cores=all", "--keep-going", "--rerun-incomplete"], ["--stage"])
+        for words in documented:
+            with self.subTest(words=words):
+                self.assertEqual(release(*words), (0, ""))
+                self.assertEqual(handed[-1], ["release", *words])
+                release_module.parse_invocation(handed[-1][1:])
+
+        # A receipt made before every decision table was recorded cannot be compared: said, not passed.
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        receipt = json.loads(Path(loaded.release["source_snapshot"]["resolver_receipt"]).read_text())
+        del receipt["contract"][candidate_workflow.DECISIONS_RECORDED_KEY]
+        older = render_decisions.stale_decisions([("the release's receipt", receipt)],
+                                                 _read_tsv(loaded.analyses_path))
+        self.assertEqual(len(older), 1, older)
+        self.assertIn("was made before its receipt recorded the reviewed decisions", older[0])
+        self.assertIn("render it again", older[0])
+        # A built release is history: its tables may move on after it.
+        release_yaml = loaded.root / "release.yaml"
+        built = yaml.safe_load(release_yaml.read_text())
+        release_yaml.write_text(yaml.safe_dump({**built, "status": "built"}, sort_keys=False))
+        self.assertEqual(generation_rules.release_freshness(
+            bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root),
+            resolution_root=self.fixture.resolution_root), [])
+        # So a forced rebuild of it, from its own published rows, passes the gate.
+        self.assertEqual(release(STORE_ID, "--config", "force=1", registry), (0, ""))
+        self.assertEqual(handed[-1], ["release", STORE_ID, "--config", "force=1", registry])
+
     def test_all_stages_then_a_rerun_reuses_the_frozen_inventory(self) -> None:
         self.stage("all")
         inventory_bytes = self.fixture.inventory_path.read_bytes()
@@ -4764,7 +4906,7 @@ class SharedResolutionRecordsTests(unittest.TestCase):
         # The resolver's own records directory is the collection's checkpoint for
         # these resolver settings.
         receipt = self._receipt()
-        checkpoint = self.area.checkpoint_dir(receipt["resolver"]["settings_digest"])
+        checkpoint = self.area.checkpoint_dir(receipt["resolver"]["checkpoint_digest"])
         self.assertEqual(checkpoint.parent, self.area.root / "checkpoint")
         self.assertIn(str(checkpoint), receipt["resolver"]["argv"])
 
@@ -5017,7 +5159,7 @@ class SharedResolutionRecordsTests(unittest.TestCase):
         entry = receipt["records"]["GCST90000001"]
         kept = self.area.root / entry["record"]
         kept.write_bytes(kept.read_bytes() + b" ")
-        checkpoint = self.area.checkpoint_dir(receipt["resolver"]["settings_digest"])
+        checkpoint = self.area.checkpoint_dir(receipt["resolver"]["checkpoint_digest"])
         with self.assertRaisesRegex(ResolutionAreaError, "differ"):
             self.area.keep(checkpoint, "GCST90000001")
 
@@ -5846,6 +5988,15 @@ class IncrementAnalysesColumnsTests(unittest.TestCase):
         with self.assertRaisesRegex(CandidateError, r"sample_size_column_exclusion_reason.*does not have"):
             candidate_workflow.increment_analyses_columns(
                 candidate_workflow.ANALYSES_COLUMNS, [], [self.BLANK | {"sample_size_column_exclusion_reason": "fractions"}])
+
+    def test_eaf_source_its_rows_set_is_added_last_to_a_parent_without_it(self) -> None:
+        """OGS-00011 predates `eaf_source`: its first panel-frequency row brings the column (opengwasdb ADR 0123)."""
+        parent = candidate_workflow.ANALYSES_COLUMNS
+        panel = self.BLANK | {"eaf_source": "reference_panel"}
+        self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK, panel]),
+                         (*parent, "eaf_source"))
+        self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK]), parent)
+        self.assertEqual(candidate_workflow.analyses_columns([], [panel]), (*parent, "eaf_source"))
 
 
 if __name__ == "__main__":

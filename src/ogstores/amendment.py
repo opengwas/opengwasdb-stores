@@ -284,11 +284,12 @@ class _NotImputedLineage:
     """What the live lineage's publications say of the generated not-imputed declaration (#618).
 
     `original` is the binding the first recorded change replaced, the
-    declaration the original completion was given; `active` the binding the
+    declaration the original completion was given, None when that change
+    added the first one (an Increment's first Observed-Only Analysis); `active` the binding the
     last one left, None once its last name was dropped; `by` that increment.
     """
 
-    original: str
+    original: str | None
     active: str | None
     by: str
 
@@ -445,6 +446,30 @@ def _not_imputed_removal(
     return [*recorded[:at], *recorded[at + 2:]] == planned
 
 
+def _not_imputed_addition(
+    planned: list[str], recorded: list[str], b: Bundle, record_root: Path, lineage: _NotImputedLineage | None,
+) -> bool:
+    """Whether `planned` is `recorded` with the generated table the live lineage added (#643).
+
+    The mirror of :func:`_not_imputed_removal`. True only when the live lineage's first
+    change added the table to a Store that had none (`original` is None) and left one
+    (`active`), the bundle declares it, the recorded argv names no `--not-imputed`, and
+    the plan names it exactly once, as the staged copy at the record's own root, and is
+    otherwise the record. Every other difference is compared whole.
+    """
+    if lineage is None or lineage.original is not None or lineage.active is None:
+        return False
+    if not bundle_module.declares_not_imputed(b) or _names_not_imputed(recorded):
+        return False
+    named = [i for i, token in enumerate(planned) if token.startswith(NOT_IMPUTED_OPTION)]
+    if len(named) != 1 or planned[named[0]] != NOT_IMPUTED_OPTION or named[0] + 1 >= len(planned):
+        return False
+    at = named[0]
+    if planned[at + 1] != str(paths.not_imputed_path(b.store_id, root=record_root)):
+        return False
+    return [*planned[:at], *planned[at + 2:]] == recorded
+
+
 def _phase_changes(
     b: Bundle, phase: str, register: dict[str, Any], inputs: list[Path], root: Path
 ) -> list[str]:
@@ -511,6 +536,10 @@ def _phase_changes(
         if _not_imputed_removal(step.argv, record["planned_argv"], b, record_root, lineage):
             # The live lineage's publication recorded the drop of the generated
             # table's last name; the original record still names it (#618).
+            continue
+        if _not_imputed_addition(step.argv, record["planned_argv"], b, record_root, lineage):
+            # The live lineage's publication added the first Observed-Only Analysis;
+            # the original record names no table (#643).
             continue
         if _legacy_coverage_amendment(step.argv, record["planned_argv"], b):
             # Published before #341: its record names no coverage and the plan
@@ -609,7 +638,11 @@ def _recorded_work_files(
         return [f"{b.store_id}: membership cannot be compared: {exc}"]
     entries = (register or {}).get("increments")
     correction = (register or {}).get("correction")
-    if not entries and isinstance(correction, Mapping) and correction.get("producer") == CORRECTION_STEP:
+    # A correction wrote the files last when no Increment was published after it. An effect-scale
+    # correction carries the `increments` list forward and records its length (`after_increments`).
+    latest = isinstance(correction, Mapping) and (
+        not entries or (isinstance(entries, list) and correction.get("after_increments") == len(entries)))
+    if latest and isinstance(correction, Mapping) and correction.get("producer") == CORRECTION_STEP:
         # A correction rewrote both files inside its publication and recorded them (#619).
         found: list[str] = []
         for path, key in ((manifest_p, "manifest_sha256"), (sidecar_p, "exclusions_sha256")):
@@ -843,7 +876,11 @@ def increment_changes(
     ]
     refused = {r["analysis_id"] for r in inc_rows} - set(added)
     dropped = set(inc.drop_ids)
-    expected_order = [a for a in old_rows if a not in dropped] + added
+    # A replacement is dropped and added in one splice; a re-admission leaves the excluded set
+    # (ADR 0046 §8, §11). Both are kept apart from the drops so neither reads as one.
+    replaced = set(inc.replaced_ids)
+    readmitted = set(inc.readmitted_ids)
+    expected_order = [a for a in old_rows if a not in dropped | replaced] + added
     if new_order != expected_order:
         changes.append(
             f"{store_id}: increment {name}: the folded membership is {len(new_order)} Analyses in another "
@@ -851,12 +888,16 @@ def increment_changes(
         )
     for analysis_id, before in old_rows.items():
         after = new_rows.get(analysis_id)
-        if after is None or analysis_id in dropped:
+        if after is None or analysis_id in dropped | replaced:
             continue
         keep = {k: v for k, v in before.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
-        if keep != {k: v for k, v in after.items() if k != manifest.ANALYSIS_INDEX_COLUMN}:
+        now = {k: v for k, v in after.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
+        if increment_module.EAF_SOURCE_COLUMN not in keep and not now.get(increment_module.EAF_SOURCE_COLUMN):
+            # The increment brings `eaf_source`: a kept row is blank there, the study's own, as before.
+            now.pop(increment_module.EAF_SOURCE_COLUMN, None)
+        if keep != now:
             changes.append(f"{store_id}: increment {name}: kept analysis {analysis_id!r} changed")
-    expected_excluded = old_excluded | dropped | refused
+    expected_excluded = (old_excluded - readmitted) | dropped | refused
     if new_excluded != expected_excluded:
         changes.append(
             f"{store_id}: increment {name}: the folded exclusions differ from the published ones by "
@@ -867,18 +908,39 @@ def increment_changes(
             if not isinstance(splice_report.get(key), list):
                 return [*changes, f"{store_id}: increment {name}: the splice report must list `{key}`, even empty; "
                         f"it gives {splice_report.get(key)!r}"]
+        if (replaced or "replaced" in splice_report) and not isinstance(splice_report.get("replaced"), list):
+            return [*changes, f"{store_id}: increment {name}: the splice report must list `replaced` for an "
+                    f"increment that replaces; it gives {splice_report.get('replaced')!r}"]
         reported_added = set(splice_report["added"])
         reported_dropped = set(splice_report["dropped"])
+        reported_replaced = set(splice_report.get("replaced") or [])
+        if reported_replaced != replaced:
+            changes.append(
+                f"{store_id}: increment {name}: the splice replaced {sorted(reported_replaced)}, "
+                f"not the declared {sorted(replaced)}"
+            )
         if reported_added != set(added):
             changes.append(
                 f"{store_id}: increment {name}: the splice added {sorted(reported_added)}, "
                 f"not the declared {sorted(added)}"
             )
-        if reported_dropped != dropped:
-            changes.append(
-                f"{store_id}: increment {name}: the splice dropped {sorted(reported_dropped)}, "
-                f"not the declared {sorted(dropped)}"
+        if reported_dropped != dropped | replaced:
+            declared = f"the declared {sorted(dropped)}" if not replaced else (
+                f"the declared drops {sorted(dropped)} and replacements {sorted(replaced)}"
             )
+            changes.append(
+                f"{store_id}: increment {name}: the splice dropped {sorted(reported_dropped)}, not {declared}"
+            )
+        # Each replaced id is in the spliced release once: its published copy kept no index
+        # (`analysis_map` maps a source id to its new index, None when it left), and its new one
+        # is among the added (ADR 0046 §11). The engine's proof checks it holds the new data.
+        mapped = splice_report.get("analysis_map")
+        if isinstance(mapped, dict):
+            changes += [
+                f"{store_id}: increment {name}: the splice kept the published {a!r} beside its replacement "
+                f"(analysis_map gives it index {mapped[a]!r})"
+                for a in sorted(replaced) if mapped.get(a) is not None
+            ]
         if splice_report.get("n_analyses_after") != len(new_order):
             changes.append(
                 f"{store_id}: increment {name}: the splice reports n_analyses_after "
@@ -965,6 +1027,7 @@ def refuse_changed_bundles(
     pending = sorted(set(store_ids))
     seen: set[str] = set()
     changes: list[str] = []
+    rescaled: list[str] = []
     while pending:
         store_id = pending.pop(0)
         if store_id in seen or not paths.is_valid_store_id(store_id):
@@ -973,12 +1036,23 @@ def refuse_changed_bundles(
         loaded = bundle_module.load(store_id, registry_root=registry_root)
         if loaded.derived_from and parents:
             pending.append(loaded.derived_from)
+        if store_id in forced_ids:
+            rescaled += _rescaled_releases(loaded)
         if store_id in forced_ids or not bundle_module.is_buildable(loaded) or not loaded.completes_own_store:
             continue
         if store_id in held_ids:
             deferred.add(store_id)
             continue
         changes += bundle_changes(loaded, artifact_root)
+    if rescaled:
+        listed = "\n".join(f"  {line}" for line in rescaled)
+        raise AmendmentError(
+            "Refusing to rebuild: these releases carry an accepted effect-scale correction (ADR 0046 §10) that "
+            "the bundle's rows and sources do not apply. A rebuild would store their effects on the scale the "
+            f"correction undid, under the corrected labels:\n{listed}\n"
+            "Nothing was written. A rebuild waits until the bundle is generated under "
+            "release_policy.effect_scale_decisions from the repaired sources (ADR 0046 §9)."
+        )
     if changes:
         listed = "\n".join(f"  {change}" for change in changes)
         raise AmendmentError(
@@ -990,6 +1064,127 @@ def refuse_changed_bundles(
             "now stands (#195)."
         )
     return frozenset(deferred)
+
+
+#: The bundle's record of the repaired sources its rows read (ADR 0046 §9), written by Manifest
+#: Generation (``candidate_workflow.SOURCE_REPAIRS_SIDECAR``) when any Analysis reads one.
+SOURCE_REPAIRS_SIDECAR = bundle_module.SOURCE_REPAIRS_SIDECAR
+#: The rescale bases whose factor is in the source's bytes, so only a repaired copy applies it.
+#: ``undo_sd`` and ``label_only`` are applied by the rows' scale columns alone: the build divides by
+#: ``original_sd`` only when a row gives one.
+_REPAIRED_BASES = frozenset({"linear_0_1"})
+
+
+def _rescaled_releases(b: Bundle) -> list[str]:
+    """Each accepted effect-scale correction the bundle's inputs do not apply, named for a refusal.
+
+    A rebuild applies a correction when, for every Analysis it rescaled that the bundle still
+    builds, the row's scale columns are those the correction left, and a basis whose factor is
+    in the source's bytes (``linear_0_1``) reads the copy repaired for it: ``source_repairs.tsv``
+    names that repair, and the bytes it names are the row's ``checksum``.
+    """
+    try:
+        published, placed = increment_module.correction_placements(b, increment_module.load(b))
+    except increment_module.IncrementError as exc:
+        return [f"{b.store_id}: {exc}"]
+    if not placed:
+        return []
+    history = [entry for entry, _count in placed]
+    # Publication order, as the fold applies it: a correction governs an Analysis's row only
+    # when that row was in the Store it rescaled. A replacement published after it is its own.
+    since = increment_module.row_publications(published)
+    try:
+        rows = _built_rows(b.analyses_path)
+        repairs = _source_repairs(b.root / SOURCE_REPAIRS_SIDECAR)
+    except (OSError, ValueError) as exc:
+        return [f"{b.store_id}: {exc}"]
+    corrected: dict[str, dict[str, str]] = {}
+    bases: dict[str, dict[str, Any]] = {}
+    origin: dict[str, Mapping[str, Any]] = {}
+    for entry, count in placed:
+        for item in entry.get("rescaled") or []:
+            if not isinstance(item, Mapping):
+                continue
+            analysis_id = str(item.get("analysis_id"))
+            if since.get(analysis_id, 0) > count:
+                continue  # a later increment's row: the correction did not rescale it
+            corrected.setdefault(analysis_id, {}).update({str(k): str(v) for k, v in (item.get("to") or {}).items()})
+            bases.setdefault(analysis_id, {})[str(item.get("basis"))] = item.get("factor")
+            origin[analysis_id] = entry
+    unapplied: dict[int, list[str]] = {}
+    for analysis_id in sorted(corrected):
+        row = rows.get(analysis_id)
+        if row is None:
+            continue  # the bundle no longer builds it
+        reason = _unapplied(analysis_id, row, corrected[analysis_id], bases[analysis_id], repairs.get(analysis_id))
+        if reason:
+            unapplied.setdefault(id(origin[analysis_id]), []).append(reason)
+    lines = []
+    for entry in history:
+        reasons = unapplied.get(id(entry))
+        if reasons:
+            lines.append(
+                f"{b.store_id}: {entry.get('release_id')} rescaled {len(entry.get('rescaled') or [])} Analyses from "
+                f"{(entry.get('table') or {}).get('path')}; the bundle does not apply it to {len(reasons)}: "
+                + "; ".join(reasons[:5]) + ("; ..." if len(reasons) > 5 else "")
+            )
+    return lines
+
+
+def _unapplied(analysis_id: str, row: Mapping[str, str], to: Mapping[str, str], bases: Mapping[str, Any],
+               repair: Mapping[str, str] | None) -> str:
+    """Why a rebuild from this row would not give what the correction gave, or blank."""
+    differ = sorted(k for k, v in to.items() if k in row and row[k] != v)
+    if differ:
+        return f"{analysis_id}'s row has " + ", ".join(f"{k}={row[k]!r} (corrected: {to[k]!r})" for k in differ)
+    for basis in sorted(set(bases) & _REPAIRED_BASES):
+        rescaled = f"{analysis_id} was rescaled by {basis} (x{_factor(bases[basis])})"
+        if repair is None or repair.get("repair") != basis:
+            return f"{rescaled}, and {SOURCE_REPAIRS_SIDECAR} names no {basis} copy of its source"
+        if repair.get("sha256") != row.get("checksum"):
+            return f"{rescaled}, and its row reads {row.get('checksum')!r}, not the {basis} copy {repair.get('sha256')!r}"
+        # The copy's factor is its own case fraction's: it must be the one the row's counts give (#643).
+        if not repair.get("parameters"):
+            return f"{rescaled}, and its {basis} copy records no parameters to hold to the row's counts"
+        try:
+            recorded = bundle_module.parse_repair_parameters(repair["parameters"])
+        except ValueError as exc:
+            return f"{rescaled}, and its {basis} copy's {exc}"
+        differs = bundle_module.repair_parameters_differences(
+            basis, recorded, row.get("n_cases", ""), row.get("n_controls", ""))
+        if differs is None:
+            return f"{rescaled}, and its row has no positive case and control counts to hold the copy to"
+        if differs:
+            return (f"{rescaled}, and its {basis} copy was made with {'; '.join(differs)} as its row's counts "
+                    f"{row.get('n_cases')} and {row.get('n_controls')} give")
+    return ""
+
+
+def _factor(value: Any) -> str:
+    try:
+        return f"{float(value):.4g}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _built_rows(path: Path) -> dict[str, dict[str, str]]:
+    """The bundle's ``analyses.tsv`` rows it builds, by id."""
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        return {r["analysis_id"]: r for r in reader
+                if (r.get("exclude_from_build") or "").strip().lower() not in {"true", "1", "yes"}}
+
+
+def _source_repairs(path: Path) -> dict[str, dict[str, str]]:
+    """``source_repairs.tsv`` by id, or nothing when the bundle reads no repaired source."""
+    if not path.is_file():
+        return {}
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        missing = {"analysis_id", "repair", "sha256"} - set(reader.fieldnames or ())
+        if missing:
+            raise ValueError(f"{SOURCE_REPAIRS_SIDECAR} lacks {', '.join(sorted(missing))}")
+        return {r["analysis_id"]: r for r in reader}
 
 
 __all__ = [

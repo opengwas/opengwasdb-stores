@@ -215,6 +215,55 @@ def analysis_id(path: Path) -> str:
     return path.name.removesuffix(".h.tsv.gz")
 
 
+@dataclass(frozen=True)
+class PanelFill:
+    """What the record beside a panel-filled file says: whose frequencies it holds, and whether
+    ``--fill-gaps`` kept frequencies of the file's own (opengwasdb ADR 0123; #640)."""
+
+    eaf_source: str
+    fill_gaps: bool
+
+
+def panel_fill(path: Path, sha256: str) -> PanelFill | None:
+    """The record beside `path`, with digest `sha256`, when that file was filled from the panel.
+
+    ``None`` for a file with no record, or one filled from its own column under another name.
+    A record that names other bytes is refused: the file is not the one it describes.
+    """
+    suffix = ".h.tsv.gz"
+    if not path.name.endswith(suffix):
+        return None
+    record_path = path.with_name(path.name[: -len(suffix)] + ".frequency.json")
+    try:
+        text = record_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    try:
+        record = json.loads(text)
+    except ValueError as exc:
+        raise FrequencyError(f"{record_path} is not a frequency record: {exc}") from exc
+    if not isinstance(record, dict) or record.get("output_sha256") != sha256:
+        raise FrequencyError(f"{record_path.name} names other bytes than {path} (sha256 {sha256})")
+    if record.get("frequency_source") != record.get("panel_id"):
+        return None
+    return PanelFill(eaf_source="reference_panel", fill_gaps=record.get("fill_gaps") is True)
+
+
+def eaf_source(path: Path, sha256: str) -> str:
+    """`reference_panel` when `path`, with digest `sha256`, is a file filled from the panel; blank otherwise.
+
+    Filled wholly or, with ``--fill-gaps``, on the rows that reported none (``fill_gaps: true``):
+    either way some of its frequencies are the panel's, and the engine has only `study` and
+    `reference_panel`, so a partly filled file is `reference_panel` too (#640). Only a wholly
+    filled one takes the 1% floor (owner's decision, 27 December 2026; ADR 0046 §8).
+
+    What a release renders as the Analysis's `eaf_source`, where a blank cell is the
+    study's own frequencies (opengwasdb ADR 0123). See :func:`panel_fill`.
+    """
+    fill = panel_fill(path, sha256)
+    return fill.eaf_source if fill is not None else ""
+
+
 def read_inputs(path: Path) -> list[tuple[str, Path]]:
     with open(path, newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle, delimiter="\t")

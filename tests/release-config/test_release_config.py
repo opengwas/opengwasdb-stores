@@ -756,9 +756,9 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         self.assertEqual(config.target_ancestry, "EUR")
         self.assertEqual(len(config.effect_placeholder_exclusions), 48)
         self.assertEqual(set(config.maf_filter_exempt_analyses), {"GCST90428462", "GCST90428463"})
-        # The resolver is passed the settings OGS-00011 was resolved under (#478), and
-        # since #557 by the same resolver, which the config declares (owner ruling of
-        # 4 Dec 2026): opengwasdb 0.14.1 and the format-1 list it reads. The Build
+        # The resolver is passed the settings OGS-00011 was resolved under (#478): the
+        # format-1 list 0.14.1 read (#557). Since the owner's review of 27 Dec 2026 (#643)
+        # the pinned engine resolves, so the block names no executable. The Build
         # Recipe keeps the format-2 CPRA list (#577). Each is asserted as an exact value.
         # The resolve stage ran the resolver, so its argv is quoted in the notes as
         # evidence (#557), not listed among generator.commands.
@@ -777,11 +777,7 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         self.assertEqual(settings[settings.index("--variant-reference") + 1], v1)
         self.assertEqual(config.build_options["variant-reference"], v2)
         declared = config.base.resolver
-        self.assertEqual(
-            declared.executable,
-            "/data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb",
-        )
-        self.assertEqual(declared.commit, "1230629a2c0958851f8ed5e1bcc8db9472b7516a")
+        self.assertEqual((declared.executable, declared.commit), (None, None))
         self.assertEqual(declared.variant_reference, v1)
 
     def test_the_gwas_catalog_snapshots_refrozen_for_the_metadata_columns_keep_their_inventories(self) -> None:

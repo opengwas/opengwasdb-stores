@@ -1,14 +1,34 @@
-"""Publish a same-ID correction the owner accepted, through the registry (#626; ADR 0045, 17 Dec 2026).
+"""Publish a same-ID correction the owner accepted, through the registry (#626; ADR 0045, 17 Dec 2026; ADR 0046 §10).
 
-A correction's candidate is built and proved outside the registry, by the
-engine's splice of an unregistered intermediate completion and one or more
-Increments (opengwas/opengwasdb#596), and staged beside the published Store
-as a reflink copy. The owner accepts it in an acceptance record
-(`ogstores.correction_review.load_acceptance`). This route publishes it:
+A correction keeps its Store and Analysis IDs, gets a fresh `release_id`, and
+is staged beside the published Store. Its producer is one of two:
+
+- **a completion and its splices**: the engine's splice of an unregistered
+  intermediate completion and one or more Increments (opengwas/opengwasdb#596),
+  staged as a reflink copy, for `imputation_corrected` and
+  `study_count_n_excluded`;
+- **`opengwasdb rescale-effects`** (opengwasdb ADR 0122), for the third
+  outcome, `effect_scale_corrected` (ADR 0046 §10): the published release with
+  each named Analysis's stored SE times one factor and its scale columns
+  corrected, written beside it with `--into`.
+
+The owner accepts it in an acceptance record whose schema names the producer
+(`ogstores.correction_review.load_acceptance`). This route publishes either:
 
     pixi run publish-correction OGS-00011 \\
         --staged <artifact root>/OGS-00011/store.opengwasdb.correction \\
         --acceptance <path>/correction-acceptance.yaml
+
+Both share the seal, the swap, the archive, the register record and the
+recovery below. What differs is the review and the verdict. A rescale's review
+reads no plane (`correction_review.review_rescale`): the engine's record
+against the accepted table, which the bundle keeps; the release's
+`analyses.tsv` against its parent's; one lineage step that changes no
+membership; and a sample read back from both releases. It runs no `validate`:
+the replaced release's verdict stands (`RESCALE_VALIDATION`). It also gives the
+bundle's rows their corrected scale columns, before the marker, so a refusal
+puts them back. The steps below are a completion's; a rescale's differences
+are named in each.
 
 One call, under the release's run lock:
 
@@ -36,7 +56,11 @@ One call, under the release's run lock:
    of the completion phase on it: the registry's own verdict, apart from the
    producer's;
 3. refuses any validation error, any warning the acceptance record does not
-   accept by its exact message, and any skip it does not accept by rule;
+   accept by its exact message, and any skip it does not accept by rule. A
+   rescale runs no validate: it stages the bundle's rescaled rows beside the
+   derived `work/` files, holds a copy of the bundle with them to the release
+   (`_stage_bundle_rows`), and carries the replaced verdict (`_carried_verdict`).
+   The bundle itself is written only after the Store swap, from the marker;
 4. writes `publication.json`, whose identity binds the candidate's release_id,
    fingerprint and content digest and marks it a correction, sealed, with the
    staged `work/` files, and hands it to `register.complete_publication` with
@@ -62,14 +86,18 @@ rebuilt forward afterwards (`pixi run catalog`).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
+
+import yaml
 
 from ogstores import (
     bundle, correction_review, engine, manifest, paths, post_additions, register, release_identity, run, runtime,
@@ -91,8 +119,8 @@ class _Publication:
     bundle: bundle.Bundle
     root: Path
     staged: Path
-    acceptance: correction_review.Acceptance
-    review: correction_review.Review
+    acceptance: correction_review.Acceptance | correction_review.RescaleAcceptance
+    review: correction_review.Review | correction_review.RescaleReview
     review_seconds: float
     replaced_register: dict[str, Any]
     validate_step: Step
@@ -101,6 +129,22 @@ class _Publication:
     deviations: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
     seal: release_identity.Seal | None = None
+    #: An effect-scale correction's: the reviewed table, kept in the bundle and bound by the acceptance.
+    table: correction_review.File | None = None
+    #: An effect-scale correction's: the bundle's `analyses.tsv` as it was, and with the scale columns corrected.
+    bundle_text: tuple[bytes, bytes] | None = None
+    #: An effect-scale correction's: what its read-back compared.
+    read_back: Mapping[str, Any] | None = None
+    #: An effect-scale correction's: the reviewed opt-outs of per-variant N the replaced record accepted unrecorded,
+    #: carried through and checked again.
+    unrecorded: tuple[correction_review.UnrecordedExclusion, ...] = ()
+    #: An effect-scale correction's: the candidate's own `analyses.tsv` rows, read once in review.
+    candidate_rows: Mapping[str, Mapping[str, str]] | None = None
+
+    @property
+    def rescale(self) -> bool:
+        """Whether the producer is `opengwasdb rescale-effects` (ADR 0046 §10) rather than a completion."""
+        return isinstance(self.acceptance, correction_review.RescaleAcceptance)
 
 
 def _validate_step(b: bundle.Bundle, root: Path) -> Step:
@@ -149,8 +193,13 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
         acceptance = correction_review.load_acceptance(acceptance_path)
         if acceptance.store_id != store_id:
             raise correction_review.CorrectionReviewRefused(f"the acceptance record is {acceptance.store_id}'s")
-        for item in acceptance.proof:
-            item.read_bytes()
+        table = None
+        if isinstance(acceptance, correction_review.RescaleAcceptance):
+            table = acceptance.table_file(b.root)
+            table.read_bytes()
+        else:
+            for item in acceptance.proof:
+                item.read_bytes()
         # Read-only from here, under the run lock: the digest the review takes is the one published,
         # and the rename is checked against this seal instead of digesting 193 GB again.
         sealed = release_identity.seal(staged)
@@ -158,12 +207,17 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
         raise CorrectionPublicationRefused(f"Refused to publish {staged} over {store_id}: {exc}. Nothing was written.") from exc
     # From here a refusal gives back the write bits this seal took, and only those: nothing before it
     # changed a mode, so a refused path that is not a staged release keeps every mode it had (#619 review 2).
+    rescale: dict[str, Any] = {}
     try:
         started = time.monotonic()
-        reviewed = correction_review.review(acceptance, live=store_p, staged=staged, runner=runner)
+        if isinstance(acceptance, correction_review.RescaleAcceptance):
+            assert table is not None
+            reviewed, agreement, rescale = _review_rescale(b, acceptance, table, store_p, staged, runner)
+        else:
+            reviewed = correction_review.review(acceptance, live=store_p, staged=staged, runner=runner)
+            agreement = correction_review.bundle_agreement(
+                b, reviewed.candidate, unrecorded=acceptance.unrecorded_exclusions, physical_rows=physical_rows(staged))
         review_seconds = time.monotonic() - started
-        agreement = correction_review.bundle_agreement(
-            b, reviewed.candidate, unrecorded=acceptance.unrecorded_exclusions, physical_rows=physical_rows(staged))
         bound, lineage_deviations = correction_review.registered_parent(
             reviewed.infos["parent"], bundle.registered_release_id(b), acceptance.registered)
         problems, deviations = [*bound, *agreement.errors], [*lineage_deviations, *agreement.deviations]
@@ -186,7 +240,44 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
         raise
     return _Publication(b, root, staged, acceptance, reviewed, review_seconds, replaced_register, validate_step,
                         register.unused_archive_stamp(store_id, root), argv, tuple(deviations),
-                        tuple(agreement.notes), sealed)
+                        tuple(agreement.notes), sealed, table=table, **rescale)
+
+
+def _review_rescale(b: bundle.Bundle, acceptance: correction_review.RescaleAcceptance, table: correction_review.File,
+                    live: Path, staged: Path, runner: Any,
+                    ) -> tuple[correction_review.RescaleReview, correction_review.Agreement, dict[str, Any]]:
+    """An effect-scale correction's review, before anything is written (ADR 0046 §10).
+
+    What was written, by the owner's rule of 12 Dec 2026 for a targeted repair, and no plane read:
+    the releases' identities, maps, lineage and the engine's record against the accepted table
+    (`review_rescale`); the file inventory, which may differ only where `rescale-effects` writes
+    (`inventory_errors`); the release's `analyses.tsv` against its parent's (`rescale_row_errors`,
+    each table read once); and a read-back of each stored copy of the SE from both releases
+    (`read_back`). Then the bundle: its rows must describe the parent or already the corrected
+    release (`rescaled_bundle_text`), and as it stands it must describe the live parent, with the
+    reviewed opt-outs of per-variant N the replaced record accepted (`carried_exclusions`) checked
+    again against the parent's own rows.
+    """
+    reviewed = correction_review.review_rescale(acceptance, table, live=live, staged=staged, runner=runner)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        listed = pool.map(correction_review.inventory, (live, staged))
+        tables = pool.map(physical_table, (live, staged))
+        (parent_files, candidate_files), (parent_table, candidate_table) = list(listed), list(tables)
+    found = correction_review.inventory_errors(parent_files, candidate_files)
+    found += correction_review.rescale_row_errors(parent_table, candidate_table, reviewed)
+    if found:
+        raise correction_review.CorrectionReviewRefused(
+            "; ".join(found[:10]) + (f"; and {len(found) - 10} more" if len(found) > 10 else ""))
+    read = correction_review.read_back(live, staged, reviewed, acceptance.read_back, inventory=candidate_files,
+                                       runner=runner)
+    text = correction_review.rescaled_bundle_text(b, reviewed)
+    unrecorded = correction_review.carried_exclusions(b.validation)
+    # The bundle as it stands describes the release that serves, or (rows written by hand) already the candidate.
+    described, rows = ((reviewed.infos["parent"], parent_table[1]) if text[0] != text[1]
+                       else (reviewed.candidate, candidate_table[1]))
+    agreement = correction_review.bundle_agreement(b, described, unrecorded=unrecorded, physical_rows=rows)
+    return reviewed, agreement, {"bundle_text": text, "read_back": read, "unrecorded": unrecorded,
+                                 "candidate_rows": candidate_table[1]}
 
 
 def physical_rows(staged: Path) -> dict[str, dict[str, str]]:
@@ -197,20 +288,26 @@ def physical_rows(staged: Path) -> dict[str, dict[str, str]]:
     lock. The engine quotes cells as CSV, so they are read as CSV. An id on
     two rows is refused.
     """
+    return physical_table(staged)[1]
+
+
+def physical_table(store: Path) -> tuple[list[str], dict[str, dict[str, str]]]:
+    """A release's own `analyses.tsv`: its header, and its rows by Analysis id (`physical_rows`)."""
     import csv
     import io
 
     try:
-        text = (staged / "analyses.tsv").read_text(encoding="utf-8")
+        text = (store / "analyses.tsv").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        raise correction_review.CorrectionReviewRefused(f"cannot read {staged}/analyses.tsv: {exc}") from exc
+        raise correction_review.CorrectionReviewRefused(f"cannot read {store}/analyses.tsv: {exc}") from exc
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
     rows: dict[str, dict[str, str]] = {}
-    for row in csv.DictReader(io.StringIO(text, newline=""), delimiter="\t"):
+    for row in reader:
         analysis_id = row.get("analysis_id") or ""
         if analysis_id in rows:
-            raise correction_review.CorrectionReviewRefused(f"{staged}/analyses.tsv holds {analysis_id!r} twice")
+            raise correction_review.CorrectionReviewRefused(f"{store}/analyses.tsv holds {analysis_id!r} twice")
         rows[analysis_id] = row
-    return rows
+    return list(reader.fieldnames or []), rows
 
 
 def post_steps_held(steps: list[Step], candidate: Path) -> list[str]:
@@ -243,6 +340,13 @@ def post_steps_held(steps: list[Step], candidate: Path) -> list[str]:
                   if (post_additions.is_addable(step.name) or post_additions._is_overview(step.name)) and held(step))
 
 
+def _bound_inputs(p: _Publication) -> list[correction_review.File]:
+    """The files the acceptance binds by sha256: a completion's proof evidence, or a rescale's table."""
+    if isinstance(p.acceptance, correction_review.RescaleAcceptance):
+        return [p.table] if p.table is not None else []
+    return list(p.acceptance.proof)
+
+
 def _correction_record(p: _Publication) -> dict[str, Any]:
     """The `correction` step record: the review the route ran, as a `run.StepResult`."""
     store_id, root = p.bundle.store_id, p.root
@@ -251,9 +355,11 @@ def _correction_record(p: _Publication) -> dict[str, Any]:
     result = run.StepResult(
         step=CORRECTION_STEP, store_id=store_id, exit_code=0, success=True, start_time=now, end_time=now,
         elapsed_seconds=round(p.review_seconds, 3), argv=list(p.argv), planned_argv=list(p.argv),
-        inputs=[str(p.acceptance.path), *(str(f.path) for f in p.acceptance.proof)], outputs=[str(p.staged)],
+        inputs=[str(p.acceptance.path), *(str(f.path) for f in _bound_inputs(p))], outputs=[str(p.staged)],
         opengwasdb_rev=reviewer.commit, opengwasdb_version=reviewer.version, opengwasdb_executable=reviewer.executable,
-        stdout=json.dumps({"map": len(p.review.map), "identity": p.review.identity}, sort_keys=True), stderr="",
+        stdout=json.dumps({"map": len(p.review.map), "identity": p.review.identity,
+                           **({"rescaled": len(p.review.lines)} if isinstance(p.review, correction_review.RescaleReview)
+                              else {})}, sort_keys=True), stderr="",
         record_path=str(paths.record_path(store_id, CORRECTION_STEP, root=root)),
     )
     completion = [step for step in plan(p.bundle, artifact_root=root) if step.phase == COMPLETION_PHASE]
@@ -323,7 +429,11 @@ def _stage_work(p: _Publication) -> dict[str, Any]:
         raise register.RegisterError(f"{staging} exists: an earlier correction's staged work files. Look before deleting")
     staging.mkdir(parents=True)
     new_manifest, new_sidecar = (staging / f.name for f in live)
-    materialised = manifest.materialise_build_manifest(p.bundle.analyses_path, new_manifest, new_sidecar)
+    source = p.bundle.analyses_path
+    bundle_rows: dict[str, str] | None = None
+    if getattr(p, "bundle_text", None) is not None:  # an effect-scale correction's
+        source, bundle_rows = _stage_bundle_rows(p, staging)
+    materialised = manifest.materialise_build_manifest(source, new_manifest, new_sidecar)
     audit = {**materialised.to_dict(), "source_manifest": str(p.bundle.analyses_path), "build_manifest": str(live[0])}
     register.write_text_atomically(json.dumps(audit, indent=2) + "\n", new_sidecar)
     files = {}
@@ -334,9 +444,56 @@ def _stage_work(p: _Publication) -> dict[str, Any]:
     # Durable before the marker names them: a crash must not keep the marker and lose these (#619 review 2).
     for path in live:
         _fsync_file(staging / path.name)
+    if bundle_rows is not None:
+        shutil.rmtree(staging / _STAGED_BUNDLE)
+        _fsync_file(staging / register.CORRECTION_BUNDLE_ROWS)
     run.fsync_dir(staging)
     run.fsync_dir(staging.parent)
-    return {"staged": str(staging), "files": files}
+    return {"staged": str(staging), "files": files,
+            **({register.CORRECTION_BUNDLE: bundle_rows} if bundle_rows is not None else {})}
+
+
+#: Where an effect-scale correction stages a copy of the bundle with its corrected rows, to hold it to the
+#: release and derive the `work/` files from it; removed before the marker is written.
+_STAGED_BUNDLE: str = "bundle"
+
+
+def _stage_bundle_rows(p: _Publication, staging: Path) -> tuple[Path, dict[str, str]]:
+    """Stage the bundle's corrected `analyses.tsv` for the marker, and check the bundle it makes.
+
+    The live bundle is not written here: it must keep describing the Store that serves until that
+    Store is swapped. `register.complete_publication` writes the staged rows after the swap, from
+    the marker, which binds their sha256 before and after. Before that, a copy of the bundle with
+    the corrected rows (and this correction in its Validation Record's history, which an Increment's
+    row of a rescaled Analysis is read against) is held to the candidate by id and row, with the
+    carried opt-outs checked again; the derived `work/` files are made from it. Returns the copy's
+    `analyses.tsv` and the bundle file's sha256 before and after.
+    """
+    assert p.bundle_text is not None and isinstance(p.acceptance, correction_review.RescaleAcceptance)
+    assert isinstance(p.review, correction_review.RescaleReview)
+    before, after = p.bundle_text
+    if p.bundle.analyses_path.read_bytes() != before:
+        raise register.RegisterError(f"{p.bundle.analyses_path} changed after it was reviewed: look before publishing again")
+    register.write_bytes_atomically(after, staging / register.CORRECTION_BUNDLE_ROWS)
+    registry = staging / _STAGED_BUNDLE
+    copy = registry / p.bundle.store_id
+    shutil.copytree(p.bundle.root, copy, symlinks=True)
+    for sibling in p.bundle.root.parent.iterdir():
+        if sibling.name != p.bundle.store_id:
+            (registry / sibling.name).symlink_to(sibling)
+    (copy / "analyses.tsv").write_bytes(after)
+    previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
+    pending = {**previous, correction_review.EFFECT_SCALE_HISTORY: [
+        *correction_review.effect_scale_history(previous), correction_review.history_entry(p.acceptance, p.review)]}
+    (copy / "validation.yaml").write_text(yaml.safe_dump(pending, sort_keys=False), encoding="utf-8")
+    agreement = correction_review.bundle_agreement(bundle.load(p.bundle.store_id, registry_root=registry),
+                                                   p.review.candidate, unrecorded=p.unrecorded,
+                                                   physical_rows=p.candidate_rows)
+    if agreement.errors:
+        raise register.RegisterError(
+            "the bundle with its rescaled rows does not describe the release: " + "; ".join(agreement.errors[:10]))
+    digest = hashlib.sha256
+    return copy / "analyses.tsv", {"before": digest(before).hexdigest(), "after": digest(after).hexdigest()}
 
 
 def _fsync_file(path: Path) -> None:
@@ -348,8 +505,6 @@ def _fsync_file(path: Path) -> None:
 
 
 def _sha256(path: Path) -> str:
-    import hashlib
-
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -358,14 +513,10 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
     store_id, root = p.bundle.store_id, p.root
     correction_p = paths.record_path(store_id, CORRECTION_STEP, root=root)
     correction_record = run.read_record(correction_p) or {}
-    last = ((p.review.candidate.get("provenance") or {}).get("lineage") or [{}])[-1]
-    wrote = engine.EngineIdentity(
-        executable="the producer recorded in the candidate's lineage", commit=run.UNAVAILABLE,
-        version=str(last.get("opengwasdb_version") or run.UNAVAILABLE))
+    wrote = _producer_engine(p)
     # The correction is the completion phase's producer: its register record names the review, which
     # stands where `complete` would, and the validate run on it; not the replaced build phase's records.
     validate_p = paths.record_path(store_id, p.validate_step.name, root=root)
-    inputs = [str(correction_p), str(validate_p)]
     block = {
         **p.acceptance.record(),
         "record": str(correction_p),
@@ -379,18 +530,82 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
         "manifest_sha256": work["files"][paths.build_manifest_path(store_id, root=root).name]["after"],
         "exclusions_sha256": work["files"][paths.build_manifest_sidecar_path(store_id, root=root).name]["after"],
     }
+    if isinstance(p.review, correction_review.RescaleReview):
+        # Its review stands where `validate` would: the engine proved what it wrote, and the registry checked
+        # the inventory, the rows and the record it wrote and read a sample back (owner, 12 Dec 2026).
+        assert p.table is not None and p.bundle_text is not None
+        before, after = (hashlib.sha256(data).hexdigest() for data in p.bundle_text)
+        previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
+        history = previous.get("increments")
+        block.update({
+            "table": {"path": str(p.table.path), "sha256": p.table.sha256},
+            "rescaled": p.review.summary(),
+            "read_back": dict(p.read_back or {}),
+            "validation": RESCALE_VALIDATION,
+            "bundle_analyses_sha256": {"before": before, "after": after},
+            # Carried for the next correction, which checks each again (`carried_exclusions`).
+            "unrecorded_exclusions": [{"analysis_id": u.analysis_id, "sample_size": u.sample_size,
+                                       "reason": u.reason} for u in p.unrecorded],
+            # How many Increments were published before it: while the `increments` list is this long, this
+            # correction is the latest publisher, and its `work/` hashes are the current ones (`amendment`).
+            "after_increments": len(history) if isinstance(history, list) else 0,
+        })
+        blocks = {correction_review.EFFECT_SCALE_HISTORY: [
+            *correction_review.effect_scale_history(previous), correction_review.history_entry(p.acceptance, p.review)]}
+        if isinstance(history, list):
+            blocks["increments"] = list(history)  # the errata history stays with the Store (ADR 0045)
+        inputs, validator = [str(correction_p)], engine.identify()
+        engines = register.engines_of([(CORRECTION_STEP, correction_record)])
+        elapsed = p.review_seconds
+    else:
+        blocks = {}
+        inputs, validator = [str(correction_p), str(validate_p)], register.recorded_engine(validate_record)
+        engines = register.engines_of([(CORRECTION_STEP, correction_record), (p.validate_step.name, validate_record)])
+        elapsed = float(validate_record.get("elapsed_seconds") or 0.0)
     validation, marker = staged_publication.republication(
         b=p.bundle, root=root, phase=COMPLETION_PHASE, stamp=p.stamp, snapshot=snapshot, now=run.utc_timestamp(),
-        status=status, warnings=list(warnings), validator=register.recorded_engine(validate_record), wrote_store=wrote,
-        engines=register.engines_of([(CORRECTION_STEP, correction_record), (p.validate_step.name, validate_record)]),
-        observed=_observed(p, status, float(validate_record.get("elapsed_seconds") or 0.0)),
-        inputs=inputs, blocks={"correction": block},
+        status=status, warnings=list(warnings), validator=validator, wrote_store=wrote,
+        engines=engines, observed=_observed(p, status, elapsed),
+        inputs=inputs, blocks={"correction": block, **blocks},
     )
     # Recovery publishes the staged release only while it is these bytes, and only on its operator's word.
     marker["identity"] = {**p.review.identity, release_identity.CORRECTION: True}
     marker[release_identity.SEALED] = p.seal.marker_spec() if p.seal is not None else False
     marker[register.CORRECTION_WORK] = dict(work)
     return validation, marker
+
+
+#: What an effect-scale correction's Validation Record says stood where `validate` would have run.
+RESCALE_VALIDATION: str = (
+    "targeted (owner, 12 Dec 2026): no whole-release validate. `opengwasdb rescale-effects` read back every "
+    "shard it rescaled and held every other file to its size and time; the registry checked the file inventory "
+    "(fingerprint and Analysis map), the rows and the record the command wrote, and a sample read back from both "
+    "releases. The verdict and warnings are the replaced release's, whose other cells are unchanged."
+)
+
+
+def _carried_verdict(p: _Publication) -> tuple[str, list[str], list[str]]:
+    """An effect-scale correction runs no `validate` (RESCALE_VALIDATION): the replaced record's verdict and
+    warnings stand, the store verdict as `checks.store` recorded it. The resolver-mismatch warning is left
+    for `republication` to add again where it still applies."""
+    previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
+    checks = previous.get("checks") if isinstance(previous.get("checks"), Mapping) else {}
+    status = str(checks.get("store") or previous.get("status") or "")
+    if status not in ("passed", "passed_with_warnings"):
+        raise register.RegisterError(
+            f"the replaced release's Validation Record has store verdict {status!r}: a rescale carries a passing "
+            "verdict forward, and runs no validate of its own")
+    mismatch = register.resolver_mismatch(register.acceptance_evidence(previous), _producer_engine(p))
+    warnings = [str(w) for w in previous.get("warnings") or [] if str(w) != mismatch]
+    return status, warnings, list(warnings)
+
+
+def _producer_engine(p: _Publication) -> engine.EngineIdentity:
+    """The engine the candidate's last lineage entry names, as far as it names one."""
+    last = ((p.review.candidate.get("provenance") or {}).get("lineage") or [{}])[-1]
+    return engine.EngineIdentity(
+        executable="the producer recorded in the candidate's lineage", commit=run.UNAVAILABLE,
+        version=str(last.get("opengwasdb_version") or run.UNAVAILABLE))
 
 
 def publish_correction(
@@ -401,8 +616,9 @@ def publish_correction(
     """Publish the accepted correction staged at `staged` over `store_id`'s published Store.
 
     Returns the Validation Record written. Raises `CorrectionPublicationRefused`,
-    having left the published Store, `records/` and `validation.yaml` as they
-    were and the staged release where it was. The caller holds the release lock.
+    having left the published Store, `records/`, `validation.yaml` and the
+    bundle's rows as they were and the staged release where it was. The caller
+    holds the release lock.
     """
     paths.require_valid_store_id(store_id)
     root = Path(artifact_root) if artifact_root is not None else paths.artifact_root()
@@ -436,10 +652,14 @@ def publish_correction(
         # checks the seal and the engine's identity before it publishes (`release_identity.verify_sealed`).
         staged_work = _stage_work(p)
         run.write_record_atomically(_correction_record(p), paths.record_path(store_id, CORRECTION_STEP, root=root))
-        run.execute_step(p.validate_step, store_id, artifact_root=root, check=False)
-        validate_record = run.load_record(store_id, p.validate_step.name, root=root)
-        status, warnings, carried = _judge(validate_record, p.acceptance.accepted_warnings,
-                                           p.acceptance.accepted_skips)
+        if isinstance(p.acceptance, correction_review.RescaleAcceptance):
+            validate_record: Mapping[str, Any] | None = None
+            status, warnings, carried = _carried_verdict(p)
+        else:
+            run.execute_step(p.validate_step, store_id, artifact_root=root, check=False)
+            validate_record = run.load_record(store_id, p.validate_step.name, root=root)
+            status, warnings, carried = _judge(validate_record, p.acceptance.accepted_warnings,
+                                               p.acceptance.accepted_skips)
         validation, marker = _assemble(p, validate_record or {}, status, warnings, carried, snapshot, staged_work)
         published["validation"] = validation
         return marker

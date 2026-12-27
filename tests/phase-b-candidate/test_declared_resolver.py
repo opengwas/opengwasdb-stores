@@ -41,7 +41,7 @@ from manifest_generation.candidate_workflow import (
     derive_resolver_manifest,
     load_candidate_configuration,
     read_analysis_metadata,
-    release_settings_digest,
+    release_checkpoint_digest,
     render_build_yaml,
     resolver_settings,
     verify_records,
@@ -203,7 +203,7 @@ class DeclaredResolverTests(unittest.TestCase):
 
     def test_the_digest_is_the_declared_resolvers_own(self) -> None:
         self._declare()
-        self.assertEqual(release_settings_digest(self._config()), self._expected_digest())
+        self.assertEqual(release_checkpoint_digest(self._config()), self._expected_digest())
 
     def test_the_contract_names_the_declared_resolver(self) -> None:
         self._declare()
@@ -333,7 +333,7 @@ class DeclaredResolverTests(unittest.TestCase):
         self.assertIsNone(resolver["override"])
         self.assertEqual(resolver["opengwasdb_version"], PRIOR_VERSION)
         self.assertEqual(resolver["opengwasdb_git_hash"], PRIOR_COMMIT)
-        self.assertEqual(resolver["settings_digest"], self._expected_digest())
+        self.assertEqual(resolver["checkpoint_digest"], self._expected_digest())
         directory = self.fixture.registry_root / STORE_ID
         release = yaml.safe_load((directory / "release.yaml").read_text())
         self.assertEqual(release["source_snapshot"]["resolver_opengwasdb_version"], PRIOR_VERSION)

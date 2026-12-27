@@ -17,6 +17,7 @@ import functools
 import hashlib
 import io
 import json
+import math
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -398,6 +399,162 @@ SPARSE_REGIONS_SIDECAR: str = "sidecars/sparse_regions.tsv"
 #: Analyses a completion fills. A completion phase is given its staged copy
 #: (``paths.not_imputed_path``) as ``--not-imputed``; the build phase never reads it.
 NOT_IMPUTED_SIDECAR: str = "sidecars/not_imputed.json"
+#: ``sidecars/source_repairs.tsv`` (ADR 0046 §9, #643): the repaired copies the bundle's rows read,
+#: one row per Analysis, each copy's checksum its row's ``checksum``. Manifest Generation writes it
+#: when any row reads one; an Increment's replacement from a repaired copy carries its row, and the
+#: fold creates the file in a bundle that has none. A forced rebuild of a release corrected by
+#: ``linear_0_1`` goes ahead only from the copy it names (``ogstores.amendment``).
+SOURCE_REPAIRS_SIDECAR: str = "sidecars/source_repairs.tsv"
+SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "repair", "fault", "original_sha256", "sha256", "parameters",
+)
+#: ``sidecars/source_lifts.tsv`` (ADR 0046 §3, #643): the GRCh38 files lifted from a GRCh37 original
+#: that the bundle's rows read, one row per Analysis, each lifted file's checksum its row's
+#: ``checksum``: the original's, the chain's and both reference sequences' checksums, the converter,
+#: the rows read and lost, by reason (canonical JSON), and the conversion receipt's checksum. Carried
+#: like ``source_repairs.tsv``: the fold creates it in a bundle that has none.
+SOURCE_LIFTS_SIDECAR: str = "sidecars/source_lifts.tsv"
+SOURCE_LIFTS_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "original_sha256", "sha256", "chain_sha256", "source_reference_sha256",
+    "target_reference_sha256", "converter", "rows_read", "rows_lost", "lost_by_reason", "receipt_sha256",
+)
+#: The keys of an Acquisition Manifest ``lift`` cell: the lift's facts, not the files' paths.
+LIFT_KEYS: tuple[str, ...] = (
+    "chain_sha256", "source_reference_sha256", "target_reference_sha256", "converter", "rows_read",
+    "rows_lost", "lost_by_reason", "receipt_sha256",
+)
+_LIFT_SHA256_KEYS = ("chain_sha256", "source_reference_sha256", "target_reference_sha256", "receipt_sha256")
+
+
+def lift_errors(lift: Any) -> list[str]:
+    """Why a lift record (:data:`LIFT_KEYS`) is not one: its keys, checksums and counts, which must add up."""
+    if not isinstance(lift, Mapping) or set(lift) != set(LIFT_KEYS):
+        return [f"a lift records exactly {', '.join(LIFT_KEYS)}"]
+    errors = [f"{key} {lift[key]!r} is not a lower-case sha256" for key in _LIFT_SHA256_KEYS
+              if not (isinstance(lift[key], str) and re.fullmatch(r"[0-9a-f]{64}", lift[key]))]
+    if not (isinstance(lift["converter"], str) and lift["converter"].strip()):
+        errors.append("converter is blank")
+    counts = (lift["rows_read"], lift["rows_lost"])
+    lost = lift["lost_by_reason"]
+    if not all(type(c) is int and c >= 0 for c in counts) or lift["rows_lost"] > lift["rows_read"]:
+        errors.append(f"rows_read {lift['rows_read']!r} and rows_lost {lift['rows_lost']!r} are not counts")
+    elif not (isinstance(lost, Mapping) and all(type(v) is int and v >= 0 for v in lost.values())):
+        errors.append("lost_by_reason is not a count per reason")
+    elif sum(lost.values()) != lift["rows_lost"]:
+        errors.append(f"lost_by_reason adds to {sum(lost.values())}, not rows_lost {lift['rows_lost']}")
+    return errors
+
+
+def source_lifts_errors(
+    where: str, header: Sequence[str], body: Sequence[Sequence[str]], checksums: Mapping[str, str], scope: str
+) -> list[str]:
+    """Why a ``source_lifts.tsv`` table does not describe the rows whose checksums are `checksums`."""
+    if tuple(header) != SOURCE_LIFTS_COLUMNS:
+        return [f"{where} has columns {list(header)}, not {list(SOURCE_LIFTS_COLUMNS)}"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for cells in body:
+        record = dict(zip(header, cells))
+        analysis_id = record["analysis_id"]
+        if analysis_id in seen:
+            errors.append(f"{where}: {analysis_id!r} is named twice")
+        seen.add(analysis_id)
+        if analysis_id not in checksums:
+            errors.append(f"{where}: {analysis_id!r} is not {scope}")
+        elif record["sha256"] != checksums[analysis_id]:
+            errors.append(f"{where}: {analysis_id!r} names the lifted file {record['sha256']!r}, not its row's "
+                          f"checksum {checksums[analysis_id]!r}")
+        if not re.fullmatch(r"[0-9a-f]{64}", record["original_sha256"]):
+            errors.append(f"{where}: {analysis_id!r} names no original checksum")
+        try:
+            lift = {key: record[key] for key in LIFT_KEYS} | {
+                "rows_read": int(record["rows_read"]), "rows_lost": int(record["rows_lost"]),
+                "lost_by_reason": json.loads(record["lost_by_reason"]),
+            }
+        except ValueError:
+            errors.append(f"{where}: {analysis_id!r} records counts that are not numbers or JSON")
+            continue
+        errors += [f"{where}: {analysis_id!r}: {problem}" for problem in lift_errors(lift)]
+    return errors
+
+
+def lift_row(analysis_id: str, original_sha256: str, sha256: str, lift: Mapping[str, Any]) -> str:
+    """One ``source_lifts.tsv`` line for a lifted file."""
+    cells = {"analysis_id": analysis_id, "original_sha256": original_sha256, "sha256": sha256,
+             **{key: lift[key] for key in LIFT_KEYS}}
+    cells["lost_by_reason"] = json.dumps(dict(lift["lost_by_reason"]), sort_keys=True, separators=(",", ":"))
+    return "\t".join(str(cells[column]) for column in SOURCE_LIFTS_COLUMNS)
+
+
+#: What a repaired copy was made with (#643), by name: the case fraction a ``linear_0_1`` or
+#: ``neff_z_to_log_or`` copy used, and the effective N the latter checked its SEs against. One
+#: canonical JSON object, the Acquisition Manifest's ``repair_parameters`` and this sidecar's
+#: ``parameters``, bound to the copy by its checksum, and compared with the reviewed counts
+#: before resolution and before a forced rebuild: a copy made with other counts carries
+#: effects on another scale than the counts it is emitted with.
+REPAIR_PARAMETERS: tuple[str, ...] = ("case_fraction", "neff_expected")
+#: The repairs whose copy depends on counts, and the parameters each must record. The two
+#: ``per_genotype_sd_*`` repairs (ADR 0046 §9, the owner's decision of 27 December 2026) scale a
+#: per-SD-of-genotype effect by sqrt(k(1-k)) or its inverse besides 1/sqrt(2p(1-p)).
+COUNTED_REPAIRS: Mapping[str, tuple[str, ...]] = {
+    "linear_0_1": ("case_fraction",),
+    "neff_z_to_log_or": ("case_fraction", "neff_expected"),
+    "per_genotype_sd_standardised": ("case_fraction",),
+    "per_genotype_sd_lmor": ("case_fraction",),
+}
+#: The tool records the fraction it computed from the same counts, so only rounding may differ.
+REPAIR_PARAMETER_TOLERANCE: float = 1e-9
+
+
+def repair_parameters_text(parameters: Mapping[str, float]) -> str:
+    """Repair parameters as a table cell holds them: one canonical JSON object."""
+    return json.dumps(dict(parameters), sort_keys=True, separators=(",", ":"))
+
+
+def parse_repair_parameters(text: str) -> dict[str, float]:
+    """A repair-parameters cell's object, or raise ``ValueError`` saying why it is not one."""
+    try:
+        parameters = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"repair parameters {text!r} are not JSON: {exc}") from None
+    if not isinstance(parameters, dict) or not parameters:
+        raise ValueError(f"repair parameters {text!r} are not a non-empty JSON object")
+    unknown = sorted(set(parameters) - set(REPAIR_PARAMETERS))
+    if unknown:
+        raise ValueError(f"repair parameters name {unknown}, not among {list(REPAIR_PARAMETERS)}")
+    for name, number in parameters.items():
+        if type(number) not in (int, float) or not math.isfinite(number) or number <= 0:
+            raise ValueError(f"repair parameter {name} {number!r} is not a positive finite number")
+    if parameters.get("case_fraction", 0.5) >= 1:
+        raise ValueError(f"repair parameter case_fraction {parameters['case_fraction']!r} is not below 1")
+    return {name: float(number) for name, number in parameters.items()}
+
+
+def expected_repair_parameters(repair: str, n_cases: str, n_controls: str) -> dict[str, float] | None:
+    """What a ``repair`` copy made from these counts records, or ``None`` for unusable counts."""
+    try:
+        cases, controls = float(n_cases), float(n_controls)
+    except ValueError:
+        return None
+    if not (cases > 0 and controls > 0 and math.isfinite(cases + controls)):
+        return None
+    expected = {"case_fraction": cases / (cases + controls),
+                "neff_expected": 4 * cases * controls / (cases + controls)}
+    return {name: expected[name] for name in COUNTED_REPAIRS[repair]}
+
+
+def repair_parameters_differences(
+    repair: str, recorded: Mapping[str, float], n_cases: str, n_controls: str
+) -> list[str] | None:
+    """Each recorded parameter these counts would not give, by name; ``None`` for unusable counts."""
+    expected = expected_repair_parameters(repair, n_cases, n_controls)
+    if expected is None:
+        return None
+    return [
+        f"{name} {recorded.get(name, math.nan):.6g}, not {value:.6g}"
+        for name, value in expected.items()
+        if not math.isclose(recorded.get(name, math.nan), value, rel_tol=REPAIR_PARAMETER_TOLERANCE)
+    ]
 #: The Build Recipe key binding it: ``not_imputed: {sha256: <64 lower-case hex>}``.
 NOT_IMPUTED_KEY: str = "not_imputed"
 #: How many row-level errors one sidecar reports before summarising the rest.
@@ -1167,6 +1324,48 @@ def _check_identity(bundle: Bundle) -> list[str]:
     return errors
 
 
+#: ``release.yaml`` ``shared_hybrid: {ancestry: <one superpopulation>}`` (ADR 0046 §1): the
+#: Store is a shared Hybrid, whose Increments may take Analyses from several Source
+#: Collections. A bundle without it keeps the one-source rule, whatever a config says.
+SHARED_HYBRID_KEY: str = "shared_hybrid"
+
+
+def shared_hybrid_ancestry(bundle: Bundle) -> str | None:
+    """The one ancestry a shared Hybrid's ``release.yaml`` declares, or ``None`` for any other Store."""
+    value = bundle.release.get(SHARED_HYBRID_KEY)
+    if isinstance(value, Mapping) and value.get("ancestry") in SUPERPOPULATIONS:
+        return value["ancestry"]
+    return None
+
+
+def _check_shared_hybrid(bundle: Bundle) -> list[str]:
+    """A shared Hybrid declaration names one ancestry, on a Hybrid, and the policy it pins (ADR 0046 §1, §2).
+
+    ``policy_digest`` is the shared policy every Source Collection's rows must meet: the
+    digest of the reviewed config's ``shared_policy`` when the Store was declared shared. A
+    Store made shared keeps it in its receipt too; one declared shared afterwards has only this.
+    """
+    if SHARED_HYBRID_KEY not in bundle.release:
+        return []
+    value = bundle.release[SHARED_HYBRID_KEY]
+    where = f"{bundle.store_id}: release.yaml {SHARED_HYBRID_KEY}"
+    errors = []
+    if not (isinstance(value, Mapping) and set(value) == {"ancestry", "policy_digest"}):
+        errors.append(f"{where} must be {{ancestry: <one superpopulation>, policy_digest: <sha256 of the shared "
+                      f"policy>}}, not {value!r}")
+    elif not (isinstance(value["policy_digest"], str) and re.fullmatch(r"[0-9a-f]{64}", value["policy_digest"])):
+        errors.append(f"{where}.policy_digest {value['policy_digest']!r} is not a sha256: it pins the admission policy "
+                      "every Source Collection's rows meet (ADR 0046 §2)")
+    elif value["ancestry"] not in SUPERPOPULATIONS:
+        errors.append(
+            f"{where}.ancestry is {value['ancestry']!r}: a shared Hybrid has one ancestry, one of "
+            f"{', '.join(SUPERPOPULATIONS)}, so a multi-ancestry Store is not shared (ADR 0046 §1)"
+        )
+    if bundle.layout != "hybrid":
+        errors.append(f"{where}: only a Hybrid may be shared, and build.yaml layout is {bundle.layout!r}")
+    return errors
+
+
 def _check_release(bundle: Bundle) -> list[str]:
     release, errors = _document_errors(bundle.release, "release.yaml")
     if release is None:
@@ -1758,7 +1957,7 @@ def _check_validation(bundle: Bundle) -> list[str]:
 def _check_analysis_ids(
     bundle: Bundle, table: opengwasdb_analyses.AnalysesTable
 ) -> tuple[list[str], list[ToleratedGap]]:
-    """Every row's ``analysis_id`` must be one path segment (issue #319).
+    """Every row's ``analysis_id`` must be one path segment (issue #319), on one row only.
 
     Callers split ``<store_id>:<analysis_id>`` on ``:``, so the value may not
     contain it -- nor anything else that would make the id two segments or no
@@ -1778,14 +1977,25 @@ def _check_analysis_ids(
         # per-row echo of it here would only be noise.
         return [], []
     offending: list[tuple[int, str | None]] = []
+    numbers: dict[str, list[int]] = {}
     for number, row in enumerate(table.rows, start=1):
         value = row.get("analysis_id")
         if not isinstance(value, str) or _ANALYSIS_ID_RE.fullmatch(value) is None:
             offending.append((number, value))
+        if isinstance(value, str) and value:
+            numbers.setdefault(value, []).append(number)
+    # A Store holds an Analysis once, so its Release Manifest lists it once, an
+    # excluded audit row included: a second row would leave the fold and the
+    # build to choose between them (#643).
+    repeated = [
+        f"analysis_id {value!r} is on analyses.tsv rows "
+        f"{', '.join(map(str, rows[:-1]))} and {rows[-1]}; a Release Manifest lists each Analysis once"
+        for value, rows in numbers.items() if len(rows) > 1
+    ]
     if not offending:
-        return [], []
+        return repeated, []
     if bundle.store_id in LEGACY_ANALYSIS_ID_RELEASES:
-        return [], [
+        return repeated, [
             ToleratedGap(
                 store_id=bundle.store_id,
                 count=len(offending),
@@ -1798,7 +2008,7 @@ def _check_analysis_ids(
         "segment; an Analysis is addressed as <store_id>:<analysis_id>, split on "
         f"':', so analysis_id must match {_ANALYSIS_ID_RE.pattern}"
         for number, value in offending
-    ], []
+    ] + repeated, []
 
 
 def _check_analyses(
@@ -2089,6 +2299,67 @@ def _exclusion_reasons(bundle: Bundle) -> dict[str, str] | None:
         raise ValueError(f"{EXCLUSIONS_SIDECAR} needs analysis_id and reason columns")
     id_at, reason_at = header.index("analysis_id"), header.index("reason")
     return {row[id_at]: row[reason_at] for row in body}
+
+
+def source_repairs_errors(
+    where: str, header: Sequence[str], body: Sequence[Sequence[str]], checksums: Mapping[str, str], scope: str
+) -> list[str]:
+    """Why a ``source_repairs.tsv`` table does not describe the rows whose checksums are `checksums`.
+
+    Exactly :data:`SOURCE_REPAIRS_COLUMNS`; one row per Analysis, each one of `scope` (the rows that
+    table's checksums come from), naming a repair, and naming its row's ``checksum`` as the copy.
+    """
+    if tuple(header) != SOURCE_REPAIRS_COLUMNS:
+        return [f"{where} has columns {list(header)}, not {list(SOURCE_REPAIRS_COLUMNS)}"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for cells in body:
+        record = dict(zip(header, cells))
+        analysis_id = record["analysis_id"]
+        if analysis_id in seen:
+            errors.append(f"{where}: {analysis_id!r} is named twice")
+        seen.add(analysis_id)
+        if analysis_id not in checksums:
+            errors.append(f"{where}: {analysis_id!r} is not {scope}")
+        elif record["sha256"] != checksums[analysis_id]:
+            errors.append(f"{where}: {analysis_id!r} names the copy {record['sha256']!r}, not its row's checksum "
+                          f"{checksums[analysis_id]!r}")
+        if not record["repair"].strip() or not record["original_sha256"].strip():
+            errors.append(f"{where}: {analysis_id!r} names no repair or no original checksum")
+        if record["parameters"]:
+            try:
+                parse_repair_parameters(record["parameters"])
+            except ValueError as exc:
+                errors.append(f"{where}: {analysis_id!r}: {exc}")
+        elif record["repair"] in COUNTED_REPAIRS:
+            errors.append(f"{where}: {analysis_id!r} is a {record['repair']} copy that records no parameters")
+    return errors
+
+
+def _check_source_repairs(bundle: Bundle) -> list[str]:
+    """Validate ``sidecars/source_repairs.tsv`` against ``analyses.tsv`` when the bundle carries one (#643)."""
+    path = bundle.root / SOURCE_REPAIRS_SIDECAR
+    if not path.is_file():
+        return []
+    header, body = read_sidecar_rows(path)
+    rows_header, rows = read_sidecar_rows(bundle.analyses_path)
+    if "analysis_id" not in rows_header or "checksum" not in rows_header:
+        return [f"{SOURCE_REPAIRS_SIDECAR}: analyses.tsv has no analysis_id and checksum to hold it to"]
+    id_at, checksum_at = rows_header.index("analysis_id"), rows_header.index("checksum")
+    checksums = {r[id_at]: r[checksum_at] for r in rows}
+    return source_repairs_errors(SOURCE_REPAIRS_SIDECAR, header, body, checksums, "an analyses.tsv row")
+
+
+def _check_source_lifts(bundle: Bundle) -> list[str]:
+    """Validate ``sidecars/source_lifts.tsv`` against ``analyses.tsv`` when the bundle carries one (§3)."""
+    path = bundle.root / SOURCE_LIFTS_SIDECAR
+    if not path.is_file():
+        return []
+    header, body = read_sidecar_rows(path)
+    rows_header, rows = read_sidecar_rows(bundle.analyses_path)
+    id_at, checksum_at = rows_header.index("analysis_id"), rows_header.index("checksum")
+    return source_lifts_errors(SOURCE_LIFTS_SIDECAR, header, body,
+                               {r[id_at]: r[checksum_at] for r in rows}, "an analyses.tsv row")
 
 
 def _check_quality_checks(
@@ -2675,6 +2946,7 @@ def check(
     ] = (
         ("bundle identity", lambda: (_check_identity(bundle), [])),
         ("release.yaml", lambda: (_check_release(bundle), [])),
+        (SHARED_HYBRID_KEY, lambda: (_check_shared_hybrid(bundle), [])),
         ("build.yaml", lambda: (_check_build(bundle), [])),
         ("Release Status transition", lambda: (_check_previous_status(bundle, previous_status), [])),
         ("Release Lineage", lambda: (_check_lineage(bundle, registry_root), [])),
@@ -2683,6 +2955,8 @@ def check(
         (QUALITY_CHECKS_SIDECAR, lambda: (_check_quality_checks(bundle, analyses), [])),
         (SPARSE_REGIONS_SIDECAR, lambda: (_check_sparse_regions(bundle), [])),
         (NOT_IMPUTED_SIDECAR, lambda: (_check_not_imputed(bundle), [])),
+        (SOURCE_REPAIRS_SIDECAR, lambda: (_check_source_repairs(bundle), [])),
+        (SOURCE_LIFTS_SIDECAR, lambda: (_check_source_lifts(bundle), [])),
         ("Column Map", lambda: _check_column_map(bundle, analyses)),
         ("increments", lambda: (_check_increments(bundle, registry_root), [])),
         ("increment transitions", lambda: (_check_increment_transitions(bundle, previous_status), [])),
@@ -2726,7 +3000,23 @@ __all__ = [
     "QUALITY_CHECK_RESULTS",
     "NotBuildableError",
     "RELEASE_REQUIRED_KEYS",
+    "SHARED_HYBRID_KEY",
+    "shared_hybrid_ancestry",
     "SPARSE_REGIONS_SIDECAR",
+    "SOURCE_REPAIRS_COLUMNS",
+    "COUNTED_REPAIRS",
+    "REPAIR_PARAMETERS",
+    "parse_repair_parameters",
+    "repair_parameters_differences",
+    "repair_parameters_text",
+    "SOURCE_REPAIRS_SIDECAR",
+    "SOURCE_LIFTS_COLUMNS",
+    "SOURCE_LIFTS_SIDECAR",
+    "LIFT_KEYS",
+    "lift_errors",
+    "lift_row",
+    "source_lifts_errors",
+    "source_repairs_errors",
     "NOT_IMPUTED_SIDECAR",
     "NOT_IMPUTED_KEY",
     "render_not_imputed",

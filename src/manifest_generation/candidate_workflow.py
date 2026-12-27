@@ -56,7 +56,7 @@ import re
 import statistics
 import subprocess
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 from pathlib import Path
@@ -64,19 +64,22 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import yaml
 
+from ogstores import bundle as bundle_module
 from ogstores import engine
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
     NOT_IMPUTED_KEY,
     NOT_IMPUTED_SIDECAR,
     read_not_imputed_table,
+    read_sidecar_text,
     SUPERPOPULATIONS,
     ColumnMapBinding,
     is_valid_column_map_file,
     not_imputed_unbuilt,
     render_not_imputed,
 )
-from manifest_generation import quality_checks
+from manifest_generation import resolution_agreement as agreement
+from manifest_generation import REPO_ROOT, panel_frequency, quality_checks
 from manifest_generation.completion import (
     CompletionRecipe,
     acceptance as completion_acceptance,
@@ -98,18 +101,27 @@ from manifest_generation.resolution_area import (
     ResolutionArea,
     ResolutionAreaError,
 )
-from manifest_generation.acquisition_manifest import BESD_MEMBERS
+from manifest_generation.acquisition_manifest import BESD_MEMBERS, AcquisitionManifest, Lineage
 from manifest_generation.safe_write import atomic_write_bytes
 from manifest_generation.source_inventory import (
     INVENTORY_COLUMNS,
     InventoryError,
+    MethodTier,
     SourceInventoryRow,
     duplicate_content_groups,
 )
 from manifest_generation.p_value_tests import (
+    DirectionCheck,
+    EffectScaleDecision,
+    ScaleScreen,
+    read_direction_checks,
+    read_scale_screen,
     ReviewedTableError,
     ReviewedValue,
     declared_p_value_test,
+    read_effect_scale_decisions,
+    read_hits_decisions,
+    read_reviewed_exclusions,
     read_maf_threshold_overrides,
     read_case_count_overrides,
     read_p_value_tests,
@@ -160,6 +172,11 @@ RESOLVER_MANIFEST_COLUMNS: tuple[str, ...] = (
     "source_probe_id",
     "p_value_test",
 )
+
+#: The resolver manifest columns of a release with an Analysis whose frequencies are the LD
+#: panel's (opengwasdb ADR 0123): its ``eaf_source`` and its publication's super-population,
+#: which stands as its Assigned Ancestry. Absent from every other manifest.
+PANEL_RESOLVER_COLUMNS: tuple[str, ...] = ("eaf_source", "assigned_ancestry")
 
 #: The canonical Release Bundle ``analyses.tsv`` columns this generator emits.
 #: Shared-core columns come from OpenGWASDB's Analysis schema (ADR 0017);
@@ -222,10 +239,14 @@ TARGET_ANALYSES_COLUMNS: tuple[str, ...] = (
 )
 #: The measured tissue and assay context, rendered when any Analysis has one.
 CONTEXT_ANALYSES_COLUMNS: tuple[str, ...] = ("tissue", "context")
+#: Whose allele frequencies an Analysis holds (opengwasdb ADR 0123): `reference_panel` for a
+#: source the LD panel's were filled into (#640), blank for the study's own. Rendered when any
+#: Analysis has the panel's, last, so a bundle that predates it gains it at its end.
+EAF_SOURCE_COLUMN = "eaf_source"
 #: Where those columns go after ``ANALYSES_COLUMNS``, when present: OGS-00007's order.
 OPTIONAL_ANALYSES_COLUMNS: tuple[str, ...] = (
     "trait_chr", "trait_bp", "tissue", "context", "mhc", "target_resolution_method", "n_target_rows",
-    "sample_size_column_exclusion_reason",
+    "sample_size_column_exclusion_reason", EAF_SOURCE_COLUMN,
 )
 
 #: ``sidecars/analysis_targets.tsv`` (#300): every targeted Analysis's target
@@ -349,6 +370,15 @@ POLICY_EXCLUSION_CATEGORIES: Mapping[str, str] = {
     "missing_sample_size": "metadata",
     "missing_case_control_counts": "metadata",
     "not_maf_filtered": "store_composition",
+    # The record's Top Hits by beta/SE and by P disagree (opengwasdb ADR 0124), and no
+    # release_policy.hits_decisions row says a reviewer read the paper (#643).
+    "hits_disagree_unreviewed": "resolution",
+    # Resolved afresh by a build that records Top Hits, without them: not measured is never a
+    # pass (#643).
+    "hits_not_measured": "resolution",
+    # The owner ordered it out (release_policy.reviewed_exclusions, #643): a paper review's
+    # removal, or a joint test, whose record cannot be trusted to hold it back.
+    "reviewed_exclusion": "review",
 }
 
 
@@ -532,6 +562,29 @@ class CandidateConfiguration:
     #: in place of the study metadata's, and its ``sample_size`` is ``n_cases + n_controls``.
     case_count_overrides_path: Path | None = None
     case_count_overrides: Mapping[str, ReviewedValue] = field(default_factory=dict)
+    #: ``release_policy.effect_scale_decisions`` and its rows (ADR 0046 §9, #643):
+    #: ``analysis_id -> EffectScaleDecision``. A listed Analysis is built on the decision's
+    #: scale, through the method tier that stores it, with the decision's counts, and only
+    #: from a source whose Acquisition Manifest row carries the decision's repair.
+    effect_scale_decisions_path: Path | None = None
+    effect_scale_decisions: Mapping[str, EffectScaleDecision] = field(default_factory=dict)
+    #: ``release_policy.hits_decisions`` and its rows (opengwasdb ADR 0124, #643):
+    #: ``analysis_id -> (source, reason)``. A Resolution Record that says ``hits_disagree``
+    #: holds its Analysis out unless it is listed here.
+    hits_decisions_path: Path | None = None
+    hits_decisions: Mapping[str, ReviewedValue] = field(default_factory=dict)
+    #: ``release_policy.reviewed_exclusions`` and its rows (#643): ``analysis_id -> (source,
+    #: reason)``. A listed Analysis is excluded as ``reviewed_exclusion``, whatever its record says.
+    reviewed_exclusions_path: Path | None = None
+    reviewed_exclusions: Mapping[str, ReviewedValue] = field(default_factory=dict)
+    #: ``release_policy.direction_checks`` and its rows (ADR 0046 §8): ``analysis_id ->
+    #: DirectionCheck``. A panel-filled Analysis is admitted only on its row's comparison.
+    direction_checks_path: Path | None = None
+    direction_checks: Mapping[str, DirectionCheck] = field(default_factory=dict)
+    #: ``release_policy.effect_scale_screen`` (ADR 0046 §9): ``analysis_id -> ScaleScreen``, the
+    #: screen's verdict for the file it read, which a new Analysis needs before it is resolved.
+    effect_scale_screen_path: Path | None = None
+    effect_scale_screen: Mapping[str, ScaleScreen] = field(default_factory=dict)
 
 
 #: The Ancestry Assignment Method of an Analysis whose source has no allele
@@ -556,7 +609,11 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
     only what candidate generation derives from it -- the resolver's reader
     capability and blocks, and the reviewed per-Analysis listings' contents.
     """
-    base = load_release_config(path, repo_root)
+    return candidate_configuration(load_release_config(path, repo_root), repo_root)
+
+
+def candidate_configuration(base: ReleaseConfig, repo_root: Path) -> CandidateConfiguration:
+    """A loaded release config, with what candidate generation derives from it: :func:`load_candidate_configuration`."""
     config = CandidateConfiguration(
         base=base,
         label=base.label,
@@ -626,9 +683,81 @@ def load_candidate_configuration(path: Path, repo_root: Path) -> CandidateConfig
         case_count_overrides=_reviewed(
             read_case_count_overrides, base.case_count_overrides_path
         ),
+        effect_scale_decisions_path=base.effect_scale_decisions_path,
+        effect_scale_decisions=_reviewed(
+            read_effect_scale_decisions, base.effect_scale_decisions_path
+        ),
+        hits_decisions_path=base.hits_decisions_path,
+        hits_decisions=_reviewed(read_hits_decisions, base.hits_decisions_path),
+        reviewed_exclusions_path=base.reviewed_exclusions_path,
+        reviewed_exclusions=_reviewed(read_reviewed_exclusions, base.reviewed_exclusions_path),
+        direction_checks_path=base.direction_checks_path,
+        direction_checks=_reviewed(read_direction_checks, base.direction_checks_path),
+        effect_scale_screen_path=base.effect_scale_screen_path,
+        effect_scale_screen=_reviewed(read_scale_screen, base.effect_scale_screen_path),
     )
     _require_exclusion_for_case_count_override(config)
+    _require_decided_tiers(config)
+    _require_one_review(config)
     return config
+
+
+def _require_one_review(config: "CandidateConfiguration") -> None:
+    """An Analysis the owner ordered out has no scale or hits decision too: one review decides it."""
+    for table, listed in (("effect_scale_decisions", config.effect_scale_decisions),
+                          ("hits_decisions", config.hits_decisions)):
+        both = sorted(set(config.reviewed_exclusions) & set(listed))
+        if both:
+            raise CandidateError(
+                f"{', '.join(both)}: release_policy.reviewed_exclusions removes it, and release_policy.{table} "
+                "decides how it is kept; one review decides each Analysis (#643)"
+            )
+
+
+def _require_decided_tiers(config: "CandidateConfiguration") -> None:
+    """Every decided scale has the one method tier that stores it, and no Analysis takes its
+    case count from two reviewed tables."""
+    for analysis_id, decision in config.effect_scale_decisions.items():
+        decided_tier(analysis_id, None, config)
+        if decision.counts and analysis_id in config.case_count_overrides:
+            raise CandidateError(
+                f"{analysis_id}: release_policy.effect_scale_decisions and case_count_overrides both give "
+                "its case count; one reviewed table decides it"
+            )
+
+
+def decided_tier(analysis_id: str, tier: Any, config: "CandidateConfiguration") -> Any:
+    """The method tier an Analysis is built through: its study design's, unless
+    ``release_policy.effect_scale_decisions`` names another scale, when it is the one tier that
+    stores that scale (ADR 0046 §9). A decided log odds therefore takes the case-control
+    tier's ``binary_trait`` and ``case_control``, as ``rescale-effects`` writes them. A log
+    scale no tier stores (a log hazard in a release of odds ratios) takes exactly what
+    ``rescale-effects`` writes for it: that scale on both sides, ``binary_trait`` and
+    ``case_control``. An SD scale no tier stores, or a scale two distinct tiers store, is refused."""
+    decision = config.effect_scale_decisions.get(analysis_id)
+    if decision is None or (tier is not None and tier.stored_effect_scale == decision.scale):
+        return tier
+    storing = sorted(
+        {(t.stored_effect_scale, t.original_effect_scale, t.original_sd_method, t.sample_size_kind): t
+         for t in config.base.method_tiers.values() if t.stored_effect_scale == decision.scale}.items()
+    )
+    if not storing and decision.scale in _LOG_SCALES:
+        return MethodTier(
+            study_design=tier.study_design if tier is not None else "",
+            stored_effect_scale=decision.scale, original_effect_scale=decision.scale,
+            original_sd_method="binary_trait", sample_size_kind="case_control",
+        )
+    if len(storing) != 1:
+        raise CandidateError(
+            f"{analysis_id}: release_policy.effect_scale_decisions builds it on {decision.scale}, but "
+            f"{'no' if not storing else len(storing)} distinct method tier(s) in defaults.by_study_design "
+            "store that scale; declare exactly one"
+        )
+    return storing[0][1]
+
+
+#: The log scales, whose Analyses have no phenotype SD (opengwasdb ``effect_rescale._LOG_SCALES``).
+_LOG_SCALES: frozenset[str] = frozenset({"log_or", "log_hazard"})
 
 
 def _require_exclusion_for_case_count_override(config: "CandidateConfiguration") -> None:
@@ -735,6 +864,21 @@ def render_not_imputed_sidecar(config: "CandidateConfiguration", analyses_tsv: s
             "a completion holds only built Analyses, so remove the name or the exclusion"
         )
     return {Path(NOT_IMPUTED_SIDECAR).name: render_not_imputed(config.not_imputed).decode("utf-8")}
+
+
+def increment_not_imputed_sidecar(config: "CandidateConfiguration", analyses_tsv: str) -> dict[str, str]:
+    """An Increment's own ``not_imputed.json``: the reviewed decisions for the Analyses it builds, or ``{}``.
+
+    A collection's ``release_policy.not_imputed`` names Analyses of the whole collection; the
+    Increment carries the names it builds, so its completion leaves them Observed-Only and
+    the fold adds them to the bundle's table (ADR 0046 §3, review blocker 5).
+    """
+    if not config.not_imputed:
+        return {}
+    rows = list(csv.DictReader(analyses_tsv.splitlines(), delimiter="\t"))
+    unbuilt = set(not_imputed_unbuilt(config.not_imputed, rows))
+    own = {a: reason for a, reason in config.not_imputed.items() if a not in unbuilt}
+    return {Path(NOT_IMPUTED_SIDECAR).name: render_not_imputed(own).decode("utf-8")} if own else {}
 
 
 def _read_reviewed_analysis_table(path: Path | None, what: str) -> dict[str, str]:
@@ -952,6 +1096,12 @@ class AnalysisMetadata:
     #: ``analysis_group_id`` when the table declares one (#288); else the release
     #: config's collection-wide default.
     analysis_group_id: str = ""
+    #: The repair the frozen Acquisition Manifest says this Analysis's file carries
+    #: (``repair``, ADR 0046 §9), blank for an unrepaired file.
+    acquisition_repair: str = ""
+    #: That file's whole Acquisition Manifest lineage, ``None`` for a file acquisition did not
+    #: change: a repaired copy's original and what the copy was made with (#643).
+    acquisition_lineage: Lineage | None = None
     trait_ontology: TraitOntologyMapping | None = None
 
     @property
@@ -982,7 +1132,7 @@ def read_analysis_metadata(
     guessed label or a fabricated case count.
     """
     try:
-        table, _manifest = load_frozen_connectors(provenance_path)
+        table, acquired = load_frozen_connectors(provenance_path)
     except FreezeError as exc:
         raise CandidateError(
             f"cannot read the frozen Source Metadata Table: {exc}. Freeze the Source "
@@ -1021,9 +1171,19 @@ def read_analysis_metadata(
             tissue=row.get("tissue", ""),
             context=row.get("context", ""),
             source_probe_id=row.get("source_probe_id", ""),
+            acquisition_repair=_acquisition_repair(acquired, analysis_id),
+            acquisition_lineage=acquired.entry(analysis_id).lineage if analysis_id in acquired else None,
             **{column: row.get(column, "") for column in ANALYSIS_TARGETS_COLUMNS[1:]},
         )
     return found
+
+
+def _acquisition_repair(acquired: Any, analysis_id: str) -> str:
+    """The repair the Acquisition Manifest records for the Analysis's file, or blank."""
+    if analysis_id not in acquired:
+        return ""
+    lineage = acquired.entry(analysis_id).lineage
+    return lineage.repair if lineage is not None else ""
 
 
 #: Acquisition's evidence a bundle carries (#300): the run record's
@@ -1032,6 +1192,12 @@ ACQUISITION_EVIDENCE_SIDECARS: Mapping[str, str] = {
     "filter_summary": "filter_summary.tsv",
     "sparse_regions": "sparse_regions.tsv",
 }
+#: The repaired sources the Selection reads (ADR 0046 §9), from their Acquisition Manifest
+#: lineage: what a forced rebuild of a rescaled release checks (``amendment.SOURCE_REPAIRS_SIDECAR``).
+SOURCE_REPAIRS_SIDECAR = Path(bundle_module.SOURCE_REPAIRS_SIDECAR).name
+#: The lifted files a release's rows read (ADR 0046 §3, #643), from their Acquisition Manifest ``lift``.
+SOURCE_LIFTS_SIDECAR = Path(bundle_module.SOURCE_LIFTS_SIDECAR).name
+SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = bundle_module.SOURCE_REPAIRS_COLUMNS
 
 
 def acquisition_evidence(config: ReleaseConfig, analysis_ids: Iterable[str]) -> dict[str, str]:
@@ -1069,7 +1235,84 @@ def acquisition_evidence(config: ReleaseConfig, analysis_ids: Iterable[str]) -> 
         if name in evidence:
             lines = evidence[name][1].splitlines(True)
             carried[sidecar] = "".join(lines[:1] + [line for line in lines[1:] if line.split("\t", 1)[0] in wanted])
+    repairs = source_repairs(manifest, wanted)
+    if repairs:
+        carried[SOURCE_REPAIRS_SIDECAR] = repairs
+    lifts = source_lifts(manifest, wanted)
+    if lifts:
+        carried[SOURCE_LIFTS_SIDECAR] = lifts
     return carried
+
+
+def bundle_source_repairs(evidence: Mapping[str, str], analyses_tsv: str) -> dict[str, str]:
+    """``source_repairs.tsv`` and ``source_lifts.tsv`` as the bundle or Increment carrying `analyses_tsv`
+    holds them, or nothing.
+
+    Acquisition records a repair or a lift by the source's id; the bundle names the Analysis by its
+    own (``source_analysis_id`` -> ``analysis_id``, #288), and keeps the rows of the Analyses it
+    emits, so an Increment carries only its own. Empty when none reads a repaired or lifted file,
+    so every other bundle and increment is what it was.
+    """
+    carried: dict[str, str] = {}
+    for name in (SOURCE_REPAIRS_SIDECAR, SOURCE_LIFTS_SIDECAR):
+        text = evidence.get(name, "")
+        if not text:
+            continue
+        header, rows = read_sidecar_text(analyses_tsv)
+        store_id = {r[header.index("source_analysis_id")]: r[header.index("analysis_id")] for r in rows}
+        head, *lines = text.splitlines(True)
+        kept = []
+        for line in lines:
+            source_id, rest = line.split("\t", 1)
+            if source_id in store_id:
+                kept.append(f"{store_id[source_id]}\t{rest}")
+        if kept:
+            carried[name] = head + "".join(kept)
+    return carried
+
+
+def source_lifts(acquired: AcquisitionManifest | None, analysis_ids: Iterable[str]) -> str:
+    """``source_lifts.tsv``: each of ``analysis_ids`` whose file was lifted to GRCh38, or blank (ADR 0046 §3).
+
+    One row per lifted file, from its Acquisition Manifest lineage: the original's checksum, the
+    lifted file's (the row's ``checksum``), and the lift. Blank when none is lifted.
+    """
+    if acquired is None:
+        return ""
+    lines = [
+        bundle_module.lift_row(analysis_id, entry.lineage.original_sha256, entry.sha256, entry.lineage.lift)
+        for analysis_id in sorted(set(analysis_ids)) if analysis_id in acquired
+        for entry in (acquired.entry(analysis_id),)
+        if entry.lineage is not None and entry.lineage.lift is not None
+    ]
+    if not lines:
+        return ""
+    return "\t".join(bundle_module.SOURCE_LIFTS_COLUMNS) + "\n" + "".join(f"{line}\n" for line in lines)
+
+
+def source_repairs(acquired: AcquisitionManifest | None, analysis_ids: Iterable[str]) -> str:
+    """``source_repairs.tsv``: each of ``analysis_ids`` whose file is a repaired copy, or blank.
+
+    One row per repaired file, from its Acquisition Manifest lineage: the repair and fault, the
+    original's checksum and the copy's, which is the row's ``checksum``. Blank when none is
+    repaired, so every other bundle carries what it did.
+    """
+    if acquired is None:
+        return ""
+    lines = []
+    for analysis_id in sorted(set(analysis_ids)):
+        if analysis_id not in acquired:
+            continue
+        entry = acquired.entry(analysis_id)
+        if entry.lineage is None or not entry.lineage.repair:
+            continue
+        lineage = entry.lineage
+        parameters = bundle_module.repair_parameters_text(lineage.repair_parameters) if lineage.repair_parameters else ""
+        lines.append("\t".join(
+            (analysis_id, lineage.repair, lineage.fault, lineage.original_sha256, entry.sha256, parameters)))
+    if not lines:
+        return ""
+    return "\t".join(SOURCE_REPAIRS_COLUMNS) + "\n" + "".join(f"{line}\n" for line in lines)
 
 
 def trait_sources(metadata: Mapping[str, AnalysisMetadata]) -> list[SourceTrait]:
@@ -1237,19 +1480,35 @@ class ResolverRow:
     #: The test the source's p-value comes from (opengwasdb#371). No default: the
     #: resolver refuses a row without it.
     p_value_test: str = field(kw_only=True)
+    #: ``reference_panel`` when the file's frequencies are the LD panel's, else blank
+    #: (opengwasdb ADR 0123); with it, the publication's super-population.
+    eaf_source: str = field(default="", kw_only=True)
+    assigned_ancestry: str = field(default="", kw_only=True)
+    #: Why this row may not be resolved (a decided repair its file lacks, a panel source with
+    #: no publication ancestry), or blank. Kept, not raised, while the whole inventory is
+    #: derived: only the rows a run resolves are refused (:func:`render_resolver_manifest`).
+    refusal: str = field(default="", kw_only=True, compare=False)
 
     def as_dict(self) -> dict[str, str]:
-        return {name: getattr(self, name) for name in RESOLVER_MANIFEST_COLUMNS}
+        return {name: getattr(self, name) for name in (*RESOLVER_MANIFEST_COLUMNS, *PANEL_RESOLVER_COLUMNS)}
 
 
 def _case_counts_of(
     analysis_id: str, metadata: Any, tier: Any, config: "CandidateConfiguration"
 ) -> tuple[str, str]:
-    """The Analysis's ``(sample_size, n_cases)``: its reviewed case count with
-    ``n_cases + n_controls``, else the study metadata's."""
+    """The Analysis's ``(sample_size, n_cases, n_controls)``: its reviewed case count with
+    ``n_cases + n_controls``, else the study metadata's. A reviewed effect-scale decision's
+    counts replace the metadata's counts and keep its ``sample_size``, as ``rescale-effects``
+    does: they are estimated for the same sample (ADR 0046 §10)."""
+    decision = config.effect_scale_decisions.get(analysis_id)
+    if decision is not None and decision.counts:
+        return (metadata.sample_size if metadata else ""), decision.n_cases, decision.n_controls
     override = config.case_count_overrides.get(analysis_id)
     if override is None:
-        return (metadata.sample_size if metadata else ""), (metadata.n_cases if metadata else "")
+        return (
+            (metadata.sample_size if metadata else ""), (metadata.n_cases if metadata else ""),
+            (metadata.n_controls if metadata else ""),
+        )
     controls = _whole_count((metadata.n_controls if metadata else ""))
     if tier.sample_size_kind != "case_control":
         raise CandidateError(
@@ -1261,7 +1520,7 @@ def _case_counts_of(
             f"{analysis_id}: release_policy.case_count_overrides needs a whole-number n_controls "
             f"to derive sample_size, not {(metadata.n_controls if metadata else '')!r}"
         )
-    return str(int(override.value) + controls), override.value
+    return str(int(override.value) + controls), override.value, (metadata.n_controls if metadata else "")
 
 
 def _whole_count(cell: str) -> int | None:
@@ -1300,6 +1559,10 @@ def source_keyed_policy(
     for table, listed in (
         ("case_count_overrides", config.case_count_overrides),
         ("sample_size_column_exclusions", config.sample_size_column_exclusions),
+        ("effect_scale_decisions", config.effect_scale_decisions),
+        ("hits_decisions", config.hits_decisions),
+        ("reviewed_exclusions", config.reviewed_exclusions),
+        ("direction_checks", config.direction_checks),
     ):
         unknown = sorted(set(listed) - set(by_registry))
         if unknown and refuse_unknown:
@@ -1317,6 +1580,168 @@ def source_keyed_policy(
         sample_size_column_exclusions=rekey(config.sample_size_column_exclusions),
         maf_threshold_overrides=rekey(config.maf_threshold_overrides),
         p_value_tests=rekey(config.p_value_tests),
+        effect_scale_decisions=rekey(config.effect_scale_decisions),
+        hits_decisions=rekey(config.hits_decisions),
+        reviewed_exclusions=rekey(config.reviewed_exclusions),
+        direction_checks=rekey(config.direction_checks),
+        # A screen covers more than a release reads: rows outside it are dropped, never refused.
+        effect_scale_screen=rekey(config.effect_scale_screen),
+    )
+
+
+#: ``eaf_source`` of an Analysis whose frequencies are the LD panel's (opengwasdb ADR 0123).
+REFERENCE_PANEL_EAF_SOURCE: str = "reference_panel"
+#: The observed MAF floor of such an Analysis, set, not derived from the panel's frequencies
+#: (ADR 0046 §8). A reviewed ``maf_threshold_overrides`` row still replaces it.
+PANEL_MAF_THRESHOLD: str = "0.01"
+#: The SD method that reads a file's frequencies, and the one it becomes when they are the panel's.
+_SOURCE_MAF_METHOD, _REFERENCE_MAF_METHOD = "estimated_from_source_maf", "estimated_from_reference_maf"
+
+
+def analysis_panel_fill(
+    row: SourceInventoryRow, metadata: AnalysisMetadata | None = None
+) -> panel_frequency.PanelFill | None:
+    """The panel record of the row's file (#640), or ``None`` when its frequencies are the study's.
+
+    Read from the ``<id>.frequency.json`` beside the file, bound to the inventory's sha256
+    (``panel_frequency.panel_fill``); the file itself is never opened. A repaired copy of a
+    filled file has its record beside the original, so the marker follows the repair's
+    lineage checksum by checksum: the copy is the row's sha256, its Acquisition Manifest
+    lineage names the original's, and the record must name that one (#643).
+    """
+    if not row.data_file:
+        return None
+    try:
+        fill = panel_frequency.panel_fill(Path(row.data_file), row.sha256)
+        lineage = metadata.acquisition_lineage if metadata is not None else None
+        if fill is None and lineage is not None and lineage.repair and lineage.original_sha256:
+            fill = panel_frequency.panel_fill(Path(lineage.original_location), lineage.original_sha256)
+    except panel_frequency.FrequencyError as exc:
+        raise CandidateError(f"{row.analysis_id}: {exc}") from exc
+    return fill
+
+
+def analysis_eaf_source(row: SourceInventoryRow, metadata: AnalysisMetadata | None = None) -> str:
+    """``reference_panel`` when some or all of the row's file's frequencies are the panel's, else blank."""
+    fill = analysis_panel_fill(row, metadata)
+    return fill.eaf_source if fill is not None else ""
+
+
+def _panel_sd_method(method: str, eaf_source: str) -> str:
+    """The SD method of an Analysis: one estimated from the frequencies its file holds is
+    ``estimated_from_reference_maf`` when they are the panel's (opengwasdb ADR 0123)."""
+    if eaf_source == REFERENCE_PANEL_EAF_SOURCE and method == _SOURCE_MAF_METHOD:
+        return _REFERENCE_MAF_METHOD
+    return method
+
+
+def decided_repair_refusal(
+    analysis_id: str, decision: EffectScaleDecision | None, metadata: AnalysisMetadata | None
+) -> str:
+    """Why an Analysis may not be resolved from its file, or blank.
+
+    A decision's repair (ADR 0046 §9) must be the repair the frozen Acquisition Manifest
+    records for the file: resolving the original would store its effects on the scale the
+    review rejected, under the decided label. A repaired file no decision accounts for is
+    refused too, since nothing then says what scale its repair produced.
+    """
+    wanted = decision.repair if decision is not None else ""
+    carried = metadata.acquisition_repair if metadata is not None else ""
+    if wanted == carried:
+        if decision is None or wanted not in bundle_module.COUNTED_REPAIRS:
+            return ""
+        lineage = metadata.acquisition_lineage if metadata is not None else None
+        return repair_parameters_refusal(
+            analysis_id, wanted, lineage.repair_parameters if lineage is not None else None,
+            decision.n_cases, decision.n_controls, "release_policy.effect_scale_decisions",
+        )
+    if not carried:
+        return (
+            f"{analysis_id}: release_policy.effect_scale_decisions builds it from a source repaired by "
+            f"{wanted}, but its Acquisition Manifest row carries no repair: acquire the repaired copy "
+            "(pixi run repair-source) before it is resolved (ADR 0046 §9)"
+        )
+    return (
+        f"{analysis_id}: its Acquisition Manifest row carries the repair {carried}, but "
+        + (f"release_policy.effect_scale_decisions names {wanted}" if wanted
+           else "no release_policy.effect_scale_decisions row names it")
+        + ": the decision and the file must agree (ADR 0046 §9)"
+    )
+
+
+def repair_parameters_refusal(
+    analysis_id: str, repair: str, recorded: Mapping[str, float] | None,
+    n_cases: str, n_controls: str, where: str,
+) -> str:
+    """Why a ``repair`` copy that recorded `recorded` may not stand for these counts, or blank.
+
+    A ``linear_0_1`` copy's factor is 1/(k(1-k)) and a ``neff_z_to_log_or`` copy checked its
+    SEs against 4Nk(1-k), so a copy made with other counts would carry effects on another
+    scale than the counts it is emitted with (GCST90029031's first copy: k 0.414, not 0.121).
+    """
+    if not recorded:
+        return (
+            f"{analysis_id}: its {repair} copy records no repair parameters, so nothing shows it was made "
+            f"with the counts {n_cases} and {n_controls} ({where}): re-acquire it from its repair-source "
+            "record (ADR 0046 §9)"
+        )
+    differs = bundle_module.repair_parameters_differences(repair, recorded, n_cases, n_controls)
+    if differs is None:
+        return f"{analysis_id}: {where} gives the {repair} copy no positive case and control counts to check"
+    if not differs:
+        return ""
+    return (
+        f"{analysis_id}: its {repair} copy was made with {'; '.join(differs)} as the counts "
+        f"{n_cases} and {n_controls} give ({where}): repair it again from those counts (ADR 0046 §9)"
+    )
+
+
+def scale_verdict_required(config: CandidateConfiguration, *, adds_to_store: bool = False) -> bool:
+    """Whether a new Analysis needs a scale verdict before it is resolved (ADR 0046 §9).
+
+    A release that takes part in the scale review (it names ``effect_scale_decisions`` or
+    ``effect_scale_screen``), a shared Hybrid, and any Increment (``adds_to_store``) do.
+    """
+    base = config.base
+    return bool(adds_to_store or base.shared_hybrid or base.effect_scale_decisions_path is not None
+                or base.effect_scale_screen_path is not None)
+
+
+def scale_verdict_refusal(
+    row: SourceInventoryRow, declared_scale: str, config: CandidateConfiguration,
+    published: Mapping[str, tuple[str, str]],
+) -> str:
+    """Why ``row`` may not be resolved on ``declared_scale``, or ``""`` (ADR 0046 §9, #643 final review).
+
+    It may when a row of the release's own, current ``effect_scale_decisions`` decides the scale it
+    is resolved on, when it is still the file and scale a published Store Release took it from, or
+    when ``effect-scale-screen`` measured a pass for this scale on these bytes
+    (``release_policy.effect_scale_screen``, matched by sha256). The screen's ``measured_status`` is
+    read, never its ``scale_status``: a decision the screen was given is no verdict of the file's.
+    """
+    analysis_id = row.analysis_id
+    decision = config.effect_scale_decisions.get(analysis_id)
+    if decision is not None and decision.scale == declared_scale:
+        return ""
+    if published.get(analysis_id) == (row.sha256, declared_scale):
+        return ""
+    screened = config.effect_scale_screen.get(analysis_id)
+    if screened is not None and screened.checksum == row.sha256 \
+            and screened.declared_scale == declared_scale and screened.measured_status == "pass":
+        return ""
+    if screened is None:
+        found = ("the release names no effect-scale screen (release_policy.effect_scale_screen)"
+                 if config.base.effect_scale_screen_path is None else "the effect-scale screen has no row for it")
+    elif screened.checksum != row.sha256:
+        found = f"the screen read other bytes ({screened.checksum}), not {row.sha256}"
+    elif screened.declared_scale != declared_scale:
+        found = f"the screen tested {screened.declared_scale!r}, not {declared_scale!r}"
+    else:
+        found = f"the screen measured {screened.measured_status or '(blank)'!r}, not 'pass'"
+    return (
+        f"{analysis_id}: no scale verdict for its declared {declared_scale!r} before it is resolved: {found}, "
+        "and no release_policy.effect_scale_decisions row decides it. Screen it, or record the reviewed "
+        "scale (ADR 0046 §9)"
     )
 
 
@@ -1324,6 +1749,9 @@ def derive_resolver_manifest(
     rows: Sequence[SourceInventoryRow],
     config: CandidateConfiguration,
     metadata: Mapping[str, AnalysisMetadata],
+    *,
+    adds_to_store: bool = False,
+    published: Mapping[str, tuple[str, str]] | None = None,
 ) -> list[ResolverRow]:
     """Derive the canonical resolver manifest from the frozen exact paths.
 
@@ -1333,6 +1761,10 @@ def derive_resolver_manifest(
     the inventory's recorded ``data_file``/``sha256``/``data_bytes`` -- never
     reconstructed from an accession -- and the total N comes from the resolved
     metadata. ``data_file`` is used verbatim; nothing here opens it.
+
+    Where :func:`scale_verdict_required`, a row with no scale verdict carries a refusal
+    (:func:`scale_verdict_refusal`); ``published`` is ``analysis_id -> (sha256,
+    stored_effect_scale)`` of what the destination Store admits, which needs none.
     """
     config = source_keyed_policy(rows, config, metadata)
     declarations = read_imputation_score_declarations(
@@ -1340,6 +1772,7 @@ def derive_resolver_manifest(
         (row.analysis_id for row in rows),
         lambda: collection_analysis_ids(config.base.inventory_provenance_path),
     )
+    gated = scale_verdict_required(config, adds_to_store=adds_to_store)
     manifest: list[ResolverRow] = []
     for row in rows:
         if not row.ready:
@@ -1355,15 +1788,46 @@ def derive_resolver_manifest(
         if not row.sha256.strip():
             raise CandidateError(f"{row.analysis_id}: ready row has no sha256")
         resolved = metadata.get(row.analysis_id)
-        sample_size, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
+        refusal = decided_repair_refusal(
+            row.analysis_id, config.effect_scale_decisions.get(row.analysis_id), resolved
+        )
+        tier = decided_tier(row.analysis_id, tier, config)
+        if gated:
+            refusal = refusal or scale_verdict_refusal(row, tier.stored_effect_scale, config, published or {})
+        sample_size, _, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
+        fill = analysis_panel_fill(row, resolved)
+        eaf_source = fill.eaf_source if fill is not None else ""
+        declared_ancestry = ""
+        maf_threshold = analysis_maf_threshold(row, config, resolved)
+        if eaf_source == REFERENCE_PANEL_EAF_SOURCE:
+            declared_ancestry = resolved.source_superpopulation if resolved else ""
+            if not declared_ancestry:
+                refusal = refusal or (
+                    f"{row.analysis_id}: its frequencies are the LD panel's (#640), so its Assigned "
+                    "Ancestry is its publication's, and the Source Metadata Table gives no "
+                    "source_superpopulation (ADR 0046 §8, opengwasdb ADR 0123)"
+                )
+            # Only a file with no frequencies of its own takes the 1% floor; one `--fill-gaps`
+            # completed keeps the ordinary floor (owner's decision, 27 December 2026; ADR 0046 §8).
+            # A reviewed override may raise that floor, never lower it.
+            floor = config.maf_threshold if fill.fill_gaps else PANEL_MAF_THRESHOLD
+            if row.analysis_id not in config.maf_threshold_overrides:
+                if not fill.fill_gaps:
+                    maf_threshold = PANEL_MAF_THRESHOLD
+            elif floor is not None and not float(maf_threshold) >= float(floor):
+                refusal = refusal or (
+                    f"{row.analysis_id}: release_policy.maf_threshold_overrides gives it a MAF floor of "
+                    f"{maf_threshold}, below the {floor} its panel frequencies keep: a wholly filled file "
+                    "keeps 1% and a partly filled one the ordinary floor (ADR 0046 §8)"
+                )
         manifest.append(
             ResolverRow(
                 analysis_id=row.analysis_id,
                 source_file=row.data_file,
                 source_reader_capability=config.reader_capability,
                 stored_effect_scale=tier.stored_effect_scale,
-                original_sd_method=tier.original_sd_method,
+                original_sd_method=_panel_sd_method(tier.original_sd_method, eaf_source),
                 sample_size=sample_size,
                 checksum=row.sha256,
                 checksum_algorithm="sha256",
@@ -1375,9 +1839,12 @@ def derive_resolver_manifest(
                 imputation_score_column=column,
                 imputation_score_kind=kind,
                 imputation_score_provenance=provenance,
-                maf_threshold=analysis_maf_threshold(row, config, resolved),
+                maf_threshold=maf_threshold,
                 source_probe_id=resolved.source_probe_id if resolved else "",
                 p_value_test=_p_value_test(row, config, resolved),
+                eaf_source=eaf_source,
+                assigned_ancestry=declared_ancestry,
+                refusal=refusal,
             )
         )
     if not manifest:
@@ -1396,8 +1863,19 @@ def _p_value_test(
 
 
 def render_resolver_manifest(rows: Sequence[ResolverRow]) -> str:
-    """Render the resolver manifest TSV, one row per ready selected Analysis."""
-    return _render_tsv(RESOLVER_MANIFEST_COLUMNS, [row.as_dict() for row in rows])
+    """Render the resolver manifest TSV, one row per ready selected Analysis.
+
+    The panel columns are written only when an Analysis's frequencies are the LD panel's,
+    so every other manifest is what it was. A row that may not be resolved refuses the whole
+    manifest, every such row named."""
+    refusals = [row.refusal for row in rows if row.refusal]
+    if refusals:
+        raise CandidateError("refusing to resolve:\n  - " + "\n  - ".join(refusals))
+    panel = any(row.eaf_source for row in rows)
+    return _render_tsv(
+        RESOLVER_MANIFEST_COLUMNS + (PANEL_RESOLVER_COLUMNS if panel else ()),
+        [row.as_dict() for row in rows],
+    )
 
 
 def _resolve_af_reference_specs(config: CandidateConfiguration) -> list[str]:
@@ -1637,7 +2115,7 @@ def resolver_variant_reference(config: CandidateConfiguration) -> str | None:
 def resolver_executable(config: CandidateConfiguration) -> str:
     """The resolver a release runs: its declared one (#557), else the pinned engine on PATH."""
     declared = config.base.resolver
-    return declared.executable if declared is not None else DEFAULT_RESOLVER_BIN
+    return declared.executable if declared is not None and declared.executable else DEFAULT_RESOLVER_BIN
 
 
 def resolver_argv(
@@ -1704,6 +2182,26 @@ def resolver_settings_digest(
     reuse. ``tool_identity`` is the resolver's (:func:`resolver_tool_identity`);
     without it, the installed engine's.
     """
+    build = tool_identity if tool_identity is not None else _opengwasdb_tool_identity()
+    return agreement.settings_digest(settings, _setting_file_checksums(settings, declared_checksums), build)
+
+
+def resolution_settings_digest(
+    settings: Sequence[str], *, declared_checksums: Mapping[str, str] | None = None
+) -> str:
+    """The settings digest proper (formula 2): the settings and the files they name, not the build.
+
+    ADR 0045 §1 as amended by the owner on 27 December 2026: an Increment's settings must
+    equal its bundle's exactly, while the engine build that resolves them is recorded beside
+    them and may move only under a reviewed comparison (:func:`require_build_agreement`).
+    """
+    return agreement.settings_digest(settings, _setting_file_checksums(settings, declared_checksums))
+
+
+def _setting_file_checksums(
+    settings: Sequence[str], declared_checksums: Mapping[str, str] | None
+) -> dict[str, str]:
+    """The checksum of every file ``settings`` name: declared where declared, else read."""
     declared = dict(declared_checksums or {})
     files: dict[str, str] = {}
     for position, token in enumerate(settings[:-1]):
@@ -1728,32 +2226,292 @@ def resolver_settings_digest(
                 "to resolve against it"
             )
         files[path] = sha256_file(Path(path))
-    version, resolver_sha256 = (
-        tool_identity if tool_identity is not None else _opengwasdb_tool_identity()
-    )
-    payload = {
-        "settings": list(settings),
-        "file_sha256": files,
-        "opengwasdb_version": version,
-        "opengwasdb_resolver_sha256": resolver_sha256,
-    }
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    return files
 
 
-def release_settings_digest(config: CandidateConfiguration) -> str:
-    """The settings digest a release's resolve routes to: the one place it is assembled.
+def release_checkpoint_digest(config: CandidateConfiguration) -> str:
+    """The checkpoint a release's resolve routes to: its settings and its resolver's build.
 
-    The full resolve, an increment's settings check and the Resolution Area
-    import all call this: :func:`resolver_settings`, the declared checksums and
-    the resolver's identity (:func:`resolver_tool_identity`).
+    The full resolve and the Resolution Area import route by this, so records of one build
+    never overwrite another's. It is formula 1 of the settings digest, the value every
+    receipt written before 27 December 2026 stores as ``resolver.settings_digest``.
     """
     return resolver_settings_digest(
         resolver_settings(config),
         declared_checksums=declared_setting_checksums(config),
         tool_identity=resolver_tool_identity(config),
     )
+
+
+def release_settings_digest(config: CandidateConfiguration) -> str:
+    """A release's settings digest (formula 2, :func:`resolution_settings_digest`): no build."""
+    return resolution_settings_digest(
+        resolver_settings(config), declared_checksums=declared_setting_checksums(config)
+    )
+
+
+#: The formula a receipt's ``resolver.settings_digest`` is computed by (``manifest_generation.resolution_agreement``).
+SETTINGS_FORMULA: int = agreement.SETTINGS_FORMULA
+receipt_build = agreement.receipt_build
+
+
+def receipt_checkpoint(receipt: Mapping[str, Any]) -> str:
+    """The checkpoint a receipt's records were resolved into."""
+    resolver = receipt.get("resolver") or {}
+    return resolver.get("checkpoint_digest") or resolver["settings_digest"]
+
+
+def receipt_settings_difference(receipt: Mapping[str, Any], config: CandidateConfiguration) -> str | None:
+    """Why ``config``'s resolver settings are not exactly the ones ``receipt`` was resolved under, or ``None``.
+
+    A receipt keeps the value it stored and is checked by its own formula: formula 1 with
+    the build its contract records, so the settings compare whatever build resolves now.
+    """
+    resolver = receipt.get("resolver") or {}
+    recorded = resolver.get("settings_digest")
+    formula = resolver.get("settings_formula", 1)
+    if formula == SETTINGS_FORMULA:
+        current = release_settings_digest(config)
+    elif formula == 1:
+        current = resolver_settings_digest(
+            resolver_settings(config),
+            declared_checksums=declared_setting_checksums(config),
+            tool_identity=receipt_build(receipt) or resolver_tool_identity(config),
+        )
+    else:
+        return f"the receipt's settings_formula is {formula!r}, which this tool does not compute"
+    if current == recorded:
+        return None
+    return f"the release config's resolver settings ({current}, formula {formula}) are not the ones " \
+        f"it was resolved under ({recorded!r})"
+
+
+PINNED_CONTRACT_KEYS = agreement.PINNED_CONTRACT_KEYS
+_ABSENCE_IS_POLICY = agreement.ABSENCE_IS_POLICY
+_pinned = agreement._pinned
+
+
+def parent_policy_differences(
+    receipt: Mapping[str, Any], analyses_tsv: Path, config: CandidateConfiguration
+) -> list[str]:
+    """Each admission setting in which ``config`` differs from what its bundle records, named.
+
+    The bundle's receipt contract records the gates, floors, Quality Check thresholds and
+    reference checksums (:data:`PINNED_CONTRACT_KEYS`); its ``analyses.tsv`` records the INFO
+    floor each Analysis was admitted under. Configs that agree with each other but not with
+    the bundle are refused: the bundle, not a config, holds the policy its rows met.
+    """
+    recorded = receipt.get("contract")
+    recorded = recorded if isinstance(recorded, Mapping) else {}
+    current = compute_resolution_contract(config)
+    differences = [
+        f"{key}: the bundle's receipt records {_pinned(key, recorded.get(key))!r}, this config gives "
+        f"{_pinned(key, current.get(key))!r}"
+        for key in PINNED_CONTRACT_KEYS
+        if (key in recorded or key in _ABSENCE_IS_POLICY)
+        and _pinned(key, recorded.get(key)) != _pinned(key, current.get(key))
+    ]
+    floors = set()
+    with analyses_tsv.open(newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
+            value = (row.get("info_score_threshold") or "").strip()
+            if value and value.lower() != "nan":
+                floors.add(float(value))
+    try:
+        own = {float(config.info_score_threshold)}
+    except ValueError:
+        own = set()
+    if floors and floors != own:
+        differences.append(
+            f"defaults.info_score_threshold: the bundle's rows were admitted at {sorted(floors)}, this config "
+            f"gives {config.info_score_threshold}"
+        )
+    return differences
+
+
+def require_build_agreement(
+    recorded: tuple[str, str | None], current: tuple[str, str | None], *, what: str, path: Path | None = None
+) -> dict[str, Any] | None:
+    """``None`` when the build is unchanged; else the reviewed comparison naming both builds as agreeing.
+
+    Refuses, naming both builds, when no review in ``docs/data/reviewed-resolvers.json`` names them
+    together (``manifest_generation.resolution_agreement.build_review``).
+    """
+    try:
+        return agreement.build_review(recorded, current, what=what, path=path)
+    except agreement.AgreementError as exc:
+        raise CandidateError(str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# A shared Hybrid's policy, split from its Source Collections' own (ADR 0046 §2)
+# ---------------------------------------------------------------------------
+
+#: Resolver flags a Source Collection could set for itself. None yet: the Column Map is
+#: shared, because the build reads every row with the parent's map (increment_plan reuses
+#: its build arguments), so a collection whose map differs is refused until the builder
+#: takes one per source. Converted legacy files are GWAS-SSF and need none of their own.
+COLLECTION_RESOLVER_FLAGS: tuple[str, ...] = ()
+
+#: The reviewed per-Analysis tables each Source Collection keeps for its own Analyses
+#: (ADR 0046 §2): recorded for each collection by checksum, and free to differ.
+COLLECTION_TABLES: tuple[str, ...] = (
+    "imputation_score_declarations", "maf_filter_exempt_analyses",
+    "effect_placeholder_exclusions", "p_value_tests", "sample_size_column_exclusions",
+    "maf_threshold_overrides", "case_count_overrides", "not_imputed",
+    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions", "direction_checks",
+    "effect_scale_screen",
+)
+
+
+def _plain(value: Any) -> Any:
+    """``value`` as JSON data: dataclasses and mappings as objects, sequences as lists, paths as text.
+
+    A path inside this repository is written as its repository path, so a policy recorded
+    in one checkout is the policy recomputed in another; its content is bound by checksum.
+    """
+    if is_dataclass(value) and not isinstance(value, type):
+        return _plain(asdict(value))
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, (str, Path)) and Path(value).is_absolute() and Path(value).is_relative_to(REPO_ROOT):
+        return str(Path(value).relative_to(REPO_ROOT))
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
+def _digest(document: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def shared_policy(config: CandidateConfiguration) -> dict[str, Any]:
+    """A shared Hybrid's policy, setting by setting: what every Source Collection must share.
+
+    ADR 0046 §1 and §2: the ancestry, the reference inputs, the resolver settings and the
+    admission policy. Each resolver setting is named by its flag, with the content checksum
+    of a file it names, as :func:`resolver_settings_digest` binds it, the Column Map
+    included (:data:`COLLECTION_RESOLVER_FLAGS`). Not the resolver's build: that moves
+    only under a reviewed comparison (:func:`require_build_agreement`). Then the Build
+    Recipe shape, and the release policy that admits an
+    Analysis: the Selection's super-population, the MAF and INFO floors, the Store
+    Composition Rule, the Quality Check thresholds and the effect-scale evidence. The
+    reviewed per-Analysis tables are each collection's (:func:`collection_policy`).
+    """
+    settings = resolver_settings(config)
+    declared = declared_setting_checksums(config)
+    policy: dict[str, Any] = {}
+    for flag, value in zip(settings[::2], settings[1::2]):
+        if flag in COLLECTION_RESOLVER_FLAGS:
+            continue
+        path = value.partition("=")[2] if flag == "--af-reference" else value
+        if flag in _RESOLVER_FILE_FLAGS or flag == "--af-reference":
+            entry: Any = [value, declared.get(path) or sha256_file(Path(path))]
+        elif flag == "--column-map":
+            entry = [value, _column_map_sha256(value)]
+        else:
+            entry = value
+        policy.setdefault(f"resolver {flag}", []).append(_plain(entry))
+    base = config.base
+    policy |= {
+        "access_posture": config.access_posture,
+        "association_coverage": base.association_coverage,
+        "build": _plain(base.build),
+        "indexed_subsets": _plain(config.indexed_subsets),
+        "completion": _plain(config.completion),
+        "region_policy": _plain(base.region_policy),
+        "region_policy.qc_panel": _plain(base.reference_resources.get(base.qc_panel_resource_id))
+        if base.qc_panel_resource_id else None,
+        "release_policy.selection_superpopulation": config.target_ancestry,
+        "release_policy.store_composition.require_maf_filtered": config.require_maf_filtered,
+        "release_policy.trust_source_ancestry_without_af": config.trust_source_ancestry_without_af,
+        "release_policy.keep_unassigned_ancestry_as_warning": config.keep_unassigned_ancestry_as_warning,
+        "release_policy.maf_filter_exempt_genotyping_technologies": list(
+            config.maf_filter_exempt_genotyping_technologies
+        ),
+        "defaults.maf_threshold": config.maf_threshold,
+        "defaults.info_score_threshold": config.info_score_threshold,
+        "quality_checks": quality_checks.receipt_contract(config.quality_check_overrides),
+        "effect_scale_validation": _plain(config.effect_scale_block),
+        "effect_scale_validation.reference_resources": [
+            [ancestry, resource_id, _plain(base.reference_resources.get(resource_id))]
+            for ancestry, resource_id in base.effect_scale_reference_resources
+        ],
+        "trait_ontology_mapping": _plain(
+            base.reference_resources.get(base.trait_ontology_mapping_resource_id)
+        ),
+    }
+    return policy
+
+
+def shared_hybrid_declaration(config: CandidateConfiguration) -> dict[str, str]:
+    """``release.yaml``'s ``shared_hybrid``: the one ancestry, and the shared policy the Store pins (ADR 0046 §1, §2).
+
+    ``generate-candidate --print-shared-declaration`` prints it, for a Store the owner declares
+    shared after it was made: its receipt predates ``shared_policy_digest``, so this is the pin.
+    """
+    return {"ancestry": str(config.base.selection_superpopulation), "policy_digest": shared_policy_digest(config)}
+
+
+def shared_policy_digest(config: CandidateConfiguration) -> str:
+    """The digest of :func:`shared_policy`: equal for every Source Collection of one shared Hybrid."""
+    return _digest(shared_policy(config))
+
+
+def shared_policy_differences(
+    bundle_config: CandidateConfiguration, other: CandidateConfiguration
+) -> list[str]:
+    """Each shared setting ``other`` declares differently from the bundle's own config, by name."""
+    mine, theirs = shared_policy(bundle_config), shared_policy(other)
+    return [
+        f"{name}: the bundle's is {mine.get(name)!r}, {other.base.path.name}'s is {theirs.get(name)!r}"
+        for name in sorted(set(mine) | set(theirs))
+        if mine.get(name) != theirs.get(name)
+    ]
+
+
+def collection_policy_digest(config: CandidateConfiguration) -> str:
+    """The digest of :func:`collection_policy`, which a shared Hybrid's Increment records per collection."""
+    return _digest(collection_policy(config))
+
+
+def collection_policy(config: CandidateConfiguration) -> dict[str, Any]:
+    """What one Source Collection of a shared Hybrid declares for itself, recorded and free to differ.
+
+    Its reviewed per-Analysis tables, by path and content checksum (``None`` where it
+    declares none); its Column Map; its Analytical Metadata defaults and method tiers,
+    which say how its own metadata reads. ADR 0046 §2.
+    """
+    base = config.base
+    paths = {
+        "imputation_score_declarations": base.imputation_score_declarations,
+        "maf_filter_exempt_analyses": base.maf_filter_exempt_analyses_path,
+        "effect_placeholder_exclusions": base.effect_placeholder_exclusions_path,
+        "p_value_tests": base.p_value_tests_path,
+        "sample_size_column_exclusions": base.sample_size_column_exclusions_path,
+        "maf_threshold_overrides": base.maf_threshold_overrides_path,
+        "case_count_overrides": base.case_count_overrides_path,
+        "not_imputed": base.not_imputed_path,
+        "effect_scale_decisions": base.effect_scale_decisions_path,
+        "hits_decisions": base.hits_decisions_path,
+        "reviewed_exclusions": base.reviewed_exclusions_path,
+        "direction_checks": base.direction_checks_path,
+        "effect_scale_screen": base.effect_scale_screen_path,
+    }
+    column_map = column_map_binding(config)
+    return _plain({
+        "tables": {
+            name: {"path": paths[name], "sha256": sha256_file(paths[name])} if paths[name] else None
+            for name in COLLECTION_TABLES
+        },
+        "column_map": column_map,
+        "defaults": dict(sorted(config.defaults.items())),
+        "method_tiers": base.method_tiers,
+    })
 
 
 # ---------------------------------------------------------------------------
@@ -2223,6 +2981,19 @@ def _verify_fingerprints(
                 f"{row.analysis_id}: resolver resolution_config.maf_threshold is "
                 f"{resolution_config.get('maf_threshold')!r}, expected {wanted_maf!r}"
             )
+    # A record of the LD panel's frequencies binds that, and the ancestry it declared
+    # (opengwasdb ADR 0123); every other record binds neither, so its digest is unchanged.
+    if isinstance(resolution_config, Mapping):
+        wanted_panel = (
+            {"eaf_source": row.eaf_source, "declared_ancestry": row.assigned_ancestry or None}
+            if row.eaf_source else {"eaf_source": None, "declared_ancestry": None}
+        )
+        for key, wanted in wanted_panel.items():
+            if resolution_config.get(key) != wanted:
+                failures.append(
+                    f"{row.analysis_id}: resolver resolution_config.{key} is "
+                    f"{resolution_config.get(key)!r}, expected {wanted!r}"
+                )
     # A BESD record binds its probe: the file set is shared, so which of its
     # Analyses a record is for is part of its identity (#291).
     if row.source_probe_id and isinstance(resolution_config, Mapping):
@@ -2401,7 +3172,7 @@ def resolver_tool_identity(config: CandidateConfiguration) -> tuple[str, str | N
     install's, read from its files, never the current interpreter's.
     """
     declared = config.base.resolver
-    if declared is None:
+    if declared is None or declared.executable is None:
         return _opengwasdb_tool_identity()
     return _declared_resolver_identity(declared)
 
@@ -2460,6 +3231,45 @@ def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
             "cannot be identified"
         )
     return identity.version, sha256_file(modules.pop())
+
+
+#: The reviewed decisions that decide one Analysis's admission and scale, as a receipt's contract
+#: records them (#643): a render is bound to these, row by row (``render_decisions``).
+DECISION_TABLES: tuple[str, ...] = (
+    "reviewed_exclusions", "effect_scale_decisions", "hits_decisions", "direction_checks",
+)
+#: The contract key that lists the tables of ``DECISION_TABLES`` it recorded. A receipt made before
+#: these were all recorded lacks it, or lists fewer, so a render on it cannot be checked (#643).
+DECISIONS_RECORDED_KEY = "reviewed_decision_tables"
+
+
+def reviewed_decisions(config: CandidateConfiguration) -> dict[str, dict[str, Any]]:
+    """Each reviewed decision table the release names, ``analysis_id -> entry``, as plain JSON data.
+
+    A table the release does not name is absent, so "no table" and "not listed" both read as no
+    decision. The receipt's contract records exactly this, and the check that a saved render is
+    still current recomputes it from the config as it now stands.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    if config.effect_scale_decisions_path is not None:
+        found["effect_scale_decisions"] = {
+            analysis_id: asdict(entry) for analysis_id, entry in config.effect_scale_decisions.items()
+        }
+    if config.hits_decisions_path is not None:
+        found["hits_decisions"] = {
+            analysis_id: {"source": entry.value, "reason": entry.reason}
+            for analysis_id, entry in config.hits_decisions.items()
+        }
+    if config.reviewed_exclusions_path is not None:
+        found["reviewed_exclusions"] = {
+            analysis_id: {"source": entry.value, "reason": entry.reason}
+            for analysis_id, entry in config.reviewed_exclusions.items()
+        }
+    if config.direction_checks_path is not None:
+        found["direction_checks"] = {
+            analysis_id: asdict(entry) for analysis_id, entry in config.direction_checks.items()
+        }
+    return found
 
 
 def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any]:
@@ -2529,8 +3339,9 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
     # A declared resolver (#557) is named in the contract, and its install is
     # read again at verify: a release with none adds no keys.
     if config.base.resolver is not None:
-        contract["opengwasdb_executable"] = config.base.resolver.executable
-        contract["opengwasdb_commit"] = config.base.resolver.commit
+        if config.base.resolver.executable is not None:
+            contract["opengwasdb_executable"] = config.base.resolver.executable
+            contract["opengwasdb_commit"] = config.base.resolver.commit
         # The Variant Reference the declared resolver measured against, by path
         # and content: a changed or missing file makes the records stale (#557).
         axis = resolver_variant_reference(config)
@@ -2599,13 +3410,38 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
             analysis_id: {"p_value_test": found.value, "reason": found.reason}
             for analysis_id, found in config.p_value_tests.items()
         }
+    # ADR 0046 §9 (#643): each reviewed scale, repair and count, and each reviewed
+    # hits disagreement. Recorded, never in the settings digest: a decision changes
+    # only its own Analysis's resolver row, and so only its own record's fingerprint.
+    contract.update(reviewed_decisions(config))
+    contract[DECISIONS_RECORDED_KEY] = list(DECISION_TABLES)
     # The effective Quality Check thresholds, defaults included, and the
     # release's overrides (#285): changing a shared default or an override makes
     # the receipt stale. A receipt written before #285 lacks the key and is
     # stale too. Re-running the resolve stage rewrites it, reusing every record:
     # thresholds are not in the resolver's fingerprint (#284).
     contract["quality_checks"] = quality_checks.receipt_contract(config.quality_check_overrides)
+    # A shared Hybrid's receipt splits its settings (ADR 0046 §2): the shared policy, which
+    # every Source Collection's must equal, by digest; this collection's own tables, recorded;
+    # and its redistribution terms (§6). Any other release adds no keys.
+    if config.base.shared_hybrid:
+        contract["shared_policy_digest"] = shared_policy_digest(config)
+        contract["collection_policy"] = collection_policy(config)
+        contract["redistribution"] = (
+            config.base.redistribution.as_dict() if config.base.redistribution is not None else None
+        )
     return contract
+
+
+def recorded_config_path(path: Path, repo_root: Path | None) -> str:
+    """``path``, resolved, relative to ``repo_root`` when it lies inside it, so another checkout reads its own."""
+    resolved = Path(path).resolve()
+    if repo_root is not None:
+        try:
+            return resolved.relative_to(Path(repo_root).resolve()).as_posix()
+        except ValueError:
+            pass
+    return str(resolved)
 
 
 def build_resolution_receipt(
@@ -2616,10 +3452,11 @@ def build_resolution_receipt(
     area: ResolutionArea,
     kept: Mapping[str, KeptRecord],
     argv: Sequence[str],
-    settings_digest: str,
+    checkpoint_digest: str,
     index: Mapping[str, Any],
     override: Mapping[str, Any] | None = None,
     invocation: str | None = None,
+    repo_root: Path | None = None,
 ) -> dict[str, Any]:
     """Bind a successful resolver run to its contract and the records it kept.
 
@@ -2634,8 +3471,9 @@ def build_resolution_receipt(
     ``records`` names, in manifest order, each Analysis's kept Resolution Record
     in the Source Collection's resolution area: its fingerprint digest, its
     checksum and its path in the area (#284). It names exactly this Selection's
-    records, whether this run resolved them or reused them. ``settings_digest``
-    names the checkpoint the run resolved into.
+    records, whether this run resolved them or reused them. ``checkpoint_digest``
+    names the checkpoint the run resolved into; ``settings_digest`` is the settings alone
+    (formula 2), and the build is the contract's (ADR 0045 §1 as amended, 27 Dec 2026).
     """
     contract = compute_resolution_contract(config)
     index_version = index.get("opengwasdb_version")
@@ -2670,11 +3508,16 @@ def build_resolution_receipt(
         "analysis_ids": [row.analysis_id for row in manifest_rows],
         "resolver": {
             "argv": list(argv),
-            "settings_digest": settings_digest,
+            "settings_digest": release_settings_digest(config),
+            "settings_formula": SETTINGS_FORMULA,
+            "checkpoint_digest": checkpoint_digest,
             "opengwasdb_version": index_version,
             "opengwasdb_git_hash": index_git_hash,
             "override": dict(override) if override is not None else None,
             **({"invocation": invocation} if invocation else {}),
+            # The release config this receipt was made under, as it was resolved (#643 F2 review): a
+            # later check reloads it to compare reviewed decisions, never re-splitting the command.
+            "config": recorded_config_path(config.base.path, repo_root),
         },
         "contract": contract,
         "resolution_area": str(area.root),
@@ -2858,6 +3701,9 @@ class AnalysisOutcome:
     #: Every registered Quality Check's result for this Analysis (#285), in
     #: registry order, whether or not one of them decided its membership.
     check_results: tuple[quality_checks.Finding, ...] = ()
+    #: Whose allele frequencies the source holds (opengwasdb ADR 0123): read once, when the
+    #: resolver manifest is derived, and rendered from here (:func:`analysis_eaf_source`).
+    eaf_source: str = ""
 
     @property
     def analysis_id(self) -> str:
@@ -2885,6 +3731,7 @@ def apply_release_policy(
     metadata: Mapping[str, AnalysisMetadata],
     records: Mapping[str, Mapping[str, Any]],
     manifest_rows: Sequence[ResolverRow] = (),
+    admitted_on: Mapping[str, str] | None = None,
 ) -> list[AnalysisOutcome]:
     """Decide membership for every selected ready Analysis, with a reason.
 
@@ -2911,6 +3758,11 @@ def apply_release_policy(
     decide the emitted threshold (stores #175). Omitting them emits ``NaN`` for
     every Analysis, the no-declaration behaviour, so the Store-composition gate
     refuses to run without them rather than exclude every Analysis.
+
+    ``admitted_on`` maps each Analysis the published Store admits to the
+    ``fingerprint_digest`` of the Resolution Record it was admitted on
+    (:func:`manifest_generation.generate_candidate.admitted_fingerprints`). Only
+    that record may stand without the Top Hits counts (#643).
     """
     if config.require_maf_filtered and not manifest_rows:
         raise CandidateError(
@@ -2934,6 +3786,7 @@ def apply_release_policy(
                 record=records.get(row.analysis_id),
                 config=config,
                 declaration=declaration_by_id.get(row.analysis_id),
+                admitted_on=(admitted_on or {}).get(row.analysis_id),
             )
         except quality_checks.QualityCheckError as exc:
             raise CandidateError(str(exc)) from exc
@@ -2986,13 +3839,17 @@ def _decide(
     record: Mapping[str, Any] | None,
     config: CandidateConfiguration,
     declaration: ResolverRow | None = None,
+    admitted_on: str | None = None,
 ) -> AnalysisOutcome:
     """One Analysis's membership: release policy, with Quality Checks in its slots.
 
     The order is the #152 decision. Each ``Stage`` is a slot where the first
     failed exclusion check at that stage decides; a new stage needs a slot here.
     """
+    tier = decided_tier(row.analysis_id, tier, config)
     stored_effect_scale = tier.stored_effect_scale
+    eaf_source = declaration.eaf_source if declaration is not None else analysis_eaf_source(row, resolved)
+    panel = eaf_source == REFERENCE_PANEL_EAF_SOURCE
     # Case-control semantics are the method tier's ``sample_size_kind``, not its
     # effect scale. ukb-b's binary traits are on the SD scale -- BOLT-LMM
     # standardises every trait, so the provider reports ``units: SD`` for all
@@ -3003,9 +3860,9 @@ def _decide(
     # The phenotype-SD handling is the scale's: a non-quantitative scale has no SD
     # to estimate, and is emitted as ``binary_trait``.
     non_quantitative_scale = stored_effect_scale in NON_QUANTITATIVE_EFFECT_SCALES
-    sample_size, override_cases = _case_counts_of(row.analysis_id, resolved, tier, config)
-    n_cases = override_cases if case_control else ""
-    n_controls = resolved.n_controls if case_control else ""
+    sample_size, cases, controls = _case_counts_of(row.analysis_id, resolved, tier, config)
+    n_cases = cases if case_control else ""
+    n_controls = controls if case_control else ""
     emitted_info = info_score_emission(declaration, record)
     emitted_maf = maf_threshold_emission(declaration, record)
     # Every check measures every Analysis, so the sidecar records each result
@@ -3020,6 +3877,9 @@ def _decide(
             source_superpopulation=resolved.source_superpopulation,
             trust_source_ancestry_without_af=config.trust_source_ancestry_without_af,
             keep_unassigned_ancestry_as_warning=config.keep_unassigned_ancestry_as_warning,
+            panel_frequency=panel,
+            direction_check=config.direction_checks.get(row.analysis_id),
+            source_sha256=declaration.checksum if declaration is not None else row.sha256,
         ),
         config.quality_check_overrides,
     )
@@ -3044,7 +3904,7 @@ def _decide(
             assigned_ancestry=assigned,
             ancestry_assignment_method=method,
             original_sd=original_sd,
-            original_sd_method=sd_method or tier.original_sd_method,
+            original_sd_method=sd_method or _panel_sd_method(tier.original_sd_method, eaf_source),
             stored_effect_scale=stored_effect_scale,
             sample_size=sample_size,
             n_cases=n_cases,
@@ -3055,10 +3915,16 @@ def _decide(
             info_score_provenance=emitted_info[3],
             maf_threshold=emitted_maf,
             check_results=findings,
+            eaf_source=eaf_source,
         )
 
     def excluded_by(finding: quality_checks.Finding, **carried: str) -> AnalysisOutcome:
         return make(included=False, reason=finding.reason, detail=finding.detail, **carried)
+
+    # The owner's removals come first: nothing a record says can keep them (#643).
+    removed = config.reviewed_exclusions.get(row.analysis_id)
+    if removed is not None:
+        return make(included=False, reason="reviewed_exclusion", detail=f"{removed.reason} ({removed.value})")
 
     if not sample_size or _non_positive(sample_size):
         return make(
@@ -3080,6 +3946,17 @@ def _decide(
     failed = quality_checks.first_exclusion(findings, Stage.RESOLVED)
     if failed is not None:
         return excluded_by(failed)
+
+    # Top Hits by beta/SE and by P that disagree (opengwasdb ADR 0124) are a review prompt:
+    # the Analysis is held until a person has read its paper and listed it in
+    # release_policy.hits_decisions (#643).
+    # A record resolved afresh without the counts was not measured, and that is never a pass.
+    unmeasured = _hits_not_measured(record, admitted_on)
+    if unmeasured:
+        return make(included=False, reason="hits_not_measured", detail=unmeasured)
+    held = _unreviewed_hits_disagreement(record, row.analysis_id, config)
+    if held:
+        return make(included=False, reason="hits_disagree_unreviewed", detail=held)
 
     # A declared score with no usable evidence is *included*: every row is
     # retained and this Analysis emits literal ``NaN`` INFO cells (#176). The
@@ -3105,7 +3982,9 @@ def _decide(
     failed = quality_checks.first_exclusion(findings, Stage.SELECTION)
     if failed is not None:
         if assigned in SUPERPOPULATIONS and not multi_ancestry:
-            return excluded_by(failed, assigned=assigned, method="af_assigned")
+            return excluded_by(
+                failed, assigned=assigned, method=SOURCE_TRUSTED_NO_AF if panel else "af_assigned"
+            )
         return excluded_by(failed)
     # A warning-level Assigned Ancestry result is a declared policy that keeps
     # the Analysis: #287's source-trusted assignment takes the Source Metadata
@@ -3129,6 +4008,10 @@ def _decide(
                 assigned, method = "", "unassigned"
             else:
                 assigned, method = resolved.source_superpopulation, SOURCE_TRUSTED_NO_AF
+    # The LD panel's frequencies were fitted to nothing: the Assigned Ancestry the resolver
+    # records is the publication's (opengwasdb ADR 0123, ADR 0046 §8).
+    if panel and assigned:
+        method = SOURCE_TRUSTED_NO_AF
 
     # From here the Analysis has the Selection's ancestry; the only remaining
     # question is whether its effects are on the release's scale.
@@ -3171,6 +4054,58 @@ def _decide(
         method=method,
         original_sd=format_sidecar_float(float(estimate["sd"])),
         sd_method=str(estimate.get("method") or tier.original_sd_method),
+    )
+
+
+#: Their names in a record's ``diagnostics.effect_consistency`` (opengwasdb ADR 0124; an engine
+#: before 0.45.0 records none of them).
+HITS_FIELDS: tuple[str, ...] = (
+    "n_hits_z", "n_hits_p", "n_z_only_far", "n_p_only_far", "n_rows_scanned", "hits_disagree",
+)
+
+
+def _hits_not_measured(record: Mapping[str, Any], admitted_on: str | None) -> str:
+    """The hold detail of a record without the Top Hits counts that may not stand so, else blank (#643).
+
+    Not measured is never a pass. The one exception is the record the published Analysis was
+    admitted on, matched by its ``fingerprint_digest`` (`admitted_on`, from the published
+    Resolution Receipts): nothing about that Analysis has changed, and the engine that resolved
+    it (0.14.1 for OGS-00011) recorded no counts. Any other record without them is held, an
+    older build's included: an Analysis new to the Store, or one resolved afresh. (A source
+    with no P at all, a GWAS-VCF or BESD file, records zero counts: nothing could disagree, so
+    it is not held.)
+    """
+    measured = record_section(record_section(record, "diagnostics"), "effect_consistency")
+    absent = [name for name in HITS_FIELDS if measured.get(name) is None]
+    if not absent:
+        return ""
+    fingerprints = record_section(record, "fingerprints")
+    digest = fingerprints.get("fingerprint_digest")
+    if admitted_on is not None and digest == admitted_on:
+        return ""
+    build = str(fingerprints.get("opengwasdb_version") or "(no recorded build)")
+    why = ("it is not the record its published Analysis was admitted on" if admitted_on is not None
+           else "it is new to the Store")
+    return (
+        f"Top Hits by beta/SE and by P were not measured: resolved by opengwasdb {build}, its record "
+        f"lacks {', '.join(absent)}, and {why}; not measured is never a pass (opengwasdb ADR 0124, #643)"
+    )
+
+
+def _unreviewed_hits_disagreement(
+    record: Mapping[str, Any], analysis_id: str, config: CandidateConfiguration
+) -> str:
+    """The hold detail of a record whose ``hits_disagree`` no reviewed decision settles, else blank."""
+    measured = record_section(record_section(record, "diagnostics"), "effect_consistency")
+    if measured.get("hits_disagree") is not True or analysis_id in config.hits_decisions:
+        return ""
+    counts = ", ".join(
+        f"{key}={measured.get(key)}"
+        for key in ("n_hits_z", "n_hits_p", "n_z_only_far", "n_p_only_far", "n_rows_scanned")
+    )
+    return (
+        f"Top Hits by beta/SE and by P disagree ({counts}); no release_policy.hits_decisions row "
+        "settles it (opengwasdb ADR 0124)"
     )
 
 
@@ -3340,9 +4275,13 @@ def increment_analyses_columns(
     """An Increment's ``analyses.tsv`` header: its parent's, exactly (ADR 0045 §2, #618).
 
     An optional column the parent has and these rows leave blank is kept, blank;
-    one these rows need and the parent lacks is refused, never dropped.
+    one these rows need and the parent lacks is refused, never dropped. The one
+    exception is `eaf_source`, which a parent older than it gains last, blank for
+    its own rows (opengwasdb ADR 0123; ``ogstores.increment.adds_eaf_source``).
     """
     missing = [column for column in analyses_columns(outcomes, rows) if column not in parent]
+    if missing == [EAF_SOURCE_COLUMN]:
+        return (*parent, EAF_SOURCE_COLUMN)
     if missing:
         raise CandidateError(
             f"the Increment's Analyses need analyses.tsv column(s) {missing}, which the parent bundle's "
@@ -3362,6 +4301,8 @@ def analyses_columns(
         present.update(CONTEXT_ANALYSES_COLUMNS)
     if any(row.get("sample_size_column_exclusion_reason") for row in rows):
         present.add("sample_size_column_exclusion_reason")
+    if any(row.get(EAF_SOURCE_COLUMN) for row in rows):
+        present.add(EAF_SOURCE_COLUMN)
     return ANALYSES_COLUMNS + tuple(column for column in OPTIONAL_ANALYSES_COLUMNS if column in present)
 
 
@@ -3644,7 +4585,7 @@ def _analyses_row(
     else:
         inclusion_reason = f"excluded: {outcome.exclusion_reason}: {outcome.exclusion_detail}"
         exclude = "true"
-    tier = config.base.method_tiers[row.study_design]
+    tier = decided_tier(row.analysis_id, config.base.method_tiers[row.study_design], config)
     trait_ontology = resolved.trait_ontology
     if trait_ontology is None:
         raise CandidateError(
@@ -3701,6 +4642,7 @@ def _analyses_row(
         "sample_size_column_exclusion_reason": config.sample_size_column_exclusions.get(
             row.analysis_id, ""
         ),
+        EAF_SOURCE_COLUMN: outcome.eaf_source,
         "inclusion_reason": inclusion_reason,
         "exclude_from_build": exclude,
         "trait_chr": resolved.target_chromosome,
@@ -3722,6 +4664,18 @@ def _effect_consistency_refused(record: Mapping[str, Any]) -> bool:
 def _or_default(value: str, config: CandidateConfiguration, key: str) -> str:
     """An Analysis's own value, or the release config's collection-wide default."""
     return value or str(config.defaults.get(key, ""))
+
+
+def _reviewed_direction(outcome: AnalysisOutcome, config: CandidateConfiguration) -> DirectionCheck | None:
+    """The direction check that decided a panel-filled Analysis's ``eaf_orientation`` finding, or ``None``."""
+    if outcome.eaf_source != REFERENCE_PANEL_EAF_SOURCE:
+        return None
+    check = config.direction_checks.get(outcome.analysis_id)
+    found = next((f for f in outcome.check_results
+                  if f.check is not None and f.check.name == "eaf_orientation"), None)
+    if check is None or found is None or found.reason == "orientation_unreviewed" or "(reviewed:" not in found.measured:
+        return None
+    return check
 
 
 def _ancestry_row(
@@ -3757,6 +4711,18 @@ def _ancestry_row(
     row["gate_reason"] = str(ancestry.get("gate_reason") or "")
     row["eaf_orientation"] = str(ancestry.get("eaf_orientation") or "")
     row["eaf_orientation_r"] = _float_or_empty(ancestry.get("eaf_orientation_r"))
+    reviewed = _reviewed_direction(outcome, config)
+    if reviewed is not None:
+        # A panel-filled Analysis's direction is its reviewed comparison's, never the engine's
+        # ``unverified`` (ADR 0046 §8): the correlation is with the study it was compared with.
+        row["eaf_orientation"] = reviewed.eaf_orientation
+        row["eaf_orientation_r"] = reviewed.correlation
+        row["ancestry_notes"] = (
+            f"direction unverified: agrees only with a related trait, {reviewed.compared_with} ({reviewed.source})"
+            if reviewed.outcome == "related_only"
+            else f"direction reviewed against {reviewed.compared_with} ({reviewed.source})" if reviewed.compared_with
+            else f"direction unverified: no independent study to compare with ({reviewed.source})"
+        )
     if outcome.assigned_ancestry:
         row["source_assigned_mismatch"] = (
             "false" if outcome.assigned_ancestry == config.target_ancestry else "true"
@@ -4172,6 +5138,9 @@ def render_release_yaml(
         # Written only for a Trial Store Release: absent means false (#321), so
         # every other release renders exactly as before the key existed.
         **({"trial": True} if config.trial else {}),
+        # A shared Hybrid says so on its bundle, with its one ancestry (ADR 0046 §1): the
+        # Increment contract reads the bundle, not a config. Absent for every other Store.
+        **({"shared_hybrid": shared_hybrid_declaration(config)} if config.base.shared_hybrid else {}),
         "derived_from": None,
         "created_at": created_at,
         "source_snapshot_id": config.base.inventory_snapshot_id,
@@ -4349,10 +5318,14 @@ def _int_or_empty(value: Any) -> str:
 
 
 __all__ = [
+    "DECISION_TABLES",
+    "DECISIONS_RECORDED_KEY",
     "ACQUISITION_EVIDENCE_SIDECARS",
     "ANALYSIS_TARGETS_COLUMNS",
     "besd_source_snapshot",
     "acquisition_evidence",
+    "bundle_source_repairs",
+    "source_lifts",
     "ANCESTRY_SIDECAR_COLUMNS",
     "ANALYSES_COLUMNS",
     "OPTIONAL_ANALYSES_COLUMNS",
@@ -4373,6 +5346,7 @@ __all__ = [
     "RECEIPT_FILENAME",
     "RECEIPT_KEYS",
     "RECEIPT_SCHEMA_VERSION",
+    "recorded_config_path",
     "RESOLVER_MANIFEST_COLUMNS",
     "SD_ESTIMATION_SIDECAR_COLUMNS",
     "SOURCE_READINESS_COLUMNS",
@@ -4405,10 +5379,14 @@ __all__ = [
     "read_sample_size_column_exclusions",
     "read_not_imputed_declaration",
     "increment_analyses_columns",
+    "increment_not_imputed_sidecar",
     "render_not_imputed_sidecar",
     "read_maf_filter_exempt_analyses",
     "read_resolution_receipt",
     "recompute_fingerprint_digest",
+    "reviewed_decisions",
+    "scale_verdict_refusal",
+    "scale_verdict_required",
     "render_build_yaml",
     "render_column_maps",
     "render_release_yaml",

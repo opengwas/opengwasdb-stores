@@ -120,7 +120,10 @@ registry's derived manifest already makes it (ADR 0025).
 2. The change is declared in an Increment Bundle that the owner has accepted (§2).
 3. It changes no kept Analysis's row and no Build Recipe input. `build.yaml` is unchanged. An
    added Analysis is resolved under the bundle's own release config and resolver settings
-   (§3), and built under the release's pins (ADR 0112 §3).
+   (§3), and built under the release's pins (ADR 0112 §3). *Amended 27 December 2026 (see
+   [the amendment below](#amendment-27-december-2026-an-increment-may-be-resolved-by-another-engine-build)):*
+   the settings must match exactly, but the engine build that resolves may differ from the
+   bundle's, where a reviewed comparison shows that the resolution rules agree.
 4. It is published through the increment route (§6), which splices.
 
 Two kinds of change qualify:
@@ -260,7 +263,8 @@ Manifest Generation's increment mode writes only `increments/<nnnn>/`.
 - **The bundle's own release config.** `generate-candidate <id> --increment` refuses a
   `--config` other than the one the bundle's recorded generate-candidate command names, and a
   config whose composed resolver settings digest differs from the one the bundle's own
-  resolution receipt records. Its frozen Source Inventory may be a new snapshot. Its work files
+  resolution receipt records. *Since 27 December 2026 that digest holds the settings only,
+  and the build is compared on its own: see the amendment below.* Its frozen Source Inventory may be a new snapshot. Its work files
   go under `<work-root>/<id>/increment/`, so the bundle's receipt is never overwritten.
 - **The roster** *(ruling, review 2)*. `--selection FILE` names exactly the Analyses to add,
   one per row, in an `analysis_id` or `accession` column, as #557's joiners table has them.
@@ -273,6 +277,8 @@ Manifest Generation's increment mode writes only `increments/<nnnn>/`.
   0035's #557 note; the owner's Gate A ruling of 4 Dec 2026 kept OGS-00011's 0.3.0 resolution
   at opengwasdb 0.14.1). An increment's config is the bundle's own, so its resolver settings
   digest, which binds the declared resolver's identity, must still equal the bundle receipt's.
+  *Superseded on 27 December 2026 by the amendment below: the settings digest no longer binds
+  the resolver's identity, and the build may move under a reviewed comparison.*
   The increment
   records the resolver's `settings_digest`, `opengwasdb_version` and git hash, read from the
   verified receipt's `resolver` block. Where the resolver differs from the bundle's, the
@@ -391,8 +397,17 @@ splice's report. It opens no Store (ADR 0023).
 One entry point, on the shared lifecycle `staged_publication` (ADR 0043, ADR 0044):
 
 ```text
-pixi run publish-increment <ID> [--increment N] [--dry-run]
+pixi run publish-increment <ID> [--increment N] [--dry-run] [--resolution-root DIR]
 ```
+
+*Amended (#643, F2 review, 27 Dec 2026).* The task runs Manifest Generation's gate
+(`manifest_generation.render_gate`, which `pixi run release` runs too) before this route. It refuses an accepted Increment whose
+rows no longer carry the reviewed decisions now in force, the check `emit` and `bundle-check` run,
+before anything is written, on a first run or a staged retry; a decision made after acceptance
+changes no accepted byte, so neither the acceptance digest nor the splice plan can see it. A
+pending publication marker or a published Increment is handed over unchecked, so a swapped Store
+still finishes. The gate then runs `ogstores.publish_increment` with the same arguments; neither
+side imports the other (ADR 0035).
 
 1. **Recovery first.** Under the release's run lock, a pending marker for the Store is finished
    before anything else is read. The amendment check, and `increment_changes`, come after it.
@@ -836,3 +851,58 @@ work and the real reviewed inputs.
     Store. Details: `docs/spec/store-release-workflow.md`.
   - opengwasdb#596: the observation, cell and completion checks.
   - #618: the real reviewed inputs and the 15 IDs.
+
+## Amendment, 27 December 2026: an Increment may be resolved by another engine build
+
+**The owner's decision** *(owner)*. Gibran Hemani decided on 27 December 2026, in the
+orchestration of [#643](https://github.com/opengwas/opengwasdb-stores/issues/643) (option C of
+its first-round resolver report):
+
+> An Increment may be resolved by another engine build than the bundle was. The settings must
+> match exactly. The build is recorded, and may move only when a reviewed comparison shows that
+> the resolution rules agree.
+
+**Why.** Before this, the settings digest that §1 and §3 compare bound the resolver's identity
+(its version and the checksum of its resolve module) with the settings. OGS-00011 was resolved
+by opengwasdb 0.14.1, and the install its release config names no longer exists. Every
+Increment then had two outcomes, both bad:
+
+- Resolve with a surviving 0.14.1 install. Its records lack what later engines measure, so
+  every Analysis resolved afresh would lack it too.
+- Resolve with the pinned engine. Its identity gives another digest, and §1 then calls for a
+  new Store id.
+
+The decision keeps the Store id and the exact settings, and moves the engine only on evidence.
+
+**How it is applied** *(this amendment)*:
+
+- **The digest is split.** A resolution receipt records `settings_digest` over the resolver
+  settings and their declared files' checksums only, with `settings_formula: 2`. It also
+  records `checkpoint_digest`, which adds the build as before. Resolution Records are filed
+  under `checkpoint_digest`, so records of different builds never mix.
+- **Old receipts keep their stored value.** A receipt without `settings_formula` is checked by
+  the old formula, with the build its own contract records. OGS-00011's `79e2d2c3…` still
+  verifies against its committed release config, even though that install no longer exists.
+- **The build is compared on its own.** The receipt's contract records the build
+  (`opengwasdb_version`, `opengwasdb_resolver_sha256`). Where the release config's build
+  differs, `generate-candidate --increment` reads `docs/data/reviewed-resolvers.json`
+  (`ogstores-reviewed-resolvers-v1`). Each review there names at least two builds that agree,
+  each by version, resolve-module checksum and commit, with what was reviewed, the evidence,
+  what it does not cover and the date. Without a review naming both builds, the Increment is
+  refused, naming both. With one, the Increment's `resolver.build_review` records the
+  review's checksum and date and the two builds. Its first review is the owner's of the same
+  day: opengwasdb 0.14.1 and 0.45.0 agree for OGS-00011, from 40 of its Analyses resolved
+  again. A build is its version and module checksum, so a later pin needs a review naming it.
+- **Every route passes one check.** `manifest_generation.resolution_agreement` compares the
+  receipts behind an Increment's rows with the Store's: settings read back from each receipt
+  by its own formula, the pinned admission settings, the shared policy a Shared Hybrid pins,
+  the Source Collection of any other Store, and the build. Generation, `emit --increment`
+  (also `--from`) and `bundle-check` all run it. A receipt is read only by its recorded sha256.
+- **Records from the old build stay valid.** An Analysis nothing has changed keeps its record
+  and its published row: an Increment re-renders no kept row (§3). Records for the new
+  Analyses are resolved fresh under the new build's checkpoint.
+
+**The comparison the owner asked for.** Forty published OGS-00011 Analyses that no reviewed
+table changes were resolved with the pinned engine (0.45.0, `f78ef45b`). Every resolved field
+was then compared with the published rows and records. That result goes to the owner. It is not
+recorded here, and no review is written until the owner has accepted it.

@@ -377,14 +377,14 @@ indexed_subsets_opt_out: >-
   CPRA completion panels and LD Stores are registered (opengwas/opengwasdb#526,
   #576).
 
-# The resolver OGS-00011's Resolution Records come from (#557; owner ruling of
-# 4 Dec 2026 at Gate A): its 0.3.0 resolution is kept, not re-resolved at the
-# pinned engine. opengwasdb 0.14.1 (1230629a), read-only from the environment
-# #491's resolve ran in, against the format-1 gnomAD list with the same keys as
-# the build's CPRA list, which 0.14.1 cannot read. Its checkpoint is 79e2d2c3.
+# The resolver OGS-00011's Increments resolve with: the pinned engine, against
+# the format-1 gnomAD list OGS-00011's Resolution Records were resolved against,
+# which is part of its settings. Its 0.3.0 records came from opengwasdb 0.14.1
+# (1230629a; #557, owner ruling of 4 Dec 2026 at Gate A), whose environment is
+# gone. The owner accepted 0.14.1 and 0.45.0 as agreeing on 27 Dec 2026 (#643):
+# docs/data/reviewed-resolvers.json names both builds, and every Increment
+# records that review. A later engine pin needs a review naming it too.
 resolver:
-  executable: /data/opengwasdb/work/refresh-491/stores/.pixi/envs/default/bin/opengwasdb
-  commit: 1230629a2c0958851f8ed5e1bcc8db9472b7516a
   variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz
 
 defaults:
@@ -462,6 +462,27 @@ release_policy:
   # stays as recorded, and `sample_size` is their sum. Each Analysis must also be in
   # sample_size_column_exclusions, since its n column is not a per-variant sample size.
   case_count_overrides: resources/generators/gwas-catalog-eur-hybrid/case-count-overrides.tsv
+  # ADR 0046 §9 (#643; owner's decisions of 26 and 27 Dec 2026): the scale each corrected
+  # Analysis is built on, the source repair that puts its file there, and its counts. Derived
+  # from effect-scale-review/ by derive_effect_scale_decisions.py, so a rebuild from source gives
+  # what `opengwasdb rescale-effects` gave the published Store; it is also the file
+  # `effect-scale-screen --decisions` reads. A decided repair the Acquisition Manifest row does
+  # not carry refuses that Analysis's resolution.
+  effect_scale_decisions: resources/generators/gwas-catalog-eur-hybrid/effect-scale-decisions.tsv
+  # opengwasdb ADR 0124 (#643): the published Analyses whose Top Hits by beta/SE and by P disagree
+  # and which the owner kept after reading the paper. Any other record that says hits_disagree is
+  # held, as hits_disagree_unreviewed.
+  hits_decisions: resources/generators/gwas-catalog-eur-hybrid/hits-decisions.tsv
+  # The owner's removals (#643): the paper review's remove and remove_until_settled (16), the
+  # genotype-SD review's two, and every included Analysis declared joint_2df (33; owner's
+  # decision, 27 Dec 2026). Excluded as
+  # reviewed_exclusion whatever its record says: the engine never measures a joint test's hits.
+  reviewed_exclusions: resources/generators/gwas-catalog-eur-hybrid/reviewed-exclusions.tsv
+  # ADR 0046 §8 (#640, #643): the effect-direction comparison of each panel-filled Analysis,
+  # bound to the sha256 of its filled file. Only what #640 recorded: GCST90000512 passes, and
+  # 49 contradicted ones fail. A panel-filled Analysis with no row for its file is held, as
+  # orientation_unreviewed, until one is recorded.
+  direction_checks: resources/generators/gwas-catalog-eur-hybrid/direction-checks.tsv
   # The owner's ruling of 14 Dec 2026 (#579; opengwasdb ADR 0116): the fifteen study-count
   # Analyses are not completed at all. Declared here, apart from the column exclusions
   # above (GCST004772 and GCST006979 stay eligible), as the engine's `--not-imputed` JSON
