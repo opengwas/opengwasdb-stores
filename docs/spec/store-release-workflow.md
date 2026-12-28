@@ -1054,9 +1054,54 @@ After publication, ordinary operations see the correction as the completion phas
 - the Snakefile's completion register consumes the `correction` record, `ancient`, while `amendment.correction_current` holds. So `release-dry` schedules nothing of the phase, and the build's manifest edge is `ancient` as after an Increment. A forced run (`--config force=1`, a corrected rebuild that declares `release_revision`) schedules everything as before;
 - an ordinary Increment's preflight (`publish-increment --dry-run`) reads the corrected `work/` files and completion register record.
 - a post step the Build Recipe declares after the correction is new work (#619 review 2). The `correction` record lists the post steps the candidate holds (`post_steps`: the Rho Matrix, the Clumps, each Indexed Variant Subset, the Top-Hit Index and the overview, read from the tree by `stat` alone, `publish_correction.post_steps_held`). `post_additions.assess` takes the correction as the producer of `complete` and the phase's other steps, and a declared addable step or overview as current when the correction holds it or its own record is current. Any other declared post step is planned through the post-addition route (ADR 0044), as for any published release. The Snakefile's shortcut refuses with a `WorkflowError` naming the step and the record, rather than answering "Nothing to be done", while one is uncovered (`post_additions.uncovered_post_steps`). A correction record without `post_steps` is refused by name, with what to do;
-- the one exception is an Increment's source record. `pixi run increment-source-record <id> --increment N …` refuses a correction-published Store with `<id>: no step record with an argv at <root>/<id>/records/complete.json`: the correction leaves no completion step record to read the facts from. The operator writes the increment's `source-record.json` by hand instead, with every key and `evidence` entry the table in `docs/release-metadata-schema.md` lists, read from the correction's source releases, and the owner attests it, as OGS-00011's correction links were attested (owner ruling of 25 Dec 2026, #619). `bundle-check` holds the hand-written record to the same contract.
+- an Increment's source record is derived from what the correction leaves (#647). `pixi run increment-source-record <id> --increment N …` follows the completion register record's `replaced_archive` back through each archived release for `complete.json` and each `completion-indexed-subset-<name>.json`, newest first. Where none is kept, as for OGS-00011, it takes the LD panel's path, ancestry and digest from the published Store's Completion provenance, bound to the correction by the candidate fingerprint `records/correction.json` recorded, and checks the Build's `--byte-genome` and `--dbsnp` against the nearest `completion-validate.json`. Each Indexed Variant Subset comes from `build.yaml`'s declaration, which the correction's post step ran from, checked against the published subset's `input_sha256`. Its `--overflow-only` value is the one fact no record and no Store keeps, and the record's `evidence` says it is `build.yaml`'s. The owner still attests the Variant Reference and dbSNP inputs (`--attested-by`, `--variant-reference-sha256`, `--dbsnp-input-sha256`, `--reference-evidence`). A Store no correction published still needs its own `records/complete.json`.
 
 The old release is archived under `replaced/<UTC>/` as any republication's is.
+
+### Preparing OGS-00011's splice (#647)
+
+The splice adds the splice list's studies to OGS-00011, replaces the repaired ones under their own ids, and drops the owner's reviewed exclusions of published rows, in one Increment. Its preparation is one sequence. `$R` is the registry checkout, `$C` a new GWAS Catalog connectors directory, `$P` `/data/opengwasdb/raw/ebi-gwas-catalog`, `$L` the legacy inputs' `splice-list.tsv` (`resources/generators/opengwas-legacy-eur-hybrid/inputs/<digest>/splice-list.tsv`), and `$REPAIRS` a directory holding the `.repair.json` of each replaced published study (the replacements table's), which the splice list does not name.
+
+```sh
+# 1. The legacy collection: inputs, connectors and inventory; then its reviewed tables.
+pixi run opengwas-legacy refresh
+pixi run opengwas-legacy place-reviewed --from <reviewed-rows folder>
+# 2. The GWAS Catalog Acquisition Manifest: every study in the splice at the file the list names
+#    (a panel-filled copy, or a repair of one), each followed to its kept download; the
+#    replacements' repaired copies from their records.
+python3 -m manifest_generation.providers.gwas_catalog.write_acquisition_manifest \
+    --pass base=$P/eur-hybrid-download-manifest.tsv \
+    --pass retry_transient=$P/eur-hybrid-download-retry-transient-manifest.tsv \
+    --pass rescue_upstream_harmonised=$P/eur-hybrid-rescue-upstream-harmonised-manifest.tsv \
+    --pass refresh_2026_11_19=$P/eur-hybrid-download-refresh-2026-11-19-manifest.tsv \
+    --pass reacquire_changed_upstream=$P/eur-hybrid-download-reacquire-2026-11-20-manifest.tsv \
+    --pass repool_557_2026_12_04=$P/eur-hybrid-download-repool-557-2026-12-04-manifest.tsv \
+    --retire resources/generators/gwas-catalog-eur-hybrid/acquisition-retirements.tsv \
+    --repairs $REPAIRS --splice-list $L --workers 96 \
+    --out $C/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
+# 3. Name $C in release-eur-hybrid-full.yaml's source_collection.connectors under a new
+#    inventory snapshot_id, and freeze it.
+pixi run generate-candidate OGS-00011 --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml --stage freeze
+# 4. Generate and emit the Increment: the roster's additions and replacements, and a drop of
+#    every published row release_policy.reviewed_exclusions names, each a defect, so the
+#    erratum is required. --drops <table> narrows the drops; an excluded published row it
+#    leaves is reported in <work-root>/OGS-00011/increment/excluded-not-dropped.tsv.
+pixi run generate-candidate OGS-00011 \
+    --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml \
+    --collection-config resources/generators/opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml \
+    --cores 64 --increment --selection <roster.tsv> --replacements <replacements.tsv> \
+    --readmissions <readmissions.tsv> --reason "<why>" \
+    --erratum-issue <issue url> --erratum-text "<the replacements and the drops>"
+# 5. The source record, derived from what OGS-00011's corrections left; then the owner's acceptance.
+pixi run increment-source-record OGS-00011 --increment N --attested-by "<owner>" \
+    --variant-reference-sha256 <hex> --reference-evidence "<locator>" \
+    --dbsnp-input-sha256 dbsnp/<file>=<hex> [--dbsnp-input-sha256 ...]
+pixi run bundle-check
+# 6. After the owner sets status: accepted with the acceptance block, and approves the run:
+pixi run publish-increment OGS-00011 --increment N --dry-run
+```
+
+Step 2 hashes each listed file once and follows the records beside it (`manifest_generation.file_lineage`, the rule the legacy collection's writer also follows): on the 585 GWAS Catalog studies of the 304d6c96fe6f list it took 21 s and 0.33 GB with 96 workers, and every study got a row at its listed file. `eaf_source` and the MAF floor are not written by it: generation reads them from the `<id>.frequency.json` beside the file read, so a wholly filled file is `reference_panel` at 1%, a gap-filled one `reference_panel` at the ordinary floor, and a file filled from its own column keeps a blank `eaf_source`.
 
 Recovery is manual and confined to the Store (ADR 0045's amendment). The catalogue is never rewound, and a pinned old `release_id` resolves to the archive or refuses.
 

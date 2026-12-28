@@ -381,7 +381,8 @@ publish-correction = { cmd = "python3 -m ogstores.publish_correction" }
 # Store still finishes. `--resolution-root` says where kept receipts are, as for bundle-check.
 publish-increment = { cmd = "python3 -m manifest_generation.render_gate publish-increment" }
 # Write an open Increment Bundle's owner-attested source-record.json from the
-# published release's records (ADR 0045 §6, #546):
+# published release's records (ADR 0045 §6, #546), or, for a Store corrected in
+# place, from what its corrections left (#647):
 #
 #   pixi run increment-source-record OGS-00011 --increment 1 --attested-by "<owner>" \
 #     --variant-reference-sha256 <hex> --ld-panel-digest <digest>
