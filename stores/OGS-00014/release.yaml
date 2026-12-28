@@ -252,6 +252,16 @@ notes: |-
   subset again. The exception rests on the owner's ruling of 7 Dec 2026 on #566 that the Artifact
   Root is switched to the 0.4.0 Store Releases now, and on the release coordinator's ruling on #602
   to record the opt-out in the recipe rather than change the audit.
+
+  Known limits of this completion (opengwas/opengwasdb#602, 28 Dec 2026). `r2_pred` is overstated
+  below about 0.8. This Release was completed on the HGDP+1kGP AMR panel OGL-00011, whose LD comes
+  from 341 people, and the score reads too high on panels this small. For 16 of this Store's own
+  Analyses, on contiguous holdouts in 40 random LD blocks, it predicts 0.63 and achieves 0.41 in the
+  0.5 to 0.7 band and 0.76 and 0.62 in 0.7 to 0.8; in 0.8 to 0.9 it is right (0.85 and 0.85). An
+  imputed association's `effective_n`, SE and Z are derived from `r2_pred`, so where it is
+  overstated `effective_n` is too large, the SE too small and Z too far from 0. Observed
+  associations are not affected. Re-completing it on the Pan-UKB AMR panel OGL-00015 is
+  opengwas/opengwasdb-stores#665.
 accepted_at: '2026-10-14T08:39:20Z'
 source_snapshot:
   metadata_root: /data/opengwasdb/work/epic232/220/metadata-refresh-parent-baf141c-20261013T123913Z
