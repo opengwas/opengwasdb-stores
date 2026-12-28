@@ -40,6 +40,11 @@ release_config_version: 1
 label: eur-hybrid-full
 association_coverage: gwas
 access_posture: public
+# OGS-00011 is a shared Hybrid (ADR 0046 §1, §2): its Increments may take
+# Analyses from other Source Collections that declare its shared policy word for
+# word. The owner agreed on 27 December 2026:
+# https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8130426184
+shared_hybrid: true
 description: >
   Every ready Analysis in the hybrid__European candidate pool of the EBI GWAS
   Catalog harmonised GWAS-SSF Source Collection, resolved through AF-based
@@ -326,6 +331,20 @@ source_collection:
   connectors:
     source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-04/gwas-catalog-ssf.source-metadata.tsv
     acquisition_manifest: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-04/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
+  # ADR 0046 §6. Only `permitted` enters a public Store. The owner ruled these
+  # terms permitted on 27 December 2026 (the url below).
+  redistribution:
+    terms: >-
+      NHGRI-EBI GWAS Catalog summary statistics: CC0 1.0 unless the study page
+      or a readme.txt beside the file states otherwise (GWAS Catalog About,
+      FAQ A6 and H7, https://www.ebi.ac.uk/gwas/docs/faq#faqH7CC0License);
+      files submitted before March 2021 are under the EMBL-EBI Terms of Use,
+      which place no restriction on redistribution beyond the data owner's
+      (Terms of Use, Data 3). Per-study licence fields not read. The owner
+      ruled these terms permitted on 27 December 2026.
+    url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8131260403
+    read_on: "2026-12-27"
+    status: permitted
 
 # Every Analysis the candidate table's curation groups as hybrid__European
 # (its ancestry_group is European for all 6,308).

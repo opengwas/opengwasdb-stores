@@ -22,11 +22,11 @@ observed:
   association_coverage: gwas
   reference_assembly: GRCh38
   store_bytes: 206185865389
-  has_hm3: null
-  has_rho: null
-  has_clumps: null
-  n_loci_5e8: null
-  n_unclumped_5e8: null
+  has_hm3: true
+  has_rho: true
+  has_clumps: true
+  n_loci_5e8: 211629
+  n_unclumped_5e8: 363842
   n_top_hits: null
   build_elapsed_s: 2156.978
   validate_status: passed_with_warnings

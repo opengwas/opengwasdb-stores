@@ -1582,6 +1582,52 @@ class TestTheSealedStagedCopy(unittest.TestCase):
         digest.assert_called_once()
 
 
+class TestACorrectionsObservedBlock(unittest.TestCase):
+    """What a correction's Validation Record says the release holds is measured on the staged release (#643).
+
+    Both producers, a completion and its splices and `rescale-effects`, publish through `_observed`. A
+    completed Dense release's `provenance.n_variants` is its count before completion (OGS-00009's record
+    said 9,846,080 for an axis of 20,931,948), so the count is the release's own variant axis.
+    """
+
+    def test_the_axis_and_post_step_facts_are_the_staged_release_s(self) -> None:
+        import types
+
+        import numpy as np
+        from ogstores import paths, publish_correction
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        partial = paths.partial_store_path("OGS-00042", root=root)
+        for directory in ("data.zarr/rho", "data.zarr/indexed_subsets/hm3", "data.zarr/top_hits/p_5e_08/clumps"):
+            (partial / directory).mkdir(parents=True)
+        np.save(partial / "variant_position.npy", np.arange(7, dtype="uint32"))
+        (partial / "analyses.tsv").write_text(
+            "analysis_id\tn_loci_5e8\tn_unclumped_5e8\nA1\t4\t2\nA2\t\t\nA3\t1\t0\n", encoding="utf-8")
+        candidate = {"format_version": "0.4.0", "n_analyses": 3, "association_coverage": "gwas",
+                     "reference_assembly": "GRCh38", "completion_state": "reference_completed",
+                     "release_id": "OGS-00042-s-1", "provenance": {"n_variants": 5}}
+        p = types.SimpleNamespace(bundle=types.SimpleNamespace(store_id="OGS-00042"), root=root,
+                                  review=types.SimpleNamespace(candidate=candidate))
+        observed = publish_correction._observed(p, "passed", 1.0)
+        self.assertEqual({key: observed[key] for key in ("n_variants", "has_hm3", "has_rho", "has_clumps",
+                                                         "n_loci_5e8", "n_unclumped_5e8", "n_top_hits")},
+                         {"n_variants": 7, "has_hm3": True, "has_rho": True, "has_clumps": True,
+                          "n_loci_5e8": 5, "n_unclumped_5e8": 2, "n_top_hits": None})
+
+    def test_a_release_without_a_position_sidecar_records_no_count_rather_than_the_provenance_s(self) -> None:
+        import types
+
+        from ogstores import paths, publish_correction
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        paths.partial_store_path("OGS-00042", root=root).mkdir(parents=True)
+        p = types.SimpleNamespace(bundle=types.SimpleNamespace(store_id="OGS-00042"), root=root,
+                                  review=types.SimpleNamespace(candidate={"provenance": {"n_variants": 5}}))
+        self.assertIsNone(publish_correction._observed(p, "passed", 1.0)["n_variants"])
+
+
 class TestTheCorrectionsWorkFiles(unittest.TestCase):
     """The derived manifest a correction refreshes inside its publication, and the producer it records (#619)."""
 
@@ -2210,6 +2256,19 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.assertEqual(amendment.membership_changes(self.load(), self.artifacts), [])
         self.assertEqual(post_additions.uncovered_post_steps(self.load(), self.artifacts), [])
         self.assertIsNone(post_additions.assess(self.load(), self.artifacts))
+
+    def test_its_record_measures_the_release_s_own_axis_and_what_it_holds(self) -> None:
+        """Not the engine's `provenance.n_variants`, which a completed release carries from before completion (#643).
+
+        The fixture's provenance says 2 variants; its axis has 3. It holds the HM3 subset under its Dense
+        Component, and neither a Rho Matrix nor Clumps, so their counts are null.
+        """
+        self.build()
+        observed = self.assert_published()["observed"] if self.publish() else {}
+        self.assertEqual({key: observed[key] for key in ("n_variants", "has_hm3", "has_rho", "has_clumps",
+                                                         "n_loci_5e8", "n_unclumped_5e8")},
+                         {"n_variants": 3, "has_hm3": True, "has_rho": False, "has_clumps": False,
+                          "n_loci_5e8": None, "n_unclumped_5e8": None})
 
     def test_the_bundle_rows_change_only_in_the_scale_columns(self) -> None:
         self.build()

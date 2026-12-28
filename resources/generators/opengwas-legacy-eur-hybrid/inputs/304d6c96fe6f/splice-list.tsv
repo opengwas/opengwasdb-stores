@@ -1,0 +1,1013 @@
+analysis_id	set	status	why	trait	author	frequency	repair_done	repair_decided	not_imputed	unit	source_file
+ieu-a-10	ieu	out	mostly significant variants: owner, 27 December 2026 (#640)	Crohn's disease	Jostins L	study			yes	log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-10.h.tsv.gz
+ieu-a-100	ieu	in		Hip circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-100.h.tsv.gz
+ieu-a-1001	ieu	in		Years of schooling	Okbay	study	se_from_p			SD (years)	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1001.h.tsv.gz
+ieu-a-1004	ieu	in		Age at menopause	Day	study	se_from_p			years	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1004.h.tsv.gz
+ieu-a-1006	ieu	in		Mean platelet volume	Gieger C	panel				log fl	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1006.h.tsv.gz
+ieu-a-1008	ieu	in		Platelet count	Gieger C	study				1x10^9/l	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1008.h.tsv.gz
+ieu-a-101	ieu	in		Hip circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-101.h.tsv.gz
+ieu-a-1010	ieu	in		Years of schooling	Okbay	study	se_from_p			SD (years)	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1010.h.tsv.gz
+ieu-a-1011	ieu	in		Years of schooling	Okbay	study	se_from_p			SD (years)	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1011.h.tsv.gz
+ieu-a-1012	ieu	in		Plasma cortisol	Bolton JL	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1012.h.tsv.gz
+ieu-a-1016	ieu	out	no direction: owner, 27 December 2026	Oligoclonal band status	Goris A	panel				log odds	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1016.h.tsv.gz
+ieu-a-1017	ieu	hold	scale unresolved (#643)	Immunoglobulin G index levels	Goris A	panel				log2 IgG index ratio	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1017.h.tsv.gz
+ieu-a-1018	ieu	in		Subjective well being	Okbay	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1018.h.tsv.gz
+ieu-a-1019	ieu	in		Migraine in bipolar disorder	Jacobsen KK	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1019.h.tsv.gz
+ieu-a-102	ieu	in		Waist circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-102.h.tsv.gz
+ieu-a-1022	ieu	in		Percent emphysema	Manichaikul A	study				log (% emphysema + 1)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1022.h.tsv.gz
+ieu-a-1029	ieu	in		Internalizing problems	Benke	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1029.h.tsv.gz
+ieu-a-103	ieu	in		Waist circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-103.h.tsv.gz
+ieu-a-1032	ieu	in		Height	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1032.h.tsv.gz
+ieu-a-1033	ieu	in		Height	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1033.h.tsv.gz
+ieu-a-1034	ieu	in		Height	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1034.h.tsv.gz
+ieu-a-1035	ieu	in		Difference in height between childhood and adulthood	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1035.h.tsv.gz
+ieu-a-1036	ieu	in		Difference in height between childhood and adulthood	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1036.h.tsv.gz
+ieu-a-1037	ieu	in		Difference in height between childhood and adulthood	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1037.h.tsv.gz
+ieu-a-1038	ieu	in		Difference in height between adolescence and adulthood	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1038.h.tsv.gz
+ieu-a-1039	ieu	in		Difference in height between adolescence and adulthood	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1039.h.tsv.gz
+ieu-a-104	ieu	in		Waist circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-104.h.tsv.gz
+ieu-a-1040	ieu	out	P-values not of these effects: owner, 27 December 2026 (#640)	Difference in height between adolescence and adulthood	Cousminer	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1040.h.tsv.gz
+ieu-a-1041	ieu	in		Intracranial volume	Hibar	study				mm3	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1041.h.tsv.gz
+ieu-a-1042	ieu	in		Nucleus accumbens volume	Hibar	study				mm3	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1042.h.tsv.gz
+ieu-a-1043	ieu	in		Amygdala volume	Hibar	study				mm3	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1043.h.tsv.gz
+ieu-a-1044	ieu	in		Caudate volume	Hibar	study				mm3	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1044.h.tsv.gz
+ieu-a-1045	ieu	in		Hippocampus volume	Hibar	study				mm3	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1045.h.tsv.gz
+ieu-a-1046	ieu	in		Pallidum volume	Hibar	study				mm3	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1046.h.tsv.gz
+ieu-a-1047	ieu	in		Putamen volume	Hibar	study				mm3	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1047.h.tsv.gz
+ieu-a-1048	ieu	in		Thalamus volume	Hibar	study				mm3	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1048.h.tsv.gz
+ieu-a-1049	ieu	in		Iron	Benyamin	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1049.h.tsv.gz
+ieu-a-105	ieu	in		Waist circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-105.h.tsv.gz
+ieu-a-1050	ieu	in		Ferritin	Benyamin	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1050.h.tsv.gz
+ieu-a-1051	ieu	in		Transferrin Saturation	Benyamin	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1051.h.tsv.gz
+ieu-a-1052	ieu	in		Transferrin	Benyamin	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1052.h.tsv.gz
+ieu-a-106	ieu	in		Weight	Randall JC	study, gaps from panel				SD (kg)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-106.h.tsv.gz
+ieu-a-1061	ieu	in		G speed factor	Luciano	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1061.h.tsv.gz
+ieu-a-1062	ieu	in		Symbol search	Luciano	study				SD (milliseconds)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1062.h.tsv.gz
+ieu-a-1063	ieu	in		8-choice reaction time	Luciano	study				SD (milliseconds)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1063.h.tsv.gz
+ieu-a-1064	ieu	in		2-choice reaction time	Luciano	study				SD (milliseconds)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1064.h.tsv.gz
+ieu-a-1065	ieu	in		Inspection time	Luciano	study				SD (milliseconds)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1065.h.tsv.gz
+ieu-a-1066	ieu	in		Simple reaction time	Luciano	study				SD (milliseconds)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1066.h.tsv.gz
+ieu-a-1067	ieu	in		Digit symbol	Luciano	study				SD (number correct in 90/120 seconds)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1067.h.tsv.gz
+ieu-a-1068	ieu	in		4-choice reaction time	Luciano	study				SD (milliseconds)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1068.h.tsv.gz
+ieu-a-107	ieu	in		Weight	Randall JC	study, gaps from panel				SD (kg)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-107.h.tsv.gz
+ieu-a-1070	ieu	in		Sitting height ratio	Chan	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1070.h.tsv.gz
+ieu-a-1071	ieu	in		Sitting height ratio	Chan	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1071.h.tsv.gz
+ieu-a-1072	ieu	in		Sitting height ratio	Chan	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1072.h.tsv.gz
+ieu-a-1073	ieu	in		Copper	Evans	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1073.h.tsv.gz
+ieu-a-1075	ieu	in		Selenium	Evans	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1075.h.tsv.gz
+ieu-a-1077	ieu	in		Selenium	Evans	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1077.h.tsv.gz
+ieu-a-1079	ieu	in		Zinc	Evans	panel				SD	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1079.h.tsv.gz
+ieu-a-108	ieu	in		Waist-to-hip ratio	Randall JC	study, gaps from panel				SD (ratio)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-108.h.tsv.gz
+ieu-a-1081	ieu	in		IgA nephropathy	Feehally J	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1081.h.tsv.gz
+ieu-a-1082	ieu	in		Thyroid cancer	Kohler A	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1082.h.tsv.gz
+ieu-a-1085	ieu	in		Amyotrophic lateral sclerosis	van Rheenen	study	linear_0_1	linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1085.h.tsv.gz
+ieu-a-109	ieu	in		Waist-to-hip ratio	Randall JC	study, gaps from panel				SD (ratio)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-109.h.tsv.gz
+ieu-a-1093	ieu	in		Mother's age at death	Pilling	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1093.h.tsv.gz
+ieu-a-1095	ieu	in		Age at menarche	Perry JR	study				years	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1095.h.tsv.gz
+ieu-a-1097	ieu	in		Microalbuminuria	Teumer	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1097.h.tsv.gz
+ieu-a-110	ieu	in		Waist-to-hip ratio	Randall JC	study, gaps from panel				SD (ratio)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-110.h.tsv.gz
+ieu-a-1100	ieu	in		Urinary albumin-to-creatinine ratio	Teumer	study				log mg/g	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1100.h.tsv.gz
+ieu-a-1101	ieu	in		Urinary albumin-to-creatinine ratio	Teumer	study				log mg/g	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1101.h.tsv.gz
+ieu-a-1107	ieu	in		Urinary albumin-to-creatinine ratio	Teumer	study				log mg/g	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1107.h.tsv.gz
+ieu-a-111	ieu	in		Waist-to-hip ratio	Randall JC	study, gaps from panel				SD (ratio)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-111.h.tsv.gz
+ieu-a-1120	ieu	in		Ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1120.h.tsv.gz
+ieu-a-1121	ieu	in		High grade serous ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1121.h.tsv.gz
+ieu-a-1122	ieu	in		Low grade serous ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1122.h.tsv.gz
+ieu-a-1123	ieu	in		Invasive mucinous ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1123.h.tsv.gz
+ieu-a-1124	ieu	in		Clear cell ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1124.h.tsv.gz
+ieu-a-1125	ieu	in		Endometrioid ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1125.h.tsv.gz
+ieu-a-1127	ieu	in		ER+ Breast cancer (Combined Oncoarray; iCOGS; GWAS meta analysis)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1127.h.tsv.gz
+ieu-a-1129	ieu	in		Breast cancer (Oncoarray)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1129.h.tsv.gz
+ieu-a-113	ieu	in		Neo-agreeableness	de Moor MH	panel				arbitrary score	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-113.h.tsv.gz
+ieu-a-1130	ieu	in		Breast cancer (iCOGS)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1130.h.tsv.gz
+ieu-a-1131	ieu	in		Breast cancer (GWAS)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1131.h.tsv.gz
+ieu-a-1132	ieu	in		ER+ Breast cancer (Oncoarray)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1132.h.tsv.gz
+ieu-a-1133	ieu	in		ER+ Breast cancer (iCOGS)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1133.h.tsv.gz
+ieu-a-1134	ieu	in		ER+ Breast cancer (GWAS)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1134.h.tsv.gz
+ieu-a-1135	ieu	in		ER- Breast cancer (Oncoarray)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1135.h.tsv.gz
+ieu-a-1136	ieu	in		ER- Breast cancer (iCOGS)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1136.h.tsv.gz
+ieu-a-1137	ieu	in		ER- Breast cancer (GWAS)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1137.h.tsv.gz
+ieu-a-114	ieu	in		Neo-conscientiousness	de Moor MH	panel				arbitrary score	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-114.h.tsv.gz
+ieu-a-115	ieu	in		Neo-extraversion	de Moor MH	panel				arbitrary score	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-115.h.tsv.gz
+ieu-a-116	ieu	in		Neo-neuroticism	de Moor MH	panel				arbitrary score	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-116.h.tsv.gz
+ieu-a-1163	ieu	in		ER- Breast cancer (Survival)	Guo Q	study				log(Hazard ratio)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1163.h.tsv.gz
+ieu-a-1164	ieu	in		ER+ Breast cancer (Survival)	Guo Q	study				log(Hazard ratio)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1164.h.tsv.gz
+ieu-a-1165	ieu	in		Breast cancer (Survival)	Guo Q	study				log(Hazard ratio)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1165.h.tsv.gz
+ieu-a-1166	ieu	in		ER- Breast cancer (iCOGS)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1166.h.tsv.gz
+ieu-a-1167	ieu	in		ER+ Breast cancer (iCOGS)	Michailidou K	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1167.h.tsv.gz
+ieu-a-1169	ieu	in		Hip osteoarthritis	Zeggini	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1169.h.tsv.gz
+ieu-a-117	ieu	in		Neo-openness to experience	de Moor MH	panel				arbitrary score	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-117.h.tsv.gz
+ieu-a-1171	ieu	in		Knee osteoarthritis	Zeggini	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1171.h.tsv.gz
+ieu-a-1183	ieu	in		ADHD	Demontis	panel				\\N	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1183.h.tsv.gz
+ieu-a-1185	ieu	in		Autism Spectrum Disorder	NA	panel				\\N	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1185.h.tsv.gz
+ieu-a-1186	ieu	in		Anorexia Nervosa	Duncan	panel				\\N	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1186.h.tsv.gz
+ieu-a-1187	ieu	out	only significant variants: owner, 27 December 2026 (the rule on files of significant variants only)	Major Depressive Disorder	Wray	panel			yes	\\N	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1187.h.tsv.gz
+ieu-a-1188	ieu	in		Major Depressive Disorder	Wray	panel				\\N	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1188.h.tsv.gz
+ieu-a-1189	ieu	in		Obsessive Compulsive Disorder	NA	panel				\\N	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1189.h.tsv.gz
+ieu-a-1228	ieu	in		High grade and low grade serous ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1228.h.tsv.gz
+ieu-a-1229	ieu	in		Serous ovarian cancer: low grade and low malignant potential	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1229.h.tsv.gz
+ieu-a-1230	ieu	in		Serous ovarian cancer: low malignant potential	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1230.h.tsv.gz
+ieu-a-1231	ieu	in		Mucinous ovarian cancer: invasive and low malignant potential	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1231.h.tsv.gz
+ieu-a-1232	ieu	in		Low malignant potential mucinous ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1232.h.tsv.gz
+ieu-a-1233	ieu	in		Low malignant potential ovarian cancer	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1233.h.tsv.gz
+ieu-a-1234	ieu	hold	scale unresolved (#643)	Ovarian cancer (survival)	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1234.h.tsv.gz
+ieu-a-1235	ieu	hold	scale unresolved (#643)	High grade and low grade serous ovarian cancer (survival)	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1235.h.tsv.gz
+ieu-a-1236	ieu	hold	scale unresolved (#643)	High grade serous ovarian cancer (survival)	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1236.h.tsv.gz
+ieu-a-1237	ieu	hold	scale unresolved (#643)	Ovarian cancer (survival histology)	Phelan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1237.h.tsv.gz
+ieu-a-1239	ieu	in		Years of schooling	Lee	study				years	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1239.h.tsv.gz
+ieu-a-1283	ieu	in		Alcohol consumption	Clarke	study	per_genotype_sd	per_genotype_sd		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1283.h.tsv.gz
+ieu-a-26	ieu	in		Type 2 diabetes	Morris	panel				log odds	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-26.h.tsv.gz
+ieu-a-27	ieu	in		Birth weight	Horikoshi M	panel				g	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-27.h.tsv.gz
+ieu-a-28	ieu	in		Infant head circumference	Taal HR	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-28.h.tsv.gz
+ieu-a-29	ieu	in		Birth length	van der Valk RJ	panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-29.h.tsv.gz
+ieu-a-292	ieu	out	mostly significant variants: owner, 27 December 2026 (#640)	Inflammatory bowel disease	Jostins L	study			yes	log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-292.h.tsv.gz
+ieu-a-298	ieu	out	mostly significant variants: owner, 27 December 2026 (#640)	Alzheimer's disease	Lambert	panel			yes	log odds	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-298.h.tsv.gz
+ieu-a-30	ieu	in		Crohn's disease	Liu	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-30.h.tsv.gz
+ieu-a-31	ieu	in		Inflammatory bowel disease	Liu	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-31.h.tsv.gz
+ieu-a-32	ieu	in		Ulcerative colitis	Liu	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-32.h.tsv.gz
+ieu-a-44	ieu	in		Asthma	Moffatt MF	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-44.h.tsv.gz
+ieu-a-45	ieu	in		Anorexia nervosa	Boraska V	panel	se_from_p	se_from_p		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-45.h.tsv.gz
+ieu-a-49	ieu	in		Hip circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-49.h.tsv.gz
+ieu-a-53	ieu	in		Hip circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-53.h.tsv.gz
+ieu-a-55	ieu	in		Hip circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-55.h.tsv.gz
+ieu-a-57	ieu	in		Hip circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-57.h.tsv.gz
+ieu-a-59	ieu	in		Hip circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-59.h.tsv.gz
+ieu-a-61	ieu	in		Waist circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-61.h.tsv.gz
+ieu-a-63	ieu	in		Waist circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-63.h.tsv.gz
+ieu-a-65	ieu	in		Waist circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-65.h.tsv.gz
+ieu-a-67	ieu	in		Waist circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-67.h.tsv.gz
+ieu-a-69	ieu	in		Waist circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-69.h.tsv.gz
+ieu-a-71	ieu	in		Waist circumference	Shungin D	study				SD (cm)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-71.h.tsv.gz
+ieu-a-73	ieu	in		Waist-to-hip ratio	Shungin D	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-73.h.tsv.gz
+ieu-a-75	ieu	in		Waist-to-hip ratio	Shungin D	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-75.h.tsv.gz
+ieu-a-755	ieu	in		Years of schooling	Rietveld CA	panel				SD (years)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-755.h.tsv.gz
+ieu-a-77	ieu	in		Waist-to-hip ratio	Shungin D	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-77.h.tsv.gz
+ieu-a-780	ieu	in		HDL cholesterol	Willer CJ	study				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-780.h.tsv.gz
+ieu-a-781	ieu	in		LDL cholesterol	Willer CJ	study				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-781.h.tsv.gz
+ieu-a-782	ieu	in		Total cholesterol	Willer CJ	study				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-782.h.tsv.gz
+ieu-a-783	ieu	in		Triglycerides	Willer CJ	study				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-783.h.tsv.gz
+ieu-a-785	ieu	in		Body mass index	Locke AE	study				SD (kg/m^2)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-785.h.tsv.gz
+ieu-a-786	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-786.h.tsv.gz
+ieu-a-787	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-787.h.tsv.gz
+ieu-a-788	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-788.h.tsv.gz
+ieu-a-789	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-789.h.tsv.gz
+ieu-a-79	ieu	in		Waist-to-hip ratio	Shungin D	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-79.h.tsv.gz
+ieu-a-790	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-790.h.tsv.gz
+ieu-a-791	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-791.h.tsv.gz
+ieu-a-792	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-792.h.tsv.gz
+ieu-a-793	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-793.h.tsv.gz
+ieu-a-794	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-794.h.tsv.gz
+ieu-a-795	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-795.h.tsv.gz
+ieu-a-796	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-796.h.tsv.gz
+ieu-a-797	ieu	in		Urate	Huffman JE	panel				SD (mg/dL)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-797.h.tsv.gz
+ieu-a-801	ieu	in		Bipolar disorder	Sklar P	study, gaps from panel				log odds	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-801.h.tsv.gz
+ieu-a-802	ieu	in		Autism	Smoller JW	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-802.h.tsv.gz
+ieu-a-803	ieu	in		PGC cross-disorder traits	Smoller JW	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-803.h.tsv.gz
+ieu-a-805	ieu	in		Major depressive disorder	Sullivan	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-805.h.tsv.gz
+ieu-a-806	ieu	in		Autism	NA	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-806.h.tsv.gz
+ieu-a-81	ieu	in		Waist-to-hip ratio	Shungin D	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-81.h.tsv.gz
+ieu-a-822	ieu	in		Pancreatic cancer	Amundadottir L	panel				log odds	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-822.h.tsv.gz
+ieu-a-83	ieu	in		Waist-to-hip ratio	Shungin D	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-83.h.tsv.gz
+ieu-a-832	ieu	in		Rheumatoid arthritis	Okada Y	panel				log odds	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-832.h.tsv.gz
+ieu-a-835	ieu	in		Body mass index	Locke AE	study				SD (kg/m^2)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-835.h.tsv.gz
+ieu-a-836	ieu	in		College completion	Rietveld CA	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-836.h.tsv.gz
+ieu-a-85	ieu	in		Extreme body mass index	Berndt SI	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-85.h.tsv.gz
+ieu-a-86	ieu	in		Extreme height	Berndt SI	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-86.h.tsv.gz
+ieu-a-87	ieu	in		Extreme waist-to-hip ratio	Berndt SI	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-87.h.tsv.gz
+ieu-a-89	ieu	in		Height	Wood AR	study				SD (m)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-89.h.tsv.gz
+ieu-a-90	ieu	in		Obesity class 1	Berndt SI	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-90.h.tsv.gz
+ieu-a-91	ieu	in		Obesity class 2	Berndt SI	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-91.h.tsv.gz
+ieu-a-92	ieu	in		Obesity class 3	Berndt SI	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-92.h.tsv.gz
+ieu-a-93	ieu	in		Overweight	Berndt SI	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-93.h.tsv.gz
+ieu-a-94	ieu	in		Body mass index	Randall JC	study, gaps from panel				SD (kg/m^2)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-94.h.tsv.gz
+ieu-a-95	ieu	in		Body mass index	Randall JC	study, gaps from panel				SD (kg/m^2)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-95.h.tsv.gz
+ieu-a-96	ieu	in		Height	Randall JC	study, gaps from panel				SD (m)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-96.h.tsv.gz
+ieu-a-961	ieu	in		Cigarettes smoked per day	Furberg	study				Cigarettes per day	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-961.h.tsv.gz
+ieu-a-962	ieu	in		Ever vs never smoked	Furberg	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-962.h.tsv.gz
+ieu-a-963	ieu	in		Former vs current smoker	Furberg	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-963.h.tsv.gz
+ieu-a-964	ieu	in		Age of smoking initiation	Furberg	study				log years	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-964.h.tsv.gz
+ieu-a-965	ieu	in		Lung adenocarcinoma	Wang Y	study	se_from_p	se_from_p		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-965.h.tsv.gz
+ieu-a-966	ieu	in		Lung cancer	Wang Y	study	se_from_p	se_from_p		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-966.h.tsv.gz
+ieu-a-967	ieu	in		Squamous cell lung cancer	Wang Y	study	se_from_p	se_from_p		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-967.h.tsv.gz
+ieu-a-968	ieu	out	mostly significant variants: owner, 27 December 2026 (#640)	Ulcerative colitis	Jostins L	study			yes	log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-968.h.tsv.gz
+ieu-a-97	ieu	in		Height	Randall JC	study, gaps from panel				SD (m)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-97.h.tsv.gz
+ieu-a-973	ieu	in		Ulcerative colitis	Anderson CA	panel	se_from_p	se_from_p		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-973.h.tsv.gz
+ieu-a-974	ieu	in		Body mass index	Locke AE	study				SD (kg/m^2)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-974.h.tsv.gz
+ieu-a-975	ieu	in		Paget's disease	Albagha OM	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-975.h.tsv.gz
+ieu-a-98	ieu	in		Hip circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-98.h.tsv.gz
+ieu-a-984	ieu	in		Lung adenocarcinoma	NA	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-984.h.tsv.gz
+ieu-a-985	ieu	in		Lung cancer	NA	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-985.h.tsv.gz
+ieu-a-986	ieu	in		Lung cancer	NA	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-986.h.tsv.gz
+ieu-a-987	ieu	in		Lung cancer	NA	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-987.h.tsv.gz
+ieu-a-988	ieu	in		Small cell lung carcinoma	NA	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-988.h.tsv.gz
+ieu-a-989	ieu	in		Squamous cell lung cancer	NA	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-989.h.tsv.gz
+ieu-a-99	ieu	in		Hip circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-99.h.tsv.gz
+ieu-a-990	ieu	out	owner, scale review (#643)	Bulimia nervosa	Wade TD	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-990.h.tsv.gz
+ieu-a-996	ieu	in		Eczema	Paternoster	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-996.h.tsv.gz
+ieu-b-102	ieu	in		Major depression	Howard DM	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-102.h.tsv.gz
+ieu-b-103	ieu	in		HbA1C	Soranzo N	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-103.h.tsv.gz
+ieu-b-105	ieu	in		FVC	Higbee D	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-105.h.tsv.gz
+ieu-b-106	ieu	in		FEV1/FVC < 0.7	Higbee D	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-106.h.tsv.gz
+ieu-b-107	ieu	in		apolipoprotein A-I	Richardson, Tom	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-107.h.tsv.gz
+ieu-b-108	ieu	in		apolipoprotein B	Richardson, Tom	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-108.h.tsv.gz
+ieu-b-109	ieu	in		HDL cholesterol	Richardson, Tom	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-109.h.tsv.gz
+ieu-b-110	ieu	in		LDL cholesterol	Richardson, Tom	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-110.h.tsv.gz
+ieu-b-111	ieu	in		triglycerides	Richardson, Tom	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-111.h.tsv.gz
+ieu-b-113	ieu	in		Fasting glucose	Manning AK	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-113.h.tsv.gz
+ieu-b-114	ieu	in		Fasting glucose	Scott	panel			yes	NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-114.h.tsv.gz
+ieu-b-115	ieu	in		Fasting insulin	Manning AK	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-115.h.tsv.gz
+ieu-b-116	ieu	in		Fasting insulin	Scott	panel			yes	NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-116.h.tsv.gz
+ieu-b-117	ieu	in		HOMA-B	Dupuis J	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-117.h.tsv.gz
+ieu-b-118	ieu	in		HOMA-IR	Dupuis J	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-118.h.tsv.gz
+ieu-b-18	ieu	in		multiple sclerosis	Patsopoulos NA	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-18.h.tsv.gz
+ieu-b-2	ieu	in		Alzheimer's disease	Kunkle BW	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-2.h.tsv.gz
+ieu-b-24	ieu	in		Age Of Smoking Initiation	Liu, M	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-24.h.tsv.gz
+ieu-b-25	ieu	in		Cigarettes per Day	Liu, M	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-25.h.tsv.gz
+ieu-b-35	ieu	in		C-Reactive protein level	Ligthart, S	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-35.h.tsv.gz
+ieu-b-38	ieu	in		systolic blood pressure	Evangelou, E	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-38.h.tsv.gz
+ieu-b-39	ieu	in		diastolic blood pressure	Evangelou, E	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-39.h.tsv.gz
+ieu-b-40	ieu	in		body mass index	Yengo, L	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-40.h.tsv.gz
+ieu-b-41	ieu	in		bipolar disorder	Stahl, E	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-41.h.tsv.gz
+ieu-b-42	ieu	in		schizophrenia	Ripke, S	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-42.h.tsv.gz
+ieu-b-43	ieu	in		frontotemporal dementia (TDP subtype)	Van Deerlin,V	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-43.h.tsv.gz
+ieu-b-44	ieu	in		Fresh fruit intake	Lyon	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-44.h.tsv.gz
+ieu-b-45	ieu	in		Fresh fruit intake	Lyon	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-45.h.tsv.gz
+ieu-b-46	ieu	in		Urinary sodium-potassium ratio	Lyon	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-46.h.tsv.gz
+ieu-b-4760	ieu	in		Number of children	Clare Horscroft	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4760.h.tsv.gz
+ieu-b-4763	ieu	in		C-reactive protein	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4763.h.tsv.gz
+ieu-b-4764	ieu	in		C-reactive protein	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4764.h.tsv.gz
+ieu-b-4809	ieu	in		Prostate cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4809.h.tsv.gz
+ieu-b-4810	ieu	in		Breast cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4810.h.tsv.gz
+ieu-b-4813	ieu	in		Height	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4813.h.tsv.gz
+ieu-b-4814	ieu	in		Height	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4814.h.tsv.gz
+ieu-b-4815	ieu	in		Body mass index	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4815.h.tsv.gz
+ieu-b-4816	ieu	in		Body mass index	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4816.h.tsv.gz
+ieu-b-4817	ieu	in		Systolic blood pressure	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4817.h.tsv.gz
+ieu-b-4818	ieu	in		Systolic blood pressure	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4818.h.tsv.gz
+ieu-b-4819	ieu	in		Age at first birth	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4819.h.tsv.gz
+ieu-b-4820	ieu	in		Age at first birth	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4820.h.tsv.gz
+ieu-b-4821	ieu	in		Age at menarche	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4821.h.tsv.gz
+ieu-b-4822	ieu	in		Age at menarche	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4822.h.tsv.gz
+ieu-b-4823	ieu	in		Age at menopause	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4823.h.tsv.gz
+ieu-b-4824	ieu	in		Age at menopause	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4824.h.tsv.gz
+ieu-b-4825	ieu	in		Cigarettes smoked per day	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4825.h.tsv.gz
+ieu-b-4826	ieu	in		Cigarettes smoked per day	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4826.h.tsv.gz
+ieu-b-4827	ieu	in		Number of children ever born measurement	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4827.h.tsv.gz
+ieu-b-4828	ieu	in		Number of children ever born measurement	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4828.h.tsv.gz
+ieu-b-4829	ieu	in		Waist-hip ratio	Howe LJ	panel	se_from_p			NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4829.h.tsv.gz
+ieu-b-4830	ieu	in		Waist-hip ratio	Howe LJ	panel	se_from_p			NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4830.h.tsv.gz
+ieu-b-4831	ieu	in		Estimated glomerular filtration rate	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4831.h.tsv.gz
+ieu-b-4832	ieu	in		Estimated glomerular filtration rate	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4832.h.tsv.gz
+ieu-b-4833	ieu	in		Alcohol consumption	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4833.h.tsv.gz
+ieu-b-4834	ieu	in		Alcohol consumption	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4834.h.tsv.gz
+ieu-b-4835	ieu	in		Years of schooling	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4835.h.tsv.gz
+ieu-b-4836	ieu	in		Years of schooling	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4836.h.tsv.gz
+ieu-b-4837	ieu	in		Cognitive function	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4837.h.tsv.gz
+ieu-b-4838	ieu	in		Cognitive function	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4838.h.tsv.gz
+ieu-b-4839	ieu	in		Depressive symptoms	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4839.h.tsv.gz
+ieu-b-4840	ieu	in		Depressive symptoms	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4840.h.tsv.gz
+ieu-b-4841	ieu	in		HbA1c	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4841.h.tsv.gz
+ieu-b-4842	ieu	in		HbA1c	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4842.h.tsv.gz
+ieu-b-4843	ieu	in		HDL cholesterol	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4843.h.tsv.gz
+ieu-b-4844	ieu	in		HDL cholesterol	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4844.h.tsv.gz
+ieu-b-4845	ieu	in		LDL cholesterol	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4845.h.tsv.gz
+ieu-b-4846	ieu	in		LDL cholesterol	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4846.h.tsv.gz
+ieu-b-4847	ieu	in		Neuroticism	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4847.h.tsv.gz
+ieu-b-4848	ieu	in		Neuroticism	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4848.h.tsv.gz
+ieu-b-4849	ieu	in		Triglycerides	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4849.h.tsv.gz
+ieu-b-4850	ieu	in		Triglycerides	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4850.h.tsv.gz
+ieu-b-4851	ieu	in		Wellbeing	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4851.h.tsv.gz
+ieu-b-4852	ieu	in		Wellbeing	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4852.h.tsv.gz
+ieu-b-4853	ieu	in		Forced expiratory volume in 1-second	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4853.h.tsv.gz
+ieu-b-4854	ieu	in		Forced expiratory volume in 1-second	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4854.h.tsv.gz
+ieu-b-4855	ieu	in		FEV1/FVC	Howe LJ	panel	reverse_effects	reverse_effects		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4855.h.tsv.gz
+ieu-b-4856	ieu	in		FEV1/FVC	Howe LJ	panel	reverse_effects	reverse_effects		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4856.h.tsv.gz
+ieu-b-4857	ieu	hold	scale unresolved (#643)	Ever smoked	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4857.h.tsv.gz
+ieu-b-4858	ieu	hold	scale unresolved (#643)	Ever smoked	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4858.h.tsv.gz
+ieu-b-4859	ieu	in		Physical activity	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4859.h.tsv.gz
+ieu-b-4860	ieu	in		Physical activity	Howe LJ	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4860.h.tsv.gz
+ieu-b-4861	ieu	in		Chronotype	Samuel Jones	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4861.h.tsv.gz
+ieu-b-4862	ieu	in		Chronotype	Samuel Jones	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4862.h.tsv.gz
+ieu-b-4864	ieu	in		Total Testosterone	Rebecca Richmond	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4864.h.tsv.gz
+ieu-b-4865	ieu	in		Total Testosterone	Rebecca Richmond	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4865.h.tsv.gz
+ieu-b-4868	ieu	in		Bioavailable Testosterone	Rebecca Richmond	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4868.h.tsv.gz
+ieu-b-4869	ieu	in		Bioavailable Testosterone	Rebecca Richmond	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4869.h.tsv.gz
+ieu-b-4870	ieu	in		Sex hormone binding globulin (SHBG)	Rebecca Richmond	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4870.h.tsv.gz
+ieu-b-4871	ieu	in		Sex hormone binding globulin (SHBG)	Rebecca Richmond	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4871.h.tsv.gz
+ieu-b-4872	ieu	in		Oestradiol	Rebecca Richmond	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4872.h.tsv.gz
+ieu-b-4873	ieu	in		Oestradiol	Rebecca Richmond	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4873.h.tsv.gz
+ieu-b-4874	ieu	in		Bladder cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4874.h.tsv.gz
+ieu-b-4875	ieu	in		brain cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4875.h.tsv.gz
+ieu-b-4876	ieu	in		cervical cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4876.h.tsv.gz
+ieu-b-4877	ieu	in		smoking initiation	Liu M	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4877.h.tsv.gz
+ieu-b-4878	ieu	in		haemotological cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4878.h.tsv.gz
+ieu-b-4879	ieu	in		telomere length	Codd	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4879.h.tsv.gz
+ieu-b-4898	ieu	in		Anti-Alpha-casein protein IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4898.h.tsv.gz
+ieu-b-4899	ieu	in		Anti-Beta-casein protein IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4899.h.tsv.gz
+ieu-b-4900	ieu	in		Anti-Cytomegalovirus IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4900.h.tsv.gz
+ieu-b-4901	ieu	in		Anti-Epstein-Barr virus IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4901.h.tsv.gz
+ieu-b-4902	ieu	in		Anti-Feline herpes virus IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4902.h.tsv.gz
+ieu-b-4903	ieu	in		Anti-Influenza virus subtype H1N1 IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4903.h.tsv.gz
+ieu-b-4904	ieu	in		Anti-Influenza virus subtype H3N2 IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4904.h.tsv.gz
+ieu-b-4905	ieu	in		Anti-Helicobacter pylori IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4905.h.tsv.gz
+ieu-b-4906	ieu	in		Anti-Herpes simplex virus 1 IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4906.h.tsv.gz
+ieu-b-4907	ieu	in		Anti-Measles virus IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4907.h.tsv.gz
+ieu-b-4908	ieu	in		Anti-Saccharomyces cerevisiae IgA levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4908.h.tsv.gz
+ieu-b-4909	ieu	in		Anti-SAG1 protein domain IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4909.h.tsv.gz
+ieu-b-4910	ieu	in		Anti-Toxoplasma gondii IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4910.h.tsv.gz
+ieu-b-4911	ieu	in		Anti-Theiler's virus IgG levels	Chong A	panel				NA	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-4911.h.tsv.gz
+ieu-b-4912	ieu	in		Head and neck cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4912.h.tsv.gz
+ieu-b-4913	ieu	in		Laryngeal cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4913.h.tsv.gz
+ieu-b-4914	ieu	in		Leukaemia	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4914.h.tsv.gz
+ieu-b-4915	ieu	in		Liver & bile duct cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4915.h.tsv.gz
+ieu-b-4953	ieu	in		Liver cell carcinoma	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4953.h.tsv.gz
+ieu-b-4954	ieu	in		Lung cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4954.h.tsv.gz
+ieu-b-4955	ieu	in		Lung cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4955.h.tsv.gz
+ieu-b-4956	ieu	in		Lymphoid leukaemia	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4956.h.tsv.gz
+ieu-b-4957	ieu	in		Multiple myeloma	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4957.h.tsv.gz
+ieu-b-4958	ieu	in		Myeloid leukaemia	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4958.h.tsv.gz
+ieu-b-4959	ieu	in		Malignant non-melanoma skin cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4959.h.tsv.gz
+ieu-b-4960	ieu	in		Oesophageal cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4960.h.tsv.gz
+ieu-b-4961	ieu	in		Oral cavity cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4961.h.tsv.gz
+ieu-b-4962	ieu	in		Oral and oropharyngeal cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4962.h.tsv.gz
+ieu-b-4963	ieu	in		Ovarian cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4963.h.tsv.gz
+ieu-b-4964	ieu	in		Pan cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4964.h.tsv.gz
+ieu-b-4965	ieu	in		Colorectal cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4965.h.tsv.gz
+ieu-b-4966	ieu	in		Pan cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4966.h.tsv.gz
+ieu-b-4968	ieu	in		Oropharyngeal cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4968.h.tsv.gz
+ieu-b-4969	ieu	in		Melanoma skin cancer	Burrows	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-4969.h.tsv.gz
+ieu-b-4977	ieu	in		Pneumonia (28 day death in critical care)	Hamilton F	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4977.h.tsv.gz
+ieu-b-4981	ieu	in		Sepsis (28 day death in critical care)	Hamilton F	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-4981.h.tsv.gz
+ieu-b-5067	ieu	in		Alzheimer's disease	Benjamin Woolf	study	linear_0_1	linear_0_1		NA	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-5067.h.tsv.gz
+ieu-b-5089	ieu	in		LDL cholesterol	Si Fang	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5089.h.tsv.gz
+ieu-b-5102	ieu	in		Schizophrenia	Trubetskoy V	study				logOR	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5102.h.tsv.gz
+ieu-b-5106	ieu	in		Age at menarche	Day	panel				year	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-5106.h.tsv.gz
+ieu-b-5107	ieu	in		Comparative body size at age 10, Males and Females	Richardson	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5107.h.tsv.gz
+ieu-b-5108	ieu	in		Comparative body size at age 10, Females	Richardson	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5108.h.tsv.gz
+ieu-b-5109	ieu	in		Comparative body size at age 10, Males	Richardson	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5109.h.tsv.gz
+ieu-b-5110	ieu	in		Bipolar disorder bip2021	Niamh Mullins	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-5110.h.tsv.gz
+ieu-b-5112	ieu	hold	scale unresolved (#643)	Preserved ratio impaired spriometry (PRISM)	Higbee D	study				logOR	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5112.h.tsv.gz
+ieu-b-5113	ieu	in		Forced Expiratory Volume (FEV1), adjusted for sex	Higbee D	study				1 SD = 0.780 Litres	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5113.h.tsv.gz
+ieu-b-5115	ieu	in		ferritin	Bell	study				sd	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5115.h.tsv.gz
+ieu-b-5117	ieu	in		Adult BMI females	Richardson	study				kg/m^2	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5117.h.tsv.gz
+ieu-b-5118	ieu	in		Adult BMI sex-combined	Richardson	study				kg/m^2	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5118.h.tsv.gz
+ieu-b-5120	ieu	in		Left ventricular ejection fraction	Q Yang	study				percent	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5120.h.tsv.gz
+ieu-b-5121	ieu	in		Left ventricular ejection fraction	Q Yang	study				percent	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5121.h.tsv.gz
+ieu-b-5122	ieu	in		Number of Children ever Born (NEB)	Mathieson	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-b-5122.h.tsv.gz
+ieu-b-5123	ieu	in		Head and neck cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5123.h.tsv.gz
+ieu-b-5124	ieu	in		Hypopharyngeal cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5124.h.tsv.gz
+ieu-b-5125	ieu	in		Laryngeal cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5125.h.tsv.gz
+ieu-b-5126	ieu	in		Oral cavity cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5126.h.tsv.gz
+ieu-b-5129	ieu	in		Head and neck cancer	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5129.h.tsv.gz
+ieu-b-5130	ieu	in		Hypopharyngeal cancer	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5130.h.tsv.gz
+ieu-b-5131	ieu	in		Laryngeal cancer	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5131.h.tsv.gz
+ieu-b-5132	ieu	in		Oral cavity cancer	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5132.h.tsv.gz
+ieu-b-5133	ieu	in		HPV negative oropharyngeal cancer	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5133.h.tsv.gz
+ieu-b-5134	ieu	in		HPV positive oropharyngeal cancer 	Dudding, T; Ebrahimi, E; Virani, S	study					/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5134.h.tsv.gz
+ieu-b-5136	ieu	in		Age at menarche	Kentistou	study				year	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5136.h.tsv.gz
+ieu-b-5137	ieu	in		Urate	Tang H	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5137.h.tsv.gz
+ieu-b-5138	ieu	in		Systolic Blood Pressure (SBP)	Tang H	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5138.h.tsv.gz
+ieu-b-5139	ieu	in		Diastolic Blood Pressure (DBP)	Tang H	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5139.h.tsv.gz
+ieu-b-5140	ieu	in		Pulse Pressure (PP)	Tang H	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5140.h.tsv.gz
+ieu-b-5141	ieu	in		Nephrotic syndrome	Tang H	study	linear_0_1	linear_0_1		beta_bolt	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-5141.h.tsv.gz
+ieu-b-5142	ieu	in		Early-onset hypertension	Tang H	study	linear_0_1	linear_0_1		beta_bolt	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-5142.h.tsv.gz
+ieu-b-5143	ieu	in		Late-onset hypertension	Tang H	study	linear_0_1	linear_0_1		beta_bolt	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-5143.h.tsv.gz
+ieu-b-5144	ieu	in		Hypertension	Tang H	study	linear_0_1	linear_0_1		beta_bolt	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-5144.h.tsv.gz
+ieu-b-5146	ieu	in		MZ twin differences on ADHD symptoms score in adolescents	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5146.h.tsv.gz
+ieu-b-5147	ieu	in		MZ twin differences on ADHDsymptoms score in children	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5147.h.tsv.gz
+ieu-b-5148	ieu	in		MZ twin differences on Anxiety symptoms score	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5148.h.tsv.gz
+ieu-b-5149	ieu	in		MZ twin differences on Anxiety symptoms score in adults	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5149.h.tsv.gz
+ieu-b-5150	ieu	in		MZ twin differences on Anxiety symptoms score in children	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5150.h.tsv.gz
+ieu-b-5151	ieu	in		MZ twin differences on autism spectrum disorder symptom score	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5151.h.tsv.gz
+ieu-b-5152	ieu	in		MZ twin differences on autism spectrum disorder symptom score in adults	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5152.h.tsv.gz
+ieu-b-5153	ieu	in		MZ twin differences on autism spectrum disorder symptom score in children	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5153.h.tsv.gz
+ieu-b-5154	ieu	in		MZ twin differences on depression symptoms score	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5154.h.tsv.gz
+ieu-b-5155	ieu	in		MZ twin differences on depression symptoms score in adults	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5155.h.tsv.gz
+ieu-b-5156	ieu	in		MZ twin differences on depression symptoms score in children	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5156.h.tsv.gz
+ieu-b-5157	ieu	in		MZ twin differences on neuroticism score	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5157.h.tsv.gz
+ieu-b-5158	ieu	in		MZ twin differences on psychotic-like experiences score	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5158.h.tsv.gz
+ieu-b-5159	ieu	in		MZ twin differences on subjective wellbeing score	Assary E	study				standardised rank-transformed difference score	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5159.h.tsv.gz
+ieu-b-5160	ieu	in		Systolic blood pressure, automated and manual reading, medication unadjusted	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5160.h.tsv.gz
+ieu-b-5161	ieu	in		Systolic blood pressure, automated and manual reading, medication adjusted (add constant +10mmHg)	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5161.h.tsv.gz
+ieu-b-5162	ieu	in		Systolic blood pressure, automated and manual reading, medication adjusted (add class-specific constant)	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5162.h.tsv.gz
+ieu-b-5163	ieu	in		Systolic blood pressure, automated and manual reading, medication adjusted (censored normal regression)	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5163.h.tsv.gz
+ieu-b-5164	ieu	in		Systolic blood pressure, automated and manual reading, medication adjusted (restrict to untreated)	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5164.h.tsv.gz
+ieu-b-5165	ieu	in		Systolic blood pressure, automated and manual reading, restrict to treated	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5165.h.tsv.gz
+ieu-b-5166	ieu	in		Systolic blood pressure, automated and manual reading, medication adjusted (restrict to 38-49 years)	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5166.h.tsv.gz
+ieu-b-5167	ieu	in		Systolic blood pressure, automated and manual reading, restrict to 50-59 years	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5167.h.tsv.gz
+ieu-b-5168	ieu	in		Systolic blood pressure, automated and manual reading, restrict to 60-73 years	Yap AJY	study				mmHg	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5168.h.tsv.gz
+ieu-b-5169	ieu	in		Antihypertensive use	Yap AJY	study				log odds ratio	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5169.h.tsv.gz
+ieu-b-69	ieu	in		sepsis	NA	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-69.h.tsv.gz
+ieu-b-72	ieu	in		Urinary sodium-potassium ratio	Zanetti	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-72.h.tsv.gz
+ieu-b-73	ieu	in		Alcoholic drinks per week	Liu, M	study				NA	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-73.h.tsv.gz
+GCST000612	ebi	in		Celiac disease	Dubois PC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST000612.h.tsv.gz
+GCST000679	ebi	in		Rheumatoid arthritis	Stahl EA	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST000679.h.tsv.gz
+GCST000755	ebi	in		HDL cholesterol	Teslovich TM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST000755.h.tsv.gz
+GCST000758	ebi	in		Triglycerides	Teslovich TM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST000758.h.tsv.gz
+GCST000759	ebi	in		LDL cholesterol	Teslovich TM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST000759.h.tsv.gz
+GCST000760	ebi	in		Cholesterol, total	Teslovich TM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST000760.h.tsv.gz
+GCST001198	ebi	in		Multiple sclerosis	Sawcer S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST001198.h.tsv.gz
+GCST001475	ebi	in		Obesity	Bradfield JP	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST001475.h.tsv.gz
+GCST001592	ebi	in		Osteoarthritis	Zeggini E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST001592.h.tsv.gz
+GCST001790	ebi	in		Gout	Kottgen A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST001790.h.tsv.gz
+GCST001791	ebi	in		Urate levels	Kottgen A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST001791.h.tsv.gz
+GCST002216	ebi	in		Triglycerides	Willer CJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST002216.h.tsv.gz
+GCST002221	ebi	in		Cholesterol, total	Willer CJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST002221.h.tsv.gz
+GCST002222	ebi	in		LDL cholesterol	Willer CJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST002222.h.tsv.gz
+GCST002223	ebi	in		HDL cholesterol	Willer CJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST002223.h.tsv.gz
+GCST002245	ebi	in		Alzheimer's disease (late onset)	Lambert JC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST002245.h.tsv.gz
+GCST002318	ebi	in		Rheumatoid arthritis	Okada Y	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST002318.h.tsv.gz
+GCST002783	ebi	in		Body mass index	Locke AE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST002783.h.tsv.gz
+GCST002920	ebi	in		Neuroticism	de Moor MH	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST002920.h.tsv.gz
+GCST003129	ebi	in		Primary biliary cholangitis	Cordell HJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003129.h.tsv.gz
+GCST003156	ebi	in		Systemic lupus erythematosus	Bentham J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003156.h.tsv.gz
+GCST003367	ebi	in		circulating leptin levels	Kilpelainen TO	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003367.h.tsv.gz
+GCST003368	ebi	in		circulating leptin levels adjusted for BMI	Kilpelainen TO	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003368.h.tsv.gz
+GCST003484	ebi	hold	scale unresolved (#643)	Periodontal disease-related phenotype (Socransky)	Offenbacher S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003484.h.tsv.gz
+GCST003658	ebi	in		Modified Stumvoll Insulin Sensitivity Index (model adjusted for BMI)	Walford GA	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003658.h.tsv.gz
+GCST003659	ebi	out	joint test: owner, 27 December 2026 (the rule on joint tests, #643)	Modified Stumvoll Insulin Sensitivity Index (BMI interaction)	Walford GA	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003659.h.tsv.gz
+GCST003738	ebi	in		Barrett's esophagus	Gharahkhani P	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003738.h.tsv.gz
+GCST003739	ebi	in		Esophageal adenocarcinoma	Gharahkhani P	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003739.h.tsv.gz
+GCST003740	ebi	in		Barrett's esophagus  or Esophageal adenocarcinoma	Gharahkhani P	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST003740.h.tsv.gz
+GCST003766	ebi	in		Subjective well-being	Okbay A	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST003766.h.tsv.gz
+GCST003769	ebi	in		Depression	Okbay A	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST003769.h.tsv.gz
+GCST003770	ebi	in		Neuroticism	Okbay A	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST003770.h.tsv.gz
+GCST004074	ebi	in		Intraocular pressure	Springelkamp H	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004074.h.tsv.gz
+GCST004075	ebi	in		Vertical cup-disc ratio	Springelkamp H	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004075.h.tsv.gz
+GCST004076	ebi	in		Optic disc area	Springelkamp H	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004076.h.tsv.gz
+GCST004131	ebi	in		Inflammatory bowel disease	de Lange KM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004131.h.tsv.gz
+GCST004132	ebi	in		Crohn's disease	de Lange KM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004132.h.tsv.gz
+GCST004133	ebi	in		Ulcerative colitis	de Lange KM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004133.h.tsv.gz
+GCST004137	ebi	in		Optic cup area	Springelkamp H	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004137.h.tsv.gz
+GCST004296	ebi	in		Atrial fibrillation	Christophersen IE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004296.h.tsv.gz
+GCST004420	ebi	in		CTACK levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004420.h.tsv.gz
+GCST004421	ebi	in		beta-nerve growth factor levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004421.h.tsv.gz
+GCST004422	ebi	in		Vascular endothelial growth factor levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004422.h.tsv.gz
+GCST004423	ebi	in		Macrophage Migration Inhibitory Factor levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004423.h.tsv.gz
+GCST004424	ebi	in		TRAIL levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004424.h.tsv.gz
+GCST004425	ebi	in		Tumor necrosis factor beta levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004425.h.tsv.gz
+GCST004426	ebi	in		Tumor necrosis factor alpha levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004426.h.tsv.gz
+GCST004427	ebi	in		Stromal-cell-derived factor 1 alpha levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004427.h.tsv.gz
+GCST004428	ebi	in		Stem cell growth factor beta levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004428.h.tsv.gz
+GCST004429	ebi	in		Stem cell factor levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004429.h.tsv.gz
+GCST004430	ebi	in		Interleukin-16 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004430.h.tsv.gz
+GCST004431	ebi	in		RANTES levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004431.h.tsv.gz
+GCST004432	ebi	in		Platelet-derived growth factor BB levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004432.h.tsv.gz
+GCST004433	ebi	in		Macrophage inflammatory protein 1b levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004433.h.tsv.gz
+GCST004434	ebi	in		Macrophage inflammatory protein 1a levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004434.h.tsv.gz
+GCST004435	ebi	in		Monokine induced by gamma interferon levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004435.h.tsv.gz
+GCST004436	ebi	in		Macrophage colony stimulating factor levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004436.h.tsv.gz
+GCST004437	ebi	in		Monocyte chemoattractant protein-3 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004437.h.tsv.gz
+GCST004438	ebi	in		Monocyte chemoattractant protein-1 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004438.h.tsv.gz
+GCST004439	ebi	in		Interleukin-12p70 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004439.h.tsv.gz
+GCST004440	ebi	in		Interferon gamma-induced protein 10 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004440.h.tsv.gz
+GCST004441	ebi	in		Interleukin-18 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004441.h.tsv.gz
+GCST004442	ebi	in		Interleukin-17 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004442.h.tsv.gz
+GCST004443	ebi	in		Interleukin-13 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004443.h.tsv.gz
+GCST004444	ebi	in		Interleukin-10 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004444.h.tsv.gz
+GCST004445	ebi	in		Interleukin-8 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004445.h.tsv.gz
+GCST004446	ebi	in		Interleukin-6 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004446.h.tsv.gz
+GCST004447	ebi	in		Interleukin-1-receptor antagonist levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004447.h.tsv.gz
+GCST004448	ebi	in		Interleukin-1-beta levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004448.h.tsv.gz
+GCST004449	ebi	in		Hepatocyte growth factor levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004449.h.tsv.gz
+GCST004450	ebi	in		Interleukin-9 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004450.h.tsv.gz
+GCST004451	ebi	in		Interleukin-7 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004451.h.tsv.gz
+GCST004452	ebi	in		Interleukin-5 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004452.h.tsv.gz
+GCST004453	ebi	in		Interleukin-4 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004453.h.tsv.gz
+GCST004454	ebi	in		Interleukin-2 receptor antagonist levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004454.h.tsv.gz
+GCST004455	ebi	in		Interleukin-2 levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004455.h.tsv.gz
+GCST004456	ebi	in		Interferon gamma levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004456.h.tsv.gz
+GCST004457	ebi	in		Growth-regulated protein alpha levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004457.h.tsv.gz
+GCST004458	ebi	in		Granulocyte-colony stimulating factor levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004458.h.tsv.gz
+GCST004459	ebi	in		Fibroblast growth factor basic levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004459.h.tsv.gz
+GCST004460	ebi	in		Eotaxin levels	Ahola-Olli AV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004460.h.tsv.gz
+GCST004692	ebi	in		Amyotrophic lateral sclerosis	van Rheenen W	source:freq					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004692.h.tsv.gz
+GCST004824	ebi	out	only significant variants: owner, 27 December 2026	P wave terminal force	Christophersen IE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004824.h.tsv.gz
+GCST004826	ebi	out	only significant variants: owner, 27 December 2026	P wave duration	Christophersen IE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST004826.h.tsv.gz
+GCST004901	ebi	in		Amyotrophic lateral sclerosis (sporadic)	Benyamin B	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST004901.h.tsv.gz
+GCST004939	ebi	in		Glycated hemoglobin levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST004939.h.tsv.gz
+GCST004940	ebi	in		Alanine transaminase levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST004940.h.tsv.gz
+GCST004941	ebi	in		Dehydroepiandrosterone sulphate levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST004941.h.tsv.gz
+GCST005047	ebi	in		Type 2 diabetes	Morris AP	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005047.h.tsv.gz
+GCST005058	ebi	in		HDL cholesterol	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005058.h.tsv.gz
+GCST005059	ebi	in		Serum albumin levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005059.h.tsv.gz
+GCST005060	ebi	in		Hemoglobin levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005060.h.tsv.gz
+GCST005061	ebi	in		Serum alkaline phosphatase levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005061.h.tsv.gz
+GCST005062	ebi	in		Fibrinogen levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005062.h.tsv.gz
+GCST005063	ebi	in		Glomerular filtration rate	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005063.h.tsv.gz
+GCST005064	ebi	in		Aspartate aminotransferase levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005064.h.tsv.gz
+GCST005065	ebi	in		Cholesterol, total	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005065.h.tsv.gz
+GCST005066	ebi	in		Creatinine levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005066.h.tsv.gz
+GCST005067	ebi	in		C-reactive protein levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005067.h.tsv.gz
+GCST005068	ebi	in		LDL cholesterol	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005068.h.tsv.gz
+GCST005069	ebi	in		Gamma glutamyl transferase levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005069.h.tsv.gz
+GCST005070	ebi	in		Urea levels	Prins BP	panel	se_from_p	se_from_p			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005070.h.tsv.gz
+GCST005071	ebi	in		Insulin-like growth factor 1 levels	Prins BP	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005071.h.tsv.gz
+GCST005072	ebi	in		Ferritin levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005072.h.tsv.gz
+GCST005073	ebi	in		Triglyceride levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005073.h.tsv.gz
+GCST005074	ebi	in		Testosterone levels	Prins BP	panel	se_from_p				/data/opengwasdb/raw/gwas-ssf/repaired/GCST005074.h.tsv.gz
+GCST005178	ebi	in		Modified Stumvoll Insulin Sensitivity Index	Walford GA	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005178.h.tsv.gz
+GCST005212	ebi	in		Asthma	Demenais F	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005212.h.tsv.gz
+GCST005232	ebi	hold	scale unresolved (#643)	Neuroticism	Luciano M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005232.h.tsv.gz
+GCST005362	ebi	in		Attention deficit hyperactivity disorder	Martin J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005362.h.tsv.gz
+GCST005367	ebi	in		Vitamin D levels	Jiang X	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005367.h.tsv.gz
+GCST005522	ebi	in		Narcolepsy	Faraco J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005522.h.tsv.gz
+GCST005523	ebi	in		Celiac disease	Trynka G	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005523.h.tsv.gz
+GCST005527	ebi	in		Psoriasis	Tsoi LC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005527.h.tsv.gz
+GCST005528	ebi	in		Juvenile idiopathic arthritis (oligoarticular or rheumatoid factor-negative polyarticular)	Hinks A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005528.h.tsv.gz
+GCST005529	ebi	in		Ankylosing spondylitis	Cortes A	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005529.h.tsv.gz
+GCST005531	ebi	in		Multiple sclerosis	Beecham AH	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005531.h.tsv.gz
+GCST005536	ebi	in		Type 1 diabetes	Onengut-Gumuscu S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005536.h.tsv.gz
+GCST005538	ebi	in		Sarcoidosis	Fischer A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005538.h.tsv.gz
+GCST005540	ebi	in		Sarcoidosis (Lofgren's syndrome)	Rivera NV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005540.h.tsv.gz
+GCST005543	ebi	in		Sarcoidosis (non-Lofgren's syndrome)	Rivera NV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005543.h.tsv.gz
+GCST005569	ebi	in		Rheumatoid arthritis	Eyre S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005569.h.tsv.gz
+GCST005581	ebi	in		Primary biliary cirrhosis	Liu JZ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005581.h.tsv.gz
+GCST005626	ebi	in		Extremely high intelligence	Zabaneh D	panel	blank_chromosome_x	blank_chromosome_x			/data/opengwasdb/raw/gwas-ssf/repaired/GCST005626.h.tsv.gz
+GCST005845	ebi	in		Heart rate increase in response to exercise	Verweij N	source:af					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005845.h.tsv.gz
+GCST005846	ebi	in		Heart rate response to recovery post exercise (10 sec)	Verweij N	source:af					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005846.h.tsv.gz
+GCST005847	ebi	in		Heart rate response to recovery post exercise (20 sec)	Verweij N	source:af					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005847.h.tsv.gz
+GCST005848	ebi	in		Heart rate response to recovery post exercise (50 sec)	Verweij N	source:af					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005848.h.tsv.gz
+GCST005849	ebi	in		Heart rate response to recovery post exercise (40 sec)	Verweij N	source:af					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005849.h.tsv.gz
+GCST005850	ebi	in		Heart rate response to recovery post exercise (30 sec)	Verweij N	source:af					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005850.h.tsv.gz
+GCST005920	ebi	hold	scale unresolved (#643)	Paternal history of Alzheimer's disease	Marioni RE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005920.h.tsv.gz
+GCST005921	ebi	hold	scale unresolved (#643)	Family history of Alzheimer's disease	Marioni RE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005921.h.tsv.gz
+GCST005923	ebi	hold	scale unresolved (#643)	Maternal history of Alzheimer's disease	Marioni RE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST005923.h.tsv.gz
+GCST006061	ebi	in		Atrial fibrillation	Roselli C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST006061.h.tsv.gz
+GCST006250	ebi	in		Intelligence	Savage JE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST006250.h.tsv.gz
+GCST006407	ebi	in		Philtrum width	Howe LJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST006407.h.tsv.gz
+GCST006478	ebi	in		Worry	Nagel M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST006478.h.tsv.gz
+GCST006862	ebi	in		Asthma	Demenais F	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST006862.h.tsv.gz
+GCST007518	ebi	in		Type 2 diabetes (adjusted for BMI)	Mahajan A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST007518.h.tsv.gz
+GCST007857	ebi	in		Fasting blood insulin adjusted for BMI	Mahajan A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST007857.h.tsv.gz
+GCST007858	ebi	in		Fasting blood glucose adjusted for BMI	Mahajan A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST007858.h.tsv.gz
+GCST008225	ebi	in		Renal cell carcinoma	Laskar RS	source:effect_allele_frequency_controls					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST008225.h.tsv.gz
+GCST009541	ebi	in		Heart failure	Shah S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST009541.h.tsv.gz
+GCST009722	ebi	in		Glaucoma (multi-trait analysis)	Craig JE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST009722.h.tsv.gz
+GCST009760	ebi	in		Snoring	Campos AI	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST009760.h.tsv.gz
+GCST010004	ebi	in		Membranous nephropathy	Xie J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST010004.h.tsv.gz
+GCST010005	ebi	in		Membranous nephropathy	Xie J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST010005.h.tsv.gz
+GCST011833	ebi	in		Complement C4 levels	Khan A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST011833.h.tsv.gz
+GCST011834	ebi	in		Complement C3 levels	Khan A	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST011834.h.tsv.gz
+GCST012597	ebi	in		Attention deficit hyperactivity disorder	Martin J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST012597.h.tsv.gz
+GCST90000014	ebi	in		Parkinson's disease motor subtype (tremor dominant vs postural instability/gait difficulty)	Alfradique-Dunham I	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000014.h.tsv.gz
+GCST90000015	ebi	in		Parkinson's disease motor subtype (tremor to postural instability/gait difficulty score ratio)	Alfradique-Dunham I	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000015.h.tsv.gz
+GCST90000045	ebi	in		Age at first sexual intercourse	Mills MC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000045.h.tsv.gz
+GCST90000046	ebi	in		Age at first sexual intercourse	Mills MC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000046.h.tsv.gz
+GCST90000047	ebi	in		Age at first sexual intercourse	Mills MC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000047.h.tsv.gz
+GCST90000048	ebi	in		Age at first birth	Mills MC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000048.h.tsv.gz
+GCST90000049	ebi	in		Age at first birth	Mills MC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000049.h.tsv.gz
+GCST90000050	ebi	in		Age at first birth	Mills MC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000050.h.tsv.gz
+GCST90000255	ebi	in		Severe COVID-19 infection with respiratory failure (analysis I)	Ellinghaus D	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000255.h.tsv.gz
+GCST90000256	ebi	in		Severe COVID-19 infection with respiratory failure (analysis II)	Ellinghaus D	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000256.h.tsv.gz
+GCST90000437	ebi	in		4E-BP1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000437.h.tsv.gz
+GCST90000438	ebi	in		Adenosine Deaminase levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000438.h.tsv.gz
+GCST90000439	ebi	in		Axin-1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000439.h.tsv.gz
+GCST90000440	ebi	in		beta-nerve growth factor levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000440.h.tsv.gz
+GCST90000441	ebi	in		Caspase 8 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000441.h.tsv.gz
+GCST90000442	ebi	in		CCL11 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000442.h.tsv.gz
+GCST90000443	ebi	in		CCL19 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000443.h.tsv.gz
+GCST90000444	ebi	in		CCL20 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000444.h.tsv.gz
+GCST90000445	ebi	in		CCL23 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000445.h.tsv.gz
+GCST90000446	ebi	in		CCL25 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000446.h.tsv.gz
+GCST90000447	ebi	in		CCL28 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000447.h.tsv.gz
+GCST90000448	ebi	in		CCL3 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000448.h.tsv.gz
+GCST90000449	ebi	in		CCL4 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000449.h.tsv.gz
+GCST90000450	ebi	in		CD244 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000450.h.tsv.gz
+GCST90000451	ebi	in		CD40 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000451.h.tsv.gz
+GCST90000452	ebi	in		CD5 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000452.h.tsv.gz
+GCST90000453	ebi	in		CD6 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000453.h.tsv.gz
+GCST90000454	ebi	in		CDCP1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000454.h.tsv.gz
+GCST90000455	ebi	in		Colony stimulating factor levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000455.h.tsv.gz
+GCST90000456	ebi	in		Cystatin D levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000456.h.tsv.gz
+GCST90000457	ebi	in		CX3CL1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000457.h.tsv.gz
+GCST90000458	ebi	in		CXCL1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000458.h.tsv.gz
+GCST90000459	ebi	in		CXCL10 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000459.h.tsv.gz
+GCST90000460	ebi	in		CXCL11 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000460.h.tsv.gz
+GCST90000461	ebi	in		CXCL5 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000461.h.tsv.gz
+GCST90000462	ebi	in		CXCL6 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000462.h.tsv.gz
+GCST90000463	ebi	in		CXCL9 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000463.h.tsv.gz
+GCST90000464	ebi	in		DNER levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000464.h.tsv.gz
+GCST90000465	ebi	in		EN-RAGE levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000465.h.tsv.gz
+GCST90000466	ebi	in		Fibroblast growth factor 19 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000466.h.tsv.gz
+GCST90000467	ebi	in		Fibroblast growth factor 21 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000467.h.tsv.gz
+GCST90000468	ebi	in		Fibroblast growth factor 23 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000468.h.tsv.gz
+GCST90000469	ebi	in		Fibroblast growth factor 5 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000469.h.tsv.gz
+GCST90000470	ebi	in		Flt3L levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000470.h.tsv.gz
+GCST90000471	ebi	in		Hepatocyte growth factor levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000471.h.tsv.gz
+GCST90000472	ebi	in		Interleukin-10 receptor B levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000472.h.tsv.gz
+GCST90000473	ebi	in		Interleukin-12 subunit B levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000473.h.tsv.gz
+GCST90000474	ebi	in		interleukin 15 receptor subunit alpha levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000474.h.tsv.gz
+GCST90000475	ebi	in		interleukin-18 receptor 1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000475.h.tsv.gz
+GCST90000476	ebi	in		Interleukin-10 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000476.h.tsv.gz
+GCST90000477	ebi	in		Interleukin-18 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000477.h.tsv.gz
+GCST90000478	ebi	in		Interleukin-6 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000478.h.tsv.gz
+GCST90000479	ebi	in		Interleukin-7 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000479.h.tsv.gz
+GCST90000480	ebi	in		Interleukin-8 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000480.h.tsv.gz
+GCST90000481	ebi	in		Transforming growth factor-beta levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000481.h.tsv.gz
+GCST90000482	ebi	in		Leukemia inhibitory factor receptor levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000482.h.tsv.gz
+GCST90000483	ebi	in		Monocyte chemoattractant protein-1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000483.h.tsv.gz
+GCST90000484	ebi	in		Monocyte chemoattractant protein-2 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000484.h.tsv.gz
+GCST90000485	ebi	in		Monocyte chemoattractant protein-3 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000485.h.tsv.gz
+GCST90000486	ebi	in		Monocyte chemoattractant protein-4 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000486.h.tsv.gz
+GCST90000487	ebi	in		Matrix metalloproteinase levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000487.h.tsv.gz
+GCST90000488	ebi	in		Matrix metalloproteinase-10 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000488.h.tsv.gz
+GCST90000489	ebi	in		Neurotrophin-3 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000489.h.tsv.gz
+GCST90000490	ebi	in		Osteoprotegerin levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000490.h.tsv.gz
+GCST90000491	ebi	in		Oncostatin-M levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000491.h.tsv.gz
+GCST90000492	ebi	in		PD-L1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000492.h.tsv.gz
+GCST90000493	ebi	in		Stem cell factor levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000493.h.tsv.gz
+GCST90000494	ebi	in		Sirtuin-2 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000494.h.tsv.gz
+GCST90000495	ebi	in		SLAMF1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000495.h.tsv.gz
+GCST90000496	ebi	in		Sulfotransferase 1A1 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000496.h.tsv.gz
+GCST90000497	ebi	in		STAM binding protein levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000497.h.tsv.gz
+GCST90000498	ebi	in		Transforming growth factor-alpha levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000498.h.tsv.gz
+GCST90000499	ebi	in		Tumor necrosis factor beta levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000499.h.tsv.gz
+GCST90000500	ebi	in		Tumor necrosis factor receptor superfamily member 9 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000500.h.tsv.gz
+GCST90000501	ebi	in		Tumor necrosis factor ligand superfamily member 14 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000501.h.tsv.gz
+GCST90000502	ebi	in		Tumor necrosis factor ligand superfamily member 10 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000502.h.tsv.gz
+GCST90000503	ebi	in		Tumor necrosis factor ligand superfamily member 11 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000503.h.tsv.gz
+GCST90000504	ebi	in		Tumor necrosis factor ligand superfamily member 12 levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000504.h.tsv.gz
+GCST90000505	ebi	in		Urokinase-type plasminogen activator levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000505.h.tsv.gz
+GCST90000506	ebi	in		Vascular endothelial growth factor A levels	Hillary RF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000506.h.tsv.gz
+GCST90000512	ebi	in		Frozen shoulder	Green HD	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000512.h.tsv.gz
+GCST90000513	ebi	in		Frozen shoulder	Green HD	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90000513.h.tsv.gz
+GCST90000529	ebi	in		Type 1 diabetes	Inshaw JRJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90000529.h.tsv.gz
+GCST90002409	ebi	in		Childhood body mass index	Vogelezang S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90002409.h.tsv.gz
+GCST90011766	ebi	in		Glaucoma (primary open-angle)	Gharahkhani P	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90011766.h.tsv.gz
+GCST90011767	ebi	in		Glaucoma (primary open-angle)	Gharahkhani P	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90011767.h.tsv.gz
+GCST90011770	ebi	in		Glaucoma (primary open-angle)	Gharahkhani P	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90011770.h.tsv.gz
+GCST90011885	ebi	in		Nonalcoholic fatty liver disease	Anstee QM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90011885.h.tsv.gz
+GCST90012115	ebi	in		Age-related hearing impairment (MTAG)	Kalra G	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90012115.h.tsv.gz
+GCST90013411	ebi	in		Skin and soft tissue infections	Rogne T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90013411.h.tsv.gz
+GCST90013414	ebi	in		COVID-19 (critical illness vs population)	Pairo-Castineira E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90013414.h.tsv.gz
+GCST90013445	ebi	in		Type 1 diabetes	Robertson CC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90013445.h.tsv.gz
+GCST90013446	ebi	in		Type 1 diabetes	Robertson CC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90013446.h.tsv.gz
+GCST90013658	ebi	in		Myeloperoxidase-DNA complexes	Donkel SJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90013658.h.tsv.gz
+GCST90014054	ebi	in		Shoulder impingement	Kim SK	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90014054.h.tsv.gz
+GCST90014122	ebi	in		Lacunar stroke	Traylor M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90014122.h.tsv.gz
+GCST90016586	ebi	in		Chronic obstructive pulmonary disease x ever smoker interaction (main effect)	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016586.h.tsv.gz
+GCST90016587	ebi	in		Chronic obstructive pulmonary disease x ever smoker interaction (1df)	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016587.h.tsv.gz
+GCST90016588	ebi	in		Chronic obstructive pulmonary disease in ever smokers	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016588.h.tsv.gz
+GCST90016589	ebi	in		Chronic obstructive pulmonary disease in never smokers	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016589.h.tsv.gz
+GCST90016591	ebi	in		Chronic obstructive pulmonary disease x current smoker interaction (main effect)	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016591.h.tsv.gz
+GCST90016592	ebi	in		Chronic obstructive pulmonary disease x current smoker interaction (1df)	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016592.h.tsv.gz
+GCST90016593	ebi	in		Chronic obstructive pulmonary disease in current smokers	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016593.h.tsv.gz
+GCST90016594	ebi	in		Chronic obstructive pulmonary disease in non-current smokers	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016594.h.tsv.gz
+GCST90019016	ebi	in		Psoriasis	Stuart PE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019016.h.tsv.gz
+GCST90019017	ebi	in		Psoriasis	Stuart PE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019017.h.tsv.gz
+GCST90019492	ebi	in		Alanine aminotransferase levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019492.h.tsv.gz
+GCST90019493	ebi	in		Serum albumin levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019493.h.tsv.gz
+GCST90019494	ebi	in		Serum alkaline phosphatase levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019494.h.tsv.gz
+GCST90019495	ebi	in		Apolipoprotein A1 levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019495.h.tsv.gz
+GCST90019496	ebi	in		Apolipoprotein B levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019496.h.tsv.gz
+GCST90019497	ebi	in		Aspartate aminotransferase levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019497.h.tsv.gz
+GCST90019498	ebi	in		Aspartate aminotransferase to alanine aminotransferase ratio	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019498.h.tsv.gz
+GCST90019499	ebi	in		C-reactive protein levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019499.h.tsv.gz
+GCST90019500	ebi	in		Calcium levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019500.h.tsv.gz
+GCST90019501	ebi	in		Total cholesterol levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019501.h.tsv.gz
+GCST90019502	ebi	in		Creatinine levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019502.h.tsv.gz
+GCST90019503	ebi	in		Urinary creatinine levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019503.h.tsv.gz
+GCST90019504	ebi	in		Cystatin C levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019504.h.tsv.gz
+GCST90019505	ebi	in		Direct bilirubin levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019505.h.tsv.gz
+GCST90019506	ebi	in		Estimated glomerular filtration rate	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019506.h.tsv.gz
+GCST90019507	ebi	in		Gamma glutamyl transferase levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019507.h.tsv.gz
+GCST90019508	ebi	in		Blood glucose levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019508.h.tsv.gz
+GCST90019509	ebi	in		Glycated hemoglobin levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019509.h.tsv.gz
+GCST90019510	ebi	in		High density lipoprotein cholesterol levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019510.h.tsv.gz
+GCST90019511	ebi	in		Insulin-like growth factor 1 levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019511.h.tsv.gz
+GCST90019512	ebi	in		Low density lipoprotein cholesterol levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019512.h.tsv.gz
+GCST90019513	ebi	in		Lipoprotein (a) levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019513.h.tsv.gz
+GCST90019514	ebi	in		Urinary microalbumin levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019514.h.tsv.gz
+GCST90019515	ebi	in		Non-albumin protein levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019515.h.tsv.gz
+GCST90019516	ebi	in		Serum phosphate levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019516.h.tsv.gz
+GCST90019517	ebi	in		Urinary potassium excretion	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019517.h.tsv.gz
+GCST90019518	ebi	in		Sex hormone-binding globulin levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019518.h.tsv.gz
+GCST90019519	ebi	in		Urinary sodium excretion	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019519.h.tsv.gz
+GCST90019520	ebi	in		Testosterone levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019520.h.tsv.gz
+GCST90019521	ebi	in		Total bilirubin levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019521.h.tsv.gz
+GCST90019522	ebi	in		Serum total protein levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019522.h.tsv.gz
+GCST90019523	ebi	in		Triglyceride levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019523.h.tsv.gz
+GCST90019524	ebi	in		Urate levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019524.h.tsv.gz
+GCST90019525	ebi	in		Urea levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019525.h.tsv.gz
+GCST90019526	ebi	in		Vitamin D levels	Sinnott-Armstrong N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90019526.h.tsv.gz
+GCST90020034	ebi	in		Overall survival in cancer	Quintanilha JCF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90020034.h.tsv.gz
+GCST90020035	ebi	in		Overall survival in cancer x bevacizumab treatment interaction	Quintanilha JCF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90020035.h.tsv.gz
+GCST90020165	ebi	in		Executive function (trail making test B) x time interaction	Wendel B	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90020165.h.tsv.gz
+GCST90020166	ebi	in		Executive function (trail making test B)	Wendel B	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90020166.h.tsv.gz
+GCST90020167	ebi	in		Executive function (verbal digit span backwards test) x time interaction	Wendel B	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90020167.h.tsv.gz
+GCST90020168	ebi	in		Executive function (verbal digit span backwards test)	Wendel B	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90020168.h.tsv.gz
+GCST90020190	ebi	in		Total cerebellar volume (excluding Crus I vermis)	Chambers T	panel	per_genotype_sd	per_genotype_sd (panel frequencies)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90020190.h.tsv.gz
+GCST90020191	ebi	in		Anterior lobe of cerebellar volume (including I to V lobules)	Chambers T	panel	per_genotype_sd	per_genotype_sd (panel frequencies)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90020191.h.tsv.gz
+GCST90020192	ebi	in		Superior Posterior lobe of cerebellar volume (including VI to Crus I hemispheric lobules)	Chambers T	panel	per_genotype_sd	per_genotype_sd (panel frequencies)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90020192.h.tsv.gz
+GCST90020193	ebi	in		Superior Posterior lobe of cerebellar volume (including VI to Crus I vermal lobules, excluding Crus I vermis)	Chambers T	panel	per_genotype_sd	per_genotype_sd (panel frequencies)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90020193.h.tsv.gz
+GCST90020194	ebi	in		Inferior Posterior lobe of cerebellar volume (including Crus II to IX hemispheric lobules)	Chambers T	panel	per_genotype_sd	per_genotype_sd (panel frequencies)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90020194.h.tsv.gz
+GCST90020195	ebi	in		Inferior Posterior lobe of cerebellar volume (including Crus II to IX vermal lobules)	Chambers T	panel	per_genotype_sd	per_genotype_sd (panel frequencies)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90020195.h.tsv.gz
+GCST90020196	ebi	in		Flocculonodular lobe of cerebellar volume (including X hemispheric lobules)	Chambers T	panel	per_genotype_sd	per_genotype_sd (panel frequencies)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90020196.h.tsv.gz
+GCST90020197	ebi	in		Flocculonodular lobe of cerebellar volume (including X vermal lobules)	Chambers T	panel	per_genotype_sd	per_genotype_sd (panel frequencies)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90020197.h.tsv.gz
+GCST90026372	ebi	in		Mitochondrial DNA copy number	Chong M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90026372.h.tsv.gz
+GCST90026609	ebi	in		Bevacizumab-induced hypertension	Quintanilha JCF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90026609.h.tsv.gz
+GCST90026610	ebi	in		Bevacizumab-induced proteinuria	Quintanilha JCF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90026610.h.tsv.gz
+GCST90026611	ebi	in		Bevacizumab-induced composite toxicity (either hypertension or proteinuria)	Quintanilha JCF	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90026611.h.tsv.gz
+GCST90027163	ebi	in		Amyotrophic lateral sclerosis	van Rheenen W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90027163.h.tsv.gz
+GCST90027266	ebi	in		Thoracic aortic aneurysms	Roychowdhury T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90027266.h.tsv.gz
+GCST90029070	ebi	in		C-reactive protein levels	Said S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90029070.h.tsv.gz
+GCST90044700	ebi	in		Rotator cuff injury	Tashjian RZ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90044700.h.tsv.gz
+GCST90044902	ebi	in		Polycystic ovary syndrome (adjusted for age)	Tyrmi JS	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90044902.h.tsv.gz
+GCST90044903	ebi	in		Polycystic ovary syndrome (adjusted for age and BMI)	Tyrmi JS	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90044903.h.tsv.gz
+GCST90061440	ebi	in		Primary biliary cholangitis	Cordell HJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90061440.h.tsv.gz
+GCST90092003	ebi	in		Alcohol-related hepatocellular carcinoma	Trepo E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90092003.h.tsv.gz
+GCST90093074	ebi	in		IL-6 response to bacterial stimulus (FSL)	Lin L	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90093074.h.tsv.gz
+GCST90093075	ebi	in		IL-6 response to bacterial stimulus (Fla)	Lin L	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90093075.h.tsv.gz
+GCST90093076	ebi	in		IL-6 response to bacterial stimulus (LPA)	Lin L	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90093076.h.tsv.gz
+GCST90093077	ebi	in		IL-6 response to bacterial stimulus (LTA)	Lin L	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90093077.h.tsv.gz
+GCST90093078	ebi	in		IL-6 response to bacterial stimulus (Hin)	Lin L	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90093078.h.tsv.gz
+GCST90093079	ebi	in		IL-6 response to bacterial stimulus (PAM)	Lin L	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90093079.h.tsv.gz
+GCST90093080	ebi	in		IL-6 response to bacterial stimulus (PGN)	Lin L	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90093080.h.tsv.gz
+GCST90093081	ebi	in		IL-6 response to bacterial stimulus (Strpn)	Lin L	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90093081.h.tsv.gz
+GCST90094643	ebi	out	only significant variants: owner, 27 December 2026	COVID-19 (covid vs negative)	Roberts GHL	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90094643.h.tsv.gz
+GCST90094644	ebi	out	only significant variants: owner, 27 December 2026	COVID-19	Roberts GHL	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90094644.h.tsv.gz
+GCST90094646	ebi	out	only significant variants: owner, 27 December 2026	COVID-19 (hospitalized vs population)	Roberts GHL	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90094646.h.tsv.gz
+GCST90094647	ebi	out	only significant variants: owner, 27 December 2026	COVID-19 in household exposure to COVID-19	Roberts GHL	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90094647.h.tsv.gz
+GCST90094648	ebi	out	only significant variants: owner, 27 December 2026	General population vs COVID-19 exposed negative controls	Roberts GHL	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90094648.h.tsv.gz
+GCST90094649	ebi	out	only significant variants: owner, 27 December 2026	COVID-19 (symptomatic vs paucisymptomatic)	Roberts GHL	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90094649.h.tsv.gz
+GCST90094650	ebi	out	only significant variants: owner, 27 December 2026	COVID-19 severity score	Roberts GHL	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90094650.h.tsv.gz
+GCST90095079	ebi	in		Recurrence-free survival in non-muscle-invasive bladder cancer	Galesloot TE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90095079.h.tsv.gz
+GCST90095080	ebi	in		Progression-free survival in non-muscle-invasive bladder cancer	Galesloot TE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90095080.h.tsv.gz
+GCST90096892	ebi	in		Alcohol consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096892.h.tsv.gz
+GCST90096893	ebi	in		Overall healthy diet	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096893.h.tsv.gz
+GCST90096894	ebi	in		Coffee consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096894.h.tsv.gz
+GCST90096895	ebi	in		Fish consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096895.h.tsv.gz
+GCST90096896	ebi	in		Fruit consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096896.h.tsv.gz
+GCST90096897	ebi	in		Healthy food consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096897.h.tsv.gz
+GCST90096898	ebi	in		Meat consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096898.h.tsv.gz
+GCST90096899	ebi	in		Psychoactive drinks consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096899.h.tsv.gz
+GCST90096900	ebi	in		Vegetables consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096900.h.tsv.gz
+GCST90096901	ebi	in		Beef consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096901.h.tsv.gz
+GCST90096902	ebi	in		Beer or cider consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096902.h.tsv.gz
+GCST90096903	ebi	in		Spread on bread consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096903.h.tsv.gz
+GCST90096904	ebi	in		Bread consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096904.h.tsv.gz
+GCST90096905	ebi	in		Champagne or white wine consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096905.h.tsv.gz
+GCST90096906	ebi	in		Cheese consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096906.h.tsv.gz
+GCST90096907	ebi	in		Cooked vegetables consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096907.h.tsv.gz
+GCST90096908	ebi	in		Decaffeinated coffee consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096908.h.tsv.gz
+GCST90096909	ebi	in		Dried fruit consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096909.h.tsv.gz
+GCST90096910	ebi	in		Drink temperature	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096910.h.tsv.gz
+GCST90096911	ebi	in		Fortified wine consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096911.h.tsv.gz
+GCST90096912	ebi	in		Fresh fruit consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096912.h.tsv.gz
+GCST90096913	ebi	in		Ground coffee consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096913.h.tsv.gz
+GCST90096914	ebi	in		Instant coffee consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096914.h.tsv.gz
+GCST90096915	ebi	in		Lamb consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096915.h.tsv.gz
+GCST90096916	ebi	in		Percentage fat in milk consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096916.h.tsv.gz
+GCST90096917	ebi	in		Non-oily fish consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096917.h.tsv.gz
+GCST90096918	ebi	in		Oily fish consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096918.h.tsv.gz
+GCST90096919	ebi	in		Pork consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096919.h.tsv.gz
+GCST90096920	ebi	in		Poultry consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096920.h.tsv.gz
+GCST90096921	ebi	in		Processed meat consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096921.h.tsv.gz
+GCST90096922	ebi	in		Red wine consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096922.h.tsv.gz
+GCST90096923	ebi	in		Salad consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096923.h.tsv.gz
+GCST90096924	ebi	in		Added salt consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096924.h.tsv.gz
+GCST90096925	ebi	in		Spirits consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096925.h.tsv.gz
+GCST90096926	ebi	in		Tea consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096926.h.tsv.gz
+GCST90096927	ebi	hold	scale unresolved (#643)	Vegetarianism	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096927.h.tsv.gz
+GCST90096928	ebi	in		Water consumption corrected for coffee	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096928.h.tsv.gz
+GCST90096929	ebi	in		Water consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096929.h.tsv.gz
+GCST90101825	ebi	in		Cryptic phenotype that captures alpha-1-antitrypsin deficiency severity	Blair DR	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101825.h.tsv.gz
+GCST90101826	ebi	in		Cryptic phenotype that captures hereditary hemorrhagic telangiectasia severity	Blair DR	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101826.h.tsv.gz
+GCST90101827	ebi	in		Cryptic phenotype that captures Marfan syndrome severity	Blair DR	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101827.h.tsv.gz
+GCST90101828	ebi	in		Cryptic phenotype that captures Alport syndrome severity	Blair DR	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101828.h.tsv.gz
+GCST90101829	ebi	in		Cryptic phenotype that captures autosomal dominant polycystic kidney disease severity	Blair DR	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101829.h.tsv.gz
+GCST90101887	ebi	out	owner, scale review (#643)	Granulocyte telomere length	Andreu-Sanchez S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101887.h.tsv.gz
+GCST90101888	ebi	out	owner, scale review (#643)	Lymphocyte telomere length	Andreu-Sanchez S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101888.h.tsv.gz
+GCST90101889	ebi	out	owner, scale review (#643)	Naive T-cell telomere length	Andreu-Sanchez S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101889.h.tsv.gz
+GCST90101890	ebi	out	owner, scale review (#643)	Memory T-cell telomere length	Andreu-Sanchez S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101890.h.tsv.gz
+GCST90101891	ebi	out	owner, scale review (#643)	B-cell telomere length	Andreu-Sanchez S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101891.h.tsv.gz
+GCST90101892	ebi	out	owner, scale review (#643)	NK-cell telomere length	Andreu-Sanchez S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90101892.h.tsv.gz
+GCST90102253	ebi	in		Occupational attainment	Ko H	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90102253.h.tsv.gz
+GCST90104564	ebi	in		Chronic Chagas Cardiomyopathy in Chagas disease	Sabino EC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90104564.h.tsv.gz
+GCST90104678	ebi	in		Childhood high density lipoprotein cholesterol	O'Nunain K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90104678.h.tsv.gz
+GCST90104679	ebi	in		Childhood low density lipoprotein cholesterol	O'Nunain K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90104679.h.tsv.gz
+GCST90104680	ebi	in		Childhood triglycerides	O'Nunain K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90104680.h.tsv.gz
+GCST90104681	ebi	in		Childhood apolipoprotein B	O'Nunain K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90104681.h.tsv.gz
+GCST90104682	ebi	in		Childhood systolic blood pressure	O'Nunain K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90104682.h.tsv.gz
+GCST90104683	ebi	in		Childhood apolipoprotein A 1 level	O'Nunain K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90104683.h.tsv.gz
+GCST90104684	ebi	in		Childhood diastolic blood pressure	O'Nunain K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90104684.h.tsv.gz
+GCST90105075	ebi	in		Total cerebellar volume	Tissink E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90105075.h.tsv.gz
+GCST90105076	ebi	in		Total cerebral volume	Tissink E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90105076.h.tsv.gz
+GCST90105077	ebi	in		Total subcortical volume	Tissink E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90105077.h.tsv.gz
+GCST90129505	ebi	in		Colorectal cancer	Fernandez-Rozadilla C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90129505.h.tsv.gz
+GCST90132223	ebi	in		Rheumatoid arthritis	Ishigaki K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90132223.h.tsv.gz
+GCST90132226	ebi	in		Rheumatoid arthritis (rheumatoid factor and/or anti-cyclic citrullinated peptide seropositive)	Ishigaki K	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90132226.h.tsv.gz
+GCST90132313	ebi	in		Classic bladder exstrophy	Mingardo E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90132313.h.tsv.gz
+GCST90134288	ebi	in		Osteoarthritis	McDonald MN	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90134288.h.tsv.gz
+GCST90134327	ebi	in		Posterior urethral valves	van der Zanden LFM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90134327.h.tsv.gz
+GCST90134433	ebi	in		Sporadic vestibular schwannoma	Sadler KV	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90134433.h.tsv.gz
+GCST90134599	ebi	in		COVID-19 (critical illness vs population)	COVID-19 Host Genetics Initiative	source:all_meta_AF					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90134599.h.tsv.gz
+GCST90134600	ebi	in		COVID-19 (hospitalized vs population)	COVID-19 Host Genetics Initiative	source:all_meta_AF					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90134600.h.tsv.gz
+GCST90134601	ebi	in		SARS-CoV-2 infection	COVID-19 Host Genetics Initiative	source:all_meta_AF					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90134601.h.tsv.gz
+GCST90134602	ebi	in		COVID-19 (hospitalized vs not hospitalized)	COVID-19 Host Genetics Initiative	source:all_meta_AF					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90134602.h.tsv.gz
+GCST90134661	ebi	in		Lung cancer	Byun J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90134661.h.tsv.gz
+GCST90204167	ebi	in		Hypothyroidism	Mathieu S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90204167.h.tsv.gz
+GCST90225499	ebi	in		Varicose veins	Helkkula P	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90225499.h.tsv.gz
+GCST90225500	ebi	in		Varicose veins	Helkkula P	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90225500.h.tsv.gz
+GCST90239748	ebi	in		Cardiovascular delta age (difference between cardiac MRI-predicted and chronological age)	Shah M	panel	reverse_common_allele	reverse_where_alt_common			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90239748.h.tsv.gz
+GCST90239749	ebi	in		Cardiovascular delta age (difference between ECG-predicted and chronological age)	Shah M	panel	reverse_common_allele	reverse_where_alt_common			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90239749.h.tsv.gz
+GCST90239856	ebi	in		Uterine leiomyomata	Sliz E	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90239856.h.tsv.gz
+GCST90244103	ebi	in		Hearing loss	Hui D	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90244103.h.tsv.gz
+GCST90255613	ebi	in		COVID-19 vaccination	Hartonen T	panel	reverse_effects	reverse_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90255613.h.tsv.gz
+GCST90255676	ebi	in		Colorectal cancer	Fernandez-Rozadilla C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90255676.h.tsv.gz
+GCST90255677	ebi	in		Colorectal cancer	Fernandez-Rozadilla C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90255677.h.tsv.gz
+GCST90256681	ebi	in		Response to BNT162b2 vaccine (anti-SARS-CoV-2 Spike antibody levels at two months after first dose)	Magri C	panel	beta_in_odds_ratio	beta_in_odds_ratio			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90256681.h.tsv.gz
+GCST90256683	ebi	in		Response to BNT162b2 vaccine (percentage decrease of anti-SARS-CoV-2 Spike antibody levels from two to four months after first dose)	Magri C	panel	beta_in_odds_ratio	beta_in_odds_ratio			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90256683.h.tsv.gz
+GCST90256686	ebi	in		Response to BNT162b2 vaccine (chills)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256686.h.tsv.gz
+GCST90256689	ebi	in		Response to BNT162b2 vaccine (fever)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256689.h.tsv.gz
+GCST90256690	ebi	in		Response to BNT162b2 vaccine (headache)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256690.h.tsv.gz
+GCST90256691	ebi	in		Response to BNT162b2 vaccine (lymphadenopathy)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256691.h.tsv.gz
+GCST90256692	ebi	in		Response to BNT162b2 vaccine (myalgia)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256692.h.tsv.gz
+GCST90256694	ebi	in		Response to BNT162b2 vaccine (pain at injection site)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256694.h.tsv.gz
+GCST90256695	ebi	in		Response to BNT162b2 vaccine (rush)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256695.h.tsv.gz
+GCST90256696	ebi	in		Response to BNT162b2 vaccine (swelling)	Magri C	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90256696.h.tsv.gz
+GCST90257015	ebi	in		Immature platelet fraction perturbation response (side fluorescence standard deviation of IPF at baseline measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257015.h.tsv.gz
+GCST90257016	ebi	in		White blood cell perturbation response (forward scatter median of WBC 1 at baseline measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257016.h.tsv.gz
+GCST90257017	ebi	in		White blood cell perturbation response (side scatter median of WBC 1 at baseline measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257017.h.tsv.gz
+GCST90257018	ebi	in		Platelet perturbation response (platelet count in response to butyric acid perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257018.h.tsv.gz
+GCST90257019	ebi	in		Immature platelet fraction perturbation response (side fluorescence standard deviation of IPF in response to ciproflaxin perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257019.h.tsv.gz
+GCST90257020	ebi	in		Platelet perturbation response (forward scatter standard deviation of platelet in response to ciproflaxin perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257020.h.tsv.gz
+GCST90257021	ebi	in		Red blood cell perturbation response (side fluorescence coefficient of variation of RBC in response to H2O2 perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257021.h.tsv.gz
+GCST90257022	ebi	in		Immature platelet fraction perturbation response (forward scatter standard deviation of IPF in response to isobutyric acid perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257022.h.tsv.gz
+GCST90257023	ebi	in		Immature platelet fraction perturbation response (forward scatter median of IPF in response to KCl perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257023.h.tsv.gz
+GCST90257024	ebi	in		Platelet perturbation response (side scatter standard deviation of platelet in response to LiCl perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257024.h.tsv.gz
+GCST90257025	ebi	in		Red blood cell perturbation response (side fluorescence median of RBC in response to LiCl perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257025.h.tsv.gz
+GCST90257026	ebi	in		Red blood cell perturbation response (side fluorescence standard deviation of RBC in response to nigericin perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257026.h.tsv.gz
+GCST90257027	ebi	in		Red blood cell perturbation response (forward scatter standard deviation of RBC in response to nigericin perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257027.h.tsv.gz
+GCST90257028	ebi	in		Red blood cell perturbation response (RBC percentage in response to Pam3CSK4 perturbation measured by platelet-F dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257028.h.tsv.gz
+GCST90257029	ebi	in		Red blood cell perturbation response (side fluorescence coefficient of variation of RBC 1 in response to alhydrogel perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257029.h.tsv.gz
+GCST90257030	ebi	in		Reticulocyte perturbation response (side fluorescence coefficient of variation of reticulocyte 2 at baseline measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257030.h.tsv.gz
+GCST90257031	ebi	in		Reticulocyte perturbation response (reticulocyte 2 count in response to captopril perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257031.h.tsv.gz
+GCST90257032	ebi	in		Reticulocyte perturbation response (side scatter median of reticulocyte 1 in response to ciproflaxin perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257032.h.tsv.gz
+GCST90257033	ebi	in		Platelet perturbation response (side fluorescence coefficient of variation of platelet in response to colchicine perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257033.h.tsv.gz
+GCST90257034	ebi	in		Red blood cell perturbation response (forward scatter coefficient of variation of RBC 1 in response to DMSO perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257034.h.tsv.gz
+GCST90257035	ebi	in		Red blood cell perturbation response (forward scatter standard deviation of RBC 1 in response to DMSO perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257035.h.tsv.gz
+GCST90257036	ebi	in		Platelet perturbation response (side fluorescence median of platelet in response to KCl perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257036.h.tsv.gz
+GCST90257037	ebi	in		Red blood cell perturbation response (forward scatter standard deviation of RBC 1 in response to KCl perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257037.h.tsv.gz
+GCST90257038	ebi	in		Reticulocyte perturbation response (side scatter standard deviation of reticulocyte 1 in response to KCl perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257038.h.tsv.gz
+GCST90257039	ebi	in		Platelet perturbation response (side scatter standard deviation of platelet in response to Pam3CSK4 perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257039.h.tsv.gz
+GCST90257040	ebi	in		Red blood cell perturbation response (forward scatter standard deviation of RBC in response to rotenone perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257040.h.tsv.gz
+GCST90257041	ebi	in		Reticulocyte perturbation response (side fluorescence coefficient of variation of reticulocyte 1 in response to rotenone perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257041.h.tsv.gz
+GCST90257042	ebi	in		Red blood cell perturbation response (side fluorescence median of RBC 2 in response to TMAO perturbation measured by reticulocyte dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257042.h.tsv.gz
+GCST90257043	ebi	in		Neutrophil perturbation response (side fluorescence standard deviation of neutrophil 4 in response to alhydrogel perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257043.h.tsv.gz
+GCST90257044	ebi	in		Eosinophil perturbation response (side scatter median of eosinophil 1 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257044.h.tsv.gz
+GCST90257045	ebi	in		Monocyte perturbation response (side fluorescence coefficient of variation of monocyte 2 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257045.h.tsv.gz
+GCST90257046	ebi	in		Monocyte perturbation response (side scatter median of monocyte 2 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257046.h.tsv.gz
+GCST90257047	ebi	in		Monocyte perturbation response (side fluorescence coefficient of variation of monocyte at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257047.h.tsv.gz
+GCST90257048	ebi	in		Neutrophil perturbation response (side fluorescence coefficient of variation of neutrophil 1 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257048.h.tsv.gz
+GCST90257049	ebi	in		Neutrophil perturbation response (forward scatter median of neutrophil 1 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257049.h.tsv.gz
+GCST90257050	ebi	in		Neutrophil perturbation response (side fluorescence median of neutrophil 2 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257050.h.tsv.gz
+GCST90257051	ebi	in		Neutrophil perturbation response (neutrophil 2/neutrophil 4 ratio at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257051.h.tsv.gz
+GCST90257052	ebi	in		Neutrophil perturbation response (side fluorescence coefficient of variation of neutrophil 4 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257052.h.tsv.gz
+GCST90257053	ebi	in		Neutrophil perturbation response (side fluorescence median of neutrophil 4 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257053.h.tsv.gz
+GCST90257054	ebi	in		Neutrophil perturbation response (side fluorescence standard deviation of neutrophil 4 at baseline measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257054.h.tsv.gz
+GCST90257055	ebi	in		Neutrophil perturbation response (side fluorescence standard deviation of neutrophil 1 in response to butyric acid perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257055.h.tsv.gz
+GCST90257056	ebi	in		Monocyte perturbation response (side fluorescence coefficient of variation of monocyte 2 in response to captopril perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257056.h.tsv.gz
+GCST90257057	ebi	in		Neutrophil perturbation response (side scatter coefficient of variation of neutrophil 3 in response to cholic acid perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257057.h.tsv.gz
+GCST90257058	ebi	in		Neutrophil perturbation response (side scatter standard deviation of neutrophil 4 in response to cholic acid perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257058.h.tsv.gz
+GCST90257059	ebi	in		Monocyte perturbation response (side fluorescence standard deviation of monocyte 2 in response to ciproflaxin perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257059.h.tsv.gz
+GCST90257060	ebi	in		Eosinophil perturbation response (forward scatter median of eosinophil 1 in response to colchicine perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257060.h.tsv.gz
+GCST90257061	ebi	in		Eosinophil perturbation response (side fluorescence median of eosinophil 2 in response to colchicine perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257061.h.tsv.gz
+GCST90257062	ebi	in		Lymphocyte perturbation response (side scatter standard deviation of lymphocyte in response to colchicine perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257062.h.tsv.gz
+GCST90257063	ebi	in		Neutrophil perturbation response (side fluorescence coefficient of variation of neutrophil 4 in response to colchicine perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257063.h.tsv.gz
+GCST90257064	ebi	in		Neutrophil perturbation response (side fluorescence standard deviation of neutrophil 4 in response to colchicine perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257064.h.tsv.gz
+GCST90257065	ebi	in		Neutrophil perturbation response (side fluorescence coefficient of variation of neutrophil 3 in response to empagliflozin perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257065.h.tsv.gz
+GCST90257066	ebi	in		Eosinophil perturbation response (forward scatter standard deviation of eosinophil 2 in response to KCl perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257066.h.tsv.gz
+GCST90257067	ebi	in		Neutrophil perturbation response (neutrophil 2/neutrophil 4 ratio in response to KCl perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257067.h.tsv.gz
+GCST90257068	ebi	in		Neutrophil perturbation response (side fluorescence coefficient of variation of neutrophil 4 in response to LPS perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257068.h.tsv.gz
+GCST90257069	ebi	in		Neutrophil perturbation response (side fluorescence standard deviation of neutrophil 4 in response to LPS perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257069.h.tsv.gz
+GCST90257070	ebi	in		Neutrophil perturbation response (forward scatter coefficient of variation of neutrophil 1 in response to LiCl perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257070.h.tsv.gz
+GCST90257071	ebi	in		Neutrophil perturbation response (side scatter coefficient of variation of neutrophil 3 in response to nigericin perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257071.h.tsv.gz
+GCST90257072	ebi	in		Eosinophil perturbation response (side scatter coefficient of variation of eosinophil 2 in response to nigericin perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257072.h.tsv.gz
+GCST90257073	ebi	in		Eosinophil perturbation response (forward scatter standard deviation of eosinophil 2 in response to nigericin perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257073.h.tsv.gz
+GCST90257074	ebi	in		Eosinophil perturbation response (side scatter standard deviation of eosinophil 2 in response to nigericin perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257074.h.tsv.gz
+GCST90257075	ebi	in		Monocyte perturbation response (side scatter median of monocyte 2 in response to Pam3CSK4 perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257075.h.tsv.gz
+GCST90257076	ebi	in		Monocyte perturbation response (forward scatter coefficient of variation of monocyte in response to Pam3CSK4 perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257076.h.tsv.gz
+GCST90257077	ebi	in		Neutrophil perturbation response (forward scatter coefficient of variation of neutrophil 1 in response to Pam3CSK4 perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257077.h.tsv.gz
+GCST90257078	ebi	in		Neutrophil perturbation response (forward scatter median of neutrophil 1 in response to Pam3CSK4 perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257078.h.tsv.gz
+GCST90257079	ebi	in		Neutrophil perturbation response (forward scatter coefficient of variation of neutrophil 4 in response to Pam3CSK4 perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257079.h.tsv.gz
+GCST90257080	ebi	in		Neutrophil perturbation response (forward scatter median of neutrophil 4 in response to Pam3CSK4 perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257080.h.tsv.gz
+GCST90257081	ebi	in		Monocyte perturbation response (side scatter median of monocyte 2 in response to TMAO perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257081.h.tsv.gz
+GCST90257082	ebi	in		Monocyte perturbation response (side scatter median of monocyte 2 in response to water perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257082.h.tsv.gz
+GCST90257083	ebi	in		Neutrophil perturbation response (neutrophil 2/neutrophil 4 ratio in response to water perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257083.h.tsv.gz
+GCST90257084	ebi	in		Neutrophil perturbation response (neutrophil 2 percentage in response to water perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257084.h.tsv.gz
+GCST90257085	ebi	in		Neutrophil perturbation response (side fluorescence standard deviation of neutrophil 4 in response to water perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257085.h.tsv.gz
+GCST90257086	ebi	in		Monocyte perturbation response (forward scatter coefficient of variation of monocyte 2 in response to water perturbation measured by WDF dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257086.h.tsv.gz
+GCST90257087	ebi	in		Unknown cell population perturbation response (forward scatter coefficient of variation of unknown cell population 1 at baseline measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257087.h.tsv.gz
+GCST90257088	ebi	in		Platelet perturbation response (forward scatter standard deviation of platelet in response to captopril perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257088.h.tsv.gz
+GCST90257089	ebi	in		Platelet perturbation response (side scatter standard deviation of platelet in response to captopril perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257089.h.tsv.gz
+GCST90257090	ebi	in		Platelet perturbation response (side fluorescence coefficient of variation of platelet in response to chloroform (1h) perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257090.h.tsv.gz
+GCST90257091	ebi	in		Platelet perturbation response (side fluorescence coefficient of variation of platelet in response to chloroform (8h) perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257091.h.tsv.gz
+GCST90257092	ebi	in		Platelet perturbation response (forward scatter standard deviation of platelet in response to chloroform (8h) perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257092.h.tsv.gz
+GCST90257093	ebi	in		Basophil perturbation response (side scatter median of basophil in response to ciproflaxin perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257093.h.tsv.gz
+GCST90257094	ebi	in		White blood cell perturbation response (side fluorescence standard deviation of WBC 2 in response to ciproflaxin perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257094.h.tsv.gz
+GCST90257095	ebi	in		Platelet perturbation response (side fluorescence standard deviation of platelet in response to isobutyric acid perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257095.h.tsv.gz
+GCST90257096	ebi	in		White blood cell perturbation response (side scatter median of WBC in response to LPS perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257096.h.tsv.gz
+GCST90257097	ebi	in		Platelet perturbation response (side scatter standard deviation of platelet in response to nigericin perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257097.h.tsv.gz
+GCST90257098	ebi	in		Unknown cell population perturbation response (forward scatter coefficient of variation of unknown cell population 1 in response to nigericin perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257098.h.tsv.gz
+GCST90257099	ebi	in		White blood cell perturbation response (side scatter coefficient of variation of WBC 2 in response to nigericin perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257099.h.tsv.gz
+GCST90257100	ebi	in		Unknown cell population perturbation response (forward scatter standard deviation of unknown cell population 1 in response to nigericin perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257100.h.tsv.gz
+GCST90257101	ebi	in		White blood cell perturbation response (forward scatter coefficient of variation of WBC in response to Pam3CSK4 perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257101.h.tsv.gz
+GCST90257102	ebi	in		Platelet perturbation response (side scatter coefficient of variation of platelet in response to TMAO perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257102.h.tsv.gz
+GCST90257103	ebi	in		Unknown cell population perturbation response (side scatter coefficient of variation of unknown cell population 1 in response to TMAO perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257103.h.tsv.gz
+GCST90257104	ebi	in		White blood cell perturbation response (side scatter standard deviation of WBC in response to valsartan perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257104.h.tsv.gz
+GCST90257105	ebi	in		White blood cell perturbation response (forward scatter median of WBC 2 in response to water perturbation measured by WNR dye)	Homilius M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90257105.h.tsv.gz
+GCST90264121	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup H	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264121.h.tsv.gz
+GCST90264122	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup HV	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264122.h.tsv.gz
+GCST90264123	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup I	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264123.h.tsv.gz
+GCST90264124	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup J	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264124.h.tsv.gz
+GCST90264125	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup K	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264125.h.tsv.gz
+GCST90264126	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup T	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264126.h.tsv.gz
+GCST90264127	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup U	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264127.h.tsv.gz
+GCST90264128	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup V	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264128.h.tsv.gz
+GCST90264129	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup W	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264129.h.tsv.gz
+GCST90264130	ebi	in		Special factor anxiety/tension in mitochondrial haplogroup X	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264130.h.tsv.gz
+GCST90264131	ebi	in		General factor of neuroticism in mitochondrial haplogroup H	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264131.h.tsv.gz
+GCST90264132	ebi	in		General factor of neuroticism in mitochondrial haplogroup HV	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264132.h.tsv.gz
+GCST90264133	ebi	in		General factor of neuroticism in mitochondrial haplogroup I	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264133.h.tsv.gz
+GCST90264134	ebi	in		General factor of neuroticism in mitochondrial haplogroup J	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264134.h.tsv.gz
+GCST90264135	ebi	in		General factor of neuroticism in mitochondrial haplogroup K	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264135.h.tsv.gz
+GCST90264136	ebi	in		General factor of neuroticism in mitochondrial haplogroup T	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264136.h.tsv.gz
+GCST90264137	ebi	in		General factor of neuroticism in mitochondrial haplogroup U	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264137.h.tsv.gz
+GCST90264138	ebi	in		General factor of neuroticism in mitochondrial haplogroup V	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264138.h.tsv.gz
+GCST90264139	ebi	in		General factor of neuroticism in mitochondrial haplogroup W	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264139.h.tsv.gz
+GCST90264140	ebi	in		General factor of neuroticism in mitochondrial haplogroup X	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264140.h.tsv.gz
+GCST90264141	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup H	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264141.h.tsv.gz
+GCST90264142	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup HV	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264142.h.tsv.gz
+GCST90264143	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup I	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264143.h.tsv.gz
+GCST90264144	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup J	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264144.h.tsv.gz
+GCST90264145	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup K	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264145.h.tsv.gz
+GCST90264146	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup T	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264146.h.tsv.gz
+GCST90264147	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup U	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264147.h.tsv.gz
+GCST90264148	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup V	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264148.h.tsv.gz
+GCST90264149	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup W	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264149.h.tsv.gz
+GCST90264150	ebi	in		Special factor worry/vulnerability in mitochondrial haplogroup X	Xia C	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90264150.h.tsv.gz
+GCST90267266	ebi	in		Alcohol frequency weekly (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267266.h.tsv.gz
+GCST90267267	ebi	in		Alcohol frequency weekly (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267267.h.tsv.gz
+GCST90267268	ebi	in		BMI (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267268.h.tsv.gz
+GCST90267269	ebi	in		BMI (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267269.h.tsv.gz
+GCST90267270	ebi	in		Cancer (standard GWA)	Schoeler T	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267270.h.tsv.gz
+GCST90267271	ebi	hold	scale unresolved (#643)	Cancer (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267271.h.tsv.gz
+GCST90267272	ebi	in		LDL (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267272.h.tsv.gz
+GCST90267273	ebi	in		LDL (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267273.h.tsv.gz
+GCST90267274	ebi	in		Coffee intake (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267274.h.tsv.gz
+GCST90267275	ebi	in		Coffee intake (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267275.h.tsv.gz
+GCST90267276	ebi	in		Depression/anxiety (standard GWA)	Schoeler T	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267276.h.tsv.gz
+GCST90267277	ebi	hold	scale unresolved (#643)	Depression/anxiety (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267277.h.tsv.gz
+GCST90267278	ebi	in		Diabetes (standard GWA)	Schoeler T	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267278.h.tsv.gz
+GCST90267279	ebi	in		Diabetes (weighted GWA)	Schoeler T	panel	linear_0_1	linear_0_1 (cohort prevalence)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267279.h.tsv.gz
+GCST90267280	ebi	in		Age when finished full-time education (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267280.h.tsv.gz
+GCST90267281	ebi	in		Age when finished full-time education (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267281.h.tsv.gz
+GCST90267282	ebi	in		Fruit intake (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267282.h.tsv.gz
+GCST90267283	ebi	in		Fruit intake (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267283.h.tsv.gz
+GCST90267284	ebi	in		Height (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267284.h.tsv.gz
+GCST90267285	ebi	in		Height (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267285.h.tsv.gz
+GCST90267286	ebi	in		Insomnia (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267286.h.tsv.gz
+GCST90267287	ebi	in		Insomnia (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267287.h.tsv.gz
+GCST90267288	ebi	in		Loneliness (standard GWA)	Schoeler T	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267288.h.tsv.gz
+GCST90267289	ebi	in		Loneliness (weighted GWA)	Schoeler T	panel	linear_0_1	linear_0_1 (cohort prevalence)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267289.h.tsv.gz
+GCST90267290	ebi	in		Number of non-cancer illnesses (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267290.h.tsv.gz
+GCST90267291	ebi	in		Number of non-cancer illnesses (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267291.h.tsv.gz
+GCST90267292	ebi	in		Physical activity (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267292.h.tsv.gz
+GCST90267293	ebi	in		Physical activity (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267293.h.tsv.gz
+GCST90267294	ebi	in		UK Biobank participation probability (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267294.h.tsv.gz
+GCST90267295	ebi	in		UK Biobank participation probability (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267295.h.tsv.gz
+GCST90267296	ebi	in		Reaction time (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267296.h.tsv.gz
+GCST90267297	ebi	in		Reaction time (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267297.h.tsv.gz
+GCST90267298	ebi	in		Risk taking (standard GWA)	Schoeler T	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267298.h.tsv.gz
+GCST90267299	ebi	in		Risk taking (weighted GWA)	Schoeler T	panel	linear_0_1	linear_0_1 (cohort prevalence)			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267299.h.tsv.gz
+GCST90267300	ebi	in		Sex (standard GWA)	Schoeler T	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267300.h.tsv.gz
+GCST90267301	ebi	in		Sex (weigthed GWA)	Schoeler T	panel	linear_0_1	linear_0_1			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267301.h.tsv.gz
+GCST90267302	ebi	in		Smoking status (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267302.h.tsv.gz
+GCST90267303	ebi	in		Smoking status (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267303.h.tsv.gz
+GCST90267304	ebi	in		Systolic blood pressure (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267304.h.tsv.gz
+GCST90267305	ebi	in		Systolic blood pressure (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267305.h.tsv.gz
+GCST90267306	ebi	in		Vegetable intake (standard GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267306.h.tsv.gz
+GCST90267307	ebi	in		Vegetable intake (weighted GWA)	Schoeler T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267307.h.tsv.gz
+GCST90267347	ebi	in		Abdominal subcutaneous adipose tissue	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267347.h.tsv.gz
+GCST90267348	ebi	in		Abdominal subcutaneous adipose tissue normalized	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267348.h.tsv.gz
+GCST90267349	ebi	in		Anterior thigh muscle volume	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267349.h.tsv.gz
+GCST90267350	ebi	in		Anterior thigh muscle volume normalized	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267350.h.tsv.gz
+GCST90267351	ebi	in		Anterior thigh muscle fat infiltration percentage	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267351.h.tsv.gz
+GCST90267352	ebi	in		Liver proton density fat fraction	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267352.h.tsv.gz
+GCST90267353	ebi	in		Posterior thigh muscle volume	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267353.h.tsv.gz
+GCST90267354	ebi	in		Posterior thigh muscle volume normalized	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267354.h.tsv.gz
+GCST90267355	ebi	in		Posterior thigh muscle fat infiltration percentage	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267355.h.tsv.gz
+GCST90267356	ebi	in		Total thigh muscle volume z-score	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267356.h.tsv.gz
+GCST90267357	ebi	out	owner, 27 December 2026 (#640)	Visceral adipose tissue	van der Meer D	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267357.h.tsv.gz
+GCST90267358	ebi	in		Visceral adipose tissue normalized	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267358.h.tsv.gz
+GCST90267359	ebi	in		Weight-to-muscle ratio	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267359.h.tsv.gz
+GCST90267360	ebi	in		Abdominal fat ratio	van der Meer D	panel	reverse_effects	reverse_all_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90267360.h.tsv.gz
+GCST90267372	ebi	in		Estimated mitochondrial DNA copy number	Zaidi AA	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90267372.h.tsv.gz
+GCST90472771	ebi	in		Psoriasis	Dand N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90472771.h.tsv.gz
+GCST90565360	ebi	out	owner, 27 December 2026 (#640)	Urticaria	McSweeney SM	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90565360.h.tsv.gz
+GCST90652505	ebi	in		Cleft lip with or without cleft palate	Leslie EJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90652505.h.tsv.gz
+GCST90726396	ebi	in		Cerebrospinal fluid amyloid beta 42 levels	Timsina J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90726396.h.tsv.gz
+GCST90726397	ebi	in		Cerebrospinal fluid t-tau levels	Timsina J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90726397.h.tsv.gz
+GCST90726398	ebi	in		Cerebrospinal fluid p-tau181 levels	Timsina J	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90726398.h.tsv.gz

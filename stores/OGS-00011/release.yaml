@@ -302,3 +302,10 @@ notes: 'The candidate pool is 6,308 Analyses (GWAS Catalog release 2026-11-19, w
 
   Review: 149 Analysis/Analyses had no MAF floor applied and were excluded from this shared Store as not_maf_filtered
   (#203); see sidecars/exclusions.tsv'
+
+# A shared Hybrid (ADR 0046 §1, §2), on the owner's agreement of 27 December 2026:
+# https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8130426184
+# The digest is `generate-candidate OGS-00011 --print-shared-declaration`'s.
+shared_hybrid:
+  ancestry: EUR
+  policy_digest: bd824bbbe227f01297fb5c1c7b5db8913fff521190671d667e01abc194724d5b

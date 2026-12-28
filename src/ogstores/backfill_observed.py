@@ -39,6 +39,26 @@ the original in any key but those five. A second run changes nothing.
 It opens no Store file itself (`info` does) and writes nothing under the Artifact Root. `--dry-run`
 prints what it would change and writes nothing.
 
+**`--release-facts <id>...`** (#643) measures instead what each named Store's
+published release holds, for a record a same-ID correction wrote: no build
+phase registered that release, so no step record says. It writes only
+`release_facts.RELEASE_FACT_FIELDS`, as `publish_correction` now records them:
+
+    pixi run -e dev backfill-observed --release-facts OGS-00009 OGS-00011 [--dry-run]
+
+- `n_variants`, the length of the release's own variant axis, replacing what
+  the record holds: a correction published before #643 recorded the engine's
+  `provenance.n_variants`, which on a completed Dense Store is the count before
+  completion (OGS-00009: 9,846,080 for 20,931,948);
+- `has_hm3`, `has_rho`, `has_clumps`, by `stat` of the release's tree, and
+  `n_loci_5e8` and `n_unclumped_5e8`, the totals `clump` writes into its
+  `analyses.tsv`. A fact the tree cannot say is left as recorded.
+
+It refuses a bundle whose record names no `observed.release_id`, or whose
+served release (`opengwasdb info`) is not that one, and leaves its file as it
+was. The edit is the same text edit, held to the same checks, and a second run
+changes nothing.
+
 Run it as `python3 -m ogstores.backfill_observed`, which the
 `backfill-observed` task does. It runs once, after
 opengwas/opengwasdb-stores#498 rewrites every Store to format 0.3.0, so it
@@ -63,12 +83,14 @@ from typing import Any
 
 import yaml
 
-from ogstores import paths, run
+from ogstores import bundle as bundle_module
+from ogstores import paths, release_facts, run
 from ogstores.bundle import Bundle
 from ogstores.paths import REPO_ROOT
 from ogstores.plan import BUILD_PHASE, REGISTER_STEPS, plan, release_register
 from ogstores.readiness import discover_bundles
 from ogstores.register import STORE_FACT_FIELDS, read_completion_state, read_format_version, store_facts
+from ogstores.store_info import store_info
 
 #: The Release Statuses whose bundle describes a built Store.
 BUILT_STATUSES: frozenset[str] = frozenset({"built", "validated"})
@@ -91,7 +113,7 @@ class Refused(Exception):
     """A record the tool will not edit, and why."""
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
+class _UniqueKeyLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
     """A safe loader that refuses a mapping holding a key twice.
 
     PyYAML keeps the last of two equal keys, so a record that already held a
@@ -208,8 +230,8 @@ def _render(key: str, value: Any, indent: str) -> list[str]:
     return [indent + line + "\n" for line in dumped.splitlines()]
 
 
-def edit_observed(text: str, facts: dict[str, Any]) -> str:
-    """`text` with `observed`'s Store facts set to `facts`, every other line unchanged."""
+def edit_observed(text: str, facts: dict[str, Any], fields: tuple[str, ...] = BACKFILL_FIELDS) -> str:
+    """`text` with `observed`'s `fields` set to `facts`, every other line unchanged."""
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"
@@ -224,7 +246,7 @@ def edit_observed(text: str, facts: dict[str, Any]) -> str:
     # Each key goes where it is, or after the Store fact before it, so the keys
     # keep register's order; a first key that is missing ends the block.
     anchor: int | None = None
-    for key in (k for k in BACKFILL_FIELDS if k in facts):
+    for key in (k for k in fields if k in facts):
         rendered = _render(key, facts[key], indent)
         span = _key_span(lines, head + 1, end, indent, key)
         if span is not None and any(_COMMENT.search(line) for line in lines[span[0]:span[1]]):
@@ -239,7 +261,7 @@ def edit_observed(text: str, facts: dict[str, Any]) -> str:
     expected = copy.deepcopy(original_doc)
     expected["observed"].update(facts)
     if _load(edited) != expected:
-        raise Refused("the edit would change a key other than the Store facts in `observed`")
+        raise Refused(f"the edit would change a key other than {', '.join(fields)} in `observed`")
     # A file without a final newline gains one only along with a real change.
     return text if edited == text + "\n" else edited
 
@@ -301,6 +323,55 @@ def backfill_bundle(bundle_obj: Bundle, artifact_root: Path, *, dry_run: bool) -
     return Outcome(store_id, "write", changes=changes)
 
 
+def release_facts_bundle(bundle_obj: Bundle | None, store_id: str, artifact_root: Path, *, dry_run: bool) -> Outcome:
+    """Write `release_facts.RELEASE_FACT_FIELDS` measured on the release the record names (`--release-facts`)."""
+    if bundle_obj is None:
+        return Outcome(store_id, "refuse", "no Release Bundle with that id in the registry")
+    status = bundle_obj.status or ""
+    if status not in BUILT_STATUSES:
+        return Outcome(store_id, "refuse", f"status {status!r} describes no built Store")
+    path = bundle_obj.root / "validation.yaml"
+    try:
+        text = path.read_text(encoding="utf-8")
+        document = _load(text)
+    except (OSError, Refused, yaml.YAMLError) as exc:
+        return Outcome(store_id, "refuse", f"cannot read {path}: {exc}")
+    observed = document.get("observed") if isinstance(document, dict) else None
+    named = observed.get("release_id") if isinstance(observed, dict) else None
+    if not isinstance(named, str) or not named:
+        return Outcome(store_id, "refuse", "the record names no `observed.release_id`, so no release to measure")
+    store_dir = paths.store_path(store_id, root=artifact_root)
+    if not store_dir.is_dir():
+        return Outcome(store_id, "refuse", f"Store missing from the Artifact Root: {store_dir}")
+    try:
+        served = store_info(store_dir).get("release_id")
+    except (OSError, ValueError) as exc:
+        return Outcome(store_id, "refuse", f"`opengwasdb info` could not read {store_dir}: {exc}")
+    if served != named:
+        return Outcome(store_id, "refuse", f"the record names release {named!r} but {store_dir} serves {served!r}")
+    try:
+        facts = release_facts.measure(store_dir)
+        edited = edit_observed(text, facts, release_facts.RELEASE_FACT_FIELDS)
+    except (Refused, release_facts.ReleaseFactError, OSError) as exc:
+        return Outcome(store_id, "refuse", str(exc))
+    changes = {key: (observed.get(key, ABSENT), facts[key]) for key in release_facts.RELEASE_FACT_FIELDS
+               if key in facts and (key not in observed or observed[key] != facts[key])}
+    if edited == text:
+        return Outcome(store_id, "unchanged")
+    if not dry_run:
+        temp = path.with_name(f".{path.name}.backfill.{os.getpid()}")
+        temp.write_text(edited, encoding="utf-8")
+        os.replace(temp, path)
+    return Outcome(store_id, "write", changes=changes)
+
+
+def _named_bundle(registry_root: Path, store_id: str) -> Bundle | None:
+    """The registered bundle `store_id`, loaded alone, or None when the registry holds none by that id."""
+    if not paths.is_valid_store_id(store_id) or not (registry_root / store_id / "release.yaml").is_file():
+        return None
+    return bundle_module.load(store_id, registry_root=registry_root)
+
+
 def _shown(value: Any) -> str:
     return value if value == ABSENT else json.dumps(value, sort_keys=True)
 
@@ -311,13 +382,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifact-root", type=Path, default=None,
                         help="default: the deployment's Artifact Root (`paths.artifact_root()`)")
     parser.add_argument("--dry-run", action="store_true", help="print what would change; write nothing")
+    parser.add_argument("--release-facts", nargs="+", metavar="STORE_ID", default=None,
+                        help="measure n_variants and the post-step facts on each named Store's published release, "
+                             "the one its record names, and write only those (#643)")
     args = parser.parse_args(argv)
     artifact_root = args.artifact_root if args.artifact_root is not None else paths.artifact_root()
 
-    outcomes = [
-        backfill_bundle(bundle_obj, artifact_root, dry_run=args.dry_run)
-        for bundle_obj in discover_bundles(args.registry_root)
-    ]
+    if args.release_facts is not None:
+        outcomes = [release_facts_bundle(_named_bundle(args.registry_root, store_id), store_id, artifact_root,
+                                         dry_run=args.dry_run)
+                    for store_id in args.release_facts]
+    else:
+        outcomes = [
+            backfill_bundle(bundle_obj, artifact_root, dry_run=args.dry_run)
+            for bundle_obj in discover_bundles(args.registry_root)
+        ]
     verb = "would write" if args.dry_run else "wrote"
     for outcome in outcomes:
         if outcome.action == "write":

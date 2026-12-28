@@ -1,0 +1,8 @@
+{
+  "ieu-a-780": "a sparse legacy source: a targeted array (legacy note 'Metabo-chip') (#647, inputs taken 2026-12-28), so completion leaves it Observed-Only (ADR 0046 §3)",
+  "ieu-a-781": "a sparse legacy source: a targeted array (legacy note 'Metabo-chip') (#647, inputs taken 2026-12-28), so completion leaves it Observed-Only (ADR 0046 §3)",
+  "ieu-a-782": "a sparse legacy source: a targeted array (legacy note 'Metabo-chip') (#647, inputs taken 2026-12-28), so completion leaves it Observed-Only (ADR 0046 §3)",
+  "ieu-a-783": "a sparse legacy source: a targeted array (legacy note 'Metabo-chip') (#647, inputs taken 2026-12-28), so completion leaves it Observed-Only (ADR 0046 §3)",
+  "ieu-b-114": "a sparse legacy source: marked not imputed on the splice list; the triage says 'sparse: 64,432 variants; name in --not-imputed' (#647, inputs taken 2026-12-28), so completion leaves it Observed-Only (ADR 0046 §3)",
+  "ieu-b-116": "a sparse legacy source: marked not imputed on the splice list; the triage says 'sparse: 64,421 variants; name in --not-imputed' (#647, inputs taken 2026-12-28), so completion leaves it Observed-Only (ADR 0046 §3)"
+}

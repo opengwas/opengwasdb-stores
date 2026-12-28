@@ -136,12 +136,17 @@ class SharedHybridIncrementTests(unittest.TestCase):
     def configure(self) -> None:
         """The parent's release config, before its base run: the fixture's own."""
 
-    def legacy_collection(self, twins: dict[str, Path] | None = None, lifted: tuple[str, ...] = ()) -> Path:
+    def legacy_collection(self, twins: dict[str, Path] | None = None, lifted: tuple[str, ...] = (),
+                          labels: dict[str, tuple[str, str]] | None = None,
+                          units: dict[str, str] | None = None) -> Path:
         """A second Source Collection, frozen, with a release config sharing the bundle's policy.
 
         ``twins`` adds Analyses whose files are copies of the bytes they name; ``lifted`` names
-        Analyses whose files were converted from GRCh37, each with its conversion receipt."""
+        Analyses whose files were converted from GRCh37, each with its conversion receipt; ``labels``
+        gives an Analysis another Source Ancestry Label and super-population; ``units`` writes the
+        ``original_effect_scale`` column, each Analysis's unit (blank where not given)."""
         twins = twins or {}
+        labels = labels or {}
         root = self.fixture.root / "legacy"
         shutil.rmtree(root, ignore_errors=True)
         mirror = root / "mirror"
@@ -162,8 +167,10 @@ class SharedHybridIncrementTests(unittest.TestCase):
             described.append({
                 "source_analysis_id": analysis_id, "source_trait_label": f"Legacy trait {analysis_id}",
                 "source_trait_ontology_id": "http://purl.obolibrary.org/obo/MONDO_0005148",
-                "source_trait_ontology_label": f"mapped {analysis_id}", "source_ancestry_label": "European",
-                "source_superpopulation": "EUR", "study_design": "quantitative", "sample_size": "20000",
+                "source_trait_ontology_label": f"mapped {analysis_id}",
+                "source_ancestry_label": labels.get(analysis_id, ("European", "EUR"))[0],
+                "source_superpopulation": labels.get(analysis_id, ("European", "EUR"))[1],
+                "study_design": "quantitative", "sample_size": "20000",
                 "n_cases": "", "n_controls": "", "genotyping_technology": "", "publication_pmid": "23456789",
                 "first_author": "Author B", "store_key": STORE_KEY,
             })
@@ -180,7 +187,11 @@ class SharedHybridIncrementTests(unittest.TestCase):
         # JSON cells are written as they are: the connector reads no quoting.
         acquisition.write_text("".join("\t".join(r) + "\n" for r in [
             columns, *([row.get(c, "") for c in columns] for row in acquired)]), encoding="utf-8")
-        _write_tsv(metadata, list(SOURCE_METADATA_HEADER), described)
+        if units is not None:
+            for row in described:
+                row["original_effect_scale"] = units.get(row["source_analysis_id"], "")
+        _write_tsv(metadata, list(SOURCE_METADATA_HEADER) + (["original_effect_scale"] if units is not None else []),
+                   described)
         inventory = root / "inventory"
         inventory.mkdir()
         frozen = freeze_connectors(
@@ -332,6 +343,58 @@ class SharedHybridIncrementTests(unittest.TestCase):
         complete = next(step for step in planned.steps if step.name.endswith("-complete"))
         self.assertEqual(complete.argv[complete.argv.index("--not-imputed") + 1], str(carried))
         self.assertIn(carried, complete.inputs)
+
+    def test_a_disagreeing_source_label_needs_a_reviewers_admission_of_its_file(self) -> None:
+        """ADR 0046 §5: a fit to EUR does not admit a Mixed or an East Asian label on its own (#647)."""
+        self.legacy_config = self.legacy_collection(labels={"ieu-a-1": ("Mixed", ""), "ieu-a-3": ("East Asian", "EAS")})
+        outcomes = json.loads(self.fixture.outcomes_path.read_text(encoding="utf-8"))
+        outcomes["ieu-a-3"] = {"assigned_ancestry": "EUR"}
+        self.fixture.outcomes_path.write_text(json.dumps(outcomes), encoding="utf-8")
+        result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-3"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "analyses.tsv")}
+        excluded = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "sidecars" / "exclusions.tsv")}
+        for analysis_id, said in (("ieu-a-1", "'Mixed' is mixed"), ("ieu-a-3", "'East Asian' names EAS")):
+            self.assertEqual(rows[analysis_id]["exclude_from_build"], "true")
+            self.assertEqual(excluded[analysis_id]["reason"], "ancestry_label_unreviewed")
+            self.assertIn(said, excluded[analysis_id]["detail"])
+        shutil.rmtree(self.bundle_dir / "increments")
+
+        # A row for the file read admits it; a row for other bytes does not.
+        sha = {r.analysis_id: r.sha256 for r in read_inventory(
+            self.fixture.root / "legacy" / "inventory" / f"{LEGACY_SNAPSHOT}.tsv")}
+        table = self.fixture.root / "legacy" / "ancestry-admissions.tsv"
+        _write_tsv(table, ["analysis_id", "source_sha256", "source", "reason"], [
+            {"analysis_id": "ieu-a-1", "source_sha256": sha["ieu-a-1"], "source": "owner (fixture)",
+             "reason": "the paper analysed its non-European samples apart"},
+            {"analysis_id": "ieu-a-3", "source_sha256": "0" * 64, "source": "owner (fixture)",
+             "reason": "another file"}])
+        _edit_config(self.legacy_config, lambda d: d["release_policy"].update(ancestry_admissions=str(table)))
+        result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-3"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "analyses.tsv")}
+        self.assertEqual(rows["ieu-a-1"]["exclude_from_build"], "")
+        self.assertEqual(rows["ieu-a-1"]["assigned_ancestry"], "EUR")
+        self.assertEqual(rows["ieu-a-3"]["exclude_from_build"], "true")
+        detail = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "sidecars" / "exclusions.tsv")}
+        self.assertIn("is for " + "0" * 64, detail["ieu-a-3"]["detail"])
+
+    def test_the_sources_own_unit_is_reported_and_a_blank_one_is_never_defaulted(self) -> None:
+        """ieu-b-38's effects are in mm Hg, not SD: the source's unit is reported apart from the stored scale (#647)."""
+        self.legacy_config = self.legacy_collection(units={"ieu-a-1": "mmHg", "ieu-a-2": "not stated", "ieu-a-3": ""})
+        result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-3"))
+        self.assertRefused(result, "ieu-a-3: its source states no readable unit")
+        self.assertNotIn("ieu-a-1:", result.stderr)
+
+        # A unit the source does not state goes in as what is known, never as a default (fix round 2).
+        result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-2"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "analyses.tsv")}
+        self.assertEqual((rows["ieu-a-1"]["original_effect_scale"], rows["ieu-a-1"]["stored_effect_scale"]), ("mmHg", "sd"))
+        self.assertEqual((rows["ieu-a-2"]["original_effect_scale"], rows["ieu-a-2"]["stored_effect_scale"]),
+                         ("not stated", "sd"))
+        # A collection that does not carry the column reports its method tier's, as before.
+        self.assertEqual(rows["GCST90000004"]["original_effect_scale"], "log_or")
 
     def test_a_lifted_source_carries_its_conversion_into_the_increment_and_the_fold(self) -> None:
         """The conversion receipt is bound in acquisition and its lift reaches the bundle (ADR 0046 §3, blocker 7)."""
@@ -1173,6 +1236,7 @@ class SharedPolicyCoverageTests(unittest.TestCase):
         "maf_threshold_overrides_path": "tables", "case_count_overrides_path": "tables", "not_imputed_path": "tables",
         "effect_scale_decisions_path": "tables", "hits_decisions_path": "tables", "reviewed_exclusions_path": "tables",
         "direction_checks_path": "tables", "effect_scale_screen_path": "tables",
+        "ancestry_admissions_path": "tables",
     }
     #: field -> why it is no admission rule.
     NOT_ADMISSION = {
@@ -1223,7 +1287,15 @@ class SharedPolicyCoverageTests(unittest.TestCase):
         for name, key in self.COLLECTION.items():
             with self.subTest(field=name):
                 self.assertIn(key, own)
-        self.assertEqual(set(own["tables"]), set(candidate_workflow.COLLECTION_TABLES))
+        # A table newer than the published receipts is recorded only where a release names one, so
+        # the digest of a collection that names none is unchanged (#647).
+        self.assertEqual(set(own["tables"]),
+                         set(candidate_workflow.COLLECTION_TABLES) - set(candidate_workflow.RECORDED_WHEN_NAMED))
+        table = self.fixture.root / "ancestry-admissions.tsv"
+        table.write_text("analysis_id\tsource_sha256\tsource\treason\n", encoding="utf-8")
+        named = candidate_workflow.collection_policy(candidate_workflow.candidate_configuration(
+            dataclasses.replace(self.base, ancestry_admissions_path=table), REPO_ROOT))
+        self.assertEqual(set(named["tables"]), set(candidate_workflow.COLLECTION_TABLES))
 
 
 class SharedHybridConfigTests(unittest.TestCase):
@@ -1294,6 +1366,227 @@ class SharedHybridConfigTests(unittest.TestCase):
                 self.fixture.config_path.write_text(original, encoding="utf-8")
                 with self.assertRaisesRegex(ReleaseConfigError, fragment):
                     self.load(edit)
+
+
+LEGACY_CONFIG = REPO_ROOT / "resources/generators/opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml"
+OGS_00011_CONFIG = REPO_ROOT / "resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml"
+
+
+class LegacyCollectionConfigTests(unittest.TestCase):
+    """The legacy OpenGWAS collection's committed config is a source of OGS-00011's shared Hybrid (#647)."""
+
+    #: The top-level keys and ``defaults``/``release_policy`` keys ``shared_policy`` reads.
+    SHARED_KEYS = ("association_coverage", "build", "indexed_subsets", "resolver", "reference_resources",
+                   "ancestry_assignment", "effect_scale_validation", "trait_ontology_mapping", "quality_checks",
+                   "completion", "region_policy")
+    SHARED_DEFAULTS = ("maf_threshold", "info_score_threshold")
+    SHARED_POLICY = ("selection_superpopulation", "store_composition", "trust_source_ancestry_without_af",
+                     "keep_unassigned_ancestry_as_warning", "maf_filter_exempt_genotyping_technologies")
+
+    def test_it_declares_ogs_00011s_shared_settings_word_for_word(self) -> None:
+        legacy = yaml.safe_load(LEGACY_CONFIG.read_text(encoding="utf-8"))
+        own = yaml.safe_load(OGS_00011_CONFIG.read_text(encoding="utf-8"))
+        self.assertIs(legacy["shared_hybrid"], True)
+        self.assertEqual(legacy.get("access_posture", "public"), own.get("access_posture", "public"))
+        for key in self.SHARED_KEYS:
+            self.assertEqual(legacy.get(key), own.get(key), key)
+        for key in self.SHARED_DEFAULTS:
+            self.assertEqual(legacy["defaults"].get(key), own["defaults"].get(key), key)
+        for key in self.SHARED_POLICY:
+            self.assertEqual(legacy["release_policy"].get(key), own["release_policy"].get(key), key)
+
+    def test_it_names_none_of_the_gwas_catalogs_tables_and_records_permitted_terms(self) -> None:
+        legacy = yaml.safe_load(LEGACY_CONFIG.read_text(encoding="utf-8"))
+        tables = [value for value in legacy["release_policy"].values()
+                  if isinstance(value, str) and "gwas-catalog-eur-hybrid" in value]
+        self.assertEqual(tables, [])
+        terms = load_release_config(LEGACY_CONFIG, REPO_ROOT).redistribution
+        self.assertEqual(terms.status, "permitted")
+        self.assertIn("issuecomment-8130376157", terms.url)
+
+    @unittest.skipUnless(Path("/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz").is_file(),
+                         "needs the build host's reference files")
+    def test_on_the_build_host_its_shared_policy_is_ogs_00011s(self) -> None:
+        def shared(document: dict) -> None:
+            document["shared_hybrid"] = True
+
+        with tempfile.TemporaryDirectory(prefix="legacy-config-") as tmp:
+            own = Path(tmp) / "release-eur-hybrid-full.yaml"
+            own.write_text(OGS_00011_CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+            _edit_config(own, shared)
+            mine = load_candidate_configuration(own, REPO_ROOT)
+            theirs = load_candidate_configuration(LEGACY_CONFIG, REPO_ROOT)
+            self.assertEqual(candidate_workflow.shared_policy_differences(mine, theirs), [])
+
+
+class LegacyRefreshTests(unittest.TestCase):
+    """`opengwas-legacy refresh`: a snapshot named by its content, swapped in whole (#647 review)."""
+
+    CONFIG = ("source_collection:\n  inventory:\n    snapshot_id: old\n  connectors:\n"
+              "    source_metadata_table: /old/table.tsv\n    acquisition_manifest: /old/manifest.tsv\n"
+              "release_policy:\n  effect_scale_screen: /old/inputs/effect-scale-screen.tsv\n"
+              "  not_imputed: /old/inputs/not-imputed.json\n")
+
+    def setUp(self) -> None:
+        from manifest_generation.providers.opengwas.legacy_inputs import INPUTS
+
+        self._tmp = tempfile.TemporaryDirectory(prefix="legacy-refresh-")
+        root = Path(self._tmp.name)
+        self.origin, self.inputs, self.connectors = root / "origin", root / "inputs", root / "connectors"
+        self.config = root / "release.yaml"
+        self.config.write_text(self.CONFIG, encoding="utf-8")
+        tables = {
+            "splice-list.tsv": "analysis_id\tset\tstatus\tnot_imputed\nieu-a-1\tieu\tin\t\nieu-a-2\tieu\tin\t\n",
+            "ieu-ab-triage.tsv": "id\treason\tterms_group\tconsortium\n",
+            "ieu-ab-legacy-metadata.tsv": "id\tnote\n",
+        }
+        for name, relative in INPUTS.items():
+            (self.origin / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.origin / relative).write_text(tables.get(name, "analysis_id\n"), encoding="utf-8")
+        self.freezes: list[str] = []
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def refresh(self, *, fail: bool = False):
+        from unittest import mock
+
+        from manifest_generation.providers.opengwas import legacy
+
+        def table(snapshot, out, **_):
+            ids = legacy.splice_ids(snapshot)
+            out.write_text("source_analysis_id\n" + "".join(f"{i}\n" for i in ids), encoding="utf-8")
+            return mock.Mock(rows=[{"source_analysis_id": i} for i in ids], missing={})
+
+        def manifest(snapshot, ids, out, **_):
+            out.write_text("source_analysis_id\n" + "".join(f"{i}\n" for i in ids), encoding="utf-8")
+            return [], None
+
+        def freeze(release):
+            if fail:
+                raise RuntimeError("interrupted")
+            self.freezes.append(self.config.with_name(".release.yaml").name)
+            inventory = Path(self._tmp.name) / "inventories" / f"{release.snapshot_id}.tsv"
+            inventory.parent.mkdir(exist_ok=True)
+            inventory.write_text("", encoding="utf-8")
+            return mock.Mock(inventory_path=inventory)
+
+        with mock.patch.object(legacy, "write_source_metadata_table", table), \
+                mock.patch.object(legacy, "write_acquisition_manifest", manifest), \
+                mock.patch("manifest_generation.inventory.freeze_release", freeze), \
+                mock.patch("manifest_generation.release_config.load_release_config",
+                           lambda path, root: mock.Mock(snapshot_id=yaml.safe_load(
+                               Path(path).read_text())["source_collection"]["inventory"]["snapshot_id"])):
+            return legacy.refresh(self.origin, config=self.config, inputs_root=self.inputs,
+                                  connectors_root=self.connectors, hash_cache=None, workers=1)
+
+    def test_a_same_day_change_is_a_new_snapshot_and_the_same_content_the_same_one(self) -> None:
+        first = self.refresh()
+        self.assertRegex(first["snapshot_id"], r"\Aopengwas-ieu-ab-[0-9a-f]{12}\Z")
+        self.assertEqual(self.refresh()["snapshot_id"], first["snapshot_id"])
+        splice = self.origin / "splice-list.tsv"
+        splice.write_text(splice.read_text(encoding="utf-8").replace("ieu-a-2\tieu\tin", "ieu-a-2\tieu\tout"),
+                          encoding="utf-8")
+        second = self.refresh()
+        self.assertNotEqual(second["snapshot_id"], first["snapshot_id"])
+        self.assertEqual(second["rows"], 1)
+        config = yaml.safe_load(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(config["source_collection"]["inventory"]["snapshot_id"], second["snapshot_id"])
+        self.assertEqual(Path(config["release_policy"]["not_imputed"]).parent, second["inputs"])
+        # The inputs copy the config no longer names is gone; the connectors it names stay.
+        self.assertEqual([p for p in self.inputs.iterdir()], [second["inputs"]])
+        self.assertTrue((self.connectors / first["snapshot_id"]).is_dir())
+
+    def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:
+        first = self.refresh()
+        before = self.config.read_text(encoding="utf-8")
+        splice = self.origin / "splice-list.tsv"
+        splice.write_text(splice.read_text(encoding="utf-8").replace("ieu-a-2\tieu\tin", "ieu-a-2\tieu\tout"),
+                          encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+            self.refresh(fail=True)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), before)
+        self.assertTrue(first["inputs"].is_dir())
+        self.assertTrue((self.connectors / first["snapshot_id"]).is_dir())
+        self.assertEqual(sorted(p.name for p in self.config.parent.iterdir() if p.name.startswith(".")), [])
+        self.assertEqual(sorted(p.name for p in self.connectors.iterdir() if p.name.startswith(".")), [])
+
+
+class LegacyReviewedRowsTests(unittest.TestCase):
+    """`opengwas-legacy place-reviewed`: the data session's reviewed rows placed beside the config (#647)."""
+
+    SCALE = ("analysis_id\tscale\trepair\tn_cases\tn_controls\tsource\treason\n"
+             "ieu-a-1\tsd\tse_from_p\t\t\towner's decision, 27 December 2026 (#643)\trounded SEs\n")
+    SCREEN = "analysis_id\tdeclared_scale\tstatus\nieu-a-1\tsd\tpass\n"
+    MARKER = "  # has placed them.\n"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="legacy-reviewed-")
+        self.origin = Path(self._tmp.name) / "reviewed"
+        self.generator = Path(self._tmp.name) / "generator"
+        self.origin.mkdir()
+        self.generator.mkdir()
+        self.config = self.generator / "release.yaml"
+        self.config.write_text("release_policy:\n" + self.MARKER, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def place(self, ids=("ieu-a-1",), screen=({"analysis_id": "ieu-a-1", "declared_scale": "sd", "status": "pass"},)):
+        from manifest_generation.providers.opengwas.legacy_inputs import place_reviewed_rows
+
+        return place_reviewed_rows(self.origin, self.generator, ids, screen=screen, config=self.config)
+
+    def refused(self, *fragments: str) -> None:
+        from manifest_generation.providers.opengwas.legacy_inputs import LegacyInputError
+
+        with self.assertRaises(LegacyInputError) as caught:
+            self.place()
+        for fragment in fragments:
+            self.assertIn(fragment, str(caught.exception))
+        self.assertEqual(sorted(path.name for path in self.generator.iterdir()), ["release.yaml"])
+
+    def test_a_checked_table_is_copied_named_in_the_config_and_recorded(self) -> None:
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
+        (self.origin / "effect-scale-screen.tsv").write_text(self.SCREEN, encoding="utf-8")
+        record = self.place()
+        self.assertEqual(list(record["tables"]), ["effect-scale-decisions.tsv"])
+        self.assertFalse(record["checked_not_placed"][str(self.origin / "effect-scale-screen.tsv")]["placed"])
+        self.assertEqual((self.generator / "effect-scale-decisions.tsv").read_text(encoding="utf-8"), self.SCALE)
+        self.assertIn(f"  effect_scale_decisions: {self.generator.resolve()}/effect-scale-decisions.tsv\n",
+                      self.config.read_text(encoding="utf-8"))
+        self.place()  # placing again names it once
+        self.assertEqual(self.config.read_text(encoding="utf-8").count("effect_scale_decisions:"), 1)
+
+    def test_other_columns_a_wrong_checksum_or_a_study_off_the_list_copies_nothing(self) -> None:
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE.replace("\treason", "\twhy"), encoding="utf-8")
+        self.refused("effect-scale-decisions.tsv has columns")
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE.replace("ieu-a-1", "ieu-a-2"), encoding="utf-8")
+        self.refused("names Analyses the splice list does not take: ieu-a-2")
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
+        (self.origin / "SHA256SUMS").write_text(f"{'0' * 64}  effect-scale-decisions.tsv\n", encoding="utf-8")
+        self.refused("not the file named by SHA256SUMS")
+
+    def test_the_data_sessions_aliases_and_pmids_are_named_and_left_and_any_other_table_refused(self) -> None:
+        """aliases.tsv is not this collection's; pmids.tsv is read through the snapshot (#647 fix round 2)."""
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
+        (self.origin / "aliases.tsv").write_text("legacy_id\toutcome\nieu-a-9\tsuccessor\n", encoding="utf-8")
+        (self.origin / "pmids.tsv").write_text("analysis_id\tpmid\nieu-a-1\t1\n", encoding="utf-8")
+        record = self.place()
+        self.assertEqual(list(record["tables"]), ["effect-scale-decisions.tsv"])
+        left = record["checked_not_placed"]
+        self.assertEqual({Path(p).name: (v["placed"], "not read here" in v["why"] or "snapshot" in v["why"])
+                          for p, v in left.items()}, {"aliases.tsv": (False, True), "pmids.tsv": (False, True)})
+        self.assertEqual(sorted(p.name for p in self.generator.iterdir()),
+                         ["effect-scale-decisions.tsv", "release.yaml", "reviewed-rows.meta.yaml"])
+        (self.origin / "renames.tsv").write_text("analysis_id\nieu-a-1\n", encoding="utf-8")
+        with self.assertRaisesRegex(Exception, "renames.tsv is not a reviewed table this collection reads"):
+            self.place()
+
+    def test_a_screen_copy_that_disagrees_with_the_snapshot_asks_for_a_new_snapshot(self) -> None:
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
+        (self.origin / "effect-scale-screen.tsv").write_text(self.SCREEN.replace("pass", "hold"), encoding="utf-8")
+        self.refused("disagrees with the snapshot's screen for ieu-a-1", "refresh the snapshot first")
 
 
 if __name__ == "__main__":

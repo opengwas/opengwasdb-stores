@@ -1219,7 +1219,15 @@ class _BuildRecipeLoader(yaml.SafeLoader):
         return super().construct_document(node)
 
 
-def _read_yaml(path: Path, *, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -> dict[str, Any] | None:
+#: The loader a bundle document is read with unless a caller names its own: PyYAML's safe loader on
+#: libyaml's parser where PyYAML is built with it, which reads OGS-00009's 3.3 MB Validation Record
+#: about ten times faster (#643). It constructs with PyYAML's own `SafeConstructor`, so a document reads
+#: as it does with `yaml.SafeLoader`; a document libyaml refuses is read again by the pure-Python
+#: parser, so a malformed one is reported in its words (`_read_yaml`).
+BUNDLE_YAML_LOADER: type[Any] = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _read_yaml(path: Path, *, loader: type[Any] | None = None) -> dict[str, Any] | None:
     """Read a mapping document, recording all read/shape failures as data."""
     try:
         if path.is_symlink():
@@ -1227,8 +1235,10 @@ def _read_yaml(path: Path, *, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -
         if not path.is_file():
             return None
         with path.open("r", encoding="utf-8") as handle:
-            document = yaml.load(handle, Loader=loader)
+            document = yaml.load(handle, Loader=loader or BUNDLE_YAML_LOADER)
     except yaml.YAMLError as exc:
+        if loader is None and BUNDLE_YAML_LOADER is not yaml.SafeLoader:
+            return _read_yaml(path, loader=yaml.SafeLoader)
         return {"__yaml_error__": str(exc)}
     except (OSError, UnicodeError) as exc:
         return {"__read_error__": f"{type(exc).__name__}: {exc}"}

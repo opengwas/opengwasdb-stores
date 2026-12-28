@@ -302,6 +302,10 @@ preflight = { cmd = "python3 -m manifest_generation.inventory preflight" }
 effect-scale-screen = { cmd = "python3 -m manifest_generation.effect_scale_screen" }
 # Repair a reviewed source fault into a new GWAS-SSF copy (ADR 0046 §9). The original is kept.
 repair-source = { cmd = "python3 -m manifest_generation.source_repair" }
+# The legacy OpenGWAS Source Collection (#647): snapshot the data session's tables, write the
+# connectors from the snapshot, place the reviewed rows, and name what each study lacks.
+# Reads and writes files only. resources/generators/opengwas-legacy-eur-hybrid/README.md.
+opengwas-legacy = { cmd = "python3 -m manifest_generation.providers.opengwas.legacy" }
 concordance-sample = { cmd = "python3 -m manifest_generation.sample_concordance" }
 # Each study's licence (#647). Refresh the GWAS Catalog's table from the Catalog, gently and
 # resumably (`--work <dir>`); list what a commercial-safe copy of each Store would leave out.

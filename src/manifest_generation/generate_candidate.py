@@ -426,20 +426,10 @@ def registered_analysis_ids(b: bundle_module.Bundle) -> set[str]:
     return ids
 
 
-def admitted_fingerprints(
-    store_id: str, registry_root: Path, *, resolution_root: Path | None = None
-) -> dict[str, str]:
-    """``analysis_id -> fingerprint_digest`` of the Resolution Record each published Analysis was admitted on.
-
-    Read from the Resolution Receipts the release and each standing Increment name
-    (``source_snapshot.resolver_receipt``, or each of its ``sources``), each by its recorded
-    sha256 through the one lookup emit and ``bundle-check`` use (``resolution_agreement``), so a
-    copy kept by content stands in once the Work Root's is gone; and only for the Analyses the
-    folded Store admits. Empty for a Store not yet registered. A record without the Top Hits
-    counts stands only where it is this one (#643).
-    """
+def _admitted(store_id: str, registry_root: Path) -> tuple[list[tuple[Mapping[str, Any], set[str]]], set[str]]:
+    """Each standing source snapshot with the Analyses it admitted, and the folded Store's admitted ids."""
     if not (registry_root / store_id / "release.yaml").is_file():
-        return {}
+        return [], set()
     b = bundle_module.load(store_id, registry_root=registry_root)
     snapshots = [(b.release.get("source_snapshot") or {}, set(bundle_module.membership_ids(b)[0]))]
     admitted = set(snapshots[0][1])
@@ -454,6 +444,27 @@ def admitted_fingerprints(
         added = {row["analysis_id"] for row in inc.rows()[1] if row.get("exclude_from_build") != "true"}
         admitted = (admitted - {row["analysis_id"] for row in inc.rows()[1]}) | added
         snapshots.append((inc.document.get("source_snapshot") or {}, added))
+    return snapshots, admitted
+
+
+def admitted_ids(store_id: str, registry_root: Path) -> set[str]:
+    """The Analyses the registered Store admits, its standing Increments folded in; empty for a new Store."""
+    return _admitted(store_id, registry_root)[1]
+
+
+def admitted_fingerprints(
+    store_id: str, registry_root: Path, *, resolution_root: Path | None = None
+) -> dict[str, str]:
+    """``analysis_id -> fingerprint_digest`` of the Resolution Record each published Analysis was admitted on.
+
+    Read from the Resolution Receipts the release and each standing Increment name
+    (``source_snapshot.resolver_receipt``, or each of its ``sources``), each by its recorded
+    sha256 through the one lookup emit and ``bundle-check`` use (``resolution_agreement``), so a
+    copy kept by content stands in once the Work Root's is gone; and only for the Analyses the
+    folded Store admits. Empty for a Store not yet registered. A record without the Top Hits
+    counts stands only where it is this one (#643).
+    """
+    snapshots, admitted = _admitted(store_id, registry_root)
     areas = agreement.resolution_areas(resolution_root)
     fingerprints: dict[str, str] = {}
     for snapshot, ids in snapshots:
@@ -906,7 +917,8 @@ def render_tables(
     outcomes = apply_release_policy(rows, pipeline.config, metadata, {
         record["analysis_id"]: record for record in records
     }, manifest_rows=manifest, admitted_on=admitted_fingerprints(
-        pipeline.store_id, pipeline.registry_root, resolution_root=pipeline.resolution_area.root.parent))
+        pipeline.store_id, pipeline.registry_root, resolution_root=pipeline.resolution_area.root.parent),
+        published=admitted_ids(pipeline.store_id, pipeline.registry_root))
     tables = build_candidate_tables(
         inventory_rows=rows,
         outcomes=outcomes,
