@@ -35,7 +35,7 @@ from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY, RULES
-from ogstores import paths, register, run
+from ogstores import licences, paths, register, run
 
 SPEC = paths.REPO_ROOT / "docs" / "spec" / "analysis-catalog.md"
 ADR = paths.REPO_ROOT / "docs" / "adr" / "0039-analysis-catalog.md"
@@ -1499,9 +1499,9 @@ class ScaleTest(TempDirCase):
         seen_at_decision: list[list[int]] = []
         real = catalog_build.decide
 
-        def spy(bundle, registry, snapshot):
+        def spy(bundle, registry, snapshot, *tables):
             seen_at_decision.append(list(consumed))
-            decision = real(bundle, registry, snapshot)
+            decision = real(bundle, registry, snapshot, *tables)
             rows = decision.analyses
             consumed.append(0)
 
@@ -1604,6 +1604,67 @@ class VersionInputsTest(TempDirCase):
             [Path(p) for p in synced if partial_dir not in p],
             [self.root / "catalog" / "versions", self.root / "catalog"],
         )
+
+
+class LicenceTest(TempDirCase):
+    """Each row's licence and commercial use, from the licence table where the cell is the old blanket text (#647)."""
+
+    BLANKET = "EBI GWAS Catalog terms of use"
+
+    def write_tables(self, rows: str) -> Path:
+        folder = licences.directory(self.tmp)
+        folder.mkdir(parents=True)
+        shutil.copyfile(licences.directory(paths.REPO_ROOT) / licences.TERMS_FILE, folder / licences.TERMS_FILE)
+        (folder / licences.COLLECTIONS_FILE).write_text(
+            f"source_collection_id\tblanket_license\tnote\ngwas-catalog-ssf\t{self.BLANKET}\tfixture\n", encoding="utf-8")
+        table = folder / "gwas-catalog-ssf.tsv"
+        table.write_text("\t".join(licences.STUDY_COLUMNS) + "\n" + rows, encoding="utf-8")
+        return table
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.table = self.write_tables(
+            "GCST1\tCC0-1.0\t\tfixture\t2026-12-27\tyes\tyes\t\t\n"
+            "GCST2\tCORECT-academic\t\tfixture\t2026-12-27\tno\tyes\t\t\n"
+            "GCST3\tEMBL-EBI-Terms-of-Use\t\tfixture\t2026-12-27\tunclear\tunclear\t\t\n")
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row("GCST1", source_analysis_id="GCST1", license=self.BLANKET),
+            # A row generation wrote from the table, under another registry id.
+            analysis_row("ns-GCST2", source_analysis_id="GCST2", license="CORECT-academic"),
+            analysis_row("GCST3", source_analysis_id="GCST3", license="Bespoke terms"),
+            analysis_row("ukb-b-1", license="UK Biobank terms of access"),
+            analysis_row("GCST9", source_analysis_id="GCST9", license=self.BLANKET),
+        ])
+
+    def test_each_row_shows_its_licence_its_commercial_use_and_where_they_came_from(self) -> None:
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, license, license_commercial_use, license_source "
+                             "FROM listed_analyses ORDER BY analysis_id"),
+            [
+                ("GCST1", "CC0-1.0", "yes", "licence_table"),
+                ("GCST3", "Bespoke terms", None, "analyses.tsv"),
+                ("GCST9", self.BLANKET, None, "analyses.tsv"),
+                ("ns-GCST2", "CORECT-academic", "no", "analyses.tsv"),
+                ("ukb-b-1", "UK Biobank terms of access", None, "analyses.tsv"),
+            ],
+        )
+
+    def test_a_change_to_a_licence_table_gives_a_new_version(self) -> None:
+        first = self.build()
+        self.table.write_text(self.table.read_text(encoding="utf-8").replace(
+            "GCST1\tCC0-1.0\t\tfixture\t2026-12-27\tyes\tyes", "GCST1\tnot-listed\t\tfixture\t2026-12-27\tunclear\tunclear"),
+            encoding="utf-8")
+        second = self.build()
+        self.assertNotEqual(second.version, first.version)
+        self.assertEqual(query(self.root, "SELECT license, license_commercial_use FROM analyses WHERE analysis_id = 'GCST1'"),
+                         [("not-listed", "unclear")])
+
+    def test_an_unreadable_licence_table_refuses_the_build(self) -> None:
+        self.table.write_text(self.table.read_text(encoding="utf-8").replace("\tyes\tyes", "\tmaybe\tyes"),
+                              encoding="utf-8")
+        with self.assertRaisesRegex(CatalogError, "commercial_use is 'maybe'"):
+            self.build()
 
 
 class ToleratedLegacyIdTest(TempDirCase):

@@ -114,6 +114,11 @@ DERIVED_COLUMNS: dict[str, str] = {
     # (`policy.effect_scale_notes`): "per SD, estimated from the study's SEs" for an Analysis whose latest
     # correction divided it by the SD its own SEs imply (`divide_sd`, #643); NULL otherwise.
     "effect_scale_note": "TEXT",
+    # The licence's commercial use, from the licence tables (`ogstores.licences`, #647), and where `license`
+    # came from: the Store's own cell, or the table where the cell is its collection's old blanket text.
+    # NULL where no table describes the licence shown.
+    "license_commercial_use": "TEXT CHECK (license_commercial_use IN ('yes', 'no', 'unclear'))",
+    "license_source": "TEXT CHECK (license_source IN ('analyses.tsv', 'licence_table'))",
 }
 
 ANALYSIS_COLUMNS: dict[str, str] = {

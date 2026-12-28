@@ -21,7 +21,7 @@ from ld_registry.index import IdCollision, resource_rows, resources_root_of
 from ld_registry.panels import PanelError
 from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
-from ogstores import paths
+from ogstores import licences, paths
 
 from analysis_catalog import database, publish, report, summary
 from analysis_catalog.errors import CatalogError
@@ -162,6 +162,11 @@ def _write_version(
     store_snapshots: Mapping[str, StoreSnapshot],
 ) -> tuple[Decision, ...]:
     path = directory / database.DATABASE
+    # Read once for every Store: each row's licence where its cell is the blanket text (#647).
+    try:
+        tables = licences.load(licences.directory_of_registry(registry))
+    except licences.LicenceTableError as exc:
+        raise CatalogError(f"cannot read the licence tables: {exc}") from exc
     decisions = database.write_database(
         path,
         (
@@ -169,6 +174,7 @@ def _write_version(
                 release_bundle.load(store_id, registry_root=registry),
                 registry,
                 store_snapshots[store_id],
+                tables,
             )
             for store_id in store_ids
         ),

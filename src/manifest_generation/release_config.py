@@ -300,6 +300,9 @@ class ReleaseConfig:
     shared_hybrid: bool = False
     #: ``source_collection.redistribution`` (ADR 0046 §6), or ``None`` where none is recorded.
     redistribution: Redistribution | None = None
+    #: ``source_collection.licences``: the collection's licence table (``ogstores.licences``, #647),
+    #: which every row's ``license`` is written from, or ``None`` to keep ``defaults.license``.
+    licences_path: Path | None = None
     #: The owner's removals (``release_policy.reviewed_exclusions``, #643), or ``None``.
     reviewed_exclusions_path: Path | None = None
     #: The reviewed effect-direction comparisons of panel-filled Analyses
@@ -533,7 +536,7 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
     where = _where(path, "source_collection")
     collection = _block(
         document["source_collection"], where, ("source_collection_id", "inventory"),
-        ("connectors", "redistribution"),
+        ("connectors", "redistribution", "licences"),
     )
     source_collection_id = _text(collection["source_collection_id"], f"{where}.source_collection_id")
     if "/" in source_collection_id or source_collection_id in (".", ".."):
@@ -1003,6 +1006,7 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         resolver=declared_resolver,
         shared_hybrid=_shared_hybrid(document, path, build.layout),
         redistribution=redistribution,
+        licences_path=_optional_path(collection, "licences", _where(path, "source_collection"), repo_root),
     )
 
 

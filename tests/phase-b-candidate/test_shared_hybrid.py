@@ -1185,6 +1185,7 @@ class SharedPolicyCoverageTests(unittest.TestCase):
         "cores": "run", "min_free_gb": "run", "work_root": "run", "required_resource_ids": "preflight's checklist",
         "resolver": "the build: moves only under a reviewed comparison (ADR 0045 §1)",
         "shared_hybrid": "the declaration itself", "redistribution": "the collection's terms (ADR 0046 §6)",
+        "licences_path": "each study's licence, written into its row's license; it admits nothing (#647)",
     }
 
     def setUp(self) -> None:

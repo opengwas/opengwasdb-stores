@@ -269,6 +269,20 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   this covers registration's `store-set-aside` gap. A genuinely absent Store
   with no pending marker, backup or detected change still has NULL
   measurements.
+  `license` is the Release Manifest's cell unless a Licence Table beside the
+  registry (`<registry>/../resources/annotations/licences/`, `ogstores.licences`,
+  #647) holds the row's study (its `source_analysis_id`, else its `analysis_id`)
+  and the cell is that table's collection-wide blanket text (`collections.tsv`'s
+  `blanket_license`, `EBI GWAS Catalog terms of use` for the GWAS Catalog) or
+  empty: then it is the study's licence from the table. `license_source` says
+  which: `analyses.tsv` or `licence_table`, and `NULL` with no licence.
+  `license_commercial_use` (`yes`, `no` or `unclear`) is the table's for the
+  licence shown, and `NULL` where no table row describes it: a cell that is
+  neither the blanket text nor the study's licence keeps its own text, with no
+  commercial use. The tables' files are version inputs, and a table that cannot
+  be read refuses the build. So published rows show the study's licence before
+  their own cells are corrected, and the Data API, which returns each
+  `listed_analyses` row whole, carries both columns with no change of its own.
   `analysis_label` falls back to `source_label`, and `label_from_source` is `1`
   on a row where it did (the manifest had no `analysis_label`), `0` otherwise.
   Build internals

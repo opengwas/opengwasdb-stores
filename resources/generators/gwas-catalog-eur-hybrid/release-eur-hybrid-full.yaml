@@ -310,6 +310,11 @@ notes: >
 
 source_collection:
   source_collection_id: gwas-catalog-ssf
+  # Each study's licence (#647): every new row's `license` is written from this
+  # table, and a study with no row is refused before it is resolved, so
+  # defaults.license below no longer reaches a row. Refresh it with
+  # `pixi run licences-refresh` (resources/annotations/licences/README.md).
+  licences: resources/annotations/licences/gwas-catalog-ssf.tsv
   inventory:
     # Refreshed from the GWAS Catalog's 2026-11-19 release (#491), then
     # re-frozen with #557's 89 re-pooled candidates. The 2026-11-20 snapshot
