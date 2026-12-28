@@ -156,6 +156,8 @@ from manifest_generation.candidate_workflow import (
 )
 from manifest_generation.completion import blocked_reason
 from manifest_generation.emit import (
+    add_erratum_text_options,
+    read_erratum_text,
     CandidateBundle,
     EmitError,
     IncrementCandidate,
@@ -262,10 +264,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "rows to drop, each agreeing with release_policy.reviewed_exclusions; without it every one is dropped (#647)",
     )
     parser.add_argument("--erratum-issue", help="with --increment: the issue the Release Erratum cites")
-    parser.add_argument("--erratum-text", help="with --increment: the Release Erratum's text")
+    add_erratum_text_options(parser, "with --increment: the Release Erratum's text")
     parser.add_argument("--created-at", help=argparse.SUPPRESS)
     parser.add_argument("--frozen-at", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    read_erratum_text(parser, args)
     if args.resolver != DEFAULT_RESOLVER_BIN:
         # Resolved once, here, against the caller's working directory: the
         # resolve stage runs it from the repository root, and the receipt
@@ -747,7 +750,7 @@ def declared_drops(pipeline: Pipeline) -> tuple[dict, ...]:
         raise CandidateError(
             f"{pipeline.store_id}: the increment drops {len(found.drops)} published Analyses the owner excluded "
             f"({', '.join(d['analysis_id'] for d in found.drops[:10])}); each is a defect, so give "
-            "--erratum-issue and --erratum-text")
+            "--erratum-issue and --erratum-text (or --erratum-text-file)")
     increment_drops.write_report(found, pipeline.run_root / increment_drops.REPORT_FILE)
     sources, consulted = {}, []
     for config in configs:

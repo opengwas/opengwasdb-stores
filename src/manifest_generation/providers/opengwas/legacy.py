@@ -458,6 +458,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="the Catalog Acquisition Manifest step 2 wrote: each replacement's file checksum")
     tables.add_argument("--resolved", type=Path,
                         help="the rendered Increment's analyses.tsv: `repaired` read off the resolved rows")
+    tables.add_argument("--only", type=Path, metavar="ROSTER",
+                        help="a narrowed run's roster (an analysis_id column): derive from the full inputs and "
+                             "keep only these studies; with --resolved, only they need resolved rows")
     args = parser.parse_args(argv)
     if args.command == "splice-tables":
         from manifest_generation.providers.opengwas import splice_tables

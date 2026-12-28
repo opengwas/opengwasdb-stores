@@ -763,14 +763,18 @@ class TestTheEmitsIncrementMode(IncrementTestCase):
         accept(root / "increments" / "0001")
         publish(root, 1, self.artifacts)
 
+        # The erratum's text from a file: `pixi run` refuses an apostrophe on the command line (#647).
+        erratum = Path(self._tmp.name) / "erratum.txt"
+        erratum.write_text("A1's z is mis-scaled.\n\nIt isn't A2's.\n", encoding="utf-8")
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             code = emitter.main([STORE_ID, "--increment", "--drop", "A1=z mis-scaled", "--reason", "erratum",
                                  "--defect", "--erratum-issue", "opengwas/opengwasdb-stores#532",
-                                 "--erratum-text", "A1's z is mis-scaled", "--registry-root", str(self.registry)])
+                                 "--erratum-text-file", str(erratum), "--registry-root", str(self.registry)])
         self.assertEqual(code, 0, err.getvalue())
         document = yaml.safe_load((root / "increments" / "0002" / "increment.yaml").read_text())
         self.assertEqual(document["drops"], [{"analysis_id": "A1", "reason": "z mis-scaled", "defect": True}])
         self.assertEqual(document["erratum"]["issue"], "opengwas/opengwasdb-stores#532")
+        self.assertEqual(document["erratum"]["text"], "A1's z is mis-scaled.\n\nIt isn't A2's.")
         self.assertFalse((root / "increments" / "0002" / "analyses.tsv").exists())
         self.assertEqual(self.errors(), [])
 
