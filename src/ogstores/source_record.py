@@ -51,7 +51,8 @@ one, which is OGS-00011's case (#619, #647), it derives what it needs:
   Completion provenance (`opengwasdb info`), bound to the correction by the
   candidate fingerprint the correction recorded, through each ADR 0044 post addition
   since (each archived Store, walked back to the candidate, kept the release and its
-  Completion provenance). The Build's `--byte-genome`
+  Completion provenance, and each addition ran ADR 0044's sequence: the Top Hits recount
+  first, the added steps, the regenerated overview last). The Build's `--byte-genome`
   and `--dbsnp` are checked against the nearest `completion-validate.json`
   instead of a Completion argv;
 - each Indexed Variant Subset from `build.yaml`'s declaration, which the
@@ -547,10 +548,8 @@ def _followed_post_additions(
                 f"addition{' since ' + walked[-1] if walked else ''} leads to it, so its provenance is not the "
                 "correction's")
         steps = [str(name) for name in last.get("steps") or []]
-        if not steps or not all(post_additions.is_addable(name) for name in steps):
-            raise SourceRecordError(
-                f"{store_id}: the post addition archived at {archive} ran {', '.join(steps) or 'nothing'}, "
-                "not only steps ADR 0044 adds")
+        if (wrong := post_additions.recorded_steps_error(steps)) is not None:
+            raise SourceRecordError(f"{store_id}: the post addition archived at {archive} ran {wrong}")
         try:
             before = run_engine_json([
                 "opengwasdb", "info", str(Path(archive) / "store.opengwasdb"), "--format", "json", "--fingerprint"])

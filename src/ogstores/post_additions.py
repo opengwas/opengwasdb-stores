@@ -125,6 +125,27 @@ def _is_overview(step_name: str) -> bool:
     return base_name(step_name) == OVERVIEW_STEP
 
 
+def recorded_steps_error(steps: list[str], *, phase_prefix: str = COMPLETION_STEP_PREFIX) -> str | None:
+    """Why an addition's recorded `steps` are not a sequence this mode runs, or None (#647 review 2).
+
+    `add_post_steps` records `missing` in plan order: a completed Hybrid's `recount-top-hits`
+    first when planned, then the addable steps, then the regenerated overview, all of one phase.
+    """
+    if any(not name.startswith(phase_prefix) for name in steps):
+        return f"{', '.join(steps)}: not all of the completion phase ({phase_prefix}*)"
+    rest = steps[1:] if steps and base_name(steps[0]) == RECOUNT_STEP else steps
+    if not rest:
+        return f"{', '.join(steps) or 'no step'}: adds nothing"
+    body = rest[:-1] if _is_overview(rest[-1]) else rest
+    if any(not is_addable(name) for name in body):
+        strange = [n for n in body if base_name(n) not in (RECOUNT_STEP, OVERVIEW_STEP) and not is_addable(n)]
+        if strange:
+            return f"{', '.join(strange)}: not steps ADR 0044 adds"
+        return (f"{', '.join(steps)}: not in ADR 0044's order (the recount first, the added steps, the overview "
+                "regenerated last)")
+    return None
+
+
 @dataclass(frozen=True)
 class Assessment:
     """What `assess` found for a published release: the steps to run, in plan order (none: up to date)."""
@@ -792,6 +813,7 @@ __all__ = [
     "Assessment",
     "BLOCK",
     "OVERVIEW_STEP",
+    "recorded_steps_error",
     "PostAdditionRefused",
     "REFLINK_COPY",
     "SNAPSHOT_BOUNDARY",

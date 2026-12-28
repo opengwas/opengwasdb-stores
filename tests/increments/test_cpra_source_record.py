@@ -333,7 +333,9 @@ class TestCorrectedSourceRecord(TestCpraSourceRecord):
         (added / "records").mkdir(parents=True)
         (added / "store.opengwasdb").mkdir()
         (added / "records" / "completion-register.json").write_text((records / "completion-register.json").read_text())
-        addition = {"added_at": "2026-12-29T10:15:00Z", "steps": ["completion-rho"], "release_id": "completed",
+        # As ADR 0044 records it: the recount first, the added step, the overview regenerated last.
+        addition = {"added_at": "2026-12-29T10:15:00Z", "release_id": "completed",
+                    "steps": ["completion-recount-top-hits", "completion-rho", "completion-overview"],
                     "records": [str(records / "completion-rho.json")], "replaced_archive": str(added)}
         (records / "completion-register.json").write_text(json.dumps({
             "step": "completion-register", "store_id": STORE_ID, "success": True, "argv": [],
@@ -368,12 +370,28 @@ class TestCorrectedSourceRecord(TestCpraSourceRecord):
                 archived = {**self.info, **change}
                 run(expected)
         archived = dict(self.info)
-        addition["steps"] = ["completion-reindex"]  # not a step ADR 0044 adds
+        for steps, expected in (
+            (["completion-reindex"], "completion-reindex"),  # not a step ADR 0044 adds
+            (["completion-overview", "completion-rho"], "order"),  # the overview is regenerated last
+            (["completion-rho", "completion-recount-top-hits"], "order"),  # the recount comes first
+            (["completion-recount-top-hits"], "nothing"),  # a recount alone adds nothing
+            (["rho"], "completion phase"),  # a corrected Store's additions are its completion phase's
+        ):
+            with self.subTest(steps=steps):
+                (self.increment_path / increment.SOURCE_RECORD_FILE).unlink(missing_ok=True)
+                addition["steps"] = steps
+                (records / "completion-register.json").write_text(json.dumps({
+                    "step": "completion-register", "store_id": STORE_ID, "success": True, "argv": [],
+                    "inputs": [str(records / "correction.json")], "correction": self.correction,
+                    "replaced_archive": str(added), "post_additions": [addition]}))
+                run(expected)
+        addition["steps"] = ["completion-overview"]  # only the overview was missing: recounted, regenerated
         (records / "completion-register.json").write_text(json.dumps({
             "step": "completion-register", "store_id": STORE_ID, "success": True, "argv": [],
             "inputs": [str(records / "correction.json")], "correction": self.correction,
             "replaced_archive": str(added), "post_additions": [addition]}))
-        run("completion-reindex")
+        (self.increment_path / increment.SOURCE_RECORD_FILE).unlink(missing_ok=True)
+        run()
 
     def test_a_store_that_was_not_corrected_still_needs_its_completion_record(self) -> None:
         (paths.records_dir(STORE_ID, root=self.artifacts) / "completion-register.json").unlink()
