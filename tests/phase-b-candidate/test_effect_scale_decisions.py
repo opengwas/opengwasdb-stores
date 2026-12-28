@@ -931,7 +931,12 @@ class CommittedTablesTests(unittest.TestCase):
         """#640, #647 step 2: 585 GWAS Catalog candidates are screened, the 573 of them on panel frequencies
         have a direction row, and both tables name the same bytes: the
         repaired copy where there is one, else the filled file."""
-        from manifest_generation.p_value_tests import read_direction_checks, read_scale_screen
+        from manifest_generation.p_value_tests import (
+            read_direction_checks,
+            read_sample_size_confirmations,
+            read_sample_size_overrides,
+            read_scale_screen,
+        )
 
         checks = read_direction_checks(REPO_ROOT / self.ROOT / "direction-checks.tsv")
         screen = read_scale_screen(REPO_ROOT / self.ROOT / "effect-scale-screen.tsv")
@@ -941,6 +946,15 @@ class CommittedTablesTests(unittest.TestCase):
         for analysis_id in set(checks) - left_out:
             self.assertEqual(checks[analysis_id].source_sha256, screen[analysis_id].checksum, analysis_id)
         self.assertEqual({a for a, c in checks.items() if c.outcome == "failed"}, left_out)
+        # Every sample size the screen flags is settled: the total corrected, n set aside, or both confirmed (#647).
+        overrides = read_sample_size_overrides(REPO_ROOT / self.ROOT / "sample-size-overrides.tsv")
+        set_aside = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "sample-size-column-exclusions.tsv")}
+        confirmed = read_sample_size_confirmations(REPO_ROOT / self.ROOT / "sample-size-confirmations.tsv")
+        self.assertEqual({s.n_status for s in screen.values()}, {"pass", "flag", "untested"})
+        flagged = {a for a, s in screen.items() if s.n_status == "flag"}
+        self.assertEqual(flagged - set(overrides) - set_aside, set(confirmed))
+        self.assertEqual({a: c.source_sha256 for a, c in confirmed.items()},
+                         {a: screen[a].checksum for a in confirmed})
         # Every candidate passes the screen on its declared scale, or the owner decided it.
         candidates = self._candidates()
         self.assertEqual({a for a, s in screen.items() if s.measured_status != "pass"} - candidates, set())

@@ -90,6 +90,7 @@ from manifest_generation.candidate_workflow import (  # noqa: E402
     read_effect_placeholder_exclusions,
     read_maf_filter_exempt_analyses,
     read_sample_size_column_exclusions,
+    read_sample_size_overrides,
     read_resolution_receipt,
     render_release_yaml,
     render_validation_yaml,
@@ -1979,7 +1980,11 @@ class CandidateWorkflowTests(unittest.TestCase):
             )
         release = yaml.safe_load((REPO_ROOT / root / "release-eur-hybrid-full.yaml").read_text())["release_policy"]
         self.assertEqual(release["case_count_overrides"], root + "case-count-overrides.tsv")
-        self.assertNotIn("sample_size_overrides", release)
+        # Their totals come from the corrected case counts, never from a total override; #647's two are the
+        # leptin studies whose file holds fewer participants than the metadata records.
+        overrides = read_sample_size_overrides(REPO_ROOT / release["sample_size_overrides"])
+        self.assertEqual({k: o.sample_size for k, o in overrides.items()},
+                         {"GCST003367": "32160", "GCST003368": "31816"})
         self.assertEqual(len(config.sample_size_column_exclusions), 27)
 
     def _derived(self) -> dict[str, ResolverRow]:
