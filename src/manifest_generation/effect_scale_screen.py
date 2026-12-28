@@ -44,8 +44,9 @@ A third check, in the same read, compares the file's own ``n`` with the recorded
 (:func:`check_file_n`, #647). The engine estimates the phenotype SD from the total alone, so a
 wrong total mis-scales every effect, and a wrong ``n`` is stored as the per-variant N. It writes
 ``n_max``, ``n_typical``, the implied SD under the file's ``n`` (``implied_sd_file_n``, beside
-``implied_sd`` under the total) and ``n_status`` ``pass``, ``flag`` or ``untested`` with
-``n_reason``. It is kept apart from ``status``: generation holds a new Analysis it flags until a
+``implied_sd`` under the total), ``n_status`` ``pass``, ``flag`` or ``untested`` with
+``n_reason``, and ``n_fits``, the N whose SD fits the declared scale (``unclear`` when neither
+or both do), since a mismatch alone does not say which is wrong. It is kept apart from ``status``: generation holds a new Analysis it flags until a
 ``sample_size_overrides`` or ``sample_size_column_exclusions`` row settles it.
 
 A reviewed ``--decisions`` table (analysis_id, scale, source, reason) settles held and
@@ -103,6 +104,8 @@ N_TOLERANCE = 0.05
 #: A single-valued ``n`` this close to the total is the total, rounded or restated: its fit to
 #: the SEs is not judged (it moves the implied SD by under 1%).
 N_ONE_VALUE_MARGIN = 0.02
+#: An SD in SD units within this of 1 fits the declared scale, for ``n_fits``.
+N_FIT = 0.05
 #: A file's ``n`` within this of the case count is the case count.
 N_CASE_MATCH = 0.005
 
@@ -215,6 +218,9 @@ class Screened:
     implied_sd_file_n: str = ""
     n_status: str = "untested"
     n_reason: str = ""
+    #: Which N gives an SD that fits the declared scale: ``file``, ``recorded``, or ``unclear`` where
+    #: neither or both do, or the scale predicts no SD. It tells a reviewer which table settles a flag.
+    n_fits: str = ""
 
 
 @dataclass(frozen=True)
@@ -572,6 +578,8 @@ def check_file_n(row: Mapping[str, str], evidence: Evidence) -> dict[str, str]:
                  implied_sd_file_n=_format(evidence.sd_file_n))
     if not total > 0:
         return facts | dict(n_status="untested", n_reason="no recorded sample size to compare")
+    fits = _n_fits(row, evidence.se_scale * math.sqrt(total), evidence.sd_file_n)
+    facts["n_fits"] = fits
     reasons: list[str] = []
     cases = _number(row.get("n_cases") or "")
     if cases > 0 and any(abs(value / cases - 1) <= N_CASE_MATCH for value in (evidence.n_max, evidence.n_typical)):
@@ -591,7 +599,30 @@ def check_file_n(row: Mapping[str, str], evidence: Evidence) -> dict[str, str]:
     if evidence.n_typical > total * (1 + N_TOLERANCE):
         reasons.append(f"the file's typical n, {evidence.n_typical:g}, is above the recorded total {total:g} "
                        f"by more than {N_TOLERANCE:.0%}")
+    if reasons:
+        reasons.append({"file": "the file's n gives an SD that fits the declared scale, and the recorded total does not",
+                        "recorded": "the recorded total gives an SD that fits the declared scale, and the file's n does not",
+                        "unclear": "neither N, or both, give an SD that fits the declared scale"}[fits])
     return facts | dict(n_status="flag" if reasons else "pass", n_reason="; ".join(reasons))
+
+
+def _n_fits(row: Mapping[str, str], under_total: float, under_file: float) -> str:
+    """``file`` or ``recorded``: the one N whose implied SD fits the declared scale; else ``unclear``.
+
+    Log odds fit as the scale verdict does (:data:`LOG_ODDS_RATIO` of ``1/sqrt(k(1-k))``); SD units
+    within :data:`N_FIT` of 1. A trait in its own units predicts no SD, so it is ``unclear``. Set on
+    the 155 published studies the data session judged by hand (#647): 140 agree, none the other way.
+    """
+    cases, controls = _number(row.get("n_cases") or ""), _number(row.get("n_controls") or "")
+    if row.get("stored_effect_scale") == "log_or" and cases > 0 and controls > 0:
+        k = cases / (cases + controls)
+        fit = lambda sd: LOG_ODDS_RATIO[0] <= sd * math.sqrt(k * (1 - k)) <= LOG_ODDS_RATIO[1]  # noqa: E731
+    elif row.get("stored_effect_scale") == "sd":
+        fit = lambda sd: abs(math.log(sd)) <= math.log(1 + N_FIT)  # noqa: E731
+    else:
+        return "unclear"
+    ok = [math.isfinite(sd) and sd > 0 and fit(sd) for sd in (under_file, under_total)]
+    return "file" if ok == [True, False] else "recorded" if ok == [False, True] else "unclear"
 
 
 def _expected_sd(row: Mapping[str, str]) -> float:

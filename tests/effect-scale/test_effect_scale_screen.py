@@ -281,6 +281,19 @@ class Screen(unittest.TestCase):
         # The scale verdict is the scale's alone: the n check is a third verdict beside it.
         self.assertEqual(result.measured_status, "pass")
 
+    def test_the_check_names_the_n_under_which_the_sd_fits_the_declared_scale(self) -> None:
+        """A mismatch alone does not say which side is wrong: Loh's BOLT studies record the effective N
+        their SEs fit, beside a larger file n (#647). ``n_fits`` names the side whose SD fits the
+        declared scale (1 for SD units, within 5%), and ``unclear`` where neither or both do."""
+        mz = self.source(1.0, 13_150, n_column=lambda i: 13_150)
+        self.assertEqual(self.screened(mz, n=30_717).n_fits, "file")
+        bolt = self.source(1.0, 300_000, extra={"n": 459_000})
+        result = self.screened(bolt, n=300_000)
+        self.assertEqual((result.n_status, result.n_fits), ("flag", "recorded"))
+        self.assertIn("the recorded total gives an SD that fits the declared scale", result.n_reason)
+        raw = self.source(12.0, 6000, extra={"n": 6800})
+        self.assertEqual(self.screened(raw, n=6000).n_fits, "unclear")
+
     def test_a_file_n_that_is_the_case_count_is_flagged(self) -> None:
         """ieu-a-26: its n is the 12,171 cases' (less a part), never the 69,033 people."""
         k = 0.05

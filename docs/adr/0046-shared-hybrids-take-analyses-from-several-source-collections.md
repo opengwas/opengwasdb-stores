@@ -226,7 +226,12 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   `n` is one value more than 2% from the total that fits the SEs worse than the total does, or whose
   largest `n` is below the total, or typical `n` above it, by more than 5%. A largest `n` above the
   total is not enough: a meta-analysis's variants from extra cohorts reach well past it
-  (GCST002216, twice). On the 970 planned files (387 with an `n`) the check flags 72, 68, 62, 54 and
+  (GCST002216, twice). A mismatch does not say which side is wrong (Loh's BOLT studies record the
+  effective N their SEs fit), so the check also names the N whose implied SD fits the declared scale
+  (`n_fits`: log odds as the scale verdict judges them, SD units within 5% of 1), and says `unclear`
+  when neither or both do. On the 155 published studies the data session judged by hand (78 file
+  right, 30 recorded right, 47 unclear) it agrees on 140 and never names the other side; it calls 12
+  of the 108 judged ones unclear, and 3 of the 47 unclear ones a side. On the 970 planned files (387 with an `n`) the check flags 72, 68, 62, 54 and
   51 at 2%, 3%, 5%, 10% and 20%. At 5% that is 59 of the 65 the data session found by hand and 3
   more; the 6 it misses are 2 to 4% off, have no `n`, or count their cases twice. Generation holds a
   flagged new Analysis until `release_policy.sample_size_overrides` corrects its total or
