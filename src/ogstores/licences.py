@@ -255,6 +255,55 @@ def load(directory_path: Path | str) -> Tables:
     return Tables(terms, studies, blankets, tuple(files))
 
 
+def committed_licences(table: Path | str) -> dict[str, set[str]]:
+    """Every licence each study's row has held in the committed revisions of ``table``, from its git
+    checkout; ``{}`` outside one. A refresh that changed a study's licence leaves the old one here,
+    which a published row may still hold (`replacement_may_change`)."""
+    import subprocess
+
+    path = Path(table).resolve()
+    try:
+        top = subprocess.run(["git", "-C", str(path.parent), "rev-parse", "--show-toplevel"],
+                             check=True, capture_output=True, text=True).stdout.strip()
+        relative = path.relative_to(Path(top).resolve()).as_posix()
+        revisions = subprocess.run(["git", "-C", top, "log", "--format=%H", "--", relative],
+                                   check=True, capture_output=True, text=True).stdout.split()
+    except (subprocess.CalledProcessError, OSError, ValueError):
+        return {}
+    key = (path, tuple(revisions))
+    if key in _COMMITTED:
+        return _COMMITTED[key]
+    held: dict[str, set[str]] = {}
+    for revision in revisions:
+        text = subprocess.run(["git", "-C", top, "show", f"{revision}:{relative}"],
+                              check=True, capture_output=True, text=True).stdout
+        for row in csv.DictReader(text.splitlines(), delimiter="\t"):
+            if row.get("analysis_id") and row.get("licence"):
+                held.setdefault(row["analysis_id"], set()).add(row["licence"])
+    _COMMITTED[key] = held
+    return held
+
+
+_COMMITTED: dict[tuple[Path, tuple[str, ...]], dict[str, set[str]]] = {}
+
+
+def replacement_may_change(tables: Tables, study_id: str, old: str, new: str) -> bool:
+    """Whether a replacement of ``study_id`` may change its ``license`` cell from ``old`` to ``new``.
+
+    Only to the licence its collection's table gives the study, and only from that collection's
+    old blanket text or a licence an earlier committed revision of the same table gave it: the
+    row was wrong, the study is the same (ADR 0046 §11, the orchestrator's ruling of 28 December
+    2026 carrying out the owner's decision on #647 to record every study's licence)."""
+    found = tables.studies.get(study_id)
+    if found is None or not new or new != found[1].licence:
+        return False
+    collection = found[0]
+    if old and old == tables.blankets.get(collection):
+        return True
+    table = next((path for path in tables.files if path.name == f"{collection}.tsv"), None)
+    return table is not None and old in committed_licences(table).get(study_id, set())
+
+
 def licence_for(table: Path | str, study_id: str) -> StudyLicence | None:
     """``study_id``'s row of one collection's table (its terms beside it), or ``None``."""
     path = Path(table)

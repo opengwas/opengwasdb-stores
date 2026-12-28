@@ -45,6 +45,7 @@ COLUMNS = (
     "ancestry_assignment_method", "checksum", "checksum_algorithm", "source_file", "source_genome_build",
     "inclusion_reason", "exclude_from_build",
 )
+BLANKET_LICENCE = "EBI GWAS Catalog terms of use"
 QC_HEADER = ("analysis_id", "exclude_from_build", "exclusion_reason", "eaf_orientation", "eaf_orientation_measured")
 EXCLUSIONS_HEADER = ("analysis_id", "source_analysis_id", "category", "reason", "detail", "exclude_from_build")
 ANCESTRY_HEADER = ("analysis_id", "assigned_ancestry")
@@ -1413,6 +1414,65 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
         write_mixed_increment(self.root, superseded=False, columns=(*COLUMNS, "eaf_source"), rows=[
             row("N1"), {**repaired("A1"), "eaf_source": "reference_panel"}, repaired("X1")])
         self.assert_refused("the replacement of 'A1' changes eaf_source")
+
+    def licence_tables(self, licences: dict[str, str]) -> Path:
+        """The GWAS Catalog's licence table, under the registry's repository, giving each study `licences`."""
+        from ogstores import licences as licence_tables
+
+        directory = licence_tables.directory_of_registry(self.registry)
+        directory.mkdir(parents=True, exist_ok=True)
+        shutil.copy(licence_tables.directory(Path(__file__).resolve().parents[2]) / licence_tables.TERMS_FILE, directory)
+        (directory / licence_tables.COLLECTIONS_FILE).write_text(
+            "source_collection_id\tblanket_license\tnote\n"
+            f"gwas-catalog-ssf\t{BLANKET_LICENCE}\tThe text the release configs wrote before #647.\n")
+        terms = licence_tables.read_terms(directory / licence_tables.TERMS_FILE)
+        licence_tables.write_study_table(directory / "gwas-catalog-ssf.tsv", [
+            licence_tables.StudyLicence(
+                study, licence, terms[licence].url, f"https://example.org/{study}", "2026-12-28",
+                terms[licence].commercial_use, terms[licence].share_adaptations, "", "")
+            for study, licence in licences.items()])
+        return directory / "gwas-catalog-ssf.tsv"
+
+    def test_a_replacement_takes_its_studys_licence_from_its_collection_table(self) -> None:
+        """The row was wrong, the study is the same: the orchestrator's ruling of 28 December 2026 (ADR 0046 §11)."""
+        import subprocess
+
+        columns = (*COLUMNS, "license")
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, columns=columns, rows=[
+            {**row("A1"), "license": BLANKET_LICENCE}, {**row("A2"), "license": BLANKET_LICENCE},
+            {**row("X1", excluded="no_build_eligible_rows"), "license": BLANKET_LICENCE}])
+        self.licence_tables({"A1": "CC0-1.0", "A2": "CC0-1.0", "X1": "CC0-1.0", "N1": "CC0-1.0"})
+
+        def write(a1: dict[str, str]) -> None:
+            shutil.rmtree(self.root / "increments", ignore_errors=True)
+            write_mixed_increment(self.root, columns=columns, rows=[
+                {**row("N1"), "license": "CC0-1.0"}, a1, {**repaired("X1"), "license": "CC0-1.0"}])
+
+        write({**repaired("A1"), "license": "CC0-1.0"})
+        self.assertEqual(self.errors(), [])
+        for name, a1, fragment in (
+            ("another licence than the table's", {**repaired("A1"), "license": "CC-BY-NC-ND-4.0"},
+             "the replacement of 'A1' changes license from 'EBI GWAS Catalog terms of use' to 'CC-BY-NC-ND-4.0'"),
+            ("a licence change alone", {**row("A1"), "license": "CC0-1.0"},
+             "the replacement of 'A1' changes none of its build inputs"),
+        ):
+            with self.subTest(name):
+                write(a1)
+                self.assert_refused(fragment)
+        # From a value the table no longer gives, or ever gave, it is refused ...
+        held = (self.root / "analyses.tsv").read_text()
+        (self.root / "analyses.tsv").write_text(held.replace(BLANKET_LICENCE, "EMBL-EBI-Terms-of-Use", 1))
+        write({**repaired("A1"), "license": "CC0-1.0"})
+        self.assert_refused("the replacement of 'A1' changes license from 'EMBL-EBI-Terms-of-Use' to 'CC0-1.0'")
+        # ... and from an earlier committed value of the same table, allowed.
+        git = ["git", "-C", str(self.registry.parent), "-c", "user.name=f", "-c", "user.email=f@example.org"]
+        subprocess.run([*git, "init", "-q"], check=True)
+        self.licence_tables({"A1": "EMBL-EBI-Terms-of-Use", "A2": "CC0-1.0", "X1": "CC0-1.0", "N1": "CC0-1.0"})
+        subprocess.run([*git, "add", "resources"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "the table as first read"], check=True)
+        self.licence_tables({"A1": "CC0-1.0", "A2": "CC0-1.0", "X1": "CC0-1.0", "N1": "CC0-1.0"})
+        self.assertEqual(self.errors(), [])
 
     def test_a_withdrawn_mixed_increment_leaves_its_retry_free_to_publish(self) -> None:
         first = write_mixed_increment(self.root)
