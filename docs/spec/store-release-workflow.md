@@ -1060,48 +1060,68 @@ The old release is archived under `replaced/<UTC>/` as any republication's is.
 
 ### Preparing OGS-00011's splice (#647)
 
-The splice adds the splice list's studies to OGS-00011, replaces the repaired ones under their own ids, and drops the owner's reviewed exclusions of published rows, in one Increment. Its preparation is one sequence. `$R` is the registry checkout, `$C` a new GWAS Catalog connectors directory, `$P` `/data/opengwasdb/raw/ebi-gwas-catalog`, `$L` the legacy inputs' `splice-list.tsv` (`resources/generators/opengwas-legacy-eur-hybrid/inputs/<digest>/splice-list.tsv`), and `$REPAIRS` a directory holding the `.repair.json` of each replaced published study (the replacements table's), which the splice list does not name.
+The splice adds the splice list's studies to OGS-00011, replaces the repaired ones under their own ids, and drops the owner's reviewed exclusions of published rows, in one Increment. Its preparation is one sequence, typed as below in a fresh checkout of the registry at the reviewed revision. Every root is named once and carried through every step: an Increment is published into a staged Artifact Root and a staged checkout (`publish-increment` refuses any other), so the sequence prepares those first, and the same roots serve generation, the source record, the check and the dry run.
 
 ```sh
+# 0. The roots. $R is the fresh checkout; every command runs in it, through Pixi.
+git clone https://github.com/opengwas/opengwasdb-stores.git "$R" && cd "$R" && git checkout <reviewed revision>
+pixi install -e default && pixi install -e dev
+export OPENGWASDB_SERVING_ARTIFACT_ROOT=/data/opengwasdb/stores-0.4.0     # serving: read only
+export OPENGWASDB_SERVING_REGISTRY_ROOT=<serving checkout>/stores
+A=<staged Artifact Root>  W=<Work Root>  RES=/data/opengwasdb/resolution  C=<new GWAS Catalog connectors dir>
+P=/data/opengwasdb/raw/ebi-gwas-catalog  G=resources/generators/gwas-catalog-eur-hybrid
+E=$G/release-eur-hybrid-full.yaml  K=resources/generators/opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml
+ROOTS="--registry-root $R/stores --resolution-root $RES"
+# The staged parent: a reflink copy of the serving Store directory, records and work/ included.
+mkdir -p "$A" "$C" && cp -a --reflink=always "$OPENGWASDB_SERVING_ARTIFACT_ROOT/OGS-00011" "$A/"
 # 1. The legacy collection: inputs, connectors and inventory; then its reviewed tables.
 pixi run opengwas-legacy refresh
 pixi run opengwas-legacy place-reviewed --from <reviewed-rows folder>
-# 2. The GWAS Catalog Acquisition Manifest: every study in the splice at the file the list names
-#    (a panel-filled copy, or a repair of one), each followed to its kept download; the
-#    replacements' repaired copies from their records.
-python3 -m manifest_generation.providers.gwas_catalog.write_acquisition_manifest \
+L=$(ls resources/generators/opengwas-legacy-eur-hybrid/inputs/*/splice-list.tsv)
+# 2. The GWAS Catalog Acquisition Manifest: every study in the splice at the file the list names,
+#    each followed to its kept download; each replacement at the copy its current decision gives.
+pixi run -e default python3 -m manifest_generation.providers.gwas_catalog.write_acquisition_manifest \
     --pass base=$P/eur-hybrid-download-manifest.tsv \
     --pass retry_transient=$P/eur-hybrid-download-retry-transient-manifest.tsv \
     --pass rescue_upstream_harmonised=$P/eur-hybrid-rescue-upstream-harmonised-manifest.tsv \
     --pass refresh_2026_11_19=$P/eur-hybrid-download-refresh-2026-11-19-manifest.tsv \
     --pass reacquire_changed_upstream=$P/eur-hybrid-download-reacquire-2026-11-20-manifest.tsv \
     --pass repool_557_2026_12_04=$P/eur-hybrid-download-repool-557-2026-12-04-manifest.tsv \
-    --retire resources/generators/gwas-catalog-eur-hybrid/acquisition-retirements.tsv \
-    --repairs $REPAIRS --splice-list $L --workers 96 \
-    --out $C/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
-# 3. Name $C in release-eur-hybrid-full.yaml's source_collection.connectors under a new
-#    inventory snapshot_id, and freeze it.
-pixi run generate-candidate OGS-00011 --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml --stage freeze
+    --retire $G/acquisition-retirements.tsv --splice-list "$L" \
+    --repairs /data/opengwasdb/raw/gwas-ssf/repaired --replacements <replacements.tsv> \
+    --effect-scale-decisions $G/effect-scale-decisions.tsv \
+    --workers 96 --hash-cache "$C/sha256-cache.tsv" --out "$C/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv"
+# 3. The source metadata table beside it; name $C in $E's source_collection.connectors under a
+#    new inventory snapshot_id, and freeze it.
+cp $P/connectors/2026-12-04/gwas-catalog-ssf.source-metadata.tsv "$C/"
+pixi run generate-candidate OGS-00011 --config $E --stage freeze --work-root "$W" $ROOTS
 # 4. Generate and emit the Increment: the roster's additions and replacements, and a drop of
 #    every published row release_policy.reviewed_exclusions names, each a defect, so the
 #    erratum is required. --drops <table> narrows the drops; an excluded published row it
-#    leaves is reported in <work-root>/OGS-00011/increment/excluded-not-dropped.tsv.
-pixi run generate-candidate OGS-00011 \
-    --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml \
-    --collection-config resources/generators/opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml \
-    --cores 64 --increment --selection <roster.tsv> --replacements <replacements.tsv> \
+#    leaves is reported in $W/OGS-00011/increment/excluded-not-dropped.tsv.
+pixi run generate-candidate OGS-00011 --config $E --collection-config $K --cores 64 \
+    --work-root "$W" $ROOTS --increment --selection <roster.tsv> --replacements <replacements.tsv> \
     --readmissions <readmissions.tsv> --reason "<why>" \
     --erratum-issue <issue url> --erratum-text "<the replacements and the drops>"
-# 5. The source record, derived from what OGS-00011's corrections left; then the owner's acceptance.
+# 5. The source record, derived from what OGS-00011's corrections left; then the check.
 pixi run increment-source-record OGS-00011 --increment N --attested-by "<owner>" \
     --variant-reference-sha256 <hex> --reference-evidence "<locator>" \
-    --dbsnp-input-sha256 dbsnp/<file>=<hex> [--dbsnp-input-sha256 ...]
-pixi run bundle-check
+    --dbsnp-input-sha256 dbsnp/<file>=<hex> [--dbsnp-input-sha256 ...] \
+    --artifact-root "$A" --registry-root "$R/stores"
+pixi run bundle-check $ROOTS
 # 6. After the owner sets status: accepted with the acceptance block, and approves the run:
-pixi run publish-increment OGS-00011 --increment N --dry-run
+pixi run publish-increment OGS-00011 --increment N --dry-run --artifact-root "$A" $ROOTS
 ```
 
-Step 2 hashes each listed file once and follows the records beside it (`manifest_generation.file_lineage`, the rule the legacy collection's writer also follows): on the 585 GWAS Catalog studies of the 304d6c96fe6f list it took 21 s and 0.33 GB with 96 workers, and every study got a row at its listed file. `eaf_source` and the MAF floor are not written by it: generation reads them from the `<id>.frequency.json` beside the file read, so a wholly filled file is `reference_panel` at 1%, a gap-filled one `reference_panel` at the ordinary floor, and a file filled from its own column keeps a blank `eaf_source`.
+Step 2 hashes each distinct file the splice list's chains name once, in parallel, and holds each to its records (`manifest_generation.file_lineage`, the rule the legacy collection's writer also follows), with the cache `--hash-cache` names. The effect-scale decisions, not the records on disk, choose every repaired copy:
+
+- a replacement the decisions give no repair is read from its original download. GCST90002232 and GCST90002244 are replaced at a 1% MAF floor with their own beta and SE (the owner's decision on #643), so the withdrawn `se_from_p` copies the shared `repaired/` directory still holds for them are left, and named in the sidecar's `unused_repairs`;
+- a replacement the decisions give a repair must have that repair's record, of that repair, or the writer refuses;
+- a listed study whose repair the owner decided after the list was drawn is read from the decided repair of exactly the listed file: GCST90014054, GCST90044700 and GCST90096893's `reverse_effects` (#640), named in `decided_repairs_followed`. A listed copy of another repair, or of a repair no longer decided, refuses.
+
+`--replacements` limits `--repairs` to the replaced studies, so the shared directory, which holds other collections' records too, can be named whole. On the 304d6c96fe6f list and the rehearsal's six replacements, with every published row whose decision gives a repair checked (317), it took 26 s cold and 3 s from the cache, at 0.33 GB with 96 workers. Every listed study got a row, 97 of them repaired copies. `eaf_source` and the MAF floor are not written by it: generation reads them from the `<id>.frequency.json` beside the file read, so a wholly filled file is `reference_panel` at 1%, a gap-filled one `reference_panel` at the ordinary floor, and a file filled from its own column keeps a blank `eaf_source`.
+
+The staged parent keeps the serving records as written: the steps the dry run reads take the parent from `$A`, and nothing in it is rewritten. A private run needs only private values for `A`, `W`, `RES` (a reflink copy of the kept Resolution Areas), `C` and `refresh --from`/`--connectors`. One with legacy inputs narrowed to a few studies also removes `$K`'s `release_policy.ancestry_admissions`, whose rows name studies such a run does not hold. Run so from a fresh checkout on 28 Dec 2026, with five studies (two legacy, a readmission, GCST005327 and GCST90002232), the sequence emitted the Increment with the 81 drops, wrote its source record, passed `bundle-check` and printed the dry run's plan, in 4 minutes. GCST90002232 was read from its original download at a 1% floor.
 
 ### An interrupted Increment stage (#647)
 
