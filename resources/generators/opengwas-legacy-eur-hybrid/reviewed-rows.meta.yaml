@@ -1,4 +1,4 @@
-placed_on: '2026-12-27'
+placed_on: '2026-12-28'
 placed_by: manifest_generation.providers.opengwas.legacy place-reviewed
 origins:
 - /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy
@@ -25,8 +25,19 @@ tables:
       sha256: 9a80ddac0ceca9636810fe563564fb0035c0ed8c785ac0cfef5d193410871641
       rows: 1
 checked_not_placed:
+  /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/aliases.tsv:
+    sha256: abc8f07374caf986008810607ac4e77b98c3521284c93c870864aac7cbdfbe8a
+    rows: 603
+    placed: false
+    why: 'the data session''s map of legacy ids to their successors: not read here'
   /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/effect-scale-screen.tsv:
     sha256: afa8d37acaf253dae23ddb8fa33d93631b60b24903fee5b2f336a49aa642adfa
     rows: 385
     placed: false
     why: equal to the snapshot's screen, which is read
+  /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/pmids.tsv:
+    sha256: fb4528b6e4b42fe8ca778a1f45b1829958b0018a1b041d8b5c64c64f3a0eda71
+    rows: 108
+    placed: false
+    why: 'reviewed PubMed IDs: read through the snapshot (legacy_inputs.INPUTS), never
+      placed'

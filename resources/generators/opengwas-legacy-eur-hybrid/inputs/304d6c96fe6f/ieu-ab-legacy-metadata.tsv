@@ -436,58 +436,58 @@ ieu-b-5109	yes	Comparative body size at age 10, Males	Richardson	2020		10.1136/b
 ieu-b-5110	yes	Bipolar disorder bip2021	Niamh Mullins	2021	34002096		PGC Bipolar Disorder Working Group of the Psychiatric Genomics Consortium	European	Males and Females	413466	41917	371549				Disease	Psychiatric / neurological					Meta-analysis of 57 BD cohorts collected in Europe, North America and Australia of European descent (Effective N = 101,962)
 ieu-b-5112	yes	Preserved ratio impaired spriometry (PRISM)	Higbee D	2022				European	Males and Females	296282	38639	257643	logOR			Binary	Lung disease	HP:0030878				
 ieu-b-5113	yes	Forced Expiratory Volume (FEV1), adjusted for sex	Higbee D	2022				European	Males and Females	353315			1 SD = 0.780 Litres			Continuous	Lung disease	EFO:0004314				
-ieu-b-5115	no																					
-ieu-b-5116	no																					
-ieu-b-5117	no																					
-ieu-b-5118	no																					
-ieu-b-5120	no																					
-ieu-b-5121	no																					
-ieu-b-5122	no																					
-ieu-b-5123	no																					
-ieu-b-5124	no																					
-ieu-b-5125	no																					
-ieu-b-5126	no																					
-ieu-b-5127	no																					
-ieu-b-5128	no																					
-ieu-b-5129	no																					
-ieu-b-5130	no																					
-ieu-b-5131	no																					
-ieu-b-5132	no																					
-ieu-b-5133	no																					
-ieu-b-5134	no																					
-ieu-b-5136	no																					
-ieu-b-5137	no																					
-ieu-b-5138	no																					
-ieu-b-5139	no																					
-ieu-b-5140	no																					
-ieu-b-5141	no																					
-ieu-b-5142	no																					
-ieu-b-5143	no																					
-ieu-b-5144	no																					
-ieu-b-5146	no																					
-ieu-b-5147	no																					
-ieu-b-5148	no																					
-ieu-b-5149	no																					
-ieu-b-5150	no																					
-ieu-b-5151	no																					
-ieu-b-5152	no																					
-ieu-b-5153	no																					
-ieu-b-5154	no																					
-ieu-b-5155	no																					
-ieu-b-5156	no																					
-ieu-b-5157	no																					
-ieu-b-5158	no																					
-ieu-b-5159	no																					
-ieu-b-5160	no																					
-ieu-b-5161	no																					
-ieu-b-5162	no																					
-ieu-b-5163	no																					
-ieu-b-5164	no																					
-ieu-b-5165	no																					
-ieu-b-5166	no																					
-ieu-b-5167	no																					
-ieu-b-5168	no																					
-ieu-b-5169	no																					
+ieu-b-5115	no	ferritin	Bell	2021		10.1038/s42003-020-01575-z		European	Males and Females	246139			sd			Continuous	Haemotological					
+ieu-b-5116	no	Psoriatic arthritis	M Soomro	2022		10.1002/art.42154		European	Males and Females	26351	5065	21286	log odds ratio			Binary	Autoimmune / inflammatory	EFO:0003778;DOID:9008;ICD9CM:696.0;MONDO:0011849;MedDRA:10037160;NCIT:C61277;OMIM:607507;UMLS:C0003872				All, seropositive and seronegative individuals
+ieu-b-5117	no	Adult BMI females	Richardson	2020		10.1136/bmj.m1203		European	Females	246511			kg/m^2			Continuous	Anthropometric	EFO:0004340				
+ieu-b-5118	no	Adult BMI sex-combined	Richardson	2020		10.1136/bmj.m1203		European	Males and Females	453169			kg/m^2			Continuous	Anthropometric	EFO:0004340				
+ieu-b-5120	no	Left ventricular ejection fraction	Q Yang	2024			MRC-IEU	European	Females	19467			percent			Continuous	Cardiovascular					
+ieu-b-5121	no	Left ventricular ejection fraction	Q Yang	2024			MRC-IEU	European	Males	17899			percent			Continuous	Cardiovascular					
+ieu-b-5122	no	Number of Children ever Born (NEB)	Mathieson	2023		10.1038/s41562-023-01528-6	eQTLGen; BIOS	European	Males and Females	785604												
+ieu-b-5123	no	Head and neck cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	31523						Disease	Cancer					excludes UK Biobank
+ieu-b-5124	no	Hypopharyngeal cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	18652						Disease	Cancer					excludes UK Biobank
+ieu-b-5125	no	Laryngeal cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	20668						Disease	Cancer					excludes UK Biobank
+ieu-b-5126	no	Oral cavity cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	21269						Disease	Cancer					excludes UK Biobank
+ieu-b-5127	no	HPV negative oropharyngeal cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	19114						Disease	Cancer					excludes UK Biobank
+ieu-b-5128	no	HPV positive oropharyngeal cancer (excl. UKB)	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	20146						Disease	Cancer					excludes UK Biobank
+ieu-b-5129	no	Head and neck cancer	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	46468						Disease	Cancer					includes UK Biobank
+ieu-b-5130	no	Hypopharyngeal cancer	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	32399						Disease	Cancer					includes UK Biobank
+ieu-b-5131	no	Laryngeal cancer	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	34620						Disease	Cancer					includes UK Biobank
+ieu-b-5132	no	Oral cavity cancer	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	35344						Disease	Cancer					includes UK Biobank
+ieu-b-5133	no	HPV negative oropharyngeal cancer	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	19114						Disease	Cancer					includes UK Biobank
+ieu-b-5134	no	HPV positive oropharyngeal cancer	Dudding, T; Ebrahimi, E; Virani, S				HEADSpAcE	European	Males and Females	20146						Disease	Cancer					includes UK Biobank
+ieu-b-5136	no	Age at menarche	Kentistou	2024		10.1038/s41588-024-01798-4		European	Females	632955			year			Continuous	Reproductive aging	EFO:0004703				European ancestry meta-analysis excluding 23andMe, excluding indels, p-values<5e-324 set to 5e-324
+ieu-b-5137	no	Urate	Tang H	2024		10.1101/2024.04.25.24306305		European	Males and Females	440466			SD	79.895501563483		Risk factor	Biomarker		age, sex			
+ieu-b-5138	no	Systolic Blood Pressure (SBP)	Tang H	2024			UK Biobank	European	Males and Females	435859			mmHg	18.48		Risk factor	Blood pressure		age, sex			
+ieu-b-5139	no	Diastolic Blood Pressure (DBP)	Tang H	2024			UK Biobank	European	Males and Females	436083			mmHg	10.09		Risk factor	Blood pressure		age, sex			
+ieu-b-5140	no	Pulse Pressure (PP)	Tang H	2024			UK Biobank	European	Males and Females	435478			mmHg	13.42		Risk factor	Blood pressure		age, sex			
+ieu-b-5141	no	Nephrotic syndrome	Tang H	2024			UK Biobank	European	Males and Females	460036	349	459687	beta_bolt		Case-control study	Binary	Kidney		age, sex			mu = 349/460036
+ieu-b-5142	no	Early-onset hypertension	Tang H	2024			UK Biobank	European	Males and Females	336080	6934	329146	beta_bolt		Case-control study	Binary	Blood pressure		age, sex			mu = 6934/336080
+ieu-b-5143	no	Late-onset hypertension	Tang H	2024			UK Biobank	European	Males and Females	424729	95583	329146	beta_bolt		Case-control study	Binary	Blood pressure		age, sex			mu = 95583/424729
+ieu-b-5144	no	Hypertension	Tang H	2024			UK Biobank	European	Males and Females	462826	133680	329146	beta_bolt		Case-control study	Binary	Blood pressure		age, sex			mu = 133680/462826
+ieu-b-5146	no	MZ twin differences on ADHD symptoms score in adolescents	Assary E	2025			Within Families Consortium	European	Males and Females	7840			standardised rank-transformed difference score	0.14		Risk factor	Psychiatric / neurological	EFO:0007860				MZ difference GWAS meta analysis
+ieu-b-5147	no	MZ twin differences on ADHDsymptoms score in children	Assary E	2025			Within Families Consortium	European	Males and Females	13738			standardised rank-transformed difference score	0.14		Risk factor	Psychiatric / neurological	EFO:0007860				MZ difference GWAS meta analysis
+ieu-b-5148	no	MZ twin differences on Anxiety symptoms score	Assary E	2025			Within Families Consortium	European	Males and Females	12354			standardised rank-transformed difference score	0.15		Risk factor	Psychiatric / neurological	EFO:0009863				MZ difference GWAS meta analysis
+ieu-b-5149	no	MZ twin differences on Anxiety symptoms score in adults	Assary E	2025			Within Families Consortium	European	Males and Females	7932			standardised rank-transformed difference score	0.18		Risk factor	Psychiatric / neurological	EFO:0009863				MZ difference GWAS meta analysis
+ieu-b-5150	no	MZ twin differences on Anxiety symptoms score in children	Assary E	2025			Within Families Consortium	European	Males and Females	10494			standardised rank-transformed difference score	0.14		Risk factor	Psychiatric / neurological	EFO:0009863				MZ difference GWAS meta analysis
+ieu-b-5151	no	MZ twin differences on autism spectrum disorder symptom score	Assary E	2025			Within Families Consortium	European	Males and Females	12354			standardised rank-transformed difference score	0.1		Risk factor	Psychiatric / neurological	EFO:0005426				MZ difference GWAS meta analysis
+ieu-b-5152	no	MZ twin differences on autism spectrum disorder symptom score in adults	Assary E	2025			Within Families Consortium	European	Males and Females	6050			standardised rank-transformed difference score	0.11		Risk factor	Psychiatric / neurological	EFO:0005426				MZ difference GWAS meta analysis
+ieu-b-5153	no	MZ twin differences on autism spectrum disorder symptom score in children	Assary E	2025			Within Families Consortium	European	Males and Females	10494			standardised rank-transformed difference score	0.1		Risk factor	Psychiatric / neurological	EFO:0005426				MZ difference GWAS meta analysis
+ieu-b-5154	no	MZ twin differences on depression symptoms score	Assary E	2025			Within Families Consortium	European	Males and Females	21792			standardised rank-transformed difference score	0.15		Risk factor	Psychiatric / neurological	EFO:0007006				MZ difference GWAS meta analysis
+ieu-b-5155	no	MZ twin differences on depression symptoms score in adults	Assary E	2025			Within Families Consortium	European	Males and Females	18074			standardised rank-transformed difference score	0.17		Risk factor	Psychiatric / neurological	EFO:0007006				MZ difference GWAS meta analysis
+ieu-b-5156	no	MZ twin differences on depression symptoms score in children	Assary E	2025			Within Families Consortium	European	Males and Females	10510			standardised rank-transformed difference score	0.13		Risk factor	Psychiatric / neurological	EFO:0007006				MZ difference GWAS meta analysis
+ieu-b-5157	no	MZ twin differences on neuroticism score	Assary E	2025			Within Families Consortium	European	Males and Females	8900			standardised rank-transformed difference score	0.17		Risk factor	Psychiatric / neurological	EFO:0007660				MZ difference GWAS meta analysis
+ieu-b-5158	no	MZ twin differences on psychotic-like experiences score	Assary E	2025			Within Families Consortium	European	Males and Females	3636			standardised rank-transformed difference score	0.14		Risk factor	Psychiatric / neurological	EFO:0009182				MZ difference GWAS meta analysis
+ieu-b-5159	no	MZ twin differences on subjective wellbeing score	Assary E	2025			Within Families Consortium	European	Males and Females	13740			standardised rank-transformed difference score	0.19		Risk factor	Psychiatric / neurological	EFO:0007869				MZ difference GWAS meta analysis
+ieu-b-5160	no	Systolic blood pressure, automated and manual reading, medication unadjusted	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	407960			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5161	no	Systolic blood pressure, automated and manual reading, medication adjusted (add constant +10mmHg)	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	407960			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5162	no	Systolic blood pressure, automated and manual reading, medication adjusted (add class-specific constant)	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	407960			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5163	no	Systolic blood pressure, automated and manual reading, medication adjusted (censored normal regression)	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	407960			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5164	no	Systolic blood pressure, automated and manual reading, medication adjusted (restrict to untreated)	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	314510			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5165	no	Systolic blood pressure, automated and manual reading, restrict to treated	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	93450			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5166	no	Systolic blood pressure, automated and manual reading, medication adjusted (restrict to 38-49 years)	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	88772			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5167	no	Systolic blood pressure, automated and manual reading, restrict to 50-59 years	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	134297			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5168	no	Systolic blood pressure, automated and manual reading, restrict to 60-73 years	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	184891			mmHg		Cohort/cross-sectional study	Continuous	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
+ieu-b-5169	no	Antihypertensive use	Yap AJY	2026		10.64898/2026.01.09.26343783	UK Biobank	European	Males and Females	407960	93450	314510	log odds ratio		Cohort/cross-sectional study	Binary	Blood pressure		age at baseline visit, sex, first ten principal components, genetic relationship matrix			White British only (self-identified + genetically similar cluster), exclude individuals with no reported SBP values; genotype data imputed with UK10K haplotype and 1000 Genomes (1000G) Phase 3 reference panels
 ieu-b-69	yes	sepsis		2020		10.1101/2020.06.18.20134676		European	Males and Females	462918	10154	454764							age,sex,chip			Performed using MRC IEU UK Biobank pipeline.
 ieu-b-7	yes	Parkinson's disease	Nalls MA	2019		https://doi.org/10.1101/388165	International Parkinson's Disease Genomics Consortium	European	Males and Females	482730	33674	449056	log odds ratio		Meta-analysis of case-control studies	Binary	Psychiatric / neurological		age, sex, the first ten principal components, genotyping batch and Townsend index		HRC	
 ieu-b-72	yes	Urinary sodium-potassium ratio	Zanetti	2020	32008434	10.1161/hypertensionaha.119.14028		European	Males and Females	326938					Cohort/cross-sectional study	Continuous	Biomarker		age, sex, batch, PCs			
@@ -596,9 +596,9 @@ ieu-b-10	yes	focal epilepsy, all documented cases	Abou-Khalil B	2018	30531953	10
 ieu-b-5099	yes	Schizophrenia	Trubetskoy V	2022	35396580		PGC	Mixed	Males and Females	320404	76755	243649	logOR			Disease		MONDO:0005090				Primary - meta analysis of Eur, East Asian, African American and Latino
 ieu-b-5100	yes	Schizophrenia	Trubetskoy V	2022	35396580		PGC	Mixed	Males and Females	155269	64322	90947	logOR			Disease		MONDO:0005090				Core - East Asian and European meta analysis
 ieu-b-5114	yes	Common schizophrenia alleles are enriched in mutation-intolerant genes and in regions under strong background selection, CLOZUK+PGC2	Pardiñas AF	2018		10.1038/s41588-018-0059-2		Mixed	Males and Females	35802	11260	24542	Beta and SE			Disease	Psychiatric / neurological					
-ieu-b-5135	no																					
+ieu-b-5135	no	Age at menarche	Kentistou	2024		10.1038/s41588-024-01798-4		Mixed	Females	799845			year			Continuous	Reproductive aging	EFO:0004703				Trans-ancestry meta-analysis excluding 23andMe, excluding indels, combined European (n = 632,955) and East Asian (n = 166,890) ancestries, p-values<5e-324 set to 5e-324
 ieu-b-8	yes	epilepsy, all documented cases	Abou-Khalil B	2018	30531953	10.1038/s41467-018-07524-z	The International League Against Epilepsy Consortium on Complex Epilepsies	Mixed	Males and Females	44889	15212	29677	log odds ratio		Case-control study	Binary	Psychiatric / neurological		gender		HRC	
 ieu-a-14	yes	Crohn's disease	Liu	2015	26192919		IIBDGC	Iranian	Males and females	493	151	342				Disease	Autoimmune / inflammatory					
 ieu-a-296	yes	Inflammatory bowel disease	Liu	2015	26192919		IIBDGC	Iranian	Males and females	890	548	342				Disease	Autoimmune / inflammatory					
 ieu-a-972	yes	Ulcerative colitis	Liu	2015	26192919		IIBDGC	Iranian	Males and females	739	397	342				Disease	Autoimmune / inflammatory					
-ieu-b-5145	no																					
+ieu-b-5145	no	Atopic dermatitis	Budu-Aggrey, A	2023	37794016	10.1038/s41467-023-41180-2		Aboriginal Australian	Females	864982	60653	804329	log odds			Binary	Aging	EFO:0000274	PCs			

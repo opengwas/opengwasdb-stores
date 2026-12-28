@@ -1,0 +1,109 @@
+analysis_id	pmid	confidence	basis
+ieu-a-1183	30478444	likely	PGC and iPSYCH ADHD, N 55,374 as in the paper
+ieu-a-1185	30804558	likely	iPSYCH-PGC autism, N 46,351 as in the paper
+ieu-a-1189	28761083	likely	PGC OCD meta-analysis
+ieu-a-984	28604730	likely	TRICL lung cancer meta-analysis
+ieu-a-985	28604730	likely	TRICL lung cancer meta-analysis
+ieu-a-986	28604730	likely	TRICL lung cancer meta-analysis
+ieu-a-987	28604730	likely	TRICL lung cancer meta-analysis
+ieu-a-988	28604730	likely	TRICL lung cancer meta-analysis
+ieu-a-989	28604730	likely	TRICL lung cancer meta-analysis
+ieu-b-4813	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4814	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4815	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4816	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4817	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4818	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4819	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4820	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4821	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4822	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4823	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4824	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4825	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4826	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4827	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4828	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4829	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4830	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4831	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4832	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4833	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4834	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4835	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4836	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4837	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4838	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4839	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4840	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4841	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4842	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4843	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4844	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4845	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4846	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4847	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4848	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4849	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4850	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4851	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4852	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4853	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4854	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4855	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4856	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4859	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4860	35534559	likely	Howe 2022, within-sibship GWAS
+ieu-b-4861	30696823	likely	Jones 2019 chronotype; sample sizes differ
+ieu-b-4862	30696823	likely	Jones 2019 chronotype; sample sizes differ
+ieu-b-4879	34611362	sure	Codd 2021; metadata has its preprint
+ieu-b-4977	36716318	likely	Hamilton 2023
+ieu-b-4981	36716318	likely	Hamilton 2023
+ieu-b-5067	35565667	sure	the DOI in the legacy metadata
+ieu-b-5089	36595504	likely	Fang 2023, PCSK9
+ieu-b-5107	32376654	sure	the DOI in the legacy metadata
+ieu-b-5108	32376654	sure	the DOI in the legacy metadata
+ieu-b-5109	32376654	sure	the DOI in the legacy metadata
+ieu-b-5113	38097206	likely	Higbee 2024, PRISm
+ieu-b-5115	33536631	likely	Bell 2021, iron
+ieu-b-5117	32376654	likely	same submission as 5107 to 5109
+ieu-b-5118	32376654	likely	same submission as 5107 to 5109
+ieu-b-5120	38237596	likely	Yang 2024, left ventricle
+ieu-b-5121	38237596	likely	Yang 2024, left ventricle
+ieu-b-5122	36864135	likely	Mathieson 2023, children ever born
+ieu-b-5123	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5124	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5125	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5126	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5129	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5130	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5131	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5132	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5133	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5134	41038832	likely	Ebrahimi 2025 (HEADSpAcE); 41065334 also possible
+ieu-b-5136	38951643	likely	Kentistou 2024, puberty timing
+ieu-b-5146	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5147	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5148	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5149	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5150	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5151	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5152	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5153	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5154	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5155	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5156	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5157	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5158	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5159	40494901	likely	Assary 2025, MZ twin differences
+ieu-b-5160	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5161	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5162	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5163	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5164	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5165	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5166	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5167	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5168	42937089	likely	Yap 2026, SBP and medication
+ieu-b-5169	42937089	likely	Yap 2026, SBP and medication
+ieu-b-69	32966752	likely	the published version of the preprint the legacy record cites
