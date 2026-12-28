@@ -924,9 +924,7 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertEqual(set(checks) - set(screen), left_out)
         for analysis_id in set(checks) - left_out:
             self.assertEqual(checks[analysis_id].source_sha256, screen[analysis_id].checksum, analysis_id)
-        # Reversed against FinnGen R13 or related traits, and not yet repaired; and the two left out.
-        self.assertEqual({a for a, c in checks.items() if c.outcome == "failed"},
-                         {"GCST90044700", "GCST90014054", "GCST90096893", *left_out})
+        self.assertEqual({a for a, c in checks.items() if c.outcome == "failed"}, left_out)
         # Every candidate passes the screen on its declared scale, or the owner decided it.
         candidates = self._candidates()
         self.assertEqual({a for a, s in screen.items() if s.measured_status != "pass"} - candidates, set())
@@ -1002,7 +1000,7 @@ class CommittedTablesTests(unittest.TestCase):
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
         self.assertEqual(len(set(config.effect_scale_decisions) - self._candidates()), 317)
-        self.assertEqual(len(config.effect_scale_decisions), 425)
+        self.assertEqual(len(config.effect_scale_decisions), 428)
         self.assertEqual(len(config.hits_decisions), 38)
         self.assertEqual(len(config.reviewed_exclusions), 81)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
@@ -1152,7 +1150,7 @@ class CommittedTablesTests(unittest.TestCase):
         exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        self.assertEqual(totals["tables"], {"effect_scale_decisions": 425, "hits_decisions": 38,
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 428, "hits_decisions": 38,
                                             "reviewed_exclusions": 81})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
