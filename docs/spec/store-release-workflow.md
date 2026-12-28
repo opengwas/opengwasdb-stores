@@ -1123,7 +1123,13 @@ pixi run increment-source-record OGS-00011 --increment N --attested-by "<owner>"
     --dbsnp-input-sha256 dbsnp/<file>=<hex> [--dbsnp-input-sha256 ...] \
     --artifact-root "$A" --registry-root "$R/stores"
 pixi run bundle-check $ROOTS
-# 6. After the owner sets status: accepted with the acceptance block, and approves the run:
+# 6. After the owner sets status: accepted with the acceptance block, and approves the run.
+#    Every new warning must also be in increment.yaml's accepted_warnings before launch, or the
+#    run refuses after its splice: one "analysis '<id>' stores the LD panel's frequencies
+#    (eaf_source=reference_panel), ..." per row of the Increment's analyses.tsv with that
+#    eaf_source, and the resolver-engine warning ("built with opengwasdb <ran> (<commit>), but its
+#    Analyses were resolved with ..."), whose resolver is validation.yaml's
+#    acceptance.resolver_engine. accepted_warnings is outside the content digest (rehearsal #568).
 pixi run publish-increment OGS-00011 --increment N --dry-run --artifact-root "$A" $ROOTS
 ```
 
