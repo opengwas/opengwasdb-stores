@@ -471,7 +471,9 @@ release_policy:
   # hold fractions (GCST004772, GCST006979; the OGS-00011 repair uses the same two), and
   # fifteen hold a count of studies (GCST011071 to GCST011086, GCST011079 aside; the
   # amendment of 14 Dec 2026, #618), and GCST90854190 has `n` 1 on every row, a placeholder
-  # (owner ruling 24 Dec 2026, opengwasdb#579): 21 in all. Their rows emit sample_size_column_exclusion_reason,
+  # (owner ruling 24 Dec 2026, opengwasdb#579). Three hold the case count (below), and six splice
+  # candidates, GCST005845 to GCST005850, have `n` 300,000 on every row against 58,818 participants
+  # (owner, 28 Dec 2026, #647): 27 in all. Their rows emit sample_size_column_exclusion_reason,
   # so a Dense or Hybrid build stores no per-variant N for them. This table decides the
   # N column only: whether a completion imputes an Analysis is never inferred from it.
   sample_size_column_exclusions: resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv
