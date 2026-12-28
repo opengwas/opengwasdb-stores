@@ -15,6 +15,10 @@ maf-filter-exemptions.tsv              reviewed per-Analysis MAF-floor exemption
 effect-placeholder-exclusions.tsv      reviewed effect-placeholder listing (#285)
 frequency-columns.tsv                  reviewed columns holding a study's own frequency under another name (#640)
 direction-checks.tsv                   reviewed effect-direction comparisons of panel-filled files (ADR 0046 §8, #640)
+effect-scale-screen.tsv                each splice candidate's scale and sample-size screen (ADR 0046 §9, #643, #647)
+sample-size-column-exclusions.tsv      files whose n column is not a sample size (#618, #647)
+sample-size-overrides.tsv              recorded totals corrected to the file's (#647)
+sample-size-confirmations.tsv          flagged sample sizes looked at and left as recorded (#647)
 config-full.yaml, config-pilot-10.yaml, config-quant-pilot-10.yaml
                                        pre-#287 configs, kept as the history
                                        OGS-00011, OGS-00004 and OGS-00005 cite.
