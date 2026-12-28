@@ -1627,6 +1627,18 @@ class LegacyReviewedRowsTests(unittest.TestCase):
         (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
         (self.origin / "effect-scale-screen.tsv").write_text(self.SCREEN.replace("pass", "hold"), encoding="utf-8")
         self.refused("disagrees with the snapshot's screen for ieu-a-1", "refresh the snapshot first")
+        # A snapshot that took its screen from elsewhere (refresh --screen) does not read this copy: it
+        # is left and recorded as left, naming where the snapshot's came from (#647 final refresh).
+        from manifest_generation.providers.opengwas.legacy_inputs import place_reviewed_rows
+
+        elsewhere = "/data/screens/legacy/effect-scale-screen.tsv"
+        record = place_reviewed_rows(self.origin, self.generator, ("ieu-a-1",), config=self.config,
+                                     screen=({"analysis_id": "ieu-a-1", "declared_scale": "sd", "status": "pass"},),
+                                     screen_origin=elsewhere)
+        self.assertEqual(list(record["tables"]), ["effect-scale-decisions.tsv"])
+        left = record["checked_not_placed"][str(self.origin / "effect-scale-screen.tsv")]
+        self.assertFalse(left["placed"])
+        self.assertIn(elsewhere, left["why"])
 
 
 if __name__ == "__main__":

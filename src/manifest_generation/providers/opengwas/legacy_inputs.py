@@ -253,14 +253,16 @@ CONFIG_MARKER = "  # has placed them.\n"
 
 def place_reviewed_rows(
     origins: Path | Sequence[Path], generator_dir: Path, splice_ids: Sequence[str], *, today: date | None = None,
-    screen: Sequence[Mapping[str, str]] = (), config: Path | None = None,
+    screen: Sequence[Mapping[str, str]] = (), config: Path | None = None, screen_origin: str | None = None,
 ) -> dict[str, Any]:
     """Check the reviewed tables in each of `origins` and place them in `generator_dir`; return the record.
 
     Each ``*.tsv`` must be one of :data:`REVIEWED_TABLES`, with exactly its columns, parse with
     the release config's reader, and name only Analyses in `splice_ids`; or be a copy of the
     snapshot's screen (:data:`SCREEN_COPY`) whose every row equals the snapshot's (`screen`), or
-    one of :data:`NOT_PLACED`, which is recorded as left, with why.
+    one of :data:`NOT_PLACED`, which is recorded as left, with why. A snapshot whose screen came
+    from elsewhere (``refresh --screen``; `screen_origin` is where) does not read the copy, which is
+    left and recorded as left, naming that origin.
     When a folder holds a ``SHA256SUMS``, every table in it must be listed with its checksum. A
     table several folders hold is placed as one: their rows in folder order, a later folder's
     row replacing an earlier one for the same Analysis, each replacement recorded. Nothing is
@@ -283,6 +285,11 @@ def place_reviewed_rows(
             raise LegacyInputError(f"{origin} holds no reviewed table")
         for path in tables:
             header, rows = read_rows(path)
+            if path.name == SCREEN_COPY and screen_origin and Path(screen_origin).resolve() != path.resolve():
+                checked_copies[str(path)] = {
+                    "sha256": sha256_file(path), "rows": len(rows), "placed": False,
+                    "why": f"not read: the snapshot's screen was taken from {screen_origin} (refresh --screen)"}
+                continue
             if path.name == SCREEN_COPY:
                 differ = [row.get("analysis_id", "?") for row in rows
                           if {k: v for k, v in row.items() if k in header} != {

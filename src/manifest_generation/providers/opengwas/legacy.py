@@ -452,7 +452,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             snapshot = load_snapshot(current_inputs(args.config))
             record = legacy_inputs.place_reviewed_rows(
                 args.origins, args.config.parent, splice_ids(snapshot),
-                screen=snapshot.tables["effect-scale-screen.tsv"], config=args.config)
+                screen=snapshot.tables["effect-scale-screen.tsv"], config=args.config,
+                screen_origin=snapshot.record["files"]["effect-scale-screen.tsv"]["origin"])
             print(yaml.safe_dump(record, sort_keys=False))
         else:
             rows = lacks(args.config, args.store_id, args.registry_root)

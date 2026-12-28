@@ -33,11 +33,11 @@ files:
     rows: 162
     modified: '2026-12-27T12:23:45Z'
   effect-scale-screen.tsv:
-    origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/effect-scale-screen.tsv
-    sha256: afa8d37acaf253dae23ddb8fa33d93631b60b24903fee5b2f336a49aa642adfa
-    bytes: 76403
+    origin: /data/opengwasdb/work/orchestrate/opengwasdb-stores-643/tmp/L1/screens/legacy/effect-scale-screen.tsv
+    sha256: 6c29ec8262553039427169b2ad175cd6b34885c991a17ee0e309d80eab2659a2
+    bytes: 109105
     rows: 385
-    modified: '2026-12-28T09:08:33Z'
+    modified: '2026-12-28T10:05:17Z'
   pmids.tsv:
     origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/pmids.tsv
     sha256: fb4528b6e4b42fe8ca778a1f45b1829958b0018a1b041d8b5c64c64f3a0eda71
