@@ -14,8 +14,11 @@ Analysis the table leaves out is reported, never passed over: on standard error,
 ``excluded-not-dropped.tsv`` beside the rendered increment.
 
 The owner may change the exclusions after the render. So the Increment carries what it was
-rendered under, ``sidecars/reviewed_exclusions.tsv``: each reviewed exclusion of an admitted
-Analysis, the release config that gave it, and whether the Increment drops it or keeps it.
+rendered under: ``sidecars/reviewed_exclusion_configs.tsv``, every release config it consulted,
+whether or not one gave an exclusion it met, and ``sidecars/reviewed_exclusions.tsv``, each
+reviewed exclusion of an admitted Analysis, the release config that gave it, and whether the
+Increment drops it or keeps it. generate-candidate always writes the first; an Increment with
+neither, which it did not render, has nothing to compare.
 ``emit``, ``bundle-check`` and ``publish-increment`` hold an open Increment to the configs as
 they are now (``reviewed_drop_errors``). A withdrawn or changed exclusion, or a new one of an
 admitted Analysis, refuses until the Increment is rendered again.
@@ -36,6 +39,9 @@ REPORT_FILE = "excluded-not-dropped.tsv"
 #: The Increment's record of the reviewed exclusions it was rendered under (increment-local, never folded).
 SIDECAR = "reviewed_exclusions.tsv"
 SIDECAR_COLUMNS = ("analysis_id", "reason", "source", "dropped", "release_config")
+#: Every release config the render consulted for reviewed exclusions, matched or not (#647 review 2).
+CONFIGS_SIDECAR = "reviewed_exclusion_configs.tsv"
+CONFIGS_COLUMNS = ("release_config",)
 #: A drop's reason when a reviewed exclusion made it (`drop_reason`).
 REASON_PREFIX = "reviewed_exclusion: "
 
@@ -138,6 +144,11 @@ def sidecar_text(drops: Drops, exclusions: Mapping[str, ReviewedValue], configs:
     return "\n".join(lines) + "\n"
 
 
+def configs_text(configs: Sequence[str]) -> str:
+    """``sidecars/reviewed_exclusion_configs.tsv``: each release config consulted, always written."""
+    return "\n".join((*CONFIGS_COLUMNS, *sorted(set(configs)))) + "\n"
+
+
 def _admitted_before(b: Any, number: int) -> set[str]:
     """The Analyses the Store admitted before Increment `number`: its own rows, earlier Increments folded in."""
     from ogstores import bundle as bundle_module, increment as increment_module
@@ -151,6 +162,38 @@ def _admitted_before(b: Any, number: int) -> set[str]:
         added = {row["analysis_id"] for row in rows if row.get("exclude_from_build") != "true"}
         admitted = (admitted - {row["analysis_id"] for row in rows}) | added
     return admitted
+
+
+def consulted_configs(inc: Any) -> list[str]:
+    """The release configs an Increment's drops were rendered under: both sidecars' (#647)."""
+    names: set[str] = set()
+    for name, column in ((CONFIGS_SIDECAR, "release_config"), (SIDECAR, "release_config")):
+        path = inc.root / "sidecars" / name
+        if path.is_file():
+            with path.open(newline="", encoding="utf-8") as handle:
+                names |= {row.get(column) or "" for row in csv.DictReader(handle, delimiter="\t")}
+    return sorted(n for n in names if n)
+
+
+def held_files(inc: Any, *, repo_root: Path | None = None) -> dict[str, str]:
+    """What ``reviewed_drop_errors`` judged, by sha256: each consulted config and its exclusions table.
+
+    The publication gate hands these to the publisher, which holds them again under its lock
+    before the marker (#647 review 2): staging takes hours, and the owner may decide meanwhile.
+    """
+    import hashlib
+
+    from manifest_generation import REPO_ROOT
+    from manifest_generation.candidate_workflow import load_candidate_configuration
+
+    root = REPO_ROOT if repo_root is None else repo_root
+    held: dict[str, str] = {}
+    for config in consulted_configs(inc):
+        named = Path(config) if Path(config).is_absolute() else root / config
+        files = [named, load_candidate_configuration(named, root).reviewed_exclusions_path]
+        for file in (Path(f).resolve() for f in files if f is not None):
+            held[str(file)] = hashlib.sha256(file.read_bytes()).hexdigest()
+    return held
 
 
 def reviewed_drop_errors(b: Any, inc: Any, *, repo_root: Path | None = None) -> list[str]:
@@ -171,18 +214,31 @@ def reviewed_drop_errors(b: Any, inc: Any, *, repo_root: Path | None = None) -> 
     by_exclusion = sorted(a for a, d in declared.items() if str(d.get("reason") or "").startswith(REASON_PREFIX))
     path = inc.root / "sidecars" / SIDECAR
     again = "render the Increment again before it is emitted, checked or published"
-    if not path.is_file():
-        return ([f"drops {', '.join(by_exclusion[:10])} as reviewed exclusions but carries no sidecars/{SIDECAR} "
-                 f"saying which release config gave them, so they cannot be held to the current ones; {again}"]
-                if by_exclusion else [])
-    with path.open(newline="", encoding="utf-8") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
-        if tuple(reader.fieldnames or ()) != SIDECAR_COLUMNS:
-            return [f"sidecars/{SIDECAR}'s header is not {list(SIDECAR_COLUMNS)}"]
-        recorded = {row["analysis_id"]: row for row in reader}
+    consulted_path = inc.root / "sidecars" / CONFIGS_SIDECAR
+    consulted: set[str] = set()
+    if consulted_path.is_file():
+        with consulted_path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle, delimiter="\t")
+            if tuple(reader.fieldnames or ()) != CONFIGS_COLUMNS:
+                return [f"sidecars/{CONFIGS_SIDECAR}'s header is not {list(CONFIGS_COLUMNS)}"]
+            consulted = {row["release_config"] for row in reader if row["release_config"]}
+    elif path.is_file() or by_exclusion:
+        return [f"carries no sidecars/{CONFIGS_SIDECAR} naming the release configs its drops were rendered under, "
+                f"so they cannot be held to the current ones; {again}"]
+    else:
+        return []  # not rendered by generate-candidate --increment, which always writes the record
+    recorded: dict[str, dict[str, str]] = {}
+    if path.is_file():
+        with path.open(newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle, delimiter="\t")
+            if tuple(reader.fieldnames or ()) != SIDECAR_COLUMNS:
+                return [f"sidecars/{SIDECAR}'s header is not {list(SIDECAR_COLUMNS)}"]
+            recorded = {row["analysis_id"]: row for row in reader}
+    if missing := sorted({row["release_config"] for row in recorded.values()} - consulted) if consulted_path.is_file() else []:
+        return [f"sidecars/{SIDECAR} names release configs sidecars/{CONFIGS_SIDECAR} does not: {', '.join(missing)}"]
     errors: list[str] = []
     tables = []
-    for config in sorted({row["release_config"] for row in recorded.values()}):
+    for config in sorted({row["release_config"] for row in recorded.values()} | consulted):
         named = Path(config)
         try:
             tables.append(load_candidate_configuration(named if named.is_absolute() else root / named,

@@ -96,8 +96,25 @@ def _increment_request(argv: Sequence[str]) -> tuple[list[str], list[str]]:
     paths.require_valid_store_id(args.store_id)
     stale = increment_stale(args.store_id, args.increment, args.artifact_root, args.registry_root,
                             args.resolution_root)
-    return ([f"{args.store_id}'s accepted Increment: {error}" for error in stale],
-            _without_resolution_root(argv))
+    forward = _without_resolution_root(argv)
+    if not stale:
+        for path, sha in sorted(increment_held(
+                args.store_id, args.increment, args.artifact_root, args.registry_root).items()):
+            forward += ["--hold", f"{path}={sha}"]
+    return ([f"{args.store_id}'s accepted Increment: {error}" for error in stale], forward)
+
+
+def increment_held(
+    store_id: str, number: int | None, artifact_root: Path | None, registry_root: Path | None,
+) -> dict[str, str]:
+    """The files the gate judged the Increment's drops by, for the publisher to hold under its lock (#647)."""
+    from manifest_generation.increment_drops import held_files
+
+    if artifact_root is None or registry_root is None or os.path.lexists(paths.publication_marker(store_id, artifact_root)):
+        return {}
+    loaded = bundle.load(store_id, registry_root=registry_root)
+    chosen = increment.open_increment(loaded) if number is None else increment.get(loaded, number)
+    return held_files(chosen) if chosen is not None and chosen.is_open else {}
 
 
 def _without_resolution_root(argv: Sequence[str]) -> list[str]:

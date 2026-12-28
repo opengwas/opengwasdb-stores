@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -554,15 +555,36 @@ def _prepare_under_lock(
             return marker
 
 
+def _require_held(held: dict[str, str]) -> None:
+    """Refuse when a file the gate judged changed since: nothing published, the staged Increment kept."""
+    changed = []
+    for path, expected in sorted(held.items()):
+        try:
+            with Path(path).open("rb") as source:
+                now = hashlib.file_digest(source, "sha256").hexdigest()
+        except OSError as exc:
+            now = f"unreadable ({exc.strerror or exc})"
+        if now != expected:
+            changed.append(f"{path} (sha256 {expected} when the gate checked it, {now} now)")
+    if changed:
+        raise IncrementPublicationRefused(
+            "the reviewed exclusions the gate held this Increment to changed during staging: "
+            + "; ".join(changed) + ". Nothing was published, and the staged Increment is kept: run the same "
+            "command again, and its gate names what changed and whether the Increment must be rendered again.")
+
+
 def publish_increment(
     store_id: str, number: int, *, artifact_root: Path, registry_root: Path,
     accepted_content_sha256: str, expected_splice: dict[str, Any] | None = None,
-    expected_records: dict[str, str] | None = None,
+    expected_records: dict[str, str] | None = None, held: dict[str, str] | None = None,
 ) -> dict:
     """Verify and publish a completed Increment on explicit isolated roots.
 
     Recovery uses the same lock and needs only the marker and its prepared
     payload. The caller can pin the staged Step Record across the lock gap.
+    `held` is what the publication gate judged the Increment by, path to
+    sha256 (#647 review 2): each file is read again under the lock, before
+    the marker, and a change refuses with the staged Increment kept.
     """
     paths.require_valid_store_id(store_id)
     if type(number) is not int or not 1 <= number <= 9999:
@@ -581,6 +603,7 @@ def publish_increment(
             if pending["increment"]["accepted_content_sha256"] != accepted_content_sha256:
                 raise IncrementPublicationRefused("the recovered publication belongs to another accepted Increment digest")
             return pending
+        _require_held(held or {})
         b = bundle.load(store_id, registry_root=registry)
         check_target(b.root, registry)
         _prepare_under_lock(

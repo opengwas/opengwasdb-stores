@@ -195,7 +195,7 @@ REDISTRIBUTION_KEYS: tuple[str, ...] = ("terms", "url", "read_on", "status")
 INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({
     "source_readiness.tsv", SOURCE_COLLECTIONS_SIDECAR,
     # The reviewed exclusions the drops were rendered under (manifest_generation.increment_drops, #647).
-    "reviewed_exclusions.tsv",
+    "reviewed_exclusions.tsv", "reviewed_exclusion_configs.tsv",
 })
 #: The record of the repaired copies the rows read (#643): an increment carries a row for each of
 #: its rows that reads one, and only those, so a replacement from an unrepaired source takes its

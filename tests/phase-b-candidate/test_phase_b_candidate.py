@@ -6128,7 +6128,7 @@ class IncrementEndToEndTests(unittest.TestCase):
 
 
     def test_an_exclusion_added_or_a_reported_one_withdrawn_after_the_render_refuses(self) -> None:
-        from manifest_generation import generation_rules
+        from manifest_generation import generation_rules, render_gate
 
         def bundle_check() -> list[str]:
             loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
@@ -6136,10 +6136,47 @@ class IncrementEndToEndTests(unittest.TestCase):
                 loaded, registry_root=self.fixture.registry_root, unchecked=[]))
 
         first, second = self.EXCLUDED.splitlines(keepends=True)
+        # Rendered under no applicable exclusion at all, the Increment still records the config it
+        # consulted, so the owner's first exclusion of a published row refuses at every gate.
+        self.exclude("")
+        result = self.increment(self.ADDED)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        consulted = self.bundle_dir / "increments" / "0001" / "sidecars" / "reviewed_exclusion_configs.tsv"
+        self.assertEqual(consulted.read_text(encoding="utf-8").splitlines()[0], "release_config")
+        self.assertEqual(len(consulted.read_text(encoding="utf-8").splitlines()), 2)
+        self.assertEqual(bundle_check(), [])
+        self.exclude(first)
+        found = bundle_check()
+        self.assertTrue(any("GCST90000001" in e and "neither drops nor reports" in e for e in found), found)
+        self.assertTrue(any("GCST90000001" in e for e in render_gate.increment_stale(
+            STORE_ID, 1, self.fixture.work_root, self.fixture.registry_root, None)))
+        rendered = self.fixture.work_root / STORE_ID / "increment" / "bundle"
+        shutil.rmtree(self.bundle_dir / "increments")
+        emitted = subprocess.run(
+            [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--increment", "--from", str(rendered),
+             "--selection", str(self.selection(self.ADDED)), "--registry-root", str(self.fixture.registry_root)],
+            capture_output=True, text=True, cwd=REPO_ROOT, env={**os.environ, "PYTHONNOUSERSITE": "1"},
+        )
+        self.assertEqual(emitted.returncode, 1, emitted.stdout)
+        self.assertIn("neither drops nor reports", emitted.stderr)
+
         self.exclude(first)
         result = self.increment(self.ADDED, *self.ERRATUM)
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(bundle_check(), [])
+        # The gate pins what it judged, so publication can check it again under its lock: the
+        # consulted release config and its exclusions table, each by sha256 (#647 review 2).
+        handed: list[list[str]] = []
+        self.fixture.work_root.mkdir(parents=True, exist_ok=True)
+        self.assertEqual(render_gate.main(
+            ["publish-increment", STORE_ID, "--artifact-root", str(self.fixture.work_root),
+             "--registry-root", str(self.fixture.registry_root)],
+            hand_over=lambda route, argv: handed.append(list(argv)) or 0), 0)
+        held = [handed[0][i + 1] for i, token in enumerate(handed[0]) if token == "--hold"]
+        table = Path(self._tmp.name) / "reviewed-exclusions.tsv"
+        self.assertEqual(sorted(held), sorted(
+            f"{path.resolve()}={hashlib.sha256(path.read_bytes()).hexdigest()}"
+            for path in (self.fixture.config_path, table)))
         self.exclude(first + second)
         found = bundle_check()
         self.assertTrue(any("GCST90000002" in e and "neither drops nor reports" in e for e in found), found)
@@ -6203,6 +6240,30 @@ class IncrementEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         rows = {r["analysis_id"]: r["license"] for r in _read_tsv(self.bundle_dir / "increments" / "0001" / "analyses.tsv")}
         self.assertEqual(rows, {"GCST90000004": "CC0-1.0", "GCST90000005": "EMBL-EBI-Terms-of-Use"})
+
+    def test_a_checkout_whose_bundle_is_not_the_staged_stores_refuses_before_it_renders(self) -> None:
+        """After publish-correction the checkout must hold the corrected bundle (#647 review 2).
+
+        The Store at --artifact-root must be the release the bundle's Validation Record names;
+        otherwise generation refuses before resolving, naming both, not at the source record.
+        """
+        record = yaml.safe_load((self.bundle_dir / "validation.yaml").read_text(encoding="utf-8"))
+        record["observed"]["release_id"] = "published-release"
+        (self.bundle_dir / "validation.yaml").write_text(yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
+        observed = record["observed"]
+        artifacts = Path(self._tmp.name) / "staged-artifacts"
+        manifest = artifacts / STORE_ID / "store.opengwasdb" / "manifest.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"store_id": STORE_ID, "release_id": "rescaled-after-correction"}))
+        result = self.increment(self.ADDED, "--artifact-root", str(artifacts))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("rescaled-after-correction", result.stderr)
+        self.assertIn(str(observed["release_id"]), result.stderr)
+        self.assertIn("publish-correction", result.stderr)
+        self.assertFalse((self.bundle_dir / "increments").exists())
+        manifest.write_text(json.dumps({"store_id": STORE_ID, "release_id": observed["release_id"]}))
+        result = self.increment(self.ADDED, "--artifact-root", str(artifacts))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
 
     def test_it_runs_only_under_the_bundles_own_release_config(self) -> None:
         other = Path(self._tmp.name) / "other-config.yaml"

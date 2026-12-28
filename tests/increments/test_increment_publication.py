@@ -397,6 +397,30 @@ class TestIncrementPublication(unittest.TestCase):
         self.assertIsNotNone(register.load_publication_marker(STORE_ID, self.root))
         self.assertEqual(self.sidecar.read_text(encoding="utf-8"), "changed outside transaction")
 
+    def test_a_file_the_gate_held_that_changed_during_staging_refuses_and_keeps_the_stage(self) -> None:
+        """The reviewed exclusions are checked again under the publication lock, before the marker (#647 review 2).
+
+        The gate pins the release configs and exclusion tables it judged; staging takes hours, so
+        publication holds them again. A change refuses, names the file, and keeps the staged copy.
+        """
+        import hashlib
+
+        table = self.root.parent / "reviewed-exclusions.tsv"
+        table.write_text("analysis_id\tsource\treason\n", encoding="utf-8")
+        pinned = {str(table): hashlib.sha256(table.read_bytes()).hexdigest()}
+        table.write_text("analysis_id\tsource\treason\nA1\towner\tremove: withdrawn\n", encoding="utf-8")
+        staged = paths.partial_store_path(STORE_ID, self.root)
+        with self.assertRaisesRegex(IncrementPublicationRefused, f"changed during staging: {table}.*the staged Increment is kept"):
+            publish_increment(STORE_ID, self.number, artifact_root=self.root, registry_root=self.registry,
+                              accepted_content_sha256=self.digest, held=pinned)
+        self.assertIsNone(register.load_publication_marker(STORE_ID, self.root))
+        self.assertTrue(staged.is_dir())
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
+        pinned[str(table)] = hashlib.sha256(table.read_bytes()).hexdigest()
+        publish_increment(STORE_ID, self.number, artifact_root=self.root, registry_root=self.registry,
+                          accepted_content_sha256=self.digest, held=pinned)
+        self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "candidate")
+
     def test_no_exchange_support_leaves_no_marker_or_live_changes(self) -> None:
         with patch("ogstores.directory_exchange.exchange", return_value=False):
             with self.assertRaisesRegex(IncrementPublicationRefused, "does not support atomic"):

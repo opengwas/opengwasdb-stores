@@ -215,6 +215,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--resolver", default=DEFAULT_RESOLVER_BIN, help=argparse.SUPPRESS)
     parser.add_argument("--repo-root", default=str(REPO_ROOT))
     parser.add_argument("--registry-root", help="registry stores/ directory (default: <repo>/stores)")
+    parser.add_argument("--artifact-root",
+                        help="with --increment: the Artifact Root whose Store the bundle must describe "
+                             "(default: OPENGWASDB_ARTIFACT_ROOT, else ogstores.yaml)")
     parser.add_argument("--work-root", help="run manifest/logs/receipt root (default: config output.work_root)")
     parser.add_argument(
         "--resolution-root",
@@ -563,6 +566,33 @@ def _recorded_config(b: bundle_module.Bundle) -> str | None:
     return None
 
 
+def require_bundle_describes_store(pipeline: Pipeline, b: bundle_module.Bundle) -> None:
+    """The Store at the Artifact Root is the release the bundle's Validation Record names (#647 review 2).
+
+    A `publish-correction` gives the Store a new release and writes the corrected bundle in the
+    checkout it ran from; a checkout from before it renders against the old rows. Read from the
+    Store's own `manifest.json`, without the engine; a host with no Store there is not compared.
+    """
+    from ogstores import paths as paths_module
+
+    root = Path(pipeline.args.artifact_root) if pipeline.args.artifact_root else paths_module.artifact_root(
+        repo_root=pipeline.repo_root)
+    manifest = paths_module.store_path(pipeline.store_id, root) / "manifest.json"
+    try:
+        store_release = json.loads(manifest.read_text(encoding="utf-8")).get("release_id")
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, AttributeError) as exc:
+        raise CandidateError(f"{pipeline.store_id}: the Store's {manifest} cannot be read: {exc}") from exc
+    described = (b.validation.get("observed") or {}).get("release_id") if isinstance(b.validation, dict) else None
+    if store_release != described:
+        raise CandidateError(
+            f"{pipeline.store_id}: the Store at {manifest.parent} is release {store_release!r}, and this checkout's "
+            f"bundle describes {described!r}. After a publish-correction the checkout must hold the corrected "
+            "bundle: check out the revision the correction committed, or name the Artifact Root it was published "
+            "into. Nothing was rendered.")
+
+
 def require_bundle_release_config(pipeline: Pipeline) -> None:
     """An increment runs under its bundle's own release config and resolver settings (ADR 0045 §3)."""
     b = bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root)
@@ -581,6 +611,7 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
             f"{pipeline.store_id}: --config {pipeline.args.config} is not the bundle's own release config, "
             f"{recorded}; an increment runs under the config its bundle was emitted with"
         )
+    require_bundle_describes_store(pipeline, b)
     bundle_receipt = destination_receipt(pipeline, b)
     if not bundle_module.shared_hybrid_ancestry(b) and not pipeline.args.collection_config:
         # One Source Collection: the bundle's, by identity, not by the config's path (review round 2).
@@ -718,15 +749,17 @@ def declared_drops(pipeline: Pipeline) -> tuple[dict, ...]:
             f"({', '.join(d['analysis_id'] for d in found.drops[:10])}); each is a defect, so give "
             "--erratum-issue and --erratum-text")
     increment_drops.write_report(found, pipeline.run_root / increment_drops.REPORT_FILE)
-    sources = {}
+    sources, consulted = {}, []
     for config in configs:
         named = Path(config.base.path)
         relative = named.relative_to(pipeline.repo_root) if named.is_relative_to(pipeline.repo_root) else named
+        consulted.append(str(relative))
         for analysis_id in config.reviewed_exclusions:
             sources.setdefault(analysis_id, str(relative))
     exclusions = increment_drops.merged_exclusions([c.reviewed_exclusions for c in configs])
     text = increment_drops.sidecar_text(found, exclusions, sources)
-    pipeline.drop_sidecars = {increment_drops.SIDECAR: text} if text else {}
+    pipeline.drop_sidecars = {increment_drops.CONFIGS_SIDECAR: increment_drops.configs_text(consulted),
+                              **({increment_drops.SIDECAR: text} if text else {})}
     if found.kept:
         print(f"WARNING: {pipeline.store_id}: {len(found.kept)} published Analyses the owner excluded are not "
               f"dropped by this increment: {', '.join(a for a, _ in found.kept)} "

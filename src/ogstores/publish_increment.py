@@ -168,6 +168,7 @@ def _dry_run(store_id: str, number: int | None, root: Path, registry: Path) -> N
 
 def _publish(
     store_id: str, number: int | None, root: Path, registry: Path, private: release.ReleaseLocks,
+    held: dict[str, str] | None = None,
 ) -> None:
     from ogstores.increment_publication import publish_increment
 
@@ -196,11 +197,21 @@ def _publish(
     publish_increment(
         store_id, number, artifact_root=root, registry_root=registry,
         accepted_content_sha256=accepted, expected_splice=splice,
-        expected_records=staged_record_digests(store_id, number, root),
+        expected_records=staged_record_digests(store_id, number, root), held=held,
     )
     with _release_lock(store_id, root):
         _clean_increment_stores(store_id, number, root)
     print(f"publish-increment: published {store_id} Increment {increment.directory_name(number)}")
+
+
+def _held(values: list[str]) -> dict[str, str]:
+    held: dict[str, str] = {}
+    for value in values:
+        path, _, digest = value.rpartition("=")
+        if not path or len(digest) != 64:
+            raise IncrementExecutionRefused(f"--hold {value!r} is not PATH=SHA256")
+        held[path] = digest
+    return held
 
 
 def _increment_number(value: str) -> int:
@@ -222,6 +233,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--artifact-root", type=Path, default=os.environ.get(paths.ARTIFACT_ROOT_ENV_VAR))
     parser.add_argument("--registry-root", type=Path, default=os.environ.get(run.STAGED_REGISTRY_ROOT_ENV))
+    parser.add_argument("--hold", action="append", default=[], metavar="PATH=SHA256",
+                        help="a file the publication gate judged the Increment by (its release configs and "
+                             "reviewed exclusions), held again under the publication lock before the marker")
     args = parser.parse_args(argv)
     try:
         paths.require_valid_store_id(args.store_id)
@@ -239,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
                 number = args.increment
                 if args.start_afresh:
                     number = start_afresh(args.store_id, number, artifact_root=root, registry_root=registry)
-                _publish(args.store_id, number, root, registry, private)
+                _publish(args.store_id, number, root, registry, private, _held(args.hold))
     except (ValueError, OSError, register.RegisterError, run.StepExecutionError, runtime.RuntimeGuardError,
             engine.EnginePinError, release.ReleaseInProgressError) as exc:
         print(f"publish-increment: {exc}", file=sys.stderr)
