@@ -1240,7 +1240,9 @@ class CommittedTablesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             probe = Path(tmp)
             registry = probe / "stores"
-            shutil.copytree(REPO_ROOT / "stores/OGS-00011", registry / "OGS-00011")
+            # The published bundle only: the splice's own Increment stays open until it is published.
+            shutil.copytree(REPO_ROOT / "stores/OGS-00011", registry / "OGS-00011",
+                            ignore=shutil.ignore_patterns("increments"))
             (probe / derive_effect_scale_decisions.GENERATOR).parent.mkdir(parents=True)
             (probe / derive_effect_scale_decisions.GENERATOR).symlink_to(
                 REPO_ROOT / derive_effect_scale_decisions.GENERATOR, target_is_directory=True)

@@ -1,0 +1,679 @@
+analysis_id	ancestry_reference_id	ancestry_rows_scanned	ancestry_rows_matched	ancestry_reference_rate	variant_reference	rows_scanned	variant_reference_rows_matched	variant_reference_rate	build_eligible_rows	build_eligible_rows_on_variant_reference	build_eligible_rows_off_variant_reference	build_eligible_rate	stop_reason	exclude_from_build
+GCST000612	ref_freqs.hg38.tsv.gz	523390	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	523390	261380	0.499398	0				eof	true
+GCST000679	ref_freqs.hg38.tsv.gz	2532849	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2532849	2519907	0.99489	0				eof	true
+GCST000755	ref_freqs.hg38.tsv.gz	2642399	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2642399	2579973	0.976375	0				eof	true
+GCST000758	ref_freqs.hg38.tsv.gz	2642534	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2642534	2580012	0.97634	0				eof	true
+GCST000759	ref_freqs.hg38.tsv.gz	2642540	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2642540	2580060	0.976356	0				eof	true
+GCST000760	ref_freqs.hg38.tsv.gz	2642385	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2642385	2579955	0.976374	0				eof	true
+GCST001198	ref_freqs.hg38.tsv.gz	472077	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	472077	234824	0.497427	0				eof	true
+GCST001475	ref_freqs.hg38.tsv.gz	2434753	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2434753	2421861	0.994705	0				eof	true
+GCST001592	ref_freqs.hg38.tsv.gz	1279412	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	1279412	1179650	0.922025	0				eof	true
+GCST001790	ref_freqs.hg38.tsv.gz	2529315	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2529315	2467162	0.975427	0				eof	true
+GCST001791	ref_freqs.hg38.tsv.gz	2442656	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2442656	2421466	0.991325	0				eof	true
+GCST002216	ref_freqs.hg38.tsv.gz	2432313	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2432313	2413192	0.992139	0				eof	true
+GCST002221	ref_freqs.hg38.tsv.gz	2439831	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2439831	2419645	0.991726	0				eof	true
+GCST002222	ref_freqs.hg38.tsv.gz	2430636	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2430636	2411906	0.992294	0				eof	true
+GCST002223	ref_freqs.hg38.tsv.gz	2440291	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2440291	2419980	0.991677	0				eof	true
+GCST002245	ref_freqs.hg38.tsv.gz	7053169	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7053169	6937561	0.983609	0				eof	true
+GCST002318	ref_freqs.hg38.tsv.gz	9723398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9723398	8235073	0.846934	0				eof	true
+GCST002783	ref_freqs.hg38.tsv.gz	2555085	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2555085	2503993	0.980004	0				eof	true
+GCST002920	ref_freqs.hg38.tsv.gz	6948709	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6948709	6787762	0.976838	0				eof	true
+GCST003129	ref_freqs.hg38.tsv.gz	1126910	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	1126910	1123279	0.996778	0				eof	true
+GCST003156	ref_freqs.hg38.tsv.gz	7910556	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7910556	7726687	0.976757	0				eof	true
+GCST003367	ref_freqs.hg38.tsv.gz	2473502	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2473502	2444388	0.98823	0				eof	true
+GCST003368	ref_freqs.hg38.tsv.gz	2465733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2465733	2438960	0.989142	0				eof	true
+GCST003658	ref_freqs.hg38.tsv.gz	2423344	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2423344	2417879	0.997745	0				eof	true
+GCST003738	ref_freqs.hg38.tsv.gz	11065072	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11065072	8843211	0.7992	0				eof	true
+GCST003739	ref_freqs.hg38.tsv.gz	12159081	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	12159081	8938446	0.735125	0				eof	true
+GCST003740	ref_freqs.hg38.tsv.gz	11073475	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11073475	8843992	0.798665	0				eof	true
+GCST003766	ref_freqs.hg38.tsv.gz	2268645	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2268645	2266297	0.998965	0				eof	true
+GCST003769	ref_freqs.hg38.tsv.gz	6524032	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6524032	6485298	0.994063	0				eof	true
+GCST003770	ref_freqs.hg38.tsv.gz	6523989	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6523989	6485218	0.994057	0				eof	true
+GCST004074	ref_freqs.hg38.tsv.gz	11514819	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11514819	10234359	0.888799	0				eof	true
+GCST004075	ref_freqs.hg38.tsv.gz	11354618	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11354618	10200012	0.898314	0				eof	true
+GCST004076	ref_freqs.hg38.tsv.gz	12057021	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	12057021	10993969	0.911831	0				eof	true
+GCST004131	ref_freqs.hg38.tsv.gz	9340475	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9340475	7981977	0.854558	0				eof	true
+GCST004132	ref_freqs.hg38.tsv.gz	9177608	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9177608	7943668	0.865549	0				eof	true
+GCST004133	ref_freqs.hg38.tsv.gz	9194625	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9194625	7970209	0.866834	0				eof	true
+GCST004137	ref_freqs.hg38.tsv.gz	11226609	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11226609	10168548	0.905754	0				eof	true
+GCST004296	ref_freqs.hg38.tsv.gz	10765364	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10765364	8467454	0.786546	0				eof	true
+GCST004420	ref_freqs.hg38.tsv.gz	8884706	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8884706	8270890	0.930913	0				eof	true
+GCST004421	ref_freqs.hg38.tsv.gz	8860844	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8860844	8258803	0.932056	0				eof	true
+GCST004422	ref_freqs.hg38.tsv.gz	9107671	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9107671	8262943	0.907251	0				eof	true
+GCST004423	ref_freqs.hg38.tsv.gz	8854003	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8854003	8263833	0.933344	0				eof	true
+GCST004424	ref_freqs.hg38.tsv.gz	9113267	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9113267	8350581	0.91631	0				eof	true
+GCST004425	ref_freqs.hg38.tsv.gz	5802845	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5802845	5741364	0.989405	0				eof	true
+GCST004426	ref_freqs.hg38.tsv.gz	8824435	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8824435	8247819	0.934657	0				eof	true
+GCST004427	ref_freqs.hg38.tsv.gz	9052248	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9052248	8334419	0.920702	0				eof	true
+GCST004428	ref_freqs.hg38.tsv.gz	8896023	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8896023	8272967	0.929962	0				eof	true
+GCST004429	ref_freqs.hg38.tsv.gz	9117179	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9117179	8352230	0.916098	0				eof	true
+GCST004430	ref_freqs.hg38.tsv.gz	8868084	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8868084	8265362	0.932035	0				eof	true
+GCST004431	ref_freqs.hg38.tsv.gz	8846749	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8846749	8256085	0.933234	0				eof	true
+GCST004432	ref_freqs.hg38.tsv.gz	9114358	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9114358	8350366	0.916177	0				eof	true
+GCST004433	ref_freqs.hg38.tsv.gz	9117355	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9117355	8352505	0.916111	0				eof	true
+GCST004434	ref_freqs.hg38.tsv.gz	8842450	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8842450	8251999	0.933225	0				eof	true
+GCST004435	ref_freqs.hg38.tsv.gz	8895969	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8895969	8272198	0.929882	0				eof	true
+GCST004436	ref_freqs.hg38.tsv.gz	8514180	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8514180	8139594	0.956004	0				eof	true
+GCST004437	ref_freqs.hg38.tsv.gz	7036678	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7036678	6953450	0.988172	0				eof	true
+GCST004438	ref_freqs.hg38.tsv.gz	9116126	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9116126	8351392	0.916112	0				eof	true
+GCST004439	ref_freqs.hg38.tsv.gz	9114238	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9114238	8350273	0.916179	0				eof	true
+GCST004440	ref_freqs.hg38.tsv.gz	8892787	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8892787	8269858	0.929951	0				eof	true
+GCST004441	ref_freqs.hg38.tsv.gz	9095767	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9095767	8357065	0.918786	0				eof	true
+GCST004442	ref_freqs.hg38.tsv.gz	9106140	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9106140	8347712	0.916712	0				eof	true
+GCST004443	ref_freqs.hg38.tsv.gz	8861725	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8861725	8261507	0.932268	0				eof	true
+GCST004444	ref_freqs.hg38.tsv.gz	9107213	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9107213	8349444	0.916795	0				eof	true
+GCST004445	ref_freqs.hg38.tsv.gz	8840843	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8840843	8250217	0.933193	0				eof	true
+GCST004446	ref_freqs.hg38.tsv.gz	9110205	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9110205	8348587	0.916399	0				eof	true
+GCST004447	ref_freqs.hg38.tsv.gz	8886191	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8886191	8270204	0.93068	0				eof	true
+GCST004448	ref_freqs.hg38.tsv.gz	9293563	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9293563	8435912	0.907716	0				eof	true
+GCST004449	ref_freqs.hg38.tsv.gz	9116953	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9116953	8352253	0.916123	0				eof	true
+GCST004450	ref_freqs.hg38.tsv.gz	8888982	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8888982	8272311	0.930625	0				eof	true
+GCST004451	ref_freqs.hg38.tsv.gz	9010632	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9010632	8292601	0.920313	0				eof	true
+GCST004452	ref_freqs.hg38.tsv.gz	8776242	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8776242	8224861	0.937173	0				eof	true
+GCST004453	ref_freqs.hg38.tsv.gz	9106925	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9106925	8346624	0.916514	0				eof	true
+GCST004454	ref_freqs.hg38.tsv.gz	8898882	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8898882	8275437	0.929941	0				eof	true
+GCST004455	ref_freqs.hg38.tsv.gz	8836470	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8836470	8253212	0.933994	0				eof	true
+GCST004456	ref_freqs.hg38.tsv.gz	9104982	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9104982	8347454	0.916801	0				eof	true
+GCST004457	ref_freqs.hg38.tsv.gz	8846297	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8846297	8256089	0.933282	0				eof	true
+GCST004458	ref_freqs.hg38.tsv.gz	9108754	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9108754	8348656	0.916553	0				eof	true
+GCST004459	ref_freqs.hg38.tsv.gz	9104761	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9104761	8348050	0.916888	0				eof	true
+GCST004460	ref_freqs.hg38.tsv.gz	9108214	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9108214	8348071	0.916543	0				eof	true
+GCST004692	ref_freqs.hg38.tsv.gz	8003514	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8003514	7856364	0.981614	0				eof	true
+GCST004772	ref_freqs.hg38.tsv.gz	67419	50000	0.741631	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2276761	2265728	0.995154	2276761	2265728	11033	0.995154	eof	
+GCST004901	ref_freqs.hg38.tsv.gz	4987084	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4987084	4964471	0.995466	0				eof	true
+GCST004939	ref_freqs.hg38.tsv.gz	23154790	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23154790	9138316	0.394662	0				eof	true
+GCST004941	ref_freqs.hg38.tsv.gz	23253108	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23253108	9139397	0.39304	0				eof	true
+GCST005047	ref_freqs.hg38.tsv.gz	2914906	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2914906	2744815	0.941648	0				eof	true
+GCST005058	ref_freqs.hg38.tsv.gz	23278369	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23278369	9139882	0.392634	0				eof	true
+GCST005059	ref_freqs.hg38.tsv.gz	23290022	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23290022	9140053	0.392445	0				eof	true
+GCST005060	ref_freqs.hg38.tsv.gz	23235789	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23235789	9139141	0.393322	0				eof	true
+GCST005065	ref_freqs.hg38.tsv.gz	23286722	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23286722	9140005	0.392499	0				eof	true
+GCST005067	ref_freqs.hg38.tsv.gz	23193644	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23193644	9138618	0.394014	0				eof	true
+GCST005068	ref_freqs.hg38.tsv.gz	23284332	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23284332	9140003	0.392539	0				eof	true
+GCST005071	ref_freqs.hg38.tsv.gz	23259272	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23259272	9139730	0.39295	0				eof	true
+GCST005072	ref_freqs.hg38.tsv.gz	23288184	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23288184	9140060	0.392476	0				eof	true
+GCST005073	ref_freqs.hg38.tsv.gz	23264180	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	23264180	9139823	0.392871	0				eof	true
+GCST005074	ref_freqs.hg38.tsv.gz	20901609	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	20901609	9089402	0.434866	0				eof	true
+GCST005178	ref_freqs.hg38.tsv.gz	2423357	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2423357	2417894	0.997746	0				eof	true
+GCST005212	ref_freqs.hg38.tsv.gz	2001256	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2001256	1997028	0.997887	0				eof	true
+GCST005327	ref_freqs.hg38.tsv.gz	95675	50001	0.522613	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9424966	8465638	0.898214	9149204	8389071	760133	0.916918	eof	
+GCST005362	ref_freqs.hg38.tsv.gz	6834702	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6834702	6755523	0.988415	0				eof	true
+GCST005367	ref_freqs.hg38.tsv.gz	2578945	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2578945	2541856	0.985619	0				eof	true
+GCST005522	ref_freqs.hg38.tsv.gz	106739	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	106739	100260	0.939301	0				eof	true
+GCST005523	ref_freqs.hg38.tsv.gz	110233	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	110233	99972	0.906915	0				eof	true
+GCST005527	ref_freqs.hg38.tsv.gz	155136	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	155136	123106	0.793536	0				eof	true
+GCST005528	ref_freqs.hg38.tsv.gz	118308	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	118308	65641	0.554831	0				eof	true
+GCST005529	ref_freqs.hg38.tsv.gz	114875	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	114875	54913	0.478024	0				eof	true
+GCST005531	ref_freqs.hg38.tsv.gz	154861	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	154861	73387	0.473889	0				eof	true
+GCST005536	ref_freqs.hg38.tsv.gz	116211	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	116211	106703	0.918183	0				eof	true
+GCST005538	ref_freqs.hg38.tsv.gz	111752	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	111752	57798	0.517199	0				eof	true
+GCST005540	ref_freqs.hg38.tsv.gz	116338	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	116338	64204	0.551875	0				eof	true
+GCST005543	ref_freqs.hg38.tsv.gz	116337	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	116337	64203	0.551871	0				eof	true
+GCST005569	ref_freqs.hg38.tsv.gz	128852	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	128852	71036	0.551299	0				eof	true
+GCST005581	ref_freqs.hg38.tsv.gz	137449	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	137449	72713	0.529018	0				eof	true
+GCST005626	ref_freqs.hg38.tsv.gz	6738812	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6738812	6705452	0.99505	0				eof	true
+GCST005845	ref_freqs.hg38.tsv.gz	14647816	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14647816	8308081	0.567189	0				eof	true
+GCST005846	ref_freqs.hg38.tsv.gz	14647816	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14647816	8308081	0.567189	0				eof	true
+GCST005847	ref_freqs.hg38.tsv.gz	14647816	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14647816	8308081	0.567189	0				eof	true
+GCST005848	ref_freqs.hg38.tsv.gz	14647816	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14647816	8308081	0.567189	0				eof	true
+GCST005849	ref_freqs.hg38.tsv.gz	14647816	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14647816	8308081	0.567189	0				eof	true
+GCST005850	ref_freqs.hg38.tsv.gz	14647816	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14647816	8308081	0.567189	0				eof	true
+GCST006061	ref_freqs.hg38.tsv.gz	12149076	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	12149076	8224494	0.676965	0				eof	true
+GCST006250	ref_freqs.hg38.tsv.gz	9294801	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9294801	7583295	0.815864	0				eof	true
+GCST006407	ref_freqs.hg38.tsv.gz	3835825	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3835825	3814658	0.994482	0				eof	true
+GCST006478	ref_freqs.hg38.tsv.gz	10846803	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10846803	7590016	0.699747	0				eof	true
+GCST006862	ref_freqs.hg38.tsv.gz	2001256	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2001256	1997028	0.997887	0				eof	true
+GCST007518	ref_freqs.hg38.tsv.gz	190436	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	190436	56660	0.297528	0				eof	true
+GCST007857	ref_freqs.hg38.tsv.gz	104190	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	104190	39869	0.382657	0				eof	true
+GCST007858	ref_freqs.hg38.tsv.gz	105912	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	105912	39869	0.376435	0				eof	true
+GCST008225	ref_freqs.hg38.tsv.gz	6567070	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6567070	6464383	0.984363	0				eof	true
+GCST008396	ref_freqs.hg38.tsv.gz	66299	50000	0.754159	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	2303003	2299585	0.998516	2303003	2299585	3418	0.998516	eof	
+GCST009541	ref_freqs.hg38.tsv.gz	7815060	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7815060	7769108	0.99412	0				eof	true
+GCST009722	ref_freqs.hg38.tsv.gz	8002028	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8002028	7925941	0.990492	0				eof	true
+GCST009760	ref_freqs.hg38.tsv.gz	9771739	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9771739	8679074	0.888181	0				eof	true
+GCST009979	ref_freqs.hg38.tsv.gz	87494	50000	0.571468	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7789530	7660416	0.983425	7764686	7654054	110632	0.985752	eof	
+GCST009980	ref_freqs.hg38.tsv.gz	87491	50000	0.571487	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7789530	7660416	0.983425	7764884	7654261	110623	0.985753	eof	
+GCST009981	ref_freqs.hg38.tsv.gz	87531	50000	0.571226	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7789530	7660416	0.983425	7764301	7653942	110359	0.985786	eof	
+GCST009982	ref_freqs.hg38.tsv.gz	87521	50000	0.571291	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7789530	7660416	0.983425	7764357	7653936	110421	0.985778	eof	
+GCST009983	ref_freqs.hg38.tsv.gz	87498	50000	0.571442	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7789530	7660416	0.983425	7763703	7653595	110108	0.985818	eof	
+GCST009984	ref_freqs.hg38.tsv.gz	87531	50000	0.571226	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7789530	7660416	0.983425	7764301	7653942	110359	0.985786	eof	
+GCST010004	ref_freqs.hg38.tsv.gz	3887923	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3887923	3883553	0.998876	0				eof	true
+GCST010005	ref_freqs.hg38.tsv.gz	5340131	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5340131	5333151	0.998693	0				eof	true
+GCST011833	ref_freqs.hg38.tsv.gz	6021331	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6021331	5973841	0.992113	0				eof	true
+GCST011834	ref_freqs.hg38.tsv.gz	6037212	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6037212	5987750	0.991807	0				eof	true
+GCST012597	ref_freqs.hg38.tsv.gz	6810458	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6810458	6734231	0.988807	0				eof	true
+GCST90000014	ref_freqs.hg38.tsv.gz	12864258	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	12864258	8284223	0.643972	0				eof	true
+GCST90000015	ref_freqs.hg38.tsv.gz	14580738	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14580738	8362773	0.573549	0				eof	true
+GCST90000045	ref_freqs.hg38.tsv.gz	16562850	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	16562850	9011549	0.544082	0				eof	true
+GCST90000046	ref_freqs.hg38.tsv.gz	16422159	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	16422159	9011227	0.548724	0				eof	true
+GCST90000047	ref_freqs.hg38.tsv.gz	16512319	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	16512319	9011529	0.545746	0				eof	true
+GCST90000048	ref_freqs.hg38.tsv.gz	10811853	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10811853	8803296	0.814226	0				eof	true
+GCST90000049	ref_freqs.hg38.tsv.gz	9466788	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9466788	8521774	0.900176	0				eof	true
+GCST90000050	ref_freqs.hg38.tsv.gz	9743885	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9743885	8620507	0.884709	0				eof	true
+GCST90000255	ref_freqs.hg38.tsv.gz	7761889	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7761889	7625915	0.982482	0				eof	true
+GCST90000256	ref_freqs.hg38.tsv.gz	7761573	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7761573	7625668	0.98249	0				eof	true
+GCST90000437	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000438	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000439	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000440	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000441	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000442	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000443	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000444	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000445	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000446	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000447	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000448	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000449	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000450	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000451	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000452	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000453	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000454	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000455	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000456	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000457	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000458	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000459	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000460	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000461	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000462	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000463	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000464	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000465	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000466	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000467	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000468	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000469	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000470	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000471	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000472	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000473	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000474	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000475	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000476	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000477	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000478	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000479	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000480	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000481	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000482	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000483	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000484	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000485	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000486	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000487	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000488	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000489	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000490	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000491	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000492	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000493	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000494	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000495	ref_freqs.hg38.tsv.gz	7888180	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7888180	7609623	0.964687	0				eof	true
+GCST90000496	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000497	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000498	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000499	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000500	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000501	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000502	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000503	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000504	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000505	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000506	ref_freqs.hg38.tsv.gz	7903052	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7903052	7616277	0.963713	0				eof	true
+GCST90000512	ref_freqs.hg38.tsv.gz	14627440	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14627440	8542223	0.583986	0				eof	true
+GCST90000513	ref_freqs.hg38.tsv.gz	16260746	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	16260746	15835312	0.973837	0				eof	true
+GCST90000529	ref_freqs.hg38.tsv.gz	7743037	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7743037	7589044	0.980112	0				eof	true
+GCST90002232	ref_freqs.hg38.tsv.gz	339052	50000	0.14747	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	31136579	9506135	0.305304	9956293	8668069	1288224	0.870612	eof	
+GCST90002244	ref_freqs.hg38.tsv.gz	335569	50000	0.149001	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	30817670	9505247	0.308435	9953958	8667387	1286571	0.870748	eof	
+GCST90002409	ref_freqs.hg38.tsv.gz	8221525	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8221525	7968627	0.96924	0				eof	true
+GCST90011766	ref_freqs.hg38.tsv.gz	13841023	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	13841023	9583517	0.692399	0				eof	true
+GCST90011767	ref_freqs.hg38.tsv.gz	12582278	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	12582278	9124153	0.725159	0				eof	true
+GCST90011770	ref_freqs.hg38.tsv.gz	14217501	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14217501	9601180	0.675307	0				eof	true
+GCST90011885	ref_freqs.hg38.tsv.gz	6723935	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6723935	6690669	0.995053	0				eof	true
+GCST90012115	ref_freqs.hg38.tsv.gz	10862412	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10862412	8036709	0.739864	0				eof	true
+GCST90013411	ref_freqs.hg38.tsv.gz	8880586	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8880586	8305363	0.935227	0				eof	true
+GCST90013414	ref_freqs.hg38.tsv.gz	4264722	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4264722	4245591	0.995514	0				eof	true
+GCST90013445	ref_freqs.hg38.tsv.gz	703290	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	703290	346310	0.492414	0				eof	true
+GCST90013446	ref_freqs.hg38.tsv.gz	335711	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	335711	312599	0.931155	0				eof	true
+GCST90013658	ref_freqs.hg38.tsv.gz	7300672	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7300672	7249471	0.992987	0				eof	true
+GCST90014054	ref_freqs.hg38.tsv.gz	15807933	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	15807933	8583350	0.542977	0				eof	true
+GCST90014122	ref_freqs.hg38.tsv.gz	6932335	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6932335	6918621	0.998022	0				eof	true
+GCST90014287	ref_freqs.hg38.tsv.gz	85862	50000	0.58233	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7567988	7497645	0.990705	7567979	7497644	70335	0.990706	eof	
+GCST90014426	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014427	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014428	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014429	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014430	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014431	ref_freqs.hg38.tsv.gz	89287	50004	0.560037	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9037859	8668992	0.959186	9015697	8668286	347411	0.961466	eof	
+GCST90014432	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014433	ref_freqs.hg38.tsv.gz	89287	50004	0.560037	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9037859	8668992	0.959186	9015697	8668286	347411	0.961466	eof	
+GCST90014434	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014435	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014436	ref_freqs.hg38.tsv.gz	57516	50000	0.869323	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	1196244	1186076	0.9915	1192845	1185971	6874	0.994237	eof	
+GCST90014437	ref_freqs.hg38.tsv.gz	57516	50000	0.869323	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	1196244	1186076	0.9915	1192845	1185971	6874	0.994237	eof	
+GCST90014438	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014439	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014440	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014441	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014442	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014443	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014444	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014445	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014446	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014447	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014448	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014449	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014450	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014451	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014452	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014453	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014454	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014455	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014456	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014457	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014458	ref_freqs.hg38.tsv.gz	89287	50004	0.560037	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9037859	8668992	0.959186	9015697	8668286	347411	0.961466	eof	
+GCST90014459	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014460	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014461	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014462	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014463	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014464	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90014465	ref_freqs.hg38.tsv.gz	89389	50004	0.559398	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9019332	8653787	0.959471	8997287	8653090	344197	0.961744	eof	
+GCST90016586	ref_freqs.hg38.tsv.gz	8714695	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8714695	8395867	0.963415	0				eof	true
+GCST90016587	ref_freqs.hg38.tsv.gz	8714695	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8714695	8395867	0.963415	0				eof	true
+GCST90016588	ref_freqs.hg38.tsv.gz	8714695	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8714695	8395867	0.963415	0				eof	true
+GCST90016589	ref_freqs.hg38.tsv.gz	8714695	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8714695	8395867	0.963415	0				eof	true
+GCST90016591	ref_freqs.hg38.tsv.gz	8714693	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8714693	8395867	0.963415	0				eof	true
+GCST90016592	ref_freqs.hg38.tsv.gz	8714693	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8714693	8395867	0.963415	0				eof	true
+GCST90016593	ref_freqs.hg38.tsv.gz	8714693	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8714693	8395867	0.963415	0				eof	true
+GCST90016594	ref_freqs.hg38.tsv.gz	8714693	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8714693	8395867	0.963415	0				eof	true
+GCST90019016	ref_freqs.hg38.tsv.gz	8039812	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8039812	7939495	0.987522	0				eof	true
+GCST90019017	ref_freqs.hg38.tsv.gz	7976774	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7976774	7873771	0.987087	0				eof	true
+GCST90019492	ref_freqs.hg38.tsv.gz	9183968	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183968	8849910	0.963626	0				eof	true
+GCST90019493	ref_freqs.hg38.tsv.gz	9183467	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183467	8849653	0.963651	0				eof	true
+GCST90019494	ref_freqs.hg38.tsv.gz	9183975	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183975	8849909	0.963625	0				eof	true
+GCST90019495	ref_freqs.hg38.tsv.gz	9183730	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183730	8849920	0.963652	0				eof	true
+GCST90019496	ref_freqs.hg38.tsv.gz	9183663	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183663	8849634	0.963628	0				eof	true
+GCST90019497	ref_freqs.hg38.tsv.gz	9183964	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183964	8849912	0.963627	0				eof	true
+GCST90019498	ref_freqs.hg38.tsv.gz	9183972	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183972	8849914	0.963626	0				eof	true
+GCST90019499	ref_freqs.hg38.tsv.gz	9183971	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183971	8849912	0.963626	0				eof	true
+GCST90019500	ref_freqs.hg38.tsv.gz	9183749	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183749	8849921	0.96365	0				eof	true
+GCST90019501	ref_freqs.hg38.tsv.gz	9183968	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183968	8849906	0.963626	0				eof	true
+GCST90019502	ref_freqs.hg38.tsv.gz	9183975	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183975	8849909	0.963625	0				eof	true
+GCST90019503	ref_freqs.hg38.tsv.gz	9183901	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183901	8849916	0.963634	0				eof	true
+GCST90019504	ref_freqs.hg38.tsv.gz	9183968	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183968	8849910	0.963626	0				eof	true
+GCST90019505	ref_freqs.hg38.tsv.gz	9183480	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183480	8849886	0.963675	0				eof	true
+GCST90019506	ref_freqs.hg38.tsv.gz	9183975	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183975	8849909	0.963625	0				eof	true
+GCST90019507	ref_freqs.hg38.tsv.gz	9183678	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183678	8849636	0.963627	0				eof	true
+GCST90019508	ref_freqs.hg38.tsv.gz	9183749	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183749	8849924	0.96365	0				eof	true
+GCST90019509	ref_freqs.hg38.tsv.gz	9183798	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183798	8849894	0.963642	0				eof	true
+GCST90019510	ref_freqs.hg38.tsv.gz	9183753	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183753	8849923	0.96365	0				eof	true
+GCST90019511	ref_freqs.hg38.tsv.gz	9183973	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183973	8849917	0.963626	0				eof	true
+GCST90019512	ref_freqs.hg38.tsv.gz	9183970	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183970	8849907	0.963625	0				eof	true
+GCST90019513	ref_freqs.hg38.tsv.gz	9183328	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183328	8849867	0.963688	0				eof	true
+GCST90019514	ref_freqs.hg38.tsv.gz	9178455	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9178455	8849835	0.964197	0				eof	true
+GCST90019515	ref_freqs.hg38.tsv.gz	9183758	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183758	8849922	0.963649	0				eof	true
+GCST90019516	ref_freqs.hg38.tsv.gz	9183768	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183768	8849930	0.963649	0				eof	true
+GCST90019517	ref_freqs.hg38.tsv.gz	9183909	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183909	8849930	0.963634	0				eof	true
+GCST90019518	ref_freqs.hg38.tsv.gz	9183749	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183749	8849930	0.963651	0				eof	true
+GCST90019519	ref_freqs.hg38.tsv.gz	9183585	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183585	8849638	0.963637	0				eof	true
+GCST90019520	ref_freqs.hg38.tsv.gz	9183694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183694	8849916	0.963655	0				eof	true
+GCST90019521	ref_freqs.hg38.tsv.gz	9183985	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183985	8849924	0.963626	0				eof	true
+GCST90019522	ref_freqs.hg38.tsv.gz	9183762	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183762	8849926	0.963649	0				eof	true
+GCST90019523	ref_freqs.hg38.tsv.gz	9183971	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183971	8849910	0.963626	0				eof	true
+GCST90019524	ref_freqs.hg38.tsv.gz	9183969	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183969	8849907	0.963626	0				eof	true
+GCST90019525	ref_freqs.hg38.tsv.gz	9183972	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183972	8849909	0.963625	0				eof	true
+GCST90019526	ref_freqs.hg38.tsv.gz	9183861	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9183861	8849914	0.963638	0				eof	true
+GCST90020034	ref_freqs.hg38.tsv.gz	836774	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	836774	835809	0.998847	0				eof	true
+GCST90020035	ref_freqs.hg38.tsv.gz	836722	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	836722	835800	0.998898	0				eof	true
+GCST90020165	ref_freqs.hg38.tsv.gz	7336253	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7336253	7219724	0.984116	0				eof	true
+GCST90020166	ref_freqs.hg38.tsv.gz	7330038	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7330038	7213602	0.984115	0				eof	true
+GCST90020167	ref_freqs.hg38.tsv.gz	7336004	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7336004	7219526	0.984122	0				eof	true
+GCST90020168	ref_freqs.hg38.tsv.gz	7336004	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7336004	7219526	0.984122	0				eof	true
+GCST90020190	ref_freqs.hg38.tsv.gz	6193171	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6193171	4197959	0.677837	0				eof	true
+GCST90020191	ref_freqs.hg38.tsv.gz	6193171	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6193171	4197959	0.677837	0				eof	true
+GCST90020192	ref_freqs.hg38.tsv.gz	6193171	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6193171	4197959	0.677837	0				eof	true
+GCST90020193	ref_freqs.hg38.tsv.gz	6193171	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6193171	4197959	0.677837	0				eof	true
+GCST90020194	ref_freqs.hg38.tsv.gz	6193171	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6193171	4197959	0.677837	0				eof	true
+GCST90020195	ref_freqs.hg38.tsv.gz	6193171	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6193171	4197959	0.677837	0				eof	true
+GCST90020196	ref_freqs.hg38.tsv.gz	6193171	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6193171	4197959	0.677837	0				eof	true
+GCST90020197	ref_freqs.hg38.tsv.gz	6193171	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6193171	4197959	0.677837	0				eof	true
+GCST90026372	ref_freqs.hg38.tsv.gz	10883294	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10883294	9097072	0.835875	0				eof	true
+GCST90026609	ref_freqs.hg38.tsv.gz	831254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	831254	521873	0.627814	0				eof	true
+GCST90026610	ref_freqs.hg38.tsv.gz	825694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	825694	519072	0.628649	0				eof	true
+GCST90026611	ref_freqs.hg38.tsv.gz	825694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	825694	519072	0.628649	0				eof	true
+GCST90027163	ref_freqs.hg38.tsv.gz	10461362	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10461362	7474732	0.714508	0				eof	true
+GCST90027266	ref_freqs.hg38.tsv.gz	22932741	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	22932741	8523170	0.371659	0				eof	true
+GCST90029070	ref_freqs.hg38.tsv.gz	9970040	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9970040	8602133	0.862798	0				eof	true
+GCST90044700	ref_freqs.hg38.tsv.gz	15591284	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	15591284	8435070	0.541012	0				eof	true
+GCST90044902	ref_freqs.hg38.tsv.gz	21570884	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	21570884	9262960	0.42942	0				eof	true
+GCST90044903	ref_freqs.hg38.tsv.gz	22258555	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	22258555	9584062	0.430579	0				eof	true
+GCST90061440	ref_freqs.hg38.tsv.gz	4661447	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4661447	4312090	0.925054	0				eof	true
+GCST90092003	ref_freqs.hg38.tsv.gz	7532940	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7532940	7454840	0.989632	0				eof	true
+GCST90093074	ref_freqs.hg38.tsv.gz	6070018	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6070018	5925866	0.976252	0				eof	true
+GCST90093075	ref_freqs.hg38.tsv.gz	6070018	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6070018	5925866	0.976252	0				eof	true
+GCST90093076	ref_freqs.hg38.tsv.gz	6070018	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6070018	5925866	0.976252	0				eof	true
+GCST90093077	ref_freqs.hg38.tsv.gz	6070018	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6070018	5925866	0.976252	0				eof	true
+GCST90093078	ref_freqs.hg38.tsv.gz	6070018	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6070018	5925866	0.976252	0				eof	true
+GCST90093079	ref_freqs.hg38.tsv.gz	6070018	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6070018	5925866	0.976252	0				eof	true
+GCST90093080	ref_freqs.hg38.tsv.gz	6070018	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6070018	5925866	0.976252	0				eof	true
+GCST90093081	ref_freqs.hg38.tsv.gz	6070018	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6070018	5925866	0.976252	0				eof	true
+GCST90095079	ref_freqs.hg38.tsv.gz	7106581	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7106581	6924253	0.974344	0				eof	true
+GCST90095080	ref_freqs.hg38.tsv.gz	7097795	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7097795	6915730	0.974349	0				eof	true
+GCST90096892	ref_freqs.hg38.tsv.gz	5736309	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5736309	5545356	0.966712	0				eof	true
+GCST90096893	ref_freqs.hg38.tsv.gz	5745673	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745673	5549470	0.965852	0				eof	true
+GCST90096894	ref_freqs.hg38.tsv.gz	5736320	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5736320	5545356	0.96671	0				eof	true
+GCST90096895	ref_freqs.hg38.tsv.gz	5736326	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5736326	5545356	0.966709	0				eof	true
+GCST90096896	ref_freqs.hg38.tsv.gz	5736326	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5736326	5545356	0.966709	0				eof	true
+GCST90096897	ref_freqs.hg38.tsv.gz	5736326	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5736326	5545356	0.966709	0				eof	true
+GCST90096898	ref_freqs.hg38.tsv.gz	5733661	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5733661	5542780	0.966709	0				eof	true
+GCST90096899	ref_freqs.hg38.tsv.gz	5736307	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5736307	5545356	0.966712	0				eof	true
+GCST90096900	ref_freqs.hg38.tsv.gz	5736326	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5736326	5545356	0.966709	0				eof	true
+GCST90096901	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096902	ref_freqs.hg38.tsv.gz	5745693	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745693	5549470	0.965849	0				eof	true
+GCST90096903	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096904	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096905	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096906	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096907	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096908	ref_freqs.hg38.tsv.gz	5745688	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745688	5549470	0.96585	0				eof	true
+GCST90096909	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096910	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096911	ref_freqs.hg38.tsv.gz	5747336	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5747336	5550295	0.965716	0				eof	true
+GCST90096912	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096913	ref_freqs.hg38.tsv.gz	5745692	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745692	5549470	0.965849	0				eof	true
+GCST90096914	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096915	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096916	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096917	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096918	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096919	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096920	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096921	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096922	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096923	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096924	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096925	ref_freqs.hg38.tsv.gz	5745692	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745692	5549470	0.965849	0				eof	true
+GCST90096926	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096928	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90096929	ref_freqs.hg38.tsv.gz	5745694	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5745694	5549470	0.965849	0				eof	true
+GCST90101825	ref_freqs.hg38.tsv.gz	578139	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	578139	574848	0.994308	0				eof	true
+GCST90101826	ref_freqs.hg38.tsv.gz	578140	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	578140	574849	0.994308	0				eof	true
+GCST90101827	ref_freqs.hg38.tsv.gz	578140	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	578140	574849	0.994308	0				eof	true
+GCST90101828	ref_freqs.hg38.tsv.gz	578140	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	578140	574849	0.994308	0				eof	true
+GCST90101829	ref_freqs.hg38.tsv.gz	578140	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	578140	574849	0.994308	0				eof	true
+GCST90102253	ref_freqs.hg38.tsv.gz	9538189	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9538189	8287924	0.86892	0				eof	true
+GCST90103632	ref_freqs.hg38.tsv.gz	90760	50000	0.550903	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8146678	7821074	0.960032	8146075	7820950	325125	0.960088	eof	
+GCST90103633	ref_freqs.hg38.tsv.gz	87112	50000	0.573974	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8235859	7855087	0.953767	8235043	7855083	379960	0.953861	eof	
+GCST90103634	ref_freqs.hg38.tsv.gz	94549	50000	0.528826	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8821857	8097096	0.917845	8753613	8095092	658521	0.924772	eof	
+GCST90103635	ref_freqs.hg38.tsv.gz	82932	50000	0.602904	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7638443	7552369	0.988731	7632132	7548212	83920	0.989004	eof	
+GCST90104564	ref_freqs.hg38.tsv.gz	12432206	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	12432206	7427457	0.597437	0				eof	true
+GCST90104678	ref_freqs.hg38.tsv.gz	7221917	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7221917	7172517	0.99316	0				eof	true
+GCST90104679	ref_freqs.hg38.tsv.gz	7221917	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7221917	7172517	0.99316	0				eof	true
+GCST90104680	ref_freqs.hg38.tsv.gz	7221917	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7221917	7172517	0.99316	0				eof	true
+GCST90104681	ref_freqs.hg38.tsv.gz	7221917	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7221917	7172517	0.99316	0				eof	true
+GCST90104682	ref_freqs.hg38.tsv.gz	7221917	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7221917	7172517	0.99316	0				eof	true
+GCST90104683	ref_freqs.hg38.tsv.gz	7221918	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7221918	7172518	0.99316	0				eof	true
+GCST90104684	ref_freqs.hg38.tsv.gz	7221918	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7221918	7172518	0.99316	0				eof	true
+GCST90105075	ref_freqs.hg38.tsv.gz	8802999	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8802999	8270920	0.939557	0				eof	true
+GCST90105076	ref_freqs.hg38.tsv.gz	8802575	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8802575	8270562	0.939562	0				eof	true
+GCST90105077	ref_freqs.hg38.tsv.gz	8802575	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8802575	8270562	0.939562	0				eof	true
+GCST90129505	ref_freqs.hg38.tsv.gz	20046824	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	20046824	9270959	0.462465	0				eof	true
+GCST90129599	ref_freqs.hg38.tsv.gz	97986	50212	0.512441	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9556107	8757229	0.916401	9556107	8757229	798878	0.916401	eof	
+GCST90129600	ref_freqs.hg38.tsv.gz	97889	50212	0.512948	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9549274	8763328	0.917696	9549274	8763328	785946	0.917696	eof	
+GCST90132223	ref_freqs.hg38.tsv.gz	12651485	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	12651485	9224893	0.729155	0				eof	true
+GCST90132226	ref_freqs.hg38.tsv.gz	10370960	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10370960	9073031	0.87485	0				eof	true
+GCST90132313	ref_freqs.hg38.tsv.gz	8268274	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8268274	7874792	0.952411	0				eof	true
+GCST90134288	ref_freqs.hg38.tsv.gz	13594742	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	13594742	8387647	0.616977	0				eof	true
+GCST90134327	ref_freqs.hg38.tsv.gz	5506935	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5506935	5453644	0.990323	0				eof	true
+GCST90134433	ref_freqs.hg38.tsv.gz	7524737	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7524737	7480183	0.994079	0				eof	true
+GCST90134599	ref_freqs.hg38.tsv.gz	7904675	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7904675	7529779	0.952573	0				eof	true
+GCST90134600	ref_freqs.hg38.tsv.gz	11586759	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11586759	9105747	0.785875	0				eof	true
+GCST90134601	ref_freqs.hg38.tsv.gz	12031670	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	12031670	9149579	0.760458	0				eof	true
+GCST90134602	ref_freqs.hg38.tsv.gz	13000601	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	13000601	9523248	0.732524	0				eof	true
+GCST90134626	ref_freqs.hg38.tsv.gz	95163	50206	0.527579	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9073947	8474341	0.93392	9073947	8474341	599606	0.93392	eof	
+GCST90134627	ref_freqs.hg38.tsv.gz	94081	50206	0.533647	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8910614	8364451	0.938706	8910614	8364451	546163	0.938706	eof	
+GCST90134628	ref_freqs.hg38.tsv.gz	95348	50206	0.526555	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9112800	8477863	0.930325	9112800	8477863	634937	0.930325	eof	
+GCST90134629	ref_freqs.hg38.tsv.gz	93997	50206	0.534123	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8982303	8418574	0.93724	8982303	8418574	563729	0.93724	eof	
+GCST90134630	ref_freqs.hg38.tsv.gz	95277	50206	0.526948	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9089911	8478567	0.932745	9089911	8478567	611344	0.932745	eof	
+GCST90134631	ref_freqs.hg38.tsv.gz	94133	50206	0.533352	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8917846	8367558	0.938294	8917846	8367558	550288	0.938294	eof	
+GCST90134632	ref_freqs.hg38.tsv.gz	95450	50206	0.525993	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9122580	8486177	0.930239	9122580	8486177	636403	0.930239	eof	
+GCST90134633	ref_freqs.hg38.tsv.gz	93975	50206	0.534248	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8979508	8417166	0.937375	8979508	8417166	562342	0.937375	eof	
+GCST90134661	ref_freqs.hg38.tsv.gz	7490763	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7490763	6522440	0.870731	0				eof	true
+GCST90204167	ref_freqs.hg38.tsv.gz	10801974	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10801974	8419821	0.779471	0				eof	true
+GCST90225499	ref_freqs.hg38.tsv.gz	16564563	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	16564563	9593339	0.579148	0				eof	true
+GCST90225500	ref_freqs.hg38.tsv.gz	16049337	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	16049337	9581020	0.596973	0				eof	true
+GCST90239748	ref_freqs.hg38.tsv.gz	8241666	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8241666	8051760	0.976958	0				eof	true
+GCST90239749	ref_freqs.hg38.tsv.gz	8241666	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8241666	8051760	0.976958	0				eof	true
+GCST90239856	ref_freqs.hg38.tsv.gz	8853439	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8853439	8629448	0.9747	0				eof	true
+GCST90243956	ref_freqs.hg38.tsv.gz	108509	50005	0.460837	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8514461	8283485	0.972873	5339478	5241242	98236	0.981602	eof	
+GCST90244092	ref_freqs.hg38.tsv.gz	602076	50017	0.0830742	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	61945692	10145496	0.16378	12998405	9654970	3343435	0.742781	eof	
+GCST90244093	ref_freqs.hg38.tsv.gz	602012	50017	0.0830831	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	61937589	10145495	0.163802	13004897	9655758	3349139	0.742471	eof	
+GCST90244094	ref_freqs.hg38.tsv.gz	602004	50017	0.0830842	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	61937143	10145494	0.163803	13003605	9655605	3348000	0.742533	eof	
+GCST90244095	ref_freqs.hg38.tsv.gz	478140	50009	0.104591	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	49165152	10030274	0.204012	12229816	9399991	2829825	0.768613	eof	
+GCST90244103	ref_freqs.hg38.tsv.gz	11677617	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11677617	8402152	0.719509	0				eof	true
+GCST90244669	ref_freqs.hg38.tsv.gz	70419	50000	0.710036	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	5889852	5791515	0.983304	5889852	5791515	98337	0.983304	eof	
+GCST90255613	ref_freqs.hg38.tsv.gz	9526499	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9526499	8268447	0.867942	0				eof	true
+GCST90255676	ref_freqs.hg38.tsv.gz	9709079	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9709079	8377259	0.862827	0				eof	true
+GCST90255677	ref_freqs.hg38.tsv.gz	8676518	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8676518	7909677	0.911619	0				eof	true
+GCST90256681	ref_freqs.hg38.tsv.gz	4978007	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4978007	4973711	0.999137	0				eof	true
+GCST90256683	ref_freqs.hg38.tsv.gz	4978007	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4978007	4973711	0.999137	0				eof	true
+GCST90256686	ref_freqs.hg38.tsv.gz	4978007	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4978007	4973711	0.999137	0				eof	true
+GCST90256689	ref_freqs.hg38.tsv.gz	4978007	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4978007	4973711	0.999137	0				eof	true
+GCST90256690	ref_freqs.hg38.tsv.gz	4978007	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4978007	4973711	0.999137	0				eof	true
+GCST90256691	ref_freqs.hg38.tsv.gz	4977799	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4977799	4973503	0.999137	0				eof	true
+GCST90256692	ref_freqs.hg38.tsv.gz	4978007	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4978007	4973711	0.999137	0				eof	true
+GCST90256694	ref_freqs.hg38.tsv.gz	4978007	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4978007	4973711	0.999137	0				eof	true
+GCST90256695	ref_freqs.hg38.tsv.gz	4833528	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4833528	4829380	0.999142	0				eof	true
+GCST90256696	ref_freqs.hg38.tsv.gz	4978007	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	4978007	4973711	0.999137	0				eof	true
+GCST90257015	ref_freqs.hg38.tsv.gz	3526928	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526928	3522221	0.998665	0				eof	true
+GCST90257016	ref_freqs.hg38.tsv.gz	3526928	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526928	3522221	0.998665	0				eof	true
+GCST90257017	ref_freqs.hg38.tsv.gz	3526928	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526928	3522221	0.998665	0				eof	true
+GCST90257018	ref_freqs.hg38.tsv.gz	3490782	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3490782	3486111	0.998662	0				eof	true
+GCST90257019	ref_freqs.hg38.tsv.gz	3522608	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3522608	3517890	0.998661	0				eof	true
+GCST90257020	ref_freqs.hg38.tsv.gz	3522608	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3522608	3517890	0.998661	0				eof	true
+GCST90257021	ref_freqs.hg38.tsv.gz	3520571	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520571	3515867	0.998664	0				eof	true
+GCST90257022	ref_freqs.hg38.tsv.gz	3482743	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3482743	3478096	0.998666	0				eof	true
+GCST90257023	ref_freqs.hg38.tsv.gz	3522416	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3522416	3517691	0.998659	0				eof	true
+GCST90257024	ref_freqs.hg38.tsv.gz	3485681	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3485681	3481025	0.998664	0				eof	true
+GCST90257025	ref_freqs.hg38.tsv.gz	3485681	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3485681	3481025	0.998664	0				eof	true
+GCST90257026	ref_freqs.hg38.tsv.gz	3485614	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3485614	3480961	0.998665	0				eof	true
+GCST90257027	ref_freqs.hg38.tsv.gz	3512604	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3512604	3507926	0.998668	0				eof	true
+GCST90257028	ref_freqs.hg38.tsv.gz	3520305	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520305	3515599	0.998663	0				eof	true
+GCST90257029	ref_freqs.hg38.tsv.gz	3520871	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520871	3516185	0.998669	0				eof	true
+GCST90257030	ref_freqs.hg38.tsv.gz	3525197	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3525197	3520494	0.998666	0				eof	true
+GCST90257031	ref_freqs.hg38.tsv.gz	3480687	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3480687	3476067	0.998673	0				eof	true
+GCST90257032	ref_freqs.hg38.tsv.gz	3522032	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3522032	3517316	0.998661	0				eof	true
+GCST90257033	ref_freqs.hg38.tsv.gz	3520791	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520791	3516083	0.998663	0				eof	true
+GCST90257034	ref_freqs.hg38.tsv.gz	3485072	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3485072	3480435	0.998669	0				eof	true
+GCST90257035	ref_freqs.hg38.tsv.gz	3485072	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3485072	3480435	0.998669	0				eof	true
+GCST90257036	ref_freqs.hg38.tsv.gz	3522325	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3522325	3517603	0.998659	0				eof	true
+GCST90257037	ref_freqs.hg38.tsv.gz	3522325	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3522325	3517603	0.998659	0				eof	true
+GCST90257038	ref_freqs.hg38.tsv.gz	3522325	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3522325	3517603	0.998659	0				eof	true
+GCST90257039	ref_freqs.hg38.tsv.gz	3519987	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3519987	3515284	0.998664	0				eof	true
+GCST90257040	ref_freqs.hg38.tsv.gz	3515950	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3515950	3511276	0.998671	0				eof	true
+GCST90257041	ref_freqs.hg38.tsv.gz	3515950	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3515950	3511276	0.998671	0				eof	true
+GCST90257042	ref_freqs.hg38.tsv.gz	3479438	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3479438	3474778	0.998661	0				eof	true
+GCST90257043	ref_freqs.hg38.tsv.gz	3523549	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3523549	3518856	0.998668	0				eof	true
+GCST90257044	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257045	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257046	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257047	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257048	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257049	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257050	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257051	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257052	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257053	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257054	ref_freqs.hg38.tsv.gz	3526398	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3526398	3521685	0.998664	0				eof	true
+GCST90257055	ref_freqs.hg38.tsv.gz	3487034	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3487034	3482365	0.998661	0				eof	true
+GCST90257056	ref_freqs.hg38.tsv.gz	3481320	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3481320	3476703	0.998674	0				eof	true
+GCST90257057	ref_freqs.hg38.tsv.gz	3485928	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3485928	3481277	0.998666	0				eof	true
+GCST90257058	ref_freqs.hg38.tsv.gz	3485928	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3485928	3481277	0.998666	0				eof	true
+GCST90257059	ref_freqs.hg38.tsv.gz	3520514	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520514	3515792	0.998659	0				eof	true
+GCST90257060	ref_freqs.hg38.tsv.gz	3520809	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520809	3516097	0.998662	0				eof	true
+GCST90257061	ref_freqs.hg38.tsv.gz	3520809	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520809	3516097	0.998662	0				eof	true
+GCST90257062	ref_freqs.hg38.tsv.gz	3520809	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520809	3516097	0.998662	0				eof	true
+GCST90257063	ref_freqs.hg38.tsv.gz	3520809	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520809	3516097	0.998662	0				eof	true
+GCST90257064	ref_freqs.hg38.tsv.gz	3520809	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520809	3516097	0.998662	0				eof	true
+GCST90257065	ref_freqs.hg38.tsv.gz	3474945	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3474945	3470323	0.99867	0				eof	true
+GCST90257066	ref_freqs.hg38.tsv.gz	3521855	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3521855	3517135	0.99866	0				eof	true
+GCST90257067	ref_freqs.hg38.tsv.gz	3521855	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3521855	3517135	0.99866	0				eof	true
+GCST90257068	ref_freqs.hg38.tsv.gz	3520656	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520656	3515950	0.998663	0				eof	true
+GCST90257069	ref_freqs.hg38.tsv.gz	3520656	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520656	3515950	0.998663	0				eof	true
+GCST90257070	ref_freqs.hg38.tsv.gz	3490758	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3490758	3486092	0.998663	0				eof	true
+GCST90257071	ref_freqs.hg38.tsv.gz	3491181	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3491181	3486506	0.998661	0				eof	true
+GCST90257072	ref_freqs.hg38.tsv.gz	3478284	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3478284	3473649	0.998667	0				eof	true
+GCST90257073	ref_freqs.hg38.tsv.gz	3478284	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3478284	3473649	0.998667	0				eof	true
+GCST90257074	ref_freqs.hg38.tsv.gz	3478284	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3478284	3473649	0.998667	0				eof	true
+GCST90257075	ref_freqs.hg38.tsv.gz	3519471	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3519471	3514773	0.998665	0				eof	true
+GCST90257076	ref_freqs.hg38.tsv.gz	3519471	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3519471	3514773	0.998665	0				eof	true
+GCST90257077	ref_freqs.hg38.tsv.gz	3519471	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3519471	3514773	0.998665	0				eof	true
+GCST90257078	ref_freqs.hg38.tsv.gz	3519471	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3519471	3514773	0.998665	0				eof	true
+GCST90257079	ref_freqs.hg38.tsv.gz	3519471	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3519471	3514773	0.998665	0				eof	true
+GCST90257080	ref_freqs.hg38.tsv.gz	3519471	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3519471	3514773	0.998665	0				eof	true
+GCST90257081	ref_freqs.hg38.tsv.gz	3480416	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3480416	3475762	0.998663	0				eof	true
+GCST90257082	ref_freqs.hg38.tsv.gz	3520639	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520639	3515938	0.998665	0				eof	true
+GCST90257083	ref_freqs.hg38.tsv.gz	3520639	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520639	3515938	0.998665	0				eof	true
+GCST90257084	ref_freqs.hg38.tsv.gz	3520633	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520633	3515932	0.998665	0				eof	true
+GCST90257085	ref_freqs.hg38.tsv.gz	3520639	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520639	3515938	0.998665	0				eof	true
+GCST90257086	ref_freqs.hg38.tsv.gz	3522850	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3522850	3518140	0.998663	0				eof	true
+GCST90257087	ref_freqs.hg38.tsv.gz	3525505	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3525505	3520798	0.998665	0				eof	true
+GCST90257088	ref_freqs.hg38.tsv.gz	3481324	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3481324	3476707	0.998674	0				eof	true
+GCST90257089	ref_freqs.hg38.tsv.gz	3481324	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3481324	3476707	0.998674	0				eof	true
+GCST90257090	ref_freqs.hg38.tsv.gz	3490792	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3490792	3486132	0.998665	0				eof	true
+GCST90257091	ref_freqs.hg38.tsv.gz	3477354	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3477354	3472737	0.998672	0				eof	true
+GCST90257092	ref_freqs.hg38.tsv.gz	3477354	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3477354	3472737	0.998672	0				eof	true
+GCST90257093	ref_freqs.hg38.tsv.gz	3521722	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3521722	3517004	0.99866	0				eof	true
+GCST90257094	ref_freqs.hg38.tsv.gz	3521722	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3521722	3517004	0.99866	0				eof	true
+GCST90257095	ref_freqs.hg38.tsv.gz	3489420	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3489420	3484778	0.99867	0				eof	true
+GCST90257096	ref_freqs.hg38.tsv.gz	3519400	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3519400	3514704	0.998666	0				eof	true
+GCST90257097	ref_freqs.hg38.tsv.gz	3491499	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3491499	3486827	0.998662	0				eof	true
+GCST90257098	ref_freqs.hg38.tsv.gz	3491128	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3491128	3486457	0.998662	0				eof	true
+GCST90257099	ref_freqs.hg38.tsv.gz	3511493	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3511493	3506807	0.998666	0				eof	true
+GCST90257100	ref_freqs.hg38.tsv.gz	3478766	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3478766	3474146	0.998672	0				eof	true
+GCST90257101	ref_freqs.hg38.tsv.gz	3520989	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3520989	3516282	0.998663	0				eof	true
+GCST90257102	ref_freqs.hg38.tsv.gz	3479469	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3479469	3474825	0.998665	0				eof	true
+GCST90257103	ref_freqs.hg38.tsv.gz	3479434	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3479434	3474790	0.998665	0				eof	true
+GCST90257104	ref_freqs.hg38.tsv.gz	3478623	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3478623	3473994	0.998669	0				eof	true
+GCST90257105	ref_freqs.hg38.tsv.gz	3521372	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	3521372	3516669	0.998664	0				eof	true
+GCST90264121	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264122	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264123	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264124	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264125	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264126	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264127	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264128	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264129	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264130	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264131	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264132	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264133	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264134	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264135	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264136	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264137	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264138	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264139	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264140	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264141	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264142	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264143	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264144	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264145	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264146	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264147	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264148	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264149	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90264150	ref_freqs.hg38.tsv.gz	8600057	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8600057	8428683	0.980073	0				eof	true
+GCST90267266	ref_freqs.hg38.tsv.gz	7284252	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284252	7257541	0.996333	0				eof	true
+GCST90267267	ref_freqs.hg38.tsv.gz	7284252	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284252	7257541	0.996333	0				eof	true
+GCST90267268	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267269	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267270	ref_freqs.hg38.tsv.gz	7284209	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284209	7257491	0.996332	0				eof	true
+GCST90267272	ref_freqs.hg38.tsv.gz	7284195	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284195	7257517	0.996338	0				eof	true
+GCST90267273	ref_freqs.hg38.tsv.gz	7284195	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284195	7257517	0.996338	0				eof	true
+GCST90267274	ref_freqs.hg38.tsv.gz	7284294	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284294	7257596	0.996335	0				eof	true
+GCST90267275	ref_freqs.hg38.tsv.gz	7284294	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284294	7257596	0.996335	0				eof	true
+GCST90267276	ref_freqs.hg38.tsv.gz	7284285	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284285	7257540	0.996328	0				eof	true
+GCST90267278	ref_freqs.hg38.tsv.gz	7284261	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284261	7257522	0.996329	0				eof	true
+GCST90267279	ref_freqs.hg38.tsv.gz	7284261	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284261	7257522	0.996329	0				eof	true
+GCST90267280	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267281	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267282	ref_freqs.hg38.tsv.gz	7283764	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7283764	7258531	0.996536	0				eof	true
+GCST90267283	ref_freqs.hg38.tsv.gz	7284339	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284339	7257671	0.996339	0				eof	true
+GCST90267284	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267285	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267286	ref_freqs.hg38.tsv.gz	7284233	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284233	7257515	0.996332	0				eof	true
+GCST90267287	ref_freqs.hg38.tsv.gz	7284233	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284233	7257515	0.996332	0				eof	true
+GCST90267288	ref_freqs.hg38.tsv.gz	7284206	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284206	7257503	0.996334	0				eof	true
+GCST90267289	ref_freqs.hg38.tsv.gz	7283631	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7283631	7258363	0.996531	0				eof	true
+GCST90267290	ref_freqs.hg38.tsv.gz	7284262	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284262	7257543	0.996332	0				eof	true
+GCST90267291	ref_freqs.hg38.tsv.gz	7284262	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284262	7257543	0.996332	0				eof	true
+GCST90267292	ref_freqs.hg38.tsv.gz	7284308	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284308	7257597	0.996333	0				eof	true
+GCST90267293	ref_freqs.hg38.tsv.gz	7284308	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284308	7257597	0.996333	0				eof	true
+GCST90267294	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267295	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267296	ref_freqs.hg38.tsv.gz	7284222	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284222	7257527	0.996335	0				eof	true
+GCST90267297	ref_freqs.hg38.tsv.gz	7284222	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284222	7257527	0.996335	0				eof	true
+GCST90267298	ref_freqs.hg38.tsv.gz	7284147	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284147	7257467	0.996337	0				eof	true
+GCST90267299	ref_freqs.hg38.tsv.gz	7284147	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284147	7257467	0.996337	0				eof	true
+GCST90267300	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267301	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267302	ref_freqs.hg38.tsv.gz	7283679	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7283679	7258395	0.996529	0				eof	true
+GCST90267303	ref_freqs.hg38.tsv.gz	7284254	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284254	7257535	0.996332	0				eof	true
+GCST90267304	ref_freqs.hg38.tsv.gz	7284205	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284205	7257550	0.996341	0				eof	true
+GCST90267305	ref_freqs.hg38.tsv.gz	7284205	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284205	7257550	0.996341	0				eof	true
+GCST90267306	ref_freqs.hg38.tsv.gz	7284274	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284274	7257564	0.996333	0				eof	true
+GCST90267307	ref_freqs.hg38.tsv.gz	7284274	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7284274	7257564	0.996333	0				eof	true
+GCST90267347	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267348	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267349	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267350	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267351	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267352	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267353	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267354	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267355	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267356	ref_freqs.hg38.tsv.gz	9033320	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9033320	8368202	0.926371	0				eof	true
+GCST90267358	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267359	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267360	ref_freqs.hg38.tsv.gz	9030733	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9030733	8363314	0.926095	0				eof	true
+GCST90267361	ref_freqs.hg38.tsv.gz	92392	56885	0.615692	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7157142	7136580	0.997127	7157142	7136580	20562	0.997127	eof	
+GCST90267372	ref_freqs.hg38.tsv.gz	8440964	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8440964	8174794	0.968467	0				eof	true
+GCST90295949	ref_freqs.hg38.tsv.gz	112941	50000	0.442709	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11215525	8599421	0.766743	9233174	8430792	802382	0.913098	eof	
+GCST90295950	ref_freqs.hg38.tsv.gz	113009	50000	0.442443	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11210950	8598350	0.76696	9232847	8430244	802603	0.913071	eof	
+GCST90295951	ref_freqs.hg38.tsv.gz	112940	50000	0.442713	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11219577	8600363	0.76655	9233161	8431172	801989	0.91314	eof	
+GCST90295971	ref_freqs.hg38.tsv.gz	99051	50000	0.50479	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9051765	7978277	0.881406	9051765	7978277	1073488	0.881406	eof	
+GCST90308600	ref_freqs.hg38.tsv.gz	184354	50000	0.271217	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	18582592	9214404	0.495862	9859386	8908635	950751	0.903569	eof	
+GCST90308603	ref_freqs.hg38.tsv.gz	176873	50000	0.282689	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	17795592	9228733	0.518597	9879307	8927987	951320	0.903706	eof	
+GCST90435359	ref_freqs.hg38.tsv.gz	88130	50000	0.567344	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8775447	8534645	0.97256	8775447	8534645	240802	0.97256	eof	
+GCST90435362	ref_freqs.hg38.tsv.gz	77934	50000	0.641569	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7501966	7321111	0.975892	7501966	7321111	180855	0.975892	eof	
+GCST90435371	ref_freqs.hg38.tsv.gz	93481	50256	0.537607	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9460564	8803952	0.930595	9460564	8803952	656612	0.930595	eof	
+GCST90435373	ref_freqs.hg38.tsv.gz	92325	50254	0.544316	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9321471	8736847	0.937282	9321471	8736847	584624	0.937282	eof	
+GCST90435374	ref_freqs.hg38.tsv.gz	82114	50271	0.61221	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8106218	7667520	0.945881	8106218	7667520	438698	0.945881	eof	
+GCST90435376	ref_freqs.hg38.tsv.gz	97916	50258	0.513277	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9957650	9121992	0.916079	9957650	9121992	835658	0.916079	eof	
+GCST90472771	ref_freqs.hg38.tsv.gz	11266152	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	11266152	9408411	0.835104	0				eof	true
+GCST90572735	ref_freqs.hg38.tsv.gz	133367	53826	0.403593	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	14173904	11378165	0.802754	12263717	11330190	933527	0.923879	eof	
+GCST90572736	ref_freqs.hg38.tsv.gz	102173	50822	0.497411	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10457109	10071109	0.963087	10457109	10071109	386000	0.963087	eof	
+GCST90572737	ref_freqs.hg38.tsv.gz	101349	50723	0.500479	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	10271469	9943923	0.968111	10271469	9943923	327546	0.968111	eof	
+GCST90652505	ref_freqs.hg38.tsv.gz	6182713	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	6182713	6163788	0.996939	0				eof	true
+GCST90672046	ref_freqs.hg38.tsv.gz	90997	50010	0.549579	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	8238049	7983110	0.969053	8238049	7983110	254939	0.969053	eof	
+GCST90704627	ref_freqs.hg38.tsv.gz	92852	50000	0.538491	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9043787	8844439	0.977957	9012937	8837375	175562	0.980521	eof	
+GCST90704629	ref_freqs.hg38.tsv.gz	92852	50000	0.538491	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9043787	8844439	0.977957	9012937	8837375	175562	0.980521	eof	
+GCST90704630	ref_freqs.hg38.tsv.gz	92852	50000	0.538491	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9043787	8844439	0.977957	9012937	8837375	175562	0.980521	eof	
+GCST90704632	ref_freqs.hg38.tsv.gz	92852	50000	0.538491	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9043787	8844439	0.977957	9012937	8837375	175562	0.980521	eof	
+GCST90704633	ref_freqs.hg38.tsv.gz	92852	50000	0.538491	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9043787	8844439	0.977957	9012937	8837375	175562	0.980521	eof	
+GCST90704638	ref_freqs.hg38.tsv.gz	92852	50000	0.538491	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9043787	8844439	0.977957	9012937	8837375	175562	0.980521	eof	
+GCST90704639	ref_freqs.hg38.tsv.gz	92852	50000	0.538491	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9043787	8844439	0.977957	9012937	8837375	175562	0.980521	eof	
+GCST90704640	ref_freqs.hg38.tsv.gz	92852	50000	0.538491	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9043787	8844439	0.977957	9012937	8837375	175562	0.980521	eof	
+GCST90726396	ref_freqs.hg38.tsv.gz	7190808	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7190808	7043048	0.979452	0				eof	true
+GCST90726397	ref_freqs.hg38.tsv.gz	7191754	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7191754	7043324	0.979361	0				eof	true
+GCST90726398	ref_freqs.hg38.tsv.gz	7241517	0	0	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7241517	7066611	0.975847	0				eof	true
+GCST90827693	ref_freqs.hg38.tsv.gz	96663	50034	0.517613	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9918885	9242007	0.931759	9918885	9242007	676878	0.931759	eof	
+GCST90837378	ref_freqs.hg38.tsv.gz	84989	50000	0.588311	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	7613469	7538218	0.990116	7613469	7538218	75251	0.990116	eof	
+GCST90838684	ref_freqs.hg38.tsv.gz	105267	50000	0.474983	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9500950	7577423	0.797544	9477900	7561942	1915958	0.79785	eof	
+GCST90838685	ref_freqs.hg38.tsv.gz	105267	50000	0.474983	/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz	9500950	7577423	0.797544	9477900	7561942	1915958	0.79785	eof	
