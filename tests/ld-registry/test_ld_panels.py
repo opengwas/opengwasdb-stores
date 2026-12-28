@@ -302,8 +302,8 @@ class TestTypedCounts(PanelCase):
         self.assertIn("EUR", str(caught.exception))
 
     def test_the_committed_declarations_pass(self) -> None:
-        # #576's five CPRA-native panels and the calibration control, and #628's two; the sorted-form panels are unlisted.
-        self.assertEqual(len(panels.panel_rows(REPO_ROOT / "resources" / "reference-resources")), 8)
+        # #576's five CPRA-native panels and the calibration control, #628's two and opengwasdb#516's two; the sorted-form panels are unlisted.
+        self.assertEqual(len(panels.panel_rows(REPO_ROOT / "resources" / "reference-resources")), 10)
 
 
 class TestDeclarationFiles(PanelCase):
@@ -383,7 +383,7 @@ class TestIdCollision(PanelCase):
 
 #: The listed panels since #576: (label, ancestry, status, n, n_variants, n_blocks). The CPRA-native panels'
 #: counts are their declarations', measured by `tools/ld-panel/measure_panel.py`; a composite (EUR's, and the
-#: Pan-UKB AFR and EAS panels) has two sources, so no one `n`.
+#: Pan-UKB AFR, EAS, AMR and SAS panels) has two sources, so no one `n`.
 CPRA_USED_FOR = "reference completion in the 0.4.0 rebuild (opengwasdb complete-dense, complete-hybrid, complete-ragged)"
 LISTED = {
     "OGL-00007": ("panukb-hgdp1kgp-cpra-eur-ld-f22266a1", "EUR", "available", None, 20842455, 1459),
@@ -394,6 +394,8 @@ LISTED = {
     "OGL-00012": ("hgdp1kgp-hg38-eur-calibration", "EUR", "available", 771, 9783946, 1357),
     "OGL-00013": ("panukb-hgdp1kgp-afr-ld", "AFR", "available", None, 17705685, 1682),
     "OGL-00014": ("panukb-hgdp1kgp-eas-ld", "EAS", "available", None, 8130094, 1222),
+    "OGL-00015": ("panukb-hgdp1kgp-amr-ld", "AMR", "available", None, 8428517, 1459),
+    "OGL-00016": ("panukb-hgdp1kgp-sas-ld", "SAS", "available", None, 11662382, 1369),
 }
 #: The sorted-form completion panels, formerly OGL-00013 to OGL-00017: declared, because the 0.3.0 Build
 #: Recipes name them, and unlisted (#576).

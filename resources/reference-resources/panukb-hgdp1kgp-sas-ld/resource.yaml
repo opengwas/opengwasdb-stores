@@ -1,0 +1,62 @@
+resource_id: panukb-hgdp1kgp-sas-ld
+label: Pan-UKB + HGDP+1kGP completion panel (SAS)
+kind: ld_panel
+ancestry:
+- SAS
+genome_build: GRCh38
+variant_id_convention: 'CPRA: chromosome, position, REF, ALT, left-aligned on the Byte Genome; r signed for ALT'
+location: /data/opengwasdb/reference/OGL-00016/panel
+location_kind: external_directory
+ancestry_dir: SAS
+ld:
+  representation: eigendecomposition
+  format: cpra_native
+  format_version: 1.0.0
+  block_files:
+  - path: resources/reference-resources/panukb-hgdp1kgp-sas-ld/panukb_sas_regions_hg38.tsv
+    sha256: cbeec5c9b94906cc355543bc413657e54d6c87237abb8ded10da426b2ea56b2b
+  - path: resources/reference-resources/hgdp1kgp-hg38-ld/ld_regions_non_autosomal_hg38.tsv
+    sha256: 79009f45c1800f45351bd2576a09a9801619de61221c9d5ed65b21a2c6ac8716
+  components_retained: variance_driven
+  components_cumvar_target: 0.99
+  n_variants: 11662382
+  n_blocks: 1369
+  bytes: 163604535532
+cpra_panel:
+  digest: 828b0093278dd70eeb6ae6341a5400051417b23d86792a27ebcfb64e961db71d
+  sequence_digest: 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258
+  sources:
+  - kind: panukb_matrix
+    id: UKBB.CSA.ldadj
+    digest: 0839bca188dbad9810f62b5d55c6af160470c7a1d0a73eaa79b5388507e3299f
+    url: https://pan-ukb-us-east-1.s3.us-east-1.amazonaws.com/ld_release/UKBB.CSA.ldadj.
+  - ld_id: OGL-00005
+    kind: genotype_store
+    id: hgdp1kgp-v2-SAS
+    digest: ab55bf54053ee88c25d2a6e9910ec2745b6853ee458e849a36950abb18f2aec9
+source:
+  cohort: Pan-UKB CSA LD matrix (UKBB.CSA.ldadj) and HGDP+1kGP phased v2 SAS (Genotype Store OGL-00005)
+  variant_inclusion: 'MAC >= 50 (haploid chromosomes: MAC >= 10), over each block''s own samples'
+  generator: opengwasdb ld panukb-panel and ld panel-join (opengwasdb ADR 0121 and 0120)
+description: >-
+  The SAS completion panel on Pan-UKB LD (opengwasdb#516). Autosomes: 1,267 blocks, each the
+  eigendecomposition of Pan-UKB's published CSA covariance normalised to r (n = 8,876), lifted from GRCh37, keyed by CPRA on
+  the Byte Genome and signed for ALT; no r is rounded, masked or filled. CSA (Central/South Asian) is Pan-UKB's name for the group read as SAS. X, Y and MT are OGL-00010's blocks, from the SAS
+  Genotype Store OGL-00005, joined unchanged.
+ld_ids:
+  SAS: OGL-00016
+used_for: reference completion in the 0.4.0 rebuild (opengwasdb complete-dense, complete-hybrid, complete-ragged)
+licence: to confirm
+access_posture: public
+index_notes: Pan-UKB autosomes, HGDP+1kGP X, Y and MT (cpra_panel digest 828b0093); opengwasdb#516; no Store is completed on it yet
+status: available
+notes: >-
+  Generated on 28 December 2026 by opengwasdb at 82b49db3 (opengwasdb#618, released in v0.48.0), and moved here on the same filesystem that day; a symbolic link stays
+  at /data/opengwasdb/work/516-panukb-amr-sas/SAS/complete/SAS. Its identity is cpra_panel.digest,
+  `opengwasdb ld-panel-digest <location> --ancestry SAS --byte-genome GRCh38.primary.bytes`, recomputed equal here after the
+  move. Its autosomal block layout is OGL-00010's, and it holds 90.5% of that panel's autosomal variants (97.2% of its SNPs,
+  56.8% of its other variants). In 60 blocks drawn at random, r over shared variants correlates with OGL-00010's at a median of
+  0.953. Whether it completes a Store better than OGL-00010 has not been measured. At the 0.9 of variance completion reads, 289 of the 1,267 autosomal blocks keep more than 500 components (1,119 at most); no cap has been chosen. The release's digest is the one the
+  panel's manifest records: the release has no record here to hold it to. Licence: Pan-UKB's matrix is CC BY 4.0 (as
+  OGL-00006's); HGDP+1kGP's is to confirm, so the composite's is to confirm. n_individuals is not declared: each block
+  records its own n.
