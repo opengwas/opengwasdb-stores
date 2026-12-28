@@ -575,6 +575,30 @@ class TestIncrementResume(IncrementFixture):
         self.assertTrue(paths.work_dir(STORE_ID, self.artifacts).joinpath("increments/0001/stage.json").exists())
         self.check_publication_gate(receipt)
 
+    def test_a_stage_killed_as_each_step_starts_runs_that_step_again(self) -> None:
+        """Killed after a step's start record and before its engine: the next run starts the step (#647).
+
+        The moments the workflow spec's table lists between a start record and a checkpoint, and
+        the check and the splice's plan, which keep none.
+        """
+        # The engine never started the killed step, and every step before it is reused.
+        for step in ("build", "complete", "observed-view-check", "splice-plan", "splice"):
+            with self.subTest(step=step):
+                case = type(self)("test_a_stage_killed_as_each_step_starts_runs_that_step_again")
+                case.setUp()
+                try:
+                    child = get_context("fork").Process(target=case.stage)
+                    with patch.dict(os.environ, {run.KILL_AT_ENV: f"increment-0001-{step}-started"}):
+                        child.start()
+                    child.join(30)
+                    self.assertEqual(child.exitcode, 137)
+                    receipt = case.stage()
+                    self.assertEqual(receipt.status, "passed")
+                    self.assertEqual(case.calls(), ["build-hybrid", "complete-hybrid", "splice-release"])
+                    case.check_publication_gate(receipt)
+                finally:
+                    case.doCleanups()
+
     def test_a_stage_killed_between_the_two_manifest_files_is_reset_by_start_afresh(self) -> None:
         from ogstores import manifest
 

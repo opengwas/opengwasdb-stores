@@ -1134,6 +1134,31 @@ Run the same `pixi run publish-increment` command again. Before an Increment's b
 
 A leftover `.<destination>.tmp.*` staging directory and a lock file no process holds don't stop the run. The staging directory is left in place for the operator to delete.
 
+The splice keeps no checkpoint, and writes a start record too (`splice.started.json`). The table lists every moment a run of `publish-increment` can die, from the first file it writes to the removal of the publication marker, what each leaves, and what the same command does next. "Afresh" means it refuses, moving nothing, and names `--start-afresh`.
+
+| Killed | Left on disk | The same command next |
+|---|---|---|
+| Holding the Increment lock, before any file | the lock file | starts; no process holds the lock |
+| Between the two derived manifest files | `work/increments/<nnnn>/analyses.tsv` alone | afresh: "only one of them was written"; `--start-afresh` moves both aside |
+| After the pair, before the build's start record | the pair | reuses the pair (it is current) and builds |
+| After the build's start record, before its first checkpoint | the start record, perhaps `.observed.opengwasdb.tmp.*` | builds |
+| Building, with a checkpoint | the checkpoint, the engine's staging directory | `build-hybrid … --resume`; a build killed outright is refused by the engine ("holds no staged release"): afresh |
+| After the build committed, before its record | `observed.opengwasdb`, perhaps its checkpoint | records the build from its start record; sets the checkpoint aside |
+| After the build's record | the recorded build | reuses it |
+| The same five moments of the completion | the same, for `completed.opengwasdb` | the same, resuming with `complete-hybrid-resume <checkpoint>` |
+| In the Observed-View Check, before its record | perhaps its verdict | sets the verdict aside and checks again |
+| In the splice's plan (`splice-release --plan`) | its record, perhaps | plans again; the plan writes nothing |
+| After the splice's start record, before it commits | the start record, the engine's staging | splices again |
+| After the splice committed `.partial`, before its record | `store.opengwasdb.partial` | sets it aside and splices again, the build and completion reused |
+| After the splice's record, before the stage receipt | `.partial` and its record | reuses the splice, checks it again and writes `stage.json` |
+| After the stage receipt | `stage.json`, `.partial` | publishes the finished stage |
+| Preparing publication, after the prepared `work/` (`increment-work-prepared`) or the folded bundle (`publication-started`) | `.<id>.increment-<nnnn>.publication`, perhaps the staged bundle | publishes from the prepared payload once it verifies; refuses a changed one, the Store untouched |
+| After the marker, at any of the swap's boundaries (`store-set-aside` … `register-record-written`) | the marker and a swap partly done | recovers: each step checks what is done and finishes it, then removes the private Increment Stores |
+| After the marker's removal, before the private Stores' removal | `increments/<nnnn>/observed.opengwasdb`, `completed.opengwasdb` | reports the Increment published and removes them |
+| In `--start-afresh` | some leftovers set aside | `--start-afresh` again sets aside the rest |
+
+`tests/increments/test_increment_execution.py` kills the stage between the manifest files; as each step starts; in the build at its checkpoint, with its release staged, after its commit and after it finished; in the completion with its release staged; and after the splice's commit and its record. `test_increment_publication.py` kills the publication at each of `INCREMENT_PUBLICATION_BOUNDARIES`.
+
 A build killed outright (SIGKILL, the OOM killer, a lost host) leaves its staged release in that staging directory, outside the checkpoint. opengwasdb then refuses to resume it ("holds no staged release to resume"). To start afresh, run:
 
 ```bash
@@ -1141,7 +1166,7 @@ pixi run publish-increment OGS-00011 --increment N --start-afresh \
     --artifact-root <staged artifacts> --registry-root <staged checkout>/stores
 ```
 
-It moves aside the Increment's private Stores, checkpoints, staging directories, Admission Record, Observed-View verdict, start records and build-to-splice-plan step records. Each is kept as `<name>.set-aside-<UTC>`, and the command then builds again. Nothing is deleted. It refuses once the stage has finished or a publication is pending. `--dry-run` prints which steps would resume or be reused.
+It moves aside the Increment's private Stores, checkpoints, staging directories, derived manifest pair, Admission Record, Observed-View verdict, the staged copy its splice's start record names, start records and step records. Each is kept as `<name>.set-aside-<UTC>`, and the command then builds again. Nothing is deleted. It refuses once the stage has finished or a publication is pending. `--dry-run` prints which steps would resume or be reused.
 
 Recovery is manual and confined to the Store (ADR 0045's amendment). The catalogue is never rewound, and a pinned old `release_id` resolves to the archive or refuses.
 
