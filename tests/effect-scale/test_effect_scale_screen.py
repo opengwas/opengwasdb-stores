@@ -344,6 +344,21 @@ class Screen(unittest.TestCase):
         both = self.source(1.0, 370, n_column=lambda i: 370, extra={"n": 370}, n_name="N")
         with self.assertRaisesRegex(screen.ScreenError, "sample-size column"):
             self.screened(both, n=345)
+        # The rule is the engine's: mirrored, not imported, and held to it here.
+        from opengwasdb.readers import resolve_sample_size_column
+
+        for header in (["beta", "n"], ["beta", "N"], ["beta", " N "], ["beta", "n_cases"], ["beta"],
+                       ["sample_size"], ["n", "N"], ["n", " n"]):
+            with self.subTest(header=header):
+                try:
+                    engine = resolve_sample_size_column(header)
+                except ValueError:
+                    engine = "refused"
+                try:
+                    mine = screen.sample_size_column(header)
+                except screen.ScreenError:
+                    mine = "refused"
+                self.assertEqual(mine, engine)
 
     def test_the_typical_n_is_measured_where_no_row_gives_sd_evidence(self) -> None:
         """GCST90809456 has no usable frequencies, so no SD evidence: its typical n of 32,469 against

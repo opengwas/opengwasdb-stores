@@ -76,7 +76,6 @@ import numpy as np
 import pandas as pd
 from pandas.api.types import is_numeric_dtype
 from scipy.special import ndtri
-from opengwasdb.readers import resolve_sample_size_column
 
 #: Common rows an estimate is a median over, and the rows read looking for them. The
 #: rows are the file's first, not a genome-wide sample.
@@ -424,10 +423,7 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     header = list(pd.read_csv(path, sep="\t", nrows=0).columns)
     wanted = {"beta", "standard_error", "p_value", "odds_ratio", "effect_allele_frequency",
               "ci_lower", "ci_upper"}
-    try:  # the per-variant N, by the engine's own header rules (`n` or `N`, one of them)
-        n_name = resolve_sample_size_column(header)
-    except ValueError as exc:
-        raise ScreenError(f"{path}: {exc}") from exc
+    n_name = sample_size_column(header, path)
     selected = [name for name in header
                 if name.strip() in wanted or name == n_name or _RATIO_COLUMN.match(name)]
     normalized = [name.strip() for name in selected]
@@ -485,6 +481,26 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
         median(abs(se - centre) for se in ses) / centre, _step(reported) / centre, **sample.facts(),
     )
     return evidence, hits
+
+
+#: The spellings of the per-variant N, as the engine reads them
+#: (``opengwasdb.readers.effect_source._SAMPLE_SIZE_SPELLINGS``). Mirrored, not imported: a new engine
+#: import is a coupling nobody decided on (docs/architecture/engine-imports-baseline.yaml), and a test
+#: holds this rule to the engine's ``resolve_sample_size_column``.
+N_SPELLINGS: tuple[str, ...] = ("n", "N")
+
+
+def sample_size_column(header: list[str], path: Path | str = "") -> str | None:
+    """The header cell the engine reads as the per-variant N, or ``None`` (#647 review).
+
+    The engine's rule: an exact spelling of :data:`N_SPELLINGS`, surrounding whitespace ignored. Two
+    cells naming it, or both spellings, cannot be read honestly and are refused.
+    """
+    found = [name for name in header if name.strip() in N_SPELLINGS]
+    if len(found) > 1:
+        raise ScreenError(f"{path}: more than one sample-size column ({', '.join(map(repr, found))}); the engine "
+                          "refuses them, so set the file's n aside (sample_size_column_exclusions) or repair it")
+    return found[0] if found else None
 
 
 class _FileN:
