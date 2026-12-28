@@ -327,7 +327,7 @@ class QualityCheckTests(unittest.TestCase):
         self.assertEqual(
             set(POLICY_EXCLUSION_CATEGORIES),
             {"resolution_failed", "effect_consistency_refused", "hits_disagree_unreviewed", "hits_not_measured",
-             "reviewed_exclusion",
+             "reviewed_exclusion", "ancestry_label_unreviewed",
              "missing_sample_size",
              "missing_case_control_counts", "not_maf_filtered"},
         )
@@ -878,7 +878,16 @@ class SourceTrustedAncestryWithoutAfTests(unittest.TestCase):
         self.assertEqual(outcome.exclusion_reason, "ancestry_not_eur")
         self.assertIs(finding.result, Result.FAILED)
         measured_eur = _synthetic_resolver_record(assigned_ancestry="EUR")
+        # ADR 0046 §5: a label naming another ancestry keeps the Analysis out of a single-ancestry
+        # Hybrid on its fit alone; the measured ancestry is still the one recorded (#647).
         outcome, finding = self.decide(self.opted_in, measured_eur, source_superpopulation="EAS")
+        self.assertEqual(outcome.exclusion_reason, "ancestry_label_unreviewed")
+        self.assertEqual(outcome.assigned_ancestry, "EUR")
+        from manifest_generation.p_value_tests import AncestryAdmission
+
+        admitted = replace(self.opted_in, ancestry_admissions={"GCST1": AncestryAdmission(
+            _synthetic_inventory_row().sha256, "reviewer (fixture)", "the label is the consortium's")})
+        outcome, finding = self.decide(admitted, measured_eur, source_superpopulation="EAS")
         self.assertTrue(outcome.included)
         self.assertEqual(outcome.assigned_ancestry, "EUR")
         self.assertEqual(outcome.ancestry_assignment_method, "af_assigned")

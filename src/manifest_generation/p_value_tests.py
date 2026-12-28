@@ -46,6 +46,9 @@ from pathlib import Path
 from ogstores.bundle import COUNTED_REPAIRS
 
 __all__ = [
+    "ANCESTRY_ADMISSION_COLUMNS",
+    "AncestryAdmission",
+    "read_ancestry_admissions",
     "DIRECTION_CHECK_COLUMNS",
     "DIRECTION_OUTCOMES",
     "NEGATIVE_EXPECTED_VALUES",
@@ -93,6 +96,11 @@ HITS_DECISION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
 #: ``release_policy.reviewed_exclusions`` (#643): an Analysis the owner ordered out of the
 #: release, with the review that decided it and why. Generation excludes it, whatever its record says.
 REVIEWED_EXCLUSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason")
+
+#: ``release_policy.ancestry_admissions`` (ADR 0046 §5, #647): a reviewer's admission of an Analysis
+#: whose Source Ancestry Label is mixed or names another ancestry, so that its fit alone would not
+#: admit it to a single-ancestry Hybrid; bound to the checksum of the file it is read from.
+ANCESTRY_ADMISSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source_sha256", "source", "reason")
 
 #: ``release_policy.direction_checks`` (ADR 0046 §8, #640, #643): for an Analysis whose frequencies
 #: are the LD panel's, the comparison of its effect direction with an independent study of the same
@@ -253,6 +261,29 @@ def _maf_threshold(raw: str) -> str:
     if not number.is_finite() or not 0 < number <= Decimal("0.5"):
         raise ValueError(f"maf_threshold must be a number in (0, 0.5], not {raw!r}")
     return raw
+
+
+@dataclass(frozen=True)
+class AncestryAdmission:
+    """A reviewer's admission of one Analysis whose source label disagrees (ADR 0046 §5)."""
+
+    source_sha256: str
+    source: str
+    reason: str
+
+
+def read_ancestry_admissions(path: Path | None) -> dict[str, AncestryAdmission]:
+    """``analysis_id -> AncestryAdmission``, or ``{}`` when the release names no table."""
+    return _read_rows(path, ANCESTRY_ADMISSION_COLUMNS, "ancestry admission", _ancestry_admission)
+
+
+def _ancestry_admission(cells: dict[str, str]) -> AncestryAdmission:
+    admission = AncestryAdmission(**{name: cells[name] for name in ANCESTRY_ADMISSION_COLUMNS[1:]})
+    if not re.fullmatch(r"[0-9a-f]{64}", admission.source_sha256):
+        raise ValueError(f"source_sha256 must be the sha256 of the file read, not {admission.source_sha256!r}")
+    if not admission.source:
+        raise ValueError("source must be non-empty: where the admission is recorded")
+    return admission
 
 
 def read_direction_checks(path: Path | None) -> dict[str, DirectionCheck]:

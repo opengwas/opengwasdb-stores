@@ -58,6 +58,12 @@ OPTIONAL_COLUMNS: tuple[str, ...] = (
     "source_superpopulation",
     "study_design",
     "declared_effect_scale",
+    # The unit the source states its effects in, before any rescaling: ``sd`` or
+    # ``log_or`` where it names one of those, otherwise the unit as the source
+    # gives it (``mmHg``). A collection that carries the column reports it as
+    # ``original_effect_scale``; a blank cell is a unit the source does not
+    # state, or states unreadably, and is never filled with a default (#647).
+    "original_effect_scale",
     "sample_size",
     "n_cases",
     "n_controls",
