@@ -26,22 +26,25 @@ class Screen(unittest.TestCase):
         self.dir = Path(folder.name)
 
     def source(self, sd: float, n: int, *, extra=None, eol="\n", rows=500, ci=False,
-               per_genotype=False, frequency=None, write=repr) -> Path:
-        """A file whose SEs are those of a trait with this SD, with 3% noise."""
+               per_genotype=False, frequency=None, write=repr, n_column=None) -> Path:
+        """A file whose SEs are those of a trait with this SD, with 3% noise. ``n_column(i)``, when
+        given, is row i's ``n``, and its SE is that of a sample of that size."""
         rng = random.Random(1)
         extra = extra or {}
-        names = (*COLUMNS, *extra, *(("ci_lower", "ci_upper") if ci else ()))
+        names = (*COLUMNS, *extra, *(("ci_lower", "ci_upper") if ci else ()), *(("n",) if n_column else ()))
         path = self.dir / f"{len(list(self.dir.iterdir()))}.h.tsv.gz"
         with gzip.open(path, "wt", newline="") as handle:
             handle.write("\t".join(names) + eol)
             for i in range(rows):
                 p = frequency or rng.uniform(0.06, 0.94)
                 spread = 1 if per_genotype else math.sqrt(2 * p * (1 - p))
-                se = sd / (spread * math.sqrt(n)) * rng.gauss(1, 0.03)
+                se = sd / (spread * math.sqrt(n_column(i) if n_column else n)) * rng.gauss(1, 0.03)
                 cells = ["1", str(i + 1), "A", "G", "0.01", "NA" if ci else write(se), repr(p), "0.5"]
                 cells += [str(v) for v in extra.values()]
                 if ci:
                     cells += [repr(math.exp(0.01 - 1.96 * se)), repr(math.exp(0.01 + 1.96 * se))]
+                if n_column:
+                    cells.append(repr(n_column(i)))
                 handle.write("\t".join(cells) + eol)
         return path
 
@@ -257,6 +260,54 @@ class Screen(unittest.TestCase):
         with out.open(encoding="utf-8") as handle:
             written = next(csv.DictReader(handle, delimiter="\t"))
         self.assertEqual(written["checksum"], result.checksum)
+
+    # -- the file's n against the recorded total (#647) ------------------------------------
+
+    def screened(self, path: Path, scale="sd", n=100_000, cases="", controls="", **extra) -> screen.Screened:
+        """The single read's verdict, as ``effect-scale-screen`` gives it."""
+        row = dict(analysis_id="A1", source_file=str(path), stored_effect_scale=scale, sample_size=str(n),
+                   n_cases=str(cases), n_controls=str(controls), trait="Height", **extra)
+        return screen.screen(row)
+
+    def test_a_file_n_far_from_the_recorded_total_is_flagged_with_the_sd_under_each(self) -> None:
+        """ieu-a-1041 to 1048: the MZ twin studies record 30,717 people where the file counts about 13,150 pairs."""
+        path = self.source(1.0, 13_150, n_column=lambda i: 13_150 - (i % 7) * 900)
+        result = self.screened(path, n=30_717)
+        self.assertEqual(result.n_status, "flag")
+        self.assertEqual(float(result.n_max), 13_150)
+        self.assertAlmostEqual(float(result.implied_sd), math.sqrt(30_717 / float(result.n_typical)), delta=0.05)
+        self.assertAlmostEqual(float(result.implied_sd_file_n), 1.0, delta=0.03)
+        self.assertIn("differs from the recorded total 30717", result.n_reason)
+        # The scale verdict is the scale's alone: the n check is a third verdict beside it.
+        self.assertEqual(result.measured_status, "pass")
+
+    def test_a_file_n_that_is_the_case_count_is_flagged(self) -> None:
+        """ieu-a-26: its n is the 12,171 cases' (less a part), never the 69,033 people."""
+        k = 0.05
+        path = self.source(1 / math.sqrt(k * (1 - k)), 100_000, n_column=lambda i: 5000 - (i % 3))
+        result = self.screened(path, "log_or", 100_000, 5000, 95_000)
+        self.assertEqual(result.n_status, "flag")
+        self.assertIn("is the case count 5000", result.n_reason)
+
+    def test_one_n_that_fits_the_ses_worse_than_the_total_is_flagged(self) -> None:
+        """ieu-a-1166: one n, 21,695, for an iCOGS analysis of 50,225 whose SEs fit its total."""
+        k = 0.15
+        path = self.source(1 / math.sqrt(k * (1 - k)), 50_225, extra={"n": 46_000})
+        result = self.screened(path, "log_or", 50_225, 7533, 42_692)
+        self.assertEqual(result.n_status, "flag")
+        self.assertIn("one value, 46000, which fits the SEs worse than the recorded total", result.n_reason)
+        # One value that fits them better, within the tolerance, is the file's own count.
+        path = self.source(1 / math.sqrt(k * (1 - k)), 46_000, extra={"n": 46_000}, rows=501)
+        self.assertEqual(self.screened(path, "log_or", 50_225, 7533, 42_692).n_status, "pass")
+
+    def test_a_file_n_that_matches_the_total_passes_and_none_is_untested(self) -> None:
+        path = self.source(1.0, 100_000, n_column=lambda i: 100_000 - (i % 5) * 4000)
+        result = self.screened(path, n=100_000)
+        self.assertEqual((result.n_status, result.n_reason), ("pass", ""))
+        self.assertAlmostEqual(float(result.implied_sd_file_n), 1.0, delta=0.05)
+        result = self.screened(self.source(1.0, 100_000), n=100_000)
+        self.assertEqual((result.n_status, result.n_max, result.implied_sd_file_n), ("untested", "", ""))
+        self.assertIn("no n column", result.n_reason)
 
     def test_joint_2df_and_no_comparable_rows_are_not_hit_test_passes(self) -> None:
         joint = dict(analysis_id="A1", source_file=str(self.hits_source()), stored_effect_scale="log_or",

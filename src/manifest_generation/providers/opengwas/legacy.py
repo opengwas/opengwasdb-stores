@@ -345,6 +345,12 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
                 notes.append("its source states no unit for its effects: original_effect_scale is "
                              f"'{NOT_STATED}', and the stored scale is "
                              + ("its effect_scale_decisions row's" if decision is not None else "its study design's method tier's"))
+            if resolved is not None and row.analysis_id not in config.sample_size_overrides \
+                    and not (decision is not None and decision.counts):
+                counted = [_whole(resolved.n_cases), _whole(resolved.n_controls), _whole(resolved.sample_size)]
+                if None not in counted and counted[0] + counted[1] != counted[2]:
+                    notes.append(f"its cases and controls add to {counted[0] + counted[1]}, not its recorded total "
+                                 f"{counted[2]}: listed for the data session, not settled by a rule (#647)")
             if mapped[row.analysis_id].method == TraitOntologyMappingMethod.UNMAPPED:
                 notes.append("trait ontology: unmapped (no legacy term, no exact label in the canonical table)")
             written = _rows_written(derivations.get(row.analysis_id, []))
@@ -360,6 +366,14 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
             report.append({"analysis_id": row.analysis_id, "trait": row.trait, "holds": "; ".join(holds),
                            "notes": "; ".join(notes)})
     return report
+
+
+def _whole(cell: str | None) -> int | None:
+    try:
+        number = float(cell or "")
+    except ValueError:
+        return None
+    return int(number) if number > 0 and number == int(number) else None
 
 
 def _short(refusal: str, analysis_id: str) -> str:

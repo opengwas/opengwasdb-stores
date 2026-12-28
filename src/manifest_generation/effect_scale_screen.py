@@ -86,6 +86,13 @@ MIN_HIT_DISAGREEMENTS = 5
 MIN_HIT_DISAGREEMENT_FRACTION = 0.05
 HITS_CHUNK_ROWS = 1_000_000
 
+#: The GWAS-SSF per-variant sample size.
+N_COLUMN = "n"
+#: How far the file's largest ``n`` may be from the recorded total before a person looks (#647).
+N_TOLERANCE = 0.2
+#: A file's ``n`` within this of the case count is the case count.
+N_CASE_MATCH = 0.005
+
 #: Measured SD over the SD log odds predicts. Above 1 is ordinary: imputation loss and
 #: unequal case fractions across a meta-analysis both raise it.
 LOG_ODDS_RATIO = (0.8, 1.7)
@@ -148,6 +155,14 @@ class Evidence:
     se_slope: float = math.nan  # of log SE on log sqrt(2p(1-p)); -1 for per-allele effects
     se_deviation: float = math.nan  # median absolute deviation of SE, over its median
     se_step: float = math.nan  # smallest gap between reported SEs, over their median
+    #: The file's own ``n`` (#647): rows that give one, its largest value, its median over the
+    #: rows the SD is estimated from, whether it is one value throughout, and
+    #: ``median(SE * sqrt(2p(1-p) * n))`` over those rows, the implied SD under the file's n.
+    n_rows: int = 0
+    n_max: float = math.nan
+    n_typical: float = math.nan
+    n_one_value: bool = False
+    sd_file_n: float = math.nan
 
 
 @dataclass(frozen=True)
@@ -178,6 +193,15 @@ class Screened:
     #: The scale verdict as measured, which no ``--decisions`` row rewrites: generation goes by this,
     #: and a reviewed verdict counts only as a decision in the release's current table.
     measured_status: str = ""
+    #: The file's ``n`` against the recorded total (#647), a verdict of its own: its largest and
+    #: typical values, the implied SD under the file's per-variant n (``implied_sd`` is under the
+    #: recorded total), and ``pass``, ``flag`` or ``untested`` with why. Generation holds a new
+    #: Analysis the check flags until a reviewed row settles it.
+    n_max: str = ""
+    n_typical: str = ""
+    implied_sd_file_n: str = ""
+    n_status: str = "untested"
+    n_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -379,7 +403,7 @@ def measure_hits_and_checksum(path: Path) -> tuple[Evidence, HitsEvidence, str]:
 def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     header = list(pd.read_csv(path, sep="\t", nrows=0).columns)
     wanted = {"beta", "standard_error", "p_value", "odds_ratio", "effect_allele_frequency",
-              "ci_lower", "ci_upper"}
+              "ci_lower", "ci_upper", N_COLUMN}
     selected = [name for name in header if name.strip() in wanted or _RATIO_COLUMN.match(name)]
     normalized = [name.strip() for name in selected]
     repeated = sorted({name for name in normalized if normalized.count(name) > 1})
@@ -390,12 +414,14 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     reported: set[float] = set()
     filled: dict[str, int] = {}
     hits = HitsEvidence()
+    sample = _FileN()
     read = 0
     scale_done = not selected
     for raw in pd.read_csv(source, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS, compression=None):
         raw.columns = [name.strip() for name in raw.columns]
         frame = _numeric(raw)
         hits = _add_hits(hits, _hits_counts(frame))
+        sample.add(frame)
         if scale_done:
             continue
         frequency, se, direct = _scale_arrays(frame)
@@ -415,6 +441,8 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
         read += take
         spread = np.sqrt(2 * frequency[usable] * (1 - frequency[usable]))
         chosen_se = se[usable]
+        if N_COLUMN in frame:
+            sample.evidence(chosen_se * spread, frame[N_COLUMN].to_numpy()[usable])
         scales.extend((chosen_se * spread).tolist())
         points.extend(zip(np.log(spread).tolist(), np.log(chosen_se).tolist()))
         direct_reported = usable & (direct == se)
@@ -424,14 +452,54 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
         scale_done = len(scales) >= EVIDENCE_ROWS or read >= MAX_ROWS
     columns = tuple(sorted(name for name, n in filled.items() if n > read / 2))
     if not scales:
-        return Evidence(0, math.nan, columns), hits
+        return replace(Evidence(0, math.nan, columns), **sample.facts()), hits
     ses = [math.exp(log_se) for _, log_se in points]
     centre = median(ses)
     evidence = Evidence(
         len(scales), median(scales), columns, _slope(points),
-        median(abs(se - centre) for se in ses) / centre, _step(reported) / centre,
+        median(abs(se - centre) for se in ses) / centre, _step(reported) / centre, **sample.facts(),
     )
     return evidence, hits
+
+
+class _FileN:
+    """The file's ``n`` column, gathered chunk by chunk in the screen's one read (#647)."""
+
+    def __init__(self) -> None:
+        self.rows, self.largest, self.first, self.varies = 0, -math.inf, math.nan, False
+        self.values: list[np.ndarray] = []
+        self.scaled: list[np.ndarray] = []
+
+    def add(self, frame: pd.DataFrame) -> None:
+        if N_COLUMN not in frame:
+            return
+        n = frame[N_COLUMN].to_numpy(dtype=float)
+        n = n[np.isfinite(n) & (n > 0)]
+        if not n.size:
+            return
+        self.rows += n.size
+        self.largest = max(self.largest, float(n.max()))
+        if math.isnan(self.first):
+            self.first = float(n[0])
+        self.varies = self.varies or bool((n != self.first).any())
+
+    def evidence(self, se_scale: np.ndarray, n: np.ndarray) -> None:
+        """The rows the SD is estimated from: each one's ``SE * sqrt(2p(1-p))`` and ``n``."""
+        n = n.astype(float)
+        keep = np.isfinite(n) & (n > 0)
+        self.values.append(n[keep])
+        self.scaled.append(se_scale[keep] * np.sqrt(n[keep]))
+
+    def facts(self) -> dict:
+        if not self.rows:
+            return {}
+        values = np.concatenate(self.values) if self.values else np.array([])
+        scaled = np.concatenate(self.scaled) if self.scaled else np.array([])
+        return dict(
+            n_rows=self.rows, n_max=self.largest, n_one_value=not self.varies,
+            n_typical=float(np.median(values)) if values.size else math.nan,
+            sd_file_n=float(np.median(scaled)) if scaled.size else math.nan,
+        )
 
 
 def _step(reported: set[float]) -> float:
@@ -462,7 +530,64 @@ def _format(value: float) -> str:
 
 
 def judge(row: Mapping[str, str], evidence: Evidence) -> Screened:
-    """The screen's verdict on one Analysis."""
+    """The screen's verdict on one Analysis: its scale's, and its file's ``n`` against its total."""
+    return replace(_judge_scale(row, evidence), **check_file_n(row, evidence))
+
+
+def check_file_n(row: Mapping[str, str], evidence: Evidence) -> dict[str, str]:
+    """The file's ``n`` against the recorded total (#647), and the implied SD under each.
+
+    The engine estimates the phenotype SD from the recorded total, whatever the file's ``n``
+    says, so a wrong total mis-scales every effect: an MZ twin study that records 30,717 people
+    where its file counts 13,150 pairs is stored about 1.5 times too small. A file's own ``n``
+    can be wrong too (one value for a different sample, or the case count), and is then stored
+    as the per-variant N. Either is flagged for a person, who records which is right:
+
+    - the file's ``n`` is the case count (its largest or typical value within
+      :data:`N_CASE_MATCH` of ``n_cases``);
+    - it is one value throughout, and the implied SD under it is further from the scale's own
+      (log odds' ``1/sqrt(k(1-k))``, or 1 for a unit of SDs) than the SD under the total is;
+    - its largest value differs from the total by more than :data:`N_TOLERANCE`.
+    """
+    if not evidence.n_rows:
+        return dict(n_status="untested", n_reason="the file has no n column")
+    total = _number(row.get("sample_size") or "")
+    facts = dict(n_max=_format(evidence.n_max), n_typical=_format(evidence.n_typical),
+                 implied_sd_file_n=_format(evidence.sd_file_n))
+    if not total > 0:
+        return facts | dict(n_status="untested", n_reason="no recorded sample size to compare")
+    reasons: list[str] = []
+    cases = _number(row.get("n_cases") or "")
+    if cases > 0 and any(abs(value / cases - 1) <= N_CASE_MATCH for value in (evidence.n_max, evidence.n_typical)):
+        reasons.append(f"the file's n ({evidence.n_max:g} at most) is the case count {cases:g}")
+    expected = _expected_sd(row)
+    if evidence.n_one_value and evidence.n_max != total and math.isfinite(expected) \
+            and math.isfinite(evidence.se_scale):
+        under_total, under_file = evidence.se_scale * math.sqrt(total), evidence.se_scale * math.sqrt(evidence.n_max)
+        if abs(math.log(under_file / expected)) > abs(math.log(under_total / expected)):
+            reasons.append(
+                f"the file's n is one value, {evidence.n_max:g}, which fits the SEs worse than the recorded "
+                f"total: implied SD {under_file:.3g} under it, {under_total:.3g} under {total:g}, {expected:.3g} expected"
+            )
+    if abs(evidence.n_max / total - 1) > N_TOLERANCE:
+        reasons.append(f"the file's largest n, {evidence.n_max:g}, differs from the recorded total {total:g} "
+                       f"by more than {N_TOLERANCE:.0%}")
+    return facts | dict(n_status="flag" if reasons else "pass", n_reason="; ".join(reasons))
+
+
+def _expected_sd(row: Mapping[str, str]) -> float:
+    """The implied SD the declared scale predicts, where it predicts one; else NaN."""
+    cases, controls = _number(row.get("n_cases") or ""), _number(row.get("n_controls") or "")
+    if row.get("stored_effect_scale") == "log_or" and cases > 0 and controls > 0:
+        k = cases / (cases + controls)
+        return 1 / math.sqrt(k * (1 - k))
+    if row.get("stored_effect_scale") == "sd" and (row.get("original_effect_scale") or "") == "sd":
+        return 1.0
+    return math.nan
+
+
+def _judge_scale(row: Mapping[str, str], evidence: Evidence) -> Screened:
+    """The screen's verdict on one Analysis's declared scale."""
     declared = row["stored_effect_scale"]
     n, cases, controls = (
         _number(row.get(name) or "") for name in ("sample_size", "n_cases", "n_controls")

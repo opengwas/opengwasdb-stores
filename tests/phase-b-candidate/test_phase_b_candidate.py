@@ -1800,6 +1800,65 @@ class CandidateWorkflowTests(unittest.TestCase):
                 self.assertIn(listed, str(caught.exception))
                 self.assertIn(expected, str(caught.exception))
 
+    # -- sample-size overrides (#647) ----------------------------------------------
+
+    def _override_sample_size(self, rows: str) -> Path:
+        return self._set_policy_table(
+            "sample_size_overrides", "sample-size-overrides.tsv",
+            "analysis_id\tsample_size\tsource\treason\n", rows,
+        )
+
+    def test_a_sample_size_override_replaces_the_total_in_the_manifest_and_analyses(self) -> None:
+        """The MZ twin studies record individuals where the file counts pairs (#647)."""
+        listed = "GCST90000001"  # quantitative
+        before = {a: r.sample_size for a, r in self._derived().items()}
+        self._override_sample_size(f"{listed}\t1234\towner, 28 December 2026 (#647)\tthe file counts pairs\n")
+        after = {a: r.sample_size for a, r in self._derived().items()}
+        self.assertEqual(after[listed], "1234")
+        self.assertEqual({a: v for a, v in after.items() if a != listed},
+                         {a: v for a, v in before.items() if a != listed})
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")}
+        self.assertEqual(rows[listed]["sample_size"], "1234")
+        contract = read_resolution_receipt(self.fixture.work_root / STORE_ID / "resolver" / RECEIPT_FILENAME)["contract"]
+        self.assertEqual(contract["sample_size_overrides"], {listed: {
+            "sample_size": "1234", "source": "owner, 28 December 2026 (#647)", "reason": "the file counts pairs"}})
+
+    def test_a_sample_size_override_is_refused_when_it_cannot_stand(self) -> None:
+        recorded = self._derived()["GCST90000001"].sample_size
+        for rows, expected in (
+            ("GCST90000001\t0\ts\tr\n", "sample_size must be a positive whole number"),
+            ("GCST90000001\t12.5\ts\tr\n", "sample_size must be a positive whole number"),
+            ("GCST90000001\t5\t\tr\n", "must be non-empty"),
+        ):
+            with self.subTest(rows=rows):
+                self._override_sample_size(rows)
+                with self.assertRaises(CandidateError) as caught:
+                    load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+                self.assertIn(expected, str(caught.exception))
+        for rows, expected in (
+            (f"GCST90000001\t{recorded}\ts\tr\n", f"repeats the recorded sample_size {recorded}"),
+            # Case-control: 4000 cases and 4000 controls cannot be 9000 people.
+            ("GCST90000004\t9000\ts\tr\n", "n_cases 4000 and n_controls 4000 add to 8000, not 9000"),
+            ("GCST99999999\t9000\ts\tr\n", "does not include"),
+        ):
+            with self.subTest(rows=rows):
+                self._override_sample_size(rows)
+                with self.assertRaises(CandidateError) as caught:
+                    self._derived()
+                self.assertIn(expected, str(caught.exception))
+
+    def test_a_case_control_sample_size_override_agrees_with_the_counts_or_two_tables_disagree(self) -> None:
+        self._override_case_count("GCST90000004\t555\tn is the case count (fixture)\n")
+        self._override_sample_size("GCST90000004\t4555\ts\tr\n")
+        self.assertEqual(self._derived()["GCST90000004"].sample_size, "4555")
+        self._override_sample_size("GCST90000004\t4600\ts\tr\n")
+        with self.assertRaises(CandidateError) as caught:
+            self._derived()
+        self.assertIn("release_policy.sample_size_overrides gives 4600 and case_count_overrides 4555",
+                      str(caught.exception))
+
     def _derived_with_registry_ids(self, ids: dict[str, str]) -> dict[str, ResolverRow]:
         """The manifest where each source id in ``ids`` is registered under the given id."""
         config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
