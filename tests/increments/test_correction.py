@@ -1865,6 +1865,28 @@ DIVIDE_ROW = {"analysis_id": "A1", "basis": "divide_sd", "stored_effect_scale": 
               "source": "UK Biobank Showcase", "reason": "ordered codes labelled SD", "source_unit": UNIT}
 DIVIDE_ERRATUM = ("A1 held ordered category codes labelled SD units; it is now per SD, estimated from the study's SEs, "
                   "of the trait in its own coding.")
+#: A1 as OGS-00011's 112 were (engine ADR 0122, decisions 21-27): its SD estimated at a `sample_size` its file's
+#: per-variant N contradict. `correct_sd` measured 0.4 at each cell's own N, above a 10% frequency floor, so its SD
+#: becomes 2.5 x 0.4 = 1 and its factor 2.5; the line records the same cells at the recorded N, every frequency's
+#: cells, the table's evidence and, where the table typed one N, that N.
+EVIDENCE = "n is 4,169 on most rows, against a recorded total of 4,180; the SEs give 1.00 at the file's n"
+STORED_N = {"min": 1842, "median": 4169.0, "max": 4180}
+CORRECT_AFTER = {**A1_BEFORE, "original_sd": "1", "original_sd_dispersion": "0.00125"}
+CORRECT_LINE = {"analysis_id": "A1", "basis": "correct_sd", "factor": 2.5, "from": dict(A1_BEFORE),
+                "to": dict(CORRECT_AFTER), "source": "opengwasdb-stores#647", "reason": "SD estimated at the wrong N",
+                "opengwasdb_version": "0.48.0", "at": "2026-12-28T12:00:00+00:00",
+                "implied_sd": {**IMPLIED, "n": dict(STORED_N), "maf_min": 0.1},
+                "implied_sd_at_sample_size": {"sd": 0.39, "dispersion": 0.0006, "cells": 20000},
+                "implied_sd_all_frequencies": {"sd": 0.41, "dispersion": 0.0007, "cells": 36323, "n": dict(STORED_N)},
+                "stored_n_evidence": EVIDENCE}
+CORRECT_ROW = {"analysis_id": "A1", "basis": "correct_sd", "stored_effect_scale": "sd", "n_cases": "", "n_controls": "",
+               "source": "opengwasdb-stores#647", "reason": "SD estimated at the wrong N", "stored_n_evidence": EVIDENCE}
+#: The same measured at one N the table typed (decision 26): every cell at 5,000.
+TYPED = {"min": 5000, "median": 5000.0, "max": 5000}
+TYPED_LINE = {**CORRECT_LINE, "implied_sd": {**CORRECT_LINE["implied_sd"], "n": dict(TYPED)},
+              "implied_sd_all_frequencies": {**CORRECT_LINE["implied_sd_all_frequencies"], "n": dict(TYPED)},
+              "n": "5000"}
+TYPED_ROW = {**CORRECT_ROW, "n": "5000"}
 
 
 #: Where the fixture Store keeps each copy of its SEs, as the engine lays a Hybrid out: the Dense plane, the
@@ -2116,7 +2138,9 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
              "n_controls": "700", "source": "paper", "reason": REASON}]
         self.table = self.root / "corrections" / "effect-scale-20261227.tsv"
         self.table.parent.mkdir(exist_ok=True)
-        header = UNIT_TABLE_HEADER if any("source_unit" in r for r in table) else RESCALE_TABLE_HEADER
+        # The engine's header for the columns the rows use: source_unit, then stored_n_evidence, then n.
+        header = (*RESCALE_TABLE_HEADER,
+                  *(c for c in ("source_unit", "stored_n_evidence", "n") if any(c in r for r in table)))
         self.table.write_text(store_table(table, header), encoding="utf-8")
         document = {
             "schema": RESCALE_SCHEMA, "store_id": STORE_ID, "reason": "OGS-00091's mislabelled effect scales (#643)",
@@ -2406,6 +2430,28 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                           a1["original_sd_method"]), ("sd", UNIT, "0.4", "estimated_from_source_maf"))
         self.assertIn("per SD, estimated from the study's SEs", record["correction"]["erratum"])
 
+    def correct(self, *, line: dict[str, Any] | None = None, row: dict[str, str] | None = None) -> None:
+        """A1's SD estimated at the wrong N, corrected at each cell's own (`correct_sd`); each keyword breaks one."""
+        line = line if line is not None else CORRECT_LINE
+        self.build(line=line, table_rows=[row if row is not None else CORRECT_ROW],
+                   candidate_rows=[store_row("A1", 0, **line["to"]), store_row("A2", 1, **A2_STORE)])
+
+    def test_a_correct_sd_correction_is_published_with_what_it_measured_and_the_evidence_it_was_given(self) -> None:
+        for line, row in ((CORRECT_LINE, CORRECT_ROW), (TYPED_LINE, TYPED_ROW)):
+            with self.subTest(typed=row.get("n", "")):
+                self.setUp()
+                self.correct(line=line, row=row)
+                record = self.assert_published() if self.publish() else None
+                rescaled = record["correction"]["rescaled"]
+                self.assertEqual([(a["analysis_id"], a["basis"], a["factor"]) for a in rescaled],
+                                 [("A1", "correct_sd", 2.5)])
+                kept = {key: rescaled[0].get(key) for key in ("implied_sd", "implied_sd_at_sample_size",
+                                                              "implied_sd_all_frequencies", "stored_n_evidence", "n")}
+                self.assertEqual(kept, {key: line.get(key) for key in kept}, "the record keeps every measurement")
+                a1 = self.bundle_rows()["A1"]
+                self.assertEqual((a1["stored_effect_scale"], a1["original_sd"], a1["original_sd_method"]),
+                                 ("sd", "1", "estimated_from_source_maf"))
+
     def test_a_linear_0_1_line_with_the_implied_sd_its_guard_read_is_accepted(self) -> None:
         from ogstores import correction_review
         line = {**DIVIDE_LINE, "basis": "linear_0_1", "factor": 70.5, "to": dict(A1_AFTER)}
@@ -2435,6 +2481,29 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                                                 for unit in ("SD units", "sd", "standard deviations", "z-score",
                                                              "rank-normalised", "inverse normal", "standardised score")],
             "source_unit is": [{**DIVIDE_LINE, "source_unit": unit} for unit in ("", None, 3)],
+            # correct_sd (engine ADR 0122, decisions 21-27): every measurement, its N and floor, and the evidence.
+            "correct_sd needs": [{k: v for k, v in CORRECT_LINE.items() if k != key}
+                                 for key in ("implied_sd_at_sample_size", "implied_sd_all_frequencies",
+                                             "stored_n_evidence")],
+            "are stated for correct_sd only": [{**bare, "basis": "undo_sd", "stored_n_evidence": EVIDENCE},
+                                               {**bare, "basis": "undo_sd", "n": "5000"}],
+            "implied_sd is not": [{**CORRECT_LINE, "implied_sd": dict(IMPLIED)},
+                                  {**CORRECT_LINE, "implied_sd": {**IMPLIED, "n": dict(STORED_N)}}],
+            "implied_sd.n": [{**CORRECT_LINE, "implied_sd": {**CORRECT_LINE["implied_sd"], "n": bad}}
+                             for bad in ({"min": 1842, "median": 4169, "max": 4180},
+                                         {"min": 4180, "median": 4169.0, "max": 1842}, {"min": 0, "median": 1.0, "max": 1},
+                                         {"median": 4169.0}, 4169)],
+            "implied_sd.maf_min": [{**CORRECT_LINE, "implied_sd": {**CORRECT_LINE["implied_sd"], "maf_min": bad}}
+                                   for bad in (0.0, 0.6, 1, "0.1", None)],
+            "implied_sd_at_sample_size": [{**CORRECT_LINE, "implied_sd_at_sample_size": bad}
+                                          for bad in ({**IMPLIED, "cells": 99}, {**IMPLIED, "n": dict(STORED_N)})],
+            "implied_sd_all_frequencies": [{**CORRECT_LINE, "implied_sd_all_frequencies": bad}
+                                           for bad in (dict(IMPLIED), {**IMPLIED, "cells": 19999, "n": dict(STORED_N)})],
+            "stored_n_evidence is": [{**CORRECT_LINE, "stored_n_evidence": bad} for bad in ("", " ", None, 3)],
+            "is not a whole number of people": [{**TYPED_LINE, "n": bad} for bad in ("5,000", "05000", "0", 5000)],
+            "is not the one N its measurements used": [
+                {**TYPED_LINE, "n": "4999"}, {**CORRECT_LINE, "n": "5000"},
+                {**TYPED_LINE, "implied_sd_all_frequencies": CORRECT_LINE["implied_sd_all_frequencies"]}],
         }
         for reason, lines in cases.items():
             for line in lines:
@@ -2454,10 +2523,23 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             "original_sd": {"to": {**DIVIDE_AFTER, "original_sd": "0.41"}},
             "factor": {"factor": 2.4},
         }
+        # A correct_sd line's columns are a build's at each variant's own N: only the SD and its dispersion move.
+        corrected = {
+            "correct_sd changes only": {"to": {**CORRECT_AFTER, "sample_size_kind": "case_control"}},
+            "correct_sd corrects an SD estimated from the source's frequencies": {
+                "from": {**A1_BEFORE, "original_sd_method": "source_provided"},
+                "to": {**CORRECT_AFTER, "original_sd_method": "source_provided"}},
+            "records original_sd '1'": {"to": {**CORRECT_AFTER, "original_sd": "1.1"}},
+            "correct_sd's factor": {"factor": 2.6},
+            "original_sd_dispersion": {"to": {**CORRECT_AFTER, "original_sd_dispersion": "0.0005"}},
+            "no SD it was divided by": {"from": {**A1_BEFORE, "original_sd": "n/a"}},
+        }
+        cases |= {field: {**change, "_line": CORRECT_LINE} for field, change in corrected.items()}
         for field, change in cases.items():
             with self.subTest(field=field):
+                base = change.pop("_line", DIVIDE_LINE)
                 candidate = {"provenance": {"effect_rescale": {"command": "opengwasdb rescale-effects",
-                                                               "analyses": [{**DIVIDE_LINE, **change}]}}}
+                                                               "analyses": [{**base, **change}]}}}
                 with self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
                     correction_review.rescale_lines(candidate, {"provenance": {}})
                 self.assertIn(field, str(caught.exception))
@@ -2465,6 +2547,15 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
     def test_a_divide_sd_table_and_record_that_disagree_on_the_unit_are_refused(self) -> None:
         self.divide(row={**DIVIDE_ROW, "source_unit": "days per week"})
         self.refused("source_unit")
+        # As a correct_sd table and record must agree on the evidence it states and the N it types.
+        for row, line, field in ((CORRECT_ROW | {"stored_n_evidence": "n is 4,180"}, CORRECT_LINE, "stored_n_evidence"),
+                                 (TYPED_ROW | {"n": "10000"}, TYPED_LINE, "the engine's record has n '5000'"),
+                                 (CORRECT_ROW, TYPED_LINE, "the engine's record has n '5000'"),
+                                 (TYPED_ROW, CORRECT_LINE, "the accepted table '5000'")):
+            with self.subTest(field=field):
+                self.setUp()
+                self.correct(line=line, row=row)
+                self.refused(field)
 
     def test_a_divide_sd_erratum_that_does_not_say_per_sd_estimated_from_the_studys_ses_is_refused(self) -> None:
         for erratum in ("A1 is now in SD units.", "A1 is now per SD, estimated from the study's SEs: the trait's own SD.",
