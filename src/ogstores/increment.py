@@ -975,6 +975,11 @@ def _named_in_release(b: Bundle, ids: Collection[str]) -> set[str]:
         text = (b.root / "release.yaml").read_text(encoding="utf-8")
     except OSError:
         return set()
+    return named_in_text(text, ids)
+
+
+def named_in_text(text: str, ids: Collection[str]) -> set[str]:
+    """The ids among `ids` that `text` names as whole ids, as `_named_in_release` reads release.yaml."""
     # One pass: every whole token, a sentence's full stop taken off its end.
     tokens = {token.rstrip(".") for token in re.findall(r"[A-Za-z0-9._:-]+", text)}
     return set(ids) & tokens
@@ -2370,6 +2375,7 @@ __all__ = [
     "ACCEPTANCE_KEYS",
     "CORRECTIONS_KEY",
     "READMISSIONS_KEY",
+    "named_in_text",
     "REPLACEMENTS_KEY",
     "SUPERSEDED_DIRNAME",
     "INCREMENTS_DIRNAME",
