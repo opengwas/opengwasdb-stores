@@ -5927,6 +5927,67 @@ class IncrementEndToEndTests(unittest.TestCase):
         self.assertEqual({r["analysis_id"] for r in _read_tsv(directory / "analyses.tsv")}, set(self.ADDED))
         loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
         self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
+        self.assertEqual([r["dropped"] for r in _read_tsv(directory / "sidecars" / "reviewed_exclusions.tsv")],
+                         ["true", "true"])
+
+        # The owner keeps GCST90000002 after the render: the drop it made is refused everywhere
+        # it would go on, emit, bundle-check and publication's gate (#647 review).
+        from manifest_generation import generation_rules, render_gate
+
+        def refusals() -> dict[str, list[str]]:
+            loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+            return {
+                "bundle-check": list(generation_rules.check_with_contract(
+                    loaded, registry_root=self.fixture.registry_root, unchecked=[])),
+                "publication": render_gate.increment_stale(
+                    STORE_ID, 1, self.fixture.work_root, self.fixture.registry_root, None),
+            }
+
+        self.assertEqual(refusals(), {"bundle-check": [], "publication": []})
+        self.exclude(self.EXCLUDED.splitlines(keepends=True)[0])
+        for route, errors in refusals().items():
+            with self.subTest(route=route):
+                self.assertTrue(any("GCST90000002" in e and "withdrew" in e for e in errors), errors)
+        rendered = self.fixture.work_root / STORE_ID / "increment" / "bundle"
+        shutil.rmtree(directory)
+        emitted = subprocess.run(
+            [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--increment", "--from", str(rendered),
+             "--selection", str(self.selection(self.ADDED)), "--registry-root", str(self.fixture.registry_root)],
+            capture_output=True, text=True, cwd=REPO_ROOT,
+            env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src"), "PYTHONNOUSERSITE": "1"},
+        )
+        self.assertEqual(emitted.returncode, 1, emitted.stdout)
+        self.assertIn("withdrew", emitted.stderr)
+        self.assertFalse(directory.exists())
+
+
+    def test_an_exclusion_added_or_a_reported_one_withdrawn_after_the_render_refuses(self) -> None:
+        from manifest_generation import generation_rules
+
+        def bundle_check() -> list[str]:
+            loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+            return list(generation_rules.check_with_contract(
+                loaded, registry_root=self.fixture.registry_root, unchecked=[]))
+
+        first, second = self.EXCLUDED.splitlines(keepends=True)
+        self.exclude(first)
+        result = self.increment(self.ADDED, *self.ERRATUM)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(bundle_check(), [])
+        self.exclude(first + second)
+        found = bundle_check()
+        self.assertTrue(any("GCST90000002" in e and "neither drops nor reports" in e for e in found), found)
+
+        shutil.rmtree(self.bundle_dir / "increments")
+        table = Path(self._tmp.name) / "drops.tsv"
+        table.write_text("analysis_id\treason\nGCST90000001\tremove: not per allele\n", encoding="utf-8")
+        result = self.increment(self.ADDED, "--drops", str(table), *self.ERRATUM)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(bundle_check(), [])
+        self.exclude(first)
+        found = bundle_check()
+        self.assertTrue(any("reported as excluded but not dropped GCST90000002" in e and "withdrew" in e
+                            for e in found), found)
 
     def test_drops_are_defects_so_an_increment_that_drops_needs_its_erratum(self) -> None:
         self.exclude(self.EXCLUDED)

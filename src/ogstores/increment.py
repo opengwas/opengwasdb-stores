@@ -192,7 +192,11 @@ SOURCE_KEYS: tuple[str, ...] = (
 REDISTRIBUTION_STATUSES: tuple[str, ...] = ("permitted", "refused", "unknown")
 REDISTRIBUTION_KEYS: tuple[str, ...] = ("terms", "url", "read_on", "status")
 #: Sidecars an increment keeps to itself: inventory-scoped, not per-Analysis evidence, so never folded.
-INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({"source_readiness.tsv", SOURCE_COLLECTIONS_SIDECAR})
+INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({
+    "source_readiness.tsv", SOURCE_COLLECTIONS_SIDECAR,
+    # The reviewed exclusions the drops were rendered under (manifest_generation.increment_drops, #647).
+    "reviewed_exclusions.tsv",
+})
 #: The record of the repaired copies the rows read (#643): an increment carries a row for each of
 #: its rows that reads one, and only those, so a replacement from an unrepaired source takes its
 #: Analysis's row out. The fold creates the file in a bundle that has none.

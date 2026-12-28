@@ -12,6 +12,13 @@ the Increment needs its Release Erratum.
 reviewed exclusion of an admitted Analysis, with the exclusion's own reason. An excluded published
 Analysis the table leaves out is reported, never passed over: on standard error, and in
 ``excluded-not-dropped.tsv`` beside the rendered increment.
+
+The owner may change the exclusions after the render. So the Increment carries what it was
+rendered under, ``sidecars/reviewed_exclusions.tsv``: each reviewed exclusion of an admitted
+Analysis, the release config that gave it, and whether the Increment drops it or keeps it.
+``emit``, ``bundle-check`` and ``publish-increment`` hold an open Increment to the configs as
+they are now (``reviewed_drop_errors``). A withdrawn or changed exclusion, or a new one of an
+admitted Analysis, refuses until the Increment is rendered again.
 """
 
 from __future__ import annotations
@@ -26,6 +33,11 @@ from manifest_generation.p_value_tests import ReviewedValue
 DROPS_COLUMNS = ("analysis_id", "reason")
 REPORT_COLUMNS = ("analysis_id", "reason", "source")
 REPORT_FILE = "excluded-not-dropped.tsv"
+#: The Increment's record of the reviewed exclusions it was rendered under (increment-local, never folded).
+SIDECAR = "reviewed_exclusions.tsv"
+SIDECAR_COLUMNS = ("analysis_id", "reason", "source", "dropped", "release_config")
+#: A drop's reason when a reviewed exclusion made it (`drop_reason`).
+REASON_PREFIX = "reviewed_exclusion: "
 
 
 class DropsError(ValueError):
@@ -42,7 +54,7 @@ class Drops:
 
 def drop_reason(excluded: ReviewedValue) -> str:
     """A drop's reason: rendering's words for the same exclusion."""
-    return f"reviewed_exclusion: {excluded.reason} ({excluded.value})"
+    return f"{REASON_PREFIX}{excluded.reason} ({excluded.value})"
 
 
 def merged_exclusions(tables: Sequence[Mapping[str, ReviewedValue]]) -> dict[str, ReviewedValue]:
@@ -106,3 +118,106 @@ def write_report(drops: Drops, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\t".join(REPORT_COLUMNS) + "\n" + "".join(
         f"{a}\t{e.reason}\t{e.value}\n" for a, e in drops.kept), encoding="utf-8")
+
+
+def sidecar_text(drops: Drops, exclusions: Mapping[str, ReviewedValue], configs: Mapping[str, str]) -> str:
+    """``sidecars/reviewed_exclusions.tsv``: every reviewed exclusion of an admitted Analysis the render met.
+
+    ``configs`` names, for each Analysis, the release config that gave its exclusion, as
+    ``reviewed_drop_errors`` reads it again. Empty when the render met none.
+    """
+    dropped = {d["analysis_id"] for d in drops.drops}
+    ids = sorted(dropped | {a for a, _ in drops.kept})
+    if not ids:
+        return ""
+    lines = ["\t".join(SIDECAR_COLUMNS)]
+    for analysis_id in ids:
+        excluded = exclusions[analysis_id]
+        lines.append("\t".join((analysis_id, excluded.reason, excluded.value,
+                                "true" if analysis_id in dropped else "false", configs[analysis_id])))
+    return "\n".join(lines) + "\n"
+
+
+def _admitted_before(b: Any, number: int) -> set[str]:
+    """The Analyses the Store admitted before Increment `number`: its own rows, earlier Increments folded in."""
+    from ogstores import bundle as bundle_module, increment as increment_module
+
+    admitted = set(bundle_module.membership_ids(b)[0])
+    for inc in increment_module.load(b):
+        if inc.number >= number or inc.status == "withdrawn":
+            continue
+        admitted -= set(inc.drop_ids)
+        rows = inc.rows()[1]
+        added = {row["analysis_id"] for row in rows if row.get("exclude_from_build") != "true"}
+        admitted = (admitted - {row["analysis_id"] for row in rows}) | added
+    return admitted
+
+
+def reviewed_drop_errors(b: Any, inc: Any, *, repo_root: Path | None = None) -> list[str]:
+    """Why an open Increment's drops and kept exclusions no longer match the owner's reviewed exclusions (#647).
+
+    The Increment's ``sidecars/reviewed_exclusions.tsv`` says what it was rendered under. Each
+    release config it names is loaded as it is now. A drop or a kept exclusion whose exclusion
+    has been withdrawn or changed, a drop the record does not name, and a reviewed exclusion of
+    an Analysis the Store admitted before this Increment that the record does not name, each
+    refuse: the Increment must be rendered again. Nothing to compare for an Increment with no
+    reviewed-exclusion drops and no record.
+    """
+    from manifest_generation import REPO_ROOT
+    from manifest_generation.candidate_workflow import load_candidate_configuration
+
+    root = REPO_ROOT if repo_root is None else repo_root
+    declared = {d.get("analysis_id"): d for d in inc.document.get("drops") or () if isinstance(d, Mapping)}
+    by_exclusion = sorted(a for a, d in declared.items() if str(d.get("reason") or "").startswith(REASON_PREFIX))
+    path = inc.root / "sidecars" / SIDECAR
+    again = "render the Increment again before it is emitted, checked or published"
+    if not path.is_file():
+        return ([f"drops {', '.join(by_exclusion[:10])} as reviewed exclusions but carries no sidecars/{SIDECAR} "
+                 f"saying which release config gave them, so they cannot be held to the current ones; {again}"]
+                if by_exclusion else [])
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        if tuple(reader.fieldnames or ()) != SIDECAR_COLUMNS:
+            return [f"sidecars/{SIDECAR}'s header is not {list(SIDECAR_COLUMNS)}"]
+        recorded = {row["analysis_id"]: row for row in reader}
+    errors: list[str] = []
+    tables = []
+    for config in sorted({row["release_config"] for row in recorded.values()}):
+        named = Path(config)
+        try:
+            tables.append(load_candidate_configuration(named if named.is_absolute() else root / named,
+                                                       root).reviewed_exclusions)
+        except Exception as exc:  # a config that cannot be loaded cannot be compared: said, never skipped
+            errors.append(f"sidecars/{SIDECAR} names the release config {config}, which cannot be loaded ({exc})")
+    if errors:
+        return errors
+    try:
+        current = merged_exclusions(tables)
+    except DropsError as exc:
+        return [str(exc)]
+    for analysis_id, row in sorted(recorded.items()):
+        now = current.get(analysis_id)
+        dropped = row["dropped"] == "true"
+        what = "drops" if dropped else "reported as excluded but not dropped"
+        if row["dropped"] not in ("true", "false"):
+            errors.append(f"sidecars/{SIDECAR}: {analysis_id}'s `dropped` is {row['dropped']!r}, not true or false")
+        elif now is None:
+            errors.append(f"{what} {analysis_id} for the reviewed exclusion {row['reason']!r} ({row['source']}), "
+                          f"which {row['release_config']} no longer gives: the owner withdrew it; {again}")
+        elif (now.reason, now.value) != (row["reason"], row["source"]):
+            errors.append(f"{what} {analysis_id} for the reviewed exclusion {row['reason']!r} ({row['source']}), "
+                          f"which {row['release_config']} now gives as {now.reason!r} ({now.value}); {again}")
+        elif dropped and declared.get(analysis_id, {}).get("reason") != drop_reason(now):
+            errors.append(f"sidecars/{SIDECAR} records {analysis_id} as dropped, and the declaration does not drop "
+                          f"it for {drop_reason(now)!r}; {again}")
+    for analysis_id in by_exclusion:
+        if recorded.get(analysis_id, {}).get("dropped") != "true":
+            errors.append(f"drops {analysis_id} as a reviewed exclusion that sidecars/{SIDECAR} does not record; {again}")
+    try:
+        admitted = _admitted_before(b, inc.number)
+    except Exception as exc:  # the contract reports an Increment it cannot read
+        return [*errors, f"the Analyses the Store admitted before this Increment cannot be read ({exc})"]
+    for analysis_id in sorted(set(current) & admitted - set(recorded)):
+        errors.append(f"the owner now excludes the published {analysis_id} ({current[analysis_id].reason!r}), which "
+                      f"this Increment neither drops nor reports; {again}")
+    return errors

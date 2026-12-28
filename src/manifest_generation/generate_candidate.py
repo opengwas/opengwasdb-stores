@@ -333,8 +333,9 @@ class Pipeline:
 
         #: The reviewed comparison that lets this run's resolver build differ from its bundle's, if any.
         self.build_review: dict[str, Any] | None = None
-        #: An Increment's drops (``declared_drops``), set as its run starts.
+        #: An Increment's drops (``declared_drops``), set as its run starts, and the sidecar recording them.
         self.drops: tuple[dict, ...] = ()
+        self.drop_sidecars: dict[str, str] = {}
         self.recorded_build: tuple[str, str | None] | None = None
 
     def _config_path(self) -> Path:
@@ -712,6 +713,15 @@ def declared_drops(pipeline: Pipeline) -> tuple[dict, ...]:
             f"({', '.join(d['analysis_id'] for d in found.drops[:10])}); each is a defect, so give "
             "--erratum-issue and --erratum-text")
     increment_drops.write_report(found, pipeline.run_root / increment_drops.REPORT_FILE)
+    sources = {}
+    for config in configs:
+        named = Path(config.base.path)
+        relative = named.relative_to(pipeline.repo_root) if named.is_relative_to(pipeline.repo_root) else named
+        for analysis_id in config.reviewed_exclusions:
+            sources.setdefault(analysis_id, str(relative))
+    exclusions = increment_drops.merged_exclusions([c.reviewed_exclusions for c in configs])
+    text = increment_drops.sidecar_text(found, exclusions, sources)
+    pipeline.drop_sidecars = {increment_drops.SIDECAR: text} if text else {}
     if found.kept:
         print(f"WARNING: {pipeline.store_id}: {len(found.kept)} published Analyses the owner excluded are not "
               f"dropped by this increment: {', '.join(a for a, _ in found.kept)} "
@@ -1044,7 +1054,7 @@ def render_candidate(
             reason=pipeline.args.reason,
             commands=tuple(commands),
             analyses_tsv=tables.analyses_tsv,
-            sidecars=increment_sidecars(tables, pipeline.config),
+            sidecars={**increment_sidecars(tables, pipeline.config), **pipeline.drop_sidecars},
             generator_version=generator_version,
             source_snapshot={
                 "inventory_snapshot_id": pipeline.config.base.inventory_snapshot_id,
@@ -1612,7 +1622,7 @@ def render_shared_increment(
         reason=pipeline.args.reason,
         commands=tuple(commands),
         analyses_tsv=analyses,
-        sidecars=sidecars,
+        sidecars={**sidecars, **pipeline.drop_sidecars},
         generator_version="sha256:" + sha256_text(Path(__file__).read_bytes()),
         source_snapshot={
             "shared_policy_digest": shared_policy_digest(pipeline.config),

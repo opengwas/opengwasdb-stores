@@ -69,6 +69,7 @@ def check_with_contract(
     and a missing or altered receipt fails (#643 F2 review).
     """
     contract = check_contract(bundle, registry_root=registry_root)
+    drops = increment_drop_freshness(bundle)
     due = receipt_checks_due(bundle)
     if unchecked is not None and due and not resolution_root_exists(resolution_root):
         unchecked += due
@@ -76,7 +77,25 @@ def check_with_contract(
     else:
         receipts = [*release_freshness(bundle, resolution_root=resolution_root),
                     *increment_agreement(bundle, resolution_root=resolution_root)]
-    return CheckResult([*contract, *check(bundle), *receipts], contract.tolerated)
+    return CheckResult([*contract, *check(bundle), *drops, *receipts], contract.tolerated)
+
+
+def increment_drop_freshness(bundle: Bundle, number: int | None = None) -> list[str]:
+    """Each open Increment's drops against the owner's reviewed exclusions now (``increment_drops``, #647).
+
+    Needs only the release configs in this checkout, so it runs on every route, CI's included.
+    ``number`` checks that Increment alone. An Increment the contract cannot read is the contract's error.
+    """
+    from manifest_generation.increment_drops import reviewed_drop_errors
+    from ogstores import increment
+
+    try:
+        increments = increment.load(bundle)
+    except increment.IncrementError:
+        return []
+    return [f"increment {increment.directory_name(inc.number)}: {error}"
+            for inc in increments if inc.is_open and number in (None, inc.number)
+            for error in reviewed_drop_errors(bundle, inc)]
 
 
 def resolution_root_exists(resolution_root: Path | str | None = None) -> bool:
@@ -187,14 +206,17 @@ def increment_freshness(bundle: Bundle, number: int, *, resolution_root: Path | 
         inc = increment.get(bundle, number)
     except increment.IncrementError as exc:
         return [str(exc)]
-    if not inc.is_open or not inc.adds_rows:
+    if not inc.is_open:
         return []
+    drops = increment_drop_freshness(bundle, number)
+    if not inc.adds_rows:
+        return drops
     try:
         areas = resolution_agreement.resolution_areas(resolution_root)
     except (ResolutionAreaError, OSError) as exc:
-        return [f"the resolution root cannot be read to find kept receipts: {exc}"]
-    return [f"increment {increment.directory_name(number)}: {error}"
-            for error in stale_render(bundle, inc, areas, strict=True)]
+        return [*drops, f"the resolution root cannot be read to find kept receipts: {exc}"]
+    return [*drops, *(f"increment {increment.directory_name(number)}: {error}"
+                      for error in stale_render(bundle, inc, areas, strict=True))]
 
 
 def stale_render(bundle: Bundle, inc, areas, *, strict: bool = False) -> list[str]:
