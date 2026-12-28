@@ -285,7 +285,7 @@ Analysis-level or variant-level metadata describing participant count, case-cont
 _Avoid_: sample size
 
 **Source License**:
-The licence or usage terms attached to an upstream Analysis or source file, inherited from the Source Collection default unless overridden per Analysis. Where a Source Collection keeps a **Licence Table** (`resources/annotations/licences/`, #647), it is the study's own licence, read from the source and recorded with whether it allows commercial use and derivatives (`yes`, `no` or `unclear`), and generation writes it from that table.
+The licence or usage terms attached to an upstream Analysis or source file, inherited from the Source Collection default unless overridden per Analysis. Where a Source Collection keeps a **Licence Table** (`resources/annotations/licences/`, #647), it is the study's own licence, read from the source and recorded with whether it allows commercial use and the sharing of adapted material (`yes`, `no` or `unclear`), and generation writes it from that table.
 _Avoid_: access posture, authorisation, redistribution terms (ADR 0046 §6 decides whether a public Store may republish a collection; a Source License says what a user may do with one study)
 
 **Publication Metadata**:

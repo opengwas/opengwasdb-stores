@@ -1047,6 +1047,16 @@ def partition_membership(
     return admitted, excluded
 
 
+def admitted_rows(bundle: Bundle) -> list[Mapping[str, str]]:
+    """The admitted rows of ``analyses.tsv``, every cell as written, from the one strict parse that admits them.
+
+    For a reader that needs the rows as well as membership (the licence listing, #647):
+    one read of the manifest, not :func:`membership_ids` and a second pass.
+    """
+    from opengwasdb.model import analyses as opengwasdb_analyses
+    return partition_membership(opengwasdb_analyses.read_analyses(bundle.analyses_path))[0]
+
+
 def membership_ids(bundle: Bundle) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return ``(admitted analysis_ids, excluded analysis_ids)`` from ``analyses.tsv``.
 

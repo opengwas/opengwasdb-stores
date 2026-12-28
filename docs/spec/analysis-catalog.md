@@ -28,9 +28,9 @@ pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
   Stores without writing beside them. A direct `build_catalog` call instead
   defaults `store_root` to its output root, which keeps fixture builds isolated.
   Under `--stage`, the staged Artifact Root is also the Store Root.
-- It refuses to build, and writes nothing, when the registry is a git
-  repository with uncommitted or untracked changes, because the commit it
-  records would then be false. A registry that is not a git repository (a test
+- It refuses to build, and writes nothing, when the registry, or the Licence
+  Tables beside it (`resources/annotations/licences/`, #647), have uncommitted
+  or untracked changes, because the commit it records would then be false. A registry that is not a git repository (a test
   fixture) records a `NULL` commit.
 - Run it on the host after a merge to `main`, from a dedicated clean checkout of
   `origin/main`, not a shared working checkout. It prints each registered Store
@@ -279,8 +279,10 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `license_commercial_use` (`yes`, `no` or `unclear`) is the table's for the
   licence shown, and `NULL` where no table row describes it: a cell that is
   neither the blanket text nor the study's licence keeps its own text, with no
-  commercial use. The tables' files are version inputs, and a table that cannot
-  be read refuses the build. So published rows show the study's licence before
+  commercial use. The tables' files are version inputs, a table that cannot
+  be read refuses the build, and uncommitted changes to them refuse it as the
+  registry's own do (the recorded `registry_commit` must describe them). So
+  published rows show the study's licence before
   their own cells are corrected, and the Data API, which returns each
   `listed_analyses` row whole, carries both columns with no change of its own.
   `analysis_label` falls back to `source_label`, and `label_from_source` is `1`

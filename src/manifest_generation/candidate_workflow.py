@@ -1733,8 +1733,12 @@ def repair_parameters_refusal(
     )
 
 
-def _require_licences(config: CandidateConfiguration, studies: Sequence[str]) -> None:
-    """Refuse, before anything is resolved, a study the collection's licence table has no row for (#647)."""
+def require_licences(config: CandidateConfiguration, studies: Sequence[str]) -> None:
+    """Refuse, before anything is resolved, a study the collection's licence table has no row for (#647).
+
+    ``studies`` are the rows the run takes: every ready study of a full generation, and only
+    the roster's (each collection's share of it) for an Increment.
+    """
     path = config.base.licences_path
     if path is None:
         return
@@ -1860,7 +1864,6 @@ def derive_resolver_manifest(
     stored_effect_scale)`` of what the destination Store admits, which needs none.
     """
     config = source_keyed_policy(rows, config, metadata)
-    _require_licences(config, [row.analysis_id for row in rows if row.ready])
     declarations = read_imputation_score_declarations(
         config.imputation_score_declarations,
         (row.analysis_id for row in rows),

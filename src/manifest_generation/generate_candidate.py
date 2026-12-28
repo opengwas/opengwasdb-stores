@@ -119,6 +119,7 @@ from manifest_generation.candidate_workflow import (
     build_candidate_tables,
     build_resolution_receipt,
     derive_resolver_manifest,
+    require_licences,
     load_candidate_configuration,
     map_candidate_trait_ontologies,
     now_utc,
@@ -703,6 +704,7 @@ def stage_prepare(pipeline: Pipeline, listed: Sequence[str] | None = None) -> tu
         published=published_sources(pipeline.store_id, pipeline.registry_root))
     if pipeline.args.increment:
         manifest = increment_selection(pipeline, rows, manifest, listed)
+    require_licences(pipeline.config, [row.analysis_id for row in manifest])
     pipeline.resolver_manifest_path.parent.mkdir(parents=True, exist_ok=True)
     pipeline.resolver_manifest_path.write_text(
         render_resolver_manifest(manifest), encoding="utf-8"

@@ -12,24 +12,30 @@ most.
 
 | File | One row per | Columns |
 |---|---|---|
-| `terms.tsv` | licence identifier | `licence`, `name`, `url`, `commercial_use`, `derivatives`, `read_from`, `read_on`, `quote` |
+| `terms.tsv` | licence identifier | `licence`, `name`, `url`, `commercial_use`, `share_adaptations`, `read_from`, `read_on`, `quote` |
 | `collections.tsv` | Source Collection with a table | `source_collection_id`, `blanket_license` (the text its release configs wrote before the table), `note` |
-| `<source_collection_id>.tsv` | study, by the source's id | `analysis_id`, `licence`, `licence_url`, `read_from`, `read_on`, `commercial_use`, `derivatives`, `evidence_sha256`, `note` |
+| `<source_collection_id>.tsv` | study, by the source's id | `analysis_id`, `licence`, `licence_url`, `read_from`, `read_on`, `commercial_use`, `share_adaptations`, `evidence_sha256`, `note` |
 
-`commercial_use` and `derivatives` are `yes`, `no` or `unclear`, and a study's
-are always its licence's in `terms.tsv`. **Nothing here decides what a licence
+`commercial_use` and `share_adaptations` are `yes`, `no` or `unclear`, and a
+study's are always its licence's in `terms.tsv`. **`share_adaptations`** is
+whether the licence lets anyone *share* material adapted from the data (a
+harmonised Store is such material), not whether they may make it: CC BY-NC-ND
+4.0 allows adaptations for private, non-commercial use and forbids sharing them
+([§2(a)(1)(B)](https://creativecommons.org/licenses/by-nc-nd/4.0/legalcode.en#s2a1):
+"produce and reproduce, but not Share, Adapted Material for NonCommercial
+purposes only"), so it is `no`. **Nothing here decides what a licence
 does not say:** a licence that does not settle a question is `unclear`.
 `evidence_sha256` is the sha256 of the README the licence was read from, where
 it was one.
 
 ## The licences
 
-| Licence | Commercial use | Derivatives | What it rests on |
+| Licence | Commercial use | Share adaptations | What it rests on |
 |---|---|---|---|
 | `CC0-1.0` | yes | yes | The Catalog's `terms_of_license`. FAQ: "released under the Creative Commons CC0 1.0 Public Domain Dedication, unless otherwise specified". |
 | `EMBL-EBI-Terms-of-Use` | unclear | unclear | Files submitted before March 2021. The terms defer to the data owner: "no additional restrictions on the use or redistribution of the data ... other than those provided by the original data owners". The owners' terms are not recorded. |
-| `CORECT-academic` | no | yes, non-commercially | The README: "Use will be subject to the ACADEMIC LICENSE. These data may not be used by for-profit entities." A modified CC BY-NC 4.0. |
-| `CC-BY-NC-ND-4.0` | no | no | The README: "LICENSE:CC-BY-NC-ND 4.0". |
+| `CORECT-academic` | no | yes, non-commercially (§2(a)(1): "Share Adapted Material for NonCommercial purposes only") | The README: "Use will be subject to the ACADEMIC LICENSE. These data may not be used by for-profit entities." A modified CC BY-NC 4.0. |
+| `CC-BY-NC-ND-4.0` | no | no | The README: "LICENSE:CC-BY-NC-ND 4.0". Adaptations may be made privately, never shared (§2(a)(1)(B)). |
 | `not-stated` | unclear | unclear | The Catalog points to the README, which names no licence. |
 | `not-listed` | unclear | unclear | The Catalog answers HTTP 404: the study is no longer listed. |
 | `unreviewed` | unclear | unclear | Set by the refresh for a README that is new or changed, until a reviewer reads it. |
@@ -61,10 +67,10 @@ pixi run licences-refresh --work <dir> --from-store OGS-00024 --add ids.txt
 ```
 
 It reads every study the table holds, plus any added (`--add`, ids one per
-line or a TSV's `analysis_id` column; `--from-store`, a Store's admitted GWAS
-Catalog studies), and writes `<work>/changes.tsv`: each study `added`,
-`vanished` (now HTTP 404), `reappeared`, whose `licence` changed, whose README
-changed (`evidence`), or left `unread`.
+line or a TSV with an `analysis_id` column, alone or among others;
+`--from-store`, a Store's admitted GWAS Catalog studies), and writes
+`<work>/changes.tsv`: each study `added`, `vanished`, `reappeared`, whose
+`licence` changed, whose README changed (`evidence`), or left `unread`.
 
 - **Resumable.** Each answer is kept under `--work` as it arrives; rerun with
   the same `--work` and only what is missing is asked for. The table is
@@ -77,14 +83,24 @@ changed (`evidence`), or left `unread`.
   licence while its README's sha256 is the reviewed one. A new or changed
   README makes it `unreviewed`: read the README kept under
   `<work>/readme/<study>/`, then set its row's licence, note and checksum.
+- **A failure is never an answer.** A study record must carry the study's own
+  `accession_id`, and a README directory, and each file it lists, must answer
+  200. Anything else (an error object sent with HTTP 200, another study's
+  record, a 404 from anything but the study service) leaves the study `unread`
+  and nothing is kept, so a rerun asks again. Only the study service's own 404
+  ("Studies with Accession Id: … not found") makes a study `vanished`.
 - `--dry-run` reports and leaves the table as it is.
 
 ## Where they are read
 
 - **Generation** writes every row's `license` from the table its release config
   names (`source_collection.licences`), and refuses a study with no row before
-  anything is resolved. OGS-00011's config (`release-eur-hybrid-full.yaml`)
-  names `gwas-catalog-ssf.tsv`, so the splice's new rows carry their licences.
+  anything is resolved. Only the rows a run takes need one: every ready study
+  of a full generation, and an Increment's roster (each collection's share of
+  it). OGS-00011's config (`release-eur-hybrid-full.yaml`) names
+  `gwas-catalog-ssf.tsv` and the legacy collection's
+  (`release-legacy-eur-hybrid.yaml`) names `opengwas-ieu-ab.tsv`, so the
+  splice's new rows carry their licences.
 - **The Analysis Catalog** shows each row's licence and commercial use, from the
   table where the Store's own cell is its collection's blanket text, and says
   which (`license_source`: `analyses.tsv` or `licence_table`).

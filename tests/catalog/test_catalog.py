@@ -1926,6 +1926,21 @@ class RegistryCommitTest(TempDirCase):
             self.build()
         self.assertFalse((self.root / "catalog").exists())
 
+    def test_uncommitted_changes_in_the_licence_tables_refuse_the_build(self) -> None:
+        """The Catalog is built from the licence tables too, so the commit must describe them (#647)."""
+        write_bundle(self.registry, "OGS-00001")
+        folder = licences.directory_of_registry(self.registry)
+        folder.mkdir(parents=True)
+        shutil.copyfile(licences.directory(paths.REPO_ROOT) / licences.TERMS_FILE, folder / licences.TERMS_FILE)
+        self.git("init", "-q")
+        self.git("add", "stores", "resources")
+        self.git("commit", "-q", "-m", "registry")
+        (folder / licences.TERMS_FILE).write_text(
+            (folder / licences.TERMS_FILE).read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*terms.tsv"):
+            self.build()
+        self.assertFalse((self.root / "catalog").exists())
+
 
 class FeaturesTest(unittest.TestCase):
     """Retired Stores, search, counts, types and indexes (#324), on one built catalog."""

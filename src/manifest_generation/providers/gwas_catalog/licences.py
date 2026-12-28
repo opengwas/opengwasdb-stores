@@ -19,8 +19,13 @@ it writes the table again (``resources/annotations/licences/gwas-catalog-ssf.tsv
   Terms of Use are read from the API's own value. A README is never classified
   here: a study keeps its reviewed licence while its README's sha256 is the one
   reviewed, and becomes ``unreviewed`` (commercial use ``unclear``) when it is
-  new or changed. A study the Catalog no longer lists (HTTP 404) becomes
-  ``not-listed``, ``unclear``, and is reported as vanished.
+  new or changed. A study the Catalog no longer lists becomes ``not-listed``,
+  ``unclear``, and is reported as vanished: only the study service's own 404,
+  which names the study as not found, says that.
+- **A failure is never an answer.** A study record must be that study's (its
+  ``accession_id``), and a README directory must answer 200. Anything else (an
+  error object sent with HTTP 200, another study's record, any other 404) leaves
+  the study unread and uncached, so a rerun asks again.
 
 The README texts stay under ``--work``: the evidence, not git.
 """
@@ -75,7 +80,11 @@ def http_get(url: str) -> tuple[int, bytes, Mapping[str, str]]:
         with urllib.request.urlopen(request, timeout=60) as response:
             return response.status, response.read(), dict(response.headers)
     except urllib.error.HTTPError as exc:
-        return exc.code, b"", dict(exc.headers or {})
+        try:
+            body = exc.read()
+        except OSError:
+            body = b""
+        return exc.code, body, dict(exc.headers or {})
 
 
 @dataclass
@@ -125,23 +134,54 @@ def _write_atomic(path: Path, data: bytes) -> None:
     partial.replace(path)
 
 
+def _not_found(study: str) -> str:
+    """What the study service says, and only it, when it does not list a study."""
+    return f"Studies with Accession Id: {study} not found"
+
+
+def _is_answer(study: str, answer: object) -> bool:
+    """Whether a kept answer is the study's own: its record, or the service's 404 for it."""
+    if not isinstance(answer, dict) or answer.get("accession_id") != study:
+        return False
+    return answer.get("status") == 200 or (answer.get("status") == 404 and answer.get("not_found") == _not_found(study))
+
+
+def _answer(study: str, status: int, body: bytes) -> dict | None:
+    """The answer the study service gave for ``study``; ``None`` when the body is not one."""
+    try:
+        document = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(document, dict):
+        return None
+    if status == 404:
+        if str(document.get("errorMessage") or "") != _not_found(study):
+            return None
+        return {"status": 404, "accession_id": study, "not_found": _not_found(study),
+                "terms_of_license": "", "full_summary_stats": ""}
+    if document.get("accession_id") != study:
+        return None
+    return {"status": 200, "accession_id": study,
+            "terms_of_license": str(document.get("terms_of_license") or ""),
+            "full_summary_stats": str(document.get("full_summary_stats") or "")}
+
+
 def read_api(work: Path, study: str, fetch: Polite) -> dict | None:
-    """The study's API answer, from ``work`` or the API; ``None`` when it could not be read."""
+    """The study's API answer, from ``work`` or the API; ``None`` when it could not be read.
+
+    Only the study's own answer is kept (`_is_answer`); a kept answer that is not one is read again.
+    """
     path = _api_path(work, study)
     if path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        if _is_answer(study, kept):
+            return kept
     got = fetch(API.format(study=study))
     if got is None:
         return None
-    status, body = got
-    answer: dict = {"status": status, "terms_of_license": "", "full_summary_stats": ""}
-    if status == 200:
-        try:
-            document = json.loads(body)
-        except ValueError:
-            return None
-        answer["terms_of_license"] = str(document.get("terms_of_license") or "")
-        answer["full_summary_stats"] = str(document.get("full_summary_stats") or "")
+    answer = _answer(study, *got)
+    if answer is None:
+        return None
     _write_atomic(path, json.dumps(answer, sort_keys=True).encode("utf-8"))
     return answer
 
@@ -153,32 +193,32 @@ def _https(url: str) -> str:
 def read_evidence(work: Path, study: str, directory_url: str, fetch: Polite) -> list[tuple[str, str]] | None:
     """``[(url, sha256)]`` of each licence-bearing file beside the study's data, fetched once into ``work``.
 
-    ``[]`` when the directory holds none; ``None`` when it could not be read.
+    ``[]`` when the directory answers and holds none, or the API names no directory;
+    ``None`` when the directory or a file it lists did not answer 200. Only a
+    directory that answered is kept (``files.json``: its url and files).
     """
     folder = _evidence_dir(work, study)
     done = folder / "files.json"
     if done.is_file():
-        return [tuple(item) for item in json.loads(done.read_text(encoding="utf-8"))]
+        kept = json.loads(done.read_text(encoding="utf-8"))
+        if isinstance(kept, dict) and "directory" in kept:
+            return [tuple(item) for item in kept["files"]]
     if not directory_url:
-        names: list[str] = []
-        base = ""
-    else:
-        base = _https(directory_url)
-        got = fetch(base)
-        if got is None:
-            return None
-        listing = got[1].decode("utf-8", "replace") if got[0] == 200 else ""
-        names = sorted({n for n in re.findall(r'href="([^"?/][^"]*)"', listing) if EVIDENCE_FILE.search(n)})
+        return []
+    base = _https(directory_url)
+    got = fetch(base)
+    if got is None or got[0] != 200:
+        return None
+    listing = got[1].decode("utf-8", "replace")
+    names = sorted({n for n in re.findall(r'href="([^"?/][^"]*)"', listing) if EVIDENCE_FILE.search(n)})
     found: list[tuple[str, str]] = []
     for name in names:
         got = fetch(base + name)
-        if got is None:
+        if got is None or got[0] != 200:
             return None
-        if got[0] != 200:
-            continue
         _write_atomic(folder / Path(name).name, got[1])
         found.append((base + name, hashlib.sha256(got[1]).hexdigest()))
-    _write_atomic(done, json.dumps(found).encode("utf-8"))
+    _write_atomic(done, json.dumps({"directory": base, "files": found}).encode("utf-8"))
     return found
 
 
@@ -196,7 +236,7 @@ def classify(study: str, answer: Mapping, evidence: Sequence[tuple[str, str]] | 
             url, note = previous.licence_url, previous.note
         return licences.StudyLicence(
             analysis_id=study, licence=licence, licence_url=url, read_from=read_from, read_on=today,
-            commercial_use=known.commercial_use, derivatives=known.derivatives,
+            commercial_use=known.commercial_use, share_adaptations=known.share_adaptations,
             evidence_sha256=evidence_sha256, note=note)
 
     if answer["status"] == 404:
@@ -255,9 +295,9 @@ def store_study_ids(registry: Path, store_id: str) -> list[str]:
 
 
 def read_ids(path: Path) -> list[str]:
-    """Study ids, one per line, or a TSV's ``analysis_id`` column."""
+    """Study ids, one per line, or a TSV's ``analysis_id`` column (its header alone, or among others)."""
     lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    if lines and "\t" in lines[0] and "analysis_id" in lines[0].split("\t"):
+    if lines and "analysis_id" in lines[0].split("\t"):
         return [r["analysis_id"].strip() for r in csv.DictReader(lines, delimiter="\t") if r["analysis_id"].strip()]
     return lines
 

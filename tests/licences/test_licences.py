@@ -17,15 +17,19 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
 from manifest_generation.providers.gwas_catalog import licences as refresh_module
+from manifest_generation.release_config import load_release_config
+from manifest_generation.source_inventory import read_inventory
 from ogstores import licences, paths
 
 COMMITTED = licences.directory(paths.REPO_ROOT)
@@ -35,9 +39,9 @@ CC0 = "https://creativecommons.org/publicdomain/zero/1.0/"
 EBI = "https://www.ebi.ac.uk/about/terms-of-use/"
 
 
-def study_row(study: str, licence: str, commercial: str, derivatives: str, **extra: str) -> licences.StudyLicence:
+def study_row(study: str, licence: str, commercial: str, share_adaptations: str, **extra: str) -> licences.StudyLicence:
     fields = dict(analysis_id=study, licence=licence, licence_url="", read_from="fixture", read_on="2026-12-27",
-                  commercial_use=commercial, derivatives=derivatives, evidence_sha256="", note="")
+                  commercial_use=commercial, share_adaptations=share_adaptations, evidence_sha256="", note="")
     fields.update(extra)
     return licences.StudyLicence(**fields)
 
@@ -78,10 +82,35 @@ class CommittedTablesTest(unittest.TestCase):
         self.assertIn("issuecomment-8130376157", permission.url)
         self.assertIn("may be redistributed", permission.quote)
 
+    def test_each_release_config_names_its_table_and_every_study_it_can_take_has_a_row(self) -> None:
+        """A full generation takes every ready study, so each needs a row (#647)."""
+        for config, collection in (
+            ("gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml", "gwas-catalog-ssf"),
+            ("opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml", "opengwas-ieu-ab"),
+        ):
+            with self.subTest(config=config):
+                base = load_release_config(paths.REPO_ROOT / "resources" / "generators" / config, paths.REPO_ROOT)
+                self.assertEqual(base.licences_path, COMMITTED / f"{collection}.tsv")
+                ready = [row.analysis_id for row in read_inventory(base.inventory_path) if row.ready]
+                missing = [study for study in ready if self.tables.studies.get(study, ("",))[0] != collection]
+                self.assertEqual((len(ready) > 0, missing[:10], len(missing)), (True, [], 0))
+
     def test_a_licence_that_defers_to_the_data_owner_is_unclear_not_yes(self) -> None:
         ebi = self.tables.terms["EMBL-EBI-Terms-of-Use"]
-        self.assertEqual((ebi.commercial_use, ebi.derivatives), ("unclear", "unclear"))
+        self.assertEqual((ebi.commercial_use, ebi.share_adaptations), ("unclear", "unclear"))
         self.assertIn("other than those provided by the original data owners", ebi.quote)
+
+    def test_the_adaptations_column_is_permission_to_share_them_and_cites_its_clause(self) -> None:
+        """CC BY-NC-ND 4.0 allows private adaptations and forbids sharing them (§2(a)(1)(B))."""
+        self.assertIn("share_adaptations", licences.TERMS_COLUMNS)
+        self.assertNotIn("derivatives", licences.TERMS_COLUMNS + licences.STUDY_COLUMNS)
+        nd = self.tables.terms["CC-BY-NC-ND-4.0"]
+        self.assertEqual(nd.share_adaptations, "no")
+        self.assertIn("legalcode.en#s2a1", nd.quote)
+        self.assertIn("produce and reproduce, but not Share, Adapted Material for NonCommercial purposes only", nd.quote)
+        self.assertIn("Share Adapted Material for NonCommercial purposes only",
+                      self.tables.terms["CORECT-academic"].quote)
+        self.assertIn("**`share_adaptations`**", (COMMITTED / "README.md").read_text(encoding="utf-8"))
 
     def test_every_readme_licence_keeps_its_evidence_checksum_and_quote(self) -> None:
         for study in ("GCST012876", "GCST90129505", "GCST90255676", "GCST90255677", "GCST90278455"):
@@ -146,18 +175,26 @@ class FakeServer:
         self.studies: dict[str, dict | None] = {}
         self.files: dict[str, bytes] = {}
         self.failing: set[str] = set()
+        #: url -> (status, body, headers): an answer that is not the study service's own.
+        self.answers: dict[str, tuple[int, bytes, dict]] = {}
         self.asked: list[str] = []
 
     def get(self, url: str):
         self.asked.append(url)
         if url in self.failing:
             return 503, b"", {"Retry-After": "2"}
+        if url in self.answers:
+            return self.answers[url]
         if url.startswith("https://www.ebi.ac.uk/gwas/rest/api/v2/studies/"):
-            study = self.studies.get(url.rsplit("/", 1)[1])
-            return (404, b"", {}) if study is None else (200, json.dumps(study).encode(), {})
+            accession = url.rsplit("/", 1)[1]
+            study = self.studies.get(accession)
+            if study is None:
+                return 404, json.dumps({"errorCode": 404, "error": "Not Found", "errorMessage":
+                                        f"Studies with Accession Id: {accession} not found"}).encode(), {}
+            return 200, json.dumps({"accession_id": accession, **study}).encode(), {}
         if url in self.files:
             return 200, self.files[url], {}
-        return 404, b"", {}
+        return 404, b"<html>Not Found</html>", {}
 
 
 def directory(study: str) -> str:
@@ -219,7 +256,7 @@ class RefreshTest(unittest.TestCase):
         self.assertIn(("GCST3", "licence", "CORECT-academic", "unreviewed"), [
             (c.analysis_id, c.change, c.before, c.after) for c in found])
         row = self.rows()["GCST3"]
-        self.assertEqual((row.commercial_use, row.derivatives), ("unclear", "unclear"))
+        self.assertEqual((row.commercial_use, row.share_adaptations), ("unclear", "unclear"))
         self.assertIn("changed since it was reviewed", row.note)
         self.assertEqual((self.tmp / "work" / "readme" / "GCST3" / "README.txt").read_bytes(), b"new terms\n")
 
@@ -241,6 +278,40 @@ class RefreshTest(unittest.TestCase):
         # Only the study that was not read is asked again.
         self.assertEqual(self.server.asked, [failing])
 
+    def test_a_failure_is_never_recorded_as_an_answer(self) -> None:
+        """An error object with HTTP 200, another study's record, a 404 that is not the study
+        service's, and a README directory that answers 404 are each unread, uncached and retried."""
+        api = "https://www.ebi.ac.uk/gwas/rest/api/v2/studies/"
+        error = json.dumps({"timestamp": "2026-12-28", "status": 500, "error": "Internal Server Error"}).encode()
+        self.server.answers = {
+            api + "GCST1": (200, error, {}),
+            api + "GCST2": (200, json.dumps({"accession_id": "GCST9", "terms_of_license": CC0}).encode(), {}),
+            api + "GCST4": (404, json.dumps({"status": 404, "error": "Not Found", "path": "/gwas/rest"}).encode(), {}),
+            directory("GCST3").replace("http://", "https://") + "/": (404, b"", {}),
+        }
+        before = self.table.read_bytes()
+        found, complete = self.run_refresh()
+        self.assertFalse(complete)
+        self.assertEqual(sorted((c.analysis_id, c.change) for c in found),
+                         [("GCST1", "unread"), ("GCST2", "unread"), ("GCST3", "unread"), ("GCST4", "unread")])
+        self.assertEqual(self.table.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in (self.tmp / "work").rglob("*") if p.is_file()),
+                         ["GCST3.json", "changes.tsv"])
+        self.server.answers.clear()
+        found, complete = self.run_refresh()
+        self.assertTrue(complete)
+        self.assertEqual([(c.analysis_id, c.change) for c in found], [("GCST4", "vanished")])
+        self.assertEqual(self.rows()["GCST1"].licence, "CC0-1.0")
+        self.assertEqual(self.rows()["GCST3"].licence, "CORECT-academic")
+
+    def test_add_reads_ids_one_per_line_or_from_an_analysis_id_column(self) -> None:
+        for name, text in (("lines.txt", "GCST1\nGCST2\n"), ("one-column.tsv", "analysis_id\nGCST1\nGCST2\n"),
+                           ("roster.tsv", "analysis_id\tnote\nGCST1\tx\nGCST2\ty\n")):
+            with self.subTest(name=name):
+                path = self.tmp / name
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(refresh_module.read_ids(path), ["GCST1", "GCST2"])
+
     def test_requests_are_one_at_a_time_and_spaced(self) -> None:
         self.run_refresh()
         api = [u for u in self.server.asked if "/rest/api/" in u]
@@ -256,8 +327,12 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual([c.change for c in found], ["vanished"])
 
     def test_the_committed_evidence_reproduces_the_committed_table(self) -> None:
-        """A refresh over the 27 December answers changes no licence (the evidence is outside git)."""
-        evidence = Path("/data/opengwasdb/work/orchestrate/opengwasdb-stores-643/licences/evidence-2026-12-27")
+        """A refresh over the 28 December answers changes nothing (the evidence is outside git).
+
+        The 27 December answers were read before a record was checked to be its study's own,
+        so they were read again: a refresh trusts no answer it cannot check.
+        """
+        evidence = Path("/data/opengwasdb/work/orchestrate/opengwasdb-stores-643/licences/evidence-2026-12-28")
         if not evidence.is_dir():
             self.skipTest(f"{evidence} is on the build host only")
         table = self.tmp / "copy" / "gwas-catalog-ssf.tsv"
@@ -266,7 +341,7 @@ class RefreshTest(unittest.TestCase):
         shutil.copytree(evidence, work)
         (work / "changes.tsv").unlink(missing_ok=True)
         offline = refresh_module.Polite(lambda url: (_ for _ in ()).throw(AssertionError(url)), 0, tries=1)
-        found, complete = refresh_module.refresh(table, work, api=offline, files=offline, today="2026-12-27")
+        found, complete = refresh_module.refresh(table, work, api=offline, files=offline, today="2026-12-28")
         self.assertTrue(complete)
         self.assertEqual(found, [])
         self.assertEqual(table.read_bytes(), (COMMITTED / "gwas-catalog-ssf.tsv").read_bytes())
@@ -315,6 +390,25 @@ class LeftOutTest(unittest.TestCase):
         self.assertEqual(self.run_cli("--summary"), [
             list(licences.SUMMARY_COLUMNS), ["OGS-00001", "4", "1", "1", "1", "1"],
         ])
+
+    def test_each_manifest_is_read_once(self) -> None:
+        """The listing and `licences-refresh --from-store` take rows from the one strict parse that admits them."""
+        manifest = (self.registry / "OGS-00001" / "analyses.tsv").resolve()
+        opened: list[str] = []
+        real = io.open
+
+        def counted(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and Path(file).resolve() == manifest:
+                opened.append(str(file))
+            return real(file, *args, **kwargs)
+
+        with mock.patch("builtins.open", counted), mock.patch("io.open", counted):
+            _, summary = licences.left_out(self.registry, ["OGS-00001"])
+            self.assertEqual(summary[0]["admitted"], "4")
+            self.assertEqual(len(opened), 1, opened)
+            opened.clear()
+            self.assertEqual(refresh_module.store_study_ids(self.registry, "OGS-00001"), ["GCST1", "GCST2", "GCST3"])
+            self.assertEqual(len(opened), 1, opened)
 
 
 if __name__ == "__main__":

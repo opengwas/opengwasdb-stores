@@ -8,14 +8,17 @@ Catalog row said ``EBI GWAS Catalog terms of use``, which is wrong for most.
 The tables live in ``resources/annotations/licences/`` (`DIRECTORY`):
 
 - ``terms.tsv``: one row per licence identifier, with its URL, what it says of
-  commercial use and of derivatives (`VALUES`), where it was read, when, and the
-  text relied on. A licence that does not settle a question is ``unclear``:
+  commercial use and of ``share_adaptations`` (`VALUES`), where it was read,
+  when, and the text relied on. ``share_adaptations`` is permission to *share*
+  material adapted from the data (a harmonised copy is one), not to make it: CC
+  BY-NC-ND 4.0 lets anyone make adaptations for private, non-commercial use and
+  share none (its §2(a)(1)(B)), so it is ``no`` there. A licence that does not settle a question is ``unclear``:
   nothing here decides what a licence does not say.
 - ``collections.tsv``: one row per Source Collection with a table, and the
   collection-wide text its release configs wrote before the table existed (its
   ``blanket_license``), which the Analysis Catalog replaces from the table.
 - ``<source_collection_id>.tsv``: one row per study, keyed by the source's id
-  (`STUDY_COLUMNS`). Its ``commercial_use`` and ``derivatives`` are its licence's.
+  (`STUDY_COLUMNS`). Its ``commercial_use`` and ``share_adaptations`` are its licence's.
 
 Generation writes ``license`` from the table, and refuses a study with no row
 (``source_collection.licences``). The Analysis Catalog shows, for every row,
@@ -46,13 +49,13 @@ COLLECTIONS_FILE: str = "collections.tsv"
 VALUES: tuple[str, ...] = ("yes", "no", "unclear")
 
 TERMS_COLUMNS: tuple[str, ...] = (
-    "licence", "name", "url", "commercial_use", "derivatives", "read_from", "read_on", "quote",
+    "licence", "name", "url", "commercial_use", "share_adaptations", "read_from", "read_on", "quote",
 )
 COLLECTIONS_COLUMNS: tuple[str, ...] = ("source_collection_id", "blanket_license", "note")
 #: One study's row. ``evidence_sha256`` is the sha256 of the file the licence was read
 #: from when that is a file beside the data (a README), so a refresh can tell it changed.
 STUDY_COLUMNS: tuple[str, ...] = (
-    "analysis_id", "licence", "licence_url", "read_from", "read_on", "commercial_use", "derivatives",
+    "analysis_id", "licence", "licence_url", "read_from", "read_on", "commercial_use", "share_adaptations",
     "evidence_sha256", "note",
 )
 
@@ -75,7 +78,7 @@ class Terms:
     name: str
     url: str
     commercial_use: str
-    derivatives: str
+    share_adaptations: str
     read_from: str
     read_on: str
     quote: str
@@ -89,7 +92,7 @@ class StudyLicence:
     read_from: str
     read_on: str
     commercial_use: str
-    derivatives: str
+    share_adaptations: str
     evidence_sha256: str
     note: str
 
@@ -146,7 +149,7 @@ def read_terms(path: Path | str) -> dict[str, Terms]:
         key = row["licence"]
         if not key or key in found:
             raise LicenceTableError(f"{path}: licence {key!r} is blank or listed twice")
-        for column in ("commercial_use", "derivatives"):
+        for column in ("commercial_use", "share_adaptations"):
             _check_value(path, key, column, row[column])
         if not _DATE.match(row["read_on"]) or not row["quote"].strip() or not row["read_from"].strip():
             raise LicenceTableError(f"{path}: {key} needs a read_on date, where it was read and the text quoted")
@@ -165,7 +168,7 @@ def read_study_table(path: Path | str, terms: Mapping[str, Terms]) -> dict[str, 
         known = terms.get(row["licence"])
         if known is None:
             raise LicenceTableError(f"{path}: {key}'s licence {row['licence']!r} is not in {TERMS_FILE}")
-        for column in ("commercial_use", "derivatives"):
+        for column in ("commercial_use", "share_adaptations"):
             _check_value(path, key, column, row[column])
             if row[column] != getattr(known, column):
                 raise LicenceTableError(
@@ -315,18 +318,14 @@ def left_out(registry: Path | str, store_ids: Sequence[str] = ()) -> tuple[list[
     return rows, summary
 
 
-def admitted_rows(registry: Path | str, store_id: str) -> list[dict[str, str]]:
+def admitted_rows(registry: Path | str, store_id: str) -> list[Mapping[str, str]]:
     """The admitted rows of a Release Bundle's ``analyses.tsv``, admitted as the build decides.
 
-    Admission is `bundle.membership_ids`' one strict parse; the cells are read here, as text.
+    One read of the manifest: `bundle.admitted_rows`, the strict parse that admits them.
     """
     from ogstores import bundle as release_bundle
 
-    loaded = release_bundle.load(store_id, registry_root=registry)
-    admitted = set(release_bundle.membership_ids(loaded)[0])
-    with loaded.analyses_path.open(encoding="utf-8", newline="") as handle:
-        rows = csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
-        return [row for row in rows if (row.get("analysis_id") or "").strip() in admitted]
+    return release_bundle.admitted_rows(release_bundle.load(store_id, registry_root=registry))
 
 
 SUMMARY_COLUMNS: tuple[str, ...] = ("store_id", "admitted", "kept", "no", "unclear", "not_recorded")

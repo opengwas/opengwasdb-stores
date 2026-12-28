@@ -1,4 +1,4 @@
-analysis_id	licence	licence_url	read_from	read_on	commercial_use	derivatives	evidence_sha256	note
+analysis_id	licence	licence_url	read_from	read_on	commercial_use	share_adaptations	evidence_sha256	note
 GCST000612	EMBL-EBI-Terms-of-Use	https://www.ebi.ac.uk/about/terms-of-use/	https://www.ebi.ac.uk/gwas/rest/api/v2/studies/GCST000612	2026-12-27	unclear	unclear		
 GCST000679	EMBL-EBI-Terms-of-Use	https://www.ebi.ac.uk/about/terms-of-use/	https://www.ebi.ac.uk/gwas/rest/api/v2/studies/GCST000679	2026-12-27	unclear	unclear		
 GCST000755	EMBL-EBI-Terms-of-Use	https://www.ebi.ac.uk/about/terms-of-use/	https://www.ebi.ac.uk/gwas/rest/api/v2/studies/GCST000755	2026-12-27	unclear	unclear		
