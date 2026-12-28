@@ -235,7 +235,7 @@ GCST90013414	log_or	pass	log_or		3.02338	2.68328	0.166667	-1.00702	50000		implie
 GCST90013445	log_or	pass	log_or		2.20425	2.06877	0.37215	-1.01991	50000		implied SD fits log odds	pass	pass	345677	32257	32247	32233	0	0	b40f534c085d2a6938664ecc09ea477e8020446514809e891a1292bd797e9c03	pass
 GCST90013446	log_or	pass	log_or		2.05433	2.0408	0.400524	-1.01533	50000		implied SD fits log odds	pass	pass	328432	29542	29542	29542	0	0	5c68d863d7b97b9cba5e8a1aea866c77276d580fa6cc223024a0ff8c58e01e5b	pass
 GCST90013658	sd	pass	sd		0.850078			-1.02005	50000		nothing suggests a yes/no or survival trait	pass	pass	7228276	0	0	0	0	0	13d222d867fd4a3fd11531ddd1a8411a8de49f0da17abdcd0c49489334a97cb7	pass
-GCST90014054	log_or	pass	log_or		7.5894	7.47767	0.0182159	-1.0074	50000	odds_ratio	implied SD fits log odds	pass	pass	9142172	0	0	0	0	0	e85fe58b61a4c0192516914fb0e054d46e43c38b1f1994ba71cd4ca47a0ff3cd	pass
+GCST90014054	log_or	pass	log_or		7.5894	7.47767	0.0182159	-1.0074	50000	odds_ratio	implied SD fits log odds	pass	pass	9142172	0	0	0	0	0	75037cabbe92becc035c297c417d5ead8ed59430f28bc4600313a8ed656d2770	pass
 GCST90014122	log_or	pass	log_or		7.48469	6.58073	0.0236509	-1.00798	50000		implied SD fits log odds	pass	pass	6912752	241	243	241	0	0	715c1c43bce72390eecc124413c637d61ffc6373eb4d07b5b930d5358bf2fe28	pass
 GCST90016586	log_or	pass	log_or		5.19878	3.26231	0.104983	-1.00724	50000	odds_ratio	implied SD fits log odds	pass	pass	9110434	3403	3402	3402	0	0	dbcfd275da109788efb7c26e2faf5f0bbd26ed81b0f9b6c248ece5b35ef7dd36	pass
 GCST90016587	log_or	hold	unknown		7.03489	3.26231	0.104983	-1.00896	50000	odds_ratio	SE too large for log odds: 2.16 of expected	hold	pass	9110434	159	159	159	0	0	ce45c950ee0f06f1d4f7a9fcbc25fecac02b25889fc36d4011d24215f6ef8ec1	hold
@@ -303,7 +303,7 @@ GCST90026611	log_hazard	untested	unknown		3.5448		0.294939	-0.979603	50000		no t
 GCST90027163	log_or	pass	log_or		3.01072	2.52656	0.194473	-1.04241	50000		implied SD fits log odds	pass	pass	7802736	533	535	531	0	0	1991273db5cd94c36c9a38dda573d6061201f706ce81d84c30f9f52eba28a6a3	pass
 GCST90027266	log_or	pass	log_or		4.17439	3.95167	0.0687672	-1.04545	50000		implied SD fits log odds	pass	pass	8614716	57	57	57	0	0	b1ad662ef673fbab98f7e38ec00522c001849069a443c040324b0d0d42fea7b9	pass
 GCST90029070	sd	pass	sd		1.07258			-1.05885	50000		nothing suggests a yes/no or survival trait	pass	pass	9241146	46996	45194	45000	0	0	8e5f3542e1bca225af119daa4c3a62f018a1004e75e5512fd1d83776a28d53ab	pass
-GCST90044700	log_or	pass	log_or		8.71784	8.56061	0.013837	-1.00364	50000	odds_ratio	implied SD fits log odds	pass	pass	8978095	34	34	34	0	0	588c4c67e152ebe1da8aeca3ec3731552435c2ed5a652a7c4889fbaee4e2d9c5	pass
+GCST90044700	log_or	pass	log_or		8.71784	8.56061	0.013837	-1.00364	50000	odds_ratio	implied SD fits log odds	pass	pass	8978095	34	34	34	0	0	f652d3c32cae140e0f939869571e974f5759d9d1676cfff2eb76a125be9ea483	pass
 GCST90044902	log_or	pass	log_or		8.57358	8.10472	0.0154629	-1.02909	50000		implied SD fits log odds	pass	pass	9445855	212	212	212	0	0	87ff22c410c919b666e0d375d5a5e7b87edb2bc4607bdf0668349b21cb8d9432	pass
 GCST90044903	log_or	pass	log_or		8.4279	8.71368	0.0133485	-1.02172	50000		implied SD fits log odds	pass	pass	9434878	104	104	104	0	0	2d792faf75e4fcdd8cdbe699635b15b609c0bb6604a09bb825114a6c7af556b0	pass
 GCST90061440	log_or	pass	log_or		2.42301	2.13124	0.327254	-1.0624	50000		implied SD fits log odds	pass	pass	4743333	11485	11485	11485	0	0	5fa0929b7febcc75eb0ce9a783b3b46874d36ce16d110649764e04ffbda2dbd4	pass
@@ -319,7 +319,7 @@ GCST90093081	sd	pass	sd		1.01376			-1.02668	50000		nothing suggests a yes/no or 
 GCST90095079	log_hazard	untested	unknown		1.60149			-1.08564	50000		no test for a log_hazard scale	untested	pass	6854967	1	1	1	0	0	0d9ae78ced9ba485ffc425b925783a9d56f8ad2b006d16e1d8525019a69f9d92	untested
 GCST90095080	log_hazard	untested	unknown		2.84013			-1.11079	50000		no test for a log_hazard scale	untested	pass	6846470	0	0	0	0	0	2ed5338c26af36b85fb1decfe1036be1a3bd885eab99232dc062a398dd73e8cb	untested
 GCST90096892	sd	pass	sd		1.17536			-1.00184	50000		nothing suggests a yes/no or survival trait	pass	pass	5686190	2061	2061	2061	0	0	784226d947e2f910d3d24438b2d4494d8267268fa702fdeca6ea2fea7e05e536	pass
-GCST90096893	sd	pass	sd		1.25504			-1.00296	50000		nothing suggests a yes/no or survival trait	pass	pass	5695152	3472	3472	3472	0	0	5f5641c1b4b53466437226af9869af404cd68b9d6fbe82437e4acdffa80e89c4	pass
+GCST90096893	sd	pass	sd		1.25504			-1.00296	50000		nothing suggests a yes/no or survival trait	pass	pass	5695152	3472	3472	3472	0	0	078fad4c0d23da2ee9171f12089589574a17d2ef05704446e2e3711c5040e5fc	pass
 GCST90096894	sd	pass	sd		1.11834			-1.00192	50000		nothing suggests a yes/no or survival trait	pass	pass	5686190	1377	1377	1377	0	0	a7ae6fe7c61f5b072918b321585ef458db630965a22185238024e8d1f56aefa6	pass
 GCST90096895	sd	pass	sd		1.00976			-1.00205	50000		nothing suggests a yes/no or survival trait	pass	pass	5686190	2690	2690	2690	0	0	e9de97d248ff5feb2b0e8c3f8b948e8c8aed8d10729d265b0806711930bc70a3	pass
 GCST90096896	sd	pass	sd		1.00409			-1.00191	50000		nothing suggests a yes/no or survival trait	pass	pass	5686190	2781	2781	2781	0	0	96fbfb9d72db9c5ea43d5cbfcb6466f8b5401a2cdfff270cb3ea4d187f8e48a4	pass
