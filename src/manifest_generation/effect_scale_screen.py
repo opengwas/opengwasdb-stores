@@ -76,6 +76,7 @@ import numpy as np
 import pandas as pd
 from pandas.api.types import is_numeric_dtype
 from scipy.special import ndtri
+from opengwasdb.readers import resolve_sample_size_column
 
 #: Common rows an estimate is a median over, and the rows read looking for them. The
 #: rows are the file's first, not a genome-wide sample.
@@ -422,8 +423,13 @@ def measure_hits_and_checksum(path: Path) -> tuple[Evidence, HitsEvidence, str]:
 def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     header = list(pd.read_csv(path, sep="\t", nrows=0).columns)
     wanted = {"beta", "standard_error", "p_value", "odds_ratio", "effect_allele_frequency",
-              "ci_lower", "ci_upper", N_COLUMN}
-    selected = [name for name in header if name.strip() in wanted or _RATIO_COLUMN.match(name)]
+              "ci_lower", "ci_upper"}
+    try:  # the per-variant N, by the engine's own header rules (`n` or `N`, one of them)
+        n_name = resolve_sample_size_column(header)
+    except ValueError as exc:
+        raise ScreenError(f"{path}: {exc}") from exc
+    selected = [name for name in header
+                if name.strip() in wanted or name == n_name or _RATIO_COLUMN.match(name)]
     normalized = [name.strip() for name in selected]
     repeated = sorted({name for name in normalized if normalized.count(name) > 1})
     if repeated:
@@ -437,7 +443,7 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     read = 0
     scale_done = not selected
     for raw in pd.read_csv(source, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS, compression=None):
-        raw.columns = [name.strip() for name in raw.columns]
+        raw.columns = [N_COLUMN if name == n_name else name.strip() for name in raw.columns]
         frame = _numeric(raw)
         hits = _add_hits(hits, _hits_counts(frame))
         sample.add(frame)
@@ -486,7 +492,9 @@ class _FileN:
 
     def __init__(self) -> None:
         self.rows, self.largest, self.first, self.varies = 0, -math.inf, math.nan, False
-        self.values: list[np.ndarray] = []
+        # Every row's n, rounded to a whole number, as distinct values and their counts: the typical
+        # n is the whole file's median, whether or not a row gives SD evidence (#647 review).
+        self.distinct, self.counts = np.array([]), np.array([])
         self.scaled: list[np.ndarray] = []
 
     def add(self, frame: pd.DataFrame) -> None:
@@ -501,22 +509,24 @@ class _FileN:
         if math.isnan(self.first):
             self.first = float(n[0])
         self.varies = self.varies or bool((n != self.first).any())
+        values, counts = np.unique(np.rint(n), return_counts=True)
+        self.distinct, inverse = np.unique(np.concatenate([self.distinct, values]), return_inverse=True)
+        self.counts = np.bincount(inverse, weights=np.concatenate([self.counts, counts]))
 
     def evidence(self, se_scale: np.ndarray, n: np.ndarray) -> None:
         """The rows the SD is estimated from: each one's ``SE * sqrt(2p(1-p))`` and ``n``."""
         n = n.astype(float)
         keep = np.isfinite(n) & (n > 0)
-        self.values.append(n[keep])
         self.scaled.append(se_scale[keep] * np.sqrt(n[keep]))
 
     def facts(self) -> dict:
         if not self.rows:
             return {}
-        values = np.concatenate(self.values) if self.values else np.array([])
         scaled = np.concatenate(self.scaled) if self.scaled else np.array([])
+        middle = int(np.searchsorted(np.cumsum(self.counts), self.counts.sum() / 2))
         return dict(
             n_rows=self.rows, n_max=self.largest, n_one_value=not self.varies,
-            n_typical=float(np.median(values)) if values.size else math.nan,
+            n_typical=float(self.distinct[middle]),
             sd_file_n=float(np.median(scaled)) if scaled.size else math.nan,
         )
 

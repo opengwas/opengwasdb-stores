@@ -26,12 +26,12 @@ class Screen(unittest.TestCase):
         self.dir = Path(folder.name)
 
     def source(self, sd: float, n: int, *, extra=None, eol="\n", rows=500, ci=False,
-               per_genotype=False, frequency=None, write=repr, n_column=None) -> Path:
+               per_genotype=False, frequency=None, write=repr, n_column=None, n_name="n") -> Path:
         """A file whose SEs are those of a trait with this SD, with 3% noise. ``n_column(i)``, when
         given, is row i's ``n``, and its SE is that of a sample of that size."""
         rng = random.Random(1)
         extra = extra or {}
-        names = (*COLUMNS, *extra, *(("ci_lower", "ci_upper") if ci else ()), *(("n",) if n_column else ()))
+        names = (*COLUMNS, *extra, *(("ci_lower", "ci_upper") if ci else ()), *((n_name,) if n_column else ()))
         path = self.dir / f"{len(list(self.dir.iterdir()))}.h.tsv.gz"
         with gzip.open(path, "wt", newline="") as handle:
             handle.write("\t".join(names) + eol)
@@ -333,6 +333,26 @@ class Screen(unittest.TestCase):
         result = self.screened(self.source(1.0, 100_000), n=100_000)
         self.assertEqual((result.n_status, result.n_max, result.implied_sd_file_n), ("untested", "", ""))
         self.assertIn("no n column", result.n_reason)
+
+    def test_the_n_column_is_found_by_the_engines_own_header_rules(self) -> None:
+        """GCST90257018 writes ``N``, which the engine reads as the per-variant N; the screen called
+        it untested, and its typical N 7% above the total was never seen (#647 review)."""
+        path = self.source(1.0, 370, n_column=lambda i: 370, n_name="N")
+        result = self.screened(path, n=345)
+        self.assertEqual((result.n_status, float(result.n_typical)), ("flag", 370))
+        # Two spellings of it are refused, as the engine refuses them.
+        both = self.source(1.0, 370, n_column=lambda i: 370, extra={"n": 370}, n_name="N")
+        with self.assertRaisesRegex(screen.ScreenError, "sample-size column"):
+            self.screened(both, n=345)
+
+    def test_the_typical_n_is_measured_where_no_row_gives_sd_evidence(self) -> None:
+        """GCST90809456 has no usable frequencies, so no SD evidence: its typical n of 32,469 against
+        a total of 30,820 (+5.35%) went unmeasured and the file passed (#647 review)."""
+        path = self.source(1.0, 32_469, frequency=0.001, n_column=lambda i: 32_469 - (i % 3))
+        result = self.screened(path, n=30_820)
+        self.assertEqual(result.implied_sd_file_n, "")
+        self.assertEqual((result.n_status, float(result.n_typical)), ("flag", 32_468))
+        self.assertIn("typical n, 32468, is above the recorded total 30820", result.n_reason)
 
     def test_joint_2df_and_no_comparable_rows_are_not_hit_test_passes(self) -> None:
         joint = dict(analysis_id="A1", source_file=str(self.hits_source()), stored_effect_scale="log_or",
