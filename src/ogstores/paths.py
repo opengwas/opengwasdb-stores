@@ -477,14 +477,18 @@ def admission_record_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROO
     return store_dir(store_id, root=root) / "store.opengwasdb.admission"
 
 
+def checkpoint_beside(destination: Path) -> Path:
+    """Where opengwasdb keeps a checkpointing command's checkpoint: `.<destination name>.checkpoint` beside it."""
+    return destination.with_name(f".{destination.name}.checkpoint")
+
+
 def completion_checkpoint_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
     """Where `complete-dense` keeps its checkpoint while it writes the staged Store (#305).
 
     opengwasdb's own convention, `.<destination name>.checkpoint` beside the
     destination: `<root>/<store_id>/.store.opengwasdb.partial.checkpoint`.
     """
-    partial = partial_store_path(store_id, root=root)
-    return partial.with_name(f".{partial.name}.checkpoint")
+    return checkpoint_beside(partial_store_path(store_id, root=root))
 
 
 def completion_start_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:

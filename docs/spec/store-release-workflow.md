@@ -1103,6 +1103,26 @@ pixi run publish-increment OGS-00011 --increment N --dry-run
 
 Step 2 hashes each listed file once and follows the records beside it (`manifest_generation.file_lineage`, the rule the legacy collection's writer also follows): on the 585 GWAS Catalog studies of the 304d6c96fe6f list it took 21 s and 0.33 GB with 96 workers, and every study got a row at its listed file. `eaf_source` and the MAF floor are not written by it: generation reads them from the `<id>.frequency.json` beside the file read, so a wholly filled file is `reference_panel` at 1%, a gap-filled one `reference_panel` at the ordinary floor, and a file filled from its own column keeps a blank `eaf_source`.
 
+### An interrupted Increment stage (#647)
+
+Run the same `pixi run publish-increment` command again. Before an Increment's build or completion starts, it writes a start record: its plan, its engine and the accepted content, in `work/increments/<nnnn>/<build|complete>.started.json`. A Store's completion does the same. The next run holds each step's leftovers to that record:
+
+- **A successful record, with its outputs:** the step is not run again.
+- **A checkpoint beside its destination:** the step is resumed with the engine's own command (`build-hybrid … --resume`, `complete-hybrid-resume <checkpoint>`). The engine refuses any parameter or input that changed since it wrote the checkpoint.
+- **A committed destination with no successful record:** the engine finished and the run was stopped before writing the record. The step is recorded from the start record, and a checkpoint the engine had not yet removed is set aside.
+- **A missing, unreadable or mismatched start record:** the run refuses, names why, and moves nothing. Mismatched means another plan, engine or accepted content.
+
+A leftover `.<destination>.tmp.*` staging directory and a lock file no process holds don't stop the run. The staging directory is left in place for the operator to delete.
+
+A build killed outright (SIGKILL, the OOM killer, a lost host) leaves its staged release in that staging directory, outside the checkpoint. opengwasdb then refuses to resume it ("holds no staged release to resume"). To start afresh, run:
+
+```bash
+pixi run publish-increment OGS-00011 --increment N --start-afresh \
+    --artifact-root <staged artifacts> --registry-root <staged checkout>/stores
+```
+
+It moves aside the Increment's private Stores, checkpoints, staging directories, Admission Record, Observed-View verdict, start records and build-to-splice-plan step records. Each is kept as `<name>.set-aside-<UTC>`, and the command then builds again. Nothing is deleted. It refuses once the stage has finished or a publication is pending. `--dry-run` prints which steps would resume or be reused.
+
 Recovery is manual and confined to the Store (ADR 0045's amendment). The catalogue is never rewound, and a pinned old `release_id` resolves to the archive or refuses.
 
 - **Before the marker**, a killed run leaves the old Store serving, with the snapshot and the `.partial` beside it. The next run refuses and names the resolution: `pixi run release OGS-00011 --resolve-snapshot restore`, then move `.partial` back to the staged name.

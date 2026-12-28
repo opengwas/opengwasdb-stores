@@ -86,6 +86,7 @@ def _increment_request(argv: Sequence[str]) -> tuple[list[str], list[str]]:
     parser.add_argument("store_id")
     parser.add_argument("--increment", type=int)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--start-afresh", action="store_true")
     parser.add_argument("--artifact-root", type=Path, default=os.environ.get(paths.ARTIFACT_ROOT_ENV_VAR))
     parser.add_argument("--registry-root", type=Path, default=os.environ.get(STAGED_REGISTRY_ROOT_ENV))
     parser.add_argument("--resolution-root", type=Path,
