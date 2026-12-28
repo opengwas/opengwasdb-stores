@@ -738,12 +738,15 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         # Refreshed from the GWAS Catalog's 2026-11-19 release (#491): every
         # Analysis OGS-00011 was built from is still ready. The 2026-12-04
         # re-freeze adds exactly the re-pooled candidates the #557 pass
-        # acquired, as its dispositions table records them, and loses none.
+        # acquired, as its dispositions table records them, and loses none. The
+        # 2026-12-28 freeze for the splice's connectors (#647) keeps its ready set.
         def ready(inventory: Path) -> set[str]:
             return {row.analysis_id for row in read_inventory(inventory) if row.ready}
 
-        self.assertEqual(config.base.inventory_path.name, "gwas-catalog-ssf-eur-hybrid-2026-12-04.tsv")
+        self.assertEqual(config.base.inventory_path.name, "gwas-catalog-ssf-eur-hybrid-2026-12-28.tsv")
         inventories = REPO_ROOT / "resources/inventories"
+        self.assertEqual(ready(config.base.inventory_path),
+                         ready(inventories / "gwas-catalog-ssf-eur-hybrid-2026-12-04.tsv"))
         built_from = ready(inventories / "gwas-catalog-ssf-eur-hybrid-2026-09-22.tsv")
         before_repool = ready(inventories / "gwas-catalog-ssf-eur-hybrid-2026-11-20.tsv")
         refreshed = ready(config.base.inventory_path)
