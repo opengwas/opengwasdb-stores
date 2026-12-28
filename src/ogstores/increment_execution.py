@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, fields, replace
@@ -18,7 +19,7 @@ from ogstores.increment_recovery import step_records_sha256
 from ogstores.increment_plan import IncrementPlan, plan_increment
 from ogstores.release import ReleaseLocks
 from ogstores.source_record import cpra_naming_identity
-from ogstores.store_info import run_engine_json
+from ogstores.store_info import run_engine, run_engine_json
 
 
 class IncrementExecutionRefused(ValueError):
@@ -773,6 +774,87 @@ def completed_stage_handoff(
     return accepted, splice
 
 
+CPRA_FORMAT = "0.4.0"
+PANEL_DIGEST = "ld-panel-digest"
+#: A completion option its CPRA Increment's engine holds to the parent's Dense Completion,
+#: and the key that records it there (opengwasdb `_check_increment_panel`).
+_COMPLETION_SETTINGS = {"--min-cor": "min_cor", "--thresh": "pca_thresh", "--max-components": "max_components"}
+
+
+def _engine_refusal(result: Any) -> str:
+    lines = [line for line in (result.stderr or result.stdout or "").splitlines() if line.strip()]
+    errors = [line for line in lines if line.startswith("error:")]
+    return "\n".join(errors or lines[-3:]) or f"exit code {result.returncode}"
+
+
+def drop_plan_argv(splice: list[str], executable: str, destination: Path) -> list[str]:
+    """The splice's own `--plan` for its drops alone: its argv but `--add`, to a destination
+    that does not exist. The engine plans a drop from the published Store, the declared
+    inputs and the reference pair, and writes nothing (opengwasdb `splice-release --plan`)."""
+    argv = list(splice)
+    if "--add" in argv:
+        at = argv.index("--add")
+        del argv[at:at + 2]
+    argv[0], argv[3] = executable, str(destination)
+    return [*argv, "--plan"]
+
+
+def _refuse_drop_plan(plan: IncrementPlan, executable: str) -> None:
+    if not (plan.drops or plan.replaced):
+        return  # the engine plans no splice without an add or a drop; an add needs the built Increment
+    with tempfile.TemporaryDirectory(prefix="increment-drop-plan-") as scratch:
+        argv = drop_plan_argv(plan.steps[-1].argv, executable, Path(scratch) / "planned.opengwasdb")
+        result = run_engine(argv)
+    if result.returncode != 0:
+        raise IncrementExecutionRefused(
+            f"the splice would refuse this Increment's drops, which its engine plans from the published Store "
+            f"before anything is built:\n{_engine_refusal(result)}\nNothing was run, moved or written."
+        )
+
+
+def _option(argv: list[str], flag: str) -> str | None:
+    return argv[argv.index(flag) + 1] if flag in argv else None
+
+
+def _refuse_completion_inputs(complete: list[str], parent: Path, source: dict[str, Any], executable: str) -> None:
+    """What a CPRA Increment's completion holds to its parent, checked before the build: the
+    panel's digest and ancestry, and each setting the plan passes (opengwasdb
+    `_check_increment_panel`). The Byte Genome and dbSNP pins are the splice plan's, and the
+    source record's (`_bind_cpra_source`)."""
+    recorded = (source.get("provenance") or {}).get("completion") or {}
+    ancestry, panel, genome = (_option(complete, flag) for flag in ("--ancestry", "--ld-panel", "--byte-genome"))
+    faults = []
+    if ancestry != recorded.get("ancestry"):
+        faults.append(f"--ancestry {ancestry} is not the parent's completion ancestry {recorded.get('ancestry')}")
+    dense = _info(parent / "dense", executable).get("provenance", {}).get("completion") or {}
+    for flag, key in _COMPLETION_SETTINGS.items():
+        given = _option(complete, flag)
+        if given is not None and float(given) != dense.get(key):
+            faults.append(f"{flag} {given} is not the parent's Dense Completion {key} {dense.get(key)}")
+    if not faults and panel is not None and genome is not None:
+        result = run_engine([executable, PANEL_DIGEST, panel, "--ancestry", str(ancestry), "--byte-genome", genome])
+        digest = result.stdout.strip().splitlines()[-1] if result.returncode == 0 and result.stdout.strip() else None
+        if digest is None:
+            faults.append(f"the LD panel {panel} cannot be opened: {_engine_refusal(result)}")
+        elif digest != recorded.get("ld_panel_digest"):
+            faults.append(f"the LD panel {panel} has digest {digest}, not the parent's {recorded.get('ld_panel_digest')}")
+    if faults:
+        raise IncrementExecutionRefused(
+            "the Increment's completion would refuse what its parent's completion recorded:\n"
+            + "\n".join(faults) + "\nNothing was run, moved or written."
+        )
+
+
+def refuse_before_staging(plan: IncrementPlan, parent: Path, source: dict[str, Any], executable: str) -> None:
+    """Refuse, before the first step, what the splice and the completion would refuse that the
+    published Store, the bundle and the plan already show (#647): the engine's own drop plan,
+    and the completion's inputs against the parent's."""
+    _refuse_drop_plan(plan, executable)
+    complete = next((step for step in plan.steps if step.argv[1] == "complete-hybrid"), None)
+    if complete is not None and source.get("format_version") == CPRA_FORMAT:
+        _refuse_completion_inputs(complete.argv, parent, source, executable)
+
+
 def _preflight(
     store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None,
 ) -> IncrementPreflight:
@@ -815,13 +897,15 @@ def _preflight(
     plan = plan_increment(b, number, root, source_format=source["format_version"])
     cpra_record = _bind_cpra_source(_require_accepted_content(b, number, accepted), source)
     runtime.verify_runtime_for_commands(
-        (step.argv[1] for step in plan.steps if step.argv[1] != "splice-release"),
+        [*(step.argv[1] for step in plan.steps if step.argv[1] != "splice-release"),
+         *(PANEL_DIGEST,) * (source["format_version"] == CPRA_FORMAT and len(plan.steps) > 1)],
         executable=identity.executable, lock=lock,
     )
     # What an interrupted build, completion or check left is judged when its step comes (`decide_attempt`).
     for output in (path for step in plan.steps if _phase(step) not in ATTEMPTED for path in step.outputs):
         if os.path.lexists(output):
             raise IncrementExecutionRefused(f"the private Increment destination {output} already exists")
+    refuse_before_staging(plan, parent, source, identity.executable)
     return IncrementPreflight(b, number, plan, identity, source, cpra_record, accepted, register_record, generation)
 
 
