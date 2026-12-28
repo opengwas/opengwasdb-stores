@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -375,21 +376,30 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
         refused(self.splice_list([("GCST9", "ebi", "in", fill)]), "GCST9")
         refused(self.splice_list([("GCST1", "ebi", "in", fill), ("GCST1", "ebi", "in", fill)]), "GCST1", "twice")
 
-    def test_the_command_takes_a_splice_list_and_refuses_it_beside_repairs(self) -> None:
-        row = self.download("GCST1", b"download")
-        base = self.write_pass("base", [row])
+    def test_the_command_takes_a_splice_list_beside_the_repairs_of_replaced_studies(self) -> None:
+        """A replacement's repaired copy is not on the splice list: --repairs names it (#647)."""
+        row, replaced = self.download("GCST1", b"download"), self.download("GCST2", b"published")
+        base = self.write_pass("base", [row, replaced])
         listed = self.splice_list([("GCST1", "ebi", "in", self.fill(row, b"filled"))])
-        self.assertEqual(main(["--pass", f"base={base}", "--splice-list", str(listed), "--out", str(self.out),
-                               "--workers", "2"]), 0)
-        self.assertEqual(load_acquisition_manifest(self.out).entry("GCST1").lineage.reformat_tool,
-                         "manifest_generation.panel_frequency 1")
+        repaired = self.repaired("GCST2", Path(replaced["data_file"]), b"repaired published")
         repairs = self.tmp / "repairs"
         repairs.mkdir()
+        shutil.copy(repaired.with_name("GCST2.repair.json"), repairs)
+        self.assertEqual(main(["--pass", f"base={base}", "--splice-list", str(listed), "--repairs", str(repairs),
+                               "--out", str(self.out), "--workers", "2"]), 0)
+        manifest = load_acquisition_manifest(self.out)
+        self.assertEqual(manifest.entry("GCST1").lineage.reformat_tool, "manifest_generation.panel_frequency 1")
+        self.assertEqual((manifest.entry("GCST2").location, manifest.entry("GCST2").lineage.repair),
+                         (str(repaired), "reverse_effects"))
+        # A study both name must be named at one file.
+        both = self.splice_list([("GCST1", "ebi", "in", self.fill(row, b"filled")),
+                                 ("GCST2", "ebi", "in", Path(replaced["data_file"]))])
         err = io.StringIO()
-        with redirect_stderr(err), self.assertRaises(SystemExit):
-            main(["--pass", f"base={base}", "--splice-list", str(listed), "--repairs", str(repairs),
-                  "--out", str(self.out)])
-        self.assertIn("not allowed with", err.getvalue())
+        with redirect_stderr(err):
+            code = main(["--pass", f"base={base}", "--splice-list", str(both), "--repairs", str(repairs),
+                         "--out", str(self.out)])
+        self.assertEqual(code, 1)
+        self.assertIn("different files for GCST2", err.getvalue())
 
     def test_a_later_pass_may_not_regress_a_ready_analysis(self) -> None:
         base = self.write_pass("base", [ready("GCST1", "a")])

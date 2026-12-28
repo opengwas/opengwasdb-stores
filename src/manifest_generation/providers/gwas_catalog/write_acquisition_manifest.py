@@ -36,7 +36,9 @@ file's lineage is the download, a repaired copy's the file it was repaired from.
 is hashed and must be the bytes its record names; a file no record explains, or one made from
 bytes a later pass replaced, refuses the whole manifest. ``eaf_source`` and the MAF floor are not
 written here: generation reads them from the ``<id>.frequency.json`` beside the file read
-(``candidate_workflow.analysis_panel_fill``). It replaces ``--repairs``, whose records it follows.
+(``candidate_workflow.analysis_panel_fill``). ``--repairs`` may be given beside it, for the repaired
+copies of published studies an Increment replaces, which the splice list does not name; a study
+both name must be named at the same file.
 
 ``--retire`` names a reviewed table of candidates that ``ebi-studies.r``'s
 refreshed candidate table no longer lists (#491): the freeze refuses an
@@ -452,10 +454,8 @@ def write_from_passes(
     the candidates ``ebi-studies.r``'s refreshed candidate table no longer lists
     (#491). Every retired Analysis is recorded in the sidecar. ``splice_list`` points each
     GWAS Catalog study in the splice at the file the list names (see the module docstring);
-    it replaces ``repairs``.
+    a study ``repairs`` also names must be listed at its repaired copy.
     """
-    if repairs is not None and splice_list is not None:
-        raise InventoryError("--splice-list follows each listed file's repair record: give it instead of --repairs")
     if not passes:
         raise InventoryError("an Acquisition Manifest needs at least one download pass")
     read = [(entry.role, read_acquisition_pass(entry.path)) for entry in passes]
@@ -473,13 +473,21 @@ def write_from_passes(
         listed = splice_derivations(
             {row["analysis_id"]: row for row in merged}, read_splice_list(splice_list),
             workers=workers or file_lineage.default_workers())
+        disagree = sorted(
+            a for a in set(listed) & set(repair_records)
+            if Path(listed[a][-1]["output"]["location"] if listed[a] else "").resolve()
+            != Path(repair_records[a][1]["output_file"]).resolve()
+        )
+        if disagree:
+            raise InventoryError(
+                f"the splice list and --repairs name different files for {', '.join(disagree[:10])}")
     columns = [canonical for _, canonical in COLUMN_MAP]
     if repair_records or any(listed.values()):
         columns += ["original_location", "original_sha256", "reformat_tool", "fault", "repair", "repair_parameters"]
     rows = []
     for row in merged:
         canonical = {name: row[column] for column, name in COLUMN_MAP}
-        if row["analysis_id"] in repair_records:
+        if row["analysis_id"] in repair_records and row["analysis_id"] not in listed:
             if row["status"] not in READY_STATUSES:
                 raise InventoryError(f"{row['analysis_id']}: a repair needs a ready source row")
             _, repair = repair_records[row["analysis_id"]]
@@ -580,9 +588,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="one download pass; repeatable, earliest first")
     parser.add_argument("--retire", type=Path,
                         help="a reviewed TSV (analysis_id, reason) of Analyses to leave out (#491)")
-    changed = parser.add_mutually_exclusive_group()
-    changed.add_argument("--repairs", type=Path, help="directory of repair-source *.repair.json records")
-    changed.add_argument("--splice-list", type=Path,
+    parser.add_argument("--repairs", type=Path, help="directory of repair-source *.repair.json records")
+    parser.add_argument("--splice-list", type=Path,
                          help="the splice list (#647): each GWAS Catalog study in the splice is read from its source_file")
     parser.add_argument("--workers", type=int, default=file_lineage.default_workers(),
                         help="files hashed at once for --splice-list")
