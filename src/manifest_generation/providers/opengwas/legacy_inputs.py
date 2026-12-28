@@ -130,20 +130,26 @@ def read_rows(path: Path) -> tuple[tuple[str, ...], list[dict[str, str]]]:
         return tuple(reader.fieldnames or ()), rows
 
 
-def take_snapshot(origin: Path, out_dir: Path, *, today: date | None = None) -> Path:
+def take_snapshot(origin: Path, out_dir: Path, *, today: date | None = None,
+                  sources: Mapping[str, Path] | None = None) -> Path:
     """Copy :data:`INPUTS` from `origin` into `out_dir` and record them; return the record's path.
 
+    ``sources`` names an input's file elsewhere, in place of its path under `origin` (``refresh
+    --screen``: a screen the data session has not placed yet); its origin is recorded as given.
     Every input must exist. The copies replace the previous snapshot whole: a file that left
     :data:`INPUTS` is removed, so the directory holds exactly what its record names.
     """
     origin, out_dir = Path(origin), Path(out_dir)
-    missing = [str(origin / relative) for relative in INPUTS.values() if not (origin / relative).is_file()]
+    unknown = sorted(set(sources or {}) - set(INPUTS))
+    if unknown:
+        raise LegacyInputError(f"not inputs of the snapshot: {', '.join(unknown)}")
+    paths = {name: Path((sources or {}).get(name) or origin / relative) for name, relative in INPUTS.items()}
+    missing = [str(path) for path in paths.values() if not path.is_file()]
     if missing:
         raise LegacyInputError(f"the snapshot's inputs are missing: {', '.join(missing)}")
     out_dir.mkdir(parents=True, exist_ok=True)
     files: dict[str, Any] = {}
-    for name, relative in INPUTS.items():
-        source = origin / relative
+    for name, source in paths.items():
         before = sha256_file(source)
         staged = out_dir / f".{name}.partial"
         shutil.copyfile(source, staged)

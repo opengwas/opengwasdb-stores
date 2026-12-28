@@ -168,7 +168,7 @@ def _digest(*parts: str) -> str:
 
 def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_ROOT,
             connectors_root: Path = DEFAULT_CONNECTORS, hash_cache: Path | None = DEFAULT_HASH_CACHE,
-            workers: int = 32, repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+            workers: int = 32, repo_root: Path = REPO_ROOT, screen: Path | None = None) -> dict[str, Any]:
     """Refresh the inputs copy, the connectors and the frozen inventory together (module docstring)."""
     from manifest_generation.inventory import freeze_release
     from manifest_generation.release_config import load_release_config
@@ -181,7 +181,8 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_R
     staged_config = config.with_name(f".{config.name}.staging-{os.getpid()}")
     connectors_stage = connectors_root / f".staging-{os.getpid()}"
     try:
-        legacy_inputs.take_snapshot(origin, stage)
+        legacy_inputs.take_snapshot(origin, stage,
+                                    sources={"effect-scale-screen.tsv": screen} if screen is not None else None)
         record = load_snapshot(stage).record
         inputs_key = _digest(*(f"{name} {facts['sha256']}" for name, facts in sorted(record["files"].items())))[:12]
         inputs = inputs_root / inputs_key
@@ -428,6 +429,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     fresh.add_argument("--connectors", type=Path, default=DEFAULT_CONNECTORS)
     fresh.add_argument("--hash-cache", type=Path, default=DEFAULT_HASH_CACHE)
     fresh.add_argument("--workers", type=int, default=default_workers())
+    fresh.add_argument("--screen", type=Path,
+                       help="the effect-scale screen to take, in place of the one under --from "
+                            "(one the data session has not placed yet); the snapshot records where it came from")
     place = commands.add_parser("place-reviewed", help="check and place the reviewed rows")
     place.add_argument("--from", dest="origins", type=Path, action="append", required=True,
                        help="a folder of reviewed tables; repeat it, a later folder's row replacing an earlier one's")
@@ -441,7 +445,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "refresh":
             written = refresh(args.origin, config=args.config, connectors_root=args.connectors,
-                              hash_cache=args.hash_cache, workers=args.workers)
+                              hash_cache=args.hash_cache, workers=args.workers, screen=args.screen)
             print(yaml.safe_dump({k: str(v) if isinstance(v, Path) else v for k, v in written.items()},
                                  sort_keys=False))
         elif args.command == "place-reviewed":

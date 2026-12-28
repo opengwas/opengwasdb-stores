@@ -1455,7 +1455,7 @@ class LegacyRefreshTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def refresh(self, *, fail: bool = False):
+    def refresh(self, *, fail: bool = False, **options):
         from unittest import mock
 
         from manifest_generation.providers.opengwas import legacy
@@ -1485,7 +1485,7 @@ class LegacyRefreshTests(unittest.TestCase):
                            lambda path, root: mock.Mock(snapshot_id=yaml.safe_load(
                                Path(path).read_text())["source_collection"]["inventory"]["snapshot_id"])):
             return legacy.refresh(self.origin, config=self.config, inputs_root=self.inputs,
-                                  connectors_root=self.connectors, hash_cache=None, workers=1)
+                                  connectors_root=self.connectors, hash_cache=None, workers=1, **options)
 
     def test_a_same_day_change_is_a_new_snapshot_and_the_same_content_the_same_one(self) -> None:
         first = self.refresh()
@@ -1502,6 +1502,16 @@ class LegacyRefreshTests(unittest.TestCase):
         self.assertEqual(Path(config["release_policy"]["not_imputed"]).parent, second["inputs"])
         # The inputs copy the config no longer names is gone; the connectors it names stay.
         self.assertEqual([p for p in self.inputs.iterdir()], [second["inputs"]])
+        # A screen taken from elsewhere (--screen: the data session has not placed it yet) is the
+        # snapshot's, a new snapshot, and recorded with its origin (#647 final refresh).
+        screen = Path(self._tmp.name) / "screens" / "effect-scale-screen.tsv"
+        screen.parent.mkdir()
+        screen.write_text("analysis_id\tn_status\nieu-a-1\tpass\n", encoding="utf-8")
+        third = self.refresh(screen=screen)
+        self.assertNotEqual(third["snapshot_id"], second["snapshot_id"])
+        self.assertEqual((third["inputs"] / "effect-scale-screen.tsv").read_bytes(), screen.read_bytes())
+        record = yaml.safe_load((third["inputs"] / "inputs.meta.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(record["files"]["effect-scale-screen.tsv"]["origin"], str(screen))
         self.assertTrue((self.connectors / first["snapshot_id"]).is_dir())
 
     def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:
