@@ -5892,6 +5892,73 @@ class IncrementEndToEndTests(unittest.TestCase):
                 self.assertIn(fragment, result.stderr)
                 self.assertFalse((self.bundle_dir / "increments").exists())
 
+    # -- drops beside additions: the owner's reviewed exclusions of published rows (#647) --------
+
+    ERRATUM = ("--erratum-issue", "https://github.com/opengwas/opengwasdb-stores/issues/647",
+               "--erratum-text", "GCST90000001 and GCST90000002 removed on the owner's review (fixture)")
+
+    def exclude(self, rows: str) -> None:
+        """The owner's reviewed exclusions, added to the release config after the bundle was published."""
+        table = Path(self._tmp.name) / "reviewed-exclusions.tsv"
+        table.write_text("analysis_id\tsource\treason\n" + rows, encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text(encoding="utf-8"))
+        document["release_policy"]["reviewed_exclusions"] = str(table)
+        self.fixture.config_path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+    EXCLUDED = ("GCST90000001\towner review (fixture)\tremove: not per allele\n"
+                "GCST90000002\towner review (fixture)\tremove_until_settled: copied file\n")
+
+    def test_an_increment_drops_each_published_row_the_owner_excluded_beside_its_additions(self) -> None:
+        self.exclude(self.EXCLUDED)
+        result = self.increment(self.ADDED, *self.ERRATUM)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        directory = self.bundle_dir / "increments" / "0001"
+        declaration = yaml.safe_load((directory / "increment.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(declaration["drops"], [
+            {"analysis_id": "GCST90000001", "reason": "reviewed_exclusion: remove: not per allele "
+                                                      "(owner review (fixture))", "defect": True},
+            {"analysis_id": "GCST90000002", "reason": "reviewed_exclusion: remove_until_settled: copied file "
+                                                      "(owner review (fixture))", "defect": True},
+        ])
+        self.assertEqual(declaration["erratum"]["issue"], self.ERRATUM[1])
+        self.assertEqual({r["analysis_id"] for r in _read_tsv(directory / "analyses.tsv")}, set(self.ADDED))
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
+
+    def test_drops_are_defects_so_an_increment_that_drops_needs_its_erratum(self) -> None:
+        self.exclude(self.EXCLUDED)
+        result = self.increment(self.ADDED)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("--erratum-issue and --erratum-text", result.stderr)
+        self.assertIn("GCST90000001", result.stderr)
+        self.assertFalse((self.bundle_dir / "increments").exists())
+
+    def test_a_drops_table_must_agree_with_the_exclusions_and_what_it_leaves_is_reported(self) -> None:
+        self.exclude(self.EXCLUDED)
+        table = Path(self._tmp.name) / "drops.tsv"
+        for text, fragment in (
+            ("analysis_id\treason\nGCST90000003\tremove: not per allele\n", "GCST90000003"),
+            ("analysis_id\treason\nGCST90000001\tremove: something else\n", "remove: not per allele"),
+            ("analysis_id\nGCST90000001\n", "reason"),
+        ):
+            with self.subTest(fragment=fragment):
+                table.write_text(text, encoding="utf-8")
+                result = self.increment(self.ADDED, "--drops", str(table), *self.ERRATUM)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(fragment, result.stderr)
+                self.assertFalse((self.bundle_dir / "increments").exists())
+
+        table.write_text("analysis_id\treason\nGCST90000001\tremove: not per allele\n", encoding="utf-8")
+        result = self.increment(self.ADDED, "--drops", str(table), *self.ERRATUM)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        declaration = yaml.safe_load((self.bundle_dir / "increments/0001/increment.yaml").read_text(encoding="utf-8"))
+        self.assertEqual([d["analysis_id"] for d in declaration["drops"]], ["GCST90000001"])
+        # The published study the owner excluded and this Increment keeps is reported, not passed over.
+        self.assertIn("GCST90000002", result.stderr)
+        report = _read_tsv(self.fixture.work_root / STORE_ID / "increment" / "excluded-not-dropped.tsv")
+        self.assertEqual([(r["analysis_id"], r["reason"]) for r in report],
+                         [("GCST90000002", "remove_until_settled: copied file")])
+
     def test_it_runs_only_under_the_bundles_own_release_config(self) -> None:
         other = Path(self._tmp.name) / "other-config.yaml"
         shutil.copyfile(self.fixture.config_path, other)

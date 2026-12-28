@@ -104,6 +104,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any, Mapping, Sequence
 
+from manifest_generation import increment_drops
 from manifest_generation import resolution_agreement as agreement
 from manifest_generation import REPO_ROOT
 from manifest_generation.candidate_workflow import (
@@ -251,6 +252,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="print release.yaml's shared_hybrid block for this config (its ancestry, and the digest of the "
         "shared policy it pins), for the owner declaring an existing Store shared (ADR 0046 §1, §2), and stop",
     )
+    parser.add_argument(
+        "--drops",
+        help="with --increment: a table (analysis_id, reason) of the owner's reviewed exclusions of published "
+        "rows to drop, each agreeing with release_policy.reviewed_exclusions; without it every one is dropped (#647)",
+    )
     parser.add_argument("--erratum-issue", help="with --increment: the issue the Release Erratum cites")
     parser.add_argument("--erratum-text", help="with --increment: the Release Erratum's text")
     parser.add_argument("--created-at", help=argparse.SUPPRESS)
@@ -266,8 +272,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.resolver = str(Path(found).resolve())
     if args.increment and not (args.reason and args.selection):
         parser.error("--increment needs --reason and --selection")
-    if not args.increment and (args.replacements or args.readmissions or args.erratum_issue or args.erratum_text):
-        parser.error("--replacements, --readmissions and --erratum-* apply only with --increment")
+    if not args.increment and (args.replacements or args.readmissions or args.drops
+                               or args.erratum_issue or args.erratum_text):
+        parser.error("--replacements, --readmissions, --drops and --erratum-* apply only with --increment")
     if not args.increment and args.collection_config:
         parser.error("--collection-config applies only with --increment: a shared Hybrid's Increment (ADR 0046 §2)")
     if args.resume:
@@ -326,6 +333,8 @@ class Pipeline:
 
         #: The reviewed comparison that lets this run's resolver build differ from its bundle's, if any.
         self.build_review: dict[str, Any] | None = None
+        #: An Increment's drops (``declared_drops``), set as its run starts.
+        self.drops: tuple[dict, ...] = ()
         self.recorded_build: tuple[str, str | None] | None = None
 
     def _config_path(self) -> Path:
@@ -681,6 +690,35 @@ def increment_selection(pipeline: Pipeline, rows: list, manifest: list, listed: 
     return [row for row in manifest if row.analysis_id in wanted]
 
 
+def declared_drops(pipeline: Pipeline) -> tuple[dict, ...]:
+    """The Increment's drops: the owner's reviewed exclusions of rows the Store admits (#647).
+
+    Read from the release config and each ``--collection-config``, narrowed by ``--drops``.
+    Each is a defect, so drops need ``--erratum-issue`` and ``--erratum-text``. An excluded
+    published Analysis left undropped is reported (``increment_drops``).
+    """
+    configs = [pipeline.config, *(load_candidate_configuration(Path(c), pipeline.repo_root)
+                                  for c in pipeline.args.collection_config)]
+    try:
+        found = increment_drops.reviewed_drops(
+            increment_drops.merged_exclusions([c.reviewed_exclusions for c in configs]),
+            admitted_ids(pipeline.store_id, pipeline.registry_root),
+            Path(pipeline.args.drops) if pipeline.args.drops else None)
+    except (increment_drops.DropsError, OSError) as exc:
+        raise CandidateError(f"{pipeline.store_id}: {exc}") from exc
+    if found.drops and not (pipeline.args.erratum_issue and pipeline.args.erratum_text):
+        raise CandidateError(
+            f"{pipeline.store_id}: the increment drops {len(found.drops)} published Analyses the owner excluded "
+            f"({', '.join(d['analysis_id'] for d in found.drops[:10])}); each is a defect, so give "
+            "--erratum-issue and --erratum-text")
+    increment_drops.write_report(found, pipeline.run_root / increment_drops.REPORT_FILE)
+    if found.kept:
+        print(f"WARNING: {pipeline.store_id}: {len(found.kept)} published Analyses the owner excluded are not "
+              f"dropped by this increment: {', '.join(a for a, _ in found.kept)} "
+              f"({pipeline.run_root / increment_drops.REPORT_FILE})", file=sys.stderr)
+    return found.drops
+
+
 def increment_declarations(pipeline: Pipeline, key: str) -> tuple[dict, ...]:
     """The `--replacements` or `--readmissions` table as `increment.yaml`'s entries; none when not given."""
     path = getattr(pipeline.args, key, None)
@@ -1021,6 +1059,7 @@ def render_candidate(
             created_at=created_at,
             replacements=increment_declarations(pipeline, "replacements"),
             readmissions=increment_declarations(pipeline, "readmissions"),
+            drops=pipeline.drops,
             erratum=(
                 {"issue": pipeline.args.erratum_issue or "", "text": pipeline.args.erratum_text or ""}
                 if pipeline.args.erratum_issue or pipeline.args.erratum_text else None
@@ -1115,6 +1154,8 @@ def write_rendered_increment(candidate: IncrementCandidate, directory: Path) -> 
     for key, declared in (("replacements", candidate.replacements), ("readmissions", candidate.readmissions)):
         if declared:
             declaration[key] = [dict(entry) for entry in declared]
+    if candidate.drops:
+        declaration["drops"] = [dict(drop) for drop in candidate.drops]
     if candidate.erratum:
         declaration["erratum"] = dict(candidate.erratum)
     (staging / "increment.yaml").write_text(render_yaml(declaration), encoding="utf-8")
@@ -1191,6 +1232,7 @@ def run(pipeline: Pipeline) -> Path | None:
     every = stage == "all"
     if pipeline.args.increment:
         require_bundle_release_config(pipeline)
+        pipeline.drops = declared_drops(pipeline)
         # Every Increment of a shared Hybrid names its Source Collections and their terms,
         # one or several (ADR 0046 §2, §6); the bundle, not the config, says it is one.
         if pipeline.args.collection_config or destination_ancestry(pipeline):
@@ -1582,6 +1624,7 @@ def render_shared_increment(
         created_at=pipeline.args.created_at or now_utc(),
         replacements=increment_declarations(pipeline, "replacements"),
         readmissions=increment_declarations(pipeline, "readmissions"),
+        drops=pipeline.drops,
         erratum=(
             {"issue": pipeline.args.erratum_issue or "", "text": pipeline.args.erratum_text or ""}
             if pipeline.args.erratum_issue or pipeline.args.erratum_text else None
