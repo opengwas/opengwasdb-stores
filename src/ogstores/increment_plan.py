@@ -48,13 +48,22 @@ class IncrementPlan:
 
 def plan_increment(
     release: bundle.Bundle, number: int, artifact_root: Path | str, *, source_format: str,
+    build_workers: int | None = None,
 ) -> IncrementPlan:
     """Plan an accepted Increment Bundle before the route creates or executes anything.
 
     The caller supplies the staged Artifact Root and format read from the parent Store.
     The lifecycle must check runtime and publication preconditions before running these
     commands. The engine owns both the splice proof and the validation verdict.
+
+    `build_workers`, given for a run, is the Increment build's `--n-workers` in place of the
+    published build's. It sets how the build runs, not what it computes (the engine leaves
+    `n_workers` out of a resumed build's parameter comparison), so only that value may differ,
+    and `same_but_build_workers` is the comparison every check of a recorded build uses.
     """
+    if build_workers is not None and (isinstance(build_workers, bool) or not isinstance(build_workers, int)
+                                      or build_workers < 1):
+        raise ValueError(f"build workers must be a positive whole number, not {build_workers!r}")
     if source_format not in {"0.3.0", "0.3.1", "0.4.0"}:
         raise ValueError(f"Store format {source_format} requires a compatible engine splice route")
     root = Path(artifact_root).resolve()
@@ -124,6 +133,8 @@ def plan_increment(
             own_not_imputed=change.root / increment.SIDECARS_DIRNAME / increment.NOT_IMPUTED_NAME if own else None,
         ))
 
+    if build_workers is not None and steps:
+        steps[0] = replace(steps[0], argv=with_build_workers(steps[0].argv, build_workers))
     steps.append(_splice_step(release, change, stem, parent, staged, completed, source_record, refs))
     for step in steps:
         destinations.extend(step.outputs)
@@ -134,6 +145,49 @@ def plan_increment(
         source_manifest, build_manifest, exclusions, steps,
         drops=tuple(change.drop_ids), replaced=tuple(change.replaced_ids), readmitted=tuple(change.readmitted_ids),
     )
+
+
+#: The engine's worker count: how a step runs, not what it computes.
+WORKERS_FLAG = f"--{plan.WORKERS_FLAG}"
+#: The Increment command whose worker count a run may give (opengwasdb-stores-643).
+BUILD_COMMAND = "build-hybrid"
+
+
+def with_build_workers(argv: list[str], workers: int) -> list[str]:
+    """A build's argv with `workers` as its one `--n-workers`, where the published build's stood, or appended."""
+    if argv[1:2] != [BUILD_COMMAND]:
+        raise ValueError(f"only an Increment's {BUILD_COMMAND} takes a worker count for the run, not {argv[1:2]}")
+    kept = _without_workers(argv)
+    at = next((i for i, token in enumerate(argv) if token.partition("=")[0] == WORKERS_FLAG), None)
+    if at is None:
+        return [*kept, WORKERS_FLAG, str(workers)]
+    before = len(_without_workers(argv[:at]))
+    return [*kept[:before], WORKERS_FLAG, str(workers), *kept[before:]]
+
+
+def _without_workers(argv: list[str]) -> list[str]:
+    kept: list[str] = []
+    skip = False
+    for token in argv:
+        if skip:
+            skip = False
+        elif token == WORKERS_FLAG:
+            skip = True
+        elif not token.startswith(WORKERS_FLAG + "="):
+            kept.append(token)
+    return kept
+
+
+def same_but_build_workers(recorded: object, planned: list[str]) -> bool:
+    """Whether `recorded` is `planned`, but for an Increment build's `--n-workers`: equal for every other
+    command, and equal but for that one value for a build (opengwasdb-stores-643)."""
+    if not isinstance(recorded, list):
+        return False
+    if recorded == planned:
+        return True
+    if recorded[1:2] != [BUILD_COMMAND] or planned[1:2] != [BUILD_COMMAND]:
+        return False
+    return _without_workers(recorded) == _without_workers(planned)
 
 
 def _increment_steps(

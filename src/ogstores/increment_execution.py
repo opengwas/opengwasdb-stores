@@ -16,7 +16,7 @@ from typing import Any, Iterator
 
 from ogstores import amendment, bundle, engine, increment, manifest, paths, plan, register, resources, run, runtime, staged_publication
 from ogstores.increment_recovery import step_records_sha256
-from ogstores.increment_plan import IncrementPlan, plan_increment
+from ogstores.increment_plan import IncrementPlan, plan_increment, same_but_build_workers
 from ogstores.release import ReleaseLocks
 from ogstores.source_record import cpra_naming_identity
 from ogstores.store_info import run_engine, run_engine_json
@@ -287,7 +287,7 @@ def _read_start(path: Path) -> dict[str, Any] | None:
 def _started_otherwise(started: dict[str, Any], step: run.Step, commit: str, content: str) -> str | None:
     """Why `started` is not this Increment's step as it would start now, or None."""
     planned = started.get("planned_argv")
-    if planned != list(step.argv):
+    if not same_but_build_workers(planned, list(step.argv)):
         change = run.argv_change(planned, list(step.argv)) if isinstance(planned, list) else "no plan recorded"
         return f"it was started from another plan: {change}"
     if started.get("opengwasdb_rev") != commit:
@@ -338,7 +338,8 @@ def decide_attempt(
     outputs = list(step.outputs)
     present = [output for output in outputs if os.path.lexists(output)]
     recorded = (
-        isinstance(record, dict) and record.get("success") is True and record.get("planned_argv") == list(step.argv)
+        isinstance(record, dict) and record.get("success") is True
+        and same_but_build_workers(record.get("planned_argv"), list(step.argv))
         and record.get("opengwasdb_rev") == commit and len(present) == len(outputs)
     )
     if phase == "observed-view-check":
@@ -857,6 +858,7 @@ def refuse_before_staging(plan: IncrementPlan, parent: Path, source: dict[str, A
 
 def _preflight(
     store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None,
+    build_workers: int | None = None,
 ) -> IncrementPreflight:
     staged_publication.refuse_leftovers(
         store_id, root, IncrementExecutionRefused, action="staging an Increment", partial_judged_by_caller=True,
@@ -894,7 +896,7 @@ def _preflight(
             "staged release itself, so look before deleting). Nothing was written."
         )
     accepted = increment.content_sha256(initial.root)
-    plan = plan_increment(b, number, root, source_format=source["format_version"])
+    plan = plan_increment(b, number, root, source_format=source["format_version"], build_workers=build_workers)
     cpra_record = _bind_cpra_source(_require_accepted_content(b, number, accepted), source)
     runtime.verify_runtime_for_commands(
         [*(step.argv[1] for step in plan.steps if step.argv[1] != "splice-release"),
@@ -911,20 +913,20 @@ def _preflight(
 
 def preflight_increment(
     store_id: str, number: int | None, *, artifact_root: Path, registry_root: Path,
-    lock: Path | None = None,
+    lock: Path | None = None, build_workers: int | None = None,
 ) -> IncrementPreflight:
-    """Check staged roots and plan the same operation Stage would execute."""
+    """Check staged roots and plan the same operation Stage would execute, at the run's `build_workers`."""
     paths.require_valid_store_id(store_id)
     root, registry = paths.staged_roots(artifact_root, registry_root)
     paths.require_no_serving_aliases((paths.store_dir(store_id, root), registry / store_id))
-    return _preflight(store_id, number, root, registry, lock)
+    return _preflight(store_id, number, root, registry, lock, build_workers)
 
 
 def _run(
     store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None,
-    timeout: float | None, private: ReleaseLocks,
+    timeout: float | None, private: ReleaseLocks, build_workers: int | None = None,
 ) -> StagedIncrement:
-    ready = _preflight(store_id, number, root, registry, lock)
+    ready = _preflight(store_id, number, root, registry, lock, build_workers)
     number = ready.number
     accepted = ready.accepted_content_sha256
     source = ready.source
@@ -968,6 +970,7 @@ def _run(
 def stage_increment(
     store_id: str, number: int | None, *, artifact_root: Path, registry_root: Path,
     lock: Path | None = None, timeout: float | None = None, held_increment_lock: ReleaseLocks | None = None,
+    build_workers: int | None = None,
 ) -> StagedIncrement:
     """Run an accepted Increment on explicit staged roots and retain its receipt.
 
@@ -976,6 +979,8 @@ def stage_increment(
     Increment invocation. Publication still needs the shared release lock
     and durable marker. This operation leaves refused outputs and Step
     Records available for diagnosis. It never overwrites a leftover Store.
+    `build_workers`, given for the run, is the Increment build's `--n-workers` (`plan_increment`);
+    a resumed run may give another.
     """
     paths.require_valid_store_id(store_id)
     root, registry = paths.staged_roots(artifact_root, registry_root)
@@ -983,9 +988,9 @@ def stage_increment(
         if (held_increment_lock.root != paths.increment_locks_root(root) or not held_increment_lock.staged
                 or not held_increment_lock.holds(store_id)):
             raise IncrementExecutionRefused("the caller does not hold this Store's staged Increment lock")
-        return _run(store_id, number, root, registry, lock, timeout, held_increment_lock)
+        return _run(store_id, number, root, registry, lock, timeout, held_increment_lock, build_workers)
     with increment_lock(store_id, root, registry) as private:
-        return _run(store_id, number, root, registry, lock, timeout, private)
+        return _run(store_id, number, root, registry, lock, timeout, private, build_workers)
 
 
 @contextmanager
