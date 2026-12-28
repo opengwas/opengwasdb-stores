@@ -3,8 +3,10 @@ ieu-a-1001	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs;
 ieu-a-1004	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
 ieu-a-1010	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
 ieu-a-1011	sd	se_from_p			owner's decision, 27 December 2026 (#643)	rounded SEs; SE = |beta| / z(P)
+ieu-a-1019	log_or		460	914	PMID 25451450; owner's decision, 28 December 2026 (#647)	controls recorded as 924; the abstract gives 914, and 460 + 914 is the recorded total, 1374
+ieu-a-1082	log_or		690	497	PMID 23894154; owner's decision, 28 December 2026 (#647)	recorded as 649 and 431; the abstract gives 690 and 497, which match the file's n (1187) and SEs
 ieu-a-1085	log_or	linear_0_1	12577	23475	owner's decision, 27 December 2026 (#640)	linear on 0/1, labelled log odds: implied SD is sqrt(k(1-k))
-ieu-a-1097	log_or				PMID 26631737; owner's decision, 27 December 2026 (#643)	admitted as given: meta-analysis of microalbuminuria GWAS (MA: UACR >25 mg/g women, >17 mg/g men); model for MA not stated in main text; counts: MA counts in a supplement not read; ~5,060 cases / ~49,060 non-cases of 54,116 estimated from SE (k 0.094)
+ieu-a-1097	log_or		6099	48017	PMID 26631737, Supplementary Table 1; supplied by the owner, 28 December 2026	case and control counts, absent from the legacy record and worked out from the paper's percentages, not published: 11.27% across the 19 discovery cohorts that give one, weighted by sample size, of the recorded 54,116; the implied SD fits log odds on them
 ieu-a-1283	sd	per_genotype_sd			PMID 28937693; owner's decision, 27 December 2026 (#643)	PLINK 1.9 linear regression on pooled residuals of log(units+1); file effects per SD of genotype and of phenotype (from the SEs)
 ieu-a-45	log_or	se_from_p			owner's decision, 27 December 2026 (#640)	SE too small for some variants: 709 of 710 hits by beta/SE have P above 5e-7
 ieu-a-965	log_or	se_from_p			owner's decision, 27 December 2026 (#640)	SE too small for some variants: 1,697 of 1,945 hits by beta/SE have P above 5e-7
@@ -57,3 +59,4 @@ ieu-b-5141	log_or	linear_0_1	349	459687	owner's decision, 27 December 2026 (#643
 ieu-b-5142	log_or	linear_0_1	6934	329146	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: case and control counts published with the dataset	linear on 0/1: implied SD is 0.995 of sqrt(k(1-k)) (ADR 0046 s9)
 ieu-b-5143	log_or	linear_0_1	95583	329146	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: case and control counts published with the dataset	linear on 0/1: implied SD is 0.911 of sqrt(k(1-k)) (ADR 0046 s9)
 ieu-b-5144	log_or	linear_0_1	133680	329146	owner's decision, 27 December 2026 (#643, candidates-linear.tsv); counts: case and control counts published with the dataset	linear on 0/1: implied SD is 0.944 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-69	log_or		10154	452764	n and n_cases in the study's file; owner's decision, 28 December 2026 (#647)	controls recorded as 454764; 462918 - 10154 = 452764, so two digits were swapped

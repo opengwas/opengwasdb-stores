@@ -257,6 +257,7 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
         derive_resolver_manifest,
         load_candidate_configuration,
         read_analysis_metadata,
+        source_keyed_policy,
         source_label_rule,
         trait_sources,
     )
@@ -284,13 +285,16 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
     mapped = map_trait_ontologies(trait_sources(metadata), load_canonical_trait_mapping_table(
         base.canonical_trait_mapping_table)).mappings
     # The resolver manifest's refusals, as an Increment's prepare stage finds them: one call over
-    # every ready row, since the reviewed tables are checked against the rows a run resolves. A
-    # study that stops the whole call (a p-value test its label needs) is held and set aside.
+    # every ready row. The reviewed tables are checked against the whole inventory once, here; a
+    # study that stops the whole call (a p-value test its label needs) is then held and set aside,
+    # and the others are diagnosed without it (#647 review).
+    source_keyed_policy(ready, config, metadata)
     refusals: dict[str, str] = {}
     remaining = list(ready)
     while remaining:
         try:
-            manifest = derive_resolver_manifest(remaining, config, metadata, adds_to_store=True, published=published)
+            manifest = derive_resolver_manifest(remaining, config, metadata, adds_to_store=True, published=published,
+                                                refuse_unknown=False)
         except CandidateError as exc:
             named = next((row for row in remaining if str(exc).startswith(f"{row.analysis_id}:")), None)
             if named is None:
@@ -345,6 +349,12 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
                 notes.append("its source states no unit for its effects: original_effect_scale is "
                              f"'{NOT_STATED}', and the stored scale is "
                              + ("its effect_scale_decisions row's" if decision is not None else "its study design's method tier's"))
+            if resolved is not None and row.analysis_id not in config.sample_size_overrides \
+                    and not (decision is not None and decision.counts):
+                counted = [_whole(resolved.n_cases), _whole(resolved.n_controls), _whole(resolved.sample_size)]
+                if None not in counted and counted[0] + counted[1] != counted[2]:
+                    notes.append(f"its cases and controls add to {counted[0] + counted[1]}, not its recorded total "
+                                 f"{counted[2]}: listed for the data session, not settled by a rule (#647)")
             if mapped[row.analysis_id].method == TraitOntologyMappingMethod.UNMAPPED:
                 notes.append("trait ontology: unmapped (no legacy term, no exact label in the canonical table)")
             written = _rows_written(derivations.get(row.analysis_id, []))
@@ -360,6 +370,14 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
             report.append({"analysis_id": row.analysis_id, "trait": row.trait, "holds": "; ".join(holds),
                            "notes": "; ".join(notes)})
     return report
+
+
+def _whole(cell: str | None) -> int | None:
+    try:
+        number = float(cell or "")
+    except ValueError:
+        return None
+    return int(number) if number > 0 and number == int(number) else None
 
 
 def _short(refusal: str, analysis_id: str) -> str:

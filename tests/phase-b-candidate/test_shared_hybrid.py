@@ -218,9 +218,10 @@ class SharedHybridIncrementTests(unittest.TestCase):
             document["release_policy"]["p_value_tests"] = str(table)
             # effect-scale-screen's pass for each file the inventory froze (ADR 0046 §9).
             screen = root / "effect-scale-screen.tsv"
-            _write_tsv(screen, ["analysis_id", "checksum", "declared_scale", "scale_status", "measured_status"], [
+            _write_tsv(screen, ["analysis_id", "checksum", "declared_scale", "scale_status", "measured_status",
+                                "n_status"], [
                 {"analysis_id": row.analysis_id, "checksum": row.sha256, "declared_scale": "sd",
-                 "scale_status": "pass", "measured_status": "pass"}
+                 "scale_status": "pass", "measured_status": "pass", "n_status": "pass"}
                 for row in read_inventory(inventory / f"{LEGACY_SNAPSHOT}.tsv")])
             document["release_policy"]["effect_scale_screen"] = str(screen)
 
@@ -1236,7 +1237,8 @@ class SharedPolicyCoverageTests(unittest.TestCase):
         "maf_threshold_overrides_path": "tables", "case_count_overrides_path": "tables", "not_imputed_path": "tables",
         "effect_scale_decisions_path": "tables", "hits_decisions_path": "tables", "reviewed_exclusions_path": "tables",
         "direction_checks_path": "tables", "effect_scale_screen_path": "tables",
-        "ancestry_admissions_path": "tables",
+        "ancestry_admissions_path": "tables", "sample_size_overrides_path": "tables",
+        "sample_size_confirmations_path": "tables",
     }
     #: field -> why it is no admission rule.
     NOT_ADMISSION = {
@@ -1292,8 +1294,14 @@ class SharedPolicyCoverageTests(unittest.TestCase):
                          set(candidate_workflow.COLLECTION_TABLES) - set(candidate_workflow.RECORDED_WHEN_NAMED))
         table = self.fixture.root / "ancestry-admissions.tsv"
         table.write_text("analysis_id\tsource_sha256\tsource\treason\n", encoding="utf-8")
+        overrides = self.fixture.root / "sample-size-overrides.tsv"
+        overrides.write_text("analysis_id\tsample_size\tsource\treason\n", encoding="utf-8")
+        confirmations = self.fixture.root / "sample-size-confirmations.tsv"
+        confirmations.write_text("analysis_id\tsource_sha256\tsource\treason\n", encoding="utf-8")
         named = candidate_workflow.collection_policy(candidate_workflow.candidate_configuration(
-            dataclasses.replace(self.base, ancestry_admissions_path=table), REPO_ROOT))
+            dataclasses.replace(self.base, ancestry_admissions_path=table, sample_size_overrides_path=overrides,
+                                sample_size_confirmations_path=confirmations),
+            REPO_ROOT))
         self.assertEqual(set(named["tables"]), set(candidate_workflow.COLLECTION_TABLES))
 
 
@@ -1565,6 +1573,29 @@ class LegacyReviewedRowsTests(unittest.TestCase):
         (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
         (self.origin / "SHA256SUMS").write_text(f"{'0' * 64}  effect-scale-decisions.tsv\n", encoding="utf-8")
         self.refused("not the file named by SHA256SUMS")
+
+    def test_the_sample_size_tables_are_placed_and_named_like_any_other(self) -> None:
+        """A wrong recorded total, or a file whose own n is wrong (#647 sample sizes)."""
+        overrides = ("analysis_id\tsample_size\tsource\treason\n"
+                     "ieu-a-1\t13150\towner, 28 December 2026 (#647)\tthe file counts MZ pairs\n")
+        exclusions = "analysis_id\treason\nieu-a-1\tits n column is not this study's\n"
+        (self.origin / "sample-size-overrides.tsv").write_text(overrides, encoding="utf-8")
+        (self.origin / "sample-size-column-exclusions.tsv").write_text(exclusions, encoding="utf-8")
+        # Looked at, and both are right: settles a flag for those bytes, changes no number (#647 review).
+        (self.origin / "sample-size-confirmations.tsv").write_text(
+            f"analysis_id\tsource_sha256\tsource\treason\nieu-a-1\t{'a' * 64}\towner\tboth right\n", encoding="utf-8")
+        record = self.place()
+        self.assertEqual(sorted(record["tables"]), ["sample-size-column-exclusions.tsv",
+                                                    "sample-size-confirmations.tsv", "sample-size-overrides.tsv"])
+        text = self.config.read_text(encoding="utf-8")
+        self.assertIn("  sample_size_overrides: ", text)
+        self.assertIn("  sample_size_column_exclusions: ", text)
+        self.assertIn("  sample_size_confirmations: ", text)
+        for placed in self.generator.iterdir():
+            if placed.name != "release.yaml":
+                placed.unlink()
+        (self.origin / "sample-size-overrides.tsv").write_text(overrides.replace("13150", "13150.5"), encoding="utf-8")
+        self.refused("sample_size must be a positive whole number")
 
     def test_the_data_sessions_aliases_and_pmids_are_named_and_left_and_any_other_table_refused(self) -> None:
         """aliases.tsv is not this collection's; pmids.tsv is read through the snapshot (#647 fix round 2)."""

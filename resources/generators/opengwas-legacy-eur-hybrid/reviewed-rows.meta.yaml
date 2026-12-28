@@ -11,12 +11,12 @@ tables:
       sha256: c7d4ba3655960bd888ed1d45492a480ed50705fe8eb6ccc73b0e2b4bf0db4f3a
       rows: 146
   effect-scale-decisions.tsv:
-    sha256: 89c5e3a26d5c5ed38d0241e7fd5f6359b6ea440b4bc86f5b2d46ac938aa07695
-    rows: 58
+    sha256: f448fb6191be8bba671400ceb12eb8a3a5d493faf1a2279cf2c172f6d1b484a0
+    rows: 61
     from:
     - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/effect-scale-decisions.tsv
-      sha256: 89c5e3a26d5c5ed38d0241e7fd5f6359b6ea440b4bc86f5b2d46ac938aa07695
-      rows: 58
+      sha256: f448fb6191be8bba671400ceb12eb8a3a5d493faf1a2279cf2c172f6d1b484a0
+      rows: 61
   hits-decisions.tsv:
     sha256: 9a80ddac0ceca9636810fe563564fb0035c0ed8c785ac0cfef5d193410871641
     rows: 1
@@ -24,6 +24,20 @@ tables:
     - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/hits-decisions.tsv
       sha256: 9a80ddac0ceca9636810fe563564fb0035c0ed8c785ac0cfef5d193410871641
       rows: 1
+  sample-size-column-exclusions.tsv:
+    sha256: b7602df37ca806df87e7c88d0c0099a3fdb49378755676a99417072d64bab005
+    rows: 6
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/sample-size-column-exclusions.tsv
+      sha256: b7602df37ca806df87e7c88d0c0099a3fdb49378755676a99417072d64bab005
+      rows: 6
+  sample-size-overrides.tsv:
+    sha256: c1c58cf67a2d9676fa812f2b8462208ca1224bc4aca0f355324b7469bb9e5b3f
+    rows: 53
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/sample-size-overrides.tsv
+      sha256: c1c58cf67a2d9676fa812f2b8462208ca1224bc4aca0f355324b7469bb9e5b3f
+      rows: 53
 checked_not_placed:
   /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/aliases.tsv:
     sha256: abc8f07374caf986008810607ac4e77b98c3521284c93c870864aac7cbdfbe8a

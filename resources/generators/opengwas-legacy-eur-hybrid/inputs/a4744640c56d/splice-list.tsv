@@ -644,7 +644,7 @@ GCST90013414	ebi	in		COVID-19 (critical illness vs population)	Pairo-Castineira 
 GCST90013445	ebi	in		Type 1 diabetes	Robertson CC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90013445.h.tsv.gz
 GCST90013446	ebi	in		Type 1 diabetes	Robertson CC	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90013446.h.tsv.gz
 GCST90013658	ebi	in		Myeloperoxidase-DNA complexes	Donkel SJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90013658.h.tsv.gz
-GCST90014054	ebi	in		Shoulder impingement	Kim SK	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90014054.h.tsv.gz
+GCST90014054	ebi	in		Shoulder impingement	Kim SK	panel	reverse_effects	reverse_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90014054.h.tsv.gz
 GCST90014122	ebi	in		Lacunar stroke	Traylor M	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90014122.h.tsv.gz
 GCST90016586	ebi	in		Chronic obstructive pulmonary disease x ever smoker interaction (main effect)	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016586.h.tsv.gz
 GCST90016587	ebi	in		Chronic obstructive pulmonary disease x ever smoker interaction (1df)	Kim W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90016587.h.tsv.gz
@@ -712,7 +712,7 @@ GCST90026611	ebi	in		Bevacizumab-induced composite toxicity (either hypertension
 GCST90027163	ebi	in		Amyotrophic lateral sclerosis	van Rheenen W	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90027163.h.tsv.gz
 GCST90027266	ebi	in		Thoracic aortic aneurysms	Roychowdhury T	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90027266.h.tsv.gz
 GCST90029070	ebi	in		C-reactive protein levels	Said S	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90029070.h.tsv.gz
-GCST90044700	ebi	in		Rotator cuff injury	Tashjian RZ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90044700.h.tsv.gz
+GCST90044700	ebi	in		Rotator cuff injury	Tashjian RZ	panel	reverse_effects	reverse_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90044700.h.tsv.gz
 GCST90044902	ebi	in		Polycystic ovary syndrome (adjusted for age)	Tyrmi JS	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90044902.h.tsv.gz
 GCST90044903	ebi	in		Polycystic ovary syndrome (adjusted for age and BMI)	Tyrmi JS	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90044903.h.tsv.gz
 GCST90061440	ebi	in		Primary biliary cholangitis	Cordell HJ	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90061440.h.tsv.gz
@@ -735,7 +735,7 @@ GCST90094650	ebi	out	only significant variants: owner, 27 December 2026	COVID-19
 GCST90095079	ebi	in		Recurrence-free survival in non-muscle-invasive bladder cancer	Galesloot TE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90095079.h.tsv.gz
 GCST90095080	ebi	in		Progression-free survival in non-muscle-invasive bladder cancer	Galesloot TE	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90095080.h.tsv.gz
 GCST90096892	ebi	in		Alcohol consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096892.h.tsv.gz
-GCST90096893	ebi	in		Overall healthy diet	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096893.h.tsv.gz
+GCST90096893	ebi	in		Overall healthy diet	Pirastu N	panel	reverse_effects	reverse_effects			/data/opengwasdb/raw/gwas-ssf/repaired/GCST90096893.h.tsv.gz
 GCST90096894	ebi	in		Coffee consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096894.h.tsv.gz
 GCST90096895	ebi	in		Fish consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096895.h.tsv.gz
 GCST90096896	ebi	in		Fruit consumption	Pirastu N	panel					/data/opengwasdb/raw/gwas-ssf/panel-frequency/ebi/GCST90096896.h.tsv.gz

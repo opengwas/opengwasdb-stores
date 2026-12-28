@@ -581,6 +581,48 @@ class EffectScaleDecisionTests(unittest.TestCase):
         self.assertNotEqual(prepared.returncode, 0)
         self.assertIn("GCST90000001: no scale verdict for its declared 'sd'", prepared.stderr)
 
+    def test_a_file_whose_n_the_screen_flags_is_held_until_a_reviewed_row_settles_it(self) -> None:
+        """#647: the MZ twin studies record individuals where the file counts pairs, and nothing held
+        them. A flag for the bytes resolved holds a new Analysis; a corrected total or the file's n set
+        aside settles it; a flag for other bytes, or a published Analysis's file, does not hold it."""
+        panel = self.fixture()
+        sha = panel.sha256_of("GCST90000001")
+        flagged = dict(n_status="flag", n_reason="the file's largest n, 13150, differs from the recorded total 30717")
+        self.screened(panel, "GCST90000001", **flagged)
+        with self.assertRaisesRegex(CandidateError, r"GCST90000001: the effect-scale screen flags its file's n "
+                                                    r"against its recorded total \(the file's largest n, 13150"):
+            panel.derived()
+        panel.policy("sample_size_column_exclusions", "analysis_id\treason\n",
+                     "GCST90000001\tits n is another sample's (fixture)\n")
+        self.assertIn("GCST90000001", panel.derived())
+        panel.policy("sample_size_column_exclusions", "analysis_id\treason\n", "")
+        panel.policy("sample_size_overrides", "analysis_id\tsample_size\tsource\treason\n",
+                     "GCST90000001\t13150\towner (fixture)\tthe file counts pairs\n")
+        self.assertEqual(panel.derived()["GCST90000001"].sample_size, "13150")
+        panel.policy("sample_size_overrides", "analysis_id\tsample_size\tsource\treason\n", "")
+        # Looked at, and both are right (ieu-b-40, GCST002216): a confirmation for these bytes settles
+        # the flag and changes no number; one for other bytes does not (#647 review).
+        confirmations = "analysis_id\tsource_sha256\tsource\treason\n"
+        panel.policy("sample_size_confirmations", confirmations,
+                     f"GCST90000001\t{'0' * 64}\towner (fixture)\tthe extra cohorts' rows\n")
+        with self.assertRaisesRegex(CandidateError, "GCST90000001: the effect-scale screen flags its file's n"):
+            panel.derived()
+        panel.policy("sample_size_confirmations", confirmations,
+                     f"GCST90000001\t{sha}\towner (fixture)\tthe extra cohorts' rows\n")
+        self.assertEqual(panel.derived()["GCST90000001"].sample_size, "5000")
+        panel.policy("sample_size_confirmations", confirmations, "")
+        # A screen made before the check compared no n: a new Analysis waits for a current one.
+        self.screened(panel, "GCST90000001", n_status="", n_reason="")
+        with self.assertRaisesRegex(CandidateError, r"GCST90000001: the effect-scale screen's row for its file "
+                                                    r"predates the check of its n against its recorded total"):
+            panel.derived()
+        self.screened(panel, "GCST90000001", checksum="0" * 64, scale_status="pass", measured_status="pass")
+        config = load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(panel.fixture.inventory_path)
+        metadata = read_analysis_metadata(panel.fixture.provenance_path, (r.analysis_id for r in rows if r.ready))
+        manifest = derive_resolver_manifest(rows, config, metadata, published={"GCST90000001": (sha, "sd")})
+        self.assertEqual(next(r.refusal for r in manifest if r.analysis_id == "GCST90000001"), "")
+
     def test_a_release_outside_the_scale_review_is_not_gated(self) -> None:
         """Only a release that names a scale table, a shared Hybrid or an Increment needs a verdict."""
         panel = self.fixture()
