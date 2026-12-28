@@ -37,7 +37,9 @@ gives what ``opengwasdb rescale-effects`` gave the published Store:
 - a hits decision for every published Analysis whose disposition was a hits disagreement
   and which the owner kept, rescaled, or rebuilt from single-cohort SEs with the residual
   false hits accepted for the erratum. A rebuild from SEs derived from P is expected to
-  agree, so it gets none: if it still disagrees, it is held.
+  agree, so it gets none: if it still disagrees, it is held;
+- a hits decision for each rebuild whose disagreement was found once its repaired file was
+  screened, and which the owner kept (:data:`HITS_FOUND_AT_RENDER`).
 
 An Analysis is decided by one source only, and an excluded one has no scale or hits decision.
 Nothing is read from the published rows this splice changes: its drops set
@@ -110,6 +112,16 @@ SCALES = {"sd": "sd", "standardised": "sd", "log_or": "log_or"}
 NEFF_SCALE = "log_or"
 #: Rebuilds after which a residual hits disagreement is the owner's accepted erratum (27 Dec 2026).
 HITS_ACCEPTED_REBUILDS = ("se_from_p_single_cohort",)
+#: Hits disagreements found only once a rebuilt file was screened, and kept: the paper and
+#: genotype-SD reviews never saw them. Each stays in the scale table for its rebuild (#647).
+HITS_FOUND_AT_RENDER = {
+    "GCST90014442": {
+        "source": "PMID 34278373; owner's decision, 28 December 2026 (#647)",
+        "reason": "keep: the 2,327 hits by beta/SE only are HLA variants (chr6 29.7-33.0 Mb, GRCh38) whose P was too "
+                  "small to store: the file writes p_value 1 and -log10p Inf. beta/SE equals the file's own T "
+                  "everywhere else, and no hit by P is missed",
+    },
+}
 #: ``rebuild:original``: rebuilt from the original source with the study's own beta and SE, no repair.
 #: The owner withdrew MAGIC's SE-from-P repair on 27 December 2026 (#643): GCST90002232 and 244 keep
 #: their beta and SE and rise from 0.5% to a 1% observed floor (``maf-threshold-overrides.tsv``).
@@ -246,6 +258,10 @@ def _derive(root: Path) -> tuple[dict[str, dict[str, str]], ...]:
             "source": f"PMID {row['pmid']}; {GENOTYPE_SD_REVIEWED}",
             "reason": _clean(f"{decision}: {row['model']}; counts {row['count_source'] or 'none'}"),
         }
+    for analysis_id, row in HITS_FOUND_AT_RENDER.items():
+        if analysis_id in hits or analysis_id not in decisions:
+            raise ValueError(f"{analysis_id}: its hits are kept after a rebuild, but it has a hits decision or no rebuild")
+        hits[analysis_id] = dict(row)
     for analysis_id in ROUNDED_SE:
         if analysis_id in decisions:
             raise ValueError(f"{analysis_id}: its SEs are rebuilt from P, and it is decided before")
