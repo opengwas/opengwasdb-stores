@@ -257,6 +257,7 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
         derive_resolver_manifest,
         load_candidate_configuration,
         read_analysis_metadata,
+        source_keyed_policy,
         source_label_rule,
         trait_sources,
     )
@@ -284,13 +285,16 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
     mapped = map_trait_ontologies(trait_sources(metadata), load_canonical_trait_mapping_table(
         base.canonical_trait_mapping_table)).mappings
     # The resolver manifest's refusals, as an Increment's prepare stage finds them: one call over
-    # every ready row, since the reviewed tables are checked against the rows a run resolves. A
-    # study that stops the whole call (a p-value test its label needs) is held and set aside.
+    # every ready row. The reviewed tables are checked against the whole inventory once, here; a
+    # study that stops the whole call (a p-value test its label needs) is then held and set aside,
+    # and the others are diagnosed without it (#647 review).
+    source_keyed_policy(ready, config, metadata)
     refusals: dict[str, str] = {}
     remaining = list(ready)
     while remaining:
         try:
-            manifest = derive_resolver_manifest(remaining, config, metadata, adds_to_store=True, published=published)
+            manifest = derive_resolver_manifest(remaining, config, metadata, adds_to_store=True, published=published,
+                                                refuse_unknown=False)
         except CandidateError as exc:
             named = next((row for row in remaining if str(exc).startswith(f"{row.analysis_id}:")), None)
             if named is None:

@@ -1837,27 +1837,30 @@ class CandidateWorkflowTests(unittest.TestCase):
                 with self.assertRaises(CandidateError) as caught:
                     load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
                 self.assertIn(expected, str(caught.exception))
-        for rows, expected in (
-            (f"GCST90000001\t{recorded}\ts\tr\n", f"repeats the recorded sample_size {recorded}"),
+        self._override_sample_size("GCST99999999\t9000\ts\tr\n")
+        with self.assertRaises(CandidateError) as caught:
+            self._derived()
+        self.assertIn("does not include", str(caught.exception))
+        # A fault in one Analysis's row is that Analysis's refusal, not the run's: ieu-a-836's counts
+        # disagreed with its total and stopped an Increment that did not select it (#647 review).
+        for rows, target, expected in (
+            (f"GCST90000001\t{recorded}\ts\tr\n", "GCST90000001", f"repeats the recorded sample_size {recorded}"),
             # Case-control: 4000 cases and 4000 controls cannot be 9000 people.
-            ("GCST90000004\t9000\ts\tr\n", "n_cases 4000 and n_controls 4000 add to 8000, not 9000"),
-            ("GCST99999999\t9000\ts\tr\n", "does not include"),
+            ("GCST90000004\t9000\ts\tr\n", "GCST90000004", "n_cases 4000 and n_controls 4000 add to 8000, not 9000"),
         ):
             with self.subTest(rows=rows):
                 self._override_sample_size(rows)
-                with self.assertRaises(CandidateError) as caught:
-                    self._derived()
-                self.assertIn(expected, str(caught.exception))
+                derived = self._derived()
+                self.assertIn(expected, derived[target].refusal)
+                self.assertEqual({a: r.refusal for a, r in derived.items() if a != target and r.refusal}, {})
 
     def test_a_case_control_sample_size_override_agrees_with_the_counts_or_two_tables_disagree(self) -> None:
         self._override_case_count("GCST90000004\t555\tn is the case count (fixture)\n")
         self._override_sample_size("GCST90000004\t4555\ts\tr\n")
         self.assertEqual(self._derived()["GCST90000004"].sample_size, "4555")
         self._override_sample_size("GCST90000004\t4600\ts\tr\n")
-        with self.assertRaises(CandidateError) as caught:
-            self._derived()
         self.assertIn("release_policy.sample_size_overrides gives 4600 and case_count_overrides 4555",
-                      str(caught.exception))
+                      self._derived()["GCST90000004"].refusal)
 
     def _derived_with_registry_ids(self, ids: dict[str, str]) -> dict[str, ResolverRow]:
         """The manifest where each source id in ``ids`` is registered under the given id."""

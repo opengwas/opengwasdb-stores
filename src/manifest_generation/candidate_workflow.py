@@ -1893,6 +1893,7 @@ def derive_resolver_manifest(
     *,
     adds_to_store: bool = False,
     published: Mapping[str, tuple[str, str]] | None = None,
+    refuse_unknown: bool = True,
 ) -> list[ResolverRow]:
     """Derive the canonical resolver manifest from the frozen exact paths.
 
@@ -1906,8 +1907,10 @@ def derive_resolver_manifest(
     Where :func:`scale_verdict_required`, a row with no scale verdict carries a refusal
     (:func:`scale_verdict_refusal`); ``published`` is ``analysis_id -> (sha256,
     stored_effect_scale)`` of what the destination Store admits, which needs none.
+    ``refuse_unknown=False`` is for a caller that checked the tables against the whole inventory
+    already and passes only some of its rows (``opengwas-legacy lacks``).
     """
-    config = source_keyed_policy(rows, config, metadata)
+    config = source_keyed_policy(rows, config, metadata, refuse_unknown=refuse_unknown)
     declarations = read_imputation_score_declarations(
         config.imputation_score_declarations,
         (row.analysis_id for row in rows),
@@ -1937,7 +1940,11 @@ def derive_resolver_manifest(
             refusal = refusal or scale_verdict_refusal(row, tier.stored_effect_scale, config, published or {})
             refusal = refusal or sample_size_refusal(row, config, published or {})
         refusal = refusal or original_unit_refusal(row.analysis_id, resolved, config)
-        sample_size, _, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
+        try:
+            sample_size, _, _ = _case_counts_of(row.analysis_id, resolved, tier, config)
+        except CandidateError as exc:
+            # The fault is this Analysis's: refused when selected, and no other run stops (#647).
+            sample_size, refusal = (resolved.sample_size if resolved else ""), refusal or str(exc)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
         fill = analysis_panel_fill(row, resolved)
         eaf_source = fill.eaf_source if fill is not None else ""
