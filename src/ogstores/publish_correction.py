@@ -100,8 +100,8 @@ from typing import Any, Mapping, Sequence
 import yaml
 
 from ogstores import (
-    bundle, correction_review, engine, manifest, paths, post_additions, register, release_identity, run, runtime,
-    staged_publication,
+    bundle, correction_review, engine, manifest, paths, post_additions, register, release_facts, release_identity, run,
+    runtime, staged_publication,
 )
 from ogstores.plan import COMPLETION_PHASE, REGISTER_STEPS, Step, plan
 from ogstores.store_size import store_size_on_disk
@@ -319,21 +319,18 @@ def post_steps_held(steps: list[Step], candidate: Path) -> list[str]:
     as the correction's `post_steps`, so a post step the recipe declares later
     is new work (`post_additions.uncovered_post_steps`, #619 review 2).
     """
-    roots = [candidate / "data.zarr", candidate / "dense" / "data.zarr"]
-
     def held(step: Step) -> bool:
         base = post_additions.base_name(step.name)
         if base == post_additions.OVERVIEW_STEP:
             return (candidate / "overview.html").is_file()
         if base == "rho":
-            return any((r / "rho").is_dir() for r in roots)
+            return release_facts.holds_rho(candidate)
         if base == "clump":
-            return any(any(r.glob("top_hits/*/clumps")) for r in roots)
+            return release_facts.holds_clumps(candidate)
         if base == "top-hits":
-            return any((r / "top_hits").is_dir() for r in roots)
+            return release_facts.holds_top_hits(candidate)
         if base.startswith(post_additions.INDEXED_SUBSET_STEP_PREFIX):
-            name = base[len(post_additions.INDEXED_SUBSET_STEP_PREFIX):]
-            return any((r / "indexed_subsets" / name).is_dir() for r in roots)
+            return release_facts.holds_subset(candidate, base[len(post_additions.INDEXED_SUBSET_STEP_PREFIX):])
         return False
 
     return sorted(step.name for step in steps
@@ -391,16 +388,25 @@ def _judge(record: Mapping[str, Any] | None, accepted: tuple[str, ...],
 
 
 def _observed(p: _Publication, status: str, validate_seconds: float) -> dict[str, Any]:
-    """The corrected release's `observed` block: measured anew, never carried from the replaced release."""
+    """The corrected release's `observed` block: measured anew, never carried from the replaced release.
+
+    `n_variants` and what the release holds are measured on it (`release_facts`, #643): a completed
+    release's `provenance.n_variants` is its count before completion, and nothing carries the post-step
+    facts over. A fact its tree cannot say stays null.
+    """
     candidate = p.review.candidate
+    staged = paths.partial_store_path(p.bundle.store_id, root=p.root)
     observed: dict[str, Any] = {field: None for field in register.OBSERVED_FIELDS}
+    try:
+        observed.update(release_facts.measure(staged))
+    except (release_facts.ReleaseFactError, OSError) as exc:
+        raise register.RegisterError(f"what the staged release holds cannot be measured: {exc}") from exc
     observed.update({
         "format_version": candidate.get("format_version"),
         "n_analyses": candidate.get("n_analyses"),
-        "n_variants": (candidate.get("provenance") or {}).get("n_variants"),
         "association_coverage": candidate.get("association_coverage"),
         "reference_assembly": candidate.get("reference_assembly"),
-        "store_bytes": store_size_on_disk(paths.partial_store_path(p.bundle.store_id, root=p.root)),
+        "store_bytes": store_size_on_disk(staged),
         "build_elapsed_s": round(validate_seconds, 3),
         "validate_status": status,
         "completion_state": candidate.get("completion_state"),

@@ -3052,6 +3052,74 @@ class TestImportCost(unittest.TestCase):
         record_check()
 
 
+class TestBundleYamlLoader(unittest.TestCase):
+    """A bundle's YAML is parsed by libyaml where PyYAML has it, with the result PyYAML's pure-Python parser gives (#643).
+
+    OGS-00009's Validation Record is 3.3 MB, which made `bundle-check` 2.5 times slower.
+    """
+
+    DOCUMENT = (
+        "status: passed\n"
+        "validated_at: '2026-12-27T22:17:37.098143Z'\n"
+        "at: 2026-12-27\n"
+        "stamp: 2026-12-27 22:17:37\n"
+        "small: 5e-8\n"
+        "float: 1.0e-08\n"
+        "octal: 0o17\n"
+        "sexagesimal: 1:20\n"
+        "flags: [yes, no, on, off, ~, null]\n"
+        "reason: \"Put OGS-00009's scales right (#643; ADR 0046 \\xA710)\\n\\\n"
+        "  second line\"\n"
+        "folded: >-\n"
+        "  one\n"
+        "  two\n"
+        "base: &base {a: 1, b: [1, 2]}\n"
+        "merged:\n"
+        "  <<: *base\n"
+        "  b: 3\n"
+    )
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "validation.yaml"
+
+    def test_libyaml_reads_a_bundle_document_where_pyyaml_has_it(self) -> None:
+        self.assertTrue(yaml.__with_libyaml__, "this environment's PyYAML is built with libyaml")
+        self.assertTrue(issubclass(bundle.BUNDLE_YAML_LOADER, yaml.CSafeLoader))
+        self.path.write_text(self.DOCUMENT, encoding="utf-8")
+        with mock.patch.object(yaml, "load", wraps=yaml.load) as load:
+            bundle._read_yaml(self.path)
+        self.assertIs(load.call_args.kwargs["Loader"], bundle.BUNDLE_YAML_LOADER)
+        record_check()
+
+    def test_it_reads_what_the_pure_python_parser_reads(self) -> None:
+        self.path.write_text(self.DOCUMENT, encoding="utf-8")
+        expected = yaml.load(self.DOCUMENT, Loader=yaml.SafeLoader)
+        self.assertEqual(bundle._read_yaml(self.path), expected)
+        self.assertEqual(expected["merged"], {"a": 1, "b": 3})
+        record_check()
+
+    def test_a_malformed_document_is_reported_as_the_pure_python_parser_reports_it(self) -> None:
+        for text in ("a: [1, 2\nb: 3\n", "a: 1\n a: 2\n", "a: \"\\q\"\n", "- a\nb: 1\n", "a: \x07\n"):
+            with self.subTest(text=text):
+                self.path.write_text(text, encoding="utf-8")
+                try:
+                    with self.path.open("r", encoding="utf-8") as handle:  # the stream's name is in the message
+                        yaml.load(handle, Loader=yaml.SafeLoader)
+                except yaml.YAMLError as exc:
+                    expected = {"__yaml_error__": str(exc)}
+                self.assertEqual(bundle._read_yaml(self.path), expected)
+        record_check()
+
+    def test_a_non_mapping_or_empty_document_reads_as_before(self) -> None:
+        for text, expected in (("", {}), ("- 1\n", {"__document_error__": "expected a YAML mapping, got list"})):
+            with self.subTest(text=text):
+                self.path.write_text(text, encoding="utf-8")
+                self.assertEqual(bundle._read_yaml(self.path), expected)
+        record_check()
+
+
 class TestManifestSummary(unittest.TestCase):
     """`manifest_summary`: built and excluded counts, the median sample size and Assigned Ancestry counts (og-dev-hub#16)."""
 
