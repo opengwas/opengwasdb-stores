@@ -7,3 +7,8 @@
   each variant's own N: only `original_sd` and its dispersion move, by the measured SD, and
   the factor is exactly the old SD over the new. The engine pin stays at 0.47.0; a candidate
   written by the engine's `correct_sd` was reviewed to publication on private roots.
+  A `correct_sd` line measured from the completion panel's frequencies (opengwasdb ADR 0122
+  decision 28) is read too: its `frequency_panel` must be the panel the release records and
+  named by its evidence, and its `implied_sd_by_frequency` four bands that together hold
+  `implied_sd`'s cells, each within the recorded limit; its SD stays
+  `estimated_from_reference_maf`.
