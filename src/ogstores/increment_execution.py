@@ -189,10 +189,42 @@ def _run_increment_steps(
                 raise IncrementExecutionRefused(f"{step.outputs[0]} did not record a passing Observed View")
         records.append(record)
     splice = plan.steps[-1]
-    preflight = execute(replace(splice, name=f"{splice.name}-plan", argv=plan.splice_plan_argv, outputs=[]))
+    planning = replace(splice, name=f"{splice.name}-plan", argv=plan.splice_plan_argv, outputs=[])
+    # Recovery is decided before the plan, which the engine refuses beside an existing staged
+    # copy (#647 review 2): a recorded splice keeps its verified plan record, and an unrecorded
+    # staged copy is set aside first. The build and completion are kept either way.
+    _require_accepted_content(b, number, accepted)
+    paths.require_no_serving_aliases((paths.store_dir(b.store_id, root),))
+    attempt = decide_attempt(splice, b.store_id, number, root, identity.commit, accepted)
+    if attempt.action == "reuse":
+        preflight = _recorded_plan(planning, b.store_id, number, root, identity.commit)
+    else:
+        if attempt.set_aside:
+            stamp = run.utc_stamp()
+            for path in attempt.set_aside:
+                _set_aside(path, stamp)
+            attempt = replace(attempt, set_aside=())
+        preflight = execute(planning)
     _object(preflight.stdout, preflight.record_path)
-    records.append(execute(splice))
+    records.append(_carry_out(attempt, splice, b.store_id, number, root, identity, accepted, timeout, lock_fds))
     return preflight, tuple(records)
+
+
+def _recorded_plan(planning: run.Step, store_id: str, number: int, root: Path, commit: str) -> run.StepResult:
+    """A recorded splice's own plan record, held to this plan and engine; never planned again (#647)."""
+    record_p = paths.record_path(store_id, planning.name, root)
+    try:
+        record = run.read_record(record_p)
+    except ValueError as exc:
+        raise IncrementExecutionRefused(f"{exc}. {start_afresh_advice(store_id, number)}") from exc
+    if not (isinstance(record, dict) and record.get("success") is True
+            and record.get("planned_argv") == list(planning.argv) and record.get("opengwasdb_rev") == commit):
+        raise IncrementExecutionRefused(
+            f"the splice is recorded, but its plan record {record_p} is missing, failed, or another plan's or "
+            f"engine's. Nothing was run, moved or deleted. {start_afresh_advice(store_id, number)}")
+    _note(f"{planning.name}: {record_p} records it; not run again")
+    names = {field.name for field in fields(run.StepResult)}
+    return run.StepResult(**{key: value for key, value in record.items() if key in names})
 
 
 #: The Increment steps whose engine checkpoints beside its destination, and so resume (#647).

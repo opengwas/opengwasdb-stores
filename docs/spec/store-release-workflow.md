@@ -1149,8 +1149,8 @@ The splice keeps no checkpoint, and writes a start record too (`splice.started.j
 | In the Observed-View Check, before its record | perhaps its verdict | sets the verdict aside and checks again |
 | In the splice's plan (`splice-release --plan`) | its record, perhaps | plans again; the plan writes nothing |
 | After the splice's start record, before it commits | the start record, the engine's staging | splices again |
-| After the splice committed `.partial`, before its record | `store.opengwasdb.partial` | sets it aside and splices again, the build and completion reused |
-| After the splice's record, before the stage receipt | `.partial` and its record | reuses the splice, checks it again and writes `stage.json` |
+| After the splice committed `.partial`, before its record | `store.opengwasdb.partial` | sets it aside before planning (the engine's plan refuses an existing `.partial`), then plans and splices again, the build and completion reused |
+| After the splice's record, before the stage receipt | `.partial`, its record and its plan's | reuses the splice and its plan record, each held to this plan and engine (a damaged plan record: afresh), checks it again and writes `stage.json` |
 | After the stage receipt | `stage.json`, `.partial` | publishes the finished stage |
 | Preparing publication, after the prepared `work/` (`increment-work-prepared`) or the folded bundle (`publication-started`) | `.<id>.increment-<nnnn>.publication`, perhaps the staged bundle | publishes from the prepared payload once it verifies; refuses a changed one, the Store untouched |
 | After the marker, at any of the swap's boundaries (`store-set-aside` … `register-record-written`) | the marker and a swap partly done | recovers: each step checks what is done and finishes it, then removes the private Increment Stores |

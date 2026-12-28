@@ -48,6 +48,9 @@ if command == "check-observed-view":
 if command != "splice-release":
     raise SystemExit(77)
 parent = json.loads((source / "manifest.json").read_text())
+if Path(args[1]).exists():  # as opengwasdb's splice-release, its plan included, refuses
+    sys.stderr.write(f"the destination {args[1]} already exists")
+    raise SystemExit(2)
 if "--plan" in args:
     if (source.parent / "refuse-plan").exists():
         raise SystemExit(6)
@@ -577,6 +580,13 @@ class TestIncrementResume(IncrementFixture):
         child.join(30)
         self.assertEqual(child.exitcode, 137)
         self.assertFalse(paths.work_dir(STORE_ID, self.artifacts).joinpath("increments/0001/stage.json").exists())
+        # The recorded splice keeps its own plan record, held to this plan: a damaged one refuses.
+        planned = paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts)
+        kept = planned.read_text(encoding="utf-8")
+        planned.write_text(json.dumps({**json.loads(kept), "success": False}), encoding="utf-8")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "plan record .* --start-afresh"):
+            self.stage()
+        planned.write_text(kept, encoding="utf-8")
         receipt = self.stage()
         self.assertEqual(receipt.status, "passed")
         self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "splice-release"])
