@@ -39,7 +39,9 @@ CPRA_PANEL = "cpra_panel"
 SOURCE_FIELDS = ("ld_id", "kind", "id", "digest")
 #: A source that is a published LD release, read directly by the engine (opengwasdb ADR 0121): its kind, and the id
 #: the panel's manifest gives that ancestry's release. It is no Store and has no record, so its entry names its URL.
-RELEASE_IDS = {"panukb_matrix": "UKBB.{ancestry}.ldadj"}
+RELEASE_IDS = {"panukb_matrix": "UKBB.{group}.ldadj"}
+#: Pan-UKB's name for an ancestry's group, where it is not the ancestry's own (opengwasdb ADR 0121).
+RELEASE_GROUPS = {"SAS": "CSA"}
 RELEASE_FIELDS = ("kind", "id", "digest", "url")
 #: Why a panel declaration has no rows (#576): a panel the registry no longer lists says so, and why, in place
 #: of its `ld_ids`. A declaration with neither is refused, so a forgotten id is never a missing row.
@@ -86,7 +88,7 @@ def _check_release(where: Path, name: str, entry: Mapping[str, Any], ancestry: s
     if set(entry) != set(RELEASE_FIELDS):
         raise PanelError(f"{where}: {name} is a published release ({entry['kind']}): it holds exactly "
                          f"{', '.join(RELEASE_FIELDS)}")
-    expected = RELEASE_IDS[entry["kind"]].format(ancestry=ancestry)
+    expected = RELEASE_IDS[entry["kind"]].format(group=RELEASE_GROUPS.get(ancestry, ancestry))
     if entry["id"] != expected:
         raise PanelError(f"{where}: {name}.id: {entry['id']!r} is not the {ancestry} release, {expected!r}")
     if not isinstance(entry["url"], str) or not entry["url"].startswith("https://"):

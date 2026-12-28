@@ -292,6 +292,7 @@ class TestACpraPanelsLineage(TempCase):
     def test_a_malformed_release_source_is_refused_naming_it(self) -> None:
         cases = {
             "another ancestry's release": ({**RELEASE, "id": "UKBB.AFR.ldadj"}, "UKBB.EUR.ldadj"),
+            "the group that is SAS's, for EUR": ({**RELEASE, "id": "UKBB.CSA.ldadj"}, "UKBB.EUR.ldadj"),
             "an id beside its URL": ({**RELEASE, "ld_id": "OGL-00049"}, "kind, id, digest, url"),
             "no URL": ({k: v for k, v in RELEASE.items() if k != "url"}, "kind, id, digest, url"),
             "a local path": ({**RELEASE, "url": "/data/x"}, "sources[0].url"),
@@ -360,9 +361,14 @@ PANELS = {
                   "2e41215d8be5e50fb8837bdcdffbfeba7aba23236727fe55b7ce64f005d48519", ["UKBB.AFR.ldadj", "OGL-00002"]),
     "OGL-00014": ("panukb-hgdp1kgp-eas-ld", "EAS",
                   "e9b43e1fa11f3ca1dd967e7e5059b299ea34c3206e97923b907f570bcbe18a9b", ["UKBB.EAS.ldadj", "OGL-00004"]),
+    "OGL-00015": ("panukb-hgdp1kgp-amr-ld", "AMR",
+                  "0305819c1c6727661edfb39ed62ca2b39d365c149a948c8d03a6831266631c2c", ["UKBB.AMR.ldadj", "OGL-00003"]),
+    # Pan-UKB files its South Asian group under CSA (opengwasdb ADR 0121).
+    "OGL-00016": ("panukb-hgdp1kgp-sas-ld", "SAS",
+                  "828b0093278dd70eeb6ae6341a5400051417b23d86792a27ebcfb64e961db71d", ["UKBB.CSA.ldadj", "OGL-00005"]),
 }
 #: The panels kept in a directory named by their id (ADR 0042, amended 25 December 2026); the earlier ones keep their names.
-KEPT_BY_ID = ("OGL-00013", "OGL-00014")
+KEPT_BY_ID = ("OGL-00013", "OGL-00014", "OGL-00015", "OGL-00016")
 
 
 class TestTheRealReferences(unittest.TestCase):

@@ -28,7 +28,8 @@ STORES.md                         generated: its "LD resources" section
   Pan-UKB EUR CPRA LD Store, OGL-00007 to OGL-00011 the CPRA-native completion
   panels (EUR composite, AFR, EAS, SAS, AMR), and OGL-00012 the HGDP+1kGP EUR
   calibration panel (below). OGL-00013 and OGL-00014 are the AFR and EAS completion
-  panels on Pan-UKB LD (#628). The next id is OGL-00015. Where this spec names
+  panels on Pan-UKB LD (#628), OGL-00015 and OGL-00016 the AMR and SAS ones
+  (opengwasdb#516). The next id is OGL-00017. Where this spec names
   **a former id** (the former OGL-00012, say), it means the sorted-form record
   that held it before that date, as `git log` shows it, not today's.
 - **`stores/ld/` holds only `OGL-NNNNN/` directories**, each holding its
@@ -703,7 +704,7 @@ opengwasdb#428, #539) declares one ancestry and a `cpra_panel` mapping (#576):
 |---|---|
 | `digest` | the panel's identity: `opengwasdb ld-panel-digest <location> --ancestry <ancestry> --byte-genome <genome>`, a sha256 in lower-case hex. It hashes each file's path under the ancestry's directory, its size and its sha256, so a move does not change it |
 | `sequence_digest` | its Byte Genome's digest, the one its manifest records |
-| `sources` | its source Stores, in the manifest's order, each with exactly `ld_id` (its record), `kind`, `id` (the Store's panel id) and `digest`, the Store's `engine_provenance_sha256`, which is the digest the manifest names it by. A source that is a published LD release, which the engine read directly (`panukb_matrix`, opengwasdb ADR 0121), has no record: its entry holds exactly `kind`, `id`, `digest` (the manifest's) and its https `url`, and its `id` must be the panel's own ancestry's release, `UKBB.<ancestry>.ldadj` |
+| `sources` | its source Stores, in the manifest's order, each with exactly `ld_id` (its record), `kind`, `id` (the Store's panel id) and `digest`, the Store's `engine_provenance_sha256`, which is the digest the manifest names it by. A source that is a published LD release, which the engine read directly (`panukb_matrix`, opengwasdb ADR 0121), has no record: its entry holds exactly `kind`, `id`, `digest` (the manifest's) and its https `url`, and its `id` must be the panel's own ancestry's release, `UKBB.<ancestry>.ldadj`; SAS's is `UKBB.CSA.ldadj`, Pan-UKB's name for the group (opengwasdb ADR 0121) |
 
 The index refuses, naming the file and the source, a declaration whose source
 is no valid record, or a record of another kind, panel id, ancestry or engine
