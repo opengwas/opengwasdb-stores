@@ -34,11 +34,11 @@ notes: >
 source_collection:
   source_collection_id: opengwas-ieu-ab
   inventory:
-    snapshot_id: opengwas-ieu-ab-56e6c97b0d1e
+    snapshot_id: opengwas-ieu-ab-180c58d24d29
     directory: resources/inventories
   connectors:
-    source_metadata_table: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-56e6c97b0d1e/opengwas-ieu-ab.source-metadata.tsv
-    acquisition_manifest: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-56e6c97b0d1e/opengwas-ieu-ab.acquisition-manifest.tsv
+    source_metadata_table: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-180c58d24d29/opengwas-ieu-ab.source-metadata.tsv
+    acquisition_manifest: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-180c58d24d29/opengwas-ieu-ab.acquisition-manifest.tsv
   # ADR 0046 §6. Only `permitted` enters a public Store.
   redistribution:
     terms: >-
@@ -150,13 +150,14 @@ release_policy:
   # at the file it is built from (inputs/<digest>/effect-scale-screen.tsv). Generation
   # admits a new Analysis only on a `pass` for its file's checksum, or a row of
   # effect_scale_decisions (ADR 0046 §9).
-  effect_scale_screen: resources/generators/opengwas-legacy-eur-hybrid/inputs/a4744640c56d/effect-scale-screen.tsv
+  effect_scale_screen: resources/generators/opengwas-legacy-eur-hybrid/inputs/ddff2dde47fa/effect-scale-screen.tsv
   # The sparse studies (ADR 0046 §3): a targeted array or a published subset,
   # written by `opengwas-legacy refresh` beside the inputs copy.
-  not_imputed: resources/generators/opengwas-legacy-eur-hybrid/inputs/a4744640c56d/not-imputed.json
+  not_imputed: resources/generators/opengwas-legacy-eur-hybrid/inputs/ddff2dde47fa/not-imputed.json
   # The reviewed rows (direction, scale, hits, exclusions, MAF floors, p-value
   # tests, ancestry admissions) are named here once `opengwas-legacy place-reviewed`
   # has placed them.
+  sample_size_confirmations: resources/generators/opengwas-legacy-eur-hybrid/sample-size-confirmations.tsv
   sample_size_column_exclusions: resources/generators/opengwas-legacy-eur-hybrid/sample-size-column-exclusions.tsv
   sample_size_overrides: resources/generators/opengwas-legacy-eur-hybrid/sample-size-overrides.tsv
   hits_decisions: resources/generators/opengwas-legacy-eur-hybrid/hits-decisions.tsv

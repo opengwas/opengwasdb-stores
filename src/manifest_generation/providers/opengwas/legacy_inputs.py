@@ -130,20 +130,26 @@ def read_rows(path: Path) -> tuple[tuple[str, ...], list[dict[str, str]]]:
         return tuple(reader.fieldnames or ()), rows
 
 
-def take_snapshot(origin: Path, out_dir: Path, *, today: date | None = None) -> Path:
+def take_snapshot(origin: Path, out_dir: Path, *, today: date | None = None,
+                  sources: Mapping[str, Path] | None = None) -> Path:
     """Copy :data:`INPUTS` from `origin` into `out_dir` and record them; return the record's path.
 
+    ``sources`` names an input's file elsewhere, in place of its path under `origin` (``refresh
+    --screen``: a screen the data session has not placed yet); its origin is recorded as given.
     Every input must exist. The copies replace the previous snapshot whole: a file that left
     :data:`INPUTS` is removed, so the directory holds exactly what its record names.
     """
     origin, out_dir = Path(origin), Path(out_dir)
-    missing = [str(origin / relative) for relative in INPUTS.values() if not (origin / relative).is_file()]
+    unknown = sorted(set(sources or {}) - set(INPUTS))
+    if unknown:
+        raise LegacyInputError(f"not inputs of the snapshot: {', '.join(unknown)}")
+    paths = {name: Path((sources or {}).get(name) or origin / relative) for name, relative in INPUTS.items()}
+    missing = [str(path) for path in paths.values() if not path.is_file()]
     if missing:
         raise LegacyInputError(f"the snapshot's inputs are missing: {', '.join(missing)}")
     out_dir.mkdir(parents=True, exist_ok=True)
     files: dict[str, Any] = {}
-    for name, relative in INPUTS.items():
-        source = origin / relative
+    for name, source in paths.items():
         before = sha256_file(source)
         staged = out_dir / f".{name}.partial"
         shutil.copyfile(source, staged)
@@ -247,14 +253,16 @@ CONFIG_MARKER = "  # has placed them.\n"
 
 def place_reviewed_rows(
     origins: Path | Sequence[Path], generator_dir: Path, splice_ids: Sequence[str], *, today: date | None = None,
-    screen: Sequence[Mapping[str, str]] = (), config: Path | None = None,
+    screen: Sequence[Mapping[str, str]] = (), config: Path | None = None, screen_origin: str | None = None,
 ) -> dict[str, Any]:
     """Check the reviewed tables in each of `origins` and place them in `generator_dir`; return the record.
 
     Each ``*.tsv`` must be one of :data:`REVIEWED_TABLES`, with exactly its columns, parse with
     the release config's reader, and name only Analyses in `splice_ids`; or be a copy of the
     snapshot's screen (:data:`SCREEN_COPY`) whose every row equals the snapshot's (`screen`), or
-    one of :data:`NOT_PLACED`, which is recorded as left, with why.
+    one of :data:`NOT_PLACED`, which is recorded as left, with why. A snapshot whose screen came
+    from elsewhere (``refresh --screen``; `screen_origin` is where) does not read the copy, which is
+    left and recorded as left, naming that origin.
     When a folder holds a ``SHA256SUMS``, every table in it must be listed with its checksum. A
     table several folders hold is placed as one: their rows in folder order, a later folder's
     row replacing an earlier one for the same Analysis, each replacement recorded. Nothing is
@@ -277,6 +285,11 @@ def place_reviewed_rows(
             raise LegacyInputError(f"{origin} holds no reviewed table")
         for path in tables:
             header, rows = read_rows(path)
+            if path.name == SCREEN_COPY and screen_origin and Path(screen_origin).resolve() != path.resolve():
+                checked_copies[str(path)] = {
+                    "sha256": sha256_file(path), "rows": len(rows), "placed": False,
+                    "why": f"not read: the snapshot's screen was taken from {screen_origin} (refresh --screen)"}
+                continue
             if path.name == SCREEN_COPY:
                 differ = [row.get("analysis_id", "?") for row in rows
                           if {k: v for k, v in row.items() if k in header} != {

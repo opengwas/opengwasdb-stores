@@ -11,12 +11,12 @@ tables:
       sha256: c7d4ba3655960bd888ed1d45492a480ed50705fe8eb6ccc73b0e2b4bf0db4f3a
       rows: 146
   effect-scale-decisions.tsv:
-    sha256: f448fb6191be8bba671400ceb12eb8a3a5d493faf1a2279cf2c172f6d1b484a0
-    rows: 61
+    sha256: a1922f35a02b4e62abc70731c3fd083e3d8f725e18cc5242d21d9d147e920f34
+    rows: 62
     from:
     - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/effect-scale-decisions.tsv
-      sha256: f448fb6191be8bba671400ceb12eb8a3a5d493faf1a2279cf2c172f6d1b484a0
-      rows: 61
+      sha256: a1922f35a02b4e62abc70731c3fd083e3d8f725e18cc5242d21d9d147e920f34
+      rows: 62
   hits-decisions.tsv:
     sha256: 9a80ddac0ceca9636810fe563564fb0035c0ed8c785ac0cfef5d193410871641
     rows: 1
@@ -31,13 +31,20 @@ tables:
     - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/sample-size-column-exclusions.tsv
       sha256: b7602df37ca806df87e7c88d0c0099a3fdb49378755676a99417072d64bab005
       rows: 6
+  sample-size-confirmations.tsv:
+    sha256: 38d7f2fff72a28d0e5e870cb98824bca09c32eea6da96e528dfb5082c9cb4c52
+    rows: 1
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/sample-size-confirmations.tsv
+      sha256: 38d7f2fff72a28d0e5e870cb98824bca09c32eea6da96e528dfb5082c9cb4c52
+      rows: 1
   sample-size-overrides.tsv:
-    sha256: c1c58cf67a2d9676fa812f2b8462208ca1224bc4aca0f355324b7469bb9e5b3f
-    rows: 53
+    sha256: 84983abedb547df8bebc0401267495eb7d5947c80a8edbf9fbe0043b77036dad
+    rows: 54
     from:
     - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/sample-size-overrides.tsv
-      sha256: c1c58cf67a2d9676fa812f2b8462208ca1224bc4aca0f355324b7469bb9e5b3f
-      rows: 53
+      sha256: 84983abedb547df8bebc0401267495eb7d5947c80a8edbf9fbe0043b77036dad
+      rows: 54
 checked_not_placed:
   /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/aliases.tsv:
     sha256: abc8f07374caf986008810607ac4e77b98c3521284c93c870864aac7cbdfbe8a
@@ -48,7 +55,8 @@ checked_not_placed:
     sha256: afa8d37acaf253dae23ddb8fa33d93631b60b24903fee5b2f336a49aa642adfa
     rows: 385
     placed: false
-    why: equal to the snapshot's screen, which is read
+    why: 'not read: the snapshot''s screen was taken from /data/opengwasdb/work/orchestrate/opengwasdb-stores-643/tmp/L1/screens/legacy/effect-scale-screen.tsv
+      (refresh --screen)'
   /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/pmids.tsv:
     sha256: fb4528b6e4b42fe8ca778a1f45b1829958b0018a1b041d8b5c64c64f3a0eda71
     rows: 108

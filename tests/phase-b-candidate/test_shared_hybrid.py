@@ -1455,7 +1455,7 @@ class LegacyRefreshTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def refresh(self, *, fail: bool = False):
+    def refresh(self, *, fail: bool = False, **options):
         from unittest import mock
 
         from manifest_generation.providers.opengwas import legacy
@@ -1485,7 +1485,7 @@ class LegacyRefreshTests(unittest.TestCase):
                            lambda path, root: mock.Mock(snapshot_id=yaml.safe_load(
                                Path(path).read_text())["source_collection"]["inventory"]["snapshot_id"])):
             return legacy.refresh(self.origin, config=self.config, inputs_root=self.inputs,
-                                  connectors_root=self.connectors, hash_cache=None, workers=1)
+                                  connectors_root=self.connectors, hash_cache=None, workers=1, **options)
 
     def test_a_same_day_change_is_a_new_snapshot_and_the_same_content_the_same_one(self) -> None:
         first = self.refresh()
@@ -1502,6 +1502,16 @@ class LegacyRefreshTests(unittest.TestCase):
         self.assertEqual(Path(config["release_policy"]["not_imputed"]).parent, second["inputs"])
         # The inputs copy the config no longer names is gone; the connectors it names stay.
         self.assertEqual([p for p in self.inputs.iterdir()], [second["inputs"]])
+        # A screen taken from elsewhere (--screen: the data session has not placed it yet) is the
+        # snapshot's, a new snapshot, and recorded with its origin (#647 final refresh).
+        screen = Path(self._tmp.name) / "screens" / "effect-scale-screen.tsv"
+        screen.parent.mkdir()
+        screen.write_text("analysis_id\tn_status\nieu-a-1\tpass\n", encoding="utf-8")
+        third = self.refresh(screen=screen)
+        self.assertNotEqual(third["snapshot_id"], second["snapshot_id"])
+        self.assertEqual((third["inputs"] / "effect-scale-screen.tsv").read_bytes(), screen.read_bytes())
+        record = yaml.safe_load((third["inputs"] / "inputs.meta.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(record["files"]["effect-scale-screen.tsv"]["origin"], str(screen))
         self.assertTrue((self.connectors / first["snapshot_id"]).is_dir())
 
     def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:
@@ -1617,6 +1627,18 @@ class LegacyReviewedRowsTests(unittest.TestCase):
         (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
         (self.origin / "effect-scale-screen.tsv").write_text(self.SCREEN.replace("pass", "hold"), encoding="utf-8")
         self.refused("disagrees with the snapshot's screen for ieu-a-1", "refresh the snapshot first")
+        # A snapshot that took its screen from elsewhere (refresh --screen) does not read this copy: it
+        # is left and recorded as left, naming where the snapshot's came from (#647 final refresh).
+        from manifest_generation.providers.opengwas.legacy_inputs import place_reviewed_rows
+
+        elsewhere = "/data/screens/legacy/effect-scale-screen.tsv"
+        record = place_reviewed_rows(self.origin, self.generator, ("ieu-a-1",), config=self.config,
+                                     screen=({"analysis_id": "ieu-a-1", "declared_scale": "sd", "status": "pass"},),
+                                     screen_origin=elsewhere)
+        self.assertEqual(list(record["tables"]), ["effect-scale-decisions.tsv"])
+        left = record["checked_not_placed"][str(self.origin / "effect-scale-screen.tsv")]
+        self.assertFalse(left["placed"])
+        self.assertIn(elsewhere, left["why"])
 
 
 if __name__ == "__main__":

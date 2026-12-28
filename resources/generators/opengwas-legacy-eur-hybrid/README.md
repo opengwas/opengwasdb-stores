@@ -43,6 +43,9 @@ Every command runs from the repository root. In order:
 #    all are written, so an interruption leaves the old set as it was. The
 #    snapshot id is opengwas-ieu-ab-<digest> of the inputs and both connectors:
 #    a changed list is a new id, the same content the same id.
+#    --screen <file> takes the effect-scale screen from that file instead of the one
+#    under reviewed-rows/legacy/ (a screen the data session has not placed yet);
+#    inputs.meta.yaml records where it came from.
 pixi run opengwas-legacy refresh --workers 64
 
 # 2. Place the data session's reviewed rows beside the config: each table's
