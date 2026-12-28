@@ -1005,6 +1005,20 @@ class CommittedTablesTests(unittest.TestCase):
         """The splice candidates decided in the scale table, which no published count includes."""
         return {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/splice-candidates.tsv")}
 
+    def test_every_splice_candidate_on_a_log_scale_has_case_and_control_counts(self) -> None:
+        """Its row's, or the bundle's where its row gives none: a study with neither is left out as
+        ``missing_case_control_counts`` only once the whole Increment is rendered (#647)."""
+        bundle = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
+        lacking = [
+            row["analysis_id"]
+            for row in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/splice-candidates.tsv")
+            if row["scale"].startswith("log_") and not any(
+                all((counts.get(column) or "0") not in ("0", "0.0") for column in ("n_cases", "n_controls"))
+                for counts in (row, bundle.get(row["analysis_id"], {}))
+            )
+        ]
+        self.assertEqual(lacking, [])
+
     def test_the_splice_candidates_rows_name_the_files_they_were_read_from(self) -> None:
         """#640, #647 step 2: 585 GWAS Catalog candidates are screened, the 573 of them on panel frequencies
         have a direction row, and both tables name the same bytes: the
@@ -1108,7 +1122,7 @@ class CommittedTablesTests(unittest.TestCase):
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
         self.assertEqual(len(set(config.effect_scale_decisions) - self._candidates()), 317)
-        self.assertEqual(len(config.effect_scale_decisions), 428)
+        self.assertEqual(len(config.effect_scale_decisions), 429)
         self.assertEqual(len(config.hits_decisions), 38)
         self.assertEqual(len(config.reviewed_exclusions), 87)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
@@ -1258,7 +1272,7 @@ class CommittedTablesTests(unittest.TestCase):
         exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        self.assertEqual(totals["tables"], {"effect_scale_decisions": 428, "hits_decisions": 38,
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 429, "hits_decisions": 38,
                                             "reviewed_exclusions": 87})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
