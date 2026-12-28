@@ -1,0 +1,1 @@
+- **Six splice candidates' `n` column is set aside (issue #647).** GCST005845 to GCST005850 (heart rate and exercise) hold `n` 300,000 on every row; the study has 58,818 participants, and its standard errors fit that. They join `sample-size-column-exclusions.tsv`, on the owner's decision of 28 December 2026.
