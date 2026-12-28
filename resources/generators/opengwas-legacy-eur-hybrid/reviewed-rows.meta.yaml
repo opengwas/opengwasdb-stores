@@ -2,6 +2,7 @@ placed_on: '2026-12-28'
 placed_by: manifest_generation.providers.opengwas.legacy place-reviewed
 origins:
 - /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy
+- /data/opengwasdb/work/legacy-migration/reviewed-rows/already-per-sd
 tables:
   direction-checks.tsv:
     sha256: eb8c55cfcdd1865d72642b475e151c141a88cb422debcaf037085ef15fc522b9
@@ -11,12 +12,15 @@ tables:
       sha256: eb8c55cfcdd1865d72642b475e151c141a88cb422debcaf037085ef15fc522b9
       rows: 147
   effect-scale-decisions.tsv:
-    sha256: a1922f35a02b4e62abc70731c3fd083e3d8f725e18cc5242d21d9d147e920f34
-    rows: 62
+    sha256: 1c64baedebac0f29c4c419e0060ade32d4c34cba2675016ad9ba890e0f25491d
+    rows: 90
     from:
     - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/legacy/effect-scale-decisions.tsv
       sha256: a1922f35a02b4e62abc70731c3fd083e3d8f725e18cc5242d21d9d147e920f34
       rows: 62
+    - origin: /data/opengwasdb/work/legacy-migration/reviewed-rows/already-per-sd/effect-scale-decisions.tsv
+      sha256: d82b72c4752302398e8e7934715e5d1ef984a6f3eef06dad402c2c6784c51ed0
+      rows: 28
   hits-decisions.tsv:
     sha256: 9a80ddac0ceca9636810fe563564fb0035c0ed8c785ac0cfef5d193410871641
     rows: 1
