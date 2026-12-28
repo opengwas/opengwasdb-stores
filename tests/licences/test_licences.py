@@ -163,9 +163,10 @@ class TableContractTest(unittest.TestCase):
         self.assertEqual(tables.resolve(BLANKET, "GCST9"), licences.Resolved(BLANKET, None, "analyses.tsv"))
         self.assertEqual(tables.resolve(None, "GCST9"), licences.Resolved(None, None, None))
 
-    def test_no_directory_is_no_tables(self) -> None:
-        tables = licences.load(self.tmp / "absent")
-        self.assertEqual(tables.resolve(BLANKET, "GCST1"), licences.Resolved(BLANKET, None, "analyses.tsv"))
+    def test_no_directory_or_an_empty_table_is_an_error_naming_it(self) -> None:
+        """No tables must never read as no licence (#647): the rehearsal's emit read a staging folder's."""
+        with self.assertRaisesRegex(licences.LicenceTableError, f"{self.tmp / 'absent'}: there are no licence tables"):
+            licences.load(self.tmp / "absent")
 
 
 class FakeServer:

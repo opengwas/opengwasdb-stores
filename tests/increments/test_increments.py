@@ -1474,6 +1474,48 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
         self.licence_tables({"A1": "CC0-1.0", "A2": "CC0-1.0", "X1": "CC0-1.0", "N1": "CC0-1.0"})
         self.assertEqual(self.errors(), [])
 
+    def test_emit_stages_a_replacement_that_corrects_its_licence_from_the_registrys_tables(self) -> None:
+        """Through `emit --increment`, whose staged bundle sits under `stores/.staging/`: the tables are the
+        registry's, not the staging folder's (#647, the rehearsal of 28 December 2026)."""
+        columns = (*COLUMNS, "license")
+        shutil.rmtree(self.root)
+        self.root = write_hybrid_bundle(self.registry, columns=columns, rows=[
+            {**row("A1"), "license": BLANKET_LICENCE}, {**row("A2"), "license": BLANKET_LICENCE}])
+        tables = self.licence_tables({"A1": "CC0-1.0", "A2": "CC0-1.0", "N1": "CC0-1.0"})
+        rendered = Path(self._tmp.name) / "rendered"
+        write_texts(rendered, table_texts(
+            [{**row("N1"), "license": "CC0-1.0"}, {**repaired("A1"), "license": "CC0-1.0"}], columns=columns))
+        (rendered / "increment.yaml").write_text(yaml.safe_dump({
+            "reason": "fixture", "replacements": [{**FAULT, "analysis_ids": ["A1"]}], "erratum": ERRATUM,
+            "source_snapshot": {"inventory_snapshot_id": "fixture-snapshot-v2"},
+        }))
+        selection = write_selection(Path(self._tmp.name) / "selection.tsv", ["N1", "A1"])
+
+        def emit() -> tuple[int, str]:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                code = emitter.main([STORE_ID, "--increment", "--from", str(rendered), "--command", "render fixture",
+                                     "--selection", str(selection), "--registry-root", str(self.registry)])
+            return code, err.getvalue()
+
+        code, said = emit()
+        self.assertEqual(code, 0, said)
+        self.assertTrue((self.root / "increments" / "0001" / "analyses.tsv").is_file())
+        self.assertEqual(self.errors(), [])
+        # A licence directory that is missing or holds no study is an error naming it, never "no licence".
+        shutil.rmtree(self.root / "increments")
+        for name, damage, fragment in (
+            ("an empty study table", lambda: tables.write_text(tables.read_text().splitlines()[0] + "\n"),
+             f"{tables}: it lists no study"),
+            ("no licence tables", lambda: shutil.rmtree(tables.parent), f"{tables.parent}: there are no licence tables"),
+        ):
+            with self.subTest(name):
+                damage()
+                code, said = emit()
+                self.assertNotEqual(code, 0)
+                self.assertIn(fragment, said)
+                self.assertFalse((self.root / "increments").exists())
+
     def test_a_withdrawn_mixed_increment_leaves_its_retry_free_to_publish(self) -> None:
         first = write_mixed_increment(self.root)
         accept(first)
