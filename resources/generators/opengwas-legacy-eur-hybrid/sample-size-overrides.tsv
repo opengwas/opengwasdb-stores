@@ -1,0 +1,55 @@
+analysis_id	sample_size	source	reason
+ieu-a-100	32932	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-1006	29755	largest n in the study's file; PMID 22139419; owner's decision, 28 December 2026 (#647)	66,867 is the platelet count analysis's total, not mean platelet volume's
+ieu-a-101	40727	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-1010	131695	n in the study's file; PMID 27225129; owner's decision, 28 December 2026 (#647)	the public files' totals: 131,695 and 162,028 add up to the 293,723 of the discovery sample
+ieu-a-1011	162028	n in the study's file; PMID 27225129; owner's decision, 28 December 2026 (#647)	the public files' totals: 131,695 and 162,028 add up to the 293,723 of the discovery sample
+ieu-a-102	38313	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-103	47322	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-104	38415	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-1041	11373	largest n in the study's file; PMID 25607358; owner's decision, 28 December 2026 (#647)	30,717 is the paper's total over discovery and replication; the file is the discovery analysis
+ieu-a-1042	13112	largest n in the study's file; PMID 25607358; owner's decision, 28 December 2026 (#647)	30,717 is the paper's total over discovery and replication; the file is the discovery analysis
+ieu-a-1043	13160	largest n in the study's file; PMID 25607358; owner's decision, 28 December 2026 (#647)	30,717 is the paper's total over discovery and replication; the file is the discovery analysis
+ieu-a-1044	13171	largest n in the study's file; PMID 25607358; owner's decision, 28 December 2026 (#647)	30,717 is the paper's total over discovery and replication; the file is the discovery analysis
+ieu-a-1045	13163	largest n in the study's file; PMID 25607358; owner's decision, 28 December 2026 (#647)	30,717 is the paper's total over discovery and replication; the file is the discovery analysis
+ieu-a-1046	13142	largest n in the study's file; PMID 25607358; owner's decision, 28 December 2026 (#647)	30,717 is the paper's total over discovery and replication; the file is the discovery analysis
+ieu-a-1047	13145	largest n in the study's file; PMID 25607358; owner's decision, 28 December 2026 (#647)	30,717 is the paper's total over discovery and replication; the file is the discovery analysis
+ieu-a-1048	13193	largest n in the study's file; PMID 25607358; owner's decision, 28 December 2026 (#647)	30,717 is the paper's total over discovery and replication; the file is the discovery analysis
+ieu-a-105	47473	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-106	58352	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-107	67594	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-108	34635	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-1082	1187	PMID 23894154; owner's decision, 28 December 2026 (#647)	690 cases and 497 controls in the abstract; matches the file's n and SEs
+ieu-a-109	42734	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-110	34654	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-111	42737	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-1233	44044	cases + controls in the legacy record; owner's decision, 28 December 2026 (#647)	the recorded total counts the 3,103 cases twice
+ieu-a-836	126559	n in the study's file; PMID 23722424; owner's decision, 28 December 2026 (#647)	the file is the combined analysis; the recorded total, 95,427, is the discovery sample. Its counts are estimated at the same case fraction
+ieu-a-94	58665	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-95	67958	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-98	32851	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-a-99	40358	largest n in the study's file; PMID 23754948; owner's decision, 28 December 2026 (#647)	one total per sex (60,586 and 73,137, together the paper's 133,723) was recorded for every trait
+ieu-b-24	262993	largest n in the study's file; PMID 30643251; owner's decision, 28 December 2026 (#647)	the recorded total is not the public file's
+ieu-b-25	263956	largest n in the study's file; PMID 30643251; owner's decision, 28 December 2026 (#647)	the recorded total is not the public file's
+ieu-b-4814	108242	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total is the last n in text order, not the largest
+ieu-b-4816	112744	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total is the last n in text order, not the largest
+ieu-b-4819	12542	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total is the last n in text order, not the largest
+ieu-b-4821	12136	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total is the last n in text order, not the largest
+ieu-b-4836	102112	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total is the last n in text order, not the largest
+ieu-b-4837	11302	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total is the last n in text order, not the largest
+ieu-b-4877	632802	cases + controls, and the legacy note's maximum sample size; owner's decision, 28 December 2026 (#647)	the recorded total is the median effective sample size
+ieu-b-5146	3920	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5147	6869	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5148	6177	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5149	3966	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5150	5247	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5151	7076	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5152	3025	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5153	6565	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5154	10877	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5155	9019	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5156	5254	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5157	4450	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5158	1817	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-5159	6875	largest n in the study's file; owner's decision, 28 December 2026 (#647)	the recorded total counts individual twins; the regressions are on pair differences, which n counts
+ieu-b-73	537352	largest n in the study's file; PMID 30643251; owner's decision, 28 December 2026 (#647)	the recorded total is not the public file's

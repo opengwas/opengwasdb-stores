@@ -74,6 +74,12 @@ __all__ = [
     "read_maf_threshold_overrides",
     "read_p_value_tests",
     "read_case_count_overrides",
+    "SAMPLE_SIZE_OVERRIDE_COLUMNS",
+    "SampleSizeOverride",
+    "read_sample_size_overrides",
+    "SAMPLE_SIZE_CONFIRMATION_COLUMNS",
+    "SampleSizeConfirmation",
+    "read_sample_size_confirmations",
 ]
 
 #: The values the engine accepts (opengwasdb ``PValueTest``).
@@ -101,6 +107,16 @@ REVIEWED_EXCLUSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source", "reason"
 #: whose Source Ancestry Label is mixed or names another ancestry, so that its fit alone would not
 #: admit it to a single-ancestry Hybrid; bound to the checksum of the file it is read from.
 ANCESTRY_ADMISSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source_sha256", "source", "reason")
+
+#: ``release_policy.sample_size_overrides`` (#647): an Analysis whose recorded total is wrong and
+#: whose file is right (an MZ twin study that records individuals where the file counts pairs). The
+#: engine estimates the phenotype SD from the total, so a wrong one mis-scales every effect.
+SAMPLE_SIZE_OVERRIDE_COLUMNS: tuple[str, ...] = ("analysis_id", "sample_size", "source", "reason")
+
+#: ``release_policy.sample_size_confirmations`` (#647): a file whose ``n`` the effect-scale screen
+#: flagged against its recorded total, looked at, and both found right (a meta-analysis whose extra
+#: cohorts' rows reach past the total). It settles the flag for those bytes and changes no number.
+SAMPLE_SIZE_CONFIRMATION_COLUMNS: tuple[str, ...] = ("analysis_id", "source_sha256", "source", "reason")
 
 #: ``release_policy.direction_checks`` (ADR 0046 §8, #640, #643): for an Analysis whose frequencies
 #: are the LD panel's, the comparison of its effect direction with an independent study of the same
@@ -158,6 +174,10 @@ class ScaleScreen:
     checksum: str
     declared_scale: str
     measured_status: str
+    #: The screen's check of the file's ``n`` against the recorded total (#647): ``flag``, ``pass``
+    #: or ``untested``, and why; blank where the screen predates the check.
+    n_status: str = ""
+    n_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -286,6 +306,52 @@ def _ancestry_admission(cells: dict[str, str]) -> AncestryAdmission:
     return admission
 
 
+@dataclass(frozen=True)
+class SampleSizeOverride:
+    """One Analysis's reviewed total, in place of its metadata's (#647)."""
+
+    sample_size: str
+    source: str
+    reason: str
+
+
+def read_sample_size_overrides(path: Path | None) -> dict[str, SampleSizeOverride]:
+    """``analysis_id -> SampleSizeOverride``, or ``{}`` when the release names no table."""
+    return _read_rows(path, SAMPLE_SIZE_OVERRIDE_COLUMNS, "sample size override", _sample_size_override)
+
+
+def _sample_size_override(cells: dict[str, str]) -> SampleSizeOverride:
+    override = SampleSizeOverride(**{name: cells[name] for name in SAMPLE_SIZE_OVERRIDE_COLUMNS[1:]})
+    if not re.fullmatch(r"[1-9][0-9]*", override.sample_size):
+        raise ValueError(f"sample_size must be a positive whole number, not {override.sample_size!r}")
+    if not override.source:
+        raise ValueError("source must be non-empty: where the corrected total is agreed")
+    return override
+
+
+@dataclass(frozen=True)
+class SampleSizeConfirmation:
+    """A reviewer's finding that one file's ``n`` and its recorded total are both right (#647)."""
+
+    source_sha256: str
+    source: str
+    reason: str
+
+
+def read_sample_size_confirmations(path: Path | None) -> dict[str, SampleSizeConfirmation]:
+    """``analysis_id -> SampleSizeConfirmation``, or ``{}`` when the release names no table."""
+    return _read_rows(path, SAMPLE_SIZE_CONFIRMATION_COLUMNS, "sample size confirmation", _sample_size_confirmation)
+
+
+def _sample_size_confirmation(cells: dict[str, str]) -> SampleSizeConfirmation:
+    found = SampleSizeConfirmation(**{name: cells[name] for name in SAMPLE_SIZE_CONFIRMATION_COLUMNS[1:]})
+    if not re.fullmatch(r"[0-9a-f]{64}", found.source_sha256):
+        raise ValueError(f"source_sha256 must be the sha256 of the file read, not {found.source_sha256!r}")
+    if not found.source:
+        raise ValueError("source must be non-empty: where both are found right")
+    return found
+
+
 def read_direction_checks(path: Path | None) -> dict[str, DirectionCheck]:
     """``analysis_id -> DirectionCheck``, or ``{}`` when the release names no table."""
     return _read_rows(path, DIRECTION_CHECK_COLUMNS, "direction check", _direction_check)
@@ -353,7 +419,8 @@ def read_scale_screen(path: Path | None) -> dict[str, ScaleScreen]:
                 raise ReviewedTableError(f"{path}:{number}: analysis_id and the sha256 checksum it screened are needed")
             if analysis_id in found:
                 raise ReviewedTableError(f"{path}:{number}: duplicate analysis_id {analysis_id!r}")
-            found[analysis_id] = ScaleScreen(cells["checksum"], cells["declared_scale"], cells["measured_status"])
+            found[analysis_id] = ScaleScreen(cells["checksum"], cells["declared_scale"], cells["measured_status"],
+                                             (row.get("n_status") or "").strip(), (row.get("n_reason") or "").strip())
     return found
 
 

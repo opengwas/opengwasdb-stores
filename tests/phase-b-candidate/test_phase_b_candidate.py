@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import dataclasses
 import gzip
 import hashlib
 import io
@@ -89,6 +90,7 @@ from manifest_generation.candidate_workflow import (  # noqa: E402
     read_effect_placeholder_exclusions,
     read_maf_filter_exempt_analyses,
     read_sample_size_column_exclusions,
+    read_sample_size_overrides,
     read_resolution_receipt,
     render_release_yaml,
     render_validation_yaml,
@@ -315,10 +317,11 @@ class FixtureBuilder:
         # passes for the bytes it read (ADR 0046 §9). A test of the gate edits a row.
         designs = {row[0]: row[1] for row in all_rows}
         screen_path = self.root / "effect-scale-screen.tsv"
-        _write_tsv(screen_path, ["analysis_id", "checksum", "declared_scale", "scale_status", "measured_status"], [
+        _write_tsv(screen_path, ["analysis_id", "checksum", "declared_scale", "scale_status", "measured_status",
+                                 "n_status"], [
             {"analysis_id": row["source_analysis_id"], "checksum": row["sha256"],
              "declared_scale": "log_or" if designs[row["source_analysis_id"]] == "case-control" else "sd",
-             "scale_status": "pass", "measured_status": "pass"}
+             "scale_status": "pass", "measured_status": "pass", "n_status": "pass"}
             for row in manifest_rows if row.get("sha256")
         ])
 
@@ -1798,10 +1801,73 @@ class CandidateWorkflowTests(unittest.TestCase):
         ):
             with self.subTest(listed=listed):
                 self._override_case_count(f"{listed}\t555\tr\n", exclude=listed)
+                # That Analysis's refusal, not the run's (#647 review).
+                derived = self._derived()
+                self.assertIn(listed, derived[listed].refusal)
+                self.assertIn(expected, derived[listed].refusal)
+                self.assertEqual([a for a, r in derived.items() if r.refusal], [listed])
+
+    # -- sample-size overrides (#647) ----------------------------------------------
+
+    def _override_sample_size(self, rows: str) -> Path:
+        return self._set_policy_table(
+            "sample_size_overrides", "sample-size-overrides.tsv",
+            "analysis_id\tsample_size\tsource\treason\n", rows,
+        )
+
+    def test_a_sample_size_override_replaces_the_total_in_the_manifest_and_analyses(self) -> None:
+        """The MZ twin studies record individuals where the file counts pairs (#647)."""
+        listed = "GCST90000001"  # quantitative
+        before = {a: r.sample_size for a, r in self._derived().items()}
+        self._override_sample_size(f"{listed}\t1234\towner, 28 December 2026 (#647)\tthe file counts pairs\n")
+        after = {a: r.sample_size for a, r in self._derived().items()}
+        self.assertEqual(after[listed], "1234")
+        self.assertEqual({a: v for a, v in after.items() if a != listed},
+                         {a: v for a, v in before.items() if a != listed})
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rows = {r["analysis_id"]: r for r in _read_tsv(self.fixture.registry_root / STORE_ID / "analyses.tsv")}
+        self.assertEqual(rows[listed]["sample_size"], "1234")
+        contract = read_resolution_receipt(self.fixture.work_root / STORE_ID / "resolver" / RECEIPT_FILENAME)["contract"]
+        self.assertEqual(contract["sample_size_overrides"], {listed: {
+            "sample_size": "1234", "source": "owner, 28 December 2026 (#647)", "reason": "the file counts pairs"}})
+
+    def test_a_sample_size_override_is_refused_when_it_cannot_stand(self) -> None:
+        recorded = self._derived()["GCST90000001"].sample_size
+        for rows, expected in (
+            ("GCST90000001\t0\ts\tr\n", "sample_size must be a positive whole number"),
+            ("GCST90000001\t12.5\ts\tr\n", "sample_size must be a positive whole number"),
+            ("GCST90000001\t5\t\tr\n", "must be non-empty"),
+        ):
+            with self.subTest(rows=rows):
+                self._override_sample_size(rows)
                 with self.assertRaises(CandidateError) as caught:
-                    self._derived()
-                self.assertIn(listed, str(caught.exception))
+                    load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
                 self.assertIn(expected, str(caught.exception))
+        self._override_sample_size("GCST99999999\t9000\ts\tr\n")
+        with self.assertRaises(CandidateError) as caught:
+            self._derived()
+        self.assertIn("does not include", str(caught.exception))
+        # A fault in one Analysis's row is that Analysis's refusal, not the run's: ieu-a-836's counts
+        # disagreed with its total and stopped an Increment that did not select it (#647 review).
+        for rows, target, expected in (
+            (f"GCST90000001\t{recorded}\ts\tr\n", "GCST90000001", f"repeats the recorded sample_size {recorded}"),
+            # Case-control: 4000 cases and 4000 controls cannot be 9000 people.
+            ("GCST90000004\t9000\ts\tr\n", "GCST90000004", "n_cases 4000 and n_controls 4000 add to 8000, not 9000"),
+        ):
+            with self.subTest(rows=rows):
+                self._override_sample_size(rows)
+                derived = self._derived()
+                self.assertIn(expected, derived[target].refusal)
+                self.assertEqual({a: r.refusal for a, r in derived.items() if a != target and r.refusal}, {})
+
+    def test_a_case_control_sample_size_override_agrees_with_the_counts_or_two_tables_disagree(self) -> None:
+        self._override_case_count("GCST90000004\t555\tn is the case count (fixture)\n")
+        self._override_sample_size("GCST90000004\t4555\ts\tr\n")
+        self.assertEqual(self._derived()["GCST90000004"].sample_size, "4555")
+        self._override_sample_size("GCST90000004\t4600\ts\tr\n")
+        self.assertIn("release_policy.sample_size_overrides gives 4600 and case_count_overrides 4555",
+                      self._derived()["GCST90000004"].refusal)
 
     def _derived_with_registry_ids(self, ids: dict[str, str]) -> dict[str, ResolverRow]:
         """The manifest where each source id in ``ids`` is registered under the given id."""
@@ -1878,10 +1944,13 @@ class CandidateWorkflowTests(unittest.TestCase):
         for bad in ("4000.5", "abc", "", "-4000", "inf", "nan"):
             with self.subTest(n_controls=bad):
                 changed = dict(metadata, GCST90000004=replace(metadata["GCST90000004"], n_controls=bad))
-                with self.assertRaises(CandidateError) as caught:
-                    derive_resolver_manifest(rows, config, changed)
-                self.assertIn("GCST90000004", str(caught.exception))
-                self.assertIn("whole-number n_controls", str(caught.exception))
+                # The fault is that Analysis's refusal, not the run's (#647 review).
+                manifest = {r.analysis_id: r for r in derive_resolver_manifest(rows, config, changed)}
+                self.assertIn("GCST90000004", manifest["GCST90000004"].refusal)
+                self.assertIn("whole-number n_controls", manifest["GCST90000004"].refusal)
+                self.assertEqual([a for a, r in manifest.items() if r.refusal], ["GCST90000004"])
+                with self.assertRaisesRegex(CandidateError, "whole-number n_controls"):
+                    render_resolver_manifest(list(manifest.values()))
 
     def test_a_case_count_override_without_its_column_exclusion_is_refused(self) -> None:
         self._override_case_count("GCST90000004\t555\tr\n", exclude="GCST90000005")
@@ -1911,7 +1980,11 @@ class CandidateWorkflowTests(unittest.TestCase):
             )
         release = yaml.safe_load((REPO_ROOT / root / "release-eur-hybrid-full.yaml").read_text())["release_policy"]
         self.assertEqual(release["case_count_overrides"], root + "case-count-overrides.tsv")
-        self.assertNotIn("sample_size_overrides", release)
+        # Their totals come from the corrected case counts, never from a total override; #647's two are the
+        # leptin studies whose file holds fewer participants than the metadata records.
+        overrides = read_sample_size_overrides(REPO_ROOT / release["sample_size_overrides"])
+        self.assertEqual({k: o.sample_size for k, o in overrides.items()},
+                         {"GCST003367": "32160", "GCST003368": "31816"})
         self.assertEqual(len(config.sample_size_column_exclusions), 27)
 
     def _derived(self) -> dict[str, ResolverRow]:
@@ -4453,6 +4526,48 @@ class EntryPointStageTests(unittest.TestCase):
             return code, out.getvalue()
 
         self.assertEqual(checked()[0], 0, checked()[1])
+
+        # A changed total, a column opt-out, a confirmation or a new n flag moves a decision too: the
+        # render is stale on every route that checks them (#647 review). Each joins by being declared.
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        receipt = json.loads(Path(loaded.release["source_snapshot"]["resolver_receipt"]).read_text())
+        rendered = _read_tsv(loaded.analyses_path)
+        mover = "GCST90000001"
+        sha = next(r["checksum"] for r in rendered if r["analysis_id"] == mover)
+
+        def stale_after(key: str, header: str, body: str) -> str:
+            table = self.fixture.root / f"{key}.tsv"
+            table.write_text(header + body, encoding="utf-8")
+            document = yaml.safe_load(self.fixture.config_path.read_text())
+            self.fixture.config_path.write_text(yaml.safe_dump(
+                {**document, "release_policy": {**document["release_policy"], key: str(table)}}))
+            try:
+                return "\n".join(render_decisions.stale_decisions([("the release's receipt", receipt)], rendered))
+            finally:
+                self.fixture.config_path.write_text(yaml.safe_dump(document))
+
+        for key, header, body in (
+            ("sample_size_overrides", "analysis_id\tsample_size\tsource\treason\n", f"{mover}\t1234\towner\tpairs\n"),
+            ("sample_size_column_exclusions", "analysis_id\treason\n", f"{mover}\tanother sample's n\n"),
+            ("sample_size_confirmations", "analysis_id\tsource_sha256\tsource\treason\n",
+             f"{mover}\t{sha}\towner\tboth right\n"),
+        ):
+            with self.subTest(table=key):
+                said = stale_after(key, header, body)
+                self.assertIn(f"was rendered under release_policy.{key} None", said)
+        screen = Path(yaml.safe_load(self.fixture.config_path.read_text())["release_policy"]["effect_scale_screen"])
+        kept = screen.read_text(encoding="utf-8")
+        flagged = [{**r, "n_status": "flag", "n_reason": "the file's largest n is below the total"}
+                   if r["analysis_id"] == mover else r for r in _read_tsv(screen)]
+        _write_tsv(screen, list(flagged[0]), flagged)
+        said = "\n".join(render_decisions.stale_decisions([("the release's receipt", receipt)], rendered))
+        screen.write_text(kept, encoding="utf-8")
+        self.assertIn(f"row '{mover}' was rendered under the effect-scale screen's n flags", said)
+        # Every reviewed table of a release is declared a row decision, or declared outside them, with why.
+        names = {f.name for f in dataclasses.fields(candidate_workflow.CandidateConfiguration)}
+        tables = {name[:-len("_path")] for name in names if name.endswith("_path") and name[:-len("_path")] in names}
+        self.assertEqual(tables, (set(candidate_workflow.ROW_DECISION_TABLES) - {"sample_size_flags"})
+                         | set(candidate_workflow.OUTSIDE_ROW_DECISIONS))
         decisions.write_text("analysis_id\tsource\treason\n", encoding="utf-8")
         code, said = checked()
         self.assertNotEqual(code, 0)

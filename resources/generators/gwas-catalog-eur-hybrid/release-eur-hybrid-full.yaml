@@ -477,6 +477,11 @@ release_policy:
   # so a Dense or Hybrid build stores no per-variant N for them. This table decides the
   # N column only: whether a completion imputes an Analysis is never inferred from it.
   sample_size_column_exclusions: resources/generators/gwas-catalog-eur-hybrid/sample-size-column-exclusions.tsv
+  # Splice candidates whose file's `n` disagrees with the recorded total (#647). Two
+  # leptin studies take the file's largest n (owner, 28 Dec 2026); ten small blood-cell studies keep the
+  # recorded total, because the choice moves their SD by under 4%.
+  sample_size_overrides: resources/generators/gwas-catalog-eur-hybrid/sample-size-overrides.tsv
+  sample_size_confirmations: resources/generators/gwas-catalog-eur-hybrid/sample-size-confirmations.tsv
   # Owner ruling 24 Dec 2026 (opengwasdb#579): three Hamilton et al. (PMID 36716318) UK Biobank
   # HES Analyses whose source `n` column is constant at 555, 2,628 and 1,314: the CASE COUNT,
   # not the sample size. `n_cases` takes that value (the metadata's may be wrong), `n_controls`

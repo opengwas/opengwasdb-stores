@@ -40,6 +40,15 @@ or whose SE came from P are not compared. A declared ``joint_2df`` is skipped. T
 verdicts stay separate in ``scale_status`` and ``hits_status``; either hold sets ``status``
 to ``hold`` without hiding the other reason.
 
+A third check, in the same read, compares the file's own ``n`` with the recorded total
+(:func:`check_file_n`, #647). The engine estimates the phenotype SD from the total alone, so a
+wrong total mis-scales every effect, and a wrong ``n`` is stored as the per-variant N. It writes
+``n_max``, ``n_typical``, the implied SD under the file's ``n`` (``implied_sd_file_n``, beside
+``implied_sd`` under the total), ``n_status`` ``pass``, ``flag`` or ``untested`` with
+``n_reason``, and ``n_fits``, the N whose SD fits the declared scale (``unclear`` when neither
+or both do), since a mismatch alone does not say which is wrong. It is kept apart from ``status``: generation holds a new Analysis it flags until a
+``sample_size_overrides`` or ``sample_size_column_exclusions`` row settles it.
+
 A reviewed ``--decisions`` table (analysis_id, scale, source, reason) settles held and
 untested scale verdicts in ``scale_status``. It cannot hide a hits hold, and it never rewrites
 ``measured_status``, the scale verdict the file itself gave: generation reads only that, and
@@ -85,6 +94,20 @@ Z_FAR = -NORMAL.inv_cdf(FAR_P / 2)
 MIN_HIT_DISAGREEMENTS = 5
 MIN_HIT_DISAGREEMENT_FRACTION = 0.05
 HITS_CHUNK_ROWS = 1_000_000
+
+#: The GWAS-SSF per-variant sample size.
+N_COLUMN = "n"
+#: How far the file's largest ``n`` may fall below the recorded total, or its typical ``n`` rise
+#: above it, before a person looks (#647). Set on the 970 planned and 3,317 published files of
+#: OGS-00011: see ADR 0046 §9.
+N_TOLERANCE = 0.05
+#: A single-valued ``n`` this close to the total is the total, rounded or restated: its fit to
+#: the SEs is not judged (it moves the implied SD by under 1%).
+N_ONE_VALUE_MARGIN = 0.02
+#: An SD in SD units within this of 1 fits the declared scale, for ``n_fits``.
+N_FIT = 0.05
+#: A file's ``n`` within this of the case count is the case count.
+N_CASE_MATCH = 0.005
 
 #: Measured SD over the SD log odds predicts. Above 1 is ordinary: imputation loss and
 #: unequal case fractions across a meta-analysis both raise it.
@@ -148,6 +171,14 @@ class Evidence:
     se_slope: float = math.nan  # of log SE on log sqrt(2p(1-p)); -1 for per-allele effects
     se_deviation: float = math.nan  # median absolute deviation of SE, over its median
     se_step: float = math.nan  # smallest gap between reported SEs, over their median
+    #: The file's own ``n`` (#647): rows that give one, its largest value, its median over the
+    #: rows the SD is estimated from, whether it is one value throughout, and
+    #: ``median(SE * sqrt(2p(1-p) * n))`` over those rows, the implied SD under the file's n.
+    n_rows: int = 0
+    n_max: float = math.nan
+    n_typical: float = math.nan
+    n_one_value: bool = False
+    sd_file_n: float = math.nan
 
 
 @dataclass(frozen=True)
@@ -178,6 +209,18 @@ class Screened:
     #: The scale verdict as measured, which no ``--decisions`` row rewrites: generation goes by this,
     #: and a reviewed verdict counts only as a decision in the release's current table.
     measured_status: str = ""
+    #: The file's ``n`` against the recorded total (#647), a verdict of its own: its largest and
+    #: typical values, the implied SD under the file's per-variant n (``implied_sd`` is under the
+    #: recorded total), and ``pass``, ``flag`` or ``untested`` with why. Generation holds a new
+    #: Analysis the check flags until a reviewed row settles it.
+    n_max: str = ""
+    n_typical: str = ""
+    implied_sd_file_n: str = ""
+    n_status: str = "untested"
+    n_reason: str = ""
+    #: Which N gives an SD that fits the declared scale: ``file``, ``recorded``, or ``unclear`` where
+    #: neither or both do, or the scale predicts no SD. It tells a reviewer which table settles a flag.
+    n_fits: str = ""
 
 
 @dataclass(frozen=True)
@@ -380,7 +423,9 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     header = list(pd.read_csv(path, sep="\t", nrows=0).columns)
     wanted = {"beta", "standard_error", "p_value", "odds_ratio", "effect_allele_frequency",
               "ci_lower", "ci_upper"}
-    selected = [name for name in header if name.strip() in wanted or _RATIO_COLUMN.match(name)]
+    n_name = sample_size_column(header, path)
+    selected = [name for name in header
+                if name.strip() in wanted or name == n_name or _RATIO_COLUMN.match(name)]
     normalized = [name.strip() for name in selected]
     repeated = sorted({name for name in normalized if normalized.count(name) > 1})
     if repeated:
@@ -390,12 +435,14 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
     reported: set[float] = set()
     filled: dict[str, int] = {}
     hits = HitsEvidence()
+    sample = _FileN()
     read = 0
     scale_done = not selected
     for raw in pd.read_csv(source, sep="\t", usecols=selected, chunksize=HITS_CHUNK_ROWS, compression=None):
-        raw.columns = [name.strip() for name in raw.columns]
+        raw.columns = [N_COLUMN if name == n_name else name.strip() for name in raw.columns]
         frame = _numeric(raw)
         hits = _add_hits(hits, _hits_counts(frame))
+        sample.add(frame)
         if scale_done:
             continue
         frequency, se, direct = _scale_arrays(frame)
@@ -415,6 +462,8 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
         read += take
         spread = np.sqrt(2 * frequency[usable] * (1 - frequency[usable]))
         chosen_se = se[usable]
+        if N_COLUMN in frame:
+            sample.evidence(chosen_se * spread, frame[N_COLUMN].to_numpy()[usable])
         scales.extend((chosen_se * spread).tolist())
         points.extend(zip(np.log(spread).tolist(), np.log(chosen_se).tolist()))
         direct_reported = usable & (direct == se)
@@ -424,14 +473,78 @@ def _measure(path: Path, source) -> tuple[Evidence, HitsEvidence]:
         scale_done = len(scales) >= EVIDENCE_ROWS or read >= MAX_ROWS
     columns = tuple(sorted(name for name, n in filled.items() if n > read / 2))
     if not scales:
-        return Evidence(0, math.nan, columns), hits
+        return replace(Evidence(0, math.nan, columns), **sample.facts()), hits
     ses = [math.exp(log_se) for _, log_se in points]
     centre = median(ses)
     evidence = Evidence(
         len(scales), median(scales), columns, _slope(points),
-        median(abs(se - centre) for se in ses) / centre, _step(reported) / centre,
+        median(abs(se - centre) for se in ses) / centre, _step(reported) / centre, **sample.facts(),
     )
     return evidence, hits
+
+
+#: The spellings of the per-variant N, as the engine reads them
+#: (``opengwasdb.readers.effect_source._SAMPLE_SIZE_SPELLINGS``). Mirrored, not imported: a new engine
+#: import is a coupling nobody decided on (docs/architecture/engine-imports-baseline.yaml), and a test
+#: holds this rule to the engine's ``resolve_sample_size_column``.
+N_SPELLINGS: tuple[str, ...] = ("n", "N")
+
+
+def sample_size_column(header: list[str], path: Path | str = "") -> str | None:
+    """The header cell the engine reads as the per-variant N, or ``None`` (#647 review).
+
+    The engine's rule: an exact spelling of :data:`N_SPELLINGS`, surrounding whitespace ignored. Two
+    cells naming it, or both spellings, cannot be read honestly and are refused.
+    """
+    found = [name for name in header if name.strip() in N_SPELLINGS]
+    if len(found) > 1:
+        raise ScreenError(f"{path}: more than one sample-size column ({', '.join(map(repr, found))}); the engine "
+                          "refuses them, so set the file's n aside (sample_size_column_exclusions) or repair it")
+    return found[0] if found else None
+
+
+class _FileN:
+    """The file's ``n`` column, gathered chunk by chunk in the screen's one read (#647)."""
+
+    def __init__(self) -> None:
+        self.rows, self.largest, self.first, self.varies = 0, -math.inf, math.nan, False
+        # Every row's n, rounded to a whole number, as distinct values and their counts: the typical
+        # n is the whole file's median, whether or not a row gives SD evidence (#647 review).
+        self.distinct, self.counts = np.array([]), np.array([])
+        self.scaled: list[np.ndarray] = []
+
+    def add(self, frame: pd.DataFrame) -> None:
+        if N_COLUMN not in frame:
+            return
+        n = frame[N_COLUMN].to_numpy(dtype=float)
+        n = n[np.isfinite(n) & (n > 0)]
+        if not n.size:
+            return
+        self.rows += n.size
+        self.largest = max(self.largest, float(n.max()))
+        if math.isnan(self.first):
+            self.first = float(n[0])
+        self.varies = self.varies or bool((n != self.first).any())
+        values, counts = np.unique(np.rint(n), return_counts=True)
+        self.distinct, inverse = np.unique(np.concatenate([self.distinct, values]), return_inverse=True)
+        self.counts = np.bincount(inverse, weights=np.concatenate([self.counts, counts]))
+
+    def evidence(self, se_scale: np.ndarray, n: np.ndarray) -> None:
+        """The rows the SD is estimated from: each one's ``SE * sqrt(2p(1-p))`` and ``n``."""
+        n = n.astype(float)
+        keep = np.isfinite(n) & (n > 0)
+        self.scaled.append(se_scale[keep] * np.sqrt(n[keep]))
+
+    def facts(self) -> dict:
+        if not self.rows:
+            return {}
+        scaled = np.concatenate(self.scaled) if self.scaled else np.array([])
+        middle = int(np.searchsorted(np.cumsum(self.counts), self.counts.sum() / 2))
+        return dict(
+            n_rows=self.rows, n_max=self.largest, n_one_value=not self.varies,
+            n_typical=float(self.distinct[middle]),
+            sd_file_n=float(np.median(scaled)) if scaled.size else math.nan,
+        )
 
 
 def _step(reported: set[float]) -> float:
@@ -462,7 +575,95 @@ def _format(value: float) -> str:
 
 
 def judge(row: Mapping[str, str], evidence: Evidence) -> Screened:
-    """The screen's verdict on one Analysis."""
+    """The screen's verdict on one Analysis: its scale's, and its file's ``n`` against its total."""
+    return replace(_judge_scale(row, evidence), **check_file_n(row, evidence))
+
+
+def check_file_n(row: Mapping[str, str], evidence: Evidence) -> dict[str, str]:
+    """The file's ``n`` against the recorded total (#647), and the implied SD under each.
+
+    The engine estimates the phenotype SD from the recorded total, whatever the file's ``n``
+    says, so a wrong total mis-scales every effect: an MZ twin study that records 30,717 people
+    where its file counts 13,150 pairs is stored about 1.5 times too small. A file's own ``n``
+    can be wrong too (one value for a different sample, or the case count), and is then stored
+    as the per-variant N. Either is flagged for a person, who records which is right:
+
+    - the file's ``n`` is the case count (its largest or typical value within
+      :data:`N_CASE_MATCH` of ``n_cases``);
+    - it is one value throughout, more than :data:`N_ONE_VALUE_MARGIN` from the total, and the
+      implied SD under it is further from the scale's own (log odds' ``1/sqrt(k(1-k))``, or 1 for
+      a unit of SDs) than the SD under the total is;
+    - its largest value is below the total, or its typical value above it, by more than
+      :data:`N_TOLERANCE`. A largest value above the total is not enough: a meta-analysis's
+      variants from extra cohorts reach well past it (GCST002216's Metabochip rows, twice it).
+    """
+    if not evidence.n_rows:
+        return dict(n_status="untested", n_reason="the file has no n column")
+    total = _number(row.get("sample_size") or "")
+    facts = dict(n_max=_format(evidence.n_max), n_typical=_format(evidence.n_typical),
+                 implied_sd_file_n=_format(evidence.sd_file_n))
+    if not total > 0:
+        return facts | dict(n_status="untested", n_reason="no recorded sample size to compare")
+    fits = _n_fits(row, evidence.se_scale * math.sqrt(total), evidence.sd_file_n)
+    facts["n_fits"] = fits
+    reasons: list[str] = []
+    cases = _number(row.get("n_cases") or "")
+    if cases > 0 and any(abs(value / cases - 1) <= N_CASE_MATCH for value in (evidence.n_max, evidence.n_typical)):
+        reasons.append(f"the file's n ({evidence.n_max:g} at most) is the case count {cases:g}")
+    expected = _expected_sd(row)
+    if evidence.n_one_value and abs(evidence.n_max / total - 1) > N_ONE_VALUE_MARGIN and math.isfinite(expected) \
+            and math.isfinite(evidence.se_scale):
+        under_total, under_file = evidence.se_scale * math.sqrt(total), evidence.se_scale * math.sqrt(evidence.n_max)
+        if abs(math.log(under_file / expected)) > abs(math.log(under_total / expected)):
+            reasons.append(
+                f"the file's n is one value, {evidence.n_max:g}, which fits the SEs worse than the recorded "
+                f"total: implied SD {under_file:.3g} under it, {under_total:.3g} under {total:g}, {expected:.3g} expected"
+            )
+    if evidence.n_max < total * (1 - N_TOLERANCE):
+        reasons.append(f"the file's largest n, {evidence.n_max:g}, is below the recorded total {total:g} "
+                       f"by more than {N_TOLERANCE:.0%}")
+    if evidence.n_typical > total * (1 + N_TOLERANCE):
+        reasons.append(f"the file's typical n, {evidence.n_typical:g}, is above the recorded total {total:g} "
+                       f"by more than {N_TOLERANCE:.0%}")
+    if reasons:
+        reasons.append({"file": "the file's n gives an SD that fits the declared scale, and the recorded total does not",
+                        "recorded": "the recorded total gives an SD that fits the declared scale, and the file's n does not",
+                        "unclear": "neither N, or both, give an SD that fits the declared scale"}[fits])
+    return facts | dict(n_status="flag" if reasons else "pass", n_reason="; ".join(reasons))
+
+
+def _n_fits(row: Mapping[str, str], under_total: float, under_file: float) -> str:
+    """``file`` or ``recorded``: the one N whose implied SD fits the declared scale; else ``unclear``.
+
+    Log odds fit as the scale verdict does (:data:`LOG_ODDS_RATIO` of ``1/sqrt(k(1-k))``); SD units
+    within :data:`N_FIT` of 1. A trait in its own units predicts no SD, so it is ``unclear``. Set on
+    the 155 published studies the data session judged by hand (#647): 140 agree, none the other way.
+    """
+    cases, controls = _number(row.get("n_cases") or ""), _number(row.get("n_controls") or "")
+    if row.get("stored_effect_scale") == "log_or" and cases > 0 and controls > 0:
+        k = cases / (cases + controls)
+        fit = lambda sd: LOG_ODDS_RATIO[0] <= sd * math.sqrt(k * (1 - k)) <= LOG_ODDS_RATIO[1]  # noqa: E731
+    elif row.get("stored_effect_scale") == "sd":
+        fit = lambda sd: abs(math.log(sd)) <= math.log(1 + N_FIT)  # noqa: E731
+    else:
+        return "unclear"
+    ok = [math.isfinite(sd) and sd > 0 and fit(sd) for sd in (under_file, under_total)]
+    return "file" if ok == [True, False] else "recorded" if ok == [False, True] else "unclear"
+
+
+def _expected_sd(row: Mapping[str, str]) -> float:
+    """The implied SD the declared scale predicts, where it predicts one; else NaN."""
+    cases, controls = _number(row.get("n_cases") or ""), _number(row.get("n_controls") or "")
+    if row.get("stored_effect_scale") == "log_or" and cases > 0 and controls > 0:
+        k = cases / (cases + controls)
+        return 1 / math.sqrt(k * (1 - k))
+    if row.get("stored_effect_scale") == "sd" and (row.get("original_effect_scale") or "") == "sd":
+        return 1.0
+    return math.nan
+
+
+def _judge_scale(row: Mapping[str, str], evidence: Evidence) -> Screened:
+    """The screen's verdict on one Analysis's declared scale."""
     declared = row["stored_effect_scale"]
     n, cases, controls = (
         _number(row.get(name) or "") for name in ("sample_size", "n_cases", "n_controls")

@@ -43,6 +43,9 @@ Every command runs from the repository root. In order:
 #    all are written, so an interruption leaves the old set as it was. The
 #    snapshot id is opengwas-ieu-ab-<digest> of the inputs and both connectors:
 #    a changed list is a new id, the same content the same id.
+#    --screen <file> takes the effect-scale screen from that file instead of the one
+#    under reviewed-rows/legacy/ (a screen the data session has not placed yet);
+#    inputs.meta.yaml records where it came from.
 pixi run opengwas-legacy refresh --workers 64
 
 # 2. Place the data session's reviewed rows beside the config: each table's
@@ -76,7 +79,13 @@ ADR 0046 §8), a source label that is mixed or names another ancestry with no
 with no hits decision, and case-control counts. `notes` names what does not stop
 it: a unit of the original effects the source does not state (written `not
 stated`), a trait with no ontology term, a missing PubMed ID or author, a file
-with few rows that nothing designates not imputed. `ready.tsv` is the roster the rest makes.
+with few rows that nothing designates not imputed, and cases and controls that
+do not add up to the recorded total (ieu-a-1019, ieu-a-1233, ieu-b-4877, ieu-b-69),
+which the data session settles, not a rule. A file whose `n` the screen flags
+against its recorded total is a hold until `sample-size-overrides.tsv`,
+`sample-size-column-exclusions.tsv` or `sample-size-confirmations.tsv` (both right, for
+those bytes), placed like any reviewed table, settles it. A screen made before the check
+(no `n_status`) holds every new study as out of date until it is screened again. `ready.tsv` is the roster the rest makes.
 
 ## Adding to OGS-00011
 

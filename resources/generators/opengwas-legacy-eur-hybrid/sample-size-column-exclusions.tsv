@@ -1,0 +1,7 @@
+analysis_id	reason
+ieu-a-1166	n is 21695 on every row, the total of the GWAS analysis this ID was labelled as; the file is the iCOGS analysis, sample_size 50225 (owner, 28 Dec 2026)
+ieu-a-1167	n is 22286 on every row, the total of the GWAS analysis this ID was labelled as; the file is the iCOGS analysis, sample_size 69970 (owner, 28 Dec 2026)
+ieu-a-1233	n is 47147 on every row, which counts the 3103 cases twice; cases and controls add up to 44044 (owner, 28 Dec 2026)
+ieu-a-26	n peaks at 12172, the case count (12171), not the sample size (69033) (owner, 28 Dec 2026)
+ieu-a-963	n is 70675 on every row against 41969 cases and controls, and the standard errors fit 41969 better (owner, 28 Dec 2026)
+ieu-a-973	n is 36000 on every row against the paper's 26405 cases and controls (PMID 21297633), and the standard errors fit 26405 (owner, 28 Dec 2026)

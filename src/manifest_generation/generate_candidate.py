@@ -513,7 +513,9 @@ def published_sources(store_id: str, registry_root: Path) -> dict[str, tuple[str
     published nothing, and neither has an open Increment, so neither can exempt its own rows
     (#643 F2 review). An Analysis still on the file and scale of its published row needs no new
     scale verdict (ADR 0046 §9): a rebuild from source decides it as before, and a re-admission
-    carries new bytes.
+    carries new bytes. Only the rows the Store holds count: an excluded audit row was never
+    admitted, so a re-admission of it on the same bytes is judged like a new Analysis by every
+    gate that takes this exemption (#647 review).
     """
     if not (registry_root / store_id / "release.yaml").is_file():
         return {}
@@ -536,6 +538,8 @@ def published_sources(store_id: str, registry_root: Path) -> dict[str, tuple[str
         rows.update({row["analysis_id"]: row for row in inc.rows()[1]})
     found: dict[str, tuple[str, str]] = {}
     for row in rows.values():
+        if row.get("exclude_from_build") == "true":
+            continue
         entry = (row.get("checksum", ""), row.get("stored_effect_scale", ""))
         found[row["analysis_id"]] = entry
         if row.get("source_analysis_id"):
