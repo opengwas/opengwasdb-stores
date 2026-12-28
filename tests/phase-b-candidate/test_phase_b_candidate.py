@@ -1428,6 +1428,9 @@ class CandidateWorkflowTests(unittest.TestCase):
                     )
                     for analysis_id in ("GCST90281162", "GCST90281170", "GCST90281177")
                 },
+                # Six splice candidates (#647): a placeholder, against 58,818 participants.
+                **{f"GCST00{k}": "n is 300000 on every row, a placeholder; the study has 58818, and the standard "
+                   "errors fit an SD of 1.00 with that total (owner, 28 Dec 2026)" for k in range(5845, 5851)},
             },
         )
         release = yaml.safe_load(
@@ -1977,7 +1980,7 @@ class CandidateWorkflowTests(unittest.TestCase):
         release = yaml.safe_load((REPO_ROOT / root / "release-eur-hybrid-full.yaml").read_text())["release_policy"]
         self.assertEqual(release["case_count_overrides"], root + "case-count-overrides.tsv")
         self.assertNotIn("sample_size_overrides", release)
-        self.assertEqual(len(config.sample_size_column_exclusions), 21)
+        self.assertEqual(len(config.sample_size_column_exclusions), 27)
 
     def _derived(self) -> dict[str, ResolverRow]:
         config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
