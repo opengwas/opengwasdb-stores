@@ -1123,7 +1123,7 @@ class CommittedTablesTests(unittest.TestCase):
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
         self.assertEqual(len(set(config.effect_scale_decisions) - self._candidates()), 317)
         self.assertEqual(len(config.effect_scale_decisions), 429)
-        self.assertEqual(len(config.hits_decisions), 38)
+        self.assertEqual(len(config.hits_decisions), 39)
         self.assertEqual(len(config.reviewed_exclusions), 87)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
         self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
@@ -1272,7 +1272,7 @@ class CommittedTablesTests(unittest.TestCase):
         exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        self.assertEqual(totals["tables"], {"effect_scale_decisions": 429, "hits_decisions": 38,
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 429, "hits_decisions": 39,
                                             "reviewed_exclusions": 87})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
