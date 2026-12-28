@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import unittest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -215,3 +216,126 @@ class TestCpraSourceRecord(AttestationTestCase):
         accept(self.increment_path)
         errors = increment.check(self.load())
         self.assertTrue(any("duplicate JSON key 'format_version'" in message for message in errors), errors)
+
+
+class TestCorrectedSourceRecord(TestCpraSourceRecord):
+    """A Store corrected in place keeps no complete.json or completion-indexed-subset record (#647, #619).
+
+    The attestation is derived from what the correction leaves: its completion register record,
+    which names the accepted correction and the archive of the release it replaced, and the
+    published Store's own provenance, bound to the correction by its candidate fingerprint.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        records = paths.records_dir(STORE_ID, root=self.artifacts)
+        for step in ("complete", "completion-indexed-subset-hm3"):
+            (records / f"{step}.json").unlink()
+        self.archive = paths.replaced_dir(STORE_ID, "20261225T092654Z", root=self.artifacts)
+        (self.archive / "records").mkdir(parents=True)
+        self.correction = {"producer": "correction", "candidate": {"release_id": "completed",
+                                                                   "fingerprint": FINGERPRINT}}
+        self.write_correction(post_steps=["completion-clump", "completion-indexed-subset-hm3"])
+        self.write_archived("completion-validate", [
+            "opengwasdb", "validate", "store.partial", "--byte-genome", GENOME, "--dbsnp", DBSNP])
+        self.subset_input = "a" * 64  # build.yaml's checksum of the hm3 variant list
+
+    def write_correction(self, post_steps: list[str]) -> None:
+        records = paths.records_dir(STORE_ID, root=self.artifacts)
+        (records / "correction.json").write_text(json.dumps({
+            "step": "correction", "store_id": STORE_ID, "success": True, "argv": ["publish-correction"],
+            "correction": self.correction, "post_steps": post_steps}))
+        (records / "completion-register.json").write_text(json.dumps({
+            "step": "completion-register", "store_id": STORE_ID, "success": True, "argv": [],
+            "inputs": [str(records / "correction.json")], "correction": self.correction,
+            "replaced_archive": str(self.archive)}))
+
+    def write_archived(self, step: str, argv: list[str]) -> None:
+        (self.archive / "records" / f"{step}.json").write_text(json.dumps({
+            "step": step, "store_id": STORE_ID, "argv": argv, "success": True}))
+
+    def invoke(self, args: list[str]) -> tuple[int, str]:
+        with patch("ogstores.source_record.published_subset_input_sha256", return_value=self.subset_input) as read:
+            result = super().invoke(args)
+        self.subset_reads = read.call_args_list
+        return result
+
+    def test_assemble_and_accept_cpra_source_record(self) -> None:
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 0, error)
+        recorded = self.written()
+        self.assertEqual(recorded["ld_panel_digest"], SHA)
+        self.assertEqual(recorded["indexed_subsets"], {"hm3": {"variant_list_path": "/data/hm3.txt",
+                                                               "overflow_only": "skip"}})
+        evidence = recorded["evidence"]
+        self.assertIn("no complete.json", evidence["ld_panel_digest"])
+        self.assertIn("candidate fingerprint", evidence["ld_panel_digest"])
+        self.assertIn(str(self.archive / "records" / "completion-validate.json"), evidence["dbsnp_inputs"])
+        self.assertIn("build.yaml", evidence["indexed_subsets"]["hm3"])
+        self.assertIn("overflow-only", evidence["indexed_subsets"]["hm3"])
+        self.assertEqual([c.args for c in self.subset_reads], [(paths.store_path(STORE_ID, root=self.artifacts), "hm3")])
+        accept(self.increment_path)
+        self.assertEqual(increment.check(self.load()), [])
+
+    def test_a_completion_record_the_archived_release_keeps_is_read(self) -> None:
+        self.write_archived("complete", [
+            "opengwasdb", "complete-hybrid", "observed", "store.partial",
+            "--byte-genome", GENOME, "--dbsnp", DBSNP, "--ld-panel", LD, "--ancestry", "EUR"])
+        self.write_archived("completion-indexed-subset-hm3", [
+            "opengwasdb", "build-indexed-subset", "store", "--name", "hm3",
+            "--variant-list", "/data/hm3.txt", "--overflow-only", "skip"])
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 0, error)
+        evidence = self.written()["evidence"]
+        self.assertIn(str(self.archive / "records" / "complete.json"), evidence["ld_panel_digest"])
+        self.assertIn(str(self.archive / "records" / "completion-indexed-subset-hm3.json"),
+                      evidence["indexed_subsets"]["hm3"])
+
+        self.write_archived("complete", [
+            "opengwasdb", "complete-hybrid", "observed", "store.partial",
+            "--byte-genome", GENOME, "--dbsnp", "/fixture/other-dbSNP", "--ld-panel", LD, "--ancestry", "EUR"])
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 1)
+        self.assertIn("Build and Completion", error)
+
+    def test_what_the_correction_left_must_bind_the_published_store(self) -> None:
+        def refused(expected: str) -> None:
+            code, error = self.invoke(self.cpra_args())
+            self.assertEqual(code, 1)
+            self.assertIn(expected, error)
+            self.assertFalse((self.increment_path / increment.SOURCE_RECORD_FILE).exists())
+
+        self.subset_input = "f" * 64
+        refused("hm3")
+        self.subset_input = "a" * 64
+        self.write_correction(post_steps=["completion-clump"])
+        refused("completion-indexed-subset-hm3")
+        self.correction["candidate"] = {"release_id": "completed", "fingerprint": {**FINGERPRINT, "sha256": "c" * 64}}
+        self.write_correction(post_steps=["completion-indexed-subset-hm3"])
+        refused("fingerprint")
+
+    def test_a_store_that_was_not_corrected_still_needs_its_completion_record(self) -> None:
+        (paths.records_dir(STORE_ID, root=self.artifacts) / "completion-register.json").unlink()
+        code, error = self.invoke(self.cpra_args())
+        self.assertEqual(code, 1)
+        self.assertIn("complete.json", error)
+
+    # The parent's cases that rewrite complete.json do not describe a corrected Store.
+    test_refuse_changed_build_completion_reference_argv = None
+
+    def test_refuse_stale_identity_and_non_alt_normal_form(self) -> None:
+        # Another fingerprint is refused sooner here: it is not the correction's candidate.
+        for key, value, expected in (
+            ("release_id", "different", "release identity"),
+            ("format_version", "0.3.1", "0.4.0"),
+            ("cpra_normal_form", {**FORM, "signed_for": "a1"}, "cpra_normal_form"),
+            ("fingerprint", {**FINGERPRINT, "sha256": "short"}, "candidate fingerprint"),
+        ):
+            with self.subTest(key=key), patch.dict(self.info, {key: value}):
+                code, error = self.invoke(self.cpra_args())
+                self.assertEqual(code, 1)
+                self.assertIn(expected, error)
+
+
+if __name__ == "__main__":
+    unittest.main()
