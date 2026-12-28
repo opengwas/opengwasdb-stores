@@ -35,6 +35,9 @@ source = Path(args[0])
 if command == "info":
     print((source / "manifest.json").read_text())
     sys.exit(0)
+if command == "ld-panel-digest":
+    print((source / "digest").read_text())
+    sys.exit(0)
 if command in {"build-hybrid", "complete-hybrid"}:
     Path(args[1]).mkdir()
     if command == "build-hybrid":
@@ -51,8 +54,13 @@ parent = json.loads((source / "manifest.json").read_text())
 if Path(args[1]).exists():  # as opengwasdb's splice-release, its plan included, refuses
     sys.stderr.write(f"the destination {args[1]} already exists")
     raise SystemExit(2)
+if "--plan" in args and "--add" not in args:  # the drops alone, planned before anything is built
+    (source.parent / "drop-plan-argv").write_text(json.dumps(args))
+    if (source.parent / "refuse-drop-plan").exists():
+        sys.stderr.write("error: the source's Clumps record Y Store inputs for AFR, EAS; give --ld-store-y AFR=PATH\\n")
+        raise SystemExit(1)
 if "--plan" in args:
-    if (source.parent / "refuse-plan").exists():
+    if (source.parent / "refuse-plan").exists() and "--add" in args:
         raise SystemExit(6)
     print(json.dumps({"drop": ["A2"]}))
     sys.exit(0)
@@ -206,7 +214,7 @@ class TestIncrementExecution(IncrementFixture):
     def test_increment_lease_survives_stage_parent_death_until_supervisor_teardown(self) -> None:
         started = self.parent.parent / "lease-supervisor"
         original = self.exe.read_text()
-        fixture = """if "--plan" in args:
+        fixture = """if "--plan" in args and "increment-drop-plan-" not in args[1]:
     import os
     import time
     ready = source.parent / "lease-supervisor"
@@ -260,6 +268,7 @@ class TestIncrementExecution(IncrementFixture):
             self.stage()
 
     def test_plan_refusal_has_a_record_and_can_retry_without_a_candidate(self) -> None:
+        self.configure_addition()
         marker = self.parent.parent / "refuse-plan"
         marker.touch()
         with self.assertRaisesRegex(run.StepExecutionError, "splice-plan.*exit code 6"):
@@ -269,6 +278,56 @@ class TestIncrementExecution(IncrementFixture):
         self.assertFalse(paths.partial_store_path(STORE_ID, self.artifacts).exists())
         marker.unlink()
         self.assertEqual(self.stage().status, "passed")
+
+    def test_a_drop_the_splice_would_refuse_is_refused_before_anything_runs(self) -> None:
+        """The engine's own plan of the drops, from the published Store, before the build (#647)."""
+        from ogstores import publish_increment
+
+        self.configure_addition()
+        marker = self.parent.parent / "refuse-drop-plan"
+        marker.touch()
+        dry_run = lambda: publish_increment._dry_run(STORE_ID, 1, self.artifacts, self.registry)  # noqa: E731
+        for attempt in (dry_run, self.stage):
+            with self.subTest(attempt=attempt):
+                with self.assertRaisesRegex(IncrementExecutionRefused, "Clumps record Y Store inputs for AFR, EAS"):
+                    attempt()
+                for name in ("build", "complete", "splice-plan", "splice"):
+                    self.assertFalse(paths.record_path(STORE_ID, f"increment-0001-{name}", self.artifacts).exists())
+                self.assertFalse(paths.partial_store_path(STORE_ID, self.artifacts).exists())
+        planned = json.loads((self.parent.parent / "drop-plan-argv").read_text())
+        self.assertEqual(planned[:1], [str(self.parent)])
+        self.assertFalse(Path(planned[1]).exists())
+        self.assertNotIn("--add", planned)
+        self.assertEqual(planned[planned.index("--drop") + 1], "A2")
+        self.assertIn("--source-record", planned)
+        marker.unlink()
+        self.assertEqual(self.stage().status, "passed")
+
+    def test_a_completion_input_its_parent_did_not_record_is_refused_before_the_build(self) -> None:
+        from ogstores.increment_execution import _refuse_completion_inputs
+
+        dense = self.parent / "dense"
+        dense.mkdir()
+        (dense / "manifest.json").write_text(json.dumps({"provenance": {"completion": {
+            "min_cor": 0.7, "pca_thresh": 0.9, "max_components": 200}}}))
+        panel = self.artifacts.parent / "panel"
+        panel.mkdir()
+        (panel / "digest").write_text("d" * 64)
+        source = {"provenance": {"completion": {"ancestry": "EUR", "ld_panel_digest": "d" * 64}}}
+        argv = ["opengwasdb", "complete-hybrid", "in", "out", "--ld-panel", str(panel), "--ancestry", "EUR",
+                "--max-components", "200", "--byte-genome", "genome.bytes"]
+        _refuse_completion_inputs(argv, self.parent, source, str(self.exe))
+        for changed, refusal in (
+            ({"--ancestry": "AFR"}, "--ancestry AFR is not the parent's completion ancestry EUR"),
+            ({"--max-components": "100"}, "--max-components 100 is not the parent's Dense Completion max_components"),
+        ):
+            with self.subTest(changed=changed):
+                altered = [changed.get(argv[i - 1], token) for i, token in enumerate(argv)]
+                with self.assertRaisesRegex(IncrementExecutionRefused, refusal):
+                    _refuse_completion_inputs(altered, self.parent, source, str(self.exe))
+        (panel / "digest").write_text("e" * 64)
+        with self.assertRaisesRegex(IncrementExecutionRefused, f"has digest {'e' * 64}, not the parent's {'d' * 64}"):
+            _refuse_completion_inputs(argv, self.parent, source, str(self.exe))
 
     def test_unaccepted_warning_refuses_with_candidate_and_evidence_retained(self) -> None:
         (self.parent.parent / "warning").write_text("new exact warning", encoding="utf-8")
