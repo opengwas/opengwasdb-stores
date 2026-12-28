@@ -6069,7 +6069,7 @@ class IncrementEndToEndTests(unittest.TestCase):
             [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--increment", "--from", str(rendered),
              "--selection", str(self.selection(self.ADDED)), "--registry-root", str(self.fixture.registry_root)],
             capture_output=True, text=True, cwd=REPO_ROOT,
-            env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src"), "PYTHONNOUSERSITE": "1"},
+            env={**os.environ, "PYTHONNOUSERSITE": "1"},
         )
         self.assertEqual(emitted.returncode, 1, emitted.stdout)
         self.assertIn("withdrew", emitted.stderr)

@@ -531,6 +531,14 @@ class TestIncrementResume(IncrementFixture):
                 with self.assertRaisesRegex(increment_publication.IncrementPublicationRefused, "differs from its plan"):
                     increment_publication._check_recorded_steps(
                         b, increment.get(b, 1), self.artifacts, "0.3.1", altered, altered["increment-0001-splice"])
+        # The resume command is accepted only from a record whose own plan is this one.
+        build = records["increment-0001-build"]
+        resumed = {**build, "argv": [*build["planned_argv"], "--resume"],
+                   "planned_argv": [*build["planned_argv"], "--n-workers", "8"]}
+        altered = {**records, "increment-0001-build": resumed}
+        with self.assertRaisesRegex(increment_publication.IncrementPublicationRefused, "Recorded plan"):
+            increment_publication._check_recorded_steps(
+                b, increment.get(b, 1), self.artifacts, "0.3.1", altered, altered["increment-0001-splice"])
 
     def start_afresh(self) -> None:
         from ogstores import publish_increment
