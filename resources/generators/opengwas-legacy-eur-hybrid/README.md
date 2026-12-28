@@ -79,8 +79,10 @@ stated`), a trait with no ontology term, a missing PubMed ID or author, a file
 with few rows that nothing designates not imputed, and cases and controls that
 do not add up to the recorded total (ieu-a-1019, ieu-a-1233, ieu-b-4877, ieu-b-69),
 which the data session settles, not a rule. A file whose `n` the screen flags
-against its recorded total is a hold until `sample-size-overrides.tsv` or
-`sample-size-column-exclusions.tsv`, placed like any reviewed table, settles it. `ready.tsv` is the roster the rest makes.
+against its recorded total is a hold until `sample-size-overrides.tsv`,
+`sample-size-column-exclusions.tsv` or `sample-size-confirmations.tsv` (both right, for
+those bytes), placed like any reviewed table, settles it. A screen made before the check
+(no `n_status`) holds every new study as out of date until it is screened again. `ready.tsv` is the roster the rest makes.
 
 ## Adding to OGS-00011
 

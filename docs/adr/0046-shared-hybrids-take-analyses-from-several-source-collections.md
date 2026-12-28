@@ -234,8 +234,9 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   of the 108 judged ones unclear, and 3 of the 47 unclear ones a side. On the 970 planned files (387 with an `n`) the check flags 72, 68, 62, 54 and
   51 at 2%, 3%, 5%, 10% and 20%. At 5% that is 59 of the 65 the data session found by hand and 3
   more; the 6 it misses are 2 to 4% off, have no `n`, or count their cases twice. Generation holds a
-  flagged new Analysis until `release_policy.sample_size_overrides` corrects its total or
-  `sample_size_column_exclusions` sets its file's `n` aside. Of OGS-00011's 3,317 published files
+  flagged new Analysis until `release_policy.sample_size_overrides` corrects its total,
+  `sample_size_column_exclusions` sets its file's `n` aside, or `sample_size_confirmations` finds
+  both right for those bytes; a screen row made before the check holds it as out of date. Of OGS-00011's 3,317 published files
   (1,356 with an `n`), the same setting flags 215: 21 already column-excluded, 20 log odds, and 174
   on SD units with an estimated SD. §11 does not let a replacement change a quantitative total, so
   those are the owner's to decide.
