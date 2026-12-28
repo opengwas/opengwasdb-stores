@@ -1062,6 +1062,8 @@ The old release is archived under `replaced/<UTC>/` as any republication's is.
 
 The splice adds the splice list's studies to OGS-00011, replaces the repaired ones under their own ids, and drops the owner's reviewed exclusions of published rows, in one Increment. Its preparation is one sequence, typed as below in a fresh checkout of the registry at the reviewed revision. Every root is named once and carried through every step: an Increment is published into a staged Artifact Root and a staged checkout (`publish-increment` refuses any other), so the sequence prepares those first, and the same roots serve generation, the source record, the check and the dry run.
 
+**The checkout must describe the Store.** After a `publish-correction` (OGS-00011's effect-scale rescale, say), the Store at `$A` is the corrected release and the corrected bundle is in the checkout the correction ran from. Check out the revision that committed it, never one from before it. Step 4 is the first command that reads both: `generate-candidate --increment --artifact-root "$A"` reads the Store's own `manifest.json` and refuses, before it resolves anything, when its `release_id` is not the one the bundle's Validation Record names, naming both. A stale checkout is refused there, not at the source record.
+
 ```sh
 # 0. The roots. $R is the fresh checkout; every command runs in it, through Pixi.
 git clone https://github.com/opengwas/opengwasdb-stores.git "$R" && cd "$R" && git checkout <reviewed revision>
@@ -1100,7 +1102,7 @@ pixi run generate-candidate OGS-00011 --config $E --stage freeze --work-root "$W
 #    erratum is required. --drops <table> narrows the drops; an excluded published row it
 #    leaves is reported in $W/OGS-00011/increment/excluded-not-dropped.tsv.
 pixi run generate-candidate OGS-00011 --config $E --collection-config $K --cores 64 \
-    --work-root "$W" $ROOTS --increment --selection <roster.tsv> --replacements <replacements.tsv> \
+    --work-root "$W" $ROOTS --artifact-root "$A" --increment --selection <roster.tsv> --replacements <replacements.tsv> \
     --readmissions <readmissions.tsv> --reason "<why>" \
     --erratum-issue <issue url> --erratum-text "<the replacements and the drops>"
 # 5. The source record, derived from what OGS-00011's corrections left; then the check.
@@ -1113,7 +1115,7 @@ pixi run bundle-check $ROOTS
 pixi run publish-increment OGS-00011 --increment N --dry-run --artifact-root "$A" $ROOTS
 ```
 
-Step 2 hashes each distinct file the splice list's chains name once, in parallel, and holds each to its records (`manifest_generation.file_lineage`, the rule the legacy collection's writer also follows), with the cache `--hash-cache` names. The effect-scale decisions, not the records on disk, choose every repaired copy:
+Step 2 hashes each distinct file the splice list's chains name once, in parallel, and holds each to its records (`manifest_generation.file_lineage`, the rule the legacy collection's writer also follows), with the cache `--hash-cache` names, keyed by path, size, mtime, device, inode and ctime, so a different file restored at the same path is hashed again; an entry an older cache wrote is read again. The effect-scale decisions, not the records on disk, choose every repaired copy:
 
 - a replacement the decisions give no repair is read from its original download. GCST90002232 and GCST90002244 are replaced at a 1% MAF floor with their own beta and SE (the owner's decision on #643), so the withdrawn `se_from_p` copies the shared `repaired/` directory still holds for them are left, and named in the sidecar's `unused_repairs`;
 - a replacement the decisions give a repair must have that repair's record, of that repair, or the writer refuses;
@@ -1121,7 +1123,9 @@ Step 2 hashes each distinct file the splice list's chains name once, in parallel
 
 `--replacements` limits `--repairs` to the replaced studies, so the shared directory, which holds other collections' records too, can be named whole. On the ddff2dde47fa list and the rehearsal's six replacements it took 20 s cold and 0.8 s from the cache, at 0.34 GB with 96 workers. All 585 listed studies got a row at the listed file, 97 of them repaired copies, and GCST90002232's withdrawn copy was left unused. `eaf_source` and the MAF floor are not written by it: generation reads them from the `<id>.frequency.json` beside the file read, so a wholly filled file is `reference_panel` at 1%, a gap-filled one `reference_panel` at the ordinary floor, and a file filled from its own column keeps a blank `eaf_source`.
 
-The staged parent keeps the serving records as written: the steps the dry run reads take the parent from `$A`, and nothing in it is rewritten. A private run needs only private values for `A`, `W`, `RES` (a reflink copy of the kept Resolution Areas), `C` and `refresh --from`/`--connectors`. One with legacy inputs narrowed to a few studies also removes `$K`'s `release_policy.ancestry_admissions`, whose rows name studies such a run does not hold. Run so from a fresh checkout on 28 Dec 2026, with five studies (two legacy, a readmission, GCST005327 and GCST90002232), the sequence emitted the Increment with the 81 drops, wrote its source record, passed `bundle-check` and printed the dry run's plan, in 4 minutes. GCST90002232 was read from its original download at a 1% floor.
+The drops are held to the owner's reviewed exclusions as they are now. Step 4 records every release config it consulted, `sidecars/reviewed_exclusion_configs.tsv`, whether or not one gave an exclusion it met, and each exclusion of an admitted study it met, `sidecars/reviewed_exclusions.tsv`. `emit`, `bundle-check` and step 6's gate load every recorded config again: a withdrawn or changed exclusion, or a new one of a published study the Increment neither drops nor reports, refuses until the Increment is rendered again. Staging then takes hours, so the gate hands the publisher each config and exclusions table it judged, by sha256 (`--hold`). Under the publication lock, before the marker, the publisher reads them again; a change refuses, names the file, and keeps the staged Increment, so running the same command again costs no build, and its gate says what changed.
+
+The staged parent keeps the serving records as written: the steps the dry run reads take the parent from `$A`, and nothing in it is rewritten. A private run needs only private values for `A`, `W`, `RES` (a reflink copy of the kept Resolution Areas), `C` and `refresh --from`/`--connectors`. One with legacy inputs narrowed to a few studies also narrows `$K`'s `release_policy.ancestry_admissions` table to the rows of its studies: a row naming a study the run does not hold is refused, and removing the table would withdraw a reviewed admission (ieu-a-780's mixed-ancestry exception) the run needs. Run so from a fresh checkout on 28 Dec 2026, with five studies (two legacy, a readmission, GCST005327 and GCST90002232), the sequence emitted the Increment with the 81 drops, wrote its source record, passed `bundle-check` and printed the dry run's plan, in 4 minutes. GCST90002232 was read from its original download at a 1% floor.
 
 ### An interrupted Increment stage (#647)
 
