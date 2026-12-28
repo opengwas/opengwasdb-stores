@@ -94,7 +94,13 @@ def _check_recorded_steps(
         argv = list(argv)
         if argv[0] == record.get("opengwasdb_executable"):
             argv[0] = step.argv[0]
-        if argv != step.argv:
+        # An interrupted build or completion is resumed by the engine's own command, derived
+        # from this plan alone (`run.increment_resume_argv`, #647): that command, and no other.
+        resumed = (
+            run.increment_resume_argv(step, step.outputs[0])
+            if step.argv[1] in ("build-hybrid", "complete-hybrid") and step.outputs else None
+        )
+        if record.get("planned_argv") != step.argv or (argv != step.argv and argv != resumed):
             raise IncrementPublicationRefused(
                 f"the Step Record {step.name} differs from its plan:\n"
                 f"  Planned:  {' '.join(step.argv)}\n  Executed: {' '.join(argv)}"

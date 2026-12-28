@@ -43,6 +43,7 @@ if command in {"build-hybrid", "complete-hybrid"}:
 if command == "check-observed-view":
     passed = not (source.parent / "mismatch").exists()
     Path(args[args.index("--output") + 1]).write_text(json.dumps({"passed": passed}))
+    print(json.dumps({"passed": passed, "failures": []}))
     sys.exit(0)
 if command != "splice-release":
     raise SystemExit(77)
@@ -459,6 +460,7 @@ class TestIncrementResume(IncrementFixture):
         self.assertEqual(self.calls(), ["build-hybrid", "build-hybrid --resume", "complete-hybrid"])
         build = receipt.records[0]
         self.assertEqual(build.argv, [*build.planned_argv, "--resume"])
+        self.check_publication_gate(receipt)
         self.assertFalse(self.checkpoint.exists())
         self.assertTrue(leftover[0].exists(), "a stopped engine's staging directory is left for its operator")
 
@@ -508,6 +510,23 @@ class TestIncrementResume(IncrementFixture):
         self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "complete-hybrid-resume"])
         self.assertEqual(receipt.records[1].argv[1:3],
                          ["complete-hybrid-resume", str(self.stores / ".completed.opengwasdb.checkpoint")])
+        self.check_publication_gate(receipt)
+
+    def check_publication_gate(self, receipt) -> None:
+        """Publication holds every Step Record to its plan: a resume to the exact command derived from it."""
+        from ogstores import increment_publication
+
+        b = bundle.load(STORE_ID, registry_root=self.registry)
+        records = {Path(r.record_path).stem: run.read_record(Path(r.record_path)) for r in receipt.records}
+        increment_publication._check_recorded_steps(
+            b, increment.get(b, 1), self.artifacts, "0.3.1", records, records["increment-0001-splice"])
+        complete = records["increment-0001-complete"]
+        for argv in ([*complete["argv"], "--n-workers", "8"], [*complete["planned_argv"], "--resume"]):
+            with self.subTest(argv=argv):
+                altered = {**records, "increment-0001-complete": {**complete, "argv": argv}}
+                with self.assertRaisesRegex(increment_publication.IncrementPublicationRefused, "differs from its plan"):
+                    increment_publication._check_recorded_steps(
+                        b, increment.get(b, 1), self.artifacts, "0.3.1", altered, altered["increment-0001-splice"])
 
     def test_another_runs_or_a_damaged_start_record_refuses_and_moves_nothing(self) -> None:
         from ogstores.increment_execution import increment_start_path
