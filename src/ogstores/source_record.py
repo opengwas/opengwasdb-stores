@@ -167,13 +167,21 @@ def _where(path: Path, root: Path, store_id: str) -> str:
 
 
 def published_subset_input_sha256(store_path: Path, name: str) -> str:
-    """The sha256 of the variant list the published Store's Indexed Variant Subset `name` was built from."""
-    from opengwasdb.layouts.dense.indexed_subsets import open_indexed_subset
+    """The sha256 of the variant list the published Store's Indexed Variant Subset `name` was built from.
 
+    Read from the subset group's own recorded attributes
+    (`dense/data.zarr/indexed_subsets/<name>/zarr.json`, `input_sha256`), the
+    value the engine's `overview.html` shows, so no engine module is imported.
+    """
+    group = Path(store_path) / "dense" / "data.zarr" / "indexed_subsets" / name / "zarr.json"
     try:
-        return str(open_indexed_subset(store_path, name).input_sha256)
-    except Exception as exc:  # the engine's own refusal, named
-        raise SourceRecordError(f"the published Store has no readable Indexed Variant Subset {name!r}: {exc}") from exc
+        value = dict(json.loads(group.read_text(encoding="utf-8"))["attributes"]).get("input_sha256")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise SourceRecordError(
+            f"the published Store has no readable Indexed Variant Subset {name!r} ({group}): {exc!r}") from exc
+    if not isinstance(value, str) or not value:
+        raise SourceRecordError(f"the published Indexed Variant Subset {name!r} records no input_sha256 in {group}")
+    return value
 
 
 def _effective_assembly(store_id: str, root: Path, default: str | None, *, canonical: bool = False) -> str:

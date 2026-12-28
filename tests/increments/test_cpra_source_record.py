@@ -255,10 +255,13 @@ class TestCorrectedSourceRecord(TestCpraSourceRecord):
             "step": step, "store_id": STORE_ID, "argv": argv, "success": True}))
 
     def invoke(self, args: list[str]) -> tuple[int, str]:
-        with patch("ogstores.source_record.published_subset_input_sha256", return_value=self.subset_input) as read:
-            result = super().invoke(args)
-        self.subset_reads = read.call_args_list
-        return result
+        # The published subset's own recorded attributes, as the engine writes them.
+        group = paths.store_path(STORE_ID, root=self.artifacts) / "dense" / "data.zarr" / "indexed_subsets" / "hm3"
+        group.mkdir(parents=True, exist_ok=True)
+        attributes = {} if self.subset_input is None else {"input_sha256": self.subset_input}
+        (group / "zarr.json").write_text(json.dumps({"zarr_format": 3, "node_type": "group",
+                                                     "attributes": attributes}))
+        return super().invoke(args)
 
     def test_assemble_and_accept_cpra_source_record(self) -> None:
         code, error = self.invoke(self.cpra_args())
@@ -273,7 +276,6 @@ class TestCorrectedSourceRecord(TestCpraSourceRecord):
         self.assertIn(str(self.archive / "records" / "completion-validate.json"), evidence["dbsnp_inputs"])
         self.assertIn("build.yaml", evidence["indexed_subsets"]["hm3"])
         self.assertIn("overflow-only", evidence["indexed_subsets"]["hm3"])
-        self.assertEqual([c.args for c in self.subset_reads], [(paths.store_path(STORE_ID, root=self.artifacts), "hm3")])
         accept(self.increment_path)
         self.assertEqual(increment.check(self.load()), [])
 
@@ -307,6 +309,8 @@ class TestCorrectedSourceRecord(TestCpraSourceRecord):
 
         self.subset_input = "f" * 64
         refused("hm3")
+        self.subset_input = None
+        refused("records no input_sha256")
         self.subset_input = "a" * 64
         self.write_correction(post_steps=["completion-clump"])
         refused("completion-indexed-subset-hm3")
