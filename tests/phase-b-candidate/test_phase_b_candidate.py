@@ -6079,10 +6079,20 @@ class IncrementEndToEndTests(unittest.TestCase):
 
     def test_an_increment_drops_each_published_row_the_owner_excluded_beside_its_additions(self) -> None:
         self.exclude(self.EXCLUDED)
-        result = self.increment(self.ADDED, *self.ERRATUM)
+        # A real erratum is long, has several paragraphs and apostrophes, which `pixi run`'s re-quoting
+        # refuses on the command line, so it is read from a file (#647, the rehearsal).
+        text = ("GCST90000001 and GCST90000002 are removed on the owner's review (fixture).\n\n"
+                "GCST90000003's \"replacement\" isn't one: it's a fixture's.")
+        erratum = Path(self._tmp.name) / "erratum.txt"
+        erratum.write_text(text + "\n", encoding="utf-8")
+        both = self.increment(self.ADDED, *self.ERRATUM, "--erratum-text-file", str(erratum))
+        self.assertEqual(both.returncode, 2, both.stdout)
+        self.assertIn("--erratum-text or --erratum-text-file, not both", both.stderr)
+        result = self.increment(self.ADDED, *self.ERRATUM[:2], "--erratum-text-file", str(erratum))
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         directory = self.bundle_dir / "increments" / "0001"
         declaration = yaml.safe_load((directory / "increment.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(declaration["erratum"]["text"], text)
         self.assertEqual(declaration["drops"], [
             {"analysis_id": "GCST90000001", "reason": "reviewed_exclusion: remove: not per allele "
                                                       "(owner review (fixture))", "defect": True},
@@ -6196,7 +6206,7 @@ class IncrementEndToEndTests(unittest.TestCase):
         self.exclude(self.EXCLUDED)
         result = self.increment(self.ADDED)
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertIn("--erratum-issue and --erratum-text", result.stderr)
+        self.assertIn("--erratum-issue and --erratum-text (or --erratum-text-file)", result.stderr)
         self.assertIn("GCST90000001", result.stderr)
         self.assertFalse((self.bundle_dir / "increments").exists())
 

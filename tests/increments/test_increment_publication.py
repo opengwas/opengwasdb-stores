@@ -29,6 +29,9 @@ from test_increments import (
     write_hybrid_bundle, write_increment, write_mixed_increment,
 )
 
+#: How long a crash test waits for its publication to reach the boundary it dies at.
+CRASH_TIMEOUT_SECONDS = 120
+
 
 class TestIncrementPublication(unittest.TestCase):
     def setUp(self) -> None:
@@ -248,10 +251,13 @@ class TestIncrementPublication(unittest.TestCase):
 
         process = get_context("fork").Process(target=publish_until_fault)
         process.start()
-        process.join(10)
+        # A loaded host (the full suite on 32 cores) can take more than 10 s to reach a boundary;
+        # this test killed it then, and its -9 read as an outside kill (#647). Its own timeout says so.
+        process.join(CRASH_TIMEOUT_SECONDS)
         if process.is_alive():
             process.kill()
             process.join()
+            self.fail(f"the publication did not reach {boundary} within {CRASH_TIMEOUT_SECONDS} s; this test killed it")
         self.assertEqual(process.exitcode, 137, boundary)
 
     def recover(self) -> dict | None:

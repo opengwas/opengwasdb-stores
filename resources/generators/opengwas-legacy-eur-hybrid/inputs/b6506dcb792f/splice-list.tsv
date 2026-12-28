@@ -4,7 +4,7 @@ ieu-a-100	ieu	in		Hip circumference	Randall JC	study, gaps from panel				SD (cm)
 ieu-a-1001	ieu	in		Years of schooling	Okbay	study	se_from_p			SD (years)	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1001.h.tsv.gz
 ieu-a-1004	ieu	in		Age at menopause	Day	study	se_from_p			years	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1004.h.tsv.gz
 ieu-a-1006	ieu	in		Mean platelet volume	Gieger C	panel				log fl	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1006.h.tsv.gz
-ieu-a-1008	ieu	in		Platelet count	Gieger C	study				1x10^9/l	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1008.h.tsv.gz
+ieu-a-1008	ieu	in		Platelet count	Gieger C	panel				1x10^9/l	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-1008.h.tsv.gz
 ieu-a-101	ieu	in		Hip circumference	Randall JC	study, gaps from panel				SD (cm)	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-101.h.tsv.gz
 ieu-a-1010	ieu	in		Years of schooling	Okbay	study	se_from_p			SD (years)	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1010.h.tsv.gz
 ieu-a-1011	ieu	in		Years of schooling	Okbay	study	se_from_p			SD (years)	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-a-1011.h.tsv.gz

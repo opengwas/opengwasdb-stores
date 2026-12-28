@@ -993,6 +993,9 @@ class SharedHybridIncrementTests(unittest.TestCase):
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text("pending", encoding="utf-8")
         self.assertEqual(publish("--increment", "1"), (0, ""))
+        # The build's worker count for the run is the publisher's to check: the gate hands it over unchanged.
+        self.assertEqual(publish("--increment", "1", "--build-workers", "32"), (0, ""))
+        self.assertEqual(handed.pop()[3:6], ["1", "--build-workers", "32"])
         self.assertEqual(handed, [["publish-increment", STORE_ID, "--increment", "1", *roots[:4]]])
         marker.unlink()
         # The current tables again: handed over with the publisher's own arguments.
@@ -1591,6 +1594,21 @@ class LegacyReviewedRowsTests(unittest.TestCase):
                       self.config.read_text(encoding="utf-8"))
         self.place()  # placing again names it once
         self.assertEqual(self.config.read_text(encoding="utf-8").count("effect_scale_decisions:"), 1)
+        # A later folder's rows that say a study is already per SD (#647) carry the optional columns; the
+        # placed table carries them for every row, blank where a folder had none.
+        later = Path(self._tmp.name) / "already-per-sd"
+        later.mkdir()
+        (later / "effect-scale-decisions.tsv").write_text(
+            "analysis_id\tscale\trepair\tn_cases\tn_controls\tsource\treason\toriginal_sd_method\timplied_sd\n"
+            "ieu-a-2\tsd\t\t\t\tPMID 25673413\tinverse-normal residuals\tdeclared_standardised\t1.52\n", encoding="utf-8")
+        from manifest_generation.providers.opengwas.legacy_inputs import place_reviewed_rows
+
+        place_reviewed_rows([self.origin, later], self.generator, ("ieu-a-1", "ieu-a-2"), config=self.config,
+                            screen=({"analysis_id": "ieu-a-1", "declared_scale": "sd", "status": "pass"},))
+        self.assertEqual((self.generator / "effect-scale-decisions.tsv").read_text(encoding="utf-8"),
+                         "analysis_id\tscale\trepair\tn_cases\tn_controls\tsource\treason\toriginal_sd_method\timplied_sd\n"
+                         "ieu-a-1\tsd\tse_from_p\t\t\towner's decision, 27 December 2026 (#643)\trounded SEs\t\t\n"
+                         "ieu-a-2\tsd\t\t\t\tPMID 25673413\tinverse-normal residuals\tdeclared_standardised\t1.52\n")
 
     def test_other_columns_a_wrong_checksum_or_a_study_off_the_list_copies_nothing(self) -> None:
         (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE.replace("\treason", "\twhy"), encoding="utf-8")
@@ -1753,8 +1771,17 @@ class LegacySpliceTablesTests(unittest.TestCase):
             "GCST7": "original_effect_scale,original_sd,stored_effect_scale,n_cases,n_controls",
             "GCST8": "original_sd", "GCST9": "checksum,original_sd"})
         del resolved["GCST9"]
-        with self.assertRaisesRegex(ValueError, "GCST9: the resolved rows hold no admitted row"):
+        with self.assertRaisesRegex(ValueError, "GCST9: the resolved rows hold no admitted row.*--only"):
             self.derive(resolved=resolved)
+        # A narrowed run resolves only its own studies: the full inputs, kept to them (#647).
+        narrowed = self.derive(resolved=resolved, only={"GCST2", "GCST7", "GCST8"})
+        self.assertEqual(narrowed.roster, ["GCST2", "GCST7", "GCST8"])
+        self.assertEqual([r["analysis_id"] for r in narrowed.readmissions], ["GCST2"])
+        self.assertEqual({r["analysis_id"]: r["repaired"] for r in narrowed.replacements}, {
+            "GCST7": "original_effect_scale,original_sd,stored_effect_scale,n_cases,n_controls", "GCST8": "original_sd"})
+        self.assertEqual(narrowed.additions, 0)
+        with self.assertRaisesRegex(ValueError, "GCST5: named in --only, but the splice does not take it"):
+            self.derive(only={"GCST7", "GCST5"})
 
     def test_the_first_pass_needs_no_manifest_and_gives_the_replacements_ids(self) -> None:
         tables = self.derive(manifest_sha256=None)
@@ -1779,7 +1806,8 @@ class LegacySpliceTablesTests(unittest.TestCase):
         for fragment in ("ieu-a-1: listed, but OGS-00011 admits it", "GCST1: excluded as 'excluded: ancestry_not_eur'",
                          "GCST3: no frequency record", "GCST4: release.yaml names it, and 1 committed revision",
                          "GCST6: its decision rebuilds it, but OGS-00011 does not admit it",
-                         "known only once resolved: GCST8", "GCST9: its decision's source 'owner review' cites no issue"):
+                         "known only once resolved: GCST8", "derive from the full Acquisition Manifest",
+                         "GCST9: its decision's source 'owner review' cites no issue"):
             self.assertIn(fragment, message)
         with self.assertRaisesRegex(splice_tables.SpliceTablesError, "GCST4: release.yaml names it, and with no "
                                     "committed history"):

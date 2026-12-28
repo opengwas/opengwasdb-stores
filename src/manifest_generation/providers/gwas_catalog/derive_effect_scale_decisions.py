@@ -119,6 +119,10 @@ ORIGINAL = "original"
 #: replace. Their published records carry no Top Hits counts, so they need no hits decision either.
 KEPT_AS_PUBLISHED = "keep:published"
 REVIEWED = "owner review, 27 December 2026 (#643)"
+#: Papers the owner decided after the 27 December review: the source their rows cite instead.
+REVIEWED_LATER = {
+    "32917775": "owner's decision, 28 December 2026 (#647): recessive-model results leave the Store",
+}
 
 
 def _read(path: Path) -> list[dict[str, str]]:
@@ -269,7 +273,7 @@ def _derive(root: Path) -> tuple[dict[str, dict[str, str]], ...]:
     for row, reviewed in [*((r, REVIEWED) for r in review), *((r, GENOTYPE_SD_REVIEWED) for r in genotype_sd)]:
         if row["owner_decision"].split(" ")[0] in REMOVALS:
             exclusions[row["analysis_id"]] = {
-                "source": f"PMID {row['pmid']}; {reviewed}",
+                "source": f"PMID {row['pmid']}; {REVIEWED_LATER.get(row['pmid'], reviewed)}",
                 "reason": _clean(f"{row['owner_decision']}: {row['reason'] or row['model']}"),
             }
     for row in _joint_tests(root):

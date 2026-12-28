@@ -40,6 +40,7 @@ from manifest_generation.p_value_tests import (
     ANCESTRY_ADMISSION_COLUMNS,
     DIRECTION_CHECK_COLUMNS,
     EFFECT_SCALE_DECISION_COLUMNS,
+    EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS,
     HITS_DECISION_COLUMNS,
     MAF_THRESHOLD_OVERRIDE_COLUMNS,
     P_VALUE_TEST_COLUMNS,
@@ -87,6 +88,10 @@ def _read_sample_size_column_exclusions(path: Path) -> Mapping[str, Any]:
     return read_sample_size_column_exclusions(path)
 
 
+#: Reviewed table file name -> the columns it may add after its own, all of them, in order (#647).
+OPTIONAL_COLUMNS: Mapping[str, tuple[str, ...]] = {
+    "effect-scale-decisions.tsv": EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS,
+}
 #: Reviewed table file name -> (its exact columns, the release config's reader of it).
 REVIEWED_TABLES: Mapping[str, tuple[tuple[str, ...], Callable[[Path], Mapping[str, Any]]]] = {
     "direction-checks.tsv": (DIRECTION_CHECK_COLUMNS, read_direction_checks),
@@ -309,8 +314,10 @@ def place_reviewed_rows(
                 problems.append(f"{path} is not a reviewed table this collection reads ({', '.join(REVIEWED_TABLES)})")
                 continue
             columns, reader = REVIEWED_TABLES[path.name]
-            if header != columns:
-                problems.append(f"{path} has columns {list(header)}, not {list(columns)}")
+            optional = OPTIONAL_COLUMNS.get(path.name, ())
+            if header != columns and (not optional or header != (*columns, *optional)):
+                problems.append(f"{path} has columns {list(header)}, not {list(columns)}"
+                                + (f", optionally followed by {list(optional)}" if optional else ""))
                 continue
             digest = sha256_file(path)
             if sums and sums.get(path.name) != digest:
@@ -337,10 +344,11 @@ def place_reviewed_rows(
                 if row["analysis_id"] in merged:
                     replaced[row["analysis_id"]] = str(path)
                 merged[row["analysis_id"]] = row
-        header = sources[0][2]
+        # The widest header any folder gave: a folder without the optional columns gives them blank.
+        header = max((h for _, _, h, _ in sources), key=len)
         staged = generator_dir / f".{name}.partial"
         staged.write_text("\t".join(header) + "\n" + "".join(
-            "\t".join(row[c] for c in header) + "\n" for row in merged.values()), encoding="utf-8")
+            "\t".join(row.get(c) or "" for c in header) + "\n" for row in merged.values()), encoding="utf-8")
         REVIEWED_TABLES[name][1](staged)  # the placed table parses as the release reads it
         staged.replace(generator_dir / name)
         placed[name] = {

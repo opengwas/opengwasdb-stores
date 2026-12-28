@@ -240,6 +240,22 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   (1,356 with an `n`), the same setting flags 215: 21 already column-excluded, 20 log odds, and 174
   on SD units with an estimated SD. §11 does not let a replacement change a quantitative total, so
   those are the owner's to decide.
+- **Implementation note (#647; how a reviewed row says it, not an owner's ruling): a source already
+  per SD.** Some sources publish effects per SD of the trait already (GIANT's BMI and waist or hip
+  studies, from inverse-normal residuals). Their SEs, inflated by genomic control, imply an SD of 1.1
+  to 1.5, so the study design's tier would estimate that SD and divide again, storing effects 1.1 to
+  1.5 times too small. A decision row says so with the decisions table's optional trailing columns,
+  `original_sd_method` `declared_standardised` (scale `sd`, no repair, no counts) and `implied_sd`.
+  The study is then built `sd` / `sd` / `declared_standardised`: nothing estimated, nothing divided.
+  It is named study by study with a source and reason, never by a rule for every source labelled
+  SD, because the label is wrong for some (ieu-a-27's `g`). A wrong declaration is caught before
+  resolution: the screen must have measured the implied SD of the file's bytes, carried to the total
+  the run uses (the screen measures at the recorded total, so a `sample_size_overrides` total moves
+  it by the square root of the ratio). Inside the screen's own band for an implied SD that fits its
+  scale, (0.9, 1.1), that is enough; outside it the row must state, in `implied_sd`, the value the
+  reviewer accepts, within 1% of the measurement, so a different file is reviewed again. A table
+  without the columns reads them blank, and the receipt's contract records them only where given,
+  so a receipt made before them still matches; only the declared studies' records resolve again.
 
 ### 10. A wrong scale is corrected in the Store, without a rebuild
 

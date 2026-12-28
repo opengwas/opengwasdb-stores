@@ -39,6 +39,26 @@ class TestPublishIncrementEntrypoint(unittest.TestCase):
             (self.private / name).mkdir(parents=True)
             (self.private / name / "manifest.json").write_text("{}")
 
+    def test_build_workers_are_given_for_the_run_and_shown_by_the_dry_run(self) -> None:
+        """`--build-workers` sets only the Increment build's `--n-workers`, for this run (opengwasdb-stores-643)."""
+        self.stage.configure_addition()
+        result, out, errors = self.invoke("--dry-run", "--build-workers", "32")
+        self.assertEqual(result, 0, errors)
+        build = next(line for line in out.splitlines() if line.startswith("opengwasdb build-hybrid "))
+        self.assertTrue(build.endswith("--n-workers 32"), build)
+        result, out, errors = self.invoke("--dry-run")
+        self.assertEqual(result, 0, errors)
+        self.assertNotIn("--n-workers 32", out)
+        for bad in ("0", "-1", "many"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                self.invoke("--dry-run", "--build-workers", bad)
+        # The run, not only its dry run, is given the count.
+        with patch("ogstores.publish_increment.stage_increment", side_effect=ValueError("stopped here")) as staged:
+            result, _, errors = self.invoke("--build-workers", "32")
+        self.assertEqual(result, 1)
+        self.assertIn("stopped here", errors)
+        self.assertEqual(staged.call_args.kwargs["build_workers"], 32)
+
     def test_dry_run_checks_pending_marker_before_disputed_inputs(self) -> None:
         self.marker.write_text("a marker waiting for recovery")
         with patch("ogstores.bundle.load", side_effect=AssertionError("disputed Bundle was read")), patch(

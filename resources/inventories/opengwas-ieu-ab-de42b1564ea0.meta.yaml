@@ -1,6 +1,6 @@
-snapshot_id: opengwas-ieu-ab-180c58d24d29
+snapshot_id: opengwas-ieu-ab-de42b1564ea0
 source_collection_id: opengwas-ieu-ab
-frozen_at: '2026-12-28T10:06:50Z'
+frozen_at: '2026-12-28T16:11:56Z'
 frozen_by: manifest_generation.freeze
 selection:
   all: true
@@ -8,7 +8,7 @@ rows: 385
 readiness_counts:
   ok: 385
 ready_rows: 385
-ready_bytes: 76410165423
+ready_bytes: 76422083894
 study_design_counts:
   case-control: 129
   quantitative: 256
@@ -16,34 +16,34 @@ ready_study_design_counts:
   case-control: 129
   quantitative: 256
 duplicate_content_groups: []
-inventory_tsv_sha256: 50355fd3b22f512a2b2ba6f1bd02ee4cd341b13bda1f609b3f1ba9f95b005632
+inventory_tsv_sha256: 08346409878568fb1d6d2582ee51ca685a7cc0111e6fb129a3bcbc831417a369
 source_metadata_table:
   frozen:
-    path: opengwas-ieu-ab-180c58d24d29.source-metadata.tsv
+    path: opengwas-ieu-ab-de42b1564ea0.source-metadata.tsv
     sha256: ff787b05597082d4463a56bbffebc868bdc55286361bcf437f7e4db00e935a13
     bytes: 47964
     rows: 385
   original:
-    path: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-180c58d24d29/opengwas-ieu-ab.source-metadata.tsv
+    path: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-de42b1564ea0/opengwas-ieu-ab.source-metadata.tsv
     sha256: ff787b05597082d4463a56bbffebc868bdc55286361bcf437f7e4db00e935a13
     bytes: 47964
     rows: 385
 acquisition_manifest:
   frozen:
-    path: opengwas-ieu-ab-180c58d24d29.acquisition-manifest.tsv
-    sha256: 871cadf5941433cdbfcabdb078b98b5093594bedf4f725c325c108b3bc7b50fa
-    bytes: 360450
+    path: opengwas-ieu-ab-de42b1564ea0.acquisition-manifest.tsv
+    sha256: 4e7efcb556b8f0193fcabfbcdd21ba68b109f7bfe397ff518a6e7184adae5397
+    bytes: 360519
     rows: 385
   original:
-    path: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-180c58d24d29/opengwas-ieu-ab.acquisition-manifest.tsv
-    sha256: 871cadf5941433cdbfcabdb078b98b5093594bedf4f725c325c108b3bc7b50fa
-    bytes: 360450
+    path: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-de42b1564ea0/opengwas-ieu-ab.acquisition-manifest.tsv
+    sha256: 4e7efcb556b8f0193fcabfbcdd21ba68b109f7bfe397ff518a6e7184adae5397
+    bytes: 360519
     rows: 385
     readiness_counts:
       ok: 385
     pass_lineage:
-      path: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-180c58d24d29/opengwas-ieu-ab.acquisition-manifest.meta.yaml
-      sha256: 469849ecab41d655e236bae7a22cee08618f052b415ad68832313621703a8889
+      path: /data/opengwasdb/raw/opengwas-ieu-ab/connectors/opengwas-ieu-ab-de42b1564ea0/opengwas-ieu-ab.acquisition-manifest.meta.yaml
+      sha256: 2cbf3779e0117d5fe31240b8cfb55554aca957e8f9574e65914cf4efac6604d9
   unselected_entries: 0
 lineage:
 - analysis_id: ieu-a-100
@@ -95,7 +95,7 @@ lineage:
 - analysis_id: ieu-a-1008
   original_location: /data/opengwasdb/raw/gwas-vcf/ieu-ab/ieu-a-1008/ieu-a-1008.vcf.gz
   original_sha256: 154fd1cd47b5d2fe3faa2d62d31d39aa91ca9336cc74850572ea98ff8395ba70
-  reformat_tool: bcftools +liftover GRCh37 to GRCh38
+  reformat_tool: bcftools +liftover GRCh37 to GRCh38, then drop_frequency, panel_frequency (pass lineage)
   lift:
     chain_sha256: 5c0598e500ceb5a78c73086929e8ef993aec309bcafb595139b53d440b125a1d
     converter: bcftools 1.22; liftover plugin 2024-09-27; converter 1

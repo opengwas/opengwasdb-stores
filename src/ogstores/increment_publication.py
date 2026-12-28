@@ -21,6 +21,7 @@ from ogstores.increment_recovery import (
     IncrementPublicationRefused, REGISTER_STEP, bundle_files, check_target, copy_file, digest,
     prepared_paths, step_records_sha256, store_inode, verify_recovery, verify_work_only_orphan, walk_error, work_paths,
 )
+from ogstores.increment_plan import same_but_build_workers
 from ogstores.plan import COMPLETION_PHASE
 from ogstores.release import ReleaseLocks
 from ogstores.source_record import SourceRecordError, cpra_naming_identity
@@ -65,7 +66,8 @@ def _check_recorded_steps(
 ) -> None:
     """Every Step Record is the plan's step, run by the splice's engine (ADR 0045 §6).
 
-    The comparison is exact. The plan already names the private `.partial` destination, and
+    The comparison is exact, but for the `--n-workers` a run gave an Increment's build
+    (`increment_plan.same_but_build_workers`). The plan already names the private `.partial` destination, and
     `register.check_argv_drift` is not used: it rewrites `.partial` in every executed token
     and so would accept a changed canonical input, such as `--increment-of`, spelt as the
     staged alias. Only the executable differs: the engine path the Step verified.
@@ -103,11 +105,16 @@ def _check_recorded_steps(
             if step.argv[1] in ("build-hybrid", "complete-hybrid") and step.outputs else None
         )
         planned = record.get("planned_argv")
-        if argv != step.argv and (argv != resumed or planned != step.argv):
+        # Only an Increment build's `--n-workers` may differ from the plan: a run gives it (opengwasdb-stores-643).
+        if not same_but_build_workers(argv, step.argv) and (
+            resumed is None or not same_but_build_workers(argv, resumed)
+            or not same_but_build_workers(planned, step.argv)
+        ):
             raise IncrementPublicationRefused(
                 f"the Step Record {step.name} differs from its plan:\n"
                 f"  Planned:  {' '.join(step.argv)}\n  Executed: {' '.join(argv)}"
-                + ("" if argv != resumed else f"\n  Recorded plan: {planned!r}")
+                + ("" if resumed is None or not same_but_build_workers(argv, resumed)
+                   else f"\n  Recorded plan: {planned!r}")
             )
 
 

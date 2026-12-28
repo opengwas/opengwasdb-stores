@@ -46,6 +46,7 @@ from manifest_generation.freeze import write_frozen_inventory
 from manifest_generation.p_value_tests import (
     DIRECTION_CHECK_COLUMNS,
     EFFECT_SCALE_DECISION_COLUMNS,
+    EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS,
     read_effect_scale_decisions,
     read_reviewed_exclusions,
 )
@@ -71,6 +72,8 @@ from test_phase_b_candidate import (  # sibling suite's fixture helpers
 )
 
 DECISIONS_HEADER = "\t".join(EFFECT_SCALE_DECISION_COLUMNS) + "\n"
+#: With the optional columns: a source already per SD of the trait, and the implied SD accepted (#647).
+DECLARED_HEADER = "\t".join((*EFFECT_SCALE_DECISION_COLUMNS, *EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS)) + "\n"
 EXCLUSIONS_HEADER = "analysis_id\tsource\treason\n"
 DIRECTIONS_HEADER = "\t".join(DIRECTION_CHECK_COLUMNS) + "\n"
 #: The scale columns ``rescale-effects`` sets (opengwasdb ``effect_rescale.SCALE_COLUMNS``) that
@@ -327,6 +330,62 @@ class EffectScaleDecisionTests(unittest.TestCase):
         self.assertEqual([(r["analysis_id"], r["repair"], r["fault"]) for r in repairs],
                          [("GCST90000002", "z_to_beta", "effect_is_a_z_score")])
 
+        # A source already per SD of the trait (GIANT's BMI, #647): a reviewed row says so, study by study,
+        # and nothing is estimated or divided; its own unit is SD. Its genomic-control SEs imply an SD
+        # far from 1, so the row states the implied SD it accepts, which must be the screen's for its bytes.
+        decided.again()
+        z_row = "GCST90000002\tsd\tz_to_beta\t\t\tPMID 4\tZ-score meta-analysis\t\t\n"
+        giant = "GCST90000001\tsd\t\t\t\tPMID 25673413\tinverse-normal residuals; slope 0.99 on UKB per-SD\tdeclared_standardised\t{}\n"
+        sha = decided.sha256_of("GCST90000001")
+        for implied, stated, why in (
+            ("1.04", "", None),
+            ("1.517", "", r"implied SD 1\.517, outside \(0\.9, 1\.1\).*state it in implied_sd"),
+            ("1.517", "1.3", r"states implied_sd 1\.3, but the screen measured 1\.517 for its bytes"),
+            ("1.517", "1.52", None),
+            ("", "", r"the effect-scale screen measured no implied SD for its bytes"),
+        ):
+            with self.subTest(implied=implied, stated=stated):
+                self.screened(decided, "GCST90000001", implied_sd=implied)
+                decided.policy("effect_scale_decisions", DECLARED_HEADER, z_row + giant.format(stated))
+                if why is not None:
+                    with self.assertRaisesRegex(CandidateError, why):
+                        decided.derived()
+                    continue
+                self.assertEqual(decided.derived()["GCST90000001"].original_sd_method, "declared_standardised")
+        self.screened(decided, "GCST90000001", checksum="0" * 64)
+        with self.assertRaisesRegex(CandidateError, f"the screen read other bytes .*not {sha}"):
+            decided.derived()
+        # The screen measures at the recorded total; a reviewed total moves the SD the run would divide by
+        # as its square root, so a stated value is held to that (Randall's studies, #647).
+        recorded = next(int(r.sample_size) for r in read_inventory(decided.fixture.inventory_path)
+                        if r.analysis_id == "GCST90000001")
+        self.screened(decided, "GCST90000001", checksum=sha, implied_sd="1.517")
+        decided.policy("sample_size_overrides", "analysis_id\tsample_size\tsource\treason\n",
+                       f"GCST90000001\t{recorded // 4}\towner (fixture)\tthe file's largest n\n")
+        at_override = 1.517 * ((recorded // 4) / recorded) ** 0.5
+        decided.policy("effect_scale_decisions", DECLARED_HEADER, z_row + giant.format("1.52"))
+        with self.assertRaisesRegex(CandidateError, rf"states implied_sd 1\.52, but the screen measured "
+                                                    rf"{at_override:.4g} for its bytes at the total {recorded // 4}"):
+            decided.derived()
+        decided.policy("effect_scale_decisions", DECLARED_HEADER, z_row + giant.format(f"{at_override:.3g}"))
+        self.assertEqual(decided.derived()["GCST90000001"].original_sd_method, "declared_standardised")
+        decided.policy("sample_size_overrides", "analysis_id\tsample_size\tsource\treason\n", "")
+        self.screened(decided, "GCST90000001", checksum=sha, implied_sd="1.517")
+        decided.policy("effect_scale_decisions", DECLARED_HEADER, z_row + giant.format("1.52"))
+        analyses, _, manifest = decided.run()
+        request = {r["analysis_id"]: r for r in manifest}["GCST90000001"]
+        self.assertEqual((request["stored_effect_scale"], request["original_sd_method"]), ("sd", "declared_standardised"))
+        row = analyses["GCST90000001"]
+        self.assertEqual((row["stored_effect_scale"], row["original_effect_scale"], row["original_sd"],
+                          row["original_sd_method"]), ("sd", "sd", "", "declared_standardised"))
+        # The SD record says who declared it, and what its SEs imply, which no build divides by.
+        sd = {r["analysis_id"]: r for r in _read_tsv(decided.fixture.registry_root / STORE_ID / "sidecars"
+                                                     / "sd_estimation.tsv")}["GCST90000001"]
+        self.assertEqual((sd["status"], sd["original_sd"], sd["original_sd_method"]),
+                         ("skipped", "", "declared_standardised"))
+        self.assertEqual(sd["sd_notes"], "already per SD of the trait, as release_policy.effect_scale_decisions "
+                                         "declares (PMID 25673413); its SEs imply 1.52, which nothing divides by")
+
     def test_the_decisions_are_recorded_in_the_receipt_contract_not_the_settings_digest(self) -> None:
         decided = self.fixture()
         decided.run()
@@ -337,6 +396,10 @@ class EffectScaleDecisionTests(unittest.TestCase):
         receipts.append(decided.receipt())
         self.assertNotIn("effect_scale_decisions", receipts[0]["contract"])
         self.assertEqual(receipts[1]["contract"]["effect_scale_decisions"]["GCST90000002"]["scale"], "log_or")
+        # A row without the optional columns (#647) is recorded as before they existed, so a receipt the
+        # running preparation already wrote still matches the contract a later run recomputes.
+        self.assertEqual(set(receipts[1]["contract"]["effect_scale_decisions"]["GCST90000002"]),
+                         {"scale", "repair", "n_cases", "n_controls", "source", "reason"})
         # The routing key is the settings', so the Resolution Area's checkpoint is the same, and
         # only the decided Analysis's fingerprint changes.
         self.assertEqual(*(r["resolver"]["settings_digest"] for r in receipts))
@@ -523,8 +586,9 @@ class EffectScaleDecisionTests(unittest.TestCase):
         for row in rows:
             if row["analysis_id"] == target:
                 row.update(cells)
+        columns = list(dict.fromkeys(c for row in rows for c in row))  # a column the edit adds, too
         with path.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, list(rows[0]), delimiter="\t", lineterminator="\n")
+            writer = csv.DictWriter(handle, columns, delimiter="\t", lineterminator="\n", restval="")
             writer.writeheader()
             writer.writerows(rows)
 
@@ -816,6 +880,20 @@ class EffectScaleDecisionTests(unittest.TestCase):
                 bad.decide(rows)
                 with self.assertRaisesRegex(CandidateError, expected):
                     load_candidate_configuration(bad.fixture.config_path, REPO_ROOT)
+        # Already per SD (#647): only an SD scale with nothing repaired and no counts, study by study.
+        for rows, expected in (
+            ("GCST90000004\tlog_or\t\t\t\tPMID\tr\tdeclared_standardised\t\n", "already per SD of the trait, so its scale is sd"),
+            ("GCST90000004\tsd\tse_from_p\t\t\tPMID\tr\tdeclared_standardised\t\n", "names no repair"),
+            ("GCST90000004\tsd\t\t\t\tPMID\tr\testimated_from_source_maf\t\n", "original_sd_method must be blank or declared_standardised"),
+            ("GCST90000004\tsd\t\t\t\tPMID\tr\t\t1.3\n", "implied_sd is stated only beside declared_standardised"),
+            ("GCST90000004\tsd\t\t\t\tPMID\tr\tdeclared_standardised\tlarge\n", "implied_sd must be a positive number"),
+            ("GCST90000004\tsd\t\t\t\tPMID\tr\tdeclared_standardised\n", "malformed effect scale decision row"),
+        ):
+            with self.subTest(rows=rows):
+                bad = self.fixture(f"bad{abs(hash(rows))}")
+                bad.policy("effect_scale_decisions", DECLARED_HEADER, rows)
+                with self.assertRaisesRegex(CandidateError, expected):
+                    load_candidate_configuration(bad.fixture.config_path, REPO_ROOT)
 
     def test_a_log_hazard_no_tier_stores_takes_what_the_rescale_writes(self) -> None:
         decided = self.fixture()
@@ -1032,14 +1110,14 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertEqual(len(set(config.effect_scale_decisions) - self._candidates()), 317)
         self.assertEqual(len(config.effect_scale_decisions), 428)
         self.assertEqual(len(config.hits_decisions), 38)
-        self.assertEqual(len(config.reviewed_exclusions), 81)
+        self.assertEqual(len(config.reviewed_exclusions), 87)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
         self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
         self.assertEqual(release["release_policy"]["hits_decisions"], self.ROOT + "hits-decisions.tsv")
         self.assertEqual(release["release_policy"]["reviewed_exclusions"], self.ROOT + "reviewed-exclusions.tsv")
 
     def test_the_owners_removals_are_all_excluded_and_decided_nowhere_else(self) -> None:
-        """The 16 removals of the paper review, the 2 of the genotype-SD review, the 33 included
+        """The 22 removals of the paper review, the 2 of the genotype-SD review, the 33 included
         joint tests and the 30 with wrong or no directions, another study's data or only significant
         variants (#643)."""
         excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
@@ -1056,7 +1134,7 @@ class CommittedTablesTests(unittest.TestCase):
                     if r["p_value_test"] == "joint_2df"}
         self.assertEqual({(r["owner_decision"], r["decided"]) for r in frozen}, {("remove", "2026-12-27")})
         self.assertEqual(declared - joint, {"GCST90016585", "GCST90016590"})
-        self.assertEqual((len(removals), len(joint)), (18, 33))
+        self.assertEqual((len(removals), len(joint)), (24, 33))
         self.assertLessEqual({"GCST90292553", "GCST90841466"}, removals)
         directions = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/directions.tsv")
                       if r["owner_decision"] in ("remove", "remove_until_settled")}
@@ -1137,7 +1215,7 @@ class CommittedTablesTests(unittest.TestCase):
 
     def test_the_tables_stand_when_the_splice_drops_replaces_and_rescales_published_rows(self) -> None:
         """Nothing the tables derive from moves with the rows this splice changes (#643): a real
-        drop-only Increment of the 81 removals, folded, then the decided rows as the rescale and a
+        drop-only Increment of the 87 removals, folded, then the decided rows as the rescale and a
         replacement write them (the decided scale and counts, a new copy's checksum)."""
         from manifest_generation.emit import IncrementCandidate, emit_increment
         from ogstores import increment
@@ -1181,7 +1259,7 @@ class CommittedTablesTests(unittest.TestCase):
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
         self.assertEqual(totals["tables"], {"effect_scale_decisions": 428, "hits_decisions": 38,
-                                            "reviewed_exclusions": 81})
+                                            "reviewed_exclusions": 87})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
 
