@@ -1960,8 +1960,8 @@ def execute_step(
         increment_resume: An Increment build or completion runs the engine's resume of the
             checkpoint beside its destination (`increment_resume_argv`), not its planned argv.
             `increment_execution` decides it from the start record (#647).
-        increment_start: `(path, record)`: the start record a fresh Increment build or
-            completion writes before its engine launches, so it can checkpoint (#647).
+        increment_start: `(path, record)`: the start record a fresh Increment build,
+            completion or splice writes before its engine launches (#647).
     """
     if store_id is None:
         if bundle is not None:
@@ -2020,8 +2020,10 @@ def execute_step(
             paths.require_unlinked_stage_path(writable, resolved_root)
             paths.require_stage_write_path(writable, resolved_root)
         paths.require_local_stage_links(increment_tmp, resolved_root, writable=True)
-        if (increment_resume or increment_start is not None) and increment.group(2) not in ("build", "complete"):
-            raise ValueError(f"{step.name}: only an Increment's build or completion resumes or records its start")
+        if increment_resume and increment.group(2) not in ("build", "complete"):
+            raise ValueError(f"{step.name}: only an Increment's build or completion resumes")
+        if increment_start is not None and increment.group(2) not in ("build", "complete", "splice"):
+            raise ValueError(f"{step.name}: only an Increment's build, completion or splice records its start")
         if increment_resume and increment_start is not None:
             raise ValueError(f"{step.name}: a resumed Increment step keeps the start record it resumes")
         increment_outputs = _increment_output_paths(

@@ -166,7 +166,12 @@ def _run_increment_steps(
             plan.source_manifest, plan.build_manifest, plan.build_exclusions,
         ):
             if any(os.path.lexists(file) for file in (plan.build_manifest, plan.build_exclusions)):
-                raise IncrementExecutionRefused("the private Increment build manifest or exclusions changed")
+                # Changed, or one of the pair only: a run stopped between writing the two (#647).
+                raise IncrementExecutionRefused(
+                    f"the private Increment build manifest {plan.build_manifest} or exclusions "
+                    f"{plan.build_exclusions} changed, or only one of them was written. Nothing was run, moved or "
+                    f"deleted. {start_afresh_advice(b.store_id, number)}"
+                )
             manifest.materialise_build_manifest(plan.source_manifest, plan.build_manifest, plan.build_exclusions)
 
     def execute(step: run.Step) -> run.StepResult:
@@ -192,8 +197,10 @@ def _run_increment_steps(
 
 #: The Increment steps whose engine checkpoints beside its destination, and so resume (#647).
 CHECKPOINTED: tuple[str, ...] = ("build", "complete")
-#: The steps an interrupted run is judged at before they run again: those, and the check that reads them.
-ATTEMPTED: tuple[str, ...] = (*CHECKPOINTED, "observed-view-check")
+#: The steps that write a start record before their engine launches: those, and the splice.
+STARTED: tuple[str, ...] = (*CHECKPOINTED, "splice")
+#: The steps an interrupted run is judged at before they run again: those, and the check.
+ATTEMPTED: tuple[str, ...] = (*STARTED, "observed-view-check")
 
 
 def _phase(step: run.Step) -> str | None:
@@ -281,7 +288,11 @@ def decide_attempt(
     afresh (`start_afresh_advice`); nothing is moved. A leftover engine
     staging directory (`.<destination>.tmp.*`) is not looked at here.
     The check, which no checkpoint holds, is reused when recorded, and its
-    verdict, when unrecorded, is set aside for it to run again.
+    verdict, when unrecorded, is set aside for it to run again. The splice
+    keeps no checkpoint either: a recorded one is reused, its staged copy
+    checked again by the stage; a staged copy it committed and did not
+    record (the record holds the splice report the stage needs) is set
+    aside, kept, and the splice runs again, the build and completion reused.
     """
     phase = _phase(step)
     if phase not in ATTEMPTED:
@@ -323,6 +334,17 @@ def decide_attempt(
         assert started is not None
         return started
 
+    if phase == "splice":
+        if recorded:
+            held(f"its successful record {record_p}")
+            return Attempt("reuse", f"{step.name}: {record_p} records it", record=record)
+        if os.path.lexists(destination):
+            held(f"the staged copy {destination}, which no successful record names")
+            return Attempt(
+                "run", f"{step.name}: its engine committed {destination} and the run was stopped before its record; "
+                "spliced again", set_aside=(destination,),
+            )
+        return Attempt("run")
     has_checkpoint = os.path.lexists(checkpoint)
     if recorded and not has_checkpoint:
         held(f"its successful record {record_p}")
@@ -393,7 +415,7 @@ def _carry_out(
         _note(attempt.why)
         return result
     start = None
-    if attempt.action == "run" and _phase(step) in CHECKPOINTED:
+    if attempt.action == "run" and _phase(step) in STARTED:
         destination = step.outputs[0]
         start = (increment_start_path(store_id, number, root, str(_phase(step))), {
             "planned_argv": list(step.argv), "destination": str(destination),
@@ -427,10 +449,15 @@ def attempt_leftovers(store_id: str, number: int, root: Path) -> list[Path]:
     for destination in (stores / "observed.opengwasdb", stores / "completed.opengwasdb"):
         candidates += [destination, paths.checkpoint_beside(destination)]
         candidates += sorted(destination.parent.glob(f".{destination.name}.tmp.*"))
+    # The derived build manifest pair goes too: a run stopped between writing the two leaves one (#647).
+    candidates += [work / "analyses.tsv", work / "analyses.exclusions.json"]
     candidates += [work / "admission", work / plan.OBSERVED_VIEW_VERDICT_FILENAME]
-    candidates += [increment_start_path(store_id, number, root, phase) for phase in CHECKPOINTED]
+    # This Increment's staged copy, which its splice's start record names; never another run's.
+    if os.path.lexists(increment_start_path(store_id, number, root, "splice")):
+        candidates.append(paths.partial_store_path(store_id, root))
+    candidates += [increment_start_path(store_id, number, root, phase) for phase in STARTED]
     candidates += [paths.record_path(store_id, f"increment-{name}-{suffix}", root)
-                   for suffix in ("build", "complete", "observed-view-check", "splice-plan")]
+                   for suffix in ("build", "complete", "observed-view-check", "splice-plan", "splice")]
     return [path for path in candidates if os.path.lexists(path)]
 
 
@@ -447,13 +474,18 @@ def start_afresh(store_id: str, number: int | None, *, artifact_root: Path, regi
     chosen = increment.open_increment(b) if number is None else increment.get(b, number)
     if chosen is None or not chosen.is_open:
         raise IncrementExecutionRefused(f"{store_id} has no open Increment to start afresh")
-    for finished in (paths.publication_marker(store_id, root), paths.partial_store_path(store_id, root),
-                     _stage_receipt_path(store_id, chosen.number, root)):
+    for finished in (paths.publication_marker(store_id, root), _stage_receipt_path(store_id, chosen.number, root)):
         if os.path.lexists(finished):
             raise IncrementExecutionRefused(
                 f"{finished} exists: the Increment's stage finished, or its publication is pending. "
                 "Rerun without --start-afresh to finish it. Nothing was moved."
             )
+    partial = paths.partial_store_path(store_id, root)
+    if os.path.lexists(partial) and not os.path.lexists(increment_start_path(store_id, chosen.number, root, "splice")):
+        raise IncrementExecutionRefused(
+            f"{partial} exists, and no start record of this Increment's splice names it: it is another run's "
+            "staged copy, which --start-afresh does not move. Nothing was moved."
+        )
     stamp = run.utc_stamp()
     for path in attempt_leftovers(store_id, chosen.number, root):
         paths.require_unlinked_stage_path(path, root)
@@ -713,7 +745,7 @@ def _preflight(
     store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None,
 ) -> IncrementPreflight:
     staged_publication.refuse_leftovers(
-        store_id, root, IncrementExecutionRefused, action="staging an Increment",
+        store_id, root, IncrementExecutionRefused, action="staging an Increment", partial_judged_by_caller=True,
     )
     if runtime.REQUIRED_FORMAT_VERSION not in {"0.3.0", "0.4.0"}:
         raise IncrementExecutionRefused("the active Stores runtime does not support staged Increment execution")
@@ -734,6 +766,19 @@ def _preflight(
     if initial is None:
         raise IncrementExecutionRefused(f"{store_id} has no single accepted Increment")
     number = initial.number
+    partial = paths.partial_store_path(store_id, root)
+    if os.path.lexists(partial) and os.path.lexists(_stage_receipt_path(store_id, number, root)):
+        raise IncrementExecutionRefused(
+            f"{partial} exists: the staged copy of Increment {increment.directory_name(number)}'s finished stage. "
+            f"`pixi run publish-increment {store_id}` publishes it. Nothing was written."
+        )
+    if os.path.lexists(partial) and not os.path.lexists(increment_start_path(store_id, number, root, "splice")):
+        raise IncrementExecutionRefused(
+            f"{partial} exists: a staged copy no run is publishing, and no start record of this Increment's splice "
+            f"names it. Finish or remove it before staging an Increment for {store_id} (`pixi run release "
+            f"{store_id}` finishes a pending publication; a staged copy a route left is a reflink copy or the "
+            "staged release itself, so look before deleting). Nothing was written."
+        )
     accepted = increment.content_sha256(initial.root)
     plan = plan_increment(b, number, root, source_format=source["format_version"])
     cpra_record = _bind_cpra_source(_require_accepted_content(b, number, accepted), source)
