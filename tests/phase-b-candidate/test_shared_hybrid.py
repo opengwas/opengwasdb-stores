@@ -993,6 +993,9 @@ class SharedHybridIncrementTests(unittest.TestCase):
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_text("pending", encoding="utf-8")
         self.assertEqual(publish("--increment", "1"), (0, ""))
+        # The build's worker count for the run is the publisher's to check: the gate hands it over unchanged.
+        self.assertEqual(publish("--increment", "1", "--build-workers", "32"), (0, ""))
+        self.assertEqual(handed.pop()[3:6], ["1", "--build-workers", "32"])
         self.assertEqual(handed, [["publish-increment", STORE_ID, "--increment", "1", *roots[:4]]])
         marker.unlink()
         # The current tables again: handed over with the publisher's own arguments.

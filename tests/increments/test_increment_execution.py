@@ -205,8 +205,14 @@ class IncrementFixture(unittest.TestCase):
         build["build"]["options"]["variant-reference"] = str(self.artifacts / "variants.tsv")
         build_file.write_text(yaml.safe_dump(build), encoding="utf-8")
 
+    #: The run's `--build-workers`, where a test gives one.
+    build_workers: int | None = None
+
     def stage(self):
-        return stage_increment(STORE_ID, 1, artifact_root=self.artifacts, registry_root=self.registry)
+        if self.build_workers is None:
+            return stage_increment(STORE_ID, 1, artifact_root=self.artifacts, registry_root=self.registry)
+        return stage_increment(STORE_ID, 1, artifact_root=self.artifacts, registry_root=self.registry,
+                               build_workers=self.build_workers)
 
 
 class TestIncrementExecution(IncrementFixture):
@@ -529,6 +535,48 @@ class TestIncrementResume(IncrementFixture):
         self.assertFalse(self.checkpoint.exists())
         self.assertTrue(leftover[0].exists(), "a stopped engine's staging directory is left for its operator")
 
+    def test_a_build_runs_at_the_workers_given_for_the_run_and_resumes_at_another(self) -> None:
+        """An Increment's build may run at another `--n-workers` than the published build's, given for the run:
+        a resumed run may give another, its Step Record keeps the count used, and publication holds every
+        other argument exactly."""
+        from ogstores import increment_publication
+        from ogstores.increment_plan import plan_increment
+
+        build_file = self.bundle_root / "build.yaml"
+        build = yaml.safe_load(build_file.read_text(encoding="utf-8"))
+        build["build"]["options"]["n-workers"] = 10
+        build_file.write_text(yaml.safe_dump(build), encoding="utf-8")
+        accepted = {p: p.read_bytes() for p in self.bundle_root.rglob("*") if p.is_file()}
+        self.build_workers = 3
+        self.kill_at("build-hybrid", "staged")
+        self.build_workers = 32
+        receipt = self.stage()
+        self.assertEqual(receipt.status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "build-hybrid --resume", "complete-hybrid", "splice-release"])
+        record = run.read_record(Path(receipt.records[0].record_path))
+        self.assertEqual(record["argv"], [*record["planned_argv"], "--resume"])
+        self.assertEqual(record["argv"][record["argv"].index("--n-workers") + 1], "32")
+        published = plan_increment(bundle.load(STORE_ID, registry_root=self.registry), 1, self.artifacts,
+                                   source_format="0.3.1").steps[0].argv
+        self.assertEqual(published[published.index("--n-workers") + 1], "10")
+        self.assertEqual({p: p.read_bytes() for p in self.bundle_root.rglob("*") if p.is_file()}, accepted)
+        self.check_publication_gate(receipt)
+        # Publication still refuses any other change to the build, and a count beside another step.
+        b = bundle.load(STORE_ID, registry_root=self.registry)
+        records = {Path(r.record_path).stem: run.read_record(Path(r.record_path)) for r in receipt.records}
+        argv = [*record["argv"]]
+        argv[argv.index("--variant-reference") + 1] = str(self.artifacts / "other-variants.tsv")
+        complete = records["increment-0001-complete"]
+        for name, altered_record in (
+            ("increment-0001-build", {**record, "argv": argv}),
+            ("increment-0001-complete", {**complete, "argv": [*complete["argv"], "--n-workers", "32"]}),
+        ):
+            with self.subTest(name=name):
+                altered = {**records, name: altered_record}
+                with self.assertRaisesRegex(increment_publication.IncrementPublicationRefused, "differs from its plan"):
+                    increment_publication._check_recorded_steps(
+                        b, increment.get(b, 1), self.artifacts, "0.3.1", altered, altered["increment-0001-splice"])
+
     def test_a_checkpoint_the_engine_cannot_resume_names_the_way_to_start_afresh(self) -> None:
         from ogstores import publish_increment
 
@@ -593,10 +641,11 @@ class TestIncrementResume(IncrementFixture):
                 with self.assertRaisesRegex(increment_publication.IncrementPublicationRefused, "differs from its plan"):
                     increment_publication._check_recorded_steps(
                         b, increment.get(b, 1), self.artifacts, "0.3.1", altered, altered["increment-0001-splice"])
-        # The resume command is accepted only from a record whose own plan is this one.
+        # The resume command is accepted only from a record whose own plan is this one, but for a build's
+        # worker count, which a run gives (opengwasdb-stores-643).
         build = records["increment-0001-build"]
         resumed = {**build, "argv": [*build["planned_argv"], "--resume"],
-                   "planned_argv": [*build["planned_argv"], "--n-workers", "8"]}
+                   "planned_argv": [*build["planned_argv"], "--on-rsid-conflict", "keep"]}
         altered = {**records, "increment-0001-build": resumed}
         with self.assertRaisesRegex(increment_publication.IncrementPublicationRefused, "Recorded plan"):
             increment_publication._check_recorded_steps(

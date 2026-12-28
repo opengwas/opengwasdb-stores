@@ -1154,6 +1154,8 @@ Run the same `pixi run publish-increment` command again. Before an Increment's b
 - **A committed destination with no successful record:** the engine finished and the run was stopped before writing the record. The step is recorded from the start record, and a checkpoint the engine had not yet removed is set aside.
 - **A missing, unreadable or mismatched start record:** the run refuses, names why, and moves nothing. Mismatched means another plan, engine or accepted content.
 
+**The build's worker count.** `--build-workers N` runs the Increment's `build-hybrid` at `--n-workers N` for this run, in place of the published build's (OGS-00011's `build.yaml` sets 10, chosen for all 3,317 studies). Only that value may differ: every other argument is held to the published build's as before, and neither the accepted Increment nor `build.yaml` changes. The Step Record keeps the count used. A resumed run may give another count, or none, because the engine leaves `n_workers` out of a resumed build's parameter comparison. The dry run prints the build at the count given. Publication compares each recorded build with its plan except for that one value (`increment_plan.same_but_build_workers`); a count beside any other step is a difference.
+
 A leftover `.<destination>.tmp.*` staging directory and a lock file no process holds don't stop the run. The staging directory is left in place for the operator to delete.
 
 The splice keeps no checkpoint, and writes a start record too (`splice.started.json`). The table lists every moment a run of `publish-increment` can die, from the first file it writes to the removal of the publication marker, what each leaves, and what the same command does next. "Afresh" means it refuses, moving nothing, and names `--start-afresh`.

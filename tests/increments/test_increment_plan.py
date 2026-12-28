@@ -12,7 +12,9 @@ from pathlib import Path
 import yaml
 
 from ogstores import bundle, increment, paths, run
-from ogstores.increment_plan import IncrementPlan, declared_increment_references, plan_increment
+from ogstores.increment_plan import (
+    IncrementPlan, declared_increment_references, plan_increment, same_but_build_workers,
+)
 from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SHA, TABLE
 from test_increments import (
     SOURCE_RECORD, STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment, write_mixed_increment,
@@ -109,6 +111,48 @@ class TestIncrementPlan(unittest.TestCase):
         (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).write_bytes(data if table is None else table)
         self.recipe[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(data).hexdigest()}
         self.write_recipe()
+
+    def test_an_increments_build_may_run_at_the_workers_given_for_the_run(self) -> None:
+        """Only the build's `--n-workers` follows a count given for the run; every other argument of every
+        step, and the Bundle, stay as published, and the plan's comparison ignores that count alone."""
+        self.recipe["build"]["options"]["n-workers"] = 10
+        self.write_recipe()
+        accept(write_increment(self.bundle_root, drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}]))
+        before = {path: path.read_bytes() for path in self.registry.rglob("*") if path.is_file()}
+        published = self.plan()
+        ordinary = published.steps[0]
+        self.assertEqual(ordinary.argv[ordinary.argv.index("--n-workers") + 1], "10")
+        for workers in (32, 1):
+            with self.subTest(workers=workers):
+                planned = plan_increment(self.load(), 1, self.artifacts, source_format="0.3.0", build_workers=workers)
+                build = planned.steps[0]
+                self.assertEqual(build.argv[build.argv.index("--n-workers") + 1], str(workers))
+                self.assertEqual(build.argv.count("--n-workers"), 1)
+                self.assertTrue(same_but_build_workers(build.argv, ordinary.argv))
+                self.assertNotEqual(build.argv, ordinary.argv)
+                self.assertEqual([s.argv for s in planned.steps[1:]], [s.argv for s in published.steps[1:]])
+                self.assertEqual(planned.splice_plan_argv, published.splice_plan_argv)
+        self.assertEqual(plan_increment(self.load(), 1, self.artifacts, source_format="0.3.0", build_workers=None).steps,
+                         published.steps)
+        # Any other difference is a difference: another argument, or a count beside another step's command.
+        changed = [*ordinary.argv]
+        changed[changed.index("--on-rsid-conflict") + 1] = "keep"
+        self.assertFalse(same_but_build_workers(changed, ordinary.argv))
+        complete = published.steps[1].argv
+        self.assertFalse(same_but_build_workers([*complete, "--n-workers", "3"], complete))
+        for bad in (0, -4):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "build workers"):
+                plan_increment(self.load(), 1, self.artifacts, source_format="0.3.0", build_workers=bad)
+        # A published build that named no count is given one only for the run.
+        del self.recipe["build"]["options"]["n-workers"]
+        self.write_recipe()
+        bare = self.plan().steps[0]
+        given = plan_increment(self.load(), 1, self.artifacts, source_format="0.3.0", build_workers=32).steps[0]
+        self.assertEqual(given.argv, [*bare.argv, "--n-workers", "32"])
+        self.assertTrue(same_but_build_workers(given.argv, bare.argv))
+        self.recipe["build"]["options"]["n-workers"] = 10
+        self.write_recipe()
+        self.assertEqual({path: path.read_bytes() for path in self.registry.rglob("*") if path.is_file()}, before)
 
     def test_a_replacement_is_planned_apart_from_the_drops(self) -> None:
         shutil.rmtree(self.bundle_root)

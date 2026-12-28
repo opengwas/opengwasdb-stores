@@ -142,13 +142,14 @@ def _prepared_handoff(
     return accepted, record
 
 
-def _dry_run(store_id: str, number: int | None, root: Path, registry: Path) -> None:
+def _dry_run(store_id: str, number: int | None, root: Path, registry: Path, build_workers: int | None = None) -> None:
     marker_path = paths.publication_marker(store_id, root)
     if os.path.lexists(marker_path):
         raise IncrementExecutionRefused(
             f"{store_id} has an interrupted publication at {marker_path}. Rerun without --dry-run to recover it."
         )
-    ready = preflight_increment(store_id, number, artifact_root=root, registry_root=registry)
+    ready = preflight_increment(store_id, number, artifact_root=root, registry_root=registry,
+                                build_workers=build_workers)
     name = increment.directory_name(ready.number)
     print(f"publish-increment: {store_id} Increment {name} on {ready.source['release_id']}")
     for step in ready.plan.steps[:-1]:
@@ -168,7 +169,7 @@ def _dry_run(store_id: str, number: int | None, root: Path, registry: Path) -> N
 
 def _publish(
     store_id: str, number: int | None, root: Path, registry: Path, private: release.ReleaseLocks,
-    held: dict[str, str] | None = None,
+    held: dict[str, str] | None = None, build_workers: int | None = None,
 ) -> None:
     from ogstores.increment_publication import publish_increment
 
@@ -190,6 +191,7 @@ def _publish(
     if prepared is None:
         receipt = stage_increment(
             store_id, number, artifact_root=root, registry_root=registry, held_increment_lock=private,
+            build_workers=build_workers,
         )
         accepted, splice = receipt.accepted_content_sha256, receipt.records[-1].to_dict()
     else:
@@ -214,6 +216,12 @@ def _held(values: list[str]) -> dict[str, str]:
     return held
 
 
+def _workers(value: str) -> int:
+    if not value.isascii() or not value.isdigit() or not 1 <= int(value) <= 4096:
+        raise argparse.ArgumentTypeError("the build's worker count must be a whole number from 1")
+    return int(value)
+
+
 def _increment_number(value: str) -> int:
     if not value.isascii() or not value.isdigit() or len(value) > 4 or not 1 <= int(value) <= 9999:
         raise argparse.ArgumentTypeError("the Increment number must be in 1..9999")
@@ -231,6 +239,11 @@ def main(argv: list[str] | None = None) -> int:
         "--start-afresh", action="store_true",
         help="set the Increment's interrupted build, completion and check aside, kept, and build again (#647)",
     )
+    parser.add_argument(
+        "--build-workers", type=_workers, metavar="N",
+        help="run the Increment's build-hybrid at --n-workers N for this run, in place of the published build's; "
+             "every other argument stays the published build's, and the Step Record keeps the count used",
+    )
     parser.add_argument("--artifact-root", type=Path, default=os.environ.get(paths.ARTIFACT_ROOT_ENV_VAR))
     parser.add_argument("--registry-root", type=Path, default=os.environ.get(run.STAGED_REGISTRY_ROOT_ENV))
     parser.add_argument("--hold", action="append", default=[], metavar="PATH=SHA256",
@@ -247,13 +260,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.dry_run and args.start_afresh:
             raise ValueError("--start-afresh moves what an interrupted run left, so it does not take --dry-run")
         if args.dry_run:
-            _dry_run(args.store_id, args.increment, root, registry)
+            _dry_run(args.store_id, args.increment, root, registry, args.build_workers)
         else:
             with increment_lock(args.store_id, root, registry) as private:
                 number = args.increment
                 if args.start_afresh:
                     number = start_afresh(args.store_id, number, artifact_root=root, registry_root=registry)
-                _publish(args.store_id, number, root, registry, private, _held(args.hold))
+                _publish(args.store_id, number, root, registry, private, _held(args.hold), args.build_workers)
     except (ValueError, OSError, register.RegisterError, run.StepExecutionError, runtime.RuntimeGuardError,
             engine.EnginePinError, release.ReleaseInProgressError) as exc:
         print(f"publish-increment: {exc}", file=sys.stderr)
