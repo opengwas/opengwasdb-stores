@@ -170,6 +170,8 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
                 "source_metadata_table": str(self.root / "table.tsv"),
                 "acquisition_manifest": str(self.root / "manifest.tsv"),
             }
+            # The collection's licence table (#647): a path relative to the repository root.
+            document["source_collection"]["licences"] = "resources/annotations/licences/gwas-catalog-ssf.tsv"
             document["selection"] = {"analyses": ["GCST1", "GCST2"]}
             document["defaults"].update(
                 source_genome_build="GRCh38",
@@ -201,6 +203,9 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
         self.assertEqual(config.connectors.source_metadata_table, self.root / "table.tsv")
         self.assertEqual(config.selection.analyses, ("GCST1", "GCST2"))
         self.assertEqual(config.defaults["license"], "EBI GWAS Catalog terms of use")
+        self.assertEqual(config.licences_path.relative_to(config.licences_path.parents[3]),
+                         Path("resources/annotations/licences/gwas-catalog-ssf.tsv"))
+        self.assertEqual(self.load(lambda document: None).licences_path, None)
         self.assertEqual(config.maf_threshold, "0.005")
         self.assertEqual(config.info_score_threshold, "0.8")
         self.assertTrue(config.require_maf_filtered)

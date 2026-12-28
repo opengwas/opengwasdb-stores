@@ -33,6 +33,10 @@ notes: >
 
 source_collection:
   source_collection_id: opengwas-ieu-ab
+  # Each study's licence (#647): every new row's `license` is written from this
+  # table (OpenGWAS-owner-permission for all), and a study with no row is
+  # refused before it is resolved. resources/annotations/licences/README.md.
+  licences: resources/annotations/licences/opengwas-ieu-ab.tsv
   inventory:
     snapshot_id: opengwas-ieu-ab-180c58d24d29
     directory: resources/inventories

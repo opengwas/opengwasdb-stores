@@ -250,6 +250,22 @@ class SharedHybridIncrementTests(unittest.TestCase):
 
     # -- seam 1 ------------------------------------------------------------------------------
 
+    def test_a_shared_increment_needs_a_licence_only_for_the_rows_each_collection_takes(self) -> None:
+        """Each collection's licence table is checked against its share of the roster, not its inventory (#647)."""
+        own = sibling.write_licence_table(self.fixture.config_path, self.fixture.root / "licences", "gwas-catalog-ssf",
+                                          {"GCST90000004": "CC0-1.0", "GCST90000005": "CC-BY-NC-ND-4.0"})
+        _declare_on_bundle(self.bundle_dir, self.fixture.config_path)
+        sibling.write_licence_table(self.legacy_config, own.parent, LEGACY, {"ieu-a-1": "OpenGWAS-owner-permission"})
+        roster = (*self.ADDED, "ieu-a-1", "ieu-a-2")
+        self.assertRefused(self.shared(roster), "ieu-a-2: 1 studies have no row in the licence table")
+        sibling.write_licence_table(self.legacy_config, own.parent, LEGACY,
+                                    {"ieu-a-1": "OpenGWAS-owner-permission", "ieu-a-2": "OpenGWAS-owner-permission"})
+        result = self.shared(roster)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = {r["analysis_id"]: r["license"] for r in _read_tsv(self.increment_dir() / "analyses.tsv")}
+        self.assertEqual(rows, {"GCST90000004": "CC0-1.0", "GCST90000005": "CC-BY-NC-ND-4.0",
+                                "ieu-a-1": "OpenGWAS-owner-permission", "ieu-a-2": "OpenGWAS-owner-permission"})
+
     def test_two_collections_are_generated_into_one_increment_each_row_naming_its_own(self) -> None:
         roster = (*self.ADDED, "ieu-a-1", "ieu-a-2")
         result = self.shared(roster, "--require-added", "ieu-a-1")
@@ -1251,6 +1267,7 @@ class SharedPolicyCoverageTests(unittest.TestCase):
         "cores": "run", "min_free_gb": "run", "work_root": "run", "required_resource_ids": "preflight's checklist",
         "resolver": "the build: moves only under a reviewed comparison (ADR 0045 §1)",
         "shared_hybrid": "the declaration itself", "redistribution": "the collection's terms (ADR 0046 §6)",
+        "licences_path": "each study's licence, written into its row's license; it admits nothing (#647)",
     }
 
     def setUp(self) -> None:

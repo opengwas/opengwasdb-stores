@@ -307,6 +307,10 @@ repair-source = { cmd = "python3 -m manifest_generation.source_repair" }
 # Reads and writes files only. resources/generators/opengwas-legacy-eur-hybrid/README.md.
 opengwas-legacy = { cmd = "python3 -m manifest_generation.providers.opengwas.legacy" }
 concordance-sample = { cmd = "python3 -m manifest_generation.sample_concordance" }
+# Each study's licence (#647). Refresh the GWAS Catalog's table from the Catalog, gently and
+# resumably (`--work <dir>`); list what a commercial-safe copy of each Store would leave out.
+licences-refresh = { cmd = "python3 -m manifest_generation.providers.gwas_catalog.licences" }
+licences-left-out = { cmd = "python3 -m ogstores.licences" }
 
 [feature.dev.tasks]
 test = { cmd = "python3 tests/run_all_tests.py" }

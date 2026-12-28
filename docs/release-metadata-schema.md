@@ -338,7 +338,7 @@ rows, was tolerated by name until #478 re-emitted it with CURIEs.
 | `checksum_algorithm` | Yes | Algorithm used for `checksum`, for example `sha256`. |
 | `size_bytes` | No | File size in bytes. |
 | `source_genome_build` | Yes | Genome build of source coordinates for this Analysis. |
-| `license` | Yes | Licence or usage terms after applying source defaults and row overrides. Attribution Metadata: carried into the built store, since a store that cannot be legally used or cited has failed self-containment even when its statistics are perfectly interpretable. |
+| `license` | Yes | Licence or usage terms after applying source defaults and row overrides. Where the release config names a Licence Table (`source_collection.licences`, #647), it is the study's licence identifier from that table, such as `CC0-1.0` or `EMBL-EBI-Terms-of-Use` (`resources/annotations/licences/terms.tsv`). Attribution Metadata: carried into the built store, since a store that cannot be legally used or cited has failed self-containment even when its statistics are perfectly interpretable. |
 | `publication_doi` | No | DOI for compact bibliographic provenance. |
 | `publication_pmid` | No | PMID for compact bibliographic provenance. |
 | `consortium` | No | Consortium or provider label when DOI/PMID is not enough for provenance. |
