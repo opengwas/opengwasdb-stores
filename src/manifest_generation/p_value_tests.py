@@ -36,6 +36,7 @@ Analysis whose Top Hits by beta/SE and by P disagree, and admits it.
 from __future__ import annotations
 
 import csv
+import math
 import re
 from collections.abc import Callable
 from typing import Any
@@ -58,7 +59,9 @@ __all__ = [
     "read_direction_checks",
     "read_scale_screen",
     "EFFECT_SCALE_DECISION_COLUMNS",
+    "EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS",
     "EFFECT_SCALE_DECISION_SCALES",
+    "DECLARED_STANDARDISED",
     "EffectScaleDecision",
     "HITS_DECISION_COLUMNS",
     "REVIEWED_EXCLUSION_COLUMNS",
@@ -92,6 +95,14 @@ CASE_COUNT_OVERRIDE_COLUMNS: tuple[str, ...] = ("analysis_id", "n_cases", "reaso
 EFFECT_SCALE_DECISION_COLUMNS: tuple[str, ...] = (
     "analysis_id", "scale", "repair", "n_cases", "n_controls", "source", "reason",
 )
+#: Columns a decisions table may add after ``reason``, in this order (#647): ``original_sd_method``
+#: ``declared_standardised`` for a source already per SD of the trait, which is built so, nothing
+#: estimated or divided, and ``implied_sd``, the SD its SEs imply that the reviewer accepts, needed
+#: where the screen's measurement for its bytes is outside `DECLARED_SD_BAND`
+#: (``candidate_workflow.scale_verdict_refusal``). A table without them is read as blank.
+EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS: tuple[str, ...] = ("original_sd_method", "implied_sd")
+#: The one method a decision may declare: the source's effects are per SD of the trait already.
+DECLARED_STANDARDISED = "declared_standardised"
 #: The Stored Effect Scales a decision may name (opengwasdb ``StoredEffectScale``).
 EFFECT_SCALE_DECISION_SCALES: tuple[str, ...] = ("sd", "log_or", "log_hazard")
 #: The repairs that convert a source to log odds, from its case fraction: the decision
@@ -178,6 +189,9 @@ class ScaleScreen:
     #: or ``untested``, and why; blank where the screen predates the check.
     n_status: str = ""
     n_reason: str = ""
+    #: The SD the file's SEs imply under the recorded total, ``median(SE * sqrt(2p(1-p) N))``: the
+    #: estimate the build's source-MAF tier would divide by. Blank where the screen measured none.
+    implied_sd: str = ""
 
 
 @dataclass(frozen=True)
@@ -205,6 +219,14 @@ class EffectScaleDecision:
     n_controls: str
     source: str
     reason: str
+    #: ``declared_standardised`` where the source's effects are per SD of the trait already (#647).
+    original_sd_method: str = ""
+    #: The implied SD the reviewer accepts for a declared row, where the screen's is far from 1.
+    implied_sd: str = ""
+
+    @property
+    def declared_standardised(self) -> bool:
+        return self.original_sd_method == DECLARED_STANDARDISED
 
     @property
     def counts(self) -> tuple[str, str] | None:
@@ -228,7 +250,8 @@ def read_case_count_overrides(path: Path | None) -> dict[str, ReviewedValue]:
 
 def read_effect_scale_decisions(path: Path | None) -> dict[str, EffectScaleDecision]:
     """``analysis_id -> EffectScaleDecision``, or ``{}`` when the release names no table."""
-    return _read_rows(path, EFFECT_SCALE_DECISION_COLUMNS, "effect scale decision", _effect_scale_decision)
+    return _read_rows(path, EFFECT_SCALE_DECISION_COLUMNS, "effect scale decision", _effect_scale_decision,
+                      optional=EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS)
 
 
 def read_hits_decisions(path: Path | None) -> dict[str, ReviewedValue]:
@@ -420,7 +443,8 @@ def read_scale_screen(path: Path | None) -> dict[str, ScaleScreen]:
             if analysis_id in found:
                 raise ReviewedTableError(f"{path}:{number}: duplicate analysis_id {analysis_id!r}")
             found[analysis_id] = ScaleScreen(cells["checksum"], cells["declared_scale"], cells["measured_status"],
-                                             (row.get("n_status") or "").strip(), (row.get("n_reason") or "").strip())
+                                             (row.get("n_status") or "").strip(), (row.get("n_reason") or "").strip(),
+                                             (row.get("implied_sd") or "").strip())
     return found
 
 
@@ -436,7 +460,8 @@ def _effect_scale_decision(cells: dict[str, str]) -> EffectScaleDecision:
 
     repairs = list(REPAIRS)
 
-    decision = EffectScaleDecision(**{name: cells[name] for name in EFFECT_SCALE_DECISION_COLUMNS[1:]})
+    decision = EffectScaleDecision(**{name: cells[name] for name in
+                                      (*EFFECT_SCALE_DECISION_COLUMNS[1:], *EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS)})
     if decision.scale not in EFFECT_SCALE_DECISION_SCALES:
         raise ValueError(
             f"scale must be one of {', '.join(EFFECT_SCALE_DECISION_SCALES)}, not {decision.scale!r}"
@@ -451,6 +476,26 @@ def _effect_scale_decision(cells: dict[str, str]) -> EffectScaleDecision:
         _case_count(decision.n_cases)
         if not re.fullmatch(r"[1-9][0-9]*", decision.n_controls):
             raise ValueError(f"n_controls must be a positive whole number, not {decision.n_controls!r}")
+    if decision.original_sd_method not in ("", DECLARED_STANDARDISED):
+        raise ValueError(f"original_sd_method must be blank or {DECLARED_STANDARDISED}, not "
+                         f"{decision.original_sd_method!r}")
+    if decision.declared_standardised:
+        # The source's own effects are per SD of the trait (#647): nothing converts them, and nothing
+        # divides them by an SD estimated from their SEs.
+        if decision.scale != "sd":
+            raise ValueError(f"{DECLARED_STANDARDISED} says the effects are already per SD of the trait, so its "
+                             f"scale is sd, not {decision.scale!r}")
+        if decision.repair or decision.n_cases:
+            raise ValueError(f"{DECLARED_STANDARDISED} names no repair and no counts: the source is built as it is")
+    if decision.implied_sd:
+        if not decision.declared_standardised:
+            raise ValueError(f"implied_sd is stated only beside {DECLARED_STANDARDISED}")
+        try:
+            implied = float(decision.implied_sd)
+        except ValueError:
+            implied = math.nan
+        if not (math.isfinite(implied) and implied > 0):
+            raise ValueError(f"implied_sd must be a positive number, not {decision.implied_sd!r}")
     if decision.repair == "z_to_beta":
         # Per SD of the trait, estimated from Z, frequency and n (ADR 0046 §9): no counts enter it.
         if decision.scale != "sd":
@@ -478,25 +523,33 @@ def _read(
 
 
 def _read_rows(
-    path: Path | None, columns: tuple[str, ...], what: str, check: Callable[[dict[str, str]], Any]
+    path: Path | None, columns: tuple[str, ...], what: str, check: Callable[[dict[str, str]], Any],
+    *, optional: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Every reviewed table's rules: exact headers, one row per non-empty ``analysis_id``,
-    a non-empty ``reason`` (the last column), and ``check`` on the stripped cells."""
+    a non-empty ``reason`` (the last of ``columns``), and ``check`` on the stripped cells.
+    ``optional`` columns may follow, all of them in order; a table without them reads them blank."""
     if path is None:
         return {}
     if not path.is_file():
         raise ReviewedTableError(f"{what} table not found: {path}")
     found: dict[str, Any] = {}
+    reason = columns[-1]
     with path.open(newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh, delimiter="\t")
-        if reader.fieldnames != list(columns):
-            raise ReviewedTableError(f"{path}: expected exact TSV headers {columns!r}")
+        if reader.fieldnames == [*columns, *optional]:
+            columns = (*columns, *optional)
+        elif reader.fieldnames != list(columns):
+            raise ReviewedTableError(
+                f"{path}: expected exact TSV headers {columns!r}"
+                + (f", optionally followed by {optional!r}" if optional else ""))
         for number, row in enumerate(reader, 2):
             if None in row or any(value is None for value in row.values()):
                 raise ReviewedTableError(f"{path}:{number}: malformed {what} row")
             cells = {name: row[name].strip() for name in columns}
+            cells.update({name: "" for name in optional if name not in cells})
             analysis_id = cells["analysis_id"]
-            if not analysis_id or not cells[columns[-1]]:
+            if not analysis_id or not cells[reason]:
                 raise ReviewedTableError(
                     f"{path}:{number}: analysis_id and reason must be non-empty"
                 )

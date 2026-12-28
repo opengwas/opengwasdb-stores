@@ -112,6 +112,8 @@ from manifest_generation.source_inventory import (
     duplicate_content_groups,
 )
 from manifest_generation.p_value_tests import (
+    DECLARED_STANDARDISED,
+    EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS,
     AncestryAdmission,
     DirectionCheck,
     EffectScaleDecision,
@@ -765,6 +767,15 @@ def decided_tier(analysis_id: str, tier: Any, config: "CandidateConfiguration") 
     ``rescale-effects`` writes for it: that scale on both sides, ``binary_trait`` and
     ``case_control``. An SD scale no tier stores, or a scale two distinct tiers store, is refused."""
     decision = config.effect_scale_decisions.get(analysis_id)
+    if decision is not None and decision.declared_standardised:
+        # The source's effects are per SD of the trait as it gives them (#647): its own unit is SD, and
+        # an SD estimated from its SEs, inflated by genomic control, would divide them again.
+        return MethodTier(
+            study_design=tier.study_design if tier is not None else "",
+            stored_effect_scale="sd", original_effect_scale="sd",
+            original_sd_method=DECLARED_STANDARDISED,
+            sample_size_kind=tier.sample_size_kind if tier is not None else "total",
+        )
     if decision is not None and decision.repair in STANDARDISED_REPAIRS:
         # Already per SD of the trait: an estimated SD would divide them again. The source's own
         # unit is recorded as it was, and the repair record says the conversion made it SD units.
@@ -1849,6 +1860,8 @@ def scale_verdict_refusal(
     """
     analysis_id = row.analysis_id
     decision = config.effect_scale_decisions.get(analysis_id)
+    if decision is not None and decision.declared_standardised:
+        return declared_sd_refusal(row, decision, config)
     if decision is not None and decision.scale == declared_scale:
         return ""
     if published.get(analysis_id) == (row.sha256, declared_scale):
@@ -1871,6 +1884,73 @@ def scale_verdict_refusal(
         "and no release_policy.effect_scale_decisions row decides it. Screen it, or record the reviewed "
         "scale (ADR 0046 §9)"
     )
+
+
+#: The implied SD a source already per SD of the trait may show without its evidence stated: the
+#: screen's own band for an implied SD that fits the SD its scale predicts (``LINEAR_RATIO``), here 1.
+#: Inside it the SEs agree with SD units as closely as the screen asks of any scale; outside it they
+#: say something else moved them (genomic control, a sample size per variant below the total) or
+#: that the effects are not per SD, and only a reviewer who has read the evidence can tell which.
+DECLARED_SD_BAND: tuple[float, float] = (0.9, 1.1)
+#: How closely a stated ``implied_sd`` must agree with the screen's measurement: a value read off it
+#: to two or three figures, not another file's.
+DECLARED_SD_AGREEMENT = 0.01
+
+
+def declared_sd_refusal(row: SourceInventoryRow, decision: Any, config: CandidateConfiguration) -> str:
+    """Why ``row``, declared already per SD of the trait, may not be resolved so, or ``""`` (#647).
+
+    Its effects are stored as the source gives them, so a wrong declaration is caught here, where it can
+    be: the effect-scale screen must have measured the implied SD of these bytes. Inside
+    `DECLARED_SD_BAND` that is enough; outside it the row must state the implied SD it accepts
+    (``implied_sd``), agreeing with the screen's to `DECLARED_SD_AGREEMENT`, so a reviewer has seen it
+    and a different file is reviewed again.
+    """
+    analysis_id = row.analysis_id
+    screened = config.effect_scale_screen.get(analysis_id)
+    where = "release_policy.effect_scale_decisions declares it already per SD of the trait (declared_standardised)"
+    if screened is None or screened.checksum != row.sha256:
+        found = ("the effect-scale screen has no row for it" if screened is None
+                 else f"the screen read other bytes ({screened.checksum}), not {row.sha256}")
+        return f"{analysis_id}: {where}, but {found}; screen these bytes, which a declaration is checked against"
+    try:
+        implied = float(screened.implied_sd)
+    except ValueError:
+        implied = math.nan
+    if not (math.isfinite(implied) and implied > 0):
+        return (f"{analysis_id}: {where}, but the effect-scale screen measured no implied SD for its bytes"
+                + (f" ({screened.implied_sd!r})" if screened.implied_sd else "") + ", so the declaration cannot be checked")
+    # The screen measures at the recorded total (it never reads sample_size_overrides); the SD a build
+    # would divide by is under the total the run uses, and moves with its square root.
+    recorded = _number_or_nan(row.sample_size)
+    override = config.sample_size_overrides.get(analysis_id)
+    total = _number_or_nan(override.sample_size) if override is not None else recorded
+    if override is not None:
+        if not (recorded > 0 and total > 0):
+            return (f"{analysis_id}: {where}, but its recorded total {row.sample_size!r} or reviewed total "
+                    f"{override.sample_size!r} is not a positive number, so the screen's implied SD cannot be "
+                    "carried to the total the run uses")
+        implied *= math.sqrt(total / recorded)
+    shown = f"{implied:.4g}"
+    at = f" at the total {total:g}" if override is not None else ""
+    low, high = DECLARED_SD_BAND
+    if low < implied < high:
+        return ""
+    if not decision.implied_sd:
+        return (f"{analysis_id}: {where}, but its SEs give an implied SD {shown}{at}, outside "
+                f"({low:g}, {high:g}): state the evidence that its effects are per SD despite that in the row's "
+                "reason, and state it in implied_sd, the value the reviewer accepts (#647)")
+    if abs(float(decision.implied_sd) / implied - 1) > DECLARED_SD_AGREEMENT:
+        return (f"{analysis_id}: {where}; its row states implied_sd {decision.implied_sd}, but the screen measured "
+                f"{shown} for its bytes{at}: review it again for these bytes (#647)")
+    return ""
+
+
+def _number_or_nan(cell: str) -> float:
+    try:
+        return float(cell)
+    except ValueError:
+        return math.nan
 
 
 def sample_size_refusal(
@@ -3474,6 +3554,16 @@ def _value(found: Any) -> dict[str, str]:
     return {"source": found.value, "reason": found.reason}
 
 
+def _decision(found: EffectScaleDecision) -> dict[str, str]:
+    """An effect-scale decision as the contract records it: its optional columns (#647) only when
+    given, so every receipt made before they existed still records exactly what its decisions say."""
+    entry = asdict(found)
+    for name in EFFECT_SCALE_DECISION_OPTIONAL_COLUMNS:
+        if not entry[name]:
+            del entry[name]
+    return entry
+
+
 def _sample_size_flags(config: "CandidateConfiguration") -> Mapping[str, Any] | None:
     """The screen's n flags, by the bytes it read: only for a screen that carries n verdicts at all."""
     screen = config.effect_scale_screen
@@ -3489,7 +3579,7 @@ def _sample_size_flags(config: "CandidateConfiguration") -> Mapping[str, Any] | 
 #: or in :data:`OUTSIDE_ROW_DECISIONS`; a test refuses one in neither.
 ROW_DECISION_TABLES: Mapping[str, RowDecisionTable] = {
     "reviewed_exclusions": _table("reviewed_exclusions", _value, always=True),
-    "effect_scale_decisions": _table("effect_scale_decisions", asdict, always=True),
+    "effect_scale_decisions": _table("effect_scale_decisions", _decision, always=True),
     "hits_decisions": _table("hits_decisions", _value, always=True),
     "direction_checks": _table("direction_checks", asdict, always=True),
     # opengwasdb#579, #371: recorded in this shape before they joined the list.
@@ -5104,6 +5194,13 @@ def _sd_row(
     if status == "skipped":
         row["status"] = "skipped"
         row["sd_notes"] = f"skipped: {reason or 'unspecified'}"
+        decision = config.effect_scale_decisions.get(outcome.analysis_id)
+        if decision is not None and decision.declared_standardised:
+            # Who declared it, and what its SEs imply, so a reader never takes the cells for an estimate (#647).
+            low, high = DECLARED_SD_BAND
+            implied = decision.implied_sd or f"an SD within ({low:g}, {high:g})"
+            row["sd_notes"] = (f"already per SD of the trait, as release_policy.effect_scale_decisions declares "
+                               f"({decision.source}); its SEs imply {implied}, which nothing divides by")
         return row
     row["status"] = "failed"
     row["sd_notes"] = f"unavailable: {reason or 'unspecified'}"

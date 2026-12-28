@@ -1591,6 +1591,21 @@ class LegacyReviewedRowsTests(unittest.TestCase):
                       self.config.read_text(encoding="utf-8"))
         self.place()  # placing again names it once
         self.assertEqual(self.config.read_text(encoding="utf-8").count("effect_scale_decisions:"), 1)
+        # A later folder's rows that say a study is already per SD (#647) carry the optional columns; the
+        # placed table carries them for every row, blank where a folder had none.
+        later = Path(self._tmp.name) / "already-per-sd"
+        later.mkdir()
+        (later / "effect-scale-decisions.tsv").write_text(
+            "analysis_id\tscale\trepair\tn_cases\tn_controls\tsource\treason\toriginal_sd_method\timplied_sd\n"
+            "ieu-a-2\tsd\t\t\t\tPMID 25673413\tinverse-normal residuals\tdeclared_standardised\t1.52\n", encoding="utf-8")
+        from manifest_generation.providers.opengwas.legacy_inputs import place_reviewed_rows
+
+        place_reviewed_rows([self.origin, later], self.generator, ("ieu-a-1", "ieu-a-2"), config=self.config,
+                            screen=({"analysis_id": "ieu-a-1", "declared_scale": "sd", "status": "pass"},))
+        self.assertEqual((self.generator / "effect-scale-decisions.tsv").read_text(encoding="utf-8"),
+                         "analysis_id\tscale\trepair\tn_cases\tn_controls\tsource\treason\toriginal_sd_method\timplied_sd\n"
+                         "ieu-a-1\tsd\tse_from_p\t\t\towner's decision, 27 December 2026 (#643)\trounded SEs\t\t\n"
+                         "ieu-a-2\tsd\t\t\t\tPMID 25673413\tinverse-normal residuals\tdeclared_standardised\t1.52\n")
 
     def test_other_columns_a_wrong_checksum_or_a_study_off_the_list_copies_nothing(self) -> None:
         (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE.replace("\treason", "\twhy"), encoding="utf-8")
