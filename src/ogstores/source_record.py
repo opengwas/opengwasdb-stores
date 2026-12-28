@@ -49,7 +49,9 @@ one, which is OGS-00011's case (#619, #647), it derives what it needs:
 
 - the LD panel's path, ancestry and digest from the published Store's own
   Completion provenance (`opengwasdb info`), bound to the correction by the
-  candidate fingerprint the correction recorded. The Build's `--byte-genome`
+  candidate fingerprint the correction recorded, through each ADR 0044 post addition
+  since (each archived Store, walked back to the candidate, kept the release and its
+  Completion provenance). The Build's `--byte-genome`
   and `--dbsnp` are checked against the nearest `completion-validate.json`
   instead of a Completion argv;
 - each Indexed Variant Subset from `build.yaml`'s declaration, which the
@@ -497,11 +499,7 @@ def _corrected_completion(
     reference argv, and how each was found.
     """
     candidate = correction.get("candidate") if isinstance(correction.get("candidate"), Mapping) else {}
-    if candidate.get("fingerprint") != info.get("fingerprint"):
-        raise SourceRecordError(
-            f"{b.store_id}: the published Store's fingerprint {info.get('fingerprint')} is not the candidate "
-            f"fingerprint {candidate.get('fingerprint')} its correction recorded, so its provenance is not the "
-            "correction's")
+    followed = _followed_post_additions(b.store_id, root, info, provenance, correction, candidate)
     record = _record_object(provenance.get("completion"), "source Completion provenance")
     panel, ancestry = record.get("ld_panel_path"), record.get("ancestry")
     if not isinstance(panel, str) or not panel or not isinstance(ancestry, str) or not ancestry:
@@ -516,8 +514,65 @@ def _corrected_completion(
     return complete, list(validated[0]["argv"]), f"completion-validate argv ({validated[1]})", (
         f"no complete.json is kept in {kept} (a correction keeps none); the published Completion provenance "
         f"(ld_panel_path {panel!r}, ancestry {ancestry!r}), bound to records/correction.json by its candidate "
-        "fingerprint"
+        "fingerprint" + (f", through the post additions archived at {', '.join(followed)}" if followed else "")
     )
+
+
+def _followed_post_additions(
+    store_id: str, root: Path, info: Mapping[str, Any], provenance: Mapping[str, Any],
+    correction: Mapping[str, Any], candidate: Mapping[str, Any],
+) -> list[str]:
+    """Bind the published Store to its correction's candidate through each ADR 0044 addition since.
+
+    An addition adds files to the corrected Store, so its fingerprint is no longer the
+    candidate's. Each one is recorded in the completion register record (`post_additions`) with
+    the archive of the Store it added to (that record's `replaced_archive`), whose own register
+    record is the publication before it. Walked back until the archived Store is the correction's
+    candidate by fingerprint, each addition must have added only ADR 0044's steps, kept the
+    release, and left the Completion provenance as it was. Returns the archives walked.
+    """
+    from ogstores import post_additions  # noqa: PLC0415 (only a corrected Store needs it)
+
+    fingerprint, walked = info.get("fingerprint"), []
+    register_record = _read_json(paths.records_dir(store_id, root=root) / f"{COMPLETION_REGISTER_STEP}.json") or {}
+    completion = provenance.get("completion")
+    while fingerprint != candidate.get("fingerprint"):
+        additions = register_record.get("post_additions") or []
+        last = additions[-1] if additions and isinstance(additions[-1], Mapping) else None
+        archive = register_record.get("replaced_archive")
+        if last is None or not archive or last.get("replaced_archive") != archive:
+            raise SourceRecordError(
+                f"{store_id}: the published Store's fingerprint {fingerprint} is not the candidate "
+                f"fingerprint {candidate.get('fingerprint')} its correction recorded, and no recorded post "
+                f"addition{' since ' + walked[-1] if walked else ''} leads to it, so its provenance is not the "
+                "correction's")
+        steps = [str(name) for name in last.get("steps") or []]
+        if not steps or not all(post_additions.is_addable(name) for name in steps):
+            raise SourceRecordError(
+                f"{store_id}: the post addition archived at {archive} ran {', '.join(steps) or 'nothing'}, "
+                "not only steps ADR 0044 adds")
+        try:
+            before = run_engine_json([
+                "opengwasdb", "info", str(Path(archive) / "store.opengwasdb"), "--format", "json", "--fingerprint"])
+        except (OSError, ValueError) as exc:
+            raise SourceRecordError(f"{store_id}: the Store archived at {archive} cannot be read: {exc}") from exc
+        if not (last.get("release_id") == info.get("release_id") == before.get("release_id")):
+            raise SourceRecordError(
+                f"{store_id}: the post addition archived at {archive} did not keep the release "
+                f"{info.get('release_id')!r} (it added to {before.get('release_id')!r}, recorded "
+                f"{last.get('release_id')!r})")
+        if (before.get("provenance") or {}).get("completion") != completion:
+            raise SourceRecordError(
+                f"{store_id}: the Store archived at {archive} has other Completion provenance than the published "
+                "one, so the post addition did not keep the correction's completion")
+        register_record = _read_json(Path(archive) / "records" / f"{COMPLETION_REGISTER_STEP}.json") or {}
+        if register_record.get("correction") != correction:
+            raise SourceRecordError(
+                f"{store_id}: the register record archived at {archive} does not name the correction the "
+                "published Store carries")
+        fingerprint = before.get("fingerprint")
+        walked.append(str(archive))
+    return walked
 
 
 def _cpra_panel_digest(provenance: Mapping[str, Any], complete: Sequence[str], attested: str | None) -> str:

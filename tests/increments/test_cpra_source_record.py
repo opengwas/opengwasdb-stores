@@ -255,13 +255,16 @@ class TestCorrectedSourceRecord(TestCpraSourceRecord):
             "step": step, "store_id": STORE_ID, "argv": argv, "success": True}))
 
     def invoke(self, args: list[str]) -> tuple[int, str]:
+        self.write_subset()
+        return super().invoke(args)
+
+    def write_subset(self) -> None:
         # The published subset's own recorded attributes, as the engine writes them.
         group = paths.store_path(STORE_ID, root=self.artifacts) / "dense" / "data.zarr" / "indexed_subsets" / "hm3"
         group.mkdir(parents=True, exist_ok=True)
         attributes = {} if self.subset_input is None else {"input_sha256": self.subset_input}
         (group / "zarr.json").write_text(json.dumps({"zarr_format": 3, "node_type": "group",
                                                      "attributes": attributes}))
-        return super().invoke(args)
 
     def test_assemble_and_accept_cpra_source_record(self) -> None:
         code, error = self.invoke(self.cpra_args())
@@ -317,6 +320,60 @@ class TestCorrectedSourceRecord(TestCpraSourceRecord):
         self.correction["candidate"] = {"release_id": "completed", "fingerprint": {**FINGERPRINT, "sha256": "c" * 64}}
         self.write_correction(post_steps=["completion-indexed-subset-hm3"])
         refused("fingerprint")
+
+    def test_a_post_addition_after_the_correction_is_followed_to_its_candidate(self) -> None:
+        """ADR 0044 adds files to the corrected Store, so its fingerprint is no longer the candidate's (#647 review).
+
+        The correction's register record goes to the post-addition's archive with the Store it
+        published. That Store must be the correction's candidate, by fingerprint; each addition
+        since must have kept its release and its Completion provenance.
+        """
+        records = paths.records_dir(STORE_ID, root=self.artifacts)
+        added = paths.replaced_dir(STORE_ID, "20261229T101500Z", root=self.artifacts)
+        (added / "records").mkdir(parents=True)
+        (added / "store.opengwasdb").mkdir()
+        (added / "records" / "completion-register.json").write_text((records / "completion-register.json").read_text())
+        addition = {"added_at": "2026-12-29T10:15:00Z", "steps": ["completion-rho"], "release_id": "completed",
+                    "records": [str(records / "completion-rho.json")], "replaced_archive": str(added)}
+        (records / "completion-register.json").write_text(json.dumps({
+            "step": "completion-register", "store_id": STORE_ID, "success": True, "argv": [],
+            "inputs": [str(records / "correction.json"), str(records / "completion-rho.json")],
+            "correction": self.correction, "replaced_archive": str(added), "post_additions": [addition]}))
+        live = {**self.info, "fingerprint": {**FINGERPRINT, "sha256": "9" * 64, "n_files": 90}}
+        archived = dict(self.info)
+
+        def run(expected: str | None = None) -> None:
+            def info(argv: list[str]) -> dict:
+                return archived if argv[2] == str(added / "store.opengwasdb") else live
+            self.write_subset()
+            with patch("ogstores.source_record.run_engine_json", side_effect=info, create=True):
+                code, error = self.run_writer(*self.cpra_args())
+            if expected is None:
+                self.assertEqual(code, 0, error)
+                self.assertIn("20261229T101500Z", self.written()["evidence"]["ld_panel_digest"])
+                self.assertEqual(self.written()["source_fingerprint"], live["fingerprint"])
+            else:
+                self.assertEqual(code, 1)
+                self.assertIn(expected, error)
+
+        run()
+        for change, expected in (
+            ({"fingerprint": {**FINGERPRINT, "sha256": "c" * 64}}, "candidate fingerprint"),
+            ({"release_id": "other"}, "release"),
+            ({"provenance": {**self.info["provenance"], "completion": {
+                "ld_panel_digest": "f" * 64, "ld_panel_path": LD, "ancestry": "EUR"}}}, "Completion provenance"),
+        ):
+            with self.subTest(change=list(change)):
+                (self.increment_path / increment.SOURCE_RECORD_FILE).unlink(missing_ok=True)
+                archived = {**self.info, **change}
+                run(expected)
+        archived = dict(self.info)
+        addition["steps"] = ["completion-reindex"]  # not a step ADR 0044 adds
+        (records / "completion-register.json").write_text(json.dumps({
+            "step": "completion-register", "store_id": STORE_ID, "success": True, "argv": [],
+            "inputs": [str(records / "correction.json")], "correction": self.correction,
+            "replaced_archive": str(added), "post_additions": [addition]}))
+        run("completion-reindex")
 
     def test_a_store_that_was_not_corrected_still_needs_its_completion_record(self) -> None:
         (paths.records_dir(STORE_ID, root=self.artifacts) / "completion-register.json").unlink()
