@@ -1,3 +1,6 @@
 # Annotations
 
 Annotations contain registry metadata that can evolve independently from Store Release identity, such as descriptive Trait Annotations.
+
+- `traits/`: Trait Annotations.
+- `licences/`: each study's licence, one table per Source Collection, and what each licence says of commercial use and derivatives (#647).

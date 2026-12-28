@@ -1,0 +1,3 @@
+source_collection_id	blanket_license	note
+gwas-catalog-ssf	EBI GWAS Catalog terms of use	The text every GWAS Catalog release config wrote as defaults.license before #647; the Analysis Catalog replaces it from the table.
+opengwas-ieu-ab		The legacy OpenGWAS studies (ieu-a, ieu-b). No published row carries a collection-wide text for them.

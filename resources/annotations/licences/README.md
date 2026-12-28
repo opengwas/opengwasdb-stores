@@ -1,0 +1,114 @@
+# Licence Tables
+
+Each study's licence, one table per Source Collection (#647). The owner decided
+on 27 December 2026 to keep every study for now and record every licence and
+ambiguity, because there will be a version of a Store that is safe for
+commercial use
+([#647](https://github.com/opengwas/opengwasdb-stores/issues/647)). Until then
+every GWAS Catalog row said `EBI GWAS Catalog terms of use`, which is wrong for
+most.
+
+`ogstores.licences` reads these files and holds them to the contract below.
+
+| File | One row per | Columns |
+|---|---|---|
+| `terms.tsv` | licence identifier | `licence`, `name`, `url`, `commercial_use`, `derivatives`, `read_from`, `read_on`, `quote` |
+| `collections.tsv` | Source Collection with a table | `source_collection_id`, `blanket_license` (the text its release configs wrote before the table), `note` |
+| `<source_collection_id>.tsv` | study, by the source's id | `analysis_id`, `licence`, `licence_url`, `read_from`, `read_on`, `commercial_use`, `derivatives`, `evidence_sha256`, `note` |
+
+`commercial_use` and `derivatives` are `yes`, `no` or `unclear`, and a study's
+are always its licence's in `terms.tsv`. **Nothing here decides what a licence
+does not say:** a licence that does not settle a question is `unclear`.
+`evidence_sha256` is the sha256 of the README the licence was read from, where
+it was one.
+
+## The licences
+
+| Licence | Commercial use | Derivatives | What it rests on |
+|---|---|---|---|
+| `CC0-1.0` | yes | yes | The Catalog's `terms_of_license`. FAQ: "released under the Creative Commons CC0 1.0 Public Domain Dedication, unless otherwise specified". |
+| `EMBL-EBI-Terms-of-Use` | unclear | unclear | Files submitted before March 2021. The terms defer to the data owner: "no additional restrictions on the use or redistribution of the data ... other than those provided by the original data owners". The owners' terms are not recorded. |
+| `CORECT-academic` | no | yes, non-commercially | The README: "Use will be subject to the ACADEMIC LICENSE. These data may not be used by for-profit entities." A modified CC BY-NC 4.0. |
+| `CC-BY-NC-ND-4.0` | no | no | The README: "LICENSE:CC-BY-NC-ND 4.0". |
+| `not-stated` | unclear | unclear | The Catalog points to the README, which names no licence. |
+| `not-listed` | unclear | unclear | The Catalog answers HTTP 404: the study is no longer listed. |
+| `unreviewed` | unclear | unclear | Set by the refresh for a README that is new or changed, until a reviewer reads it. |
+| `OpenGWAS-owner-permission` | unclear | unclear | The owner's decision of 27 December 2026 that the legacy OpenGWAS studies may be redistributed ([#647](https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8130376157)). It says nothing of commercial use. |
+
+`terms.tsv` quotes each in full, with where and when it was read.
+
+## How they were made
+
+- **`gwas-catalog-ssf.tsv`**: 3,910 studies, every GWAS Catalog study published
+  in OGS-00011 or planned for it, read from the Catalog's REST API on 27
+  December 2026, by the refresh below over the answers of that day. The 10
+  studies whose terms point to a README were then reviewed by hand. Counts:
+  2,665 `CC0-1.0`, 1,212 `EMBL-EBI-Terms-of-Use`, 7 `CORECT-academic`, 2
+  `CC-BY-NC-ND-4.0`, 1 `not-stated` (GCST90255677) and 23 `not-listed`
+  (Venkatesh et al. 2025, GCST90483463 to 483502 with gaps).
+- **`opengwas-ieu-ab.tsv`**: the 393 legacy studies on the splice list that are
+  not out (`/data/opengwasdb/work/legacy-migration/splice-list.tsv`), each on
+  the owner's permission.
+
+The API answers and the README texts are the evidence, outside git:
+`/data/opengwasdb/work/orchestrate/opengwasdb-stores-643/licences/evidence-2026-12-27/`.
+
+## Refreshing the GWAS Catalog's table
+
+```sh
+pixi run licences-refresh --work /data/opengwasdb/work/licences/<date>
+pixi run licences-refresh --work <dir> --from-store OGS-00024 --add ids.txt
+```
+
+It reads every study the table holds, plus any added (`--add`, ids one per
+line or a TSV's `analysis_id` column; `--from-store`, a Store's admitted GWAS
+Catalog studies), and writes `<work>/changes.tsv`: each study `added`,
+`vanished` (now HTTP 404), `reappeared`, whose `licence` changed, whose README
+changed (`evidence`), or left `unread`.
+
+- **Resumable.** Each answer is kept under `--work` as it arrives; rerun with
+  the same `--work` and only what is missing is asked for. The table is
+  rewritten only once every study is read, and the command exits 3 until then.
+- **Gentle.** One request at a time, `--delay` seconds apart on the API
+  (default 1) and `--file-delay` on the file server (default 12), which refuses
+  frequent requests; a refused request waits longer each time, and as long as
+  `Retry-After` asks.
+- **README licences are reviewed, never guessed.** A study keeps its reviewed
+  licence while its README's sha256 is the reviewed one. A new or changed
+  README makes it `unreviewed`: read the README kept under
+  `<work>/readme/<study>/`, then set its row's licence, note and checksum.
+- `--dry-run` reports and leaves the table as it is.
+
+## Where they are read
+
+- **Generation** writes every row's `license` from the table its release config
+  names (`source_collection.licences`), and refuses a study with no row before
+  anything is resolved. OGS-00011's config (`release-eur-hybrid-full.yaml`)
+  names `gwas-catalog-ssf.tsv`, so the splice's new rows carry their licences.
+- **The Analysis Catalog** shows each row's licence and commercial use, from the
+  table where the Store's own cell is its collection's blanket text, and says
+  which (`license_source`: `analyses.tsv` or `licence_table`).
+- **What a commercial-safe Store would leave out**, by Store:
+
+  ```sh
+  pixi run licences-left-out --summary          # one line per Store
+  pixi run licences-left-out OGS-00011          # each Analysis, with its licence and reason
+  ```
+
+  Only `yes` stays. On 28 December 2026 OGS-00011 keeps 2,357 of its 3,317
+  Analyses and leaves out 7 (`no`) and 953 (`unclear`: 930 under the EMBL-EBI
+  Terms of Use and the 23 no longer listed). A Store whose collection has no
+  table leaves everything out as `not_recorded`.
+
+## Published rows
+
+OGS-00011's published `analyses.tsv`, in the bundle and in the Store, still
+says `EBI GWAS Catalog terms of use` on every row. The Catalog, and so the Data
+API, shows the study's licence instead. No supported route rewrites one column
+of a published release: a rescale may change only the effect-scale columns
+(`correction_review.EFFECT_SCALE_COLUMNS`, checked by the engine and the
+registry), and the splice keeps each kept row as it is. The cells are corrected
+when the release's rows are next written from the table (a rebuild, or a
+metadata-only correction once #626's route can publish one); until then the
+splice's Release Erratum should say that the Catalog's licence is the one that
+holds.
