@@ -129,6 +129,8 @@ from manifest_generation.p_value_tests import (
     read_p_value_tests,
     read_sample_size_overrides,
     SampleSizeOverride,
+    read_sample_size_confirmations,
+    SampleSizeConfirmation,
 )
 from manifest_generation.release_config import DeclaredResolver, ReleaseConfig, load_release_config
 from manifest_generation.connector_tsv import FreezeError
@@ -598,6 +600,10 @@ class CandidateConfiguration:
     #: ``analyses.tsv``, in place of the metadata's; a case-control Analysis's counts must add to it.
     sample_size_overrides_path: Path | None = None
     sample_size_overrides: Mapping[str, SampleSizeOverride] = field(default_factory=dict)
+    #: ``release_policy.sample_size_confirmations`` and its rows (#647): ``analysis_id ->
+    #: SampleSizeConfirmation``, which settles the screen's n flag for the bytes it names.
+    sample_size_confirmations_path: Path | None = None
+    sample_size_confirmations: Mapping[str, SampleSizeConfirmation] = field(default_factory=dict)
     #: ``release_policy.effect_scale_screen`` (ADR 0046 §9): ``analysis_id -> ScaleScreen``, the
     #: screen's verdict for the file it read, which a new Analysis needs before it is resolved.
     effect_scale_screen_path: Path | None = None
@@ -714,6 +720,8 @@ def candidate_configuration(base: ReleaseConfig, repo_root: Path) -> CandidateCo
         ancestry_admissions=_reviewed(read_ancestry_admissions, base.ancestry_admissions_path),
         sample_size_overrides_path=base.sample_size_overrides_path,
         sample_size_overrides=_reviewed(read_sample_size_overrides, base.sample_size_overrides_path),
+        sample_size_confirmations_path=base.sample_size_confirmations_path,
+        sample_size_confirmations=_reviewed(read_sample_size_confirmations, base.sample_size_confirmations_path),
         effect_scale_screen_path=base.effect_scale_screen_path,
         effect_scale_screen=_reviewed(read_scale_screen, base.effect_scale_screen_path),
     )
@@ -1647,6 +1655,7 @@ def source_keyed_policy(
         ("direction_checks", config.direction_checks),
         ("ancestry_admissions", config.ancestry_admissions),
         ("sample_size_overrides", config.sample_size_overrides),
+        ("sample_size_confirmations", config.sample_size_confirmations),
     ):
         unknown = sorted(set(listed) - set(by_registry))
         if unknown and refuse_unknown:
@@ -1670,6 +1679,7 @@ def source_keyed_policy(
         direction_checks=rekey(config.direction_checks),
         ancestry_admissions=rekey(config.ancestry_admissions),
         sample_size_overrides=rekey(config.sample_size_overrides),
+        sample_size_confirmations=rekey(config.sample_size_confirmations),
         # A screen covers more than a release reads: rows outside it are dropped, never refused.
         effect_scale_screen=rekey(config.effect_scale_screen),
     )
@@ -1839,21 +1849,32 @@ def sample_size_refusal(
     The engine estimates the phenotype SD from the recorded ``sample_size``, whatever the file's
     ``n`` says. Where ``effect-scale-screen`` flagged this file's ``n`` against that total (its
     ``n_status``, for these bytes), a new Analysis waits for a reviewed row: a corrected total in
-    ``release_policy.sample_size_overrides``, or the file's ``n`` set aside in
-    ``sample_size_column_exclusions``. A published Analysis's file is not judged again here.
+    ``release_policy.sample_size_overrides``, the file's ``n`` set aside in
+    ``sample_size_column_exclusions``, or both found right for these bytes in
+    ``sample_size_confirmations``. A screen row for these bytes with no ``n_status`` was made before
+    the check, so it compared no ``n``: the Analysis waits for a current screen. An Analysis the
+    Store holds is not judged again here.
     """
     analysis_id = row.analysis_id
     if published.get(analysis_id, ("",))[0] == row.sha256:
         return ""
     screened = config.effect_scale_screen.get(analysis_id)
-    if screened is None or screened.checksum != row.sha256 or screened.n_status != "flag":
+    if screened is None or screened.checksum != row.sha256 or screened.n_status not in ("flag", ""):
         return ""
-    if analysis_id in config.sample_size_overrides or analysis_id in config.sample_size_column_exclusions:
+    confirmed = config.sample_size_confirmations.get(analysis_id)
+    if analysis_id in config.sample_size_overrides or analysis_id in config.sample_size_column_exclusions \
+            or (confirmed is not None and confirmed.source_sha256 == row.sha256):
         return ""
+    if not screened.n_status:
+        return (
+            f"{analysis_id}: the effect-scale screen's row for its file predates the check of its n against its "
+            "recorded total, so the screen is out of date: screen it again before it is resolved (#647)"
+        )
     return (
         f"{analysis_id}: the effect-scale screen flags its file's n against its recorded total "
         f"({screened.n_reason or 'no reason given'}); it is held until release_policy.sample_size_overrides "
-        "corrects the total or sample_size_column_exclusions sets the file's n aside (#647)"
+        "corrects the total, sample_size_column_exclusions sets the file's n aside, or "
+        "sample_size_confirmations finds both right for these bytes (#647)"
     )
 
 
@@ -2510,11 +2531,11 @@ COLLECTION_TABLES: tuple[str, ...] = (
     "effect_placeholder_exclusions", "p_value_tests", "sample_size_column_exclusions",
     "maf_threshold_overrides", "case_count_overrides", "not_imputed",
     "effect_scale_decisions", "hits_decisions", "reviewed_exclusions", "direction_checks",
-    "effect_scale_screen", "ancestry_admissions", "sample_size_overrides",
+    "effect_scale_screen", "ancestry_admissions", "sample_size_overrides", "sample_size_confirmations",
 )
 #: Collection tables newer than the receipts already published: recorded only where a release names
 #: one, so the digest of a collection that names none is the one its receipts already carry.
-RECORDED_WHEN_NAMED: tuple[str, ...] = ("ancestry_admissions", "sample_size_overrides")
+RECORDED_WHEN_NAMED: tuple[str, ...] = ("ancestry_admissions", "sample_size_overrides", "sample_size_confirmations")
 
 
 def _plain(value: Any) -> Any:
@@ -2656,6 +2677,7 @@ def collection_policy(config: CandidateConfiguration) -> dict[str, Any]:
         "effect_scale_screen": base.effect_scale_screen_path,
         "ancestry_admissions": base.ancestry_admissions_path,
         "sample_size_overrides": base.sample_size_overrides_path,
+        "sample_size_confirmations": base.sample_size_confirmations_path,
     }
     column_map = column_map_binding(config)
     return _plain({

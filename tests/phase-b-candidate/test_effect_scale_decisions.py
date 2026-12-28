@@ -600,6 +600,22 @@ class EffectScaleDecisionTests(unittest.TestCase):
                      "GCST90000001\t13150\towner (fixture)\tthe file counts pairs\n")
         self.assertEqual(panel.derived()["GCST90000001"].sample_size, "13150")
         panel.policy("sample_size_overrides", "analysis_id\tsample_size\tsource\treason\n", "")
+        # Looked at, and both are right (ieu-b-40, GCST002216): a confirmation for these bytes settles
+        # the flag and changes no number; one for other bytes does not (#647 review).
+        confirmations = "analysis_id\tsource_sha256\tsource\treason\n"
+        panel.policy("sample_size_confirmations", confirmations,
+                     f"GCST90000001\t{'0' * 64}\towner (fixture)\tthe extra cohorts' rows\n")
+        with self.assertRaisesRegex(CandidateError, "GCST90000001: the effect-scale screen flags its file's n"):
+            panel.derived()
+        panel.policy("sample_size_confirmations", confirmations,
+                     f"GCST90000001\t{sha}\towner (fixture)\tthe extra cohorts' rows\n")
+        self.assertEqual(panel.derived()["GCST90000001"].sample_size, "5000")
+        panel.policy("sample_size_confirmations", confirmations, "")
+        # A screen made before the check compared no n: a new Analysis waits for a current one.
+        self.screened(panel, "GCST90000001", n_status="", n_reason="")
+        with self.assertRaisesRegex(CandidateError, r"GCST90000001: the effect-scale screen's row for its file "
+                                                    r"predates the check of its n against its recorded total"):
+            panel.derived()
         self.screened(panel, "GCST90000001", checksum="0" * 64, scale_status="pass", measured_status="pass")
         config = load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
         rows = read_inventory(panel.fixture.inventory_path)

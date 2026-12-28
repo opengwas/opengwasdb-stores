@@ -44,6 +44,7 @@ from manifest_generation.p_value_tests import (
     MAF_THRESHOLD_OVERRIDE_COLUMNS,
     P_VALUE_TEST_COLUMNS,
     REVIEWED_EXCLUSION_COLUMNS,
+    SAMPLE_SIZE_CONFIRMATION_COLUMNS,
     SAMPLE_SIZE_OVERRIDE_COLUMNS,
     ReviewedTableError,
     read_ancestry_admissions,
@@ -53,6 +54,7 @@ from manifest_generation.p_value_tests import (
     read_maf_threshold_overrides,
     read_p_value_tests,
     read_reviewed_exclusions,
+    read_sample_size_confirmations,
     read_sample_size_overrides,
 )
 from manifest_generation.source_inventory import InventoryError
@@ -97,6 +99,8 @@ REVIEWED_TABLES: Mapping[str, tuple[tuple[str, ...], Callable[[Path], Mapping[st
     # A recorded total that is wrong where the file is right, and a file whose own n is wrong (#647).
     "sample-size-overrides.tsv": (SAMPLE_SIZE_OVERRIDE_COLUMNS, read_sample_size_overrides),
     "sample-size-column-exclusions.tsv": (("analysis_id", "reason"), _read_sample_size_column_exclusions),
+    # A flagged file's n and its total, looked at and both found right, for those bytes (#647).
+    "sample-size-confirmations.tsv": (SAMPLE_SIZE_CONFIRMATION_COLUMNS, read_sample_size_confirmations),
 }
 
 

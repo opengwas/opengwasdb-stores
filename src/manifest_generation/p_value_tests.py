@@ -77,6 +77,9 @@ __all__ = [
     "SAMPLE_SIZE_OVERRIDE_COLUMNS",
     "SampleSizeOverride",
     "read_sample_size_overrides",
+    "SAMPLE_SIZE_CONFIRMATION_COLUMNS",
+    "SampleSizeConfirmation",
+    "read_sample_size_confirmations",
 ]
 
 #: The values the engine accepts (opengwasdb ``PValueTest``).
@@ -109,6 +112,11 @@ ANCESTRY_ADMISSION_COLUMNS: tuple[str, ...] = ("analysis_id", "source_sha256", "
 #: whose file is right (an MZ twin study that records individuals where the file counts pairs). The
 #: engine estimates the phenotype SD from the total, so a wrong one mis-scales every effect.
 SAMPLE_SIZE_OVERRIDE_COLUMNS: tuple[str, ...] = ("analysis_id", "sample_size", "source", "reason")
+
+#: ``release_policy.sample_size_confirmations`` (#647): a file whose ``n`` the effect-scale screen
+#: flagged against its recorded total, looked at, and both found right (a meta-analysis whose extra
+#: cohorts' rows reach past the total). It settles the flag for those bytes and changes no number.
+SAMPLE_SIZE_CONFIRMATION_COLUMNS: tuple[str, ...] = ("analysis_id", "source_sha256", "source", "reason")
 
 #: ``release_policy.direction_checks`` (ADR 0046 §8, #640, #643): for an Analysis whose frequencies
 #: are the LD panel's, the comparison of its effect direction with an independent study of the same
@@ -319,6 +327,29 @@ def _sample_size_override(cells: dict[str, str]) -> SampleSizeOverride:
     if not override.source:
         raise ValueError("source must be non-empty: where the corrected total is agreed")
     return override
+
+
+@dataclass(frozen=True)
+class SampleSizeConfirmation:
+    """A reviewer's finding that one file's ``n`` and its recorded total are both right (#647)."""
+
+    source_sha256: str
+    source: str
+    reason: str
+
+
+def read_sample_size_confirmations(path: Path | None) -> dict[str, SampleSizeConfirmation]:
+    """``analysis_id -> SampleSizeConfirmation``, or ``{}`` when the release names no table."""
+    return _read_rows(path, SAMPLE_SIZE_CONFIRMATION_COLUMNS, "sample size confirmation", _sample_size_confirmation)
+
+
+def _sample_size_confirmation(cells: dict[str, str]) -> SampleSizeConfirmation:
+    found = SampleSizeConfirmation(**{name: cells[name] for name in SAMPLE_SIZE_CONFIRMATION_COLUMNS[1:]})
+    if not re.fullmatch(r"[0-9a-f]{64}", found.source_sha256):
+        raise ValueError(f"source_sha256 must be the sha256 of the file read, not {found.source_sha256!r}")
+    if not found.source:
+        raise ValueError("source must be non-empty: where both are found right")
+    return found
 
 
 def read_direction_checks(path: Path | None) -> dict[str, DirectionCheck]:

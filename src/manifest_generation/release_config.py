@@ -311,6 +311,9 @@ class ReleaseConfig:
     #: The reviewed totals that replace a recorded sample size
     #: (``release_policy.sample_size_overrides``, #647), or ``None``.
     sample_size_overrides_path: Path | None = None
+    #: The reviewed findings that a flagged file's ``n`` and its total are both right
+    #: (``release_policy.sample_size_confirmations``, #647), or ``None``.
+    sample_size_confirmations_path: Path | None = None
     #: ``effect-scale-screen``'s verdicts, by checksum (``release_policy.effect_scale_screen``,
     #: ADR 0046 §9), or ``None``.
     effect_scale_screen_path: Path | None = None
@@ -380,7 +383,7 @@ RELEASE_POLICY_OPTIONAL = (
     "effect_placeholder_exclusions", "keep_unassigned_ancestry_as_warning",
     "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed", "case_count_overrides",
     "effect_scale_decisions", "hits_decisions", "reviewed_exclusions", "direction_checks",
-    "effect_scale_screen", "ancestry_admissions", "sample_size_overrides",
+    "effect_scale_screen", "ancestry_admissions", "sample_size_overrides", "sample_size_confirmations",
 )
 RESOURCE_REQUIRED = ("resource_id", "kind", "location")
 RESOURCE_OPTIONAL = (
@@ -970,6 +973,9 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         ),
         sample_size_overrides_path=_optional_path(
             policy, "sample_size_overrides", _where(path, "release_policy"), repo_root
+        ),
+        sample_size_confirmations_path=_optional_path(
+            policy, "sample_size_confirmations", _where(path, "release_policy"), repo_root
         ),
         effect_scale_screen_path=_optional_path(
             policy, "effect_scale_screen", _where(path, "release_policy"), repo_root
