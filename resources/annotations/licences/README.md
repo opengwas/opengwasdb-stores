@@ -45,19 +45,24 @@ it was one.
 
 ## How they were made
 
-- **`gwas-catalog-ssf.tsv`**: 3,910 studies, every GWAS Catalog study published
-  in OGS-00011 or planned for it, read from the Catalog's REST API on 27
-  December 2026, by the refresh below over the answers of that day. The 10
-  studies whose terms point to a README were then reviewed by hand. Counts:
-  2,665 `CC0-1.0`, 1,212 `EMBL-EBI-Terms-of-Use`, 7 `CORECT-academic`, 2
-  `CC-BY-NC-ND-4.0`, 1 `not-stated` (GCST90255677) and 23 `not-listed`
-  (Venkatesh et al. 2025, GCST90483463 to 483502 with gaps).
+- **`gwas-catalog-ssf.tsv`**: 4,962 studies: the 3,910 GWAS Catalog studies
+  published in OGS-00011 or planned for it, first read on 27 December 2026,
+  and the 1,052 other ready studies of its inventory
+  (`gwas-catalog-ssf-eur-hybrid-2026-12-04`), so that a full generation finds
+  every study it takes. All were read again by the refresh below on 28
+  December, when a record was first checked to be its study's own; no licence
+  of the 3,910 changed. The 10 studies whose terms point to a README were
+  reviewed by hand. Counts: 3,464 `CC0-1.0`, 1,465 `EMBL-EBI-Terms-of-Use`, 7
+  `CORECT-academic`, 2 `CC-BY-NC-ND-4.0`, 1 `not-stated` (GCST90255677) and
+  23 `not-listed` (Venkatesh et al. 2025, GCST90483463 to 483502 with gaps).
 - **`opengwas-ieu-ab.tsv`**: the 393 legacy studies on the splice list that are
   not out (`/data/opengwasdb/work/legacy-migration/splice-list.tsv`), each on
   the owner's permission.
 
 The API answers and the README texts are the evidence, outside git:
-`/data/opengwasdb/work/orchestrate/opengwasdb-stores-643/licences/evidence-2026-12-27/`.
+`/data/opengwasdb/work/orchestrate/opengwasdb-stores-643/licences/evidence-2026-12-28/`
+(the 27 December answers, which predate the checks, are beside it in
+`evidence-2026-12-27/`).
 
 ## Refreshing the GWAS Catalog's table
 

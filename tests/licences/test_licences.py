@@ -59,7 +59,7 @@ def write_tables(root: Path, rows: list[licences.StudyLicence], *, collection: s
 
 
 class CommittedTablesTest(unittest.TestCase):
-    """The tables committed for #647 are the read of 27 December 2026, and every row reads."""
+    """The tables committed for #647 are the read of 28 December 2026, and every row reads."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -69,9 +69,9 @@ class CommittedTablesTest(unittest.TestCase):
         return Counter((row.licence, row.commercial_use) for owner, row in self.tables.studies.values()
                        if owner == collection)
 
-    def test_the_gwas_catalog_table_is_the_read_of_27_december(self) -> None:
+    def test_the_gwas_catalog_table_is_the_read_of_28_december(self) -> None:
         self.assertEqual(self.counts("gwas-catalog-ssf"), Counter({
-            ("CC0-1.0", "yes"): 2665, ("EMBL-EBI-Terms-of-Use", "unclear"): 1212,
+            ("CC0-1.0", "yes"): 3464, ("EMBL-EBI-Terms-of-Use", "unclear"): 1465,
             ("CORECT-academic", "no"): 7, ("CC-BY-NC-ND-4.0", "no"): 2, ("not-stated", "unclear"): 1,
             ("not-listed", "unclear"): 23,
         }))
