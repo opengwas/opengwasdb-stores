@@ -372,6 +372,15 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
         stray.write_bytes(b"stray")
         refused(self.splice_list([("GCST2", "ebi", "in", stray)]), "GCST2", "no record")
         refused(self.splice_list([("GCST2", "ebi", "in", self.tmp / "gone.h.tsv.gz")]), "GCST2", "gone.h.tsv.gz")
+        # Every file the chain names is hashed, not only the listed one: a download its fill
+        # records that is gone, or is no longer the bytes recorded, cannot be reproduced (#647 review).
+        download = Path(row["data_file"])
+        kept = download.read_bytes()
+        download.unlink()
+        refused(self.splice_list([("GCST1", "ebi", "in", fill)]), "GCST1", str(download), "is not a file")
+        download.write_bytes(b"other bytes at the recorded download")
+        refused(self.splice_list([("GCST1", "ebi", "in", fill)]), "GCST1", str(download), "its records claim")
+        download.write_bytes(kept)
         # A study no pass acquired, and one listed twice.
         refused(self.splice_list([("GCST9", "ebi", "in", fill)]), "GCST9")
         refused(self.splice_list([("GCST1", "ebi", "in", fill), ("GCST1", "ebi", "in", fill)]), "GCST1", "twice")

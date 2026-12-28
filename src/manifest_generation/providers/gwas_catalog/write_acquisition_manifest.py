@@ -413,15 +413,20 @@ def read_splice_list(path: Path) -> dict[str, Path]:
 
 def splice_derivations(
     merged: Mapping[str, Mapping[str, str]], files: Mapping[str, Path], *, workers: int,
+    cache: file_lineage.HashCache | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Each listed study's steps from the download this manifest keeps to the file the list names.
 
-    Every listed file is hashed once, in parallel, and must be the bytes its record names; the
-    records beside it are followed to the download (``file_lineage``). ``[]`` where the list names
-    the download itself. Every problem is refused at once, by study.
+    The records beside each listed file are followed to the download (``file_lineage``). Every
+    distinct file the chains name, the listed ones and every file before them, is hashed once,
+    in parallel, through ``cache`` (a file unchanged since a run that hashed it is not read
+    again), and must be the bytes its records claim (``check_claims``), as the legacy writer
+    holds its chains. ``[]`` where the list names the download itself. Every problem is
+    refused at once, by study.
     """
-    hashes = file_lineage.HashCache(None).hash_all([str(path) for path in files.values()], workers)
-    derivations: dict[str, list[dict[str, Any]]] = {}
+    cache = cache if cache is not None else file_lineage.HashCache(None)
+    hashes = cache.hash_all([str(path) for path in files.values()], workers)
+    walked: dict[str, tuple[list[dict[str, Any]], dict[str, str]]] = {}
     problems: list[str] = []
     for analysis_id, path in sorted(files.items()):
         row = merged.get(analysis_id)
@@ -433,13 +438,23 @@ def splice_derivations(
             problems.append(f"{analysis_id}: {path} is not a file")
             continue
         try:
-            derivations[analysis_id] = file_lineage.derivation(path, sha256, earlier=_from_download(row))
+            steps = file_lineage.derivation(path, sha256, earlier=_from_download(row))
+            walked[analysis_id] = (steps, file_lineage.claims(steps))
         except file_lineage.ChainError as exc:
             problems.append(f"{analysis_id}: {exc}")
+    hashes.update(cache.hash_all([location for _, claimed in walked.values() for location in claimed], workers))
+    derivations: dict[str, list[dict[str, Any]]] = {}
+    for analysis_id, (steps, claimed) in walked.items():
+        try:
+            file_lineage.check_claims(claimed, hashes)
+        except file_lineage.ChainError as exc:
+            problems.append(f"{analysis_id}: {exc}")
+            continue
+        derivations[analysis_id] = steps
     if problems:
         raise InventoryError(
             f"{len(problems)} splice-list file(s) cannot be followed to the download this manifest keeps: "
-            + "; ".join(problems[:10])
+            + "; ".join(sorted(problems)[:10])
         )
     return derivations
 
@@ -447,6 +462,7 @@ def splice_derivations(
 def write_from_passes(
     passes: Sequence[AcquisitionPass], out: Path, *, retire: Path | None = None,
     repairs: Path | None = None, splice_list: Path | None = None, workers: int | None = None,
+    hash_cache: Path | None = None,
 ) -> Path:
     """Overlay ``passes`` (earliest first) into one Acquisition Manifest; return its sidecar path.
 
@@ -470,9 +486,11 @@ def write_from_passes(
         raise InventoryError(f"repair records for Analyses not acquired: {', '.join(unknown[:5])}")
     listed: dict[str, list[dict[str, Any]]] = {}
     if splice_list is not None:
+        cache = file_lineage.HashCache(hash_cache)
         listed = splice_derivations(
             {row["analysis_id"]: row for row in merged}, read_splice_list(splice_list),
-            workers=workers or file_lineage.default_workers())
+            workers=workers or file_lineage.default_workers(), cache=cache)
+        cache.save()
         disagree = sorted(
             a for a in set(listed) & set(repair_records)
             if Path(listed[a][-1]["output"]["location"] if listed[a] else "").resolve()
@@ -593,12 +611,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                          help="the splice list (#647): each GWAS Catalog study in the splice is read from its source_file")
     parser.add_argument("--workers", type=int, default=file_lineage.default_workers(),
                         help="files hashed at once for --splice-list")
+    parser.add_argument("--hash-cache", type=Path,
+                        help="sha256 by path, size and mtime, kept between runs, for --splice-list's chains")
     parser.add_argument("--out", required=True, type=Path, help="the Acquisition Manifest to write")
     args = parser.parse_args(argv)
     try:
         passes = passes_from_config(args.config) if args.config else parse_pass_arguments(args.passes, flag="--pass")
         sidecar = write_from_passes(passes, args.out, retire=args.retire, repairs=args.repairs,
-                                    splice_list=args.splice_list, workers=args.workers)
+                                    splice_list=args.splice_list, workers=args.workers,
+                                    hash_cache=args.hash_cache)
     except InventoryError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
