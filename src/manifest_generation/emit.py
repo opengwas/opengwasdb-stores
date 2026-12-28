@@ -32,7 +32,7 @@ and moved into place under the same per-id lock, as a candidate:
     python3 -m manifest_generation.emit OGS-00011 --increment --from <rendered increment> \\
         --selection <roster.tsv> --command "<step that produced it>"
     python3 -m manifest_generation.emit OGS-00011 --increment --drop ID=REASON [--drop ...] \\
-        --reason TEXT [--defect --erratum-issue ISSUE --erratum-text TEXT]
+        --reason TEXT [--defect --erratum-issue ISSUE (--erratum-text TEXT | --erratum-text-file PATH)]
 """
 
 from __future__ import annotations
@@ -87,6 +87,31 @@ class CandidateBundle:
     sidecars: Mapping[str, str] = field(default_factory=dict)
     #: File name under `column_maps/` -> its bytes: the Column Map `build.yaml` binds, when carried.
     column_maps: Mapping[str, bytes] = field(default_factory=dict)
+
+
+def add_erratum_text_options(group: Any, help_text: str) -> None:
+    """``--erratum-text TEXT`` or ``--erratum-text-file PATH``: a real erratum is long, has several
+    paragraphs and apostrophes, and `pixi run` re-quotes its arguments, refusing an apostrophe."""
+    group.add_argument("--erratum-text", help=help_text)
+    group.add_argument("--erratum-text-file", metavar="PATH",
+                       help=f"{help_text}, read from a UTF-8 file (its trailing newlines dropped); "
+                       "use it for any text with an apostrophe, which `pixi run` refuses on the command line")
+
+
+def read_erratum_text(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Set ``args.erratum_text`` from ``--erratum-text-file``, refusing both, or an empty or unreadable file."""
+    path = args.erratum_text_file
+    if path is None:
+        return
+    if args.erratum_text is not None:
+        parser.error("give --erratum-text or --erratum-text-file, not both")
+    try:
+        text = Path(path).read_text(encoding="utf-8").rstrip("\n")
+    except (OSError, UnicodeDecodeError) as exc:
+        parser.error(f"--erratum-text-file: cannot read {path}: {exc}")
+    if not text.strip():
+        parser.error(f"--erratum-text-file: {path} is empty")
+    args.erratum_text = text
 
 
 @dataclass(frozen=True)
@@ -710,8 +735,9 @@ def _emit_main(argv: Sequence[str]) -> int:
     increment_options.add_argument("--reason", help="why the increment is made")
     increment_options.add_argument("--defect", action="store_true", help="the drops remove defects: a Release Erratum")
     increment_options.add_argument("--erratum-issue", help="the issue the erratum cites")
-    increment_options.add_argument("--erratum-text", help="the erratum's text")
+    add_erratum_text_options(increment_options, "the erratum's text")
     args = parser.parse_args(argv)
+    read_erratum_text(parser, args)
     if args.increment:
         return _emit_increment_main(args, argv)
     if not args.rendered or not args.commands:

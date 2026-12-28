@@ -1753,8 +1753,17 @@ class LegacySpliceTablesTests(unittest.TestCase):
             "GCST7": "original_effect_scale,original_sd,stored_effect_scale,n_cases,n_controls",
             "GCST8": "original_sd", "GCST9": "checksum,original_sd"})
         del resolved["GCST9"]
-        with self.assertRaisesRegex(ValueError, "GCST9: the resolved rows hold no admitted row"):
+        with self.assertRaisesRegex(ValueError, "GCST9: the resolved rows hold no admitted row.*--only"):
             self.derive(resolved=resolved)
+        # A narrowed run resolves only its own studies: the full inputs, kept to them (#647).
+        narrowed = self.derive(resolved=resolved, only={"GCST2", "GCST7", "GCST8"})
+        self.assertEqual(narrowed.roster, ["GCST2", "GCST7", "GCST8"])
+        self.assertEqual([r["analysis_id"] for r in narrowed.readmissions], ["GCST2"])
+        self.assertEqual({r["analysis_id"]: r["repaired"] for r in narrowed.replacements}, {
+            "GCST7": "original_effect_scale,original_sd,stored_effect_scale,n_cases,n_controls", "GCST8": "original_sd"})
+        self.assertEqual(narrowed.additions, 0)
+        with self.assertRaisesRegex(ValueError, "GCST5: named in --only, but the splice does not take it"):
+            self.derive(only={"GCST7", "GCST5"})
 
     def test_the_first_pass_needs_no_manifest_and_gives_the_replacements_ids(self) -> None:
         tables = self.derive(manifest_sha256=None)
@@ -1779,7 +1788,8 @@ class LegacySpliceTablesTests(unittest.TestCase):
         for fragment in ("ieu-a-1: listed, but OGS-00011 admits it", "GCST1: excluded as 'excluded: ancestry_not_eur'",
                          "GCST3: no frequency record", "GCST4: release.yaml names it, and 1 committed revision",
                          "GCST6: its decision rebuilds it, but OGS-00011 does not admit it",
-                         "known only once resolved: GCST8", "GCST9: its decision's source 'owner review' cites no issue"):
+                         "known only once resolved: GCST8", "derive from the full Acquisition Manifest",
+                         "GCST9: its decision's source 'owner review' cites no issue"):
             self.assertIn(fragment, message)
         with self.assertRaisesRegex(splice_tables.SpliceTablesError, "GCST4: release.yaml names it, and with no "
                                     "committed history"):

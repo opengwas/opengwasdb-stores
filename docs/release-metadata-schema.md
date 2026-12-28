@@ -1070,7 +1070,7 @@ fold, and is pure. Manifest Generation writes an increment, never over one past
   resolves and renders exactly the roster's Analyses (an `analysis_id` or
   `accession` column; each a ready inventory row the bundle has never held,
   unless `--replacements <table>` or `--readmissions <table>` declares it, with
-  `--erratum-issue`/`--erratum-text` for replacements). A table has one row per
+  `--erratum-issue` and `--erratum-text` or `--erratum-text-file` for replacements). A table has one row per
   id (`analysis_id, fault, issue, repaired[, filter_evidence, maf_threshold,
   info_score_threshold]`, `repaired` naming build inputs separated by commas,
   and a floor column the reviewed floor the replacement moves to, with

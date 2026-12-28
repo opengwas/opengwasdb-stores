@@ -1,7 +1,8 @@
 """The splice's declaration tables, derived from the list, the decisions and the published bundle (#647).
 
     pixi run opengwas-legacy splice-tables --out <dir> --config <the bundle's release config> \\
-        --acquisition-manifest <the Catalog manifest step 2 wrote> [--resolved <rendered analyses.tsv>]
+        --acquisition-manifest <the Catalog manifest step 2 wrote> [--resolved <rendered analyses.tsv>] \
+        [--only <a narrowed run's roster>]
 
 writes the three tables ``generate-candidate --increment`` takes:
 
@@ -23,9 +24,15 @@ holds each replacement's decided copy. Then run again naming that manifest.
 ``repaired`` names the build inputs the rebuilt row changes, and the contract refuses any other
 set. The file's checksum, the decided case counts and the decided stored scale are known from
 the records; ``original_sd`` and the other scale columns are the resolver's, known only once the
-Analysis is resolved. So a table derived before resolution is provisional: render with
-``generate-candidate --increment --stage render`` and derive again with ``--resolved`` naming
-``<work root>/<store>/increment/bundle/analyses.tsv``, which reads ``repaired`` off the rows.
+Analysis is resolved. So a table derived before resolution is provisional: resolve and render
+with ``generate-candidate --increment --stage resolve``, then ``--stage render``, and derive again
+with ``--resolved`` naming ``<work root>/<store>/increment/bundle/analyses.tsv``, which reads
+``repaired`` off the rows.
+
+A run narrowed to a few studies takes these tables filtered to its studies (``--only``): every
+study is placed from the full inputs, because a replacement's checksum change is read from a
+manifest that names every replacement's decided copy, and only the run's replacements need
+resolved rows.
 
 Nothing is written unless every study is placed. A study none of these rules places, or one
 whose reason no record gives, is refused, every one in one message; no reason is ever composed
@@ -41,7 +48,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, Sequence
 
 from ogstores import increment as increment_module
 
@@ -81,8 +88,13 @@ def derive(
     decisions: Mapping[str, Any], floors: Mapping[str, Any], exclusions: Mapping[str, Any], *,
     history: Sequence[Mapping[str, Mapping[str, str]]] | None, manifest_sha256: Mapping[str, str] | None,
     resolved: Mapping[str, Mapping[str, str]] | None = None, store_id: str = "OGS-00011",
+    only: Collection[str] | None = None,
 ) -> Tables:
-    """The three tables, or SpliceTablesError naming every study that cannot be placed."""
+    """The three tables, or SpliceTablesError naming every study that cannot be placed.
+
+    ``only`` is a narrowed run's roster. Every study is still placed from the full inputs, so a
+    replacement's checksum change is read from the manifest that names every decided copy; the
+    tables then keep only those studies, and only their replacements need resolved rows (#647)."""
     problems: list[str] = []
     tables = Tables(resolved=resolved is not None)
     readmitted: list[str] = []
@@ -115,15 +127,29 @@ def derive(
         if not str(decision.reason).startswith(REBUILD):
             continue
         entry = _replacement(analysis_id, decision, bundle_rows.get(analysis_id), floors.get(analysis_id),
-                             exclusions, manifest_sha256, resolved, problems, undecidable, store_id)
+                             exclusions, manifest_sha256,
+                             resolved if only is None or analysis_id in only else None,
+                             problems, undecidable, store_id)
         if entry is not None:
             tables.roster.append(analysis_id)
             tables.replacements.append(entry)
     if undecidable:
         problems.append(
             f"{len(undecidable)} replacement(s) whose records show no changed build input, so their `repaired` is "
-            f"known only once resolved: {', '.join(undecidable)}. Render with `generate-candidate --increment "
-            "--stage render` and derive again with --resolved <work root>/<store>/increment/bundle/analyses.tsv")
+            f"known only once resolved: {', '.join(undecidable)}. Resolve and render with `generate-candidate "
+            "--increment --stage resolve`, then `--stage render`, and derive again with --resolved <work root>/<store>/increment/bundle/analyses.tsv. "
+            "A narrowed run's manifest, written for its studies alone, shows no replacement's checksum change: "
+            "derive from the full Acquisition Manifest, which names every replacement's decided copy, with --only "
+            "the run's roster")
+    if only is not None:
+        taken = set(tables.roster)
+        problems += [f"{a}: named in --only, but the splice does not take it" for a in sorted(set(only) - taken)]
+        keep = set(only)
+        tables.roster = [a for a in tables.roster if a in keep]
+        tables.readmissions = [r for r in tables.readmissions if r["analysis_id"] in keep]
+        tables.replacements = [r for r in tables.replacements if r["analysis_id"] in keep]
+        held = {r["analysis_id"] for r in (*tables.readmissions, *tables.replacements)}
+        tables.additions = sum(1 for a in tables.roster if a not in held)
     if problems:
         raise SpliceTablesError(f"{len(problems)} stud{'y' if len(problems) == 1 else 'ies'} the splice tables cannot "
                                 "place; nothing was written:\n  - " + "\n  - ".join(problems))
@@ -229,7 +255,9 @@ def _replacement(analysis_id: str, decision: Any, held: Mapping[str, str] | None
         after = resolved.get(analysis_id)
         if after is None or _excluded(after):
             problems.append(f"{analysis_id}: the resolved rows hold no admitted row for it"
-                            + (f" ({after.get('inclusion_reason')})" if after else ""))
+                            + (f" ({after.get('inclusion_reason')})" if after else "")
+                            + ("; a narrowed run resolves only its own studies: give --only its roster"
+                               if after is None else ""))
             return None
         entry["repaired"] = ",".join(c for c in BUILD_INPUTS if (held.get(c) or "") != (after.get(c) or ""))
     elif manifest_sha256 is None:
@@ -330,7 +358,8 @@ def main(args: Any) -> int:
         splice, read_rows(b.analyses_path), (b.root / "release.yaml").read_text(encoding="utf-8"),
         config.effect_scale_decisions, config.maf_threshold_overrides, config.reviewed_exclusions,
         history=analyses_history(b.analyses_path), manifest_sha256=manifest,
-        resolved=read_rows(args.resolved) if args.resolved else None, store_id=args.store_id)
+        resolved=read_rows(args.resolved) if args.resolved else None, store_id=args.store_id,
+        only=set(read_rows(args.only)) if args.only else None)
     if first:
         args.out.mkdir(parents=True, exist_ok=True)
         ids = args.out / REPLACED_IDS
@@ -347,5 +376,6 @@ def main(args: Any) -> int:
         print(path)
     if not tables.resolved:
         print("NOTE: `repaired` holds what the records show (checksum, decided counts and scale); original_sd and "
-              "the other scale columns are the resolver's. Derive again with --resolved after --stage render.")
+              "the other scale columns are the resolver's. Derive again with --resolved after --stage resolve and "
+              "--stage render.")
     return 0
