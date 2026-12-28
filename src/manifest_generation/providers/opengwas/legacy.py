@@ -1,10 +1,11 @@
 """The legacy OpenGWAS Source Collection (``opengwas-ieu-ab``) for OGS-00011's splice (#647).
 
-Three commands, run in order:
+Three commands, run in order, and the splice's tables:
 
     pixi run opengwas-legacy refresh           # inputs, connectors and inventory, swapped in whole
     pixi run opengwas-legacy place-reviewed --from <reviewed-rows folder> [--from ...]
     pixi run opengwas-legacy lacks --registry-root <a registry where OGS-00011 is shared>
+    pixi run opengwas-legacy splice-tables --out <dir> --config <the bundle's release config> ...
 
 ``refresh`` (:func:`refresh`) builds a complete new set beside the old one and switches to it in
 one step. It copies the data session's tables (``legacy_inputs.take_snapshot``) into
@@ -35,6 +36,9 @@ metadata, and a file with few rows that no source designates not imputed (a low 
 is not a designation: ADR 0046 §3, the orchestrator's ruling of 27 December 2026). It writes ``lacks.tsv`` (one row per study
 with anything to say) and ``ready.tsv`` (the roster of studies with no hold), and reads no
 association row.
+
+``splice-tables`` (``splice_tables``) derives the Increment's roster, re-admissions and
+replacements from the splice list, the bundle's reviewed decisions and the published bundle.
 """
 
 from __future__ import annotations
@@ -441,7 +445,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     report.add_argument("--store-id", default="OGS-00011")
     report.add_argument("--registry-root", type=Path, default=REPO_ROOT / "stores")
     report.add_argument("--out-dir", type=Path, required=True)
+    tables = commands.add_parser(
+        "splice-tables", help="derive the splice's roster, re-admissions and replacements (splice_tables)")
+    tables.add_argument("--out", type=Path, required=True, help="the folder to write the three tables into")
+    tables.add_argument("--config", type=Path, required=True,
+                        help="the bundle's release config, whose reviewed decisions, floors and exclusions are read")
+    tables.add_argument("--store-id", default="OGS-00011")
+    tables.add_argument("--registry-root", type=Path, default=REPO_ROOT / "stores")
+    tables.add_argument("--repo-root", type=Path)
+    tables.add_argument("--splice-list", type=Path, help="default: the current inputs snapshot's, checked")
+    tables.add_argument("--acquisition-manifest", type=Path,
+                        help="the Catalog Acquisition Manifest step 2 wrote: each replacement's file checksum")
+    tables.add_argument("--resolved", type=Path,
+                        help="the rendered Increment's analyses.tsv: `repaired` read off the resolved rows")
     args = parser.parse_args(argv)
+    if args.command == "splice-tables":
+        from manifest_generation.providers.opengwas import splice_tables
+
+        try:
+            return splice_tables.main(args)
+        except (splice_tables.SpliceTablesError, InventoryError, LegacyInputError, OSError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
     try:
         if args.command == "refresh":
             written = refresh(args.origin, config=args.config, connectors_root=args.connectors,

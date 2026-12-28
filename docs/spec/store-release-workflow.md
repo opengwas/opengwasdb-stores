@@ -1054,9 +1054,129 @@ After publication, ordinary operations see the correction as the completion phas
 - the Snakefile's completion register consumes the `correction` record, `ancient`, while `amendment.correction_current` holds. So `release-dry` schedules nothing of the phase, and the build's manifest edge is `ancient` as after an Increment. A forced run (`--config force=1`, a corrected rebuild that declares `release_revision`) schedules everything as before;
 - an ordinary Increment's preflight (`publish-increment --dry-run`) reads the corrected `work/` files and completion register record.
 - a post step the Build Recipe declares after the correction is new work (#619 review 2). The `correction` record lists the post steps the candidate holds (`post_steps`: the Rho Matrix, the Clumps, each Indexed Variant Subset, the Top-Hit Index and the overview, read from the tree by `stat` alone, `publish_correction.post_steps_held`). `post_additions.assess` takes the correction as the producer of `complete` and the phase's other steps, and a declared addable step or overview as current when the correction holds it or its own record is current. Any other declared post step is planned through the post-addition route (ADR 0044), as for any published release. The Snakefile's shortcut refuses with a `WorkflowError` naming the step and the record, rather than answering "Nothing to be done", while one is uncovered (`post_additions.uncovered_post_steps`). A correction record without `post_steps` is refused by name, with what to do;
-- the one exception is an Increment's source record. `pixi run increment-source-record <id> --increment N …` refuses a correction-published Store with `<id>: no step record with an argv at <root>/<id>/records/complete.json`: the correction leaves no completion step record to read the facts from. The operator writes the increment's `source-record.json` by hand instead, with every key and `evidence` entry the table in `docs/release-metadata-schema.md` lists, read from the correction's source releases, and the owner attests it, as OGS-00011's correction links were attested (owner ruling of 25 Dec 2026, #619). `bundle-check` holds the hand-written record to the same contract.
+- an Increment's source record is derived from what the correction leaves (#647). `pixi run increment-source-record <id> --increment N …` follows the completion register record's `replaced_archive` back through each archived release for `complete.json` and each `completion-indexed-subset-<name>.json`, newest first. Where none is kept, as for OGS-00011, it takes the LD panel's path, ancestry and digest from the published Store's Completion provenance, bound to the correction by the candidate fingerprint `records/correction.json` recorded, and checks the Build's `--byte-genome` and `--dbsnp` against the nearest `completion-validate.json`. Each Indexed Variant Subset comes from `build.yaml`'s declaration, which the correction's post step ran from, checked against the published subset's `input_sha256`. Its `--overflow-only` value is the one fact no record and no Store keeps, and the record's `evidence` says it is `build.yaml`'s. The owner still attests the Variant Reference and dbSNP inputs (`--attested-by`, `--variant-reference-sha256`, `--dbsnp-input-sha256`, `--reference-evidence`). A Store no correction published still needs its own `records/complete.json`.
 
 The old release is archived under `replaced/<UTC>/` as any republication's is.
+
+### Preparing OGS-00011's splice (#647)
+
+The splice adds the splice list's studies to OGS-00011, replaces the repaired ones under their own ids, and drops the owner's reviewed exclusions of published rows, in one Increment. Its preparation is one sequence, typed as below in a fresh checkout of the registry at the reviewed revision. Every root is named once and carried through every step: an Increment is published into a staged Artifact Root and a staged checkout (`publish-increment` refuses any other), so the sequence prepares those first, and the same roots serve generation, the source record, the check and the dry run.
+
+**The checkout must describe the Store.** After a `publish-correction` (OGS-00011's effect-scale rescale, say), the Store at `$A` is the corrected release and the corrected bundle is in the checkout the correction ran from. Check out the revision that committed it, never one from before it. Step 4 is the first command that reads both: `generate-candidate --increment --artifact-root "$A"` reads the Store's own `manifest.json` and refuses, before it resolves anything, when its `release_id` is not the one the bundle's Validation Record names, naming both. A stale checkout is refused there, not at the source record.
+
+```sh
+# 0. The roots. $R is the fresh checkout; every command runs in it, through Pixi.
+git clone https://github.com/opengwas/opengwasdb-stores.git "$R" && cd "$R" && git checkout <reviewed revision>
+pixi install -e default && pixi install -e dev
+export OPENGWASDB_SERVING_ARTIFACT_ROOT=/data/opengwasdb/stores-0.4.0     # serving: read only
+export OPENGWASDB_SERVING_REGISTRY_ROOT=<serving checkout>/stores
+A=<staged Artifact Root>  W=<Work Root>  RES=/data/opengwasdb/resolution  C=<new GWAS Catalog connectors dir>  T=<the tables folder>
+P=/data/opengwasdb/raw/ebi-gwas-catalog  G=resources/generators/gwas-catalog-eur-hybrid
+E=$G/release-eur-hybrid-full.yaml  K=resources/generators/opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml
+ROOTS="--registry-root $R/stores --resolution-root $RES"
+# The staged parent: a reflink copy of the serving Store directory, records and work/ included.
+mkdir -p "$A" "$C" "$T" && cp -a --reflink=always "$OPENGWASDB_SERVING_ARTIFACT_ROOT/OGS-00011" "$A/"
+# 1. The legacy collection: inputs, connectors and inventory; then its reviewed tables.
+pixi run opengwas-legacy refresh
+pixi run opengwas-legacy place-reviewed --from <reviewed-rows folder>
+L=$(ls resources/generators/opengwas-legacy-eur-hybrid/inputs/*/splice-list.tsv)
+# 1b. The replacements' ids: every listed study and every decided rebuild placed and checked.
+pixi run opengwas-legacy splice-tables --out "$T" --config $E
+# 2. The GWAS Catalog Acquisition Manifest: every study in the splice at the file the list names,
+#    each followed to its kept download; each replacement at the copy its current decision gives.
+pixi run -e default python3 -m manifest_generation.providers.gwas_catalog.write_acquisition_manifest \
+    --pass base=$P/eur-hybrid-download-manifest.tsv \
+    --pass retry_transient=$P/eur-hybrid-download-retry-transient-manifest.tsv \
+    --pass rescue_upstream_harmonised=$P/eur-hybrid-rescue-upstream-harmonised-manifest.tsv \
+    --pass refresh_2026_11_19=$P/eur-hybrid-download-refresh-2026-11-19-manifest.tsv \
+    --pass reacquire_changed_upstream=$P/eur-hybrid-download-reacquire-2026-11-20-manifest.tsv \
+    --pass repool_557_2026_12_04=$P/eur-hybrid-download-repool-557-2026-12-04-manifest.tsv \
+    --retire $G/acquisition-retirements.tsv --splice-list "$L" \
+    --repairs /data/opengwasdb/raw/gwas-ssf/repaired --replacements "$T/replaced-ids.tsv" \
+    --effect-scale-decisions $G/effect-scale-decisions.tsv \
+    --workers 96 --hash-cache "$C/sha256-cache.tsv" --out "$C/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv"
+# 3. The source metadata table beside it; name $C in $E's source_collection.connectors under a
+#    new inventory snapshot_id, and freeze it.
+cp $P/connectors/2026-12-04/gwas-catalog-ssf.source-metadata.tsv "$C/"
+pixi run generate-candidate OGS-00011 --config $E --stage freeze --work-root "$W" $ROOTS
+# 3b. The Increment's tables, from the list, the decisions, the bundle and that manifest.
+pixi run opengwas-legacy splice-tables --out "$T" --config $E --acquisition-manifest "$C/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv"
+# 4. Generate and emit the Increment: the roster's additions and replacements, and a drop of
+#    every published row release_policy.reviewed_exclusions names, each a defect, so the
+#    erratum is required. --drops <table> narrows the drops; an excluded published row it
+#    leaves is reported in $W/OGS-00011/increment/excluded-not-dropped.tsv.
+pixi run generate-candidate OGS-00011 --config $E --collection-config $K --cores 64 \
+    --work-root "$W" $ROOTS --artifact-root "$A" --increment --selection "$T/roster.tsv" --replacements "$T/replacements.tsv" \
+    --readmissions "$T/readmissions.tsv" --reason "<why>" \
+    --erratum-issue <issue url> --erratum-text "<the replacements and the drops>"
+# 5. The source record, derived from what OGS-00011's corrections left; then the check.
+pixi run increment-source-record OGS-00011 --increment N --attested-by "<owner>" \
+    --variant-reference-sha256 <hex> --reference-evidence "<locator>" \
+    --dbsnp-input-sha256 dbsnp/<file>=<hex> [--dbsnp-input-sha256 ...] \
+    --artifact-root "$A" --registry-root "$R/stores"
+pixi run bundle-check $ROOTS
+# 6. After the owner sets status: accepted with the acceptance block, and approves the run:
+pixi run publish-increment OGS-00011 --increment N --dry-run --artifact-root "$A" $ROOTS
+```
+
+Step 2 hashes each distinct file the splice list's chains name once, in parallel, and holds each to its records (`manifest_generation.file_lineage`, the rule the legacy collection's writer also follows), with the cache `--hash-cache` names, keyed by path, size, mtime, device, inode and ctime, so a different file restored at the same path is hashed again; an entry an older cache wrote is read again. The effect-scale decisions, not the records on disk, choose every repaired copy:
+
+- a replacement the decisions give no repair is read from its original download. GCST90002232 and GCST90002244 are replaced at a 1% MAF floor with their own beta and SE (the owner's decision on #643), so the withdrawn `se_from_p` copies the shared `repaired/` directory still holds for them are left, and named in the sidecar's `unused_repairs`;
+- a replacement the decisions give a repair must have that repair's record, of that repair, or the writer refuses;
+- a listed study whose repair the owner decided after the list was drawn is read from the decided repair of exactly the listed file, named in `decided_repairs_followed`: the 304d6c96fe6f list predates GCST90014054, GCST90044700 and GCST90096893's `reverse_effects` (#640), which the ddff2dde47fa list names. A listed copy of another repair, or of a repair no longer decided, refuses.
+
+Steps 1b and 3b derive the Increment's tables (`opengwas-legacy splice-tables`), with `$T` a private folder. A listed study the bundle lacks is an addition. A listed study it holds excluded as `no_build_eligible_rows` is a re-admission: `changed` and `evidence` come from its frequency and repair records, its effect-scale decision and ADR 0046 §8's ruling. Where `release.yaml` names it, `never_admitted` quotes those sentences, and every committed revision of `analyses.tsv` must exclude it. An admitted Analysis whose decision says `rebuild` is a replacement: its `fault` is the decision's reason, its `issue` the first issue the decision's source cites, and a reviewed floor above the published one moves. Nothing is written unless every study is placed; the refusal names every one at once. `repaired` is read from the records: the checksum from the manifest, and the counts and stored scale from the decision. `original_sd` and the other scale columns are the resolver's, known only once resolved, so emit can refuse replacements whose `repaired` lacks them, all in one message. Then run step 4 with `--stage render`, run step 3b again with `--resolved "$W/OGS-00011/increment/bundle/analyses.tsv"`, which reads `repaired` off the resolved rows, and run step 4 again: resolution is reused. On 28 December 2026 the tables held 385 additions, 585 re-admissions (7 `never_admitted`) and 101 replacements, and `--stage prepare` passed for all 1,071 studies on private roots.
+
+`--replacements` limits `--repairs` to the replaced studies, so the shared directory, which holds other collections' records too, can be named whole. On the ddff2dde47fa list and the rehearsal's six replacements it took 20 s cold and 0.8 s from the cache, at 0.34 GB with 96 workers. All 585 listed studies got a row at the listed file, 97 of them repaired copies, and GCST90002232's withdrawn copy was left unused. `eaf_source` and the MAF floor are not written by it: generation reads them from the `<id>.frequency.json` beside the file read, so a wholly filled file is `reference_panel` at 1%, a gap-filled one `reference_panel` at the ordinary floor, and a file filled from its own column keeps a blank `eaf_source`.
+
+The drops are held to the owner's reviewed exclusions as they are now. Step 4 records every release config it consulted, `sidecars/reviewed_exclusion_configs.tsv`, whether or not one gave an exclusion it met, and each exclusion of an admitted study it met, `sidecars/reviewed_exclusions.tsv`. `emit`, `bundle-check` and step 6's gate load every recorded config again: a withdrawn or changed exclusion, or a new one of a published study the Increment neither drops nor reports, refuses until the Increment is rendered again. Staging then takes hours, so the gate hands the publisher each config and exclusions table it judged, by sha256 (`--hold`). Under the publication lock, before the marker, the publisher reads them again; a change refuses, names the file, and keeps the staged Increment, so running the same command again costs no build, and its gate says what changed.
+
+The staged parent keeps the serving records as written: the steps the dry run reads take the parent from `$A`, and nothing in it is rewritten. A private run needs only private values for `A`, `W`, `RES` (a reflink copy of the kept Resolution Areas), `C` and `refresh --from`/`--connectors`. One with legacy inputs narrowed to a few studies also narrows `$K`'s `release_policy.ancestry_admissions` table to the rows of its studies: a row naming a study the run does not hold is refused, and removing the table would withdraw a reviewed admission (ieu-a-780's mixed-ancestry exception) the run needs. Run so from a fresh checkout on 28 Dec 2026, with five studies (two legacy, a readmission, GCST005327 and GCST90002232), the sequence emitted the Increment with the 81 drops, wrote its source record, passed `bundle-check` and printed the dry run's plan, in 4 minutes. GCST90002232 was read from its original download at a 1% floor.
+
+### An interrupted Increment stage (#647)
+
+Run the same `pixi run publish-increment` command again. Before an Increment's build or completion starts, it writes a start record: its plan, its engine and the accepted content, in `work/increments/<nnnn>/<build|complete>.started.json`. A Store's completion does the same. The next run holds each step's leftovers to that record:
+
+- **A successful record, with its outputs:** the step is not run again.
+- **A checkpoint beside its destination:** the step is resumed with the engine's own command (`build-hybrid … --resume`, `complete-hybrid-resume <checkpoint>`). The engine refuses any parameter or input that changed since it wrote the checkpoint.
+- **A committed destination with no successful record:** the engine finished and the run was stopped before writing the record. The step is recorded from the start record, and a checkpoint the engine had not yet removed is set aside.
+- **A missing, unreadable or mismatched start record:** the run refuses, names why, and moves nothing. Mismatched means another plan, engine or accepted content.
+
+A leftover `.<destination>.tmp.*` staging directory and a lock file no process holds don't stop the run. The staging directory is left in place for the operator to delete.
+
+The splice keeps no checkpoint, and writes a start record too (`splice.started.json`). The table lists every moment a run of `publish-increment` can die, from the first file it writes to the removal of the publication marker, what each leaves, and what the same command does next. "Afresh" means it refuses, moving nothing, and names `--start-afresh`.
+
+| Killed | Left on disk | The same command next |
+|---|---|---|
+| Holding the Increment lock, before any file | the lock file | starts; no process holds the lock |
+| Between the two derived manifest files | `work/increments/<nnnn>/analyses.tsv` alone | afresh: "only one of them was written"; `--start-afresh` moves both aside |
+| After the pair, before the build's start record | the pair | reuses the pair (it is current) and builds |
+| After the build's start record, before its first checkpoint | the start record, perhaps `.observed.opengwasdb.tmp.*` | builds |
+| Building, with a checkpoint | the checkpoint, the engine's staging directory | `build-hybrid … --resume`; a build killed outright is refused by the engine ("holds no staged release"): afresh |
+| After the build committed, before its record | `observed.opengwasdb`, perhaps its checkpoint | records the build from its start record; sets the checkpoint aside |
+| After the build's record | the recorded build | reuses it |
+| The same five moments of the completion | the same, for `completed.opengwasdb` | the same, resuming with `complete-hybrid-resume <checkpoint>` |
+| In the Observed-View Check, before its record | perhaps its verdict | sets the verdict aside and checks again |
+| In the splice's plan (`splice-release --plan`) | its record, perhaps | plans again; the plan writes nothing |
+| After the splice's start record, before it commits | the start record, the engine's staging | splices again |
+| After the splice committed `.partial`, before its record | `store.opengwasdb.partial` | sets it aside before planning (the engine's plan refuses an existing `.partial`), then plans and splices again, the build and completion reused |
+| After the splice's record, before the stage receipt | `.partial`, its record and its plan's | reuses the splice and its plan record, each held to this plan and engine (a damaged plan record: afresh), checks it again and writes `stage.json` |
+| After the stage receipt | `stage.json`, `.partial` | publishes the finished stage |
+| Preparing publication, after the prepared `work/` (`increment-work-prepared`) or the folded bundle (`publication-started`) | `.<id>.increment-<nnnn>.publication`, perhaps the staged bundle | publishes from the prepared payload once it verifies; refuses a changed one, the Store untouched |
+| After the marker, at any of the swap's boundaries (`store-set-aside` … `register-record-written`) | the marker and a swap partly done | recovers: each step checks what is done and finishes it, then removes the private Increment Stores |
+| After the marker's removal, before the private Stores' removal | `increments/<nnnn>/observed.opengwasdb`, `completed.opengwasdb` | reports the Increment published and removes them |
+| In `--start-afresh` | some leftovers set aside | `--start-afresh` again sets aside the rest |
+
+`tests/increments/test_increment_execution.py` kills the stage between the manifest files; as each step starts; in the build at its checkpoint, with its release staged, after its commit and after it finished; in the completion with its release staged; and after the splice's commit and its record. `test_increment_publication.py` kills the publication at each of `INCREMENT_PUBLICATION_BOUNDARIES`.
+
+A build killed outright (SIGKILL, the OOM killer, a lost host) leaves its staged release in that staging directory, outside the checkpoint. opengwasdb then refuses to resume it ("holds no staged release to resume"). To start afresh, run:
+
+```bash
+pixi run publish-increment OGS-00011 --increment N --start-afresh \
+    --artifact-root <staged artifacts> --registry-root <staged checkout>/stores
+```
+
+It moves aside the Increment's private Stores, checkpoints, staging directories, derived manifest pair, Admission Record, Observed-View verdict, the staged copy its splice's start record names, start records and step records. Each is kept as `<name>.set-aside-<UTC>`, and the command then builds again. Nothing is deleted. It refuses once the stage has finished or a publication is pending. `--dry-run` prints which steps would resume or be reused.
 
 Recovery is manual and confined to the Store (ADR 0045's amendment). The catalogue is never rewound, and a pinned old `release_id` resolves to the archive or refuses.
 

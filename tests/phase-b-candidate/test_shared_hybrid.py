@@ -1658,5 +1658,158 @@ class LegacyReviewedRowsTests(unittest.TestCase):
         self.assertIn(elsewhere, left["why"])
 
 
+class LegacySpliceTablesTests(unittest.TestCase):
+    """`opengwas-legacy splice-tables`: the splice's three tables, every reason read from a record (#647)."""
+
+    RELEASE = ("notes: |\n  Four acquired joiners are excluded as no_build_eligible_rows. GCST4 writes no allele\n"
+               "  frequency, so no row meets the MAF floor. Nothing else.\n")
+
+    def setUp(self) -> None:
+        from manifest_generation.p_value_tests import EffectScaleDecision, ReviewedValue
+
+        self._tmp = tempfile.TemporaryDirectory(prefix="splice-tables-")
+        self.root = Path(self._tmp.name)
+        self.panel, self.repaired = self.root / "panel-frequency", self.root / "repaired"
+        self.panel.mkdir()
+        self.repaired.mkdir()
+        for analysis_id, source in (("GCST1", "OGL-00007"), ("GCST2", "OGL-00007"), ("GCST3", "source:af"),
+                                    ("GCST4", "OGL-00007")):
+            (self.panel / f"{analysis_id}.frequency.json").write_text(json.dumps(
+                {"frequency_source": source, "panel_id": "OGL-00007", "output_sha256": f"{analysis_id}-sha"}))
+        (self.repaired / "GCST2.repair.json").write_text(json.dumps(
+            {"repair": "reverse_effects", "source_file": str(self.panel / "GCST2.h.tsv.gz")}))
+        listed = {"GCST2": self.repaired / "GCST2.h.tsv.gz"}
+        self.splice = [{"analysis_id": a, "status": status, "source_file": str(listed.get(a, self.panel / f"{a}.h.tsv.gz"))}
+                       for a, status in (("ieu-a-1", "in"), ("GCST1", "in"), ("GCST2", "in"), ("GCST3", "in"),
+                                         ("GCST4", "in"), ("GCST5", "out"))]
+        no_rows = "excluded: no_build_eligible_rows: resolver found no row (rows_read=9, canonical_rows_retained=0)"
+        admitted = {"exclude_from_build": "", "inclusion_reason": "", "maf_threshold": "0.005",
+                    "stored_effect_scale": "sd", "original_sd": "0.6", "n_cases": "", "n_controls": "",
+                    "checksum": "old"}
+        self.bundle = {a: {"exclude_from_build": "true", "inclusion_reason": no_rows}
+                       for a in ("GCST1", "GCST2", "GCST3", "GCST4", "GCST5")}
+        self.bundle |= {a: dict(admitted) for a in ("GCST7", "GCST8", "GCST9")}
+        decision = lambda scale, repair, reason, source="owner review, 27 December 2026 (#643)", cases="", controls="": \
+            EffectScaleDecision(scale, repair, cases, controls, source, reason)
+        self.decisions = {
+            "GCST2": decision("sd", "reverse_effects", "effects reversed"),
+            "GCST7": decision("log_hazard", "", "rebuild from the same source: too large to store", cases="890",
+                              controls="591"),
+            "GCST8": decision("sd", "", "rebuild:original: METAL fixed-effect IVW"),
+            "GCST9": decision("sd", "se_from_p", "rebuild:se_from_p: rounded SEs",
+                              source="owner's decision (#643): copies of significant variants only (#652)"),
+        }
+        self.floors = {"GCST8": ReviewedValue("0.01", "an observed floor of 1% (owner's decision, #643)")}
+        self.history = [dict(self.bundle), dict(self.bundle)]
+        self.manifest = {"GCST7": "old", "GCST8": "old", "GCST9": "new"}
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def derive(self, **changes):
+        from manifest_generation.providers.opengwas import splice_tables
+
+        options = {"history": self.history, "manifest_sha256": self.manifest} | changes
+        return splice_tables.derive(self.splice, self.bundle, self.RELEASE, self.decisions, self.floors, {}, **options)
+
+    def test_each_study_is_placed_and_each_reason_is_read_from_its_record(self) -> None:
+        tables = self.derive()
+        self.assertEqual(tables.roster, ["ieu-a-1", "GCST1", "GCST2", "GCST3", "GCST4", "GCST7", "GCST8", "GCST9"])
+        self.assertEqual(tables.additions, 1)
+        readmissions = {r["analysis_id"]: r for r in tables.readmissions}
+        self.assertEqual(list(readmissions), ["GCST1", "GCST2", "GCST3", "GCST4"])
+        self.assertEqual(readmissions["GCST1"]["changed"], "its missing allele frequencies are the EUR LD panel OGL-00007's")
+        self.assertIn(f"frequency record {self.panel / 'GCST1.frequency.json'} (output sha256 GCST1-sha)",
+                      readmissions["GCST1"]["evidence"])
+        self.assertIn("(#640)", readmissions["GCST1"]["evidence"])
+        # A repaired copy: its frequency record is the one beside the file its repair record names.
+        self.assertEqual(readmissions["GCST2"]["changed"], "its missing allele frequencies are the EUR LD panel "
+                         "OGL-00007's; its source repaired by reverse_effects")
+        self.assertIn("effect-scale decision: reverse_effects (owner review, 27 December 2026 (#643))",
+                      readmissions["GCST2"]["evidence"])
+        self.assertEqual(readmissions["GCST3"]["changed"], "its allele frequencies are read from its own `af` column")
+        self.assertNotIn("#640", readmissions["GCST3"]["evidence"])
+        self.assertEqual([a for a, r in readmissions.items() if r["never_admitted"]], ["GCST4"])
+        self.assertIn("“GCST4 writes no allele frequency, so no row meets the MAF floor.”",
+                      readmissions["GCST4"]["never_admitted"])
+        self.assertIn("each of the 2 committed revisions", readmissions["GCST4"]["never_admitted"])
+        replacements = {r["analysis_id"]: r for r in tables.replacements}
+        self.assertEqual(replacements["GCST9"], {
+            "analysis_id": "GCST9", "fault": "rebuild:se_from_p: rounded SEs", "repaired": "checksum",
+            "issue": "https://github.com/opengwas/opengwasdb-stores/issues/643", "filter_evidence": "",
+            "maf_threshold": ""})
+        self.assertEqual(replacements["GCST7"]["repaired"], "stored_effect_scale,n_cases,n_controls")
+        self.assertEqual((replacements["GCST8"]["repaired"], replacements["GCST8"]["maf_threshold"]), ("", "0.01"))
+        self.assertEqual(replacements["GCST8"]["filter_evidence"], "an observed floor of 1% (owner's decision, #643)")
+
+    def test_resolved_rows_give_repaired_exactly(self) -> None:
+        resolved = {a: dict(self.bundle[a]) for a in ("GCST7", "GCST8", "GCST9")}
+        resolved["GCST8"]["original_sd"] = "0.7"
+        resolved["GCST9"] |= {"checksum": "new", "original_sd": "0.5"}
+        resolved["GCST7"] |= {"stored_effect_scale": "log_hazard", "original_effect_scale": "log_hazard",
+                              "original_sd": "", "n_cases": "890", "n_controls": "591"}
+        replacements = {r["analysis_id"]: r["repaired"] for r in self.derive(resolved=resolved).replacements}
+        self.assertEqual(replacements, {
+            "GCST7": "original_effect_scale,original_sd,stored_effect_scale,n_cases,n_controls",
+            "GCST8": "original_sd", "GCST9": "checksum,original_sd"})
+        del resolved["GCST9"]
+        with self.assertRaisesRegex(ValueError, "GCST9: the resolved rows hold no admitted row"):
+            self.derive(resolved=resolved)
+
+    def test_the_first_pass_needs_no_manifest_and_gives_the_replacements_ids(self) -> None:
+        tables = self.derive(manifest_sha256=None)
+        self.assertEqual([r["analysis_id"] for r in tables.replacements], ["GCST7", "GCST8", "GCST9"])
+        del self.manifest["GCST9"]
+        with self.assertRaisesRegex(ValueError, "GCST9: the Acquisition Manifest names no file for it"):
+            self.derive()
+
+    def test_every_study_it_cannot_place_is_named_at_once_and_nothing_is_written(self) -> None:
+        from manifest_generation.providers.opengwas import splice_tables
+
+        self.bundle["ieu-a-1"] = {"exclude_from_build": "", "inclusion_reason": ""}  # listed, but admitted
+        self.bundle["GCST1"]["inclusion_reason"] = "excluded: ancestry_not_eur"
+        (self.panel / "GCST3.frequency.json").unlink()
+        self.history[0]["GCST4"] = {"exclude_from_build": ""}  # admitted once: a removal
+        self.decisions["GCST6"] = self.decisions["GCST8"]  # a rebuild of a row the Store does not hold
+        del self.floors["GCST8"]  # nothing the records show changes: known only once resolved
+        self.decisions["GCST9"] = dataclasses.replace(self.decisions["GCST9"], source="owner review")
+        with self.assertRaises(splice_tables.SpliceTablesError) as caught:
+            self.derive()
+        message = str(caught.exception)
+        for fragment in ("ieu-a-1: listed, but OGS-00011 admits it", "GCST1: excluded as 'excluded: ancestry_not_eur'",
+                         "GCST3: no frequency record", "GCST4: release.yaml names it, and 1 committed revision",
+                         "GCST6: its decision rebuilds it, but OGS-00011 does not admit it",
+                         "known only once resolved: GCST8", "GCST9: its decision's source 'owner review' cites no issue"):
+            self.assertIn(fragment, message)
+        with self.assertRaisesRegex(splice_tables.SpliceTablesError, "GCST4: release.yaml names it, and with no "
+                                    "committed history"):
+            self.derive(history=[])
+        out = self.root / "out"
+        self.assertFalse(out.exists())
+
+    def test_the_history_is_every_committed_revision_and_the_tables_are_written(self) -> None:
+        import subprocess
+
+        from manifest_generation.providers.opengwas import splice_tables
+
+        repo = self.root / "registry"
+        analyses = repo / "stores" / "OGS-X" / "analyses.tsv"
+        analyses.parent.mkdir(parents=True)
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.org"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        for flag in ("true", ""):
+            analyses.write_text(f"analysis_id\texclude_from_build\nGCST4\t{flag}\n", encoding="utf-8")
+            subprocess.run([*git, "add", "-A"], check=True)
+            subprocess.run([*git, "commit", "-qm", "x"], check=True)
+        history = splice_tables.analyses_history(analyses)
+        self.assertEqual([rows["GCST4"]["exclude_from_build"] for rows in history], ["true", ""])
+        self.assertEqual(splice_tables.analyses_history(self.root / "elsewhere" / "analyses.tsv"), [])
+        written = splice_tables.write(self.derive(), self.root / "out")
+        self.assertEqual(sorted(written), ["readmissions.tsv", "replacements.tsv", "roster.tsv"])
+        header, *rows = (self.root / "out" / "replacements.tsv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(header.split("\t"), list(splice_tables.REPLACEMENT_COLUMNS))
+        self.assertEqual(len(rows), 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

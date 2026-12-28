@@ -13,8 +13,8 @@ from typing import Any, Iterator
 
 from ogstores import bundle, engine, increment, paths, register, release, run, runtime
 from ogstores.increment_execution import (
-    IncrementExecutionRefused, checked_splice_info, completed_stage_handoff, staged_record_digests,
-    increment_lock, preflight_increment, stage_increment,
+    IncrementExecutionRefused, checked_splice_info, completed_stage_handoff, decide_attempt, staged_record_digests,
+    increment_lock, preflight_increment, stage_increment, start_afresh,
 )
 from ogstores.increment_recovery import check_target, digest, prepared_paths
 
@@ -152,6 +152,15 @@ def _dry_run(store_id: str, number: int | None, root: Path, registry: Path) -> N
     name = increment.directory_name(ready.number)
     print(f"publish-increment: {store_id} Increment {name} on {ready.source['release_id']}")
     for step in ready.plan.steps[:-1]:
+        # What an interrupted run left decides whether a step reruns, resumes or is reused (#647).
+        try:
+            attempt = decide_attempt(step, store_id, ready.number, root, ready.engine.commit,
+                                     ready.accepted_content_sha256)
+        except IncrementExecutionRefused as exc:
+            print(f"# refused: {exc}")
+        else:
+            if attempt.why:
+                print(f"# {attempt.why}")
         print(shlex.join(step.argv))
     print(shlex.join(ready.plan.splice_plan_argv))
     print(shlex.join(ready.plan.steps[-1].argv))
@@ -159,6 +168,7 @@ def _dry_run(store_id: str, number: int | None, root: Path, registry: Path) -> N
 
 def _publish(
     store_id: str, number: int | None, root: Path, registry: Path, private: release.ReleaseLocks,
+    held: dict[str, str] | None = None,
 ) -> None:
     from ogstores.increment_publication import publish_increment
 
@@ -187,11 +197,21 @@ def _publish(
     publish_increment(
         store_id, number, artifact_root=root, registry_root=registry,
         accepted_content_sha256=accepted, expected_splice=splice,
-        expected_records=staged_record_digests(store_id, number, root),
+        expected_records=staged_record_digests(store_id, number, root), held=held,
     )
     with _release_lock(store_id, root):
         _clean_increment_stores(store_id, number, root)
     print(f"publish-increment: published {store_id} Increment {increment.directory_name(number)}")
+
+
+def _held(values: list[str]) -> dict[str, str]:
+    held: dict[str, str] = {}
+    for value in values:
+        path, _, digest = value.rpartition("=")
+        if not path or len(digest) != 64:
+            raise IncrementExecutionRefused(f"--hold {value!r} is not PATH=SHA256")
+        held[path] = digest
+    return held
 
 
 def _increment_number(value: str) -> int:
@@ -207,8 +227,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("store_id")
     parser.add_argument("--increment", type=_increment_number)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--start-afresh", action="store_true",
+        help="set the Increment's interrupted build, completion and check aside, kept, and build again (#647)",
+    )
     parser.add_argument("--artifact-root", type=Path, default=os.environ.get(paths.ARTIFACT_ROOT_ENV_VAR))
     parser.add_argument("--registry-root", type=Path, default=os.environ.get(run.STAGED_REGISTRY_ROOT_ENV))
+    parser.add_argument("--hold", action="append", default=[], metavar="PATH=SHA256",
+                        help="a file the publication gate judged the Increment by (its release configs and "
+                             "reviewed exclusions), held again under the publication lock before the marker")
     args = parser.parse_args(argv)
     try:
         paths.require_valid_store_id(args.store_id)
@@ -217,11 +244,16 @@ def main(argv: list[str] | None = None) -> int:
         paths.require_no_serving_aliases((paths.store_dir(args.store_id, root), registry / args.store_id, marker))
         paths.require_unlinked_stage_path(marker, root)
         paths.require_stage_write_path(marker, root)
+        if args.dry_run and args.start_afresh:
+            raise ValueError("--start-afresh moves what an interrupted run left, so it does not take --dry-run")
         if args.dry_run:
             _dry_run(args.store_id, args.increment, root, registry)
         else:
             with increment_lock(args.store_id, root, registry) as private:
-                _publish(args.store_id, args.increment, root, registry, private)
+                number = args.increment
+                if args.start_afresh:
+                    number = start_afresh(args.store_id, number, artifact_root=root, registry_root=registry)
+                _publish(args.store_id, number, root, registry, private, _held(args.hold))
     except (ValueError, OSError, register.RegisterError, run.StepExecutionError, runtime.RuntimeGuardError,
             engine.EnginePinError, release.ReleaseInProgressError) as exc:
         print(f"publish-increment: {exc}", file=sys.stderr)

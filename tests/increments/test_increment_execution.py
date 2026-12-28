@@ -43,10 +43,14 @@ if command in {"build-hybrid", "complete-hybrid"}:
 if command == "check-observed-view":
     passed = not (source.parent / "mismatch").exists()
     Path(args[args.index("--output") + 1]).write_text(json.dumps({"passed": passed}))
+    print(json.dumps({"passed": passed, "failures": []}))
     sys.exit(0)
 if command != "splice-release":
     raise SystemExit(77)
 parent = json.loads((source / "manifest.json").read_text())
+if Path(args[1]).exists():  # as opengwasdb's splice-release, its plan included, refuses
+    sys.stderr.write(f"the destination {args[1]} already exists")
+    raise SystemExit(2)
 if "--plan" in args:
     if (source.parent / "refuse-plan").exists():
         raise SystemExit(6)
@@ -73,7 +77,66 @@ print(json.dumps({
 """
 
 
-class TestIncrementExecution(unittest.TestCase):
+# The fixture engine, with a build and completion that checkpoint beside their destination as
+# opengwasdb's do: the checkpoint first, then a staging directory beside the destination, then
+# the staged release recorded in the checkpoint (what an in-process failure leaves there), the
+# commit, and the checkpoint's removal last. `pause-<command>-<point>` in FIXTURE_CONTROL holds it
+# at a point, so a test can kill the stage there. A resume needs the staged release, as the
+# engine's does: a build killed outright leaves none.
+CHECKPOINTING = """
+import os
+import shutil
+import time
+control = Path(os.environ["FIXTURE_CONTROL"])
+with (control / "calls").open("a") as log:
+    log.write(" ".join([command, *[a for a in args if a in ("--resume", "--plan")]]) + "\\n")
+
+def pause(point):
+    if (control / f"pause-{command}-{point}").exists():
+        (control / "paused.tmp").write_text(point)
+        (control / "paused.tmp").replace(control / "paused")
+        time.sleep(60)
+
+def resume(checkpoint, out):
+    if not (checkpoint / "staged").is_dir():
+        sys.stderr.write(f"The checkpoint at {checkpoint} holds no staged release to resume")
+        sys.exit(1)
+    (checkpoint / "staged").rename(out)
+    shutil.rmtree(checkpoint)
+    sys.exit(0)
+
+if command == "complete-hybrid-resume":
+    resume(source, source.with_name(source.name[1:-len(".checkpoint")]))
+if command in {"build-hybrid", "complete-hybrid"}:
+    out = Path(args[1])
+    checkpoint = out.with_name(f".{out.name}.checkpoint")
+    if "--resume" in args:
+        resume(checkpoint, out)
+    if checkpoint.exists():
+        sys.stderr.write(f"A checkpoint directory already exists at {checkpoint}. Use --overwrite to discard it.")
+        sys.exit(1)
+    checkpoint.mkdir()
+    (checkpoint / "build_params.json").write_text("{}")
+    pause("checkpoint")
+    work = out.with_name(f".{out.name}.tmp.{os.getpid()}.fixture")
+    work.mkdir()
+    if command == "build-hybrid":
+        Path(args[args.index("--admission-record") + 1]).mkdir()
+    (checkpoint / "staged").mkdir()
+    pause("staged")
+    work.rename(out)
+    pause("committed")
+    shutil.rmtree(checkpoint)
+    pause("finished")
+    sys.exit(0)
+"""
+
+
+class IncrementFixture(unittest.TestCase):
+    """A validated Hybrid Release Bundle with one accepted Increment, staged by a fixture engine."""
+
+    engine_script = ENGINE
+
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -110,7 +173,7 @@ class TestIncrementExecution(unittest.TestCase):
             "release_id": "parent", "n_analyses": 2, "fingerprint": {"sha256": "9" * 64},
         }), encoding="utf-8")
         self.exe = root / "opengwasdb"
-        self.exe.write_text(f"#!{sys.executable}\n" + ENGINE, encoding="utf-8")
+        self.exe.write_text(f"#!{sys.executable}\n" + self.engine_script, encoding="utf-8")
         self.exe.chmod(0o755)
         self.enterContext(patch("ogstores.runtime.verify_runtime_for_commands", return_value=engine.EngineIdentity(
             str(self.exe), "f" * 40, "fixture",
@@ -136,6 +199,9 @@ class TestIncrementExecution(unittest.TestCase):
 
     def stage(self):
         return stage_increment(STORE_ID, 1, artifact_root=self.artifacts, registry_root=self.registry)
+
+
+class TestIncrementExecution(IncrementFixture):
 
     def test_increment_lease_survives_stage_parent_death_until_supervisor_teardown(self) -> None:
         started = self.parent.parent / "lease-supervisor"
@@ -325,6 +391,284 @@ class TestIncrementExecution(unittest.TestCase):
             self.stage()
         self.assertFalse(paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts).exists())
         self.assertFalse(paths.partial_store_path(STORE_ID, self.artifacts).exists())
+
+
+class TestIncrementResume(IncrementFixture):
+    """An Increment stage killed outright resumes, records or refuses by its start record (#647)."""
+
+    engine_script = ENGINE.replace(
+        "command, *args = sys.argv[1:]\nsource = Path(args[0])\n",
+        "command, *args = sys.argv[1:]\nsource = Path(args[0])\n" + CHECKPOINTING,
+    ).replace('warning_path = source.parent / "warning"\n', 'pause("committed")\nwarning_path = source.parent / "warning"\n')
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.control = self.artifacts.parent / "control"
+        self.control.mkdir()
+        self.enterContext(patch.dict(os.environ, {"FIXTURE_CONTROL": str(self.control)}))
+        self.configure_addition()
+        build_file = self.bundle_root / "build.yaml"
+        build = yaml.safe_load(build_file.read_text(encoding="utf-8"))
+        build["build"]["options"]["checkpoint"] = True
+        build_file.write_text(yaml.safe_dump(build), encoding="utf-8")
+        self.stores = self.parent.parent / "increments" / "0001"
+        self.observed = self.stores / "observed.opengwasdb"
+        self.checkpoint = self.stores / ".observed.opengwasdb.checkpoint"
+
+    def calls(self) -> list[str]:
+        path = self.control / "calls"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        return [line for line in lines if line.split()[0] in {"build-hybrid", "complete-hybrid", "complete-hybrid-resume"}
+                or line == "splice-release"]
+
+    def kill_at(self, command: str, point: str) -> None:
+        """SIGKILL the stage while its engine is held at `point`, as the rehearsal's kill did."""
+        pause = self.control / f"pause-{command}-{point}"
+        pause.touch()
+        child = get_context("fork").Process(target=self.stage)
+        child.start()
+        try:
+            deadline = time.monotonic() + 20
+            while not (self.control / "paused").exists() and child.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue((self.control / "paused").exists(), f"the engine never reached {point}")
+            child.kill()
+            child.join(5)
+            self.assertEqual(child.exitcode, -signal.SIGKILL)
+        finally:
+            if child.is_alive():
+                child.kill()
+                child.join()
+        lock_root = paths.increment_locks_root(self.artifacts)
+        deadline = time.monotonic() + 10
+        while release.lock_holder(STORE_ID, lock_root) is not None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertIsNone(release.lock_holder(STORE_ID, lock_root))
+        pause.unlink()
+        (self.control / "paused").unlink()
+
+    def test_a_build_killed_once_its_checkpoint_holds_its_release_resumes(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from ogstores import publish_increment
+
+        self.kill_at("build-hybrid", "staged")
+        leftover = list(self.stores.glob(".observed.opengwasdb.tmp.*"))
+        self.assertEqual(len(leftover), 1)
+        self.assertTrue(paths.release_lock_path(STORE_ID, paths.increment_locks_root(self.artifacts)).exists())
+        printed = io.StringIO()
+        with redirect_stdout(printed):
+            publish_increment._dry_run(STORE_ID, 1, self.artifacts, self.registry)
+        self.assertIn(f"resumes the checkpoint {self.checkpoint}", printed.getvalue())
+
+        receipt = self.stage()
+        self.assertEqual(receipt.status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "build-hybrid --resume", "complete-hybrid", "splice-release"])
+        build = receipt.records[0]
+        self.assertEqual(build.argv, [*build.planned_argv, "--resume"])
+        self.check_publication_gate(receipt)
+        self.assertFalse(self.checkpoint.exists())
+        self.assertTrue(leftover[0].exists(), "a stopped engine's staging directory is left for its operator")
+
+    def test_a_checkpoint_the_engine_cannot_resume_names_the_way_to_start_afresh(self) -> None:
+        from ogstores import publish_increment
+
+        self.kill_at("build-hybrid", "checkpoint")
+        with self.assertRaises(run.StepExecutionError) as refused:
+            self.stage()
+        message = str(refused.exception)
+        self.assertIn("holds no staged release", message)
+        self.assertIn("--start-afresh", message)
+        self.assertTrue(self.checkpoint.is_dir())
+
+        argv = [STORE_ID, "--increment", "1", "--artifact-root", str(self.artifacts),
+                "--registry-root", str(self.registry), "--start-afresh"]
+        with patch.object(publish_increment, "_publish") as publish:
+            self.assertEqual(publish_increment.main(argv), 0)
+        publish.assert_called_once()
+        self.assertFalse(self.checkpoint.exists())
+        self.assertEqual(len(list(self.stores.glob(".observed.opengwasdb.checkpoint.set-aside-*"))), 1)
+        receipt = self.stage()
+        self.assertEqual(receipt.status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "build-hybrid --resume", "build-hybrid", "complete-hybrid",
+                                        "splice-release"])
+
+    def test_a_finished_build_whose_record_was_not_written_is_recorded_not_built_again(self) -> None:
+        self.kill_at("build-hybrid", "finished")
+        record = paths.record_path(STORE_ID, "increment-0001-build", self.artifacts)
+        self.assertFalse(record.exists())
+        self.assertTrue(self.observed.is_dir())
+        receipt = self.stage()
+        self.assertEqual(receipt.status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "splice-release"])
+        self.assertIn("recorded on retry", run.read_record(record)["stderr"])
+
+    def test_a_build_killed_between_its_commit_and_its_checkpoint_removal_is_recorded(self) -> None:
+        self.kill_at("build-hybrid", "committed")
+        self.assertTrue(self.observed.is_dir() and self.checkpoint.is_dir())
+        self.assertEqual(self.stage().status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "splice-release"])
+        self.assertEqual(len(list(self.stores.glob(".observed.opengwasdb.checkpoint.set-aside-*"))), 1)
+
+    def test_a_completion_killed_part_way_resumes_without_building_again(self) -> None:
+        self.kill_at("complete-hybrid", "staged")
+        receipt = self.stage()
+        self.assertEqual(receipt.status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "complete-hybrid-resume", "splice-release"])
+        self.assertEqual(receipt.records[1].argv[1:3],
+                         ["complete-hybrid-resume", str(self.stores / ".completed.opengwasdb.checkpoint")])
+        self.check_publication_gate(receipt)
+
+    def check_publication_gate(self, receipt) -> None:
+        """Publication holds every Step Record to its plan: a resume to the exact command derived from it."""
+        from ogstores import increment_publication
+
+        b = bundle.load(STORE_ID, registry_root=self.registry)
+        records = {Path(r.record_path).stem: run.read_record(Path(r.record_path)) for r in receipt.records}
+        increment_publication._check_recorded_steps(
+            b, increment.get(b, 1), self.artifacts, "0.3.1", records, records["increment-0001-splice"])
+        complete = records["increment-0001-complete"]
+        for argv in ([*complete["argv"], "--n-workers", "8"], [*complete["planned_argv"], "--resume"]):
+            with self.subTest(argv=argv):
+                altered = {**records, "increment-0001-complete": {**complete, "argv": argv}}
+                with self.assertRaisesRegex(increment_publication.IncrementPublicationRefused, "differs from its plan"):
+                    increment_publication._check_recorded_steps(
+                        b, increment.get(b, 1), self.artifacts, "0.3.1", altered, altered["increment-0001-splice"])
+        # The resume command is accepted only from a record whose own plan is this one.
+        build = records["increment-0001-build"]
+        resumed = {**build, "argv": [*build["planned_argv"], "--resume"],
+                   "planned_argv": [*build["planned_argv"], "--n-workers", "8"]}
+        altered = {**records, "increment-0001-build": resumed}
+        with self.assertRaisesRegex(increment_publication.IncrementPublicationRefused, "Recorded plan"):
+            increment_publication._check_recorded_steps(
+                b, increment.get(b, 1), self.artifacts, "0.3.1", altered, altered["increment-0001-splice"])
+
+    def start_afresh(self) -> None:
+        from ogstores import publish_increment
+
+        argv = [STORE_ID, "--increment", "1", "--artifact-root", str(self.artifacts),
+                "--registry-root", str(self.registry), "--start-afresh"]
+        with patch.object(publish_increment, "_publish") as publish:
+            self.assertEqual(publish_increment.main(argv), 0)
+        publish.assert_called_once()
+
+    def test_a_splice_killed_after_its_commit_and_before_its_record_splices_again(self) -> None:
+        partial = paths.partial_store_path(STORE_ID, self.artifacts)
+        self.kill_at("splice-release", "committed")
+        self.assertTrue(partial.is_dir())
+        self.assertFalse(paths.record_path(STORE_ID, "increment-0001-splice", self.artifacts).exists())
+        receipt = self.stage()
+        self.assertEqual(receipt.status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "splice-release", "splice-release"])
+        self.assertEqual(len(list(partial.parent.glob(f"{partial.name}.set-aside-*"))), 1)
+        self.check_publication_gate(receipt)
+
+    def test_start_afresh_after_an_unrecorded_splice_moves_it_and_builds_again(self) -> None:
+        partial = paths.partial_store_path(STORE_ID, self.artifacts)
+        self.kill_at("splice-release", "committed")
+        self.start_afresh()
+        self.assertFalse(partial.exists())
+        self.assertFalse(self.observed.exists())
+        self.assertEqual(self.stage().status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "splice-release",
+                                        "build-hybrid", "complete-hybrid", "splice-release"])
+
+    def test_a_stage_killed_after_its_splice_record_finishes_without_splicing_again(self) -> None:
+        child = get_context("fork").Process(target=self.stage)
+        with patch.dict(os.environ, {run.KILL_AT_ENV: "increment-0001-splice-recorded"}):
+            child.start()
+        child.join(30)
+        self.assertEqual(child.exitcode, 137)
+        self.assertFalse(paths.work_dir(STORE_ID, self.artifacts).joinpath("increments/0001/stage.json").exists())
+        # The recorded splice keeps its own plan record, held to this plan: a damaged one refuses.
+        planned = paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts)
+        kept = planned.read_text(encoding="utf-8")
+        planned.write_text(json.dumps({**json.loads(kept), "success": False}), encoding="utf-8")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "plan record .* --start-afresh"):
+            self.stage()
+        planned.write_text(kept, encoding="utf-8")
+        receipt = self.stage()
+        self.assertEqual(receipt.status, "passed")
+        self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "splice-release"])
+        self.assertTrue(paths.work_dir(STORE_ID, self.artifacts).joinpath("increments/0001/stage.json").exists())
+        self.check_publication_gate(receipt)
+
+    def test_a_stage_killed_as_each_step_starts_runs_that_step_again(self) -> None:
+        """Killed after a step's start record and before its engine: the next run starts the step (#647).
+
+        The moments the workflow spec's table lists between a start record and a checkpoint, and
+        the check and the splice's plan, which keep none.
+        """
+        # The engine never started the killed step, and every step before it is reused.
+        for step in ("build", "complete", "observed-view-check", "splice-plan", "splice"):
+            with self.subTest(step=step):
+                case = type(self)("test_a_stage_killed_as_each_step_starts_runs_that_step_again")
+                case.setUp()
+                try:
+                    child = get_context("fork").Process(target=case.stage)
+                    with patch.dict(os.environ, {run.KILL_AT_ENV: f"increment-0001-{step}-started"}):
+                        child.start()
+                    child.join(30)
+                    self.assertEqual(child.exitcode, 137)
+                    receipt = case.stage()
+                    self.assertEqual(receipt.status, "passed")
+                    self.assertEqual(case.calls(), ["build-hybrid", "complete-hybrid", "splice-release"])
+                    case.check_publication_gate(receipt)
+                finally:
+                    case.doCleanups()
+
+    def test_a_stage_killed_between_the_two_manifest_files_is_reset_by_start_afresh(self) -> None:
+        from ogstores import manifest
+
+        write = manifest._write_text_atomically
+        written = []
+
+        def die_on_the_second(text, path):
+            if Path(path).parent.name == "0001":  # the Increment's pair, not a check's own temporary copy
+                if written:
+                    os._exit(137)
+                written.append(path)
+            write(text, path)
+
+        def staged_until_killed():
+            with patch.object(manifest, "_write_text_atomically", side_effect=die_on_the_second):
+                self.stage()
+
+        child = get_context("fork").Process(target=staged_until_killed)
+        child.start()
+        child.join(30)
+        self.assertEqual(child.exitcode, 137)
+        work = paths.work_dir(STORE_ID, self.artifacts) / "increments" / "0001"
+        self.assertEqual([p.name for p in work.iterdir() if p.name.startswith("analyses")], ["analyses.exclusions.json"])
+        with self.assertRaisesRegex(IncrementExecutionRefused, "only one of them was written.*--start-afresh"):
+            self.stage()
+        self.start_afresh()
+        self.assertEqual(self.stage().status, "passed")
+        self.assertEqual(len(list(work.glob("analyses.exclusions.json.set-aside-*"))), 1)
+
+    def test_another_runs_or_a_damaged_start_record_refuses_and_moves_nothing(self) -> None:
+        from ogstores.increment_execution import increment_start_path
+
+        self.kill_at("build-hybrid", "staged")
+        start = increment_start_path(STORE_ID, 1, self.artifacts, "build")
+        recorded = start.read_text(encoding="utf-8")
+        for written, expected in (
+            (json.dumps({**json.loads(recorded), "accepted_content_sha256": "0" * 64}), "accepted content"),
+            (json.dumps({**json.loads(recorded), "planned_argv": ["opengwasdb", "build-hybrid"]}), "another plan"),
+            ("{not json", "cannot be read"),
+            (None, "no record of starting it"),
+        ):
+            with self.subTest(expected=expected):
+                if written is None:
+                    start.unlink()
+                else:
+                    start.write_text(written, encoding="utf-8")
+                with self.assertRaises(IncrementExecutionRefused) as refused:
+                    self.stage()
+                self.assertIn(expected, str(refused.exception))
+                self.assertIn("--start-afresh", str(refused.exception))
+                self.assertTrue((self.checkpoint / "staged").is_dir())
+        self.assertEqual(self.calls(), ["build-hybrid"])
 
 
 if __name__ == "__main__":

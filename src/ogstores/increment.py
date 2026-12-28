@@ -192,7 +192,11 @@ SOURCE_KEYS: tuple[str, ...] = (
 REDISTRIBUTION_STATUSES: tuple[str, ...] = ("permitted", "refused", "unknown")
 REDISTRIBUTION_KEYS: tuple[str, ...] = ("terms", "url", "read_on", "status")
 #: Sidecars an increment keeps to itself: inventory-scoped, not per-Analysis evidence, so never folded.
-INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({"source_readiness.tsv", SOURCE_COLLECTIONS_SIDECAR})
+INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({
+    "source_readiness.tsv", SOURCE_COLLECTIONS_SIDECAR,
+    # The reviewed exclusions the drops were rendered under (manifest_generation.increment_drops, #647).
+    "reviewed_exclusions.tsv", "reviewed_exclusion_configs.tsv",
+})
 #: The record of the repaired copies the rows read (#643): an increment carries a row for each of
 #: its rows that reads one, and only those, so a replacement from an unrepaired source takes its
 #: Analysis's row out. The fold creates the file in a bundle that has none.
@@ -971,6 +975,11 @@ def _named_in_release(b: Bundle, ids: Collection[str]) -> set[str]:
         text = (b.root / "release.yaml").read_text(encoding="utf-8")
     except OSError:
         return set()
+    return named_in_text(text, ids)
+
+
+def named_in_text(text: str, ids: Collection[str]) -> set[str]:
+    """The ids among `ids` that `text` names as whole ids, as `_named_in_release` reads release.yaml."""
     # One pass: every whole token, a sentence's full stop taken off its end.
     tokens = {token.rstrip(".") for token in re.findall(r"[A-Za-z0-9._:-]+", text)}
     return set(ids) & tokens
@@ -2366,6 +2375,7 @@ __all__ = [
     "ACCEPTANCE_KEYS",
     "CORRECTIONS_KEY",
     "READMISSIONS_KEY",
+    "named_in_text",
     "REPLACEMENTS_KEY",
     "SUPERSEDED_DIRNAME",
     "INCREMENTS_DIRNAME",

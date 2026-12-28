@@ -375,7 +375,7 @@ publish-correction = { cmd = "python3 -m ogstores.publish_correction" }
 # release lock is taken only for recovery and publication, so unrelated releases run
 # while the engine works. Every Step Record must equal its plan and the Stage's digests.
 #
-#   pixi run publish-increment OGS-00011 [--increment N] [--dry-run] \
+#   pixi run publish-increment OGS-00011 [--increment N] [--dry-run | --start-afresh] \
 #       --artifact-root <staged artifacts> --registry-root <staged checkout>/stores
 #
 # It never writes a configured serving root, and it leaves the Analysis Catalog to the
@@ -383,9 +383,12 @@ publish-correction = { cmd = "python3 -m ogstores.publish_correction" }
 # first (#643): an accepted Increment whose rows no longer carry the reviewed decisions now in
 # force is refused before anything is written, on a first run or a staged retry; a swapped
 # Store still finishes. `--resolution-root` says where kept receipts are, as for bundle-check.
+# Rerun after an interrupted stage: a build or completion resumes from its checkpoint when its start
+# record matches; `--start-afresh` sets the attempt aside, kept, and builds again (#647).
 publish-increment = { cmd = "python3 -m manifest_generation.render_gate publish-increment" }
 # Write an open Increment Bundle's owner-attested source-record.json from the
-# published release's records (ADR 0045 §6, #546):
+# published release's records (ADR 0045 §6, #546), or, for a Store corrected in
+# place, from what its corrections left (#647):
 #
 #   pixi run increment-source-record OGS-00011 --increment 1 --attested-by "<owner>" \
 #     --variant-reference-sha256 <hex> --ld-panel-digest <digest>

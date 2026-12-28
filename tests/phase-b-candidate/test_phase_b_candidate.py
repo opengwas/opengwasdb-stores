@@ -6061,6 +6061,171 @@ class IncrementEndToEndTests(unittest.TestCase):
                 self.assertIn(fragment, result.stderr)
                 self.assertFalse((self.bundle_dir / "increments").exists())
 
+    # -- drops beside additions: the owner's reviewed exclusions of published rows (#647) --------
+
+    ERRATUM = ("--erratum-issue", "https://github.com/opengwas/opengwasdb-stores/issues/647",
+               "--erratum-text", "GCST90000001 and GCST90000002 removed on the owner's review (fixture)")
+
+    def exclude(self, rows: str) -> None:
+        """The owner's reviewed exclusions, added to the release config after the bundle was published."""
+        table = Path(self._tmp.name) / "reviewed-exclusions.tsv"
+        table.write_text("analysis_id\tsource\treason\n" + rows, encoding="utf-8")
+        document = yaml.safe_load(self.fixture.config_path.read_text(encoding="utf-8"))
+        document["release_policy"]["reviewed_exclusions"] = str(table)
+        self.fixture.config_path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+    EXCLUDED = ("GCST90000001\towner review (fixture)\tremove: not per allele\n"
+                "GCST90000002\towner review (fixture)\tremove_until_settled: copied file\n")
+
+    def test_an_increment_drops_each_published_row_the_owner_excluded_beside_its_additions(self) -> None:
+        self.exclude(self.EXCLUDED)
+        result = self.increment(self.ADDED, *self.ERRATUM)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        directory = self.bundle_dir / "increments" / "0001"
+        declaration = yaml.safe_load((directory / "increment.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(declaration["drops"], [
+            {"analysis_id": "GCST90000001", "reason": "reviewed_exclusion: remove: not per allele "
+                                                      "(owner review (fixture))", "defect": True},
+            {"analysis_id": "GCST90000002", "reason": "reviewed_exclusion: remove_until_settled: copied file "
+                                                      "(owner review (fixture))", "defect": True},
+        ])
+        self.assertEqual(declaration["erratum"]["issue"], self.ERRATUM[1])
+        self.assertEqual({r["analysis_id"] for r in _read_tsv(directory / "analyses.tsv")}, set(self.ADDED))
+        loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+        self.assertEqual(list(bundle_module.check(loaded, registry_root=self.fixture.registry_root)), [])
+        self.assertEqual([r["dropped"] for r in _read_tsv(directory / "sidecars" / "reviewed_exclusions.tsv")],
+                         ["true", "true"])
+
+        # The owner keeps GCST90000002 after the render: the drop it made is refused everywhere
+        # it would go on, emit, bundle-check and publication's gate (#647 review).
+        from manifest_generation import generation_rules, render_gate
+
+        def refusals() -> dict[str, list[str]]:
+            loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+            return {
+                "bundle-check": list(generation_rules.check_with_contract(
+                    loaded, registry_root=self.fixture.registry_root, unchecked=[])),
+                "publication": render_gate.increment_stale(
+                    STORE_ID, 1, self.fixture.work_root, self.fixture.registry_root, None),
+            }
+
+        self.assertEqual(refusals(), {"bundle-check": [], "publication": []})
+        self.exclude(self.EXCLUDED.splitlines(keepends=True)[0])
+        for route, errors in refusals().items():
+            with self.subTest(route=route):
+                self.assertTrue(any("GCST90000002" in e and "withdrew" in e for e in errors), errors)
+        rendered = self.fixture.work_root / STORE_ID / "increment" / "bundle"
+        shutil.rmtree(directory)
+        emitted = subprocess.run(
+            [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--increment", "--from", str(rendered),
+             "--selection", str(self.selection(self.ADDED)), "--registry-root", str(self.fixture.registry_root)],
+            capture_output=True, text=True, cwd=REPO_ROOT,
+            env={**os.environ, "PYTHONNOUSERSITE": "1"},
+        )
+        self.assertEqual(emitted.returncode, 1, emitted.stdout)
+        self.assertIn("withdrew", emitted.stderr)
+        self.assertFalse(directory.exists())
+
+
+    def test_an_exclusion_added_or_a_reported_one_withdrawn_after_the_render_refuses(self) -> None:
+        from manifest_generation import generation_rules, render_gate
+
+        def bundle_check() -> list[str]:
+            loaded = bundle_module.load(STORE_ID, registry_root=self.fixture.registry_root)
+            return list(generation_rules.check_with_contract(
+                loaded, registry_root=self.fixture.registry_root, unchecked=[]))
+
+        first, second = self.EXCLUDED.splitlines(keepends=True)
+        # Rendered under no applicable exclusion at all, the Increment still records the config it
+        # consulted, so the owner's first exclusion of a published row refuses at every gate.
+        self.exclude("")
+        result = self.increment(self.ADDED)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        consulted = self.bundle_dir / "increments" / "0001" / "sidecars" / "reviewed_exclusion_configs.tsv"
+        self.assertEqual(consulted.read_text(encoding="utf-8").splitlines()[0], "release_config")
+        self.assertEqual(len(consulted.read_text(encoding="utf-8").splitlines()), 2)
+        self.assertEqual(bundle_check(), [])
+        self.exclude(first)
+        found = bundle_check()
+        self.assertTrue(any("GCST90000001" in e and "neither drops nor reports" in e for e in found), found)
+        self.assertTrue(any("GCST90000001" in e for e in render_gate.increment_stale(
+            STORE_ID, 1, self.fixture.work_root, self.fixture.registry_root, None)))
+        rendered = self.fixture.work_root / STORE_ID / "increment" / "bundle"
+        shutil.rmtree(self.bundle_dir / "increments")
+        emitted = subprocess.run(
+            [sys.executable, "-m", "manifest_generation.emit", STORE_ID, "--increment", "--from", str(rendered),
+             "--selection", str(self.selection(self.ADDED)), "--registry-root", str(self.fixture.registry_root)],
+            capture_output=True, text=True, cwd=REPO_ROOT, env={**os.environ, "PYTHONNOUSERSITE": "1"},
+        )
+        self.assertEqual(emitted.returncode, 1, emitted.stdout)
+        self.assertIn("neither drops nor reports", emitted.stderr)
+
+        self.exclude(first)
+        result = self.increment(self.ADDED, *self.ERRATUM)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(bundle_check(), [])
+        # The gate pins what it judged, so publication can check it again under its lock: the
+        # consulted release config and its exclusions table, each by sha256 (#647 review 2).
+        handed: list[list[str]] = []
+        self.fixture.work_root.mkdir(parents=True, exist_ok=True)
+        self.assertEqual(render_gate.main(
+            ["publish-increment", STORE_ID, "--artifact-root", str(self.fixture.work_root),
+             "--registry-root", str(self.fixture.registry_root)],
+            hand_over=lambda route, argv: handed.append(list(argv)) or 0), 0)
+        held = [handed[0][i + 1] for i, token in enumerate(handed[0]) if token == "--hold"]
+        table = Path(self._tmp.name) / "reviewed-exclusions.tsv"
+        self.assertEqual(sorted(held), sorted(
+            f"{path.resolve()}={hashlib.sha256(path.read_bytes()).hexdigest()}"
+            for path in (self.fixture.config_path, table)))
+        self.exclude(first + second)
+        found = bundle_check()
+        self.assertTrue(any("GCST90000002" in e and "neither drops nor reports" in e for e in found), found)
+
+        shutil.rmtree(self.bundle_dir / "increments")
+        table = Path(self._tmp.name) / "drops.tsv"
+        table.write_text("analysis_id\treason\nGCST90000001\tremove: not per allele\n", encoding="utf-8")
+        result = self.increment(self.ADDED, "--drops", str(table), *self.ERRATUM)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(bundle_check(), [])
+        self.exclude(first)
+        found = bundle_check()
+        self.assertTrue(any("reported as excluded but not dropped GCST90000002" in e and "withdrew" in e
+                            for e in found), found)
+
+    def test_drops_are_defects_so_an_increment_that_drops_needs_its_erratum(self) -> None:
+        self.exclude(self.EXCLUDED)
+        result = self.increment(self.ADDED)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("--erratum-issue and --erratum-text", result.stderr)
+        self.assertIn("GCST90000001", result.stderr)
+        self.assertFalse((self.bundle_dir / "increments").exists())
+
+    def test_a_drops_table_must_agree_with_the_exclusions_and_what_it_leaves_is_reported(self) -> None:
+        self.exclude(self.EXCLUDED)
+        table = Path(self._tmp.name) / "drops.tsv"
+        for text, fragment in (
+            ("analysis_id\treason\nGCST90000003\tremove: not per allele\n", "GCST90000003"),
+            ("analysis_id\treason\nGCST90000001\tremove: something else\n", "remove: not per allele"),
+            ("analysis_id\nGCST90000001\n", "reason"),
+        ):
+            with self.subTest(fragment=fragment):
+                table.write_text(text, encoding="utf-8")
+                result = self.increment(self.ADDED, "--drops", str(table), *self.ERRATUM)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(fragment, result.stderr)
+                self.assertFalse((self.bundle_dir / "increments").exists())
+
+        table.write_text("analysis_id\treason\nGCST90000001\tremove: not per allele\n", encoding="utf-8")
+        result = self.increment(self.ADDED, "--drops", str(table), *self.ERRATUM)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        declaration = yaml.safe_load((self.bundle_dir / "increments/0001/increment.yaml").read_text(encoding="utf-8"))
+        self.assertEqual([d["analysis_id"] for d in declaration["drops"]], ["GCST90000001"])
+        # The published study the owner excluded and this Increment keeps is reported, not passed over.
+        self.assertIn("GCST90000002", result.stderr)
+        report = _read_tsv(self.fixture.work_root / STORE_ID / "increment" / "excluded-not-dropped.tsv")
+        self.assertEqual([(r["analysis_id"], r["reason"]) for r in report],
+                         [("GCST90000002", "remove_until_settled: copied file")])
+
     def test_an_increment_needs_a_licence_only_for_the_studies_it_takes(self) -> None:
         """The licence check is on the roster, not the inventory: the bundle's other studies have no row (#647)."""
         table = write_licence_table(self.fixture.config_path, self.fixture.root / "licences", "gwas-catalog-ssf",
@@ -6075,6 +6240,30 @@ class IncrementEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         rows = {r["analysis_id"]: r["license"] for r in _read_tsv(self.bundle_dir / "increments" / "0001" / "analyses.tsv")}
         self.assertEqual(rows, {"GCST90000004": "CC0-1.0", "GCST90000005": "EMBL-EBI-Terms-of-Use"})
+
+    def test_a_checkout_whose_bundle_is_not_the_staged_stores_refuses_before_it_renders(self) -> None:
+        """After publish-correction the checkout must hold the corrected bundle (#647 review 2).
+
+        The Store at --artifact-root must be the release the bundle's Validation Record names;
+        otherwise generation refuses before resolving, naming both, not at the source record.
+        """
+        record = yaml.safe_load((self.bundle_dir / "validation.yaml").read_text(encoding="utf-8"))
+        record["observed"]["release_id"] = "published-release"
+        (self.bundle_dir / "validation.yaml").write_text(yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
+        observed = record["observed"]
+        artifacts = Path(self._tmp.name) / "staged-artifacts"
+        manifest = artifacts / STORE_ID / "store.opengwasdb" / "manifest.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"store_id": STORE_ID, "release_id": "rescaled-after-correction"}))
+        result = self.increment(self.ADDED, "--artifact-root", str(artifacts))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("rescaled-after-correction", result.stderr)
+        self.assertIn(str(observed["release_id"]), result.stderr)
+        self.assertIn("publish-correction", result.stderr)
+        self.assertFalse((self.bundle_dir / "increments").exists())
+        manifest.write_text(json.dumps({"store_id": STORE_ID, "release_id": observed["release_id"]}))
+        result = self.increment(self.ADDED, "--artifact-root", str(artifacts))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
 
     def test_it_runs_only_under_the_bundles_own_release_config(self) -> None:
         other = Path(self._tmp.name) / "other-config.yaml"

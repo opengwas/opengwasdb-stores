@@ -26,6 +26,11 @@ Staged release transaction lifecycle (ADR 0022, ADR 0023):
   `complete-dense-resume` or `complete-hybrid-resume` from it
   (`resume_argv_for_completion`) when that record holds the argv planned now, and
   refuses, naming the difference, when it does not or there is none.
+* Increment resume (#647): `increment_execution.decide_attempt` judges what an
+  interrupted Increment build or completion left against the start record
+  `execute_step(increment_start=...)` writes before its engine launches, and
+  `execute_step(increment_resume=True)` runs the engine's own resume
+  (`increment_resume_argv`).
 * Rejection of invalid paths: Non-canonical equivalent tokens, embedded substrings,
   symlinks (both live and dangling), or non-directories are rejected before execution via lstat/no-follow.
 * Publication gating: Publication is permitted ONLY on the terminal 'validate' step
@@ -321,9 +326,14 @@ def validate_step_name(name: str) -> str:
 
 
 def _increment_output_paths(
-    step: Step, store_id: str, root: Path, number: str, phase: str,
+    step: Step, store_id: str, root: Path, number: str, phase: str, *, resuming: bool = False,
 ) -> list[Path]:
-    """Check the Increment's exact argv before executing it without ordinary staging rewrites."""
+    """Check the Increment's exact argv before executing it without ordinary staging rewrites.
+
+    A resumed build or completion (`increment_resume_argv`) finds what its
+    checkpointed run wrote outside its destination, the build's Admission
+    Record, and continues it; its destination still must not exist.
+    """
     work = paths.work_dir(store_id, root) / "increments" / number
     store = paths.store_dir(store_id, root) / "increments" / number
     published = paths.store_path(store_id, root)
@@ -382,9 +392,29 @@ def _increment_output_paths(
         if out in protected:
             raise ValueError(f"{step.name}: Increment output {out} is also an input")
         paths.require_unlinked_stage_path(out, root)
-        if os.path.lexists(out):
+        if os.path.lexists(out) and not (resuming and out == admission):
             raise ValueError(f"{step.name}: Increment destination {out} already exists")
     return outputs
+
+
+def increment_resume_argv(step: Step, destination: Path) -> list[str]:
+    """The engine's own resume of an Increment's interrupted build or completion (#647).
+
+    `build-hybrid --resume` restates the planned argv, and the engine refuses
+    any parameter or input that differs from the ones its checkpoint records;
+    `complete-hybrid-resume <checkpoint>` takes them all from the checkpoint,
+    with only `--n-workers` passed on, as an ordinary completion's resume.
+    """
+    command = step.argv[1]
+    if command == _INCREMENT_COMMANDS["build"]:
+        return [*step.argv, "--resume"]
+    if command == _INCREMENT_COMMANDS["complete"]:
+        resume = [step.argv[0], RESUMES[command], str(paths.checkpoint_beside(destination))]
+        for i, token in enumerate(step.argv):
+            if token.split("=", 1)[0] in _RESUME_PASSES_ON:
+                resume.extend([token] if "=" in token else step.argv[i:i + 2])
+        return resume
+    raise ValueError(f"{step.name}: only an Increment's build or completion resumes")
 
 
 def get_opengwasdb_executable(cmd: str = "opengwasdb", env: Mapping[str, str] | None = None) -> str:
@@ -1906,6 +1936,8 @@ def execute_step(
     required_engine: engine.EngineIdentity | None = None,
     lock_fds: tuple[int, ...] = (),
     release_run: str | None = None,
+    increment_resume: bool = False,
+    increment_start: tuple[Path, Mapping[str, Any]] | None = None,
 ) -> StepResult:
     """Execute one Step in a staged release transaction and record it atomically.
 
@@ -1925,6 +1957,11 @@ def execute_step(
         lock_fds: Private release locks the supervisor retains through process-group teardown.
         release_run: The entry point's run stamp (Snakemake's `release_run`), under which the
             build phase's own pending publication, a corrected rebuild's included, is finished here.
+        increment_resume: An Increment build or completion runs the engine's resume of the
+            checkpoint beside its destination (`increment_resume_argv`), not its planned argv.
+            `increment_execution` decides it from the start record (#647).
+        increment_start: `(path, record)`: the start record a fresh Increment build,
+            completion or splice writes before its engine launches (#647).
     """
     if store_id is None:
         if bundle is not None:
@@ -1983,7 +2020,18 @@ def execute_step(
             paths.require_unlinked_stage_path(writable, resolved_root)
             paths.require_stage_write_path(writable, resolved_root)
         paths.require_local_stage_links(increment_tmp, resolved_root, writable=True)
-        increment_outputs = _increment_output_paths(step, store_id, resolved_root, *increment.groups())
+        if increment_resume and increment.group(2) not in ("build", "complete"):
+            raise ValueError(f"{step.name}: only an Increment's build or completion resumes")
+        if increment_start is not None and increment.group(2) not in ("build", "complete", "splice"):
+            raise ValueError(f"{step.name}: only an Increment's build, completion or splice records its start")
+        if increment_resume and increment_start is not None:
+            raise ValueError(f"{step.name}: a resumed Increment step keeps the start record it resumes")
+        increment_outputs = _increment_output_paths(
+            step, store_id, resolved_root, *increment.groups(), resuming=increment_resume,
+        )
+        if increment_start is not None:
+            paths.require_unlinked_stage_path(increment_start[0], resolved_root)
+            paths.require_stage_write_path(increment_start[0], resolved_root)
         if required_engine is None:
             raise ValueError(f"{step.name}: the Increment requires a verified engine")
         for output in increment_outputs:
@@ -2109,7 +2157,10 @@ def execute_step(
     # 5. Prepare executed argv (with staging rewrite) and provenance
     try:
         if increment:
-            executed_argv = list(step.argv)
+            executed_argv = (
+                increment_resume_argv(step, increment_outputs[0]) if increment_resume and increment_outputs
+                else list(step.argv)
+            )
         elif is_variant_reference:
             if ref_target_p is None:
                 raise ValueError(
@@ -2219,6 +2270,9 @@ def execute_step(
         return skip_result
 
     _record_completion_start(step, executed_argv, store_id, resolved_root, ogdb_rev, inputs=started_inputs)
+    if increment_start is not None:
+        increment_start[0].parent.mkdir(parents=True, exist_ok=True)
+        write_record_atomically({**increment_start[1], "opengwasdb_rev": ogdb_rev}, increment_start[0])
 
     # A test-only pause or crash point: the step's record is gone and its
     # command has not started, so a run stopped here is mid-step (#195).
@@ -2775,6 +2829,7 @@ __all__ = [
     "refuse_unevidenced_schedule",
     "restore_force_snapshot",
     "resume_argv_for_completion",
+    "increment_resume_argv",
     "rewrite_argv_for_staging",
     "rewrite_argv_for_variant_reference",
     "run_plan",

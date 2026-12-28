@@ -6,13 +6,14 @@ import csv
 import hashlib
 import json
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, Iterator
 
-from ogstores import amendment, bundle, engine, increment, manifest, paths, register, resources, run, runtime, staged_publication
+from ogstores import amendment, bundle, engine, increment, manifest, paths, plan, register, resources, run, runtime, staged_publication
 from ogstores.increment_recovery import step_records_sha256
 from ogstores.increment_plan import IncrementPlan, plan_increment
 from ogstores.release import ReleaseLocks
@@ -165,15 +166,19 @@ def _run_increment_steps(
             plan.source_manifest, plan.build_manifest, plan.build_exclusions,
         ):
             if any(os.path.lexists(file) for file in (plan.build_manifest, plan.build_exclusions)):
-                raise IncrementExecutionRefused("the private Increment build manifest or exclusions changed")
+                # Changed, or one of the pair only: a run stopped between writing the two (#647).
+                raise IncrementExecutionRefused(
+                    f"the private Increment build manifest {plan.build_manifest} or exclusions "
+                    f"{plan.build_exclusions} changed, or only one of them was written. Nothing was run, moved or "
+                    f"deleted. {start_afresh_advice(b.store_id, number)}"
+                )
             manifest.materialise_build_manifest(plan.source_manifest, plan.build_manifest, plan.build_exclusions)
 
     def execute(step: run.Step) -> run.StepResult:
         _require_accepted_content(b, number, accepted)
         paths.require_no_serving_aliases((paths.store_dir(b.store_id, root),))
-        return run.execute_step(
-            step, b.store_id, artifact_root=root, required_engine=identity, timeout=timeout, lock_fds=lock_fds,
-        )
+        attempt = decide_attempt(step, b.store_id, number, root, identity.commit, accepted)
+        return _carry_out(attempt, step, b.store_id, number, root, identity, accepted, timeout, lock_fds)
 
     records = []
     for step in plan.steps[:-1]:
@@ -184,10 +189,341 @@ def _run_increment_steps(
                 raise IncrementExecutionRefused(f"{step.outputs[0]} did not record a passing Observed View")
         records.append(record)
     splice = plan.steps[-1]
-    preflight = execute(replace(splice, name=f"{splice.name}-plan", argv=plan.splice_plan_argv, outputs=[]))
+    planning = replace(splice, name=f"{splice.name}-plan", argv=plan.splice_plan_argv, outputs=[])
+    # Recovery is decided before the plan, which the engine refuses beside an existing staged
+    # copy (#647 review 2): a recorded splice keeps its verified plan record, and an unrecorded
+    # staged copy is set aside first. The build and completion are kept either way.
+    _require_accepted_content(b, number, accepted)
+    paths.require_no_serving_aliases((paths.store_dir(b.store_id, root),))
+    attempt = decide_attempt(splice, b.store_id, number, root, identity.commit, accepted)
+    if attempt.action == "reuse":
+        preflight = _recorded_plan(planning, b.store_id, number, root, identity.commit)
+    else:
+        if attempt.set_aside:
+            stamp = run.utc_stamp()
+            for path in attempt.set_aside:
+                _set_aside(path, stamp)
+            attempt = replace(attempt, set_aside=())
+        preflight = execute(planning)
     _object(preflight.stdout, preflight.record_path)
-    records.append(execute(splice))
+    records.append(_carry_out(attempt, splice, b.store_id, number, root, identity, accepted, timeout, lock_fds))
     return preflight, tuple(records)
+
+
+def _recorded_plan(planning: run.Step, store_id: str, number: int, root: Path, commit: str) -> run.StepResult:
+    """A recorded splice's own plan record, held to this plan and engine; never planned again (#647)."""
+    record_p = paths.record_path(store_id, planning.name, root)
+    try:
+        record = run.read_record(record_p)
+    except ValueError as exc:
+        raise IncrementExecutionRefused(f"{exc}. {start_afresh_advice(store_id, number)}") from exc
+    if not (isinstance(record, dict) and record.get("success") is True
+            and record.get("planned_argv") == list(planning.argv) and record.get("opengwasdb_rev") == commit):
+        raise IncrementExecutionRefused(
+            f"the splice is recorded, but its plan record {record_p} is missing, failed, or another plan's or "
+            f"engine's. Nothing was run, moved or deleted. {start_afresh_advice(store_id, number)}")
+    _note(f"{planning.name}: {record_p} records it; not run again")
+    names = {field.name for field in fields(run.StepResult)}
+    return run.StepResult(**{key: value for key, value in record.items() if key in names})
+
+
+#: The Increment steps whose engine checkpoints beside its destination, and so resume (#647).
+CHECKPOINTED: tuple[str, ...] = ("build", "complete")
+#: The steps that write a start record before their engine launches: those, and the splice.
+STARTED: tuple[str, ...] = (*CHECKPOINTED, "splice")
+#: The steps an interrupted run is judged at before they run again: those, and the check.
+ATTEMPTED: tuple[str, ...] = (*STARTED, "observed-view-check")
+
+
+def _phase(step: run.Step) -> str | None:
+    named = run._INCREMENT_NAME.fullmatch(step.name)
+    return named.group(2) if named else None
+
+
+def increment_start_path(store_id: str, number: int, root: Path, phase: str) -> Path:
+    """The start record of an Increment's build or completion: `work/increments/<nnnn>/<phase>.started.json`."""
+    return paths.work_dir(store_id, root) / "increments" / increment.directory_name(number) / f"{phase}.started.json"
+
+
+def start_afresh_advice(store_id: str, number: int) -> str:
+    """The documented way to set an Increment's interrupted attempt aside and build again (#647)."""
+    return (
+        f"To start Increment {increment.directory_name(number)} afresh, run `pixi run publish-increment {store_id} "
+        f"--increment {number} --start-afresh` with the same roots: it moves the Increment's checkpoints, start "
+        "records, step records, private Stores and what a stopped engine left beside them aside, each kept as "
+        "`<name>.set-aside-<UTC>`, and builds again. Nothing is deleted."
+    )
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """What one Increment step does about what an earlier run of it left (#647).
+
+    `run` starts it (setting `set_aside` aside first, kept); `resume` runs the
+    engine's own resume of its checkpoint; `reuse` returns the successful
+    record it already has; `record` records a run whose engine finished
+    and was stopped before its record was written, from its start record.
+    """
+
+    action: str
+    why: str = ""
+    record: dict[str, Any] | None = None
+    set_aside: tuple[Path, ...] = ()
+
+
+def _read_start(path: Path) -> dict[str, Any] | None:
+    try:
+        started = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        raise IncrementExecutionRefused(f"the start record {path} cannot be read: {exc}") from exc
+    if not isinstance(started, dict):
+        raise IncrementExecutionRefused(f"the start record {path} is not a JSON object")
+    return started
+
+
+def _started_otherwise(started: dict[str, Any], step: run.Step, commit: str, content: str) -> str | None:
+    """Why `started` is not this Increment's step as it would start now, or None."""
+    planned = started.get("planned_argv")
+    if planned != list(step.argv):
+        change = run.argv_change(planned, list(step.argv)) if isinstance(planned, list) else "no plan recorded"
+        return f"it was started from another plan: {change}"
+    if started.get("opengwasdb_rev") != commit:
+        return f"opengwasdb {started.get('opengwasdb_rev')} started it, not opengwasdb {commit}, the engine installed"
+    if started.get("accepted_content_sha256") != content:
+        return (f"it was started for accepted content {started.get('accepted_content_sha256')}, not this "
+                f"Increment's {content}")
+    return None
+
+
+def decide_attempt(
+    step: run.Step, store_id: str, number: int, root: Path, commit: str, content: str,
+) -> Attempt:
+    """Judge what an interrupted run left for `step`, before it runs again (#647). Writes nothing.
+
+    A build or completion writes a start record before its engine launches
+    (its plan, engine and the accepted content, `increment_start_path`), as a
+    Store's completion does (#305). What a later run finds is held to it:
+
+    - a successful record and its outputs: reused, not run again;
+    - its destination with no successful record (the engine committed it,
+      and the run was stopped before recording it): recorded from the start
+      record, and a checkpoint its engine had not yet removed set aside;
+    - a checkpoint: resumed with the engine's own command
+      (`run.increment_resume_argv`), which refuses an input or parameter
+      that changed since the checkpoint was written;
+    - nothing: a fresh start.
+
+    One whose start record is missing, unreadable or another plan's,
+    engine's or accepted content's refuses, naming why and the way to start
+    afresh (`start_afresh_advice`); nothing is moved. A leftover engine
+    staging directory (`.<destination>.tmp.*`) is not looked at here.
+    The check, which no checkpoint holds, is reused when recorded, and its
+    verdict, when unrecorded, is set aside for it to run again. The splice
+    keeps no checkpoint either: a recorded one is reused, its staged copy
+    checked again by the stage; a staged copy it committed and did not
+    record (the record holds the splice report the stage needs) is set
+    aside, kept, and the splice runs again, the build and completion reused.
+    """
+    phase = _phase(step)
+    if phase not in ATTEMPTED:
+        return Attempt("run")
+    record_p = paths.record_path(store_id, step.name, root)
+    try:
+        record = run.read_record(record_p)
+    except ValueError as exc:
+        raise IncrementExecutionRefused(f"{exc}. {start_afresh_advice(store_id, number)}") from exc
+    outputs = list(step.outputs)
+    present = [output for output in outputs if os.path.lexists(output)]
+    recorded = (
+        isinstance(record, dict) and record.get("success") is True and record.get("planned_argv") == list(step.argv)
+        and record.get("opengwasdb_rev") == commit and len(present) == len(outputs)
+    )
+    if phase == "observed-view-check":
+        if recorded:
+            return Attempt("reuse", f"{step.name}: {record_p} records it", record=record)
+        return Attempt("run", set_aside=tuple(present))
+    destination = outputs[0]
+    checkpoint = paths.checkpoint_beside(destination)
+    start = increment_start_path(store_id, number, root, phase)
+    try:
+        started = _read_start(start)
+    except IncrementExecutionRefused as exc:
+        raise IncrementExecutionRefused(
+            f"{exc}. Nothing was run, moved or deleted. {start_afresh_advice(store_id, number)}") from exc
+
+    def held(found: str) -> dict[str, Any]:
+        why = (
+            f"this workflow has no record of starting it ({start}): it was made outside this workflow, or by "
+            "an older one" if started is None else _started_otherwise(started, step, commit, content)
+        )
+        if why is not None:
+            raise IncrementExecutionRefused(
+                f"{step.name} for {store_id} finds {found}, but {why}. Nothing was run, moved or deleted. "
+                f"{start_afresh_advice(store_id, number)}"
+            )
+        assert started is not None
+        return started
+
+    if phase == "splice":
+        if recorded:
+            held(f"its successful record {record_p}")
+            return Attempt("reuse", f"{step.name}: {record_p} records it", record=record)
+        if os.path.lexists(destination):
+            held(f"the staged copy {destination}, which no successful record names")
+            return Attempt(
+                "run", f"{step.name}: its engine committed {destination} and the run was stopped before its record; "
+                "spliced again", set_aside=(destination,),
+            )
+        return Attempt("run")
+    has_checkpoint = os.path.lexists(checkpoint)
+    if recorded and not has_checkpoint:
+        held(f"its successful record {record_p}")
+        return Attempt("reuse", f"{step.name}: {record_p} records it", record=record)
+    if os.path.lexists(destination):
+        found = f"its destination {destination}, which no successful record names"
+        evidence = held(found)
+        if missing := [str(output) for output in outputs if not os.path.lexists(output)]:
+            raise IncrementExecutionRefused(
+                f"{step.name} for {store_id} finds {found}, without {', '.join(missing)}. Nothing was run, moved "
+                f"or deleted. {start_afresh_advice(store_id, number)}"
+            )
+        return Attempt(
+            "record", f"{step.name}: its engine committed {destination}; recorded from {start}",
+            record=evidence, set_aside=(checkpoint,) if has_checkpoint else (),
+        )
+    if has_checkpoint:
+        held(f"the checkpoint {checkpoint}")
+        return Attempt("resume", f"{step.name}: resumes the checkpoint {checkpoint}")
+    if present:
+        raise IncrementExecutionRefused(
+            f"{step.name} for {store_id} finds {', '.join(map(str, present))} with no checkpoint or destination "
+            f"beside it. Nothing was run, moved or deleted. {start_afresh_advice(store_id, number)}"
+        )
+    return Attempt("run")
+
+
+def _note(message: str) -> None:
+    print(f"publish-increment: {message}", file=sys.stderr)
+
+
+def _set_aside(path: Path, stamp: str) -> None:
+    run._set_aside(path, stamp)
+    run.fsync_dir(path.parent)
+    _note(f"set {path} aside, kept as {path.name}.set-aside-{stamp}*")
+
+
+def _carry_out(
+    attempt: Attempt, step: run.Step, store_id: str, number: int, root: Path, identity: engine.EngineIdentity,
+    accepted: str, timeout: float | None, lock_fds: tuple[int, ...],
+) -> run.StepResult:
+    """Do what `decide_attempt` decided for `step`."""
+    if attempt.action == "reuse":
+        assert attempt.record is not None
+        _note(f"{attempt.why}; not run again")
+        names = {field.name for field in fields(run.StepResult)}
+        return run.StepResult(**{key: value for key, value in attempt.record.items() if key in names})
+    stamp = run.utc_stamp()
+    for path in attempt.set_aside:
+        _set_aside(path, stamp)
+    if attempt.action == "record":
+        assert attempt.record is not None
+        record_p = paths.record_path(store_id, step.name, root)
+        now = run.utc_timestamp()
+        result = run.StepResult(
+            step=step.name, store_id=store_id, exit_code=0, success=True, start_time=now, end_time=now,
+            elapsed_seconds=0.0, argv=list(attempt.record["planned_argv"]), planned_argv=list(step.argv),
+            inputs=[str(p) for p in step.inputs], outputs=[str(p) for p in step.outputs],
+            opengwasdb_rev=identity.commit, opengwasdb_version=run.get_opengwasdb_version(
+                executable=identity.executable),
+            opengwasdb_executable=identity.executable, stdout="",
+            stderr=(f"[ogstores] recorded on retry at {now}: its engine committed {step.outputs[0]}, started as "
+                    f"{increment_start_path(store_id, number, root, str(_phase(step)))} records, and the run was "
+                    "stopped before its record was written; its own exit was not seen (#647)"),
+            record_path=str(record_p),
+        )
+        run.write_record_atomically(result.to_dict(), record_p)
+        _note(attempt.why)
+        return result
+    start = None
+    if attempt.action == "run" and _phase(step) in STARTED:
+        destination = step.outputs[0]
+        start = (increment_start_path(store_id, number, root, str(_phase(step))), {
+            "planned_argv": list(step.argv), "destination": str(destination),
+            "checkpoint": str(paths.checkpoint_beside(destination)), "accepted_content_sha256": accepted,
+        })
+    if attempt.why:
+        _note(attempt.why)
+    try:
+        return run.execute_step(
+            step, store_id, artifact_root=root, required_engine=identity, timeout=timeout, lock_fds=lock_fds,
+            increment_resume=attempt.action == "resume", increment_start=start,
+        )
+    except run.StepExecutionError as exc:
+        if attempt.action != "resume":
+            raise
+        raise run.StepExecutionError(
+            f"{exc}\nThe engine did not resume the checkpoint {paths.checkpoint_beside(step.outputs[0])}; it is "
+            f"kept. A build stopped outright (SIGKILL, the OOM killer, a lost host) leaves its staged release "
+            "outside its checkpoint, which opengwasdb then refuses to resume. "
+            f"{start_afresh_advice(store_id, number)}",
+            exc.result,
+        ) from exc
+
+
+def attempt_leftovers(store_id: str, number: int, root: Path) -> list[Path]:
+    """Everything an Increment's build, completion and check runs leave, that `--start-afresh` sets aside (#647)."""
+    name = increment.directory_name(number)
+    stores = paths.store_dir(store_id, root) / "increments" / name
+    work = paths.work_dir(store_id, root) / "increments" / name
+    candidates: list[Path] = []
+    for destination in (stores / "observed.opengwasdb", stores / "completed.opengwasdb"):
+        candidates += [destination, paths.checkpoint_beside(destination)]
+        candidates += sorted(destination.parent.glob(f".{destination.name}.tmp.*"))
+    # The derived build manifest pair goes too: a run stopped between writing the two leaves one (#647).
+    candidates += [work / "analyses.tsv", work / "analyses.exclusions.json"]
+    candidates += [work / "admission", work / plan.OBSERVED_VIEW_VERDICT_FILENAME]
+    # This Increment's staged copy, which its splice's start record names; never another run's.
+    if os.path.lexists(increment_start_path(store_id, number, root, "splice")):
+        candidates.append(paths.partial_store_path(store_id, root))
+    candidates += [increment_start_path(store_id, number, root, phase) for phase in STARTED]
+    candidates += [paths.record_path(store_id, f"increment-{name}-{suffix}", root)
+                   for suffix in ("build", "complete", "observed-view-check", "splice-plan", "splice")]
+    return [path for path in candidates if os.path.lexists(path)]
+
+
+def start_afresh(store_id: str, number: int | None, *, artifact_root: Path, registry_root: Path) -> int:
+    """Set aside, kept, what the Increment's interrupted attempt left, so the next stage starts afresh (#647).
+
+    The caller holds the Store's private Increment lock, so no other
+    Increment run is writing these paths. Refused when the stage finished or
+    a publication is pending: those are finished or recovered, not
+    restarted. Returns the Increment's number.
+    """
+    root, registry = paths.staged_roots(artifact_root, registry_root)
+    b = bundle.load(store_id, registry_root=registry)
+    chosen = increment.open_increment(b) if number is None else increment.get(b, number)
+    if chosen is None or not chosen.is_open:
+        raise IncrementExecutionRefused(f"{store_id} has no open Increment to start afresh")
+    for finished in (paths.publication_marker(store_id, root), _stage_receipt_path(store_id, chosen.number, root)):
+        if os.path.lexists(finished):
+            raise IncrementExecutionRefused(
+                f"{finished} exists: the Increment's stage finished, or its publication is pending. "
+                "Rerun without --start-afresh to finish it. Nothing was moved."
+            )
+    partial = paths.partial_store_path(store_id, root)
+    if os.path.lexists(partial) and not os.path.lexists(increment_start_path(store_id, chosen.number, root, "splice")):
+        raise IncrementExecutionRefused(
+            f"{partial} exists, and no start record of this Increment's splice names it: it is another run's "
+            "staged copy, which --start-afresh does not move. Nothing was moved."
+        )
+    stamp = run.utc_stamp()
+    for path in attempt_leftovers(store_id, chosen.number, root):
+        paths.require_unlinked_stage_path(path, root)
+        paths.require_stage_write_path(path, root)
+        _set_aside(path, stamp)
+    return chosen.number
 
 
 def _declared_replacements(change: increment.Increment) -> list[tuple[dict[str, str], list[str]]]:
@@ -441,7 +777,7 @@ def _preflight(
     store_id: str, number: int | None, root: Path, registry: Path, lock: Path | None,
 ) -> IncrementPreflight:
     staged_publication.refuse_leftovers(
-        store_id, root, IncrementExecutionRefused, action="staging an Increment",
+        store_id, root, IncrementExecutionRefused, action="staging an Increment", partial_judged_by_caller=True,
     )
     if runtime.REQUIRED_FORMAT_VERSION not in {"0.3.0", "0.4.0"}:
         raise IncrementExecutionRefused("the active Stores runtime does not support staged Increment execution")
@@ -462,6 +798,19 @@ def _preflight(
     if initial is None:
         raise IncrementExecutionRefused(f"{store_id} has no single accepted Increment")
     number = initial.number
+    partial = paths.partial_store_path(store_id, root)
+    if os.path.lexists(partial) and os.path.lexists(_stage_receipt_path(store_id, number, root)):
+        raise IncrementExecutionRefused(
+            f"{partial} exists: the staged copy of Increment {increment.directory_name(number)}'s finished stage. "
+            f"`pixi run publish-increment {store_id}` publishes it. Nothing was written."
+        )
+    if os.path.lexists(partial) and not os.path.lexists(increment_start_path(store_id, number, root, "splice")):
+        raise IncrementExecutionRefused(
+            f"{partial} exists: a staged copy no run is publishing, and no start record of this Increment's splice "
+            f"names it. Finish or remove it before staging an Increment for {store_id} (`pixi run release "
+            f"{store_id}` finishes a pending publication; a staged copy a route left is a reflink copy or the "
+            "staged release itself, so look before deleting). Nothing was written."
+        )
     accepted = increment.content_sha256(initial.root)
     plan = plan_increment(b, number, root, source_format=source["format_version"])
     cpra_record = _bind_cpra_source(_require_accepted_content(b, number, accepted), source)
@@ -469,7 +818,8 @@ def _preflight(
         (step.argv[1] for step in plan.steps if step.argv[1] != "splice-release"),
         executable=identity.executable, lock=lock,
     )
-    for output in (path for step in plan.steps for path in step.outputs):
+    # What an interrupted build, completion or check left is judged when its step comes (`decide_attempt`).
+    for output in (path for step in plan.steps if _phase(step) not in ATTEMPTED for path in step.outputs):
         if os.path.lexists(output):
             raise IncrementExecutionRefused(f"the private Increment destination {output} already exists")
     return IncrementPreflight(b, number, plan, identity, source, cpra_record, accepted, register_record, generation)

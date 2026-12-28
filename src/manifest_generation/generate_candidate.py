@@ -104,6 +104,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any, Mapping, Sequence
 
+from manifest_generation import increment_drops
 from manifest_generation import resolution_agreement as agreement
 from manifest_generation import REPO_ROOT
 from manifest_generation.candidate_workflow import (
@@ -214,6 +215,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--resolver", default=DEFAULT_RESOLVER_BIN, help=argparse.SUPPRESS)
     parser.add_argument("--repo-root", default=str(REPO_ROOT))
     parser.add_argument("--registry-root", help="registry stores/ directory (default: <repo>/stores)")
+    parser.add_argument("--artifact-root",
+                        help="with --increment: the Artifact Root whose Store the bundle must describe "
+                             "(default: OPENGWASDB_ARTIFACT_ROOT, else ogstores.yaml)")
     parser.add_argument("--work-root", help="run manifest/logs/receipt root (default: config output.work_root)")
     parser.add_argument(
         "--resolution-root",
@@ -252,6 +256,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="print release.yaml's shared_hybrid block for this config (its ancestry, and the digest of the "
         "shared policy it pins), for the owner declaring an existing Store shared (ADR 0046 §1, §2), and stop",
     )
+    parser.add_argument(
+        "--drops",
+        help="with --increment: a table (analysis_id, reason) of the owner's reviewed exclusions of published "
+        "rows to drop, each agreeing with release_policy.reviewed_exclusions; without it every one is dropped (#647)",
+    )
     parser.add_argument("--erratum-issue", help="with --increment: the issue the Release Erratum cites")
     parser.add_argument("--erratum-text", help="with --increment: the Release Erratum's text")
     parser.add_argument("--created-at", help=argparse.SUPPRESS)
@@ -267,8 +276,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.resolver = str(Path(found).resolve())
     if args.increment and not (args.reason and args.selection):
         parser.error("--increment needs --reason and --selection")
-    if not args.increment and (args.replacements or args.readmissions or args.erratum_issue or args.erratum_text):
-        parser.error("--replacements, --readmissions and --erratum-* apply only with --increment")
+    if not args.increment and (args.replacements or args.readmissions or args.drops
+                               or args.erratum_issue or args.erratum_text):
+        parser.error("--replacements, --readmissions, --drops and --erratum-* apply only with --increment")
     if not args.increment and args.collection_config:
         parser.error("--collection-config applies only with --increment: a shared Hybrid's Increment (ADR 0046 §2)")
     if args.resume:
@@ -327,6 +337,9 @@ class Pipeline:
 
         #: The reviewed comparison that lets this run's resolver build differ from its bundle's, if any.
         self.build_review: dict[str, Any] | None = None
+        #: An Increment's drops (``declared_drops``), set as its run starts, and the sidecar recording them.
+        self.drops: tuple[dict, ...] = ()
+        self.drop_sidecars: dict[str, str] = {}
         self.recorded_build: tuple[str, str | None] | None = None
 
     def _config_path(self) -> Path:
@@ -553,6 +566,33 @@ def _recorded_config(b: bundle_module.Bundle) -> str | None:
     return None
 
 
+def require_bundle_describes_store(pipeline: Pipeline, b: bundle_module.Bundle) -> None:
+    """The Store at the Artifact Root is the release the bundle's Validation Record names (#647 review 2).
+
+    A `publish-correction` gives the Store a new release and writes the corrected bundle in the
+    checkout it ran from; a checkout from before it renders against the old rows. Read from the
+    Store's own `manifest.json`, without the engine; a host with no Store there is not compared.
+    """
+    from ogstores import paths as paths_module
+
+    root = Path(pipeline.args.artifact_root) if pipeline.args.artifact_root else paths_module.artifact_root(
+        repo_root=pipeline.repo_root)
+    manifest = paths_module.store_path(pipeline.store_id, root) / "manifest.json"
+    try:
+        store_release = json.loads(manifest.read_text(encoding="utf-8")).get("release_id")
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, AttributeError) as exc:
+        raise CandidateError(f"{pipeline.store_id}: the Store's {manifest} cannot be read: {exc}") from exc
+    described = (b.validation.get("observed") or {}).get("release_id") if isinstance(b.validation, dict) else None
+    if store_release != described:
+        raise CandidateError(
+            f"{pipeline.store_id}: the Store at {manifest.parent} is release {store_release!r}, and this checkout's "
+            f"bundle describes {described!r}. After a publish-correction the checkout must hold the corrected "
+            "bundle: check out the revision the correction committed, or name the Artifact Root it was published "
+            "into. Nothing was rendered.")
+
+
 def require_bundle_release_config(pipeline: Pipeline) -> None:
     """An increment runs under its bundle's own release config and resolver settings (ADR 0045 §3)."""
     b = bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root)
@@ -571,6 +611,7 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
             f"{pipeline.store_id}: --config {pipeline.args.config} is not the bundle's own release config, "
             f"{recorded}; an increment runs under the config its bundle was emitted with"
         )
+    require_bundle_describes_store(pipeline, b)
     bundle_receipt = destination_receipt(pipeline, b)
     if not bundle_module.shared_hybrid_ancestry(b) and not pipeline.args.collection_config:
         # One Source Collection: the bundle's, by identity, not by the config's path (review round 2).
@@ -684,6 +725,46 @@ def increment_selection(pipeline: Pipeline, rows: list, manifest: list, listed: 
         raise CandidateError(f"{pipeline.store_id}: the selection lists Analyses " + "; ".join(problems))
     wanted = set(listed)
     return [row for row in manifest if row.analysis_id in wanted]
+
+
+def declared_drops(pipeline: Pipeline) -> tuple[dict, ...]:
+    """The Increment's drops: the owner's reviewed exclusions of rows the Store admits (#647).
+
+    Read from the release config and each ``--collection-config``, narrowed by ``--drops``.
+    Each is a defect, so drops need ``--erratum-issue`` and ``--erratum-text``. An excluded
+    published Analysis left undropped is reported (``increment_drops``).
+    """
+    configs = [pipeline.config, *(load_candidate_configuration(Path(c), pipeline.repo_root)
+                                  for c in pipeline.args.collection_config)]
+    try:
+        found = increment_drops.reviewed_drops(
+            increment_drops.merged_exclusions([c.reviewed_exclusions for c in configs]),
+            admitted_ids(pipeline.store_id, pipeline.registry_root),
+            Path(pipeline.args.drops) if pipeline.args.drops else None)
+    except (increment_drops.DropsError, OSError) as exc:
+        raise CandidateError(f"{pipeline.store_id}: {exc}") from exc
+    if found.drops and not (pipeline.args.erratum_issue and pipeline.args.erratum_text):
+        raise CandidateError(
+            f"{pipeline.store_id}: the increment drops {len(found.drops)} published Analyses the owner excluded "
+            f"({', '.join(d['analysis_id'] for d in found.drops[:10])}); each is a defect, so give "
+            "--erratum-issue and --erratum-text")
+    increment_drops.write_report(found, pipeline.run_root / increment_drops.REPORT_FILE)
+    sources, consulted = {}, []
+    for config in configs:
+        named = Path(config.base.path)
+        relative = named.relative_to(pipeline.repo_root) if named.is_relative_to(pipeline.repo_root) else named
+        consulted.append(str(relative))
+        for analysis_id in config.reviewed_exclusions:
+            sources.setdefault(analysis_id, str(relative))
+    exclusions = increment_drops.merged_exclusions([c.reviewed_exclusions for c in configs])
+    text = increment_drops.sidecar_text(found, exclusions, sources)
+    pipeline.drop_sidecars = {increment_drops.CONFIGS_SIDECAR: increment_drops.configs_text(consulted),
+                              **({increment_drops.SIDECAR: text} if text else {})}
+    if found.kept:
+        print(f"WARNING: {pipeline.store_id}: {len(found.kept)} published Analyses the owner excluded are not "
+              f"dropped by this increment: {', '.join(a for a, _ in found.kept)} "
+              f"({pipeline.run_root / increment_drops.REPORT_FILE})", file=sys.stderr)
+    return found.drops
 
 
 def increment_declarations(pipeline: Pipeline, key: str) -> tuple[dict, ...]:
@@ -1012,7 +1093,7 @@ def render_candidate(
             reason=pipeline.args.reason,
             commands=tuple(commands),
             analyses_tsv=tables.analyses_tsv,
-            sidecars=increment_sidecars(tables, pipeline.config),
+            sidecars={**increment_sidecars(tables, pipeline.config), **pipeline.drop_sidecars},
             generator_version=generator_version,
             source_snapshot={
                 "inventory_snapshot_id": pipeline.config.base.inventory_snapshot_id,
@@ -1027,6 +1108,7 @@ def render_candidate(
             created_at=created_at,
             replacements=increment_declarations(pipeline, "replacements"),
             readmissions=increment_declarations(pipeline, "readmissions"),
+            drops=pipeline.drops,
             erratum=(
                 {"issue": pipeline.args.erratum_issue or "", "text": pipeline.args.erratum_text or ""}
                 if pipeline.args.erratum_issue or pipeline.args.erratum_text else None
@@ -1121,6 +1203,8 @@ def write_rendered_increment(candidate: IncrementCandidate, directory: Path) -> 
     for key, declared in (("replacements", candidate.replacements), ("readmissions", candidate.readmissions)):
         if declared:
             declaration[key] = [dict(entry) for entry in declared]
+    if candidate.drops:
+        declaration["drops"] = [dict(drop) for drop in candidate.drops]
     if candidate.erratum:
         declaration["erratum"] = dict(candidate.erratum)
     (staging / "increment.yaml").write_text(render_yaml(declaration), encoding="utf-8")
@@ -1197,6 +1281,7 @@ def run(pipeline: Pipeline) -> Path | None:
     every = stage == "all"
     if pipeline.args.increment:
         require_bundle_release_config(pipeline)
+        pipeline.drops = declared_drops(pipeline)
         # Every Increment of a shared Hybrid names its Source Collections and their terms,
         # one or several (ADR 0046 §2, §6); the bundle, not the config, says it is one.
         if pipeline.args.collection_config or destination_ancestry(pipeline):
@@ -1576,7 +1661,7 @@ def render_shared_increment(
         reason=pipeline.args.reason,
         commands=tuple(commands),
         analyses_tsv=analyses,
-        sidecars=sidecars,
+        sidecars={**sidecars, **pipeline.drop_sidecars},
         generator_version="sha256:" + sha256_text(Path(__file__).read_bytes()),
         source_snapshot={
             "shared_policy_digest": shared_policy_digest(pipeline.config),
@@ -1588,6 +1673,7 @@ def render_shared_increment(
         created_at=pipeline.args.created_at or now_utc(),
         replacements=increment_declarations(pipeline, "replacements"),
         readmissions=increment_declarations(pipeline, "readmissions"),
+        drops=pipeline.drops,
         erratum=(
             {"issue": pipeline.args.erratum_issue or "", "text": pipeline.args.erratum_text or ""}
             if pipeline.args.erratum_issue or pipeline.args.erratum_text else None

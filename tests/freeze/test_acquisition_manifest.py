@@ -510,13 +510,14 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
     def test_each_file_is_hashed_once_and_a_refresh_hashes_only_what_changed(self) -> None:
         from unittest import mock
 
+        from manifest_generation import file_lineage
         from manifest_generation.providers.opengwas import write_acquisition_manifest as writer
 
         lifted, lifted_sha = self.lifted()
         filled, _ = self.filled(lifted, lifted_sha)
         cache_path = self.root / "hashes.tsv"
         hashed: list[str] = []
-        real = writer.sha256_file
+        real = file_lineage.sha256_file
 
         def counting(path):
             if not str(path).endswith(".json"):  # records are hashed into the lineage, not cached
@@ -524,7 +525,8 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
             return real(path)
 
         expected = sorted([str(filled), str(lifted), str(self.root / "vcf" / "ieu-x-1.vcf.gz")])
-        with mock.patch.object(writer, "sha256_file", counting):
+        # The hashing is the shared lineage module's (#647), which every collection's writer uses.
+        with mock.patch.object(file_lineage, "sha256_file", counting):
             cache = writer.HashCache(cache_path)
             rows = writer.acquire_all([("ieu-x-1", str(filled)), ("ieu-x-2", str(filled))], cache, workers=4)
             cache.save()
@@ -534,7 +536,29 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
             writer.acquire_all([("ieu-x-1", str(filled))], writer.HashCache(cache_path), workers=2)
             self.assertEqual(hashed, [])
             os.utime(lifted, ns=(1, 1))
+            cache = writer.HashCache(cache_path)
+            writer.acquire_all([("ieu-x-1", str(filled))], cache, workers=2)
+            cache.save()
+            self.assertEqual(hashed, [str(lifted)])
+            # Another file of the same size restored at the path with its mtime kept: a new inode
+            # and ctime, so it is hashed again, never taken for the old one (#647 review 2).
+            hashed.clear()
+            stat = lifted.stat()
+            other = lifted.with_name("restored.tmp")
+            other.write_bytes(bytes(b ^ 1 for b in lifted.read_bytes()))
+            os.utime(other, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            other.replace(lifted)
+            self.assertEqual((lifted.stat().st_size, lifted.stat().st_mtime_ns), (stat.st_size, stat.st_mtime_ns))
             writer.acquire_all([("ieu-x-1", str(filled))], writer.HashCache(cache_path), workers=2)
+            self.assertEqual(hashed, [str(lifted)])
+            # An entry an older cache wrote, keyed by path, size and mtime alone, is read again.
+            hashed.clear()
+            stat = lifted.stat()
+            cache_path.write_text(f"path\tsize\tmtime_ns\tsha256\n{lifted}\t{stat.st_size}\t{stat.st_mtime_ns}\t"
+                                  f"{real(lifted)}\n", encoding="utf-8")
+            cache = writer.HashCache(cache_path)
+            self.assertEqual(cache.entries, {})
+            self.assertEqual(cache.hash_all([str(lifted)], workers=1), {str(lifted): real(lifted)})
             self.assertEqual(hashed, [str(lifted)])
 
     def test_a_frequency_dropped_copy_is_checked_row_by_row_against_its_lifted_file(self) -> None:

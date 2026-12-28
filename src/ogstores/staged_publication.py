@@ -171,13 +171,17 @@ def refuse_leftovers(
     *,
     staged: Path | None = None,
     action: str = "publishing a staged copy",
+    partial_judged_by_caller: bool = False,
 ) -> None:
     """Refuse what a killed run or an unfinished completion left beside the Store, naming the remedy.
 
     One owner for both routes. A records snapshot is reported first, with the
     `.partial` release a killed publication of a staged release leaves beside
     it (moving it back to `staged`), so neither hides the other. `refuse` makes
-    the route's own exception from the message. Nothing is written.
+    the route's own exception from the message. Nothing is written. A caller
+    that can tell its own staged copy from another run's
+    (`partial_judged_by_caller`, an Increment's splice, #647) judges the
+    `.partial` itself.
     """
     partial = paths.partial_store_path(store_id, root=root)
     snapshots = run.pending_force_snapshots(store_id, root)
@@ -194,7 +198,7 @@ def refuse_leftovers(
         )
     for leftover, what in (
         (paths.publication_marker(store_id, root=root), "a publication no run finished"),
-        (partial, "a staged copy no run is publishing"),
+        *(() if partial_judged_by_caller else ((partial, "a staged copy no run is publishing"),)),
         (paths.backup_store_path(store_id, root=root), "a replaced Store no publication finished"),
         (paths.completion_checkpoint_path(store_id, root=root), "an unfinished completion's checkpoint"),
         (paths.completion_start_path(store_id, root=root), "an unfinished completion's start record"),
