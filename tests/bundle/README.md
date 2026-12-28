@@ -19,6 +19,10 @@ without an `artifacts` block, and declaring one is rejected because issue #126
 moved the artifact root to deployment configuration.
 
 Covered by `tests/bundle/test_bundle.py`:
+- A bundle's YAML is read by libyaml's parser where PyYAML has it
+  (`bundle.BUNDLE_YAML_LOADER`, #643), with the documents, the empty and
+  non-mapping cases and a malformed document's message the pure-Python parser
+  gives.
 - Every committed bundle is discovered dynamically; every registered Store
   Release loads and passes `check()` (the original seven Trial releases
   `OGS-00001`..`OGS-00007`, plus the later accepted and pending bundles).

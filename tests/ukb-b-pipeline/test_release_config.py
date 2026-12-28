@@ -4,8 +4,9 @@
 The seam is the release config itself. ``release-full.yaml`` loads, and its
 Selection selects the 2,514 Analyses of the committed frozen Source Inventory
 in-process; its method tiers reproduce every declaration the accepted
-``stores/OGS-00009/analyses.tsv`` carries, the 1,846 case-control Analyses
-included; and its Build Recipe shape, options, ``post`` and ``hm3`` Indexed
+``stores/OGS-00009/analyses.tsv`` carried when accepted, the 1,846 case-control
+Analyses included, with each row the effect-scale correction of 27 Dec 2026
+rescaled held to that correction's columns instead (#643); and its Build Recipe shape, options, ``post`` and ``hm3`` Indexed
 Variant Subset are the ones that bundle's ``build.yaml`` declares, through the
 stated amendment that #566's stage 1 made to it for the 0.4.0 Observed-Only
 build (#602). The ten-Analysis
@@ -38,11 +39,13 @@ from manifest_generation.freeze import load_frozen_connectors
 from manifest_generation.release_config import load_release_config
 from manifest_generation.selection import select
 from manifest_generation.source_inventory import read_inventory, sha256_file
+from ogstores import correction_review
 
 FULL_CONFIG = REPO_ROOT / "resources" / "generators" / "ukb-b" / "release-full.yaml"
 PROBE_CONFIG = REPO_ROOT / "resources" / "generators" / "ukb-b" / "release-probe-10.yaml"
 ACCEPTED_BUILD = REPO_ROOT / "stores" / "OGS-00009" / "build.yaml"
 ACCEPTED_ANALYSES = REPO_ROOT / "stores" / "OGS-00009" / "analyses.tsv"
+ACCEPTED_VALIDATION = REPO_ROOT / "stores" / "OGS-00009" / "validation.yaml"
 # OGS-00009's accepted Reference-Completed recipe, as `main` held it before #602
 # (frozen byte for byte for the plan suite). The config must still render it.
 ACCEPTED_COMPLETED_BUILD = (
@@ -135,12 +138,29 @@ class FullReleaseConfigTest(unittest.TestCase):
     def test_the_method_tiers_reproduce_every_accepted_declaration(self) -> None:
         # Every accepted row's Study Design comes from the frozen Source Metadata
         # Table, which is what the tier keys on; the four declarations must then
-        # be the accepted ones. The 1,846 case-control rows are sd too.
+        # be the accepted ones. The 1,846 case-control rows were accepted as sd too.
+        # The effect-scale correction published on 27 Dec 2026 (#643, ADR 0046
+        # 10) rewrote 2,243 rows' scale columns: the bundle's Validation Record
+        # keeps each one's columns before and after, so a rescaled row is held to
+        # its "to" and the tier to its first "from", the declaration accepted.
         designs = {
             row["source_analysis_id"]: row["study_design"] for row in self.table.rows
         }
+        record = yaml.load(ACCEPTED_VALIDATION.read_text(encoding="utf-8"), Loader=yaml.CSafeLoader)
+        corrected = correction_review.rescaled_columns(record)
+        accepted_as: dict[str, dict[str, str]] = {}
+        for entry in correction_review.effect_scale_history(record):
+            for item in entry.get("rescaled") or []:
+                accepted_as.setdefault(str(item["analysis_id"]), {str(k): str(v) for k, v in item["from"].items()})
+        self.assertEqual(len(corrected), 2243)
         by_design: dict[str, int] = {}
-        for row in self.accepted:
+        for current in self.accepted:
+            analysis_id = current["analysis_id"]
+            if analysis_id in corrected:  # in the scale columns the bundle carries
+                carried = {key: value for key, value in corrected[analysis_id].items() if key in current}
+                self.assertEqual({key: current[key] for key in carried}, carried,
+                                 f"{analysis_id}: the row is not the correction's")
+            row = {**current, **accepted_as.get(analysis_id, {})}
             design = designs[row["source_analysis_id"]]
             tier = self.config.method_tiers[design]
             self.assertEqual(
