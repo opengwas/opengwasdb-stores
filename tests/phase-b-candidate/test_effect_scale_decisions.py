@@ -1075,7 +1075,7 @@ class CommittedTablesTests(unittest.TestCase):
             path = probe / self.ROOT / "effect-scale-review/splice-candidates.tsv"
             text = path.read_text(encoding="utf-8")
             for row, message in (
-                ("GCST90029005\tsd\t\t\t\tx\ty\n", "decided as a published Analysis"),
+                ("GCST90029005\tlog_or\t\t\t\tx\ty\n", "decided as a published Analysis"),
                 (text.splitlines()[1] + "\n", "named twice"),
                 ("GCST000998\tsd\t\t\t\tx\ty\n", "a splice candidate for sd, and built on log_or"),
             ):
