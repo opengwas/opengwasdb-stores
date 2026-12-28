@@ -15,6 +15,10 @@ maf-filter-exemptions.tsv              reviewed per-Analysis MAF-floor exemption
 effect-placeholder-exclusions.tsv      reviewed effect-placeholder listing (#285)
 frequency-columns.tsv                  reviewed columns holding a study's own frequency under another name (#640)
 direction-checks.tsv                   reviewed effect-direction comparisons of panel-filled files (ADR 0046 §8, #640)
+effect-scale-screen.tsv                each splice candidate's scale and sample-size screen (ADR 0046 §9, #643, #647)
+sample-size-column-exclusions.tsv      files whose n column is not a sample size (#618, #647)
+sample-size-overrides.tsv              recorded totals corrected to the file's (#647)
+sample-size-confirmations.tsv          flagged sample sizes looked at and left as recorded (#647)
 config-full.yaml, config-pilot-10.yaml, config-quant-pilot-10.yaml
                                        pre-#287 configs, kept as the history
                                        OGS-00011, OGS-00004 and OGS-00005 cite.
@@ -835,15 +839,16 @@ The table covers the splice's 573 GWAS Catalog candidates on panel frequencies (
 `/data/opengwasdb/work/legacy-migration/`), plus two left out, GCST90267357 and GCST90565360. Each
 was compared at the HapMap3 variants, on the file it is resolved from:
 
-- `passed` (194): z-scores correlate at 0.05 or more with a study of the same trait in OGS-00011, or
+- `passed` (195): z-scores correlate at 0.05 or more with a study of the same trait in OGS-00011, or
   agree in sign with FinnGen R13's, or agree in sign at the variants with |z| above 4.5 in both. The
   last is for traits with few loci, such as proteins; it needs three variants and 90% agreement, or
   75% over five loci.
-- `related_only` (130): no such study, but a correlation of 0.05 or more with a related trait, in the
+- `related_only` (132): no such study, but a correlation of 0.05 or more with a related trait, in the
   direction the reason gives.
 - `none_exists` (246): nothing suitable to compare with. The reason gives two tests that need no other
   study: whether linked variants agree in sign, and the share of minor alleles with a positive effect.
-- `failed` (3, and the two left out): GCST90044700, GCST90014054 and GCST90096893 look reversed.
+- `failed`: only the two left out. GCST90044700, GCST90014054 and GCST90096893 looked reversed; the
+  owner had their effects reversed on 28 December 2026, and their rows are for the repaired copies.
 
 The comparison studies often share a cohort with the candidate (UK Biobank, mostly). That is enough
 to show direction, which is what the table records, and not independent replication.

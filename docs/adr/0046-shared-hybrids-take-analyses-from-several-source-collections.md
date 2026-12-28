@@ -217,6 +217,30 @@ release is archived. ADR 0045 would otherwise require a new Store ID.
   derivation, not entered in the review. Several files are each read by a process of their own:
   read in threads of one process they serialise on its GIL (8 of OGS-00032's files: 242 s, 22 s).
 
+- **Implementation note (#647; how the check works, not an owner's ruling): the file's `n`.** The
+  engine estimates the phenotype SD from the recorded `sample_size` alone (`opengwasdb/build/resolve.py`),
+  so a wrong total mis-scales every effect: the MZ twin studies (ieu-a-1041 to 1048) record 30,717
+  people where their files count about 13,150 pairs, which stores their effects up to 1.6 times too
+  small. `effect-scale-screen` therefore compares each file's own `n` with the recorded total in its
+  one read, and reports the implied SD under each. It flags a file whose `n` is the case count, whose
+  `n` is one value more than 2% from the total that fits the SEs worse than the total does, or whose
+  largest `n` is below the total, or typical `n` above it, by more than 5%. A largest `n` above the
+  total is not enough: a meta-analysis's variants from extra cohorts reach well past it
+  (GCST002216, twice). A mismatch does not say which side is wrong (Loh's BOLT studies record the
+  effective N their SEs fit), so the check also names the N whose implied SD fits the declared scale
+  (`n_fits`: log odds as the scale verdict judges them, SD units within 5% of 1), and says `unclear`
+  when neither or both do. On the 155 published studies the data session judged by hand (78 file
+  right, 30 recorded right, 47 unclear) it agrees on 140 and never names the other side; it calls 12
+  of the 108 judged ones unclear, and 3 of the 47 unclear ones a side. On the 970 planned files (387 with an `n`) the check flags 72, 68, 62, 54 and
+  51 at 2%, 3%, 5%, 10% and 20%. At 5% that is 59 of the 65 the data session found by hand and 3
+  more; the 6 it misses are 2 to 4% off, have no `n`, or count their cases twice. Generation holds a
+  flagged new Analysis until `release_policy.sample_size_overrides` corrects its total,
+  `sample_size_column_exclusions` sets its file's `n` aside, or `sample_size_confirmations` finds
+  both right for those bytes; a screen row made before the check holds it as out of date. Of OGS-00011's 3,317 published files
+  (1,356 with an `n`), the same setting flags 215: 21 already column-excluded, 20 log odds, and 174
+  on SD units with an estimated SD. §11 does not let a replacement change a quantitative total, so
+  those are the owner's to decide.
+
 ### 10. A wrong scale is corrected in the Store, without a rebuild
 
 - **Values.** The engine's `rescale-effects` (opengwasdb ADR 0122) multiplies stored SE by one

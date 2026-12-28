@@ -581,6 +581,48 @@ class EffectScaleDecisionTests(unittest.TestCase):
         self.assertNotEqual(prepared.returncode, 0)
         self.assertIn("GCST90000001: no scale verdict for its declared 'sd'", prepared.stderr)
 
+    def test_a_file_whose_n_the_screen_flags_is_held_until_a_reviewed_row_settles_it(self) -> None:
+        """#647: the MZ twin studies record individuals where the file counts pairs, and nothing held
+        them. A flag for the bytes resolved holds a new Analysis; a corrected total or the file's n set
+        aside settles it; a flag for other bytes, or a published Analysis's file, does not hold it."""
+        panel = self.fixture()
+        sha = panel.sha256_of("GCST90000001")
+        flagged = dict(n_status="flag", n_reason="the file's largest n, 13150, differs from the recorded total 30717")
+        self.screened(panel, "GCST90000001", **flagged)
+        with self.assertRaisesRegex(CandidateError, r"GCST90000001: the effect-scale screen flags its file's n "
+                                                    r"against its recorded total \(the file's largest n, 13150"):
+            panel.derived()
+        panel.policy("sample_size_column_exclusions", "analysis_id\treason\n",
+                     "GCST90000001\tits n is another sample's (fixture)\n")
+        self.assertIn("GCST90000001", panel.derived())
+        panel.policy("sample_size_column_exclusions", "analysis_id\treason\n", "")
+        panel.policy("sample_size_overrides", "analysis_id\tsample_size\tsource\treason\n",
+                     "GCST90000001\t13150\towner (fixture)\tthe file counts pairs\n")
+        self.assertEqual(panel.derived()["GCST90000001"].sample_size, "13150")
+        panel.policy("sample_size_overrides", "analysis_id\tsample_size\tsource\treason\n", "")
+        # Looked at, and both are right (ieu-b-40, GCST002216): a confirmation for these bytes settles
+        # the flag and changes no number; one for other bytes does not (#647 review).
+        confirmations = "analysis_id\tsource_sha256\tsource\treason\n"
+        panel.policy("sample_size_confirmations", confirmations,
+                     f"GCST90000001\t{'0' * 64}\towner (fixture)\tthe extra cohorts' rows\n")
+        with self.assertRaisesRegex(CandidateError, "GCST90000001: the effect-scale screen flags its file's n"):
+            panel.derived()
+        panel.policy("sample_size_confirmations", confirmations,
+                     f"GCST90000001\t{sha}\towner (fixture)\tthe extra cohorts' rows\n")
+        self.assertEqual(panel.derived()["GCST90000001"].sample_size, "5000")
+        panel.policy("sample_size_confirmations", confirmations, "")
+        # A screen made before the check compared no n: a new Analysis waits for a current one.
+        self.screened(panel, "GCST90000001", n_status="", n_reason="")
+        with self.assertRaisesRegex(CandidateError, r"GCST90000001: the effect-scale screen's row for its file "
+                                                    r"predates the check of its n against its recorded total"):
+            panel.derived()
+        self.screened(panel, "GCST90000001", checksum="0" * 64, scale_status="pass", measured_status="pass")
+        config = load_candidate_configuration(panel.fixture.config_path, REPO_ROOT)
+        rows = read_inventory(panel.fixture.inventory_path)
+        metadata = read_analysis_metadata(panel.fixture.provenance_path, (r.analysis_id for r in rows if r.ready))
+        manifest = derive_resolver_manifest(rows, config, metadata, published={"GCST90000001": (sha, "sd")})
+        self.assertEqual(next(r.refusal for r in manifest if r.analysis_id == "GCST90000001"), "")
+
     def test_a_release_outside_the_scale_review_is_not_gated(self) -> None:
         """Only a release that names a scale table, a shared Hybrid or an Increment needs a verdict."""
         panel = self.fixture()
@@ -889,7 +931,12 @@ class CommittedTablesTests(unittest.TestCase):
         """#640, #647 step 2: 585 GWAS Catalog candidates are screened, the 573 of them on panel frequencies
         have a direction row, and both tables name the same bytes: the
         repaired copy where there is one, else the filled file."""
-        from manifest_generation.p_value_tests import read_direction_checks, read_scale_screen
+        from manifest_generation.p_value_tests import (
+            read_direction_checks,
+            read_sample_size_confirmations,
+            read_sample_size_overrides,
+            read_scale_screen,
+        )
 
         checks = read_direction_checks(REPO_ROOT / self.ROOT / "direction-checks.tsv")
         screen = read_scale_screen(REPO_ROOT / self.ROOT / "effect-scale-screen.tsv")
@@ -898,9 +945,16 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertEqual(set(checks) - set(screen), left_out)
         for analysis_id in set(checks) - left_out:
             self.assertEqual(checks[analysis_id].source_sha256, screen[analysis_id].checksum, analysis_id)
-        # Reversed against FinnGen R13 or related traits, and not yet repaired; and the two left out.
-        self.assertEqual({a for a, c in checks.items() if c.outcome == "failed"},
-                         {"GCST90044700", "GCST90014054", "GCST90096893", *left_out})
+        self.assertEqual({a for a, c in checks.items() if c.outcome == "failed"}, left_out)
+        # Every sample size the screen flags is settled: the total corrected, n set aside, or both confirmed (#647).
+        overrides = read_sample_size_overrides(REPO_ROOT / self.ROOT / "sample-size-overrides.tsv")
+        set_aside = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "sample-size-column-exclusions.tsv")}
+        confirmed = read_sample_size_confirmations(REPO_ROOT / self.ROOT / "sample-size-confirmations.tsv")
+        self.assertEqual({s.n_status for s in screen.values()}, {"pass", "flag", "untested"})
+        flagged = {a for a, s in screen.items() if s.n_status == "flag"}
+        self.assertEqual(flagged - set(overrides) - set_aside, set(confirmed))
+        self.assertEqual({a: c.source_sha256 for a, c in confirmed.items()},
+                         {a: screen[a].checksum for a in confirmed})
         # Every candidate passes the screen on its declared scale, or the owner decided it.
         candidates = self._candidates()
         self.assertEqual({a for a, s in screen.items() if s.measured_status != "pass"} - candidates, set())
@@ -976,7 +1030,7 @@ class CommittedTablesTests(unittest.TestCase):
             fixture.config_path.write_text(yaml.safe_dump(document))
             config = load_candidate_configuration(fixture.config_path, REPO_ROOT)
         self.assertEqual(len(set(config.effect_scale_decisions) - self._candidates()), 317)
-        self.assertEqual(len(config.effect_scale_decisions), 425)
+        self.assertEqual(len(config.effect_scale_decisions), 428)
         self.assertEqual(len(config.hits_decisions), 38)
         self.assertEqual(len(config.reviewed_exclusions), 81)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
@@ -1126,7 +1180,7 @@ class CommittedTablesTests(unittest.TestCase):
         exactly one of the scale and exclusion tables (a kept one in neither), a hits decision only
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        self.assertEqual(totals["tables"], {"effect_scale_decisions": 425, "hits_decisions": 38,
+        self.assertEqual(totals["tables"], {"effect_scale_decisions": 428, "hits_decisions": 38,
                                             "reviewed_exclusions": 81})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 

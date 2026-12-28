@@ -80,6 +80,7 @@ GCST90012794	log_or	linear_0_1	336633	114464	PMID 33563987	rescale linear_0_1: c
 GCST90012877	log_or		75024	397844	PMID 33589840	rescale undo_sd: case-control GWAS plus family history converted to log odds; counts: paper
 GCST90012878	log_or	linear_0_1	53042	355900	PMID 33589840	rescale linear_0_1: BOLT-LMM on family history; counts: paper
 GCST90013474	log_or	linear_0_1	245351	206951	PMID 33888908	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
+GCST90014054	log_or	reverse_effects			owner's decision, 28 December 2026 (#640)	all effects reversed: r -0.05 and -0.04 with FinnGen rotator cuff and impingement, -0.08 with tendon disorders and with shoulder pain, -0.09 with frozen shoulder
 GCST90014287	sd	se_from_p			owner's decision, 27 December 2026 (#643): the published beta with Z from P	rebuild:se_from_p: rounded SEs; SE = |beta| / z(P)
 GCST90014426	log_or	per_genotype_sd_standardised	4887	232552	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
 GCST90014427	log_or	per_genotype_sd_standardised	4887	57805	PMID 33541459; owner review, 27 December 2026 (#643, genotype-sd.tsv)	rebuild:per_genotype_sd_standardised: BGENIE linear regression on residuals of a logistic regression of case status on covariates; genotype and phenotype standardised (from the SEs); counts paper Table 1 (four or five = 4,245 + 642)
@@ -155,8 +156,10 @@ GCST90029031	log_or	linear_0_1	64477	469888	PMID 29892013	rescale linear_0_1: BO
 GCST90029032	log_or	linear_0_1	220067	311704	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
 GCST90029034	log_or	linear_0_1	137257	212975	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
 GCST90029035	log_or	linear_0_1	202383	311153	PMID 29892013	rescale linear_0_1: BOLT-LMM on 0/1; counts: estimated from SE
+GCST90044700	log_or	reverse_effects			owner's decision, 28 December 2026 (#640)	all effects reversed: r -0.105 with FinnGen rotator cuff syndrome; 0 of 5 strong variants agree in sign
 GCST90095079	log_hazard				PMID 34353775; owner's decision, 27 December 2026 (#643)	admitted as given: Cox proportional hazards per cohort, meta-analysed; counts: events not in abstract: ~1,344 estimated from SE, of 3,400 patients
 GCST90095080	log_hazard				PMID 34353775; owner's decision, 27 December 2026 (#643)	admitted as given: Cox proportional hazards per cohort, meta-analysed; counts: events not in abstract: ~428 estimated from SE, of 3,400 patients
+GCST90096893	sd	reverse_effects			owner's decision, 28 December 2026 (#640)	all effects reversed: a healthy diet score that falls with the DASH score (r -0.25), fruit intake (-0.48) and education (-0.23), and rises with BMI (0.23), smoking (0.29) and meat intake (0.51)
 GCST90102618	log_or	linear_0_1	10203	173918	PMID 35835912	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90102619	log_or	linear_0_1	5185	173918	PMID 35835912	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
 GCST90102620	log_or	linear_0_1	2041	173918	PMID 35835912	rescale linear_0_1: case counts: implied SD equals sqrt(k(1-k)) within 10% (clear)
