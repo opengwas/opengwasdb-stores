@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ogstores import bundle as release_bundle
+from ogstores import licences
 
 from analysis_catalog.columns import (
     ANALYSIS_COLUMNS, MANIFEST_COLUMNS, PHYSICAL_MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS,
@@ -98,8 +99,12 @@ class Decision:
     analyses: Iterable[tuple] = ()
 
 
-def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapshot) -> Decision:
-    """Apply `RULES` to one Release Bundle and its built Store's per-Analysis table."""
+def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapshot,
+           tables: licences.Tables | None = None) -> Decision:
+    """Apply `RULES` to one Release Bundle and its built Store's per-Analysis table.
+
+    `tables` are the licence tables each row's licence is resolved through (#647); none, none applies.
+    """
     store_id = bundle.store_id
     # `check()` first: `Bundle.trial` raises on a malformed `trial`.
     result = release_bundle.check(bundle, registry_root=registry)
@@ -122,10 +127,10 @@ def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapsho
     if status in RETIRED_STATUSES:
         return _admit(
             bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed",
-            snapshot,
+            snapshot, tables,
         )
     return _admit(
-        bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", snapshot,
+        bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", snapshot, tables,
     )
 
 
@@ -140,6 +145,7 @@ def _admit(
     decision: str,
     reason: str,
     snapshot: StoreSnapshot,
+    tables: licences.Tables | None = None,
 ) -> Decision:
     """Read a Store's rows as `decision` (listed or placeholder), or refuse it.
 
@@ -176,7 +182,7 @@ def _admit(
         return Decision(store_id, REFUSED, str(exc))
     rows = (
         _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}),
-                      notes)
+                      notes, tables or NO_LICENCE_TABLES)
         for row in admitted
     )
     return Decision(store_id, decision, reason, store=store, analyses=rows)
@@ -389,6 +395,7 @@ def _analysis_row(
     listed: bool,
     store_measurements: Mapping[str, Any],
     notes: Mapping[str, str],
+    tables: licences.Tables,
 ) -> tuple:
     analysis_id = (row.get("analysis_id") or "").strip()
     values = {
@@ -414,7 +421,14 @@ def _analysis_row(
         trait_class=trait_class(values["context"], values["tissue"], values["trait_chr"]),
         effect_scale_note=notes.get(analysis_id),
     )
+    # The study is the source's id, which the tables are keyed by; a row without one is its own.
+    shown = tables.resolve(values["license"], values["source_analysis_id"] or analysis_id)
+    values.update(license=shown.license, license_commercial_use=shown.commercial_use, license_source=shown.source)
     return tuple(values[column] for column in ANALYSIS_COLUMNS)
+
+
+#: No licence tables: every row's licence is its own cell, with no commercial use.
+NO_LICENCE_TABLES = licences.Tables({}, {}, {}, ())
 
 
 def _typed(

@@ -66,6 +66,7 @@ import yaml
 
 from ogstores import bundle as bundle_module
 from ogstores import engine
+from ogstores import licences
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
     NOT_IMPUTED_KEY,
@@ -1790,6 +1791,37 @@ def repair_parameters_refusal(
         f"{analysis_id}: its {repair} copy was made with {'; '.join(differs)} as the counts "
         f"{n_cases} and {n_controls} give ({where}): repair it again from those counts (ADR 0046 §9)"
     )
+
+
+def require_licences(config: CandidateConfiguration, studies: Sequence[str]) -> None:
+    """Refuse, before anything is resolved, a study the collection's licence table has no row for (#647).
+
+    ``studies`` are the rows the run takes: every ready study of a full generation, and only
+    the roster's (each collection's share of it) for an Increment.
+    """
+    path = config.base.licences_path
+    if path is None:
+        return
+    try:
+        missing = [study for study in studies if licences.licence_for(path, study) is None]
+    except (licences.LicenceTableError, OSError) as exc:
+        raise CandidateError(f"source_collection.licences: {exc}") from exc
+    if missing:
+        raise CandidateError(
+            f"{', '.join(missing[:10])}{' ...' if len(missing) > 10 else ''}: {len(missing)} studies have no row in "
+            f"the licence table {path} (source_collection.licences). Refresh it with "
+            "pixi run licences-refresh --add <ids>, review any README it flags, and rerun (#647)"
+        )
+
+
+def _licence(config: CandidateConfiguration, study: str) -> str:
+    """The study's licence from the collection's licence table, or ``""`` when the release names none."""
+    if config.base.licences_path is None:
+        return ""
+    found = licences.licence_for(config.base.licences_path, study)
+    if found is None:
+        raise CandidateError(f"{study}: no row in the licence table {config.base.licences_path} (#647)")
+    return found.licence
 
 
 def scale_verdict_required(config: CandidateConfiguration, *, adds_to_store: bool = False) -> bool:
@@ -4886,7 +4918,7 @@ def _analyses_row(
         # Collection-wide facts: the Analysis's own value, else the release
         # config's default (#287). Neither is ever guessed here.
         "source_genome_build": _or_default(resolved.source_genome_build, config, "source_genome_build"),
-        "license": _or_default(resolved.license, config, "license"),
+        "license": _licence(config, row.analysis_id) or _or_default(resolved.license, config, "license"),
         "publication_doi": _or_default(resolved.publication_doi, config, "publication_doi"),
         "publication_pmid": resolved.publication_pmid or row.publication_pmid,
         "consortium": _or_default(resolved.consortium, config, "consortium"),

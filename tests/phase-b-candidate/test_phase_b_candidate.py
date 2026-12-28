@@ -64,6 +64,7 @@ import manifest_generation.candidate_workflow as candidate_workflow  # noqa: E40
 import manifest_generation.freeze as freeze_module  # noqa: E402
 import manifest_generation.qc_panel_concordance as qc_panel_concordance  # noqa: E402
 from ogstores import bundle as bundle_module  # noqa: E402
+from ogstores import licences  # noqa: E402
 from ogstores.plan import plan  # noqa: E402
 from manifest_generation.indexed_subsets import default_hm3_declaration  # noqa: E402
 from manifest_generation.candidate_workflow import (  # noqa: E402
@@ -678,6 +679,23 @@ def _one_invocation() -> Iterator[None]:
         yield
     finally:
         clear()
+
+
+def write_licence_table(config_path: Path, folder: Path, name: str, licence_of: dict[str, str]) -> Path:
+    """A licence table (#647) beside a copy of the committed terms, named in ``config_path``'s source_collection."""
+    folder.mkdir(parents=True, exist_ok=True)
+    committed = licences.directory(REPO_ROOT) / licences.TERMS_FILE
+    (folder / licences.TERMS_FILE).write_bytes(committed.read_bytes())
+    terms = licences.read_terms(committed)
+    table = folder / f"{name}.tsv"
+    licences.write_study_table(table, [
+        licences.StudyLicence(study, licence, "", "fixture", "2026-12-27", terms[licence].commercial_use,
+                              terms[licence].share_adaptations, "", "")
+        for study, licence in licence_of.items()])
+    document = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    document["source_collection"]["licences"] = str(table)
+    config_path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    return table
 
 
 def _run_cli(fixture: Fixture, *args: str, **kwargs) -> subprocess.CompletedProcess:
@@ -1739,6 +1757,39 @@ class CandidateWorkflowTests(unittest.TestCase):
         return self._set_policy_table(
             "case_count_overrides", "case-count-overrides.tsv", "analysis_id\tn_cases\treason\n", rows,
         )
+
+    def _set_licences(self, licence_of: dict[str, str]) -> Path:
+        """Name a licence table for the Source Collection (#647): `licence_of` maps study -> licence."""
+        return write_licence_table(self.fixture.config_path, self.fixture.root / "licences", "gwas-catalog-ssf",
+                                   licence_of)
+
+    def test_each_rows_license_is_its_studys_licence_and_no_other_column_changes(self) -> None:
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        analyses = self.fixture.registry_root / STORE_ID / "analyses.tsv"
+        before = _read_tsv(analyses)
+        self.assertEqual({r["license"] for r in before}, {"fixture license"})
+        shutil.rmtree(self.fixture.registry_root / STORE_ID)
+        ready = [row[0] for row in READY_ANALYSES]
+        self._set_licences({study: ("CORECT-academic" if study == "GCST90000002" else "CC0-1.0") for study in ready})
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        after = _read_tsv(analyses)
+        self.assertEqual({r["analysis_id"]: r["license"] for r in after},
+                         {r["analysis_id"]: ("CORECT-academic" if r["analysis_id"] == "GCST90000002" else "CC0-1.0")
+                          for r in before})
+        self.assertEqual([{k: v for k, v in r.items() if k != "license"} for r in after],
+                         [{k: v for k, v in r.items() if k != "license"} for r in before])
+
+    def test_a_study_with_no_licence_is_refused_before_it_is_resolved(self) -> None:
+        """A full generation takes every ready study, so each needs a row; the refusal comes before resolution."""
+        ready = [row[0] for row in READY_ANALYSES if row[0] != "GCST90000003"]
+        self._set_licences({study: "CC0-1.0" for study in ready})
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("GCST90000003: 1 studies have no row in the licence table", result.stderr)
+        self.assertFalse((self.fixture.work_root / STORE_ID / "resolver" / RECEIPT_FILENAME).exists())
+        self.assertFalse((self.fixture.registry_root / STORE_ID).exists())
 
     def test_a_case_count_override_sets_n_cases_and_derives_sample_size(self) -> None:
         listed = "GCST90000004"  # case-control, n_controls 4000, metadata n_cases 4000
@@ -6137,6 +6188,21 @@ class IncrementEndToEndTests(unittest.TestCase):
         report = _read_tsv(self.fixture.work_root / STORE_ID / "increment" / "excluded-not-dropped.tsv")
         self.assertEqual([(r["analysis_id"], r["reason"]) for r in report],
                          [("GCST90000002", "remove_until_settled: copied file")])
+
+    def test_an_increment_needs_a_licence_only_for_the_studies_it_takes(self) -> None:
+        """The licence check is on the roster, not the inventory: the bundle's other studies have no row (#647)."""
+        table = write_licence_table(self.fixture.config_path, self.fixture.root / "licences", "gwas-catalog-ssf",
+                                    {"GCST90000004": "CC0-1.0"})
+        result = self.increment(self.ADDED)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("GCST90000005: 1 studies have no row in the licence table", result.stderr)
+        self.assertFalse((self.bundle_dir / "increments").exists())
+        write_licence_table(self.fixture.config_path, table.parent, "gwas-catalog-ssf",
+                            {"GCST90000004": "CC0-1.0", "GCST90000005": "EMBL-EBI-Terms-of-Use"})
+        result = self.increment(self.ADDED)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        rows = {r["analysis_id"]: r["license"] for r in _read_tsv(self.bundle_dir / "increments" / "0001" / "analyses.tsv")}
+        self.assertEqual(rows, {"GCST90000004": "CC0-1.0", "GCST90000005": "EMBL-EBI-Terms-of-Use"})
 
     def test_it_runs_only_under_the_bundles_own_release_config(self) -> None:
         other = Path(self._tmp.name) / "other-config.yaml"
