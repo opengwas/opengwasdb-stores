@@ -203,6 +203,8 @@ class Tables:
     studies: Mapping[str, tuple[str, StudyLicence]]
     blankets: Mapping[str, str]
     files: tuple[Path, ...]
+    #: The directory they were read from.
+    root: Path = Path(".")
 
     def study(self, study_id: str) -> StudyLicence | None:
         found = self.studies.get(study_id)
@@ -228,12 +230,18 @@ class Tables:
 
 
 def load(directory_path: Path | str) -> Tables:
-    """Read every table under ``directory_path``; a missing directory is no tables."""
+    """Read every table under ``directory_path``. A missing directory, or one with no collection,
+    no licence or a collection's table with no study, is a `LicenceTableError` naming it: no tables
+    must never read as no licence (#647)."""
     root = Path(directory_path)
     if not root.is_dir():
-        return Tables({}, {}, {}, ())
+        raise LicenceTableError(f"{root}: there are no licence tables (no such directory)")
     terms = read_terms(root / TERMS_FILE)
     collections = _rows(root / COLLECTIONS_FILE, COLLECTIONS_COLUMNS)
+    if not terms:
+        raise LicenceTableError(f"{root / TERMS_FILE}: it lists no licence")
+    if not collections:
+        raise LicenceTableError(f"{root / COLLECTIONS_FILE}: it lists no Source Collection")
     studies: dict[str, tuple[str, StudyLicence]] = {}
     blankets: dict[str, str] = {}
     files = [root / TERMS_FILE, root / COLLECTIONS_FILE]
@@ -244,7 +252,10 @@ def load(directory_path: Path | str) -> Tables:
         blankets[collection] = entry["blanket_license"]
         path = root / f"{collection}.tsv"
         files.append(path)
-        for study_id, row in read_study_table(path, terms).items():
+        rows = read_study_table(path, terms)
+        if not rows:
+            raise LicenceTableError(f"{path}: it lists no study")
+        for study_id, row in rows.items():
             if study_id in studies:
                 raise LicenceTableError(f"{study_id} is in both {studies[study_id][0]}'s table and {collection}'s")
             studies[study_id] = (collection, row)
@@ -252,7 +263,7 @@ def load(directory_path: Path | str) -> Tables:
     stray = sorted(p.name for p in root.glob("*.tsv") if p.name not in listed)
     if stray:
         raise LicenceTableError(f"{root}: {stray} not named in {COLLECTIONS_FILE}")
-    return Tables(terms, studies, blankets, tuple(files))
+    return Tables(terms, studies, blankets, tuple(files), root)
 
 
 def committed_licences(table: Path | str) -> dict[str, set[str]]:
@@ -287,21 +298,32 @@ def committed_licences(table: Path | str) -> dict[str, set[str]]:
 _COMMITTED: dict[tuple[Path, tuple[str, ...]], dict[str, set[str]]] = {}
 
 
-def replacement_may_change(tables: Tables, study_id: str, old: str, new: str) -> bool:
-    """Whether a replacement of ``study_id`` may change its ``license`` cell from ``old`` to ``new``.
+def replacement_refusal(tables: Tables, study_id: str, old: str, new: str) -> str | None:
+    """Why a replacement of ``study_id`` may not change its ``license`` cell from ``old`` to ``new``;
+    None when it may.
 
     Only to the licence its collection's table gives the study, and only from that collection's
     old blanket text or a licence an earlier committed revision of the same table gave it: the
     row was wrong, the study is the same (ADR 0046 §11, the orchestrator's ruling of 28 December
     2026 carrying out the owner's decision on #647 to record every study's licence)."""
     found = tables.studies.get(study_id)
-    if found is None or not new or new != found[1].licence:
-        return False
-    collection = found[0]
+    if found is None:
+        return f"no licence table under {tables.root} has a row for {study_id}"
+    collection, row = found
+    table = tables.root / f"{collection}.tsv"
+    if new != row.licence:
+        return f"{table} gives {study_id} {row.licence!r}"
     if old and old == tables.blankets.get(collection):
-        return True
-    table = next((path for path in tables.files if path.name == f"{collection}.tsv"), None)
-    return table is not None and old in committed_licences(table).get(study_id, set())
+        return None
+    if old in committed_licences(table).get(study_id, set()):
+        return None
+    return (f"{old!r} is neither {collection}'s blanket text {tables.blankets.get(collection)!r} nor a licence a "
+            f"committed revision of {table} gave {study_id}")
+
+
+def replacement_may_change(tables: Tables, study_id: str, old: str, new: str) -> bool:
+    """Whether a replacement of ``study_id`` may change its ``license`` from ``old`` to ``new``."""
+    return replacement_refusal(tables, study_id, old, new) is None
 
 
 def licence_for(table: Path | str, study_id: str) -> StudyLicence | None:
@@ -317,7 +339,10 @@ def _study_table(path: Path) -> dict[str, StudyLicence]:
     stamp = path.stat().st_mtime_ns if path.exists() else -1
     held = _CACHE.get(path)
     if held is None or held[0] != stamp:
-        held = (stamp, read_study_table(path, read_terms(path.parent / TERMS_FILE)))
+        rows = read_study_table(path, read_terms(path.parent / TERMS_FILE))
+        if not rows:
+            raise LicenceTableError(f"{path}: it lists no study")
+        held = (stamp, rows)
         _CACHE[path] = held
     return held[1]
 

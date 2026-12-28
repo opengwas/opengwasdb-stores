@@ -41,7 +41,7 @@ from unittest.mock import patch
 import yaml
 
 from analysis_catalog import build as catalog_build
-from ogstores import bundle, engine, manifest, paths, register, release, release_identity, resources, run
+from ogstores import bundle, engine, licences, manifest, paths, register, release, release_identity, resources, run
 from ogstores import store_info as store_info_module
 from ogstores.plan import OBSERVED_VIEW_CHECK_STEP, plan
 from ogstores.release_identity import ReleaseIdentityError
@@ -61,6 +61,22 @@ CATALOG_COLUMNS = (
 
 # -- a synthetic engine ------------------------------------------------------------------
 
+
+
+def ensure_licence_tables(registry: Path) -> None:
+    """A fixture registry's licence tables, unless it has its own: the repository's terms and one
+    collection that describes none of its studies. No tables is an error, never no licence (#647)."""
+    directory = licences.directory_of_registry(registry)
+    if directory.is_dir():
+        return
+    directory.mkdir(parents=True)
+    shutil.copy(licences.directory(Path(__file__).resolve().parents[2]) / licences.TERMS_FILE, directory)
+    (directory / licences.COLLECTIONS_FILE).write_text(
+        "source_collection_id\tblanket_license\tnote\nfixture-collection\t\tdescribes no fixture study\n")
+    terms = licences.read_terms(directory / licences.TERMS_FILE)["CC0-1.0"]
+    licences.write_study_table(directory / "fixture-collection.tsv", [licences.StudyLicence(
+        "fixture-no-such-study", "CC0-1.0", terms.url, "https://example.org", "2026-12-28",
+        terms.commercial_use, terms.share_adaptations, "", "")])
 
 class Engine:
     """What the stub engine offers: the locked one, with the content digest, or an older one without it."""
@@ -658,6 +674,7 @@ class TestRecoveryAfterTheRename(Fixture):
     def catalogue(self) -> tuple[str, dict[str, str]]:
         """Build the catalogue for the registry as it stands: its version, and each Store's pinned release."""
         catalog_root = self.td / "catalog-root"
+        ensure_licence_tables(self.td / "stores")
         catalog_build.build_catalog(self.td / "stores", catalog_root, renderer=lambda _version: None)
         current = catalog_root / "catalog" / "current"
         connection = sqlite3.connect(current / "catalog.sqlite")
@@ -3344,6 +3361,7 @@ class TestPinnedLookupFromTheCatalog(Fixture):
     def catalog_pin(self) -> str:
         """Build the catalogue for the registry as it stands, and read the Store's pinned release from it."""
         catalog_root = self.td / "catalog-root"
+        ensure_licence_tables(self.td / "stores")
         catalog_build.build_catalog(self.td / "stores", catalog_root, renderer=lambda _version: None)
         connection = sqlite3.connect(catalog_root / "catalog" / "current" / "catalog.sqlite")
         try:
