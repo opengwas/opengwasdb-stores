@@ -61,6 +61,9 @@ The lineage checks hash every file once (about 400 GB the first time) and keep
 the hashes by path, size and modification time, so a later refresh reads only
 what changed. A screen copy the data session leaves beside its rows is checked
 against the snapshot's screen and never placed; a disagreement asks for a refresh.
+`aliases.tsv` (the data session's successor map) and `pmids.tsv` (read through
+the snapshot instead) are left by name and recorded as left; any other unknown
+table is refused.
 
 ## What `lacks` reports
 
@@ -70,10 +73,10 @@ the file's checksum, a repair with no `effect_scale_decisions` row), or as resol
 would exclude it (a panel-filled file with no `direction_checks` row for its sha256,
 ADR 0046 §8), a source label that is mixed or names another ancestry with no
 `ancestry_admissions` row for its file (ADR 0046 §5), Top Hits the screen holds
-with no hits decision, case-control counts, and a unit of the original effects
-the source does not state. `notes` names what does not stop it: a trait with no
-ontology term, a missing PubMed ID or author, a file with few rows that nothing
-designates not imputed. `ready.tsv` is the roster the rest makes.
+with no hits decision, and case-control counts. `notes` names what does not stop
+it: a unit of the original effects the source does not state (written `not
+stated`), a trait with no ontology term, a missing PubMed ID or author, a file
+with few rows that nothing designates not imputed. `ready.tsv` is the roster the rest makes.
 
 ## Adding to OGS-00011
 

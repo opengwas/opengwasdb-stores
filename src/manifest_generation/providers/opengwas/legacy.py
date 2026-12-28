@@ -61,7 +61,7 @@ from manifest_generation.providers.opengwas.legacy_inputs import (
     Snapshot,
     load_snapshot,
 )
-from manifest_generation.providers.opengwas.source_metadata_adapter import write_source_metadata_table
+from manifest_generation.providers.opengwas.source_metadata_adapter import NOT_STATED, write_source_metadata_table
 from manifest_generation.providers.opengwas.write_acquisition_manifest import (
     default_workers,
     write_acquisition_manifest,
@@ -341,6 +341,10 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
                     and not (resolved.n_cases and resolved.n_controls)):
                 holds.append("case and control counts (n_cases and n_controls on its effect_scale_decisions row): "
                              "its metadata gives none, so it is excluded as missing_case_control_counts")
+            if resolved is not None and resolved.original_effect_scale == NOT_STATED:
+                notes.append("its source states no unit for its effects: original_effect_scale is "
+                             f"'{NOT_STATED}', and the stored scale is "
+                             + ("its effect_scale_decisions row's" if decision is not None else "its study design's method tier's"))
             if mapped[row.analysis_id].method == TraitOntologyMappingMethod.UNMAPPED:
                 notes.append("trait ontology: unmapped (no legacy term, no exact label in the canonical table)")
             written = _rows_written(derivations.get(row.analysis_id, []))

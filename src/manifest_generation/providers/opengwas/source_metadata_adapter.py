@@ -19,8 +19,8 @@ intent; the study facts come from three of the data session's tables, in this or
 | ``ncase``, ``ncontrol`` | ``study_design`` ``case-control`` when both are positive or the scale is log odds, with the positive counts; else ``quantitative`` with none |
 | ``sample_size`` | ``sample_size``; else the two counts' sum |
 | splice list, then legacy ``unit`` | ``declared_effect_scale``: ``log_or`` for log odds, ``sd`` for SD units; else the screen's ``declared_scale`` |
-| the same ``unit`` | ``original_effect_scale``, the unit of the source's effects (``original_unit``): ``log_or``, ``sd`` (``SD (cm)`` too), ``mmHg``, or the unit as given; blank, and listed, where it is missing or unreadable |
-| ``pmid``, ``doi``, ``author``, ``consortium`` | ``publication_pmid`` (``0`` is none), ``publication_doi`` (percent-decoded), ``first_author``, ``consortium`` |
+| the same ``unit`` | ``original_effect_scale``, the unit of the source's effects (``original_unit``): ``log_or``, ``sd`` (``SD (cm)`` too), ``mmHg``, or the unit as given; ``not stated``, and listed, where it is missing or unreadable |
+| ``pmid``, ``doi``, ``author``, ``consortium`` | ``publication_pmid`` (``0`` is none; else ``ieu-b-papers.tsv``'s, then the reviewed ``pmids.tsv``'s, of ``sure`` or ``likely`` confidence), ``publication_doi`` (percent-decoded), ``first_author``, ``consortium`` |
 
 The study design follows the scale the data session's effect-scale screen tested, so the scale
 a study is screened on is the scale its method tier stores: a log-odds study with no counts is
@@ -71,6 +71,13 @@ LISTED_FIELDS: tuple[str, ...] = (
 )
 #: ``ieu-b-papers.tsv`` confidences that are taken as the study's PubMed ID.
 PAPER_CONFIDENCES = ("sure", "likely")
+#: The data session's reviewed PubMed IDs (``reviewed-rows/legacy/pmids.tsv``, a snapshot input):
+#: its exact columns. A row fills a PubMed ID still missing after the legacy JSON, the catalogue
+#: and ``ieu-b-papers.tsv``, when its confidence is one of :data:`PAPER_CONFIDENCES`.
+REVIEWED_PMID_COLUMNS = ("analysis_id", "pmid", "confidence", "basis")
+#: ``original_effect_scale`` for a study whose source gives no unit, or one that cannot be read:
+#: what is known, and no scale. Its stored scale is the engine's estimate or a reviewed row's.
+NOT_STATED = "not stated"
 _LOG_ODDS = re.compile(r"\A(log ?odds( ratio)?|logor|log\(or\)|log or)\Z", re.IGNORECASE)
 _SD = re.compile(r"\A(sd|standard deviations?)( \(.*\))?\Z", re.IGNORECASE)
 _COUNT = re.compile(r"\A[0-9]+(\.0+)?\Z")
@@ -115,6 +122,7 @@ def original_unit(unit: str) -> str:
     ``log_or`` and ``sd`` where it names log odds or standard deviations (``SD (cm)``: per SD,
     measured in cm), ``mmHg`` for either spelling, the unit as given otherwise, and blank where
     the source gives none or one that cannot be read (:data:`_UNREADABLE_UNIT`) -- never a default.
+    That blank is written as :data:`NOT_STATED`.
     """
     unit = present(unit)
     if not unit or _UNREADABLE_UNIT.search(unit):
@@ -128,6 +136,27 @@ def original_unit(unit: str) -> str:
     if _MM_HG.match(unit):
         return "mmHg"
     return unit
+
+
+def _reviewed_pmids(rows: list[dict[str, str]], splice_ids: set[str], problems: list[str]) -> dict[str, dict[str, str]]:
+    """``pmids.tsv``'s usable rows by Analysis; a malformed row is a problem, never skipped."""
+    found: dict[str, dict[str, str]] = {}
+    for row in rows:
+        analysis_id, pmid = row.get("analysis_id", ""), present(row.get("pmid"))
+        if set(REVIEWED_PMID_COLUMNS) - set(row):
+            problems.append(f"pmids.tsv has columns {sorted(row)}, not {list(REVIEWED_PMID_COLUMNS)}")
+            break
+        if analysis_id in found:
+            problems.append(f"pmids.tsv: {analysis_id} is listed twice")
+        elif analysis_id not in splice_ids:
+            problems.append(f"pmids.tsv: {analysis_id} is not on the splice list")
+        elif not re.fullmatch(r"[1-9][0-9]*", pmid):
+            problems.append(f"pmids.tsv: {analysis_id}: PubMed ID {pmid!r} is not a positive integer")
+        elif row["confidence"] in PAPER_CONFIDENCES:
+            found[analysis_id] = row
+        else:
+            found.setdefault(analysis_id, {})
+    return {k: v for k, v in found.items() if v}
 
 
 def ontology_terms(value: str) -> str:
@@ -145,6 +174,7 @@ class LegacyMetadata:
     facts: list[dict[str, str]]
     missing: dict[str, list[str]] = field(default_factory=dict)
     from_papers: dict[str, str] = field(default_factory=dict)
+    from_reviewed_pmids: dict[str, str] = field(default_factory=dict)
     from_catalogue: list[str] = field(default_factory=list)
 
 
@@ -156,6 +186,8 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
     papers = {row["id"]: row for row in snapshot.tables["ieu-b-papers.tsv"]}
     screened = {row["analysis_id"]: row for row in snapshot.tables.get("effect-scale-screen.tsv", [])}
     problems: list[str] = []
+    reviewed_pmids = _reviewed_pmids(snapshot.tables.get("pmids.tsv", []),
+                                     {row["analysis_id"] for row in splice}, problems)
     result = LegacyMetadata(rows=[], facts=[])
     for planned in splice:
         analysis_id = planned["analysis_id"]
@@ -189,6 +221,13 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
         if not pmid and present(paper.get("pmid")) and paper.get("confidence") in PAPER_CONFIDENCES:
             pmid = present(paper["pmid"])
             result.from_papers[analysis_id] = paper["confidence"]
+        reviewed = reviewed_pmids.get(analysis_id, {})
+        if pmid and reviewed and analysis_id in result.from_papers and reviewed["pmid"] != pmid:
+            problems.append(f"{analysis_id}: pmids.tsv gives {reviewed['pmid']}, ieu-b-papers.tsv {pmid}")
+            continue
+        if not pmid and reviewed:
+            pmid = reviewed["pmid"]
+            result.from_reviewed_pmids[analysis_id] = reviewed["confidence"]
         if pmid and not re.fullmatch(r"[1-9][0-9]*", pmid):
             problems.append(f"{analysis_id}: PubMed ID {pmid!r} is not a positive integer")
             continue
@@ -215,7 +254,7 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
             "source_superpopulation": superpopulation,
             "study_design": "case-control" if case_control else "quantitative",
             "declared_effect_scale": scale,
-            "original_effect_scale": original_unit(unit),
+            "original_effect_scale": original_unit(unit) or NOT_STATED,
             "sample_size": sample_size,
             "n_cases": cases if case_control and cases and int(cases) > 0 else "",
             "n_controls": controls if case_control and controls and int(controls) > 0 else "",
@@ -231,7 +270,7 @@ def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> 
         result.rows.append(row)
         result.facts.append(facts)
         for name in LISTED_FIELDS:
-            if not (row.get(name) or facts.get(name)):
+            if not (row.get(name) or facts.get(name)) or (name == "original_effect_scale" and row[name] == NOT_STATED):
                 result.missing.setdefault(name, []).append(analysis_id)
     if problems:
         raise ValueError("the legacy metadata cannot be written:\n  - " + "\n  - ".join(problems))
@@ -267,6 +306,8 @@ def write_source_metadata_table(
                            "analyses": derived.from_catalogue},
         "pmid_from_papers": {"why": f"ieu-b-papers.tsv, confidence {' or '.join(PAPER_CONFIDENCES)}",
                              "analyses": dict(sorted(derived.from_papers.items()))},
+        "pmid_from_reviewed": {"why": f"pmids.tsv, confidence {' or '.join(PAPER_CONFIDENCES)}, where nothing else gives one",
+                               "analyses": dict(sorted(derived.from_reviewed_pmids.items()))},
         "missing": {name: {"count": len(ids), "analyses": ids} for name, ids in sorted(derived.missing.items())},
     }
     out.with_name(f"{stem}.provenance.yaml").write_text(yaml.safe_dump(provenance, sort_keys=False), encoding="utf-8")

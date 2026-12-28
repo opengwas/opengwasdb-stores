@@ -381,15 +381,18 @@ class SharedHybridIncrementTests(unittest.TestCase):
 
     def test_the_sources_own_unit_is_reported_and_a_blank_one_is_never_defaulted(self) -> None:
         """ieu-b-38's effects are in mm Hg, not SD: the source's unit is reported apart from the stored scale (#647)."""
-        self.legacy_config = self.legacy_collection(units={"ieu-a-1": "mmHg", "ieu-a-3": ""})
+        self.legacy_config = self.legacy_collection(units={"ieu-a-1": "mmHg", "ieu-a-2": "not stated", "ieu-a-3": ""})
         result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-3"))
         self.assertRefused(result, "ieu-a-3: its source states no readable unit")
         self.assertNotIn("ieu-a-1:", result.stderr)
 
-        result = self.shared((*self.ADDED, "ieu-a-1"))
+        # A unit the source does not state goes in as what is known, never as a default (fix round 2).
+        result = self.shared((*self.ADDED, "ieu-a-1", "ieu-a-2"))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         rows = {r["analysis_id"]: r for r in _read_tsv(self.increment_dir() / "analyses.tsv")}
         self.assertEqual((rows["ieu-a-1"]["original_effect_scale"], rows["ieu-a-1"]["stored_effect_scale"]), ("mmHg", "sd"))
+        self.assertEqual((rows["ieu-a-2"]["original_effect_scale"], rows["ieu-a-2"]["stored_effect_scale"]),
+                         ("not stated", "sd"))
         # A collection that does not carry the column reports its method tier's, as before.
         self.assertEqual(rows["GCST90000004"]["original_effect_scale"], "log_or")
 
@@ -1562,6 +1565,22 @@ class LegacyReviewedRowsTests(unittest.TestCase):
         (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
         (self.origin / "SHA256SUMS").write_text(f"{'0' * 64}  effect-scale-decisions.tsv\n", encoding="utf-8")
         self.refused("not the file named by SHA256SUMS")
+
+    def test_the_data_sessions_aliases_and_pmids_are_named_and_left_and_any_other_table_refused(self) -> None:
+        """aliases.tsv is not this collection's; pmids.tsv is read through the snapshot (#647 fix round 2)."""
+        (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")
+        (self.origin / "aliases.tsv").write_text("legacy_id\toutcome\nieu-a-9\tsuccessor\n", encoding="utf-8")
+        (self.origin / "pmids.tsv").write_text("analysis_id\tpmid\nieu-a-1\t1\n", encoding="utf-8")
+        record = self.place()
+        self.assertEqual(list(record["tables"]), ["effect-scale-decisions.tsv"])
+        left = record["checked_not_placed"]
+        self.assertEqual({Path(p).name: (v["placed"], "not read here" in v["why"] or "snapshot" in v["why"])
+                          for p, v in left.items()}, {"aliases.tsv": (False, True), "pmids.tsv": (False, True)})
+        self.assertEqual(sorted(p.name for p in self.generator.iterdir()),
+                         ["effect-scale-decisions.tsv", "release.yaml", "reviewed-rows.meta.yaml"])
+        (self.origin / "renames.tsv").write_text("analysis_id\nieu-a-1\n", encoding="utf-8")
+        with self.assertRaisesRegex(Exception, "renames.tsv is not a reviewed table this collection reads"):
+            self.place()
 
     def test_a_screen_copy_that_disagrees_with_the_snapshot_asks_for_a_new_snapshot(self) -> None:
         (self.origin / "effect-scale-decisions.tsv").write_text(self.SCALE, encoding="utf-8")

@@ -348,8 +348,8 @@ refused by name.
 | `population` | `source_ancestry_label`, and its tracked-map translation as `source_superpopulation` |
 | `ncase`, `ncontrol`, `sample_size` | `study_design`, `sample_size`, `n_cases`, `n_controls` |
 | splice list, then legacy `unit` | `declared_effect_scale`: `log_or` for log odds, `sd` for SD units |
-| the same `unit` | `original_effect_scale`: `log_or`, `sd` (`SD (cm)` too), `mmHg`, or the unit as given; blank, and listed, where missing or unreadable |
-| `pmid`, `doi`, `author`, `consortium` | `publication_pmid`, `publication_doi` (percent-decoded), `first_author`, `consortium` |
+| the same `unit` | `original_effect_scale`: `log_or`, `sd` (`SD (cm)` too), `mmHg`, or the unit as given; `not stated`, and listed, where missing or unreadable |
+| `pmid`, `doi`, `author`, `consortium` | `publication_pmid` (else a reviewed one, below), `publication_doi` (percent-decoded), `first_author`, `consortium` |
 
 - **Case-control needs both counts.** Both positive make a `case-control` row; a
   missing N is then their sum. Otherwise the row is `quantitative` with no counts,
@@ -358,15 +358,24 @@ refused by name.
 - **Missing stays missing, and is listed.** `NA`, `\N`, a blank and a PubMed ID of
   `0` are "the source gives none". A PubMed ID the data session found for an
   `ieu-b` study (`ieu-b-papers.tsv`) fills a gap only at confidence `sure` or
-  `likely`. `<stem>.provenance.yaml` lists, per field, every study missing it, the
-  studies read from the catalogue and the IDs taken from the papers table.
+  `likely`; so does one in the data session's reviewed `pmids.tsv` (columns
+  `analysis_id`, `pmid`, `confidence`, `basis`), a snapshot input, for a study
+  still without one. A row there for a study off the list, listed twice, with a
+  PubMed ID that is no positive integer, or disagreeing with the papers table
+  refuses the table. `<stem>.provenance.yaml` lists, per field, every study
+  missing it, the studies read from the catalogue and the IDs taken from each
+  table.
 - **The unit of the original effects is the source's.** `original_effect_scale`
   is an optional Source Metadata Table column: a collection that carries it
   reports each Analysis's own unit (ieu-b-38's mm Hg), apart from the scale the
   Store keeps. A blank cell is never filled with the method tier's default:
   Manifest Generation refuses to resolve that Analysis until an
-  `effect_scale_decisions` row decides it. A unit that states no scale (`arbitrary
-  score`, `beta_bolt`, a bare `ratio`) is blank too; any other is kept as written.
+  `effect_scale_decisions` row decides it. The legacy adapter writes no blank: a
+  study whose source gives no unit, or one that states no scale (`arbitrary
+  score`, `beta_bolt`, a bare `ratio`), gets the words `not stated`, which is what
+  is known; its stored scale is still the screen's or a reviewed row's. The column
+  has no closed vocabulary and nothing downstream reads it as a scale. Any other
+  unit is kept as written.
 - **Year, sex and the unit as written have no column.** They go beside the table
   in `<stem>.facts.tsv`.
 - **The trait ontology** is the legacy term when there is one (about a quarter of

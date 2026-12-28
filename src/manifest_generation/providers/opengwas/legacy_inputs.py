@@ -70,6 +70,8 @@ INPUTS: Mapping[str, str] = {
     # The data session's screen of every study on the list, at the files it is built from now
     # (the refilled and repaired copies included).
     "effect-scale-screen.tsv": "reviewed-rows/legacy/effect-scale-screen.tsv",
+    # The data session's reviewed PubMed IDs, which the metadata reader fills missing ones from.
+    "pmids.tsv": "reviewed-rows/legacy/pmids.tsv",
 }
 SNAPSHOT_RECORD = "inputs.meta.yaml"
 REVIEWED_RECORD = "reviewed-rows.meta.yaml"
@@ -217,6 +219,12 @@ def _sha256sums(folder: Path) -> dict[str, str]:
 #: A copy of the screen's rows the data session may leave beside its tables. The screen the
 #: release reads is the snapshot's; a copy is checked against it and never placed.
 SCREEN_COPY = "effect-scale-screen.tsv"
+#: Tables the data session keeps beside its reviewed rows that ``place-reviewed`` leaves, by name,
+#: and why: no other unknown table is passed over.
+NOT_PLACED: Mapping[str, str] = {
+    "aliases.tsv": "the data session's map of legacy ids to their successors: not read here",
+    "pmids.tsv": "reviewed PubMed IDs: read through the snapshot (legacy_inputs.INPUTS), never placed",
+}
 #: Where the release config's reviewed tables are named, and the line they follow.
 CONFIG_MARKER = "  # has placed them.\n"
 
@@ -229,7 +237,8 @@ def place_reviewed_rows(
 
     Each ``*.tsv`` must be one of :data:`REVIEWED_TABLES`, with exactly its columns, parse with
     the release config's reader, and name only Analyses in `splice_ids`; or be a copy of the
-    snapshot's screen (:data:`SCREEN_COPY`) whose every row equals the snapshot's (`screen`).
+    snapshot's screen (:data:`SCREEN_COPY`) whose every row equals the snapshot's (`screen`), or
+    one of :data:`NOT_PLACED`, which is recorded as left, with why.
     When a folder holds a ``SHA256SUMS``, every table in it must be listed with its checksum. A
     table several folders hold is placed as one: their rows in folder order, a later folder's
     row replacing an earlier one for the same Analysis, each replacement recorded. Nothing is
@@ -262,6 +271,10 @@ def place_reviewed_rows(
                 else:
                     checked_copies[str(path)] = {"sha256": sha256_file(path), "rows": len(rows), "placed": False,
                                                  "why": "equal to the snapshot's screen, which is read"}
+                continue
+            if path.name in NOT_PLACED:
+                checked_copies[str(path)] = {"sha256": sha256_file(path), "rows": len(rows), "placed": False,
+                                             "why": NOT_PLACED[path.name]}
                 continue
             if path.name not in REVIEWED_TABLES:
                 problems.append(f"{path} is not a reviewed table this collection reads ({', '.join(REVIEWED_TABLES)})")

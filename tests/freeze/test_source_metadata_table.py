@@ -13,6 +13,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -342,13 +343,14 @@ class LegacyOpenGwasAdapterTest(unittest.TestCase):
               "pmid": "", "doi": "", "author": "", "consortium": "", "ontology": "", "year": "", "sex": "",
               "unit": "", "trait": ""}
 
-    def snapshot(self, splice, legacy, triage=(), papers=()):
+    def snapshot(self, splice, legacy, triage=(), papers=(), pmids=()):
         from manifest_generation.providers.opengwas.legacy_inputs import Snapshot
 
         return Snapshot(Path("/fixture"), {"taken_on": "2026-12-27"}, "0" * 64, {
             "splice-list.tsv": [{**self.SPLICE, **row} for row in splice],
             "ieu-ab-legacy-metadata.tsv": [{**self.LEGACY, **row} for row in legacy],
-            "ieu-ab-triage.tsv": list(triage), "ieu-b-papers.tsv": list(papers)})
+            "ieu-ab-triage.tsv": list(triage), "ieu-b-papers.tsv": list(papers),
+            "pmids.tsv": [{"basis": "found", **row} for row in pmids]})
 
     def derive(self, *args, **kwargs):
         from manifest_generation.providers.opengwas.source_metadata_adapter import legacy_metadata
@@ -374,6 +376,28 @@ class LegacyOpenGwasAdapterTest(unittest.TestCase):
         self.assertEqual(derived.from_papers, {"ieu-b-1": "likely"})
         self.assertEqual(derived.missing["publication_pmid"], ["ieu-b-2"])
 
+    def test_the_reviewed_pmids_fill_only_what_is_still_missing_and_a_malformed_one_is_refused(self) -> None:
+        """reviewed-rows/legacy/pmids.tsv: a sure or likely PubMed ID for a study that has none (#647)."""
+        splice = [{"analysis_id": f"ieu-b-{n}"} for n in (1, 2, 3)]
+        legacy = [{"id": "ieu-b-1", "pmid": "111"}, {"id": "ieu-b-2"}, {"id": "ieu-b-3"}]
+        derived = self.derive(splice, legacy, pmids=[
+            {"analysis_id": "ieu-b-1", "pmid": "999", "confidence": "sure"},
+            {"analysis_id": "ieu-b-2", "pmid": "222", "confidence": "likely"},
+            {"analysis_id": "ieu-b-3", "pmid": "333", "confidence": "check"}])
+        self.assertEqual([row["publication_pmid"] for row in derived.rows], ["111", "222", ""])
+        self.assertEqual(derived.from_reviewed_pmids, {"ieu-b-2": "likely"})
+        self.assertEqual(derived.missing["publication_pmid"], ["ieu-b-3"])
+        for rows, message in (
+            ([{"analysis_id": "ieu-b-2", "pmid": "PMC22", "confidence": "sure"}], "'PMC22' is not a positive integer"),
+            ([{"analysis_id": "ieu-b-2", "pmid": "2", "confidence": "sure"}] * 2, "ieu-b-2 is listed twice"),
+            ([{"analysis_id": "ieu-b-9", "pmid": "9", "confidence": "sure"}], "ieu-b-9 is not on the splice list"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, re.escape(message)):
+                self.derive(splice, legacy, pmids=rows)
+        with self.assertRaisesRegex(ValueError, "ieu-b-2: pmids.tsv gives 222, ieu-b-papers.tsv 555"):
+            self.derive(splice, legacy, papers=[{"id": "ieu-b-2", "pmid": "555", "confidence": "sure"}],
+                        pmids=[{"analysis_id": "ieu-b-2", "pmid": "222", "confidence": "likely"}])
+
     def test_case_control_needs_both_counts_and_a_missing_n_is_their_sum(self) -> None:
         derived = self.derive([{"analysis_id": "ieu-a-1"}, {"analysis_id": "ieu-a-2"}],
                               [{"id": "ieu-a-1", "ncase": "10", "ncontrol": "30"},
@@ -391,15 +415,18 @@ class LegacyOpenGwasAdapterTest(unittest.TestCase):
         self.assertEqual(derived.missing["case_control_counts"], ["ieu-b-1"])
 
     def test_the_unit_of_the_original_effects_is_the_sources_and_never_a_default(self) -> None:
-        """ieu-b-38 is in mm Hg: its original effects are not SD, whatever is stored (#647 review)."""
+        """ieu-b-38 is in mm Hg: its original effects are not SD, whatever is stored (#647 review).
+
+        A unit the source does not give, or gives unreadably, is written as what is known, "not
+        stated" -- never ``sd`` -- and still listed (#647 fix round 2)."""
         units = {"ieu-b-1": "mm Hg", "ieu-b-2": "SD (cm)", "ieu-b-3": "log odds", "ieu-b-4": "",
                  "ieu-b-5": "arbitrary score", "ieu-b-6": "years", "ieu-b-7": "beta_bolt",
                  "ieu-b-8": "standardised rank-transformed difference score", "ieu-b-9": "ratio"}
         derived = self.derive([{"analysis_id": a} for a in units], [{"id": a, "unit": u} for a, u in units.items()])
         self.assertEqual({row["source_analysis_id"]: row["original_effect_scale"] for row in derived.rows},
-                         {"ieu-b-1": "mmHg", "ieu-b-2": "sd", "ieu-b-3": "log_or", "ieu-b-4": "",
-                          "ieu-b-5": "", "ieu-b-6": "years", "ieu-b-7": "",
-                          "ieu-b-8": "standardised rank-transformed difference score", "ieu-b-9": ""})
+                         {"ieu-b-1": "mmHg", "ieu-b-2": "sd", "ieu-b-3": "log_or", "ieu-b-4": "not stated",
+                          "ieu-b-5": "not stated", "ieu-b-6": "years", "ieu-b-7": "not stated",
+                          "ieu-b-8": "standardised rank-transformed difference score", "ieu-b-9": "not stated"})
         self.assertEqual(derived.missing["original_effect_scale"], ["ieu-b-4", "ieu-b-5", "ieu-b-7", "ieu-b-9"])
 
     def test_only_a_targeted_array_or_a_marked_subset_is_left_not_imputed(self) -> None:
