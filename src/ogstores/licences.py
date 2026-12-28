@@ -283,9 +283,7 @@ def left_out(registry: Path | str, store_ids: Sequence[str] = ()) -> tuple[list[
     An Analysis stays only where its licence says ``yes`` to commercial use. ``no``, ``unclear``
     and a licence no table describes all leave it out, each with its reason.
     """
-    from ogstores import bundle as release_bundle
     from ogstores import paths
-    from opengwasdb.model import analyses as opengwasdb_analyses
 
     registry = Path(registry)
     tables = load(directory_of_registry(registry))
@@ -294,8 +292,7 @@ def left_out(registry: Path | str, store_ids: Sequence[str] = ()) -> tuple[list[
     rows: list[dict[str, str]] = []
     summary: list[dict[str, str]] = []
     for store_id in wanted:
-        loaded = release_bundle.load(store_id, registry_root=registry)
-        admitted, _ = release_bundle.partition_membership(opengwasdb_analyses.read_analyses(loaded.analyses_path))
+        admitted = admitted_rows(registry, store_id)
         counts: Counter[str] = Counter()
         for row in admitted:
             analysis_id = (row.get("analysis_id") or "").strip()
@@ -316,6 +313,20 @@ def left_out(registry: Path | str, store_ids: Sequence[str] = ()) -> tuple[list[
                         "no": str(counts["no"]), "unclear": str(counts["unclear"]),
                         "not_recorded": str(counts["not_recorded"])})
     return rows, summary
+
+
+def admitted_rows(registry: Path | str, store_id: str) -> list[dict[str, str]]:
+    """The admitted rows of a Release Bundle's ``analyses.tsv``, admitted as the build decides.
+
+    Admission is `bundle.membership_ids`' one strict parse; the cells are read here, as text.
+    """
+    from ogstores import bundle as release_bundle
+
+    loaded = release_bundle.load(store_id, registry_root=registry)
+    admitted = set(release_bundle.membership_ids(loaded)[0])
+    with loaded.analyses_path.open(encoding="utf-8", newline="") as handle:
+        rows = csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
+        return [row for row in rows if (row.get("analysis_id") or "").strip() in admitted]
 
 
 SUMMARY_COLUMNS: tuple[str, ...] = ("store_id", "admitted", "kept", "no", "unclear", "not_recorded")

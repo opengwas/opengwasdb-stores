@@ -249,11 +249,7 @@ def changes(before: Mapping[str, licences.StudyLicence], after: Mapping[str, lic
 
 def store_study_ids(registry: Path, store_id: str) -> list[str]:
     """The GWAS Catalog studies a Store's Release Bundle admits, by source id."""
-    from ogstores import bundle as release_bundle
-    from opengwasdb.model import analyses as opengwasdb_analyses
-
-    loaded = release_bundle.load(store_id, registry_root=registry)
-    admitted, _ = release_bundle.partition_membership(opengwasdb_analyses.read_analyses(loaded.analyses_path))
+    admitted = licences.admitted_rows(registry, store_id)
     ids = {((r.get("source_analysis_id") or "").strip() or (r.get("analysis_id") or "").strip()) for r in admitted}
     return sorted(i for i in ids if STUDY_ID.match(i))
 
