@@ -37,7 +37,7 @@ from typing import Any
 import yaml
 
 from ogstores import bundle as bundle_module
-from ogstores import manifest, resources
+from ogstores import licences, manifest, resources
 from ogstores.bundle import Bundle
 
 INCREMENTS_DIRNAME: str = "increments"
@@ -99,6 +99,10 @@ REPLACEMENT_BUILD_INPUTS: dict[str, tuple[str, ...]] = {
 #: reason in `filter_evidence`: the owner's reviewed floor (27 December 2026, ADR 0046 §11). Such a
 #: move is itself the change a replacement makes, so one may rebuild from its published source.
 REPLACEMENT_FILTER_COLUMNS: tuple[str, ...] = ("maf_threshold", "info_score_threshold")
+#: A study's licence. A replacement may correct it to its collection's licence table, from the old
+#: blanket text or an earlier value of that table, and to nothing else; it is no build input, so it
+#: is never a replacement's reason or in `repaired` (ADR 0046 §11, `licences.replacement_may_change`).
+LICENSE_COLUMN: str = "license"
 #: Where an Analysis's EAF comes from, which the engine records. A re-admission may set it (an
 #: Analysis admitted because a panel's frequencies now stand in for its missing EAF); a
 #: replacement keeps it, since a repaired source does not change where its EAF comes from.
@@ -783,7 +787,8 @@ def _numeric_filter(cell: str) -> bool:
 
 
 def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], before: Mapping[str, str],
-                           after: Mapping[str, str], entry: Mapping[str, Any]) -> list[str]:
+                           after: Mapping[str, str], entry: Mapping[str, Any],
+                           tables: licences.Tables | None = None) -> list[str]:
     """Why a replacement's row is not the same Analysis repaired (ADR 0046 §11, #643); empty when it is."""
     kept = {column: kind for kind, columns in REPLACEMENT_KEPT_COLUMNS.items() for column in columns}
     inputs = {column for columns in REPLACEMENT_BUILD_INPUTS.values() for column in columns}
@@ -872,6 +877,15 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
                 f"{where}: the replacement of {analysis_id!r} changes {column} ({kept[column]}): a different "
                 "trait, sample or publication is a new Analysis with its own id (ADR 0046 §11)"
             )
+        elif column == LICENSE_COLUMN:
+            old, new = before.get(column, ""), after.get(column, "")
+            if tables is None or not licences.replacement_may_change(tables, analysis_id, old, new):
+                errors.append(
+                    f"{where}: the replacement of {analysis_id!r} changes license from {old!r} to {new!r}: a "
+                    "replacement changes it only to the licence its collection's licence table gives the study, "
+                    "from the collection's old blanket text or from a licence an earlier revision of that table "
+                    "gave it (ADR 0046 §11)"
+                )
         elif column == EAF_SOURCE_COLUMN:
             errors.append(
                 f"{where}: the replacement of {analysis_id!r} changes {column}, where its EAF comes from: a "
@@ -905,6 +919,7 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
         a: entry for entry in (*inc.replacements, *inc.readmissions) for a in entry.get("analysis_ids") or []
     }
     named_in_release = _named_in_release(b, inc.readmitted_ids)
+    tables: licences.Tables | None = None  # read once, when a replacement changes its licence
     for kind, ids in (("replacement", inc.replaced_ids), ("re-admission", inc.readmitted_ids)):
         verb = "replaces" if kind == "replacement" else "re-admits"
         for analysis_id in ids:
@@ -958,7 +973,14 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
             if kind == "replacement":
                 # A bundle without `eaf_source` holds the study's own; a replacement keeps that too.
                 columns = header if EAF_SOURCE_COLUMN in header else [*header, EAF_SOURCE_COLUMN]
-                errors += _changed_column_errors(where, analysis_id, columns, held[0], new, entries[analysis_id])
+                if tables is None and held[0].get(LICENSE_COLUMN, "") != new.get(LICENSE_COLUMN, ""):
+                    try:
+                        tables = licences.load(licences.directory_of_registry(b.root.parent))
+                    except licences.LicenceTableError as exc:
+                        tables = licences.Tables({}, {}, {}, ())
+                        errors.append(f"{where}: the licence tables cannot be read: {exc}")
+                errors += _changed_column_errors(where, analysis_id, columns, held[0], new, entries[analysis_id],
+                                                 tables)
     if not errors and inc.superseding_ids:
         errors += _check_superseded_copies(b, inc)
     return errors

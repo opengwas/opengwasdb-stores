@@ -276,6 +276,13 @@ because two rows would then share an `analysis_id`.
 - **The same Analysis, corrected.** A replacement keeps the `analysis_id`, publication, trait and
   sample. Only its source file's repair (§9), its resolution and what follows from them may change.
   A different trait, sample or publication is a new Analysis with its own ID.
+- **A study's licence may be corrected.** A replacement may change `license` only to the licence
+  its Source Collection's licence table gives the study. It may change it only from the
+  collection's old blanket text (`collections.tsv`) or from a licence an earlier revision of that
+  table gave the study. Any other change is refused. The row was wrong; the study is the same. A
+  licence is not a build input, so a changed licence alone is no reason for a replacement, and it
+  is never in `repaired`. **Orchestrator's ruling, 28 December 2026**, made to carry out the
+  owner's decision on #647 to record every study's licence.
 - **Declared.** `increment.yaml` lists each replacement with its `analysis_id`, the fault and an
   issue. Its row and evidence are in the increment, like an added one's. The owner's acceptance
   covers it.
