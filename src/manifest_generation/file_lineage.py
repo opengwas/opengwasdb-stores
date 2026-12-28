@@ -163,38 +163,55 @@ def changed_file_cells(steps: Sequence[Mapping[str, Any]]) -> dict[str, str] | N
 
 
 class HashCache:
-    """sha256 by ``(path, size, mtime_ns)``, kept in a TSV between runs; a changed file is hashed again.
+    """sha256 by ``(path, size, mtime_ns, device, inode, ctime_ns)``, kept in a TSV between runs.
+
+    A file changed in any of those is hashed again: a different file restored at the same path
+    with its size and mtime kept has another inode or ctime (#647 review 2). An entry an older
+    cache wrote, keyed by path, size and mtime alone, is not trusted and the file is read again.
+    Each file is stat'ed again after it is hashed, and one that changed meanwhile is never cached.
 
     ``verified`` holds pairs of checksums a collection compared by reading both files (the legacy
     collection's dropped frequency column), kept in the same file.
     """
 
-    COLUMNS = ("path", "size", "mtime_ns", "sha256")
+    COLUMNS = ("path", "size", "mtime_ns", "device", "inode", "ctime_ns", "sha256")
+    Key = tuple[str, int, int, int, int, int]
 
     def __init__(self, path: Path | None) -> None:
         self.path = Path(path) if path is not None else None
-        self.entries: dict[tuple[str, int, int], str] = {}
+        self.entries: dict[HashCache.Key, str] = {}
         self.verified: set[tuple[str, str]] = set()
         if self.path is not None and self.path.is_file():
             for line in self.path.read_text(encoding="utf-8").splitlines()[1:]:
                 cells = line.split("\t")
                 if len(cells) == 4 and cells[0] == "drop_frequency_verified":
                     self.verified.add((cells[1], cells[2]))
-                elif len(cells) == 4:
-                    self.entries[(cells[0], int(cells[1]), int(cells[2]))] = cells[3]
+                elif len(cells) == len(self.COLUMNS):
+                    self.entries[(cells[0], *map(int, cells[1:6]))] = cells[6]  # type: ignore[index]
 
     @staticmethod
-    def key(path: str) -> tuple[str, int, int] | None:
+    def key(path: str) -> "HashCache.Key | None":
         try:
             stat = os.stat(path)
         except FileNotFoundError:
             return None
-        return (path, stat.st_size, stat.st_mtime_ns)
+        return (path, stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino, stat.st_ctime_ns)
+
+    def _hash_stable(self, path: str, key: "HashCache.Key") -> tuple[str, bool]:
+        """The file's sha256, and whether it held still while it was read (and may be cached)."""
+        digest = sha256_file(Path(path))
+        if self.key(path) == key:
+            return digest, True
+        again = self.key(path)
+        digest = sha256_file(Path(path))
+        if again is not None and self.key(path) == again:
+            return digest, False
+        raise OSError(f"{path} changed while it was hashed, twice; nothing is recorded for it")
 
     def hash_all(self, paths: Sequence[str], workers: int) -> dict[str, str | None]:
         """Each path's sha256 (``None`` when it is not a file), hashing only what the cache lacks."""
         found: dict[str, str | None] = {}
-        todo: list[tuple[str, tuple[str, int, int]]] = []
+        todo: list[tuple[str, HashCache.Key]] = []
         for path in dict.fromkeys(paths):
             key = self.key(path)
             if key is None or not Path(path).is_file():
@@ -206,8 +223,10 @@ class HashCache:
         todo.sort(key=lambda item: -item[1][1])  # largest first, so the pool ends together
         if todo:
             with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-                for (path, key), digest in zip(todo, pool.map(lambda item: sha256_file(Path(item[0])), todo)):
-                    found[path] = self.entries[key] = digest
+                for (path, key), (digest, held) in zip(todo, pool.map(lambda item: self._hash_stable(*item), todo)):
+                    found[path] = digest
+                    if held:
+                        self.entries[key] = digest
         return found
 
     def save(self) -> None:
@@ -215,7 +234,7 @@ class HashCache:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         rows = ["\t".join(self.COLUMNS)]
-        rows += [f"{p}\t{s}\t{m}\t{d}" for (p, s, m), d in sorted(self.entries.items())]
+        rows += ["\t".join(map(str, (*key, d))) for key, d in sorted(self.entries.items())]
         rows += [f"drop_frequency_verified\t{a}\t{b}\t-" for a, b in sorted(self.verified)]
         staged = self.path.with_name(f".{self.path.name}.{os.getpid()}")
         staged.write_text("\n".join(rows) + "\n", encoding="utf-8")

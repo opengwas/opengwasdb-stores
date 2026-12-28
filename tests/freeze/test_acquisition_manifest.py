@@ -536,7 +536,29 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
             writer.acquire_all([("ieu-x-1", str(filled))], writer.HashCache(cache_path), workers=2)
             self.assertEqual(hashed, [])
             os.utime(lifted, ns=(1, 1))
+            cache = writer.HashCache(cache_path)
+            writer.acquire_all([("ieu-x-1", str(filled))], cache, workers=2)
+            cache.save()
+            self.assertEqual(hashed, [str(lifted)])
+            # Another file of the same size restored at the path with its mtime kept: a new inode
+            # and ctime, so it is hashed again, never taken for the old one (#647 review 2).
+            hashed.clear()
+            stat = lifted.stat()
+            other = lifted.with_name("restored.tmp")
+            other.write_bytes(bytes(b ^ 1 for b in lifted.read_bytes()))
+            os.utime(other, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            other.replace(lifted)
+            self.assertEqual((lifted.stat().st_size, lifted.stat().st_mtime_ns), (stat.st_size, stat.st_mtime_ns))
             writer.acquire_all([("ieu-x-1", str(filled))], writer.HashCache(cache_path), workers=2)
+            self.assertEqual(hashed, [str(lifted)])
+            # An entry an older cache wrote, keyed by path, size and mtime alone, is read again.
+            hashed.clear()
+            stat = lifted.stat()
+            cache_path.write_text(f"path\tsize\tmtime_ns\tsha256\n{lifted}\t{stat.st_size}\t{stat.st_mtime_ns}\t"
+                                  f"{real(lifted)}\n", encoding="utf-8")
+            cache = writer.HashCache(cache_path)
+            self.assertEqual(cache.entries, {})
+            self.assertEqual(cache.hash_all([str(lifted)], workers=1), {str(lifted): real(lifted)})
             self.assertEqual(hashed, [str(lifted)])
 
     def test_a_frequency_dropped_copy_is_checked_row_by_row_against_its_lifted_file(self) -> None:
