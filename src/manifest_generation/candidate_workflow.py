@@ -3411,42 +3411,95 @@ def _declared_resolver_identity(declared: DeclaredResolver) -> tuple[str, str]:
     return identity.version, sha256_file(modules.pop())
 
 
-#: The reviewed decisions that decide one Analysis's admission and scale, as a receipt's contract
-#: records them (#643): a render is bound to these, row by row (``render_decisions``).
-DECISION_TABLES: tuple[str, ...] = (
-    "reviewed_exclusions", "effect_scale_decisions", "hits_decisions", "direction_checks",
-)
+@dataclass(frozen=True)
+class RowDecisionTable:
+    """A reviewed table that decides one Analysis's row, as a receipt's contract records it (#643, #647).
+
+    ``rows`` gives ``analysis_id -> entry`` as plain data, or ``None`` when the release names no such
+    table. ``always``: every receipt since #643 records it, so a receipt that lacks it predates
+    that and cannot be compared; otherwise it is recorded only where a release names one, and a
+    receipt without it was made under no such row.
+    """
+
+    label: str
+    rows: Callable[["CandidateConfiguration"], Mapping[str, Any] | None]
+    always: bool = False
+
+
+def _entries(path_field: str, rows_field: str, entry: Callable[[Any], Any]) -> Callable[..., Any]:
+    def rows(config: "CandidateConfiguration") -> Mapping[str, Any] | None:
+        if getattr(config, path_field) is None:
+            return None
+        return {analysis_id: entry(found) for analysis_id, found in getattr(config, rows_field).items()}
+    return rows
+
+
+def _table(name: str, entry: Callable[[Any], Any], *, always: bool = False) -> RowDecisionTable:
+    return RowDecisionTable(f"release_policy.{name}", _entries(f"{name}_path", name, entry), always)
+
+
+def _value(found: Any) -> dict[str, str]:
+    return {"source": found.value, "reason": found.reason}
+
+
+def _sample_size_flags(config: "CandidateConfiguration") -> Mapping[str, Any] | None:
+    """The screen's n flags, by the bytes it read: only for a screen that carries n verdicts at all."""
+    screen = config.effect_scale_screen
+    if config.base.effect_scale_screen_path is None or not any(row.n_status for row in screen.values()):
+        return None
+    return {analysis_id: {"checksum": row.checksum, "n_reason": row.n_reason}
+            for analysis_id, row in screen.items() if row.n_status == "flag"}
+
+
+#: Every reviewed table that decides one Analysis's admission, scale or counts, declared once: a
+#: receipt's contract records each, and a saved render is bound to them row by row
+#: (``render_decisions``), on every route that checks it. A new table joins by being declared here
+#: or in :data:`OUTSIDE_ROW_DECISIONS`; a test refuses one in neither.
+ROW_DECISION_TABLES: Mapping[str, RowDecisionTable] = {
+    "reviewed_exclusions": _table("reviewed_exclusions", _value, always=True),
+    "effect_scale_decisions": _table("effect_scale_decisions", asdict, always=True),
+    "hits_decisions": _table("hits_decisions", _value, always=True),
+    "direction_checks": _table("direction_checks", asdict, always=True),
+    # opengwasdb#579, #371: recorded in this shape before they joined the list.
+    "case_count_overrides": _table("case_count_overrides", lambda f: {"n_cases": f.value, "reason": f.reason}),
+    "p_value_tests": _table("p_value_tests", lambda f: {"p_value_test": f.value, "reason": f.reason}),
+    # #647: a total, a column opt-out, a confirmation, an admission, a placeholder exclusion, a new flag.
+    "sample_size_overrides": _table("sample_size_overrides", asdict),
+    "sample_size_column_exclusions": _table("sample_size_column_exclusions", lambda reason: {"reason": reason}),
+    "sample_size_confirmations": _table("sample_size_confirmations", asdict),
+    "ancestry_admissions": _table("ancestry_admissions", asdict),
+    "effect_placeholder_exclusions": _table("effect_placeholder_exclusions", lambda reason: {"reason": reason}),
+    "sample_size_flags": RowDecisionTable(
+        "the effect-scale screen's n flags (release_policy.effect_scale_screen)", _sample_size_flags),
+}
+#: The release's reviewed tables that are not row decisions, each with why.
+OUTSIDE_ROW_DECISIONS: Mapping[str, str] = {
+    "maf_threshold_overrides": "recorded in the contract with the MAF floor it changes; a change re-derives "
+                               "the row's floor and so its record, which the receipt then no longer matches",
+    "maf_filter_exempt_analyses": "recorded in the contract with the MAF floor it exempts from, as above",
+    "effect_scale_screen": "its scale verdict gates resolution only; its n flags are the declared "
+                           "sample_size_flags",
+}
+#: The tables every receipt since #643 records (``DECISIONS_RECORDED_KEY`` lists them).
+DECISION_TABLES: tuple[str, ...] = tuple(name for name, table in ROW_DECISION_TABLES.items() if table.always)
 #: The contract key that lists the tables of ``DECISION_TABLES`` it recorded. A receipt made before
 #: these were all recorded lacks it, or lists fewer, so a render on it cannot be checked (#643).
 DECISIONS_RECORDED_KEY = "reviewed_decision_tables"
 
 
 def reviewed_decisions(config: CandidateConfiguration) -> dict[str, dict[str, Any]]:
-    """Each reviewed decision table the release names, ``analysis_id -> entry``, as plain JSON data.
+    """Each row decision table the release names (:data:`ROW_DECISION_TABLES`), ``analysis_id ->
+    entry``, as plain JSON data.
 
     A table the release does not name is absent, so "no table" and "not listed" both read as no
     decision. The receipt's contract records exactly this, and the check that a saved render is
     still current recomputes it from the config as it now stands.
     """
     found: dict[str, dict[str, Any]] = {}
-    if config.effect_scale_decisions_path is not None:
-        found["effect_scale_decisions"] = {
-            analysis_id: asdict(entry) for analysis_id, entry in config.effect_scale_decisions.items()
-        }
-    if config.hits_decisions_path is not None:
-        found["hits_decisions"] = {
-            analysis_id: {"source": entry.value, "reason": entry.reason}
-            for analysis_id, entry in config.hits_decisions.items()
-        }
-    if config.reviewed_exclusions_path is not None:
-        found["reviewed_exclusions"] = {
-            analysis_id: {"source": entry.value, "reason": entry.reason}
-            for analysis_id, entry in config.reviewed_exclusions.items()
-        }
-    if config.direction_checks_path is not None:
-        found["direction_checks"] = {
-            analysis_id: asdict(entry) for analysis_id, entry in config.direction_checks.items()
-        }
+    for name, table in ROW_DECISION_TABLES.items():
+        rows = table.rows(config)
+        if rows is not None:
+            found[name] = json.loads(json.dumps(rows, sort_keys=True))
     return found
 
 
@@ -3575,27 +3628,8 @@ def compute_resolution_contract(config: CandidateConfiguration) -> dict[str, Any
                 analysis_id: {"maf_threshold": found.value, "reason": found.reason}
                 for analysis_id, found in config.maf_threshold_overrides.items()
             }
-    # opengwasdb#579: each reviewed case count, with its recorded reason.
-    if config.case_count_overrides_path is not None:
-        contract["case_count_overrides"] = {
-            analysis_id: {"n_cases": found.value, "reason": found.reason}
-            for analysis_id, found in config.case_count_overrides.items()
-        }
-    # #647: each reviewed total, with where it was agreed and why; only where a release names one.
-    if config.sample_size_overrides_path is not None:
-        contract["sample_size_overrides"] = {
-            analysis_id: {"sample_size": found.sample_size, "source": found.source, "reason": found.reason}
-            for analysis_id, found in config.sample_size_overrides.items()
-        }
-    # opengwasdb#371: the reviewed p-value tests, which decide whether the
-    # resolver refuses, checks or skips an Analysis. Absent: all wald_1df.
-    if config.p_value_tests_path is not None:
-        contract["p_value_tests"] = {
-            analysis_id: {"p_value_test": found.value, "reason": found.reason}
-            for analysis_id, found in config.p_value_tests.items()
-        }
-    # ADR 0046 §9 (#643): each reviewed scale, repair and count, and each reviewed
-    # hits disagreement. Recorded, never in the settings digest: a decision changes
+    # ADR 0046 §9 (#643, #647): each row decision (ROW_DECISION_TABLES): reviewed scales, repairs,
+    # counts, totals, case counts (opengwasdb#579), p-value tests (opengwasdb#371), and the rest. Recorded, never in the settings digest: a decision changes
     # only its own Analysis's resolver row, and so only its own record's fingerprint.
     contract.update(reviewed_decisions(config))
     contract[DECISIONS_RECORDED_KEY] = list(DECISION_TABLES)
@@ -5560,6 +5594,9 @@ def _int_or_empty(value: Any) -> str:
 __all__ = [
     "DECISION_TABLES",
     "DECISIONS_RECORDED_KEY",
+    "OUTSIDE_ROW_DECISIONS",
+    "ROW_DECISION_TABLES",
+    "RowDecisionTable",
     "ACQUISITION_EVIDENCE_SIDECARS",
     "ANALYSIS_TARGETS_COLUMNS",
     "besd_source_snapshot",

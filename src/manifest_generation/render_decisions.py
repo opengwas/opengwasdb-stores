@@ -2,8 +2,8 @@
 
 A render (``generate-candidate --stage render``) is bound to the reviewed decisions its
 Resolution Receipt's contract recorded when it was made: each Analysis's reviewed exclusion,
-effect scale (with its repair and counts), hits decision and direction check
-(``candidate_workflow.DECISION_TABLES``). ``emit --from``, ``bundle-check`` and
+effect scale (with its repair and counts), hits decision, direction check, total, column
+opt-out and the rest: every table ``candidate_workflow.ROW_DECISION_TABLES`` declares (#647). ``emit --from``, ``bundle-check`` and
 ``publish-increment`` may meet that render later, after the owner has changed a table. Before
 any accepts it, each row's recorded decisions are compared with the current ones, recomputed
 from the release config the receipt was made under: the resolved path its ``resolver.config``
@@ -122,13 +122,13 @@ def stale_decisions(
         current = _plain(candidate_workflow.reviewed_decisions(config))
         for row in mine:
             analysis_id = row.get("analysis_id", "")
-            for table in candidate_workflow.DECISION_TABLES:
+            for table, declared in candidate_workflow.ROW_DECISION_TABLES.items():
                 recorded = (contract.get(table) or {}).get(analysis_id) if isinstance(contract.get(table), Mapping) \
                     else None
                 now = current.get(table, {}).get(analysis_id)
                 if _plain(recorded) != now:
                     errors.append(
-                        f"row {analysis_id!r} was rendered under release_policy.{table} {recorded!r}, and "
+                        f"row {analysis_id!r} was rendered under {declared.label} {recorded!r}, and "
                         f"{config.base.path} now gives {now!r}; the render is stale, so render it again "
                         "before it is emitted, checked or published (#643)"
                     )
