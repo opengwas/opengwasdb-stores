@@ -319,11 +319,17 @@ def retire_analyses(
     return kept, record
 
 
-def read_repair_records(path: Path) -> dict[str, tuple[Path, dict[str, Any]]]:
-    """Read repair-source records, refusing an incomplete identity before writing a manifest."""
+def read_repair_records(path: Path, only: set[str] | None = None) -> dict[str, tuple[Path, dict[str, Any]]]:
+    """Read repair-source records, refusing an incomplete identity before writing a manifest.
+
+    ``only`` reads just those Analyses' records (``<id>.repair.json``), from a directory that
+    may hold other collections' records too.
+    """
     records: dict[str, tuple[Path, dict[str, Any]]] = {}
     digest = re.compile(r"\A[0-9a-f]{64}\Z")
-    for record_path in sorted(path.glob("*.repair.json")):
+    found = (sorted(path.glob("*.repair.json")) if only is None
+             else [p for p in (path / f"{a}.repair.json" for a in sorted(only)) if p.is_file()])
+    for record_path in found:
         record = json.loads(record_path.read_text(encoding="utf-8"))
         analysis_id = str(record.get("analysis_id") or "")
         if not analysis_id or analysis_id in records:
@@ -337,9 +343,99 @@ def read_repair_records(path: Path) -> dict[str, tuple[Path, dict[str, Any]]]:
         if type(record.get("output_bytes")) is not int or record["output_bytes"] < 0:
             raise InventoryError(f"{record_path}: repair record needs a non-negative integer output_bytes")
         records[analysis_id] = (record_path, record)
-    if not records:
+    if not records and only is None:
         raise InventoryError(f"{path}: no *.repair.json records")
     return records
+
+
+def read_decided_repairs(path: Path) -> dict[str, str]:
+    """``analysis_id -> repair`` from ``release_policy.effect_scale_decisions``'s table; blank for none."""
+    with Path(path).open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        if not {"analysis_id", "repair"} <= set(reader.fieldnames or ()):
+            raise InventoryError(f"{path}: an effect-scale decisions table needs analysis_id and repair")
+        return {row["analysis_id"]: (row["repair"] or "").strip() for row in reader}
+
+
+def read_replaced(path: Path) -> set[str]:
+    """The Analyses an Increment's replacements table names."""
+    with Path(path).open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        if "analysis_id" not in (reader.fieldnames or ()):
+            raise InventoryError(f"{path}: a replacements table needs analysis_id")
+        return {row["analysis_id"] for row in reader if row["analysis_id"]}
+
+
+def _decided_repairs(
+    records: Mapping[str, tuple[Path, dict[str, Any]]], listed: Mapping[str, list[dict[str, Any]]],
+    decided: Mapping[str, str], replaced: set[str],
+) -> tuple[dict[str, tuple[Path, dict[str, Any]]], dict[str, str]]:
+    """The repair records to use, by the current decision, and those left unused, with why."""
+    used: dict[str, tuple[Path, dict[str, Any]]] = {}
+    unused: dict[str, str] = {}
+    problems: list[str] = []
+    for analysis_id, steps in sorted(listed.items()):
+        wanted = decided.get(analysis_id, "")
+        if steps and steps[-1]["step"] == "repair":
+            made = str(read_record_repair(steps[-1]))
+            if made != wanted:
+                problems.append(f"{analysis_id}: the splice list names a copy repaired by {made}, and the "
+                                f"decisions now give {wanted or 'no repair'}")
+        elif wanted:
+            problems.append(f"{analysis_id}: the decisions give the repair {wanted}, and the splice list names "
+                            "no copy repaired by it")
+    for analysis_id, (path, record) in sorted(records.items()):
+        wanted = decided.get(analysis_id, "")
+        if replaced and analysis_id not in replaced | set(listed):
+            unused[analysis_id] = f"{path}: the Increment neither replaces nor lists it"
+        elif record["repair"] == wanted:
+            used[analysis_id] = (path, record)
+        elif not wanted:
+            unused[analysis_id] = (f"{path} repairs it by {record['repair']}, which the decisions no longer give: "
+                                   "it reads its original download")
+        else:
+            problems.append(f"{analysis_id}: {path} repairs it by {record['repair']}, and the decisions give {wanted}")
+    for analysis_id in sorted(replaced - set(listed)):
+        wanted = decided.get(analysis_id, "")
+        if wanted and analysis_id not in used:
+            problems.append(f"{analysis_id}: the decisions give the repair {wanted}, and no repair record of it "
+                            "is given (--repairs)")
+    if problems:
+        raise InventoryError(f"{len(problems)} repaired cop(ies) disagree with the current effect-scale decisions: "
+                             + "; ".join(problems[:10]))
+    return used, unused
+
+
+def _follow_decided_repairs(
+    files: Mapping[str, Path], decided: Mapping[str, str], repairs: Path,
+) -> tuple[dict[str, Path], dict[str, str]]:
+    """Each listed study the decisions now repair, read from the decided repair of the file the list names.
+
+    The list may predate a decision (an owner's reversal after it was drawn). A study whose
+    listed file carries no record of its decided repair is read from ``<repairs>/<id>.repair.json``'s
+    copy when that record makes exactly the decided repair of exactly the listed file; its chain
+    is then followed, and every file in it hashed and checked, as any listed file's. Anything
+    else is left for `_decided_repairs` to refuse.
+    """
+    chosen = dict(files)
+    followed: dict[str, str] = {}
+    for analysis_id, path in sorted(files.items()):
+        wanted = decided.get(analysis_id, "")
+        beside = path.parent / f"{file_lineage.stem(path)}.repair.json"
+        if not wanted or (beside.is_file() and file_lineage.read_record(beside).get("repair") == wanted):
+            continue
+        record_path = repairs / f"{analysis_id}.repair.json"
+        if not record_path.is_file():
+            continue
+        record = file_lineage.read_record(record_path)
+        if record.get("repair") == wanted and Path(str(record.get("source_file", ""))).resolve() == path.resolve():
+            chosen[analysis_id] = Path(str(record["output_file"]))
+            followed[analysis_id] = f"{path} -> {record['output_file']} ({wanted}, {record_path})"
+    return chosen, followed
+
+
+def read_record_repair(step: Mapping[str, Any]) -> str:
+    return str(file_lineage.read_record(Path(step["record"])).get("repair") or "")
 
 
 def _repair_parameters(record: Mapping[str, Any]) -> str:
@@ -462,7 +558,7 @@ def splice_derivations(
 def write_from_passes(
     passes: Sequence[AcquisitionPass], out: Path, *, retire: Path | None = None,
     repairs: Path | None = None, splice_list: Path | None = None, workers: int | None = None,
-    hash_cache: Path | None = None,
+    hash_cache: Path | None = None, replacements: Path | None = None, effect_scale_decisions: Path | None = None,
 ) -> Path:
     """Overlay ``passes`` (earliest first) into one Acquisition Manifest; return its sidecar path.
 
@@ -471,6 +567,14 @@ def write_from_passes(
     (#491). Every retired Analysis is recorded in the sidecar. ``splice_list`` points each
     GWAS Catalog study in the splice at the file the list names (see the module docstring);
     a study ``repairs`` also names must be listed at its repaired copy.
+
+    ``effect_scale_decisions`` (the release config's table) chooses each repair, not the
+    records on disk (#647 review): a listed file ending in a repair, and a ``repairs`` record
+    used, must be the repair the table now decides; a ``replacements`` study the table decides
+    no repair for reads its original download, any record left for it unused and recorded;
+    and one it decides a repair for must have that repaired copy. With ``replacements``, a
+    record of a study the Increment neither replaces nor lists is left unused, so ``repairs``
+    may be the shared directory of repaired copies.
     """
     if not passes:
         raise InventoryError("an Acquisition Manifest needs at least one download pass")
@@ -480,15 +584,21 @@ def write_from_passes(
     retired: dict[str, dict[str, str]] = {}
     if retire is not None:
         merged, retired = retire_analyses(merged, read, read_retirements(retire))
-    repair_records = read_repair_records(repairs) if repairs is not None else {}
+    replaced = read_replaced(replacements) if replacements is not None else set()
+    repair_records = read_repair_records(repairs, replaced or None) if repairs is not None else {}
     unknown = sorted(set(repair_records) - {row["analysis_id"] for row in merged})
     if unknown:
         raise InventoryError(f"repair records for Analyses not acquired: {', '.join(unknown[:5])}")
     listed: dict[str, list[dict[str, Any]]] = {}
+    decided = read_decided_repairs(effect_scale_decisions) if effect_scale_decisions is not None else None
+    followed: dict[str, str] = {}
     if splice_list is not None:
         cache = file_lineage.HashCache(hash_cache)
+        files = read_splice_list(splice_list)
+        if decided is not None and repairs is not None:
+            files, followed = _follow_decided_repairs(files, decided, Path(repairs))
         listed = splice_derivations(
-            {row["analysis_id"]: row for row in merged}, read_splice_list(splice_list),
+            {row["analysis_id"]: row for row in merged}, files,
             workers=workers or file_lineage.default_workers(), cache=cache)
         cache.save()
         disagree = sorted(
@@ -499,6 +609,9 @@ def write_from_passes(
         if disagree:
             raise InventoryError(
                 f"the splice list and --repairs name different files for {', '.join(disagree[:10])}")
+    unused: dict[str, str] = {}
+    if decided is not None:
+        repair_records, unused = _decided_repairs(repair_records, listed, decided, replaced)
     columns = [canonical for _, canonical in COLUMN_MAP]
     if repair_records or any(listed.values()):
         columns += ["original_location", "original_sha256", "reformat_tool", "fault", "repair", "repair_parameters"]
@@ -570,6 +683,11 @@ def write_from_passes(
                 for analysis_id, (record_path, record) in repair_records.items()
             },
         }
+    if effect_scale_decisions is not None:
+        document["effect_scale_decisions"] = {"path": str(effect_scale_decisions),
+                                              "sha256": sha256_file(Path(effect_scale_decisions))}
+        document["unused_repairs"] = unused
+        document["decided_repairs_followed"] = followed
     if splice_list is not None:
         document["splice_list"] = {
             "path": str(splice_list),
@@ -611,6 +729,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                          help="the splice list (#647): each GWAS Catalog study in the splice is read from its source_file")
     parser.add_argument("--workers", type=int, default=file_lineage.default_workers(),
                         help="files hashed at once for --splice-list")
+    parser.add_argument("--effect-scale-decisions", type=Path,
+                        help="release_policy.effect_scale_decisions' table: it, not the records on disk, chooses "
+                             "each repair")
+    parser.add_argument("--replacements", type=Path,
+                        help="the Increment's replacements table, each held to its decided repair")
     parser.add_argument("--hash-cache", type=Path,
                         help="sha256 by path, size and mtime, kept between runs, for --splice-list's chains")
     parser.add_argument("--out", required=True, type=Path, help="the Acquisition Manifest to write")
@@ -619,7 +742,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         passes = passes_from_config(args.config) if args.config else parse_pass_arguments(args.passes, flag="--pass")
         sidecar = write_from_passes(passes, args.out, retire=args.retire, repairs=args.repairs,
                                     splice_list=args.splice_list, workers=args.workers,
-                                    hash_cache=args.hash_cache)
+                                    hash_cache=args.hash_cache, replacements=args.replacements,
+                                    effect_scale_decisions=args.effect_scale_decisions)
     except InventoryError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

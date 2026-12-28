@@ -410,6 +410,74 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("different files for GCST2", err.getvalue())
 
+    def test_the_current_decision_chooses_each_repair_not_the_records_on_disk(self) -> None:
+        """A withdrawn repair's copy is left for the original; a decided one must be there (#647 review)."""
+        floor, fixed, listed_id = (self.download(a, f"download {a}".encode()) for a in ("GCST1", "GCST2", "GCST3"))
+        base = self.write_pass("base", [floor, fixed, listed_id])
+        repairs = self.tmp / "repairs"
+        repairs.mkdir()
+        for row in (floor, fixed):
+            copy = self.repaired(row["analysis_id"], Path(row["data_file"]), f"repaired {row['analysis_id']}".encode())
+            shutil.copy(copy.with_name(f"{row['analysis_id']}.repair.json"), repairs)
+        listed_copy = self.repaired("GCST3", self.fill(listed_id, b"filled GCST3"), b"repaired GCST3")
+        listed = self.splice_list([("GCST3", "ebi", "in", listed_copy)])
+        replacements = self.tmp / "replacements.tsv"
+        replacements.write_text("analysis_id\tfault\nGCST1\tmaf_floor_moved\nGCST2\teffect_on_other_allele\n",
+                                encoding="utf-8")
+        decisions = self.tmp / "effect-scale-decisions.tsv"
+
+        def decide(**repairs_by_id: str) -> None:
+            decisions.write_text("analysis_id\tscale\trepair\n" + "".join(
+                f"{a}\tsd\t{r}\n" for a, r in repairs_by_id.items()), encoding="utf-8")
+
+        def run(**kwargs):
+            return write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs,
+                                     splice_list=listed, replacements=replacements, effect_scale_decisions=decisions,
+                                     **kwargs)
+
+        # GCST1's repair was withdrawn: its replacement reads the original download, and the
+        # copy left on disk is recorded as unused.
+        decide(GCST1="", GCST2="reverse_effects", GCST3="reverse_effects")
+        sidecar = yaml.safe_load(run().read_text(encoding="utf-8"))
+        manifest = load_acquisition_manifest(self.out)
+        self.assertEqual((manifest.entry("GCST1").location, manifest.entry("GCST1").lineage),
+                         (floor["data_file"], None))
+        self.assertEqual(manifest.entry("GCST2").lineage.repair, "reverse_effects")
+        self.assertEqual(manifest.entry("GCST3").location, str(listed_copy))
+        self.assertIn("GCST1", sidecar["unused_repairs"])
+
+        # A decision made after the list was drawn: the list names GCST4's fill, and the owner
+        # has since decided its repair, whose copy of exactly that fill is read instead.
+        later = self.download("GCST4", b"download GCST4")
+        base = self.write_pass("base", [floor, fixed, listed_id, later])
+        later_fill = self.fill(later, b"filled GCST4")
+        later_copy = self.repaired("GCST4", later_fill, b"repaired GCST4")
+        shutil.copy(later_copy.with_name("GCST4.repair.json"), repairs)
+        listed = self.splice_list([("GCST3", "ebi", "in", listed_copy), ("GCST4", "ebi", "in", later_fill)])
+        self.out.unlink()
+        decide(GCST1="", GCST2="reverse_effects", GCST3="reverse_effects", GCST4="reverse_effects")
+        sidecar = yaml.safe_load(run().read_text(encoding="utf-8"))
+        four = load_acquisition_manifest(self.out).entry("GCST4")
+        self.assertEqual((four.location, four.lineage.repair, four.lineage.original_location),
+                         (str(later_copy), "reverse_effects", str(later_fill)))
+        self.assertIn("GCST4", sidecar["decided_repairs_followed"])
+        listed = self.splice_list([("GCST3", "ebi", "in", listed_copy)])
+
+        for decided, expected in (
+            ({"GCST1": "", "GCST2": "se_from_p", "GCST3": "reverse_effects"}, "GCST2"),  # another repair decided
+            ({"GCST1": "", "GCST2": "reverse_effects", "GCST3": ""}, "GCST3"),  # the list's copy, no longer decided
+            ({"GCST1": "se_from_p", "GCST2": "reverse_effects", "GCST3": "reverse_effects"}, "GCST1"),
+        ):
+            with self.subTest(decided=decided):
+                self.out.unlink(missing_ok=True)
+                decide(**decided)
+                if expected == "GCST1":
+                    (repairs / "GCST1.repair.json").unlink()  # decided, and no copy of it to read
+                with self.assertRaises(InventoryError) as caught:
+                    run()
+                self.assertIn(expected, str(caught.exception))
+                self.assertFalse(self.out.exists())
+
     def test_a_later_pass_may_not_regress_a_ready_analysis(self) -> None:
         base = self.write_pass("base", [ready("GCST1", "a")])
         retry = self.write_pass("retry", [failed("GCST1")])
