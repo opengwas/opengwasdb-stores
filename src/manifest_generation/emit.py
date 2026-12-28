@@ -59,7 +59,7 @@ from manifest_generation import REPO_ROOT, generation_rules
 #: The registry subdirectory candidates are staged under. Hidden, so
 #: `bundle-check` and `index` never see a half-written bundle, and ignored by
 #: git, which keeps the per-id lock files out of the working tree's changes.
-STAGING_DIRNAME: str = ".staging"
+STAGING_DIRNAME: str = bundle.STAGING_DIRNAME
 CANDIDATE_STATUS: str = "candidate"
 
 #: The files a bundle directory may hold, for the command line's `--from`.

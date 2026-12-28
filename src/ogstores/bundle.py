@@ -1795,11 +1795,28 @@ def _check_clumps(post: Mapping[str, Any]) -> list[str]:
     return errors
 
 
+#: Where `emit` stages a bundle before it checks it: `<registry>/.staging/<store>[.increment-<nnnn>]/<store>/`.
+STAGING_DIRNAME: str = ".staging"
+
+
+def registry_of(bundle: Bundle, registry_root: Path | str | None = None) -> Path:
+    """The registry ``bundle`` belongs to, staged or not: ``registry_root`` when given (a bundle's own
+    directory taken as its registry's), else its parent, or, for a bundle `emit` staged under
+    ``<registry>/.staging/``, that registry. A staged bundle's parent is a staging folder, which
+    holds no registry-wide file (the licence tables, #647)."""
+    if registry_root is not None:
+        root = Path(registry_root)
+        return root.parent if root.name == bundle.store_id else root
+    parent = Path(bundle.root).parent
+    if parent.name == STAGING_DIRNAME:  # a whole bundle, staged at <registry>/.staging/<store>
+        return parent.parent
+    if parent.parent.name == STAGING_DIRNAME:  # an Increment, staged at <registry>/.staging/<x>/<store>
+        return parent.parent.parent
+    return parent
+
+
 def _registry_directory(bundle: Bundle, registry_root: Path | str | None) -> Path:
-    if registry_root is None:
-        return Path(bundle.root).parent
-    root = Path(registry_root)
-    return root.parent if root.name == bundle.store_id else root
+    return registry_of(bundle, registry_root)
 
 
 def _check_lineage(

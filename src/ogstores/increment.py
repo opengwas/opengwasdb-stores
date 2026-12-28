@@ -879,12 +879,14 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
             )
         elif column == LICENSE_COLUMN:
             old, new = before.get(column, ""), after.get(column, "")
-            if tables is None or not licences.replacement_may_change(tables, analysis_id, old, new):
+            why = "no licence table was read" if tables is None else licences.replacement_refusal(
+                tables, analysis_id, old, new)
+            if why is not None:
                 errors.append(
                     f"{where}: the replacement of {analysis_id!r} changes license from {old!r} to {new!r}: a "
                     "replacement changes it only to the licence its collection's licence table gives the study, "
                     "from the collection's old blanket text or from a licence an earlier revision of that table "
-                    "gave it (ADR 0046 §11)"
+                    f"gave it, and {why} (ADR 0046 §11)"
                 )
         elif column == EAF_SOURCE_COLUMN:
             errors.append(
@@ -904,7 +906,7 @@ _REMOVED_RE = re.compile(r"excluded: removed_in_increment_(\d{4}):")
 
 def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[dict[str, str]],
                        bundle_rows: Mapping[str, list[dict[str, str]]], admitted_in_bundle: set[str],
-                       drop_owner: Mapping[str, int]) -> list[str]:
+                       drop_owner: Mapping[str, int], *, registry: Path | None = None) -> list[str]:
     """An open increment replaces only admitted Analyses and re-admits only never-admitted audit rows.
 
     Each with its own admitted row, and the bundle's rows it supersedes kept in
@@ -974,11 +976,14 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
                 # A bundle without `eaf_source` holds the study's own; a replacement keeps that too.
                 columns = header if EAF_SOURCE_COLUMN in header else [*header, EAF_SOURCE_COLUMN]
                 if tables is None and held[0].get(LICENSE_COLUMN, "") != new.get(LICENSE_COLUMN, ""):
+                    # The registry's tables: a staged bundle's parent is emit's staging folder (#647).
+                    directory = licences.directory_of_registry(registry or bundle_module.registry_of(b))
                     try:
-                        tables = licences.load(licences.directory_of_registry(b.root.parent))
+                        tables = licences.load(directory)
                     except licences.LicenceTableError as exc:
-                        tables = licences.Tables({}, {}, {}, ())
-                        errors.append(f"{where}: the licence tables cannot be read: {exc}")
+                        errors.append(f"{where}: the licence tables cannot be read, so no replacement may "
+                                      f"change its licence: {exc}")
+                        return errors
                 errors += _changed_column_errors(where, analysis_id, columns, held[0], new, entries[analysis_id],
                                                  tables)
     if not errors and inc.superseding_ids:
@@ -1857,7 +1862,7 @@ def check(b: Bundle, registry_root: Path | str | None = None) -> list[str]:
 
     An increment with a `corrections` key is refused, whatever its value: no route applies one yet.
     """
-    return _contract(b, corrections=None).errors
+    return _contract(b, corrections=None, registry_root=registry_root).errors
 
 
 @dataclass(frozen=True)
@@ -1871,7 +1876,8 @@ class _Contract:
 
 
 def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
-              withdrawn: Mapping[int, frozenset[str]] | None = None) -> _Contract:
+              withdrawn: Mapping[int, frozenset[str]] | None = None,
+              registry_root: Path | str | None = None) -> _Contract:
     """The contract, with the corrections `ogstores.correction` validated, or none (`check`).
 
     `corrections` maps a number to the ids that increment's validated
@@ -1957,7 +1963,8 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
                 _, inc_rows = inc.rows() if inc.adds_rows else ([], [])
             except IncrementError:
                 inc_rows = []
-            errors += _check_superseding(b, inc, header, inc_rows, bundle_rows, admitted, drop_owner)
+            errors += _check_superseding(b, inc, header, inc_rows, bundle_rows, admitted, drop_owner,
+                                         registry=bundle_module.registry_of(b, registry_root))
         errors += _check_sidecars(b, inc, ids)
         errors += _check_sources(b, inc, ids)
         errors += _check_own_not_imputed(inc)

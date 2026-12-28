@@ -54,7 +54,24 @@ def skip_summary(version_dir: Path) -> None:
 
 def build_catalog(registry: Path, root: Path, **kwargs: Any) -> catalog_build.BuildResult:
     kwargs.setdefault("renderer", skip_summary)
+    ensure_licence_tables(registry)
     return catalog_build.build_catalog(registry, root, **kwargs)
+
+
+def ensure_licence_tables(registry: Path) -> None:
+    """A fixture registry's licence tables, unless it has its own: the repository's terms and one
+    collection that describes none of its studies. No tables is an error, never no licence (#647)."""
+    directory = licences.directory_of_registry(registry)
+    if directory.is_dir():
+        return
+    directory.mkdir(parents=True)
+    shutil.copy(licences.directory(Path(__file__).resolve().parents[2]) / licences.TERMS_FILE, directory)
+    (directory / licences.COLLECTIONS_FILE).write_text(
+        "source_collection_id\tblanket_license\tnote\nfixture-collection\t\tdescribes no fixture study\n")
+    terms = licences.read_terms(directory / licences.TERMS_FILE)["CC0-1.0"]
+    licences.write_study_table(directory / "fixture-collection.tsv", [licences.StudyLicence(
+        "fixture-no-such-study", "CC0-1.0", terms.url, "https://example.org", "2026-12-28",
+        terms.commercial_use, terms.share_adaptations, "", "")])
 
 
 def analysis_row(analysis_id: str, **extra: str) -> dict[str, str]:
@@ -92,6 +109,7 @@ def write_bundle(
 ) -> None:
     root = registry / store_id
     root.mkdir(parents=True, exist_ok=True)
+    ensure_licence_tables(registry)
     rows = rows if rows is not None else [analysis_row("A1"), analysis_row("A2")]
     release_data: dict[str, Any] = {
         "store_id": store_id,
@@ -1827,6 +1845,7 @@ class SummaryRenderTest(TempDirCase):
         write_bundle(self.registry, "OGS-00001")
         with mock.patch.dict(os.environ, {"PATH": ""}):
             os.environ.pop("CONDA_PREFIX", None)
+            ensure_licence_tables(self.registry)
             with self.assertRaises(catalog_build.CatalogError) as raised:
                 catalog_build.build_catalog(self.registry, self.root)
         self.assertIn("Quarto", str(raised.exception))
@@ -1908,7 +1927,7 @@ class RegistryCommitTest(TempDirCase):
     def test_a_clean_git_registry_records_its_commit(self) -> None:
         write_bundle(self.registry, "OGS-00001")
         self.git("init", "-q")
-        self.git("add", "stores")
+        self.git("add", "stores", "resources")
         self.git("commit", "-q", "-m", "registry")
         self.build()
         self.assertEqual(
@@ -1919,7 +1938,7 @@ class RegistryCommitTest(TempDirCase):
     def test_uncommitted_changes_in_the_registry_refuse_the_build(self) -> None:
         write_bundle(self.registry, "OGS-00001")
         self.git("init", "-q")
-        self.git("add", "stores")
+        self.git("add", "stores", "resources")
         self.git("commit", "-q", "-m", "registry")
         write_bundle(self.registry, "OGS-00002")
         with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes"):
@@ -1930,7 +1949,6 @@ class RegistryCommitTest(TempDirCase):
         """The Catalog is built from the licence tables too, so the commit must describe them (#647)."""
         write_bundle(self.registry, "OGS-00001")
         folder = licences.directory_of_registry(self.registry)
-        folder.mkdir(parents=True)
         shutil.copyfile(licences.directory(paths.REPO_ROOT) / licences.TERMS_FILE, folder / licences.TERMS_FILE)
         self.git("init", "-q")
         self.git("add", "stores", "resources")
