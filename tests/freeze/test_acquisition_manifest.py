@@ -571,6 +571,13 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
         self.assertEqual(acquired.row["status"], "ok", acquired.row.get("error"))
         self.assertEqual([step["step"] for step in acquired.derivation], ["lift", "drop_frequency"])
         self.assertEqual(acquired.derivation[1]["verified_rows"], 2)
+        # The step cites the study's own note where there is one, else the folder's.
+        for note in ("README.txt", "README-ieu-x-1.txt"):
+            (dropped.parent / note).write_text(note, encoding="utf-8")
+            self.assertEqual(acquire_one("ieu-x-1", str(dropped)).derivation[1]["record"], str(dropped.parent / note))
+        (dropped.parent / "README-ieu-x-2.txt").write_text("another study's", encoding="utf-8")
+        (dropped.parent / "README-ieu-x-1.txt").unlink()
+        self.assertEqual(acquire_one("ieu-x-1", str(dropped)).derivation[1]["record"], str(dropped.parent / "README.txt"))
         self.gz(dropped, ["1\t100\tNA\t0.1\n", "1\t200\tNA\t-0.2\n"])
         row = acquire_one("ieu-x-1", str(dropped)).row
         self.assertEqual(row["status"], "error")

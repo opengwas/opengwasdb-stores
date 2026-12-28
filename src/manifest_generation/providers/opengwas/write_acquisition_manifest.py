@@ -8,7 +8,7 @@ beside its output:
 |---|---|---|
 | ``lift`` (``gwas-vcf-to-ssf``, #642) | ``ieu-ab/<id>.conversion.json`` | the legacy VCF -> ``ieu-ab/<id>.h.tsv.gz`` |
 | ``merge`` (the X halves, owner 26 Dec 2026) | ``ieu-ab-merged/<id>.merge.json`` | two lifted files -> one |
-| ``drop_frequency`` (Chong, owner 27 Dec 2026) | none: ``frequency-dropped/README.txt`` | a lifted file -> the same with ``effect_allele_frequency`` NA |
+| ``drop_frequency`` (Chong, owner 27 Dec 2026; ieu-a-1008's placeholder) | none: ``frequency-dropped/README-<id>.txt``, else its ``README.txt`` | a lifted file -> the same with ``effect_allele_frequency`` NA |
 | ``panel_frequency`` (#644, #649) | ``panel-frequency/ieu-ab/<id>.frequency.json`` | -> the file with the panel's frequencies |
 | ``repair`` (``repair-source``, ADR 0046 §9) | ``repaired/<id>.repair.json`` | -> the repaired copy |
 
@@ -109,8 +109,10 @@ def _legacy_origin(path: Path, sha256: str) -> list[dict[str, Any]]:
         if not lifted_record.is_file():
             raise ChainError("error", f"{path}: the lifted file it was made from has no record ({lifted_record})")
         lifted_sha = _record(lifted_record).get("output_sha256", "")
+        # A study's own note, where it has one; the folder's README.txt covers the rest.
+        note = next((n for n in (folder / f"README-{name}.txt", folder / "README.txt") if n.is_file()), None)
         return [*derivation(lifted, lifted_sha),
-                _step("drop_frequency", folder / "README.txt" if (folder / "README.txt").is_file() else None,
+                _step("drop_frequency", note,
                       [(str(lifted), lifted_sha)], (str(path), sha256))]
     raise ChainError("error", f"{path}: no record beside it says how it was made")
 
