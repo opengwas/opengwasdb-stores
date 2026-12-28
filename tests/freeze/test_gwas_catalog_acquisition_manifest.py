@@ -22,6 +22,7 @@ from pathlib import Path
 
 import yaml
 
+from manifest_generation import panel_frequency
 from manifest_generation.acquisition_manifest import load_acquisition_manifest
 from manifest_generation.providers.gwas_catalog.write_acquisition_manifest import (
     AcquisitionPass,
@@ -240,6 +241,155 @@ class AcquisitionManifestWriterTest(unittest.TestCase):
         with contextlib.chdir(self.tmp):
             write_from_passes((AcquisitionPass("base", base),), self.out, repairs=repairs)
         self.assertEqual(load_acquisition_manifest(self.out).entry("GCST1").lineage.original_sha256, "e" * 64)
+
+    # -- the splice list (#647): each row at the file the list names ------------------------
+
+    def download(self, analysis_id: str, body: bytes) -> dict[str, str]:
+        """A ready pass row whose file is on disk, as the EBI downloader leaves it."""
+        mirror = self.tmp / "mirror" / analysis_id / "harmonised"
+        mirror.mkdir(parents=True)
+        data = mirror / f"1-{analysis_id}-EFO_1.h.tsv.gz"
+        data.write_bytes(body)
+        return {**ready(analysis_id, "x"), "data_file": str(data), "data_bytes": str(len(body)),
+                "sha256": sha256_file(data)}
+
+    def fill(self, row: dict[str, str], body: bytes, **record) -> Path:
+        """A panel-filled copy of `row`'s download, with the record ``panel_frequency`` writes beside it."""
+        folder = self.tmp / "panel-frequency" / "ebi"
+        folder.mkdir(parents=True, exist_ok=True)
+        out = folder / f"{row['analysis_id']}.h.tsv.gz"
+        out.write_bytes(body)
+        (folder / f"{row['analysis_id']}.frequency.json").write_text(json.dumps({
+            "analysis_id": row["analysis_id"], "filler_version": 1, "frequency_source": "OGL-00007",
+            "panel_id": "OGL-00007", "panel_sha256": "9" * 64, "source_file": row["data_file"],
+            "source_sha256": row["sha256"], "output_file": str(out), "output_sha256": sha256_file(out),
+            "output_bytes": len(body), **record,
+        }))
+        return out
+
+    def repaired(self, analysis_id: str, source: Path, body: bytes, **record) -> Path:
+        folder = self.tmp / "repaired"
+        folder.mkdir(exist_ok=True)
+        out = folder / f"{analysis_id}.h.tsv.gz"
+        out.write_bytes(body)
+        (folder / f"{analysis_id}.repair.json").write_text(json.dumps(self.repair_record(
+            analysis_id=analysis_id, fault="effect_on_other_allele", repair="reverse_effects",
+            source_file=str(source), source_sha256=sha256_file(source), output_file=str(out),
+            output_sha256=sha256_file(out), output_bytes=len(body), **record)))
+        return out
+
+    def splice_list(self, rows: list[tuple[str, str, str, Path]]) -> Path:
+        """The splice list's columns that matter: id, set, status and the file the study is read from."""
+        path = self.tmp / "splice-list.tsv"
+        path.write_text("analysis_id\tset\tstatus\tfrequency\tsource_file\n" + "".join(
+            f"{a}\t{s}\t{status}\tpanel\t{f}\n" for a, s, status, f in rows), encoding="utf-8")
+        return path
+
+    def test_a_splice_list_points_each_study_at_the_file_it_names_with_its_lineage(self) -> None:
+        """A panel-filled file, a repair of one, and a download: each row at the list's file (#647)."""
+        filled, fixed, plain, off = (self.download(a, f"download {a}".encode())
+                                     for a in ("GCST1", "GCST2", "GCST3", "GCST4"))
+        base = self.write_pass("base", [filled, fixed, plain, off])
+        fill_1 = self.fill(filled, b"filled GCST1")
+        fill_2 = self.fill(fixed, b"filled GCST2", fill_gaps=True)
+        repair_2 = self.repaired("GCST2", fill_2, b"repaired GCST2")
+        held = self.fill(off, b"filled GCST4")
+        listed = self.splice_list([
+            ("GCST1", "ebi", "in", fill_1), ("GCST2", "ebi", "in", repair_2),
+            ("GCST3", "ebi", "in", Path(plain["data_file"])),
+            ("GCST4", "ebi", "hold", held),  # not in this splice: its row keeps the download
+            ("ieu-a-1", "ieu", "in", self.tmp / "elsewhere.h.tsv.gz"),  # the legacy collection's
+        ])
+
+        lineage = write_from_passes((AcquisitionPass("base", base),), self.out, splice_list=listed)
+
+        manifest = load_acquisition_manifest(self.out)
+        one, two, three, four = (manifest.entry(a) for a in ("GCST1", "GCST2", "GCST3", "GCST4"))
+        self.assertEqual((one.location, one.bytes, one.sha256), (str(fill_1), fill_1.stat().st_size, sha256_file(fill_1)))
+        self.assertEqual((one.lineage.original_location, one.lineage.original_sha256, one.lineage.reformat_tool),
+                         (filled["data_file"], filled["sha256"], "manifest_generation.panel_frequency 1"))
+        self.assertEqual((one.lineage.fault, one.lineage.repair), ("", ""))
+        # A repaired copy's original is the fill it was made from, so the panel marker is followed.
+        self.assertEqual((two.location, two.sha256), (str(repair_2), sha256_file(repair_2)))
+        self.assertEqual((two.lineage.original_location, two.lineage.original_sha256, two.lineage.repair),
+                         (str(fill_2), sha256_file(fill_2), "reverse_effects"))
+        self.assertEqual((three.location, three.sha256), (plain["data_file"], plain["sha256"]))
+        self.assertIsNone(three.lineage)
+        self.assertEqual((four.location, four.sha256), (off["data_file"], off["sha256"]))
+        # Same sidecar, same download columns: only the file read changes.
+        self.assertEqual((one.source_url, one.sidecar_location), ("https://ftp/GCST1.h.tsv.gz", filled["yaml_file"]))
+
+        # eaf_source and the MAF floor follow from the record beside the file read, by the
+        # existing rule: wholly filled is the panel's at 1%, gaps filled the ordinary floor.
+        self.assertEqual(panel_frequency.panel_fill(Path(one.location), one.sha256),
+                         panel_frequency.PanelFill(eaf_source="reference_panel", fill_gaps=False))
+        self.assertEqual(panel_frequency.panel_fill(Path(two.lineage.original_location), two.lineage.original_sha256),
+                         panel_frequency.PanelFill(eaf_source="reference_panel", fill_gaps=True))
+
+        document = yaml.safe_load(lineage.read_text(encoding="utf-8"))
+        recorded = document["splice_list"]
+        self.assertEqual((recorded["path"], recorded["sha256"], recorded["studies"]),
+                         (str(listed), sha256_file(listed), 3))
+        self.assertEqual([s["step"] for s in recorded["derivations"]["GCST2"]], ["panel_frequency", "repair"])
+        self.assertEqual(recorded["derivations"]["GCST2"][0]["fill_gaps"], True)
+        self.assertEqual(recorded["derivations"]["GCST3"], [])
+        self.assertNotIn("GCST4", recorded["derivations"])
+
+    def test_a_fill_of_its_own_column_is_read_from_with_no_panel_frequencies(self) -> None:
+        row = self.download("GCST1", b"download")
+        base = self.write_pass("base", [row])
+        own = self.fill(row, b"own column", frequency_source="source:af")
+        write_from_passes((AcquisitionPass("base", base),), self.out,
+                          splice_list=self.splice_list([("GCST1", "ebi", "in", own)]))
+        entry = load_acquisition_manifest(self.out).entry("GCST1")
+        self.assertEqual(entry.location, str(own))
+        self.assertIsNone(panel_frequency.panel_fill(Path(entry.location), entry.sha256))
+
+    def test_a_splice_file_that_cannot_be_followed_to_the_kept_download_is_refused(self) -> None:
+        row = self.download("GCST1", b"download")
+        later = self.download("GCST2", b"download 2")
+        base = self.write_pass("base", [row, later])
+
+        def refused(listed: Path, *named: str, passes=None) -> None:
+            with self.assertRaises(InventoryError) as caught:
+                write_from_passes(passes or (AcquisitionPass("base", base),), self.out, splice_list=listed)
+            for text in named:
+                self.assertIn(text, str(caught.exception))
+            self.assertFalse(self.out.exists(), "nothing is written from a refused splice list")
+
+        fill = self.fill(row, b"filled")
+        # The file is not the bytes its record names.
+        fill.write_bytes(b"filled, then changed")
+        refused(self.splice_list([("GCST1", "ebi", "in", fill)]), "GCST1", str(fill))
+        fill = self.fill(row, b"filled")
+        # A fill of bytes another pass replaced.
+        retry = self.write_pass("retry", [{**row, "sha256": "f" * 64}])
+        refused(self.splice_list([("GCST1", "ebi", "in", fill)]), "GCST1", "f" * 64,
+                passes=(AcquisitionPass("base", base), AcquisitionPass("retry", retry)))
+        # A file no record explains, and a file that is gone.
+        stray = self.tmp / "stray.h.tsv.gz"
+        stray.write_bytes(b"stray")
+        refused(self.splice_list([("GCST2", "ebi", "in", stray)]), "GCST2", "no record")
+        refused(self.splice_list([("GCST2", "ebi", "in", self.tmp / "gone.h.tsv.gz")]), "GCST2", "gone.h.tsv.gz")
+        # A study no pass acquired, and one listed twice.
+        refused(self.splice_list([("GCST9", "ebi", "in", fill)]), "GCST9")
+        refused(self.splice_list([("GCST1", "ebi", "in", fill), ("GCST1", "ebi", "in", fill)]), "GCST1", "twice")
+
+    def test_the_command_takes_a_splice_list_and_refuses_it_beside_repairs(self) -> None:
+        row = self.download("GCST1", b"download")
+        base = self.write_pass("base", [row])
+        listed = self.splice_list([("GCST1", "ebi", "in", self.fill(row, b"filled"))])
+        self.assertEqual(main(["--pass", f"base={base}", "--splice-list", str(listed), "--out", str(self.out),
+                               "--workers", "2"]), 0)
+        self.assertEqual(load_acquisition_manifest(self.out).entry("GCST1").lineage.reformat_tool,
+                         "manifest_generation.panel_frequency 1")
+        repairs = self.tmp / "repairs"
+        repairs.mkdir()
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit):
+            main(["--pass", f"base={base}", "--splice-list", str(listed), "--repairs", str(repairs),
+                  "--out", str(self.out)])
+        self.assertIn("not allowed with", err.getvalue())
 
     def test_a_later_pass_may_not_regress_a_ready_analysis(self) -> None:
         base = self.write_pass("base", [ready("GCST1", "a")])

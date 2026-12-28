@@ -510,13 +510,14 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
     def test_each_file_is_hashed_once_and_a_refresh_hashes_only_what_changed(self) -> None:
         from unittest import mock
 
+        from manifest_generation import file_lineage
         from manifest_generation.providers.opengwas import write_acquisition_manifest as writer
 
         lifted, lifted_sha = self.lifted()
         filled, _ = self.filled(lifted, lifted_sha)
         cache_path = self.root / "hashes.tsv"
         hashed: list[str] = []
-        real = writer.sha256_file
+        real = file_lineage.sha256_file
 
         def counting(path):
             if not str(path).endswith(".json"):  # records are hashed into the lineage, not cached
@@ -524,7 +525,8 @@ class LegacyOpenGwasChainTest(unittest.TestCase):
             return real(path)
 
         expected = sorted([str(filled), str(lifted), str(self.root / "vcf" / "ieu-x-1.vcf.gz")])
-        with mock.patch.object(writer, "sha256_file", counting):
+        # The hashing is the shared lineage module's (#647), which every collection's writer uses.
+        with mock.patch.object(file_lineage, "sha256_file", counting):
             cache = writer.HashCache(cache_path)
             rows = writer.acquire_all([("ieu-x-1", str(filled)), ("ieu-x-2", str(filled))], cache, workers=4)
             cache.save()

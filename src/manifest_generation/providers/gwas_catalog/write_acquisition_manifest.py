@@ -24,7 +24,19 @@ Usage:
         --config resources/generators/gwas-catalog-eur-hybrid/config-full.yaml --out <manifest.tsv>
     python3 -m manifest_generation.providers.gwas_catalog.write_acquisition_manifest \\
         --pass base=<manifest.tsv> --pass retry_transient=<manifest.tsv> \\
-        [--retire <acquisition-retirements.tsv>] --out <manifest.tsv>
+        [--retire <acquisition-retirements.tsv>] [--splice-list <splice-list.tsv> [--workers N]]
+        --out <manifest.tsv>
+
+``--splice-list`` names OGS-00011's splice list (#647): each GWAS Catalog study in the splice
+(``set`` ``ebi``, ``status`` ``in``) is read from the file in its ``source_file``, which is the
+download, a panel-filled copy of it (``panel_frequency``, #640) or a repair of either. Its row is
+pointed at that file, and the records beside it are followed back to the download this manifest
+keeps (``file_lineage``, the rule the legacy collection's writer follows too): a panel-filled
+file's lineage is the download, a repaired copy's the file it was repaired from. Each listed file
+is hashed and must be the bytes its record names; a file no record explains, or one made from
+bytes a later pass replaced, refuses the whole manifest. ``eaf_source`` and the MAF floor are not
+written here: generation reads them from the ``<id>.frequency.json`` beside the file read
+(``candidate_workflow.analysis_panel_fill``). It replaces ``--repairs``, whose records it follows.
 
 ``--retire`` names a reviewed table of candidates that ``ebi-studies.r``'s
 refreshed candidate table no longer lists (#491): the freeze refuses an
@@ -45,6 +57,7 @@ from typing import Any, Mapping, Sequence
 
 import yaml
 
+from manifest_generation import file_lineage
 from manifest_generation.acquisition_manifest import (
     ACQUISITION_MANIFEST,
     REPAIR_PARAMETERS,
@@ -333,44 +346,116 @@ def _repair_parameters(record: Mapping[str, Any]) -> str:
     return repair_parameters_text(parameters) if parameters else ""
 
 
+def _from_download(row: Mapping[str, str]) -> file_lineage.Earlier:
+    """The GWAS Catalog's origin for ``file_lineage.derivation``: the download this manifest keeps.
+
+    A file with no record beside it must be those bytes; where it is, the chain is complete.
+    """
+    def earlier(path: Path, sha256: str) -> list[dict[str, Any]]:
+        if sha256 == row["sha256"]:
+            return []
+        raise file_lineage.ChainError(
+            "error",
+            f"{path} (sha256 {sha256}) has no record beside it saying how it was made, and it is not the "
+            f"download this manifest keeps (sha256 {row['sha256']}, {row['data_file']})",
+        )
+    return earlier
+
+
 def _require_repair_of(row: dict[str, str], repair: dict[str, Any]) -> None:
     """Refuse a repair that was not made from the download this manifest keeps.
 
     A later pass can bring new bytes for an Analysis; a repair of the earlier bytes
     would put them back. A repair counts only when its source is the winning
     download, or the panel-frequency fill of it (``panel_frequency`` writes a
-    ``<id>.frequency.json`` beside the filled copy, naming both checksums).
+    ``<id>.frequency.json`` beside the filled copy, naming both checksums), followed
+    by ``file_lineage``.
     """
-    download = row["sha256"]
-    if repair["source_sha256"] == download:
-        return
-    source = Path(repair["source_file"])
-    name = source.name.removesuffix(".gz").removesuffix(".tsv").removesuffix(".h")
-    fill_path = source.with_name(f"{name}.frequency.json")
-    fill = json.loads(fill_path.read_text(encoding="utf-8")) if fill_path.is_file() else {}
-    # A relative and an absolute spelling of one file are the same copy.
-    filled = Path(fill["output_file"]).resolve() if fill.get("output_file") else None
-    if (filled, fill.get("output_sha256"), fill.get("source_sha256")) == (
-        source.resolve(), repair["source_sha256"], download,
-    ):
-        return
-    raise InventoryError(
-        f"{row['analysis_id']}: the repair was made from sha256 {repair['source_sha256']}, but the "
-        f"download this manifest keeps is sha256 {download}, and no panel-frequency record "
-        f"({fill_path}) links them; repair the kept download again"
-    )
+    try:
+        file_lineage.derivation(Path(repair["source_file"]), repair["source_sha256"], earlier=_from_download(row))
+    except file_lineage.ChainError as exc:
+        raise InventoryError(
+            f"{row['analysis_id']}: the repair was made from sha256 {repair['source_sha256']}, but the "
+            f"download this manifest keeps is sha256 {row['sha256']}, and no panel-frequency record "
+            f"links them ({exc}); repair the kept download again"
+        ) from exc
+
+
+#: The splice list's set for this collection's studies, and the status of a study in the splice.
+SPLICE_SET, SPLICE_IN = "ebi", "in"
+SPLICE_LIST_COLUMNS = ("analysis_id", "set", "status", "source_file")
+
+
+def read_splice_list(path: Path) -> dict[str, Path]:
+    """``analysis_id -> source_file`` of each GWAS Catalog study in the splice (#647).
+
+    The list must have its four columns; a study listed twice, or one with no file, is refused.
+    """
+    with Path(path).open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        missing = [c for c in SPLICE_LIST_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise InventoryError(f"{path}: the splice list has no {', '.join(missing)} column")
+        files: dict[str, Path] = {}
+        for number, row in enumerate(reader, 2):
+            if row["set"] != SPLICE_SET or row["status"] != SPLICE_IN:
+                continue
+            analysis_id, source = (row["analysis_id"] or "").strip(), (row["source_file"] or "").strip()
+            if not analysis_id or not source:
+                raise InventoryError(f"{path}:{number}: a study in the splice needs analysis_id and source_file")
+            if analysis_id in files:
+                raise InventoryError(f"{path}:{number}: {analysis_id} is listed twice")
+            files[analysis_id] = Path(source)
+    return files
+
+
+def splice_derivations(
+    merged: Mapping[str, Mapping[str, str]], files: Mapping[str, Path], *, workers: int,
+) -> dict[str, list[dict[str, Any]]]:
+    """Each listed study's steps from the download this manifest keeps to the file the list names.
+
+    Every listed file is hashed once, in parallel, and must be the bytes its record names; the
+    records beside it are followed to the download (``file_lineage``). ``[]`` where the list names
+    the download itself. Every problem is refused at once, by study.
+    """
+    hashes = file_lineage.HashCache(None).hash_all([str(path) for path in files.values()], workers)
+    derivations: dict[str, list[dict[str, Any]]] = {}
+    problems: list[str] = []
+    for analysis_id, path in sorted(files.items()):
+        row = merged.get(analysis_id)
+        if row is None or row["status"] not in READY_STATUSES:
+            problems.append(f"{analysis_id}: no acquisition pass holds a ready download of it")
+            continue
+        sha256 = hashes.get(str(path))
+        if sha256 is None:
+            problems.append(f"{analysis_id}: {path} is not a file")
+            continue
+        try:
+            derivations[analysis_id] = file_lineage.derivation(path, sha256, earlier=_from_download(row))
+        except file_lineage.ChainError as exc:
+            problems.append(f"{analysis_id}: {exc}")
+    if problems:
+        raise InventoryError(
+            f"{len(problems)} splice-list file(s) cannot be followed to the download this manifest keeps: "
+            + "; ".join(problems[:10])
+        )
+    return derivations
 
 
 def write_from_passes(
     passes: Sequence[AcquisitionPass], out: Path, *, retire: Path | None = None,
-    repairs: Path | None = None,
+    repairs: Path | None = None, splice_list: Path | None = None, workers: int | None = None,
 ) -> Path:
     """Overlay ``passes`` (earliest first) into one Acquisition Manifest; return its sidecar path.
 
     ``retire`` is a reviewed table of Analyses to leave out, with a reason each:
     the candidates ``ebi-studies.r``'s refreshed candidate table no longer lists
-    (#491). Every retired Analysis is recorded in the sidecar.
+    (#491). Every retired Analysis is recorded in the sidecar. ``splice_list`` points each
+    GWAS Catalog study in the splice at the file the list names (see the module docstring);
+    it replaces ``repairs``.
     """
+    if repairs is not None and splice_list is not None:
+        raise InventoryError("--splice-list follows each listed file's repair record: give it instead of --repairs")
     if not passes:
         raise InventoryError("an Acquisition Manifest needs at least one download pass")
     read = [(entry.role, read_acquisition_pass(entry.path)) for entry in passes]
@@ -383,8 +468,13 @@ def write_from_passes(
     unknown = sorted(set(repair_records) - {row["analysis_id"] for row in merged})
     if unknown:
         raise InventoryError(f"repair records for Analyses not acquired: {', '.join(unknown[:5])}")
+    listed: dict[str, list[dict[str, Any]]] = {}
+    if splice_list is not None:
+        listed = splice_derivations(
+            {row["analysis_id"]: row for row in merged}, read_splice_list(splice_list),
+            workers=workers or file_lineage.default_workers())
     columns = [canonical for _, canonical in COLUMN_MAP]
-    if repair_records:
+    if repair_records or any(listed.values()):
         columns += ["original_location", "original_sha256", "reformat_tool", "fault", "repair", "repair_parameters"]
     rows = []
     for row in merged:
@@ -403,6 +493,14 @@ def write_from_passes(
                 # What the copy was made with, bound to it by its sha256 (#643): generation compares it
                 # with the reviewed counts, so a copy made with other counts is never built under them.
                 "repair_parameters": _repair_parameters(repair),
+            })
+        steps = listed.get(row["analysis_id"])
+        if steps:
+            last = steps[-1]["output"]
+            canonical.update({
+                "location": last["location"], "bytes": str(Path(last["location"]).stat().st_size),
+                "sha256": last["sha256"], "fault": "", "repair": "", "repair_parameters": "",
+                **(file_lineage.changed_file_cells(steps) or {}),
             })
         rows.append(canonical)
     out = Path(out)
@@ -446,6 +544,14 @@ def write_from_passes(
                 for analysis_id, (record_path, record) in repair_records.items()
             },
         }
+    if splice_list is not None:
+        document["splice_list"] = {
+            "path": str(splice_list),
+            "sha256": sha256_file(Path(splice_list)),
+            "studies": len(listed),
+            "rule": "each listed file hashed and followed, record by record, to the download this manifest keeps",
+            "derivations": listed,
+        }
     if retire is not None:
         document["retired"] = {
             "path": str(retire),
@@ -474,12 +580,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="one download pass; repeatable, earliest first")
     parser.add_argument("--retire", type=Path,
                         help="a reviewed TSV (analysis_id, reason) of Analyses to leave out (#491)")
-    parser.add_argument("--repairs", type=Path, help="directory of repair-source *.repair.json records")
+    changed = parser.add_mutually_exclusive_group()
+    changed.add_argument("--repairs", type=Path, help="directory of repair-source *.repair.json records")
+    changed.add_argument("--splice-list", type=Path,
+                         help="the splice list (#647): each GWAS Catalog study in the splice is read from its source_file")
+    parser.add_argument("--workers", type=int, default=file_lineage.default_workers(),
+                        help="files hashed at once for --splice-list")
     parser.add_argument("--out", required=True, type=Path, help="the Acquisition Manifest to write")
     args = parser.parse_args(argv)
     try:
         passes = passes_from_config(args.config) if args.config else parse_pass_arguments(args.passes, flag="--pass")
-        sidecar = write_from_passes(passes, args.out, retire=args.retire, repairs=args.repairs)
+        sidecar = write_from_passes(passes, args.out, retire=args.retire, repairs=args.repairs,
+                                    splice_list=args.splice_list, workers=args.workers)
     except InventoryError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

@@ -37,8 +37,6 @@ explained absence and the readiness report lists it.
 from __future__ import annotations
 
 import gzip
-import json
-import os
 import shlex
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -55,9 +53,13 @@ from manifest_generation.acquisition_manifest import (
     load_acquisition_manifest,
     pass_lineage_path,
 )
+from manifest_generation import file_lineage
 from manifest_generation.connector_tsv import write_connector
-from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, repository_path, sha256_file
-from ogstores.bundle import REPAIR_PARAMETERS, repair_parameters_text
+from manifest_generation.file_lineage import ChainError, HashCache, check_claims, claims
+from manifest_generation.file_lineage import read_record as _record
+from manifest_generation.file_lineage import stem as _stem
+from manifest_generation.file_lineage import step as _step
+from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, repository_path
 
 #: Where the legacy GWAS-VCFs and their legacy JSON sidecars are.
 VCF_ROOT = Path("/data/opengwasdb/raw/gwas-vcf/ieu-ab")
@@ -72,72 +74,25 @@ COLUMNS: tuple[str, ...] = (
 FREQUENCY_COLUMN = "effect_allele_frequency"
 
 
-class ChainError(ValueError):
-    """A study's file cannot be followed back to its legacy VCF, checksum by checksum."""
-
-    def __init__(self, status: str, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-
-
-def _stem(path: Path) -> str:
-    return path.name.removesuffix(".gz").removesuffix(".tsv").removesuffix(".h")
-
-
-def _record(path: Path) -> dict[str, Any]:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise ChainError("error", f"{path}: not a readable record: {exc}") from exc
-
-
-def _step(kind: str, record: Path | None, inputs: Sequence[tuple[str, str]], output: tuple[str, str], **extra: Any) -> dict:
-    step: dict[str, Any] = {"step": kind}
-    if record is not None:
-        step["record"] = str(record)
-        step["record_sha256"] = sha256_file(record)
-    step["inputs"] = [{"location": location, "sha256": sha} for location, sha in inputs]
-    step["output"] = {"location": output[0], "sha256": output[1]}
-    step.update(extra)
-    return step
-
-
 def derivation(path: Path, sha256: str) -> list[dict[str, Any]]:
     """The steps the records say made `path` as `sha256`, first to last; refused if a record is missing.
 
-    Records are found beside the file each step wrote, by the study's name. A record must name
-    `path` as its output and `sha256` as the output's checksum. This reads records only: the
-    checksums are claims, which :func:`check_claims` holds to the files' bytes.
+    The shared steps (``repair``, ``panel_frequency``) are followed by ``file_lineage``, which
+    owns that rule for every collection; this collection's own chain starts at a lift, a merge
+    or a dropped frequency column (:func:`_legacy_origin`). Records are read only: the checksums
+    are claims, which :func:`check_claims` holds to the files' bytes.
     """
+    return file_lineage.derivation(path, sha256, earlier=_legacy_origin)
+
+
+def _legacy_origin(path: Path, sha256: str) -> list[dict[str, Any]]:
+    """The steps before a legacy file with no shared record beside it: a merge, a lift or a dropped column."""
     path = Path(path)
     name, folder = _stem(path), path.parent
-
-    def output_of(record: Mapping[str, Any], where: Path) -> None:
-        if Path(record.get("output_file", "")).resolve() != path.resolve():
-            raise ChainError("error", f"{where} records the output {record.get('output_file')!r}, not {path}")
-        if record.get("output_sha256") != sha256:
-            raise ChainError(
-                "checksum_mismatch",
-                f"{where} records the output sha256 {record.get('output_sha256')!r}; the chain needs {sha256}",
-            )
-
-    for kind, suffix in (("repair", "repair.json"), ("panel_frequency", "frequency.json")):
-        where = folder / f"{name}.{suffix}"
-        if where.is_file():
-            record = _record(where)
-            output_of(record, where)
-            source, source_sha = Path(record["source_file"]), record["source_sha256"]
-            extra = {key: record[key] for key in ("repair", "fault", "repair_tool_version") if key in record}
-            if kind == "panel_frequency":
-                # A record written before --fill-gaps (#649) has no fill_gaps: it filled every row.
-                extra = {key: record.get(key) for key in ("panel_id", "panel_sha256", "filler_version")}
-                extra["fill_gaps"] = bool(record.get("fill_gaps", False))
-            return [*derivation(source, source_sha),
-                    _step(kind, where, [(str(source), source_sha)], (str(path), sha256), **extra)]
     where = folder / f"{name}.merge.json"
     if where.is_file():
         record = _record(where)
-        output_of(record, where)
+        file_lineage.require_output(record, where, path, sha256)
         steps: list[dict[str, Any]] = []
         for half in record["merged_from"]:
             steps += derivation(Path(half["file"]), half["sha256"])
@@ -146,7 +101,7 @@ def derivation(path: Path, sha256: str) -> list[dict[str, Any]]:
     where = folder / f"{name}.conversion.json"
     if where.is_file():
         record = _record(where)
-        output_of(record, where)
+        file_lineage.require_output(record, where, path, sha256)
         return [_step("lift", where, [(record["source_file"], record["source_sha256"])], (str(path), sha256))]
     if folder.name == "frequency-dropped":
         lifted = folder.parent / "ieu-ab" / path.name
@@ -158,84 +113,6 @@ def derivation(path: Path, sha256: str) -> list[dict[str, Any]]:
                 _step("drop_frequency", folder / "README.txt" if (folder / "README.txt").is_file() else None,
                       [(str(lifted), lifted_sha)], (str(path), sha256))]
     raise ChainError("error", f"{path}: no record beside it says how it was made")
-
-
-def claims(steps: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """Every file a derivation names, with the sha256 its records claim for it."""
-    claimed: dict[str, str] = {}
-    for step in steps:
-        for entry in [*step["inputs"], step["output"]]:
-            location, sha = str(entry["location"]), str(entry["sha256"])
-            if claimed.setdefault(location, sha) != sha:
-                raise ChainError("checksum_mismatch",
-                                 f"two records claim {location} is {claimed[location]} and {sha}")
-    return claimed
-
-
-class HashCache:
-    """sha256 by ``(path, size, mtime_ns)``, kept in a TSV between runs; a changed file is hashed again."""
-
-    COLUMNS = ("path", "size", "mtime_ns", "sha256")
-
-    def __init__(self, path: Path | None) -> None:
-        self.path = Path(path) if path is not None else None
-        self.entries: dict[tuple[str, int, int], str] = {}
-        self.verified: set[tuple[str, str]] = set()
-        if self.path is not None and self.path.is_file():
-            for line in self.path.read_text(encoding="utf-8").splitlines()[1:]:
-                cells = line.split("\t")
-                if len(cells) == 4 and cells[0] == "drop_frequency_verified":
-                    self.verified.add((cells[1], cells[2]))
-                elif len(cells) == 4:
-                    self.entries[(cells[0], int(cells[1]), int(cells[2]))] = cells[3]
-
-    @staticmethod
-    def key(path: str) -> tuple[str, int, int] | None:
-        try:
-            stat = os.stat(path)
-        except FileNotFoundError:
-            return None
-        return (path, stat.st_size, stat.st_mtime_ns)
-
-    def hash_all(self, paths: Sequence[str], workers: int) -> dict[str, str | None]:
-        """Each path's sha256 (``None`` when it is not a file), hashing only what the cache lacks."""
-        found: dict[str, str | None] = {}
-        todo: list[tuple[str, tuple[str, int, int]]] = []
-        for path in dict.fromkeys(paths):
-            key = self.key(path)
-            if key is None or not Path(path).is_file():
-                found[path] = None
-            elif key in self.entries:
-                found[path] = self.entries[key]
-            else:
-                todo.append((path, key))
-        todo.sort(key=lambda item: -item[1][1])  # largest first, so the pool ends together
-        if todo:
-            with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-                for (path, key), digest in zip(todo, pool.map(lambda item: sha256_file(Path(item[0])), todo)):
-                    found[path] = self.entries[key] = digest
-        return found
-
-    def save(self) -> None:
-        if self.path is None:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        rows = ["\t".join(self.COLUMNS)]
-        rows += [f"{p}\t{s}\t{m}\t{d}" for (p, s, m), d in sorted(self.entries.items())]
-        rows += [f"drop_frequency_verified\t{a}\t{b}\t-" for a, b in sorted(self.verified)]
-        staged = self.path.with_name(f".{self.path.name}.{os.getpid()}")
-        staged.write_text("\n".join(rows) + "\n", encoding="utf-8")
-        os.replace(staged, self.path)
-
-
-def check_claims(claimed: Mapping[str, str], hashes: Mapping[str, str | None]) -> None:
-    """Refuse the first file that is gone or is not the bytes its records claim."""
-    for location, sha in claimed.items():
-        actual = hashes.get(location)
-        if actual is None:
-            raise ChainError("missing_file", f"{location}, which its records name as {sha}, is not a file")
-        if actual != sha:
-            raise ChainError("checksum_mismatch", f"{location} is sha256 {actual}, not the {sha} its records claim")
 
 
 def verify_frequency_dropped(lifted: Path, dropped: Path) -> int:
@@ -387,16 +264,8 @@ def acquire_one(analysis_id: str, source_file: str, cache: HashCache | None = No
 
 def lineage_cells(steps: Sequence[Mapping[str, Any]], sha256: str) -> dict[str, str]:
     """The one level of lineage Manifest Generation reads, from a derivation (see the module docstring)."""
-    last = steps[-1]
-    if last["step"] == "repair":
-        record = _record(Path(last["record"]))
-        parameters = {k: record[k] for k in REPAIR_PARAMETERS if record.get(k) not in (None, "")}
-        return {
-            "original_location": record["source_file"], "original_sha256": record["source_sha256"],
-            "reformat_tool": f"{record['repair_tool']} {record['repair_tool_version']}",
-            "fault": record["fault"], "repair": record["repair"],
-            "repair_parameters": repair_parameters_text(parameters) if parameters else "",
-        }
+    if steps[-1]["step"] == "repair":
+        return file_lineage.changed_file_cells(steps) or {}
     lifts = [step for step in steps if step["step"] == "lift"]
     later = [step["step"] for step in steps if step["step"] != "lift"]
     if len(lifts) == 1:
@@ -450,5 +319,4 @@ def write_acquisition_manifest(
     return acquired, sidecar
 
 
-def default_workers() -> int:
-    return max(1, min(32, len(os.sched_getaffinity(0))))
+default_workers = file_lineage.default_workers
