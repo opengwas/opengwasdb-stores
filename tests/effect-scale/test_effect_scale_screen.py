@@ -277,7 +277,7 @@ class Screen(unittest.TestCase):
         self.assertEqual(float(result.n_max), 13_150)
         self.assertAlmostEqual(float(result.implied_sd), math.sqrt(30_717 / float(result.n_typical)), delta=0.05)
         self.assertAlmostEqual(float(result.implied_sd_file_n), 1.0, delta=0.03)
-        self.assertIn("differs from the recorded total 30717", result.n_reason)
+        self.assertIn("the file's largest n, 13150, is below the recorded total 30717", result.n_reason)
         # The scale verdict is the scale's alone: the n check is a third verdict beside it.
         self.assertEqual(result.measured_status, "pass")
 
@@ -290,14 +290,17 @@ class Screen(unittest.TestCase):
         self.assertIn("is the case count 5000", result.n_reason)
 
     def test_one_n_that_fits_the_ses_worse_than_the_total_is_flagged(self) -> None:
-        """ieu-a-1166: one n, 21,695, for an iCOGS analysis of 50,225 whose SEs fit its total."""
+        """ieu-a-1166: one n, 21,695, for an iCOGS analysis of 50,225 whose SEs fit its total. Here the
+        value is within the tolerance, so only its fit to the SEs flags it."""
         k = 0.15
-        path = self.source(1 / math.sqrt(k * (1 - k)), 50_225, extra={"n": 46_000})
+        path = self.source(1 / math.sqrt(k * (1 - k)), 50_225, extra={"n": 48_500})
         result = self.screened(path, "log_or", 50_225, 7533, 42_692)
         self.assertEqual(result.n_status, "flag")
-        self.assertIn("one value, 46000, which fits the SEs worse than the recorded total", result.n_reason)
-        # One value that fits them better, within the tolerance, is the file's own count.
-        path = self.source(1 / math.sqrt(k * (1 - k)), 46_000, extra={"n": 46_000}, rows=501)
+        self.assertIn("one value, 48500, which fits the SEs worse than the recorded total", result.n_reason)
+        # One value that fits them better is the file's own count; one within 2% of the total is noise.
+        path = self.source(1 / math.sqrt(k * (1 - k)), 48_500, extra={"n": 48_500}, rows=501)
+        self.assertEqual(self.screened(path, "log_or", 50_225, 7533, 42_692).n_status, "pass")
+        path = self.source(1 / math.sqrt(k * (1 - k)), 50_225, extra={"n": 50_430}, rows=502)
         self.assertEqual(self.screened(path, "log_or", 50_225, 7533, 42_692).n_status, "pass")
 
     def test_a_file_n_that_matches_the_total_passes_and_none_is_untested(self) -> None:
@@ -305,6 +308,15 @@ class Screen(unittest.TestCase):
         result = self.screened(path, n=100_000)
         self.assertEqual((result.n_status, result.n_reason), ("pass", ""))
         self.assertAlmostEqual(float(result.implied_sd_file_n), 1.0, delta=0.05)
+        # A meta-analysis whose few variants from extra cohorts reach twice the total, as GCST002216's
+        # Metabochip rows do, is typical where it counts: its largest n alone is no fault.
+        path = self.source(1.0, 100_000, n_column=lambda i: 200_000 if i % 50 == 0 else 100_000 - (i % 5) * 1000)
+        self.assertEqual(self.screened(path, n=100_000).n_status, "pass")
+        # Its typical n above the total is.
+        path = self.source(1.0, 100_000, n_column=lambda i: 108_000 - (i % 5) * 500)
+        result = self.screened(path, n=100_000)
+        self.assertEqual(result.n_status, "flag")
+        self.assertIn("typical n, 107000, is above the recorded total 100000", result.n_reason)
         result = self.screened(self.source(1.0, 100_000), n=100_000)
         self.assertEqual((result.n_status, result.n_max, result.implied_sd_file_n), ("untested", "", ""))
         self.assertIn("no n column", result.n_reason)

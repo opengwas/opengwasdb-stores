@@ -40,6 +40,14 @@ or whose SE came from P are not compared. A declared ``joint_2df`` is skipped. T
 verdicts stay separate in ``scale_status`` and ``hits_status``; either hold sets ``status``
 to ``hold`` without hiding the other reason.
 
+A third check, in the same read, compares the file's own ``n`` with the recorded total
+(:func:`check_file_n`, #647). The engine estimates the phenotype SD from the total alone, so a
+wrong total mis-scales every effect, and a wrong ``n`` is stored as the per-variant N. It writes
+``n_max``, ``n_typical``, the implied SD under the file's ``n`` (``implied_sd_file_n``, beside
+``implied_sd`` under the total) and ``n_status`` ``pass``, ``flag`` or ``untested`` with
+``n_reason``. It is kept apart from ``status``: generation holds a new Analysis it flags until a
+``sample_size_overrides`` or ``sample_size_column_exclusions`` row settles it.
+
 A reviewed ``--decisions`` table (analysis_id, scale, source, reason) settles held and
 untested scale verdicts in ``scale_status``. It cannot hide a hits hold, and it never rewrites
 ``measured_status``, the scale verdict the file itself gave: generation reads only that, and
@@ -88,8 +96,13 @@ HITS_CHUNK_ROWS = 1_000_000
 
 #: The GWAS-SSF per-variant sample size.
 N_COLUMN = "n"
-#: How far the file's largest ``n`` may be from the recorded total before a person looks (#647).
-N_TOLERANCE = 0.2
+#: How far the file's largest ``n`` may fall below the recorded total, or its typical ``n`` rise
+#: above it, before a person looks (#647). Set on the 970 planned and 3,317 published files of
+#: OGS-00011: see ADR 0046 §9.
+N_TOLERANCE = 0.05
+#: A single-valued ``n`` this close to the total is the total, rounded or restated: its fit to
+#: the SEs is not judged (it moves the implied SD by under 1%).
+N_ONE_VALUE_MARGIN = 0.02
 #: A file's ``n`` within this of the case count is the case count.
 N_CASE_MATCH = 0.005
 
@@ -545,9 +558,12 @@ def check_file_n(row: Mapping[str, str], evidence: Evidence) -> dict[str, str]:
 
     - the file's ``n`` is the case count (its largest or typical value within
       :data:`N_CASE_MATCH` of ``n_cases``);
-    - it is one value throughout, and the implied SD under it is further from the scale's own
-      (log odds' ``1/sqrt(k(1-k))``, or 1 for a unit of SDs) than the SD under the total is;
-    - its largest value differs from the total by more than :data:`N_TOLERANCE`.
+    - it is one value throughout, more than :data:`N_ONE_VALUE_MARGIN` from the total, and the
+      implied SD under it is further from the scale's own (log odds' ``1/sqrt(k(1-k))``, or 1 for
+      a unit of SDs) than the SD under the total is;
+    - its largest value is below the total, or its typical value above it, by more than
+      :data:`N_TOLERANCE`. A largest value above the total is not enough: a meta-analysis's
+      variants from extra cohorts reach well past it (GCST002216's Metabochip rows, twice it).
     """
     if not evidence.n_rows:
         return dict(n_status="untested", n_reason="the file has no n column")
@@ -561,7 +577,7 @@ def check_file_n(row: Mapping[str, str], evidence: Evidence) -> dict[str, str]:
     if cases > 0 and any(abs(value / cases - 1) <= N_CASE_MATCH for value in (evidence.n_max, evidence.n_typical)):
         reasons.append(f"the file's n ({evidence.n_max:g} at most) is the case count {cases:g}")
     expected = _expected_sd(row)
-    if evidence.n_one_value and evidence.n_max != total and math.isfinite(expected) \
+    if evidence.n_one_value and abs(evidence.n_max / total - 1) > N_ONE_VALUE_MARGIN and math.isfinite(expected) \
             and math.isfinite(evidence.se_scale):
         under_total, under_file = evidence.se_scale * math.sqrt(total), evidence.se_scale * math.sqrt(evidence.n_max)
         if abs(math.log(under_file / expected)) > abs(math.log(under_total / expected)):
@@ -569,8 +585,11 @@ def check_file_n(row: Mapping[str, str], evidence: Evidence) -> dict[str, str]:
                 f"the file's n is one value, {evidence.n_max:g}, which fits the SEs worse than the recorded "
                 f"total: implied SD {under_file:.3g} under it, {under_total:.3g} under {total:g}, {expected:.3g} expected"
             )
-    if abs(evidence.n_max / total - 1) > N_TOLERANCE:
-        reasons.append(f"the file's largest n, {evidence.n_max:g}, differs from the recorded total {total:g} "
+    if evidence.n_max < total * (1 - N_TOLERANCE):
+        reasons.append(f"the file's largest n, {evidence.n_max:g}, is below the recorded total {total:g} "
+                       f"by more than {N_TOLERANCE:.0%}")
+    if evidence.n_typical > total * (1 + N_TOLERANCE):
+        reasons.append(f"the file's typical n, {evidence.n_typical:g}, is above the recorded total {total:g} "
                        f"by more than {N_TOLERANCE:.0%}")
     return facts | dict(n_status="flag" if reasons else "pass", n_reason="; ".join(reasons))
 
