@@ -77,18 +77,23 @@
           "opengwasdb_commit": "cf66262221ea124a8f8cc5e44c97da68782ed39a"
         }
       ],
-      "reviewed": "Awaiting the owner's confirmation. For opengwas/opengwasdb-stores#647: opengwasdb 0.52.2 resolves as 0.47.0 does, so the comparison of 0.14.1 with 0.45.0 the owner accepted (the first review above), extended to 0.47.0 by the second, extends to 0.52.2, and Increments to OGS-00011 may be resolved by 0.52.2. It rests on the code comparison: no Analysis was resolved again under 0.52.2. This review names only the new pair, 0.14.1 and 0.52.2, so an Increment that recorded a review above still finds it.",
+      "reviewed": "Confirmed by the owner on 29 December 2026. For opengwas/opengwasdb-stores#647: opengwasdb 0.52.2 resolves as 0.47.0 does, so the comparison of 0.14.1 with 0.45.0 the owner accepted (the first review above), extended to 0.47.0 by the second, extends to 0.52.2, and Increments to OGS-00011 may be resolved by 0.52.2. It rests on the code comparison: no Analysis was resolved again under 0.52.2. This review names only the new pair, 0.14.1 and 0.52.2, so an Increment that recorded a review above still finds it.",
       "evidence": [
         "opengwasdb/build/resolve_manifest.py has the same sha256 (0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae) at v0.47.0 (d538ac5f) and v0.52.2 (cf662622).",
         "Of the modules the engine changes from v0.47.0 to v0.52.2, importing resolve_manifest loads four. opengwasdb/__init__.py, forked_exit.py and build/ordered_pool.py change how a worker process exits and where the BLAS thread cap is set, not what a worker computes. build/phenotype_sd.py gains `estimate_at_each_n`, which only `rescale-effects` calls. opengwasdb/model/ is byte-identical.",
-        "Not yet confirmed by the owner."
+        "The owner confirmed this review for opengwas/opengwasdb-stores#647 on 29 December 2026, told that it rests on the code comparison and that no data was run through both versions: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8200399942."
       ],
       "not_covered": [
         "Everything the review of 0.14.1 against 0.45.0 does not cover.",
         "Moving between 0.45.0, 0.47.0 and 0.52.2: an Increment's receipts are each compared with its Store's, resolved by 0.14.1.",
         "Any other build, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
       ],
-      "recorded": "2026-12-29"
+      "recorded": "2026-12-29",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-29",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8200399942"
+      }
     }
   ]
 }
