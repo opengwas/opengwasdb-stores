@@ -15,7 +15,7 @@ Generated master list of Store Releases in this registry.
 | `OGS-00007` | 2018-sun-pilot-10 | true | ragged | observed_only | built | 0.3.0 | 10 | 0 | 159,816 | 189,448 | - | passed |
 | `OGS-00008` | ukb-b-pilot-10 | true | dense | observed_only | candidate | - | 10 | 0 | - | - | - | - |
 | `OGS-00009` | ukb-b-full | false | dense | reference_completed | validated | 0.4.0 | 2,514 | 0 | 20,931,948 | - | true | passed |
-| `OGS-00011` | eur-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 4,192 | 1,155 | 51,253,864 | 43,046,383,183 | true | passed_with_warnings |
+| `OGS-00011` | eur-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 4,192 | 1,155 | 51,253,864 | - | true | passed_with_warnings |
 | `OGS-00012` | mvp-phs002453-eur | false | dense | reference_completed | validated | 0.4.0 | 1,669 | 0 | 25,835,069 | - | true | passed |
 | `OGS-00013` | mvp-phs002453-afr | false | dense | reference_completed | validated | 0.4.0 | 1,368 | 0 | 37,507,531 | - | true | passed |
 | `OGS-00014` | mvp-phs002453-amr | false | dense | reference_completed | validated | 0.4.0 | 1,053 | 0 | 27,668,927 | - | true | passed |
