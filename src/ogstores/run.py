@@ -116,6 +116,9 @@ from ogstores.plan import (
 VARIANT_REFERENCE_STEP: str = "variant-reference"
 #: `opengwasdb rewrite-release`, and the step `ogstores.publish_rewrite` records it as (#533).
 REWRITE_RELEASE_STEP: str = "rewrite-release"
+#: `opengwasdb extract-observed`, and the check of what it wrote (`ogstores.recomplete`).
+EXTRACT_OBSERVED_STEP: str = "extract-observed"
+EXTRACTION_CHECK_STEP: str = "extraction-check"
 # The completion phase of a release that completes its own Store names its
 # post steps and its register apart from the build phase's (ADR 0037).
 VALID_STEP_NAMES: frozenset[str] = frozenset({
@@ -136,6 +139,9 @@ VALID_STEP_NAMES: frozenset[str] = frozenset({
     *REGISTER_STEPS.values(),
     # A rewrite `ogstores.publish_rewrite` records from the operator's evidence (#533).
     REWRITE_RELEASE_STEP,
+    # A completed release's observed view, extracted and checked before it is completed again.
+    EXTRACT_OBSERVED_STEP,
+    EXTRACTION_CHECK_STEP,
     "unknown",
 })
 _INCREMENT_NAME = re.compile(r"increment-([0-9]{4})-(build|complete|observed-view-check|splice|splice-plan)")

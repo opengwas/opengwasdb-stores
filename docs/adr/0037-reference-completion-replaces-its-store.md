@@ -29,6 +29,8 @@ associations on every query path. Store Release Build can already replace a
 published Store safely: the forced-run transaction of #195 stages the new Store,
 sets the old one aside, swaps them, and archives the old records.
 
+**Amended 29 December 2026** (below, accepted by the owner). A published completed release may be completed again from its own observed associations, without a rebuild from source.
+
 ## Decision
 
 1. **A reference-completed Store has one id and is published twice.**
@@ -373,3 +375,61 @@ relocated artifact root is allowed): `rewrite: null`, a block without
 **Limit of this check.** A release whose register record carries neither
 marker is treated as an ordinary release. A register refresh that loses the
 lineage is the registry's to prevent (#528).
+
+## Amendment (stores#665): a completed release is completed again from its own observed associations
+
+**Status: accepted by the owner, 29 December 2026.**
+
+A better LD panel, or another completion option, changes only the imputed
+associations of a release. Under Decision 3 the Observed-Only Store was deleted
+when the completed one replaced it, so a new completion meant building it again
+from the study files: 32 h for OGS-00014 and 33 h for OGS-00013, against 3.9 h
+and 5.6 h for the completions themselves. The completed Store still holds
+every observed association its source held (Decision 2 proves it before each
+swap), and opengwasdb's `extract-observed` writes them out as an Observed-Only
+release (opengwasdb ADR 0126).
+
+1. **`pixi run recomplete <id>` completes a published Dense or Hybrid release
+   again** (`ogstores.recomplete`). It extracts the live Store's observed
+   associations, proves them against the live Store with the Observed-View
+   Check, runs the recipe's completion phase on them, and publishes the result.
+   Only the engine's commands know the layout; the route is one for both.
+2. **The live release serves throughout.** All of it runs under
+   `work/recompletion/`, a private Artifact Root inside the release. Unlike a
+   forced rebuild, no Observed-Only release is published in between, so the
+   imputed associations are never withdrawn.
+3. **The replaced completed Store is archived, not deleted.** Decision 3
+   deletes a Store whose every association its replacement holds. That is not
+   true here: the replaced imputed associations are gone from the new Store, so
+   the archive is the rollback. The extracted Observed-Only copy, which the new
+   Store does contain, is deleted.
+4. **The recipe declares a new `release_revision`**, as for any rebuild (ADR
+   0045, amendment of 17 December 2026). The extracted release takes the build
+   phase's new id and the completed release its `-completed` one.
+5. **The published build record stays, and its `--release-id` may differ.** The
+   observed data are the ones that build wrote, so its record is still their
+   evidence. The Validation Record's `recompletion` block names the id the
+   build ran under and the id the extraction took. `published_store_changes`
+   accepts exactly that pair, and compares every other token as before.
+6. **The observed data must be the recipe's.** The route refuses a recipe whose
+   build steps or membership differ from the published records in anything but
+   that id. A change to the observed data is a rebuild.
+
+**Variants no Analysis observed are dropped.** Completion adds panel variants,
+and a build can keep a variant with no association. A completed Store does not
+say which of its empty variants were which, so the extraction drops them all,
+and the new panel adds back those it holds. No association is lost.
+
+**A Hybrid's imputed associations are not exactly a rebuild's.** Its first
+completion moved observed Overflow associations on panel variants into the Dense
+Component after fitting. The extraction leaves them there, so the next fit uses
+them as tags. On OGS-00032, same panel and options, every observed association
+was unchanged, 73% of the imputed Z moved (correlation 0.995 with the live
+ones), and none moved in an LD block where the Analysis has no such tag. On the
+same 1.5 million hidden associations (16 Analyses, 40 blocks) both ways achieve
+the same r2: 0.906 without the tags and 0.907 with them scattered, 0.840 and
+0.840 in contiguous runs. A Dense release has no Overflow and is unaffected.
+
+**Not covered.** A Ragged release is rebuilt. A release changed after its
+completion, by an Increment (ADR 0045), a correction or a rewrite (ADR 0043),
+is refused, because its records hold a history this route would drop.

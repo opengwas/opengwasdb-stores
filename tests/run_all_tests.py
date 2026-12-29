@@ -119,7 +119,7 @@ RELEASE_STACK_SUITES: tuple[str, ...] = ("workflow", "release-faults/boundaries"
 # `shards`). One process per test on a 4-core CI runner took `workflow` from
 # 264s to 567s: its class fixtures, repeated per test, took its CPU time from
 # 264s to 2235s.
-SHARDED_SUITES: frozenset[str] = frozenset({*RELEASE_STACK_SUITES, "phase-b-candidate"})
+SHARDED_SUITES: frozenset[str] = frozenset({*RELEASE_STACK_SUITES, "phase-b-candidate", "workflow/recomplete"})
 
 # Rough cost in seconds of one process, used only to start the long ones first
 # so they overlap with the short ones instead of starting last and running
@@ -134,6 +134,7 @@ SUITE_COST: dict[str, float] = {
     "eaf-reference-flip": 12.0,
     "eaf-reference-flip/se-resync": 15.0,
     "phase-b-candidate": 3.0,
+    "workflow/recomplete": 3.0,
     "schema-validation": 12.0,
     "run": 5.0,
     "materialise-gwas-ssf-ragged": 4.0,

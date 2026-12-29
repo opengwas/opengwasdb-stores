@@ -78,6 +78,13 @@ completion's own evidence names the table it read: before any change is
 recorded, the bundle must still bind that digest, so a table regenerated under
 the same path is refused before a drop can publish from it
 (`_producer_read_other_table`).
+
+A fourth follows from completing a published release again (ADR 0037,
+amendment for stores#665). The new release keeps the build whose observed associations it
+holds, so its `build` record names the `--release-id` that build ran with,
+while the plan names the recipe's new `release_revision`. The completion
+register record's `recompletion` block names both, and the record may differ
+from the plan by exactly that value (`_renamed_build`).
 """
 
 from __future__ import annotations
@@ -470,10 +477,71 @@ def _not_imputed_addition(
     return [*planned[:at], *planned[at + 2:]] == recorded
 
 
+#: The completion register record's block for a release completed again (`ogstores.recomplete`).
+RECOMPLETION_BLOCK: str = "recompletion"
+_RELEASE_ID_FLAG = "--release-id"
+
+
+def _renamed_build(planned: list[str], recorded: list[str], renamed: tuple[str, str] | None) -> bool:
+    """Whether `planned` is `recorded` with its one `--release-id` value moved as `renamed` (old, new) says."""
+    if renamed is None or recorded.count(_RELEASE_ID_FLAG) != 1 or planned.count(_RELEASE_ID_FLAG) != 1:
+        return False
+    at = recorded.index(_RELEASE_ID_FLAG) + 1
+    if recorded[at:at + 1] != [renamed[0]]:
+        return False
+    return planned == [*recorded[:at], renamed[1], *recorded[at + 1:]]
+
+
+def recorded_build_release_id(b: Bundle, root: Path) -> str | None:
+    """The one `--release-id` the published `build` record planned, or None when it names no one id."""
+    record = _read_record(paths.record_path(b.store_id, "build", root=root))
+    argv = (record or {}).get("planned_argv")
+    if not isinstance(argv, list) or argv.count(_RELEASE_ID_FLAG) != 1:
+        return None
+    value = argv[argv.index(_RELEASE_ID_FLAG) + 1:][:1]
+    return str(value[0]) if value else None
+
+
+def _published_rename(b: Bundle, root: Path) -> tuple[str, str] | None:
+    """The (old, new) build release ids the published release's `recompletion` block records, or None."""
+    register = _read_record(paths.record_path(b.store_id, REGISTER_STEPS[COMPLETION_PHASE], root=root))
+    block = (register or {}).get(RECOMPLETION_BLOCK)
+    if not isinstance(block, Mapping):
+        return None
+    old, new = block.get("build_release_id"), block.get("observed_release_id")
+    return (old, new) if isinstance(old, str) and isinstance(new, str) else None
+
+
+def observed_data_changes(b: Bundle, artifact_root: Path | str, observed_release_id: str) -> list[str]:
+    """How the bundle no longer describes the observed data its published release holds.
+
+    The build phase's Store-writing steps and membership against their records,
+    as `published_store_changes` compares them, but for the build's
+    `--release-id`, which a release completed again takes anew. Its completion
+    is not compared: another completion is what the caller is about to run.
+    """
+    root = Path(artifact_root)
+    register = _read_record(paths.record_path(b.store_id, REGISTER_STEPS[BUILD_PHASE], root=root))
+    if register is None:
+        return [f"{b.store_id}: its build phase has no register record"]
+    inputs = _registered_inputs(register)
+    built_as = recorded_build_release_id(b, root)
+    renamed = (built_as, observed_release_id) if built_as is not None else None
+    return [
+        *_rewrite_changes(b, BUILD_PHASE, register, inputs, root),
+        *_phase_changes(b, BUILD_PHASE, register, inputs, root, renamed=renamed),
+        *_membership_changes(b, root),
+    ]
+
+
 def _phase_changes(
-    b: Bundle, phase: str, register: dict[str, Any], inputs: list[Path], root: Path
+    b: Bundle, phase: str, register: dict[str, Any], inputs: list[Path], root: Path,
+    *, renamed: tuple[str, str] | None = None,
 ) -> list[str]:
-    """How the bundle's plan of one published phase's Store-writing steps differs from their records."""
+    """How the bundle's plan of one published phase's Store-writing steps differs from their records.
+
+    `renamed` is the build's (old, new) `--release-id` when the release was completed again.
+    """
     store_id = b.store_id
     plans: dict[Path, dict[str, Step]] = {}
 
@@ -548,6 +616,9 @@ def _phase_changes(
         if _legacy_admission_record_amendment(step.argv, record["planned_argv"], b, record_root):
             # Published before #428: its record names no Admission record and
             # the plan differs by the composed pair, and maybe #341's, alone.
+            continue
+        if phase == BUILD_PHASE and _renamed_build(step.argv, record["planned_argv"], renamed):
+            # Completed again from its own observed data: the build is the one it always had.
             continue
         changes.append(
             f"{store_id}: {phase} phase step {name!r}: {run.argv_change(record['planned_argv'], step.argv)}"
@@ -996,6 +1067,10 @@ def published_store_changes(b: Bundle, artifact_root: Path | str) -> list[str]:
     """
     root = Path(artifact_root)
     changes: list[str] = []
+    try:
+        renamed = _published_rename(b, root)
+    except ValueError:
+        renamed = None  # the walk below reports why the record cannot be read
     for phase, register_step in REGISTER_STEPS.items():
         try:
             register = _read_record(paths.record_path(b.store_id, register_step, root=root))
@@ -1007,7 +1082,7 @@ def published_store_changes(b: Bundle, artifact_root: Path | str) -> list[str]:
                 continue
             inputs = _registered_inputs(register)
             changes += _rewrite_changes(b, phase, register, inputs, root)
-            changes += _phase_changes(b, phase, register, inputs, root)
+            changes += _phase_changes(b, phase, register, inputs, root, renamed=renamed)
         if phase == BUILD_PHASE:
             changes += _membership_changes(b, root)
     return changes
@@ -1207,6 +1282,7 @@ __all__ = [
     "increment_changes",
     "live_increments",
     "membership_changes",
+    "observed_data_changes",
     "published_store_changes",
     "refuse_changed_bundles",
 ]
