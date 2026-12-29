@@ -949,7 +949,7 @@ class SourceRepair(unittest.TestCase):
                 self.assertEqual([s.se for s in statistics[:5]], [0.02] * 5)
 
     def test_an_earlier_se_from_p_copy_stands_only_if_this_version_writes_the_same_text(self) -> None:
-        # Version 7 keeps the SE of a beta of +-DBL_MIN (#643). A version 5 or 6 copy of a file with no
+        # Version 7 keeps the SE of a beta of +-DBL_MIN, and of one whose derived SE is 0 as a float32 (#643). A version 5 or 6 copy of a file with no
         # number that small stands unread; one whose file has such a number stands only if this version
         # writes the same text, however it was compressed, and keeps the version that made it; a copy that
         # blanked such a row is refused.
@@ -960,7 +960,8 @@ class SourceRepair(unittest.TestCase):
         cases = (("plain", [dict(common, beta="0.3", p_value="1e-6")], False, 0),
                  ("tiny-p", [dict(common, beta="0.3", p_value="1e-310")], True, 0),
                  ("dbl-min-p-one", [dict(common, beta=tiny, p_value="1")], True, 0),
-                 ("dbl-min-blanked", [dict(common, beta=tiny, p_value="0.5")], True, 2))
+                 ("dbl-min-blanked", [dict(common, beta=tiny, p_value="0.5")], True, 2),
+                 ("float32-zero-blanked", [dict(common, beta="1e-60", p_value="0.5")], True, 2))
         for name, rows_in, remade, expected in cases:
             for version in ("5", "6"):
                 with self.subTest(name=name, version=version):
@@ -972,7 +973,7 @@ class SourceRepair(unittest.TestCase):
                     record = json.loads(path.read_text())
                     with gzip.open(copy, "rt", newline="") as handle:
                         text = handle.read()
-                    if name == "dbl-min-blanked":  # as version 6 wrote it: the SE blanked
+                    if name.endswith("-blanked"):  # as version 6 wrote it: the SE blanked
                         text = text.replace("\t0.02\t", "\t\t")
                     with gzip.open(copy, "wt", newline="", compresslevel=1) as handle:  # compressed otherwise
                         handle.write(text)
