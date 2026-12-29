@@ -420,6 +420,16 @@ and a build can keep a variant with no association. A completed Store does not
 say which of its empty variants were which, so the extraction drops them all,
 and the new panel adds back those it holds. No association is lost.
 
+**A Hybrid's imputed associations are not exactly a rebuild's.** Its first
+completion moved observed Overflow associations on panel variants into the Dense
+Component after fitting. The extraction leaves them there, so the next fit uses
+them as tags. On OGS-00032, same panel and options, every observed association
+was unchanged, 73% of the imputed Z moved (correlation 0.995 with the live
+ones), and none moved in an LD block where the Analysis has no such tag. On the
+same 1.5 million hidden associations (16 Analyses, 40 blocks) both ways achieve
+the same r2: 0.906 without the tags and 0.907 with them scattered, 0.840 and
+0.840 in contiguous runs. A Dense release has no Overflow and is unaffected.
+
 **Not covered.** A Ragged release is rebuilt. A release changed after its
 completion, by an Increment (ADR 0045), a correction or a rewrite (ADR 0043),
 is refused, because its records hold a history this route would drop.
