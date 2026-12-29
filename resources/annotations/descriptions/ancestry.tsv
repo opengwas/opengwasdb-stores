@@ -1,0 +1,339 @@
+store_id	analysis_id	assigned_ancestry	ancestry_groups	assigned_ancestry_share	read_from	read_on
+OGS-00011	GCST001969	EUR	European; South Asian	0.9289	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST002318	EUR	East Asian; European	0.7213	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST002783	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.9909	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST003116	EUR	African American or Afro-Caribbean; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.7528	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST003378	EUR	East Asian; European	0.9142	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST003435	EUR	African American or Afro-Caribbean; East Asian; European; South Asian	0.8454	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST004296	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.8989	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST004901	EUR	East Asian; European	0.8982	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005212	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American	0.8960	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005348	EUR	African American or Afro-Caribbean; European; not reported	0.8407	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005523	EUR	European; South Asian	0.9745	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005529	EUR	East Asian; European	0.8790	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005838	EUR	African American or Afro-Caribbean; Asian unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8519	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005840	EUR	African American or Afro-Caribbean; Asian unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8496	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005842	EUR	African American or Afro-Caribbean; Asian unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8727	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005843	EUR	African American or Afro-Caribbean; Asian unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8508	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005845	EUR	African unspecified; Asian unspecified; European; not reported; Other; Other admixed ancestry	0.9204	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005846	EUR	African unspecified; Asian unspecified; European; not reported; Other; Other admixed ancestry	0.9204	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005847	EUR	African unspecified; Asian unspecified; European; not reported; Other; Other admixed ancestry	0.9204	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005848	EUR	African unspecified; Asian unspecified; European; not reported; Other; Other admixed ancestry	0.9204	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005849	EUR	African unspecified; Asian unspecified; European; not reported; Other; Other admixed ancestry	0.9204	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST005850	EUR	African unspecified; Asian unspecified; European; not reported; Other; Other admixed ancestry	0.9204	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST006061	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.9137	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST006867	EUR	European; South Asian	0.9945	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST010004	EUR	East Asian; European	0.7419	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST010778	EUR	African unspecified; Central Asian; European; Hispanic or Latin American; South Asian	0.8651	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST010779	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.9369	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST010780	EUR	African unspecified; Central Asian; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.9355	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST010782	EUR	African unspecified; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.7535	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST010783	EUR	European; Hispanic or Latin American	0.9967	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011071	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; Other admixed ancestry; South Asian	0.9315	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011072	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; Other admixed ancestry; South Asian	0.9016	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011076	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.9899	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011077	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.9117	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011082	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; Other admixed ancestry; South Asian	0.9011	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011084	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; Other admixed ancestry; South Asian	0.9219	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011085	EUR	African unspecified; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; Other admixed ancestry; South Asian	0.7149	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011086	EUR	African unspecified; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; Other admixed ancestry; South Asian	0.7825	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011750	EUR	East Asian; European	0.9131	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011833	EUR	African unspecified; East Asian; European	0.8122	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST011834	EUR	African unspecified; East Asian; European	0.8129	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90000063	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American; South Asian	0.9318	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90000065	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American; South Asian	0.9318	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90000066	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American; South Asian	0.9318	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90011770	EUR	Other admixed ancestry		GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90013445	EUR	Other		GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90017133	EUR	African American or Afro-Caribbean; European		GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90017136	EUR	African American or Afro-Caribbean; European		GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019017	EUR	European; South Asian		GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019492	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019493	EUR	African unspecified; European; South Asian	0.9623	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019494	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019495	EUR	African unspecified; European; South Asian	0.9622	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019496	EUR	African unspecified; European; South Asian	0.9626	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019497	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019498	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019499	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019500	EUR	African unspecified; European; South Asian	0.9623	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019501	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019502	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019503	EUR	African unspecified; European; South Asian	0.9630	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019504	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019505	EUR	African unspecified; European; South Asian	0.9633	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019506	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019507	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019508	EUR	African unspecified; European; South Asian	0.9623	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019509	EUR	African unspecified; European; South Asian	0.9654	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019510	EUR	African unspecified; European; South Asian	0.9623	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019511	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019512	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019513	EUR	African unspecified; European; South Asian	0.9596	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019514	EUR	African unspecified; European; South Asian	0.9516	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019515	EUR	African unspecified; European; South Asian	0.9623	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019516	EUR	African unspecified; European; South Asian	0.9623	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019517	EUR	African unspecified; European; South Asian	0.9630	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019518	EUR	African unspecified; European; South Asian	0.9623	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019519	EUR	African unspecified; European; South Asian	0.9630	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019520	EUR	African unspecified; European; South Asian	0.9624	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019521	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019522	EUR	African unspecified; European; South Asian	0.9623	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019523	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019524	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019525	EUR	African unspecified; European; South Asian	0.9625	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90019526	EUR	African unspecified; European; South Asian	0.9639	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90027163	EUR	East Asian; European	0.9069	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90091049	EUR	African American or Afro-Caribbean; East Asian; European; South Asian; Sub-Saharan African	0.9753	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90091915	EUR	African American or Afro-Caribbean; African unspecified; European	0.7392	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100572	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9688	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100573	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9688	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100574	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9688	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100575	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9688	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100577	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9482	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100578	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9698	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100579	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9482	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100580	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9698	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100581	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9482	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90100582	EUR	African unspecified; Asian unspecified; European; not reported; Other admixed ancestry	0.9698	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90103633	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; not reported; South Asian	0.8354	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90104462	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American; not reported	0.8004	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90104464	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.9312	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90104466	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.9332	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90104468	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.9104	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90104534	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; South Asian	0.8107	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90104535	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; South Asian	0.8154	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90104536	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; South Asian	0.8213	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90104538	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; South Asian	0.8203	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90129505	EUR	East Asian; European	0.7285	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90129631	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.8129	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90134599	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.9488	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90134600	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.8766	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90134601	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.8887	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90134602	EUR	African unspecified; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.7638	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90134661	EUR	African American or Afro-Caribbean; East Asian; European	0.7406	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90162626	EUR	African unspecified; East Asian; European; Other admixed ancestry	0.8205	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90204201	EUR	East Asian; European	0.5321	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90205183	EUR	East Asian; European	0.9931	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90239649	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7976	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90239655	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7976	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90239661	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7976	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90239667	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7976	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90239673	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7976	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90239836	EUR	East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); not reported; Other admixed ancestry; South Asian; Sub-Saharan African	0.8180	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90239837	EUR	East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); not reported; Other admixed ancestry; South Asian; Sub-Saharan African	0.8180	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90239838	EUR	East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); not reported; Other admixed ancestry; South Asian; Sub-Saharan African	0.8180	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244092	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8083	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244093	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8083	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244094	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8083	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244095	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.9683	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244103	EUR	African American or Afro-Caribbean; European	0.7437	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244152	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.9693	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244154	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.9726	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244156	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.9695	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244710	EUR	African unspecified; Asian unspecified; European; not reported; Oceanian; Other admixed ancestry	0.9682	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90244711	EUR	African unspecified; Asian unspecified; European; not reported; Oceanian; Other admixed ancestry	0.9682	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90256402	EUR	African American or Afro-Caribbean; European	0.9692	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90256408	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; South Asian	0.8736	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90256414	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; South Asian	0.8786	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90256420	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; South Asian	0.8500	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90267571	EUR	East Asian; European; Hispanic or Latin American	0.9667	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90267572	EUR	East Asian; European; Hispanic or Latin American	0.9667	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90267577	EUR	East Asian; European; Hispanic or Latin American	0.9671	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90267578	EUR	East Asian; European; Hispanic or Latin American	0.9671	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268467	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9509	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268472	EUR	Central Asian; East Asian; European	0.9000	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268473	EUR	African American or Afro-Caribbean; East Asian; European	0.9391	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268475	EUR	African American or Afro-Caribbean; European	0.9093	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268476	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9514	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268480	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European	0.9136	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268481	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European	0.9210	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268482	EUR	African American or Afro-Caribbean; Central Asian; European	0.9616	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268483	EUR	Central Asian; European	0.9824	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268484	EUR	African American or Afro-Caribbean; European	0.8777	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268485	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9598	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268487	EUR	Central Asian; East Asian; European	0.9002	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268488	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European	0.9201	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268489	EUR	African American or Afro-Caribbean; European	0.9761	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268490	EUR	Central Asian; East Asian; European	0.9433	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268491	EUR	Central Asian; European	0.9806	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268492	EUR	Central Asian; East Asian; European	0.9031	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268493	EUR	Central Asian; European	0.9802	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268494	EUR	Central Asian; East Asian; European	0.9004	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268497	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9549	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268498	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9549	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268499	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9545	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90268500	EUR	African American or Afro-Caribbean; Central Asian; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9545	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90269925	EUR	African American or Afro-Caribbean; European	0.8136	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90269957	EUR	African unspecified; East Asian; European; Hispanic or Latin American	0.5820	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90271558	EUR	African unspecified; East Asian; European; South Asian	0.9652	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274713	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.7693	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274734	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8382	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274735	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8382	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274736	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8382	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274737	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7869	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274738	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7869	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274739	EUR	East Asian; European; Hispanic or Latin American; South Asian	0.8679	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274740	EUR	East Asian; European; Hispanic or Latin American; South Asian	0.8679	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274741	EUR	East Asian; European; Hispanic or Latin American; South Asian	0.8679	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274742	EUR	East Asian; European; Hispanic or Latin American; South Asian	0.8679	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274743	EUR	East Asian; European; Hispanic or Latin American; South Asian	0.8679	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274744	EUR	East Asian; European; Hispanic or Latin American; South Asian	0.8679	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274745	EUR	East Asian; European; Hispanic or Latin American; South Asian	0.7589	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274746	EUR	East Asian; European; Hispanic or Latin American; South Asian	0.7589	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274747	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.6071	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274748	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.6071	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274749	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.6071	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274750	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.6071	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274751	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.6071	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90274752	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7869	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90275127	EUR	East Asian; European; Hispanic or Latin American	0.9459	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90278455	EUR	African American or Afro-Caribbean; European	0.7804	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90292538	EUR	East Asian; European	0.9251	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90295917	EUR	East Asian; European	0.8328	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90296499	EUR	East Asian; European	0.8226	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90297795	EUR	East Asian; European	0.8062	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90319878	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.8776	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90319904	EUR	East Asian; European; not reported	0.6581	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320054	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.8899	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320055	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.9908	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320056	EUR	African American or Afro-Caribbean; European	0.9955	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320263	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320264	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320265	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320266	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320267	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320268	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320269	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320270	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320271	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320272	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320273	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320274	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320275	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320276	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320277	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320278	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320279	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320280	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320281	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320282	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320283	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320284	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90320285	EUR	African American or Afro-Caribbean; East Asian; European; not reported; Other admixed ancestry; South Asian	0.7796	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90328150	EUR	East Asian; European	0.9125	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399673	EUR	African unspecified; East Asian; European; Hispanic or Latin American	0.8688	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399674	EUR	East Asian; European	0.8412	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399675	EUR	East Asian; European	0.7964	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399677	EUR	East Asian; European; South Asian	0.9114	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399678	EUR	East Asian; European; South Asian	0.8958	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399679	EUR	East Asian; European; South Asian	0.9053	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399687	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.7642	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399689	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.7331	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399690	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American; South Asian	0.7102	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399695	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7153	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399696	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7511	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399697	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7259	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399702	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7081	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399703	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7592	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399704	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7301	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399707	EUR	East Asian; European	0.7736	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399708	EUR	East Asian; European	0.8307	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399709	EUR	East Asian; European	0.7834	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399714	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7532	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399715	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7407	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399716	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7114	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399721	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7602	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399722	EUR	African unspecified; East Asian; European; Hispanic or Latin American	0.8234	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399723	EUR	East Asian; European	0.7865	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399726	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7885	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399727	EUR	African unspecified; East Asian; European; Hispanic or Latin American	0.8275	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399728	EUR	African unspecified; East Asian; European; Hispanic or Latin American	0.7859	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399733	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7582	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399734	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8095	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399735	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7674	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399737	EUR	African unspecified; East Asian; European; Hispanic or Latin American	0.8268	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399738	EUR	East Asian; European; Hispanic or Latin American	0.7814	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399739	EUR	East Asian; European	0.8027	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399740	EUR	East Asian; European; Hispanic or Latin American	0.8392	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399745	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8614	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90399746	EUR	African unspecified; European; Hispanic or Latin American; South Asian	0.9239	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90432068	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.8511	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90432073	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.8509	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90432107	EUR	African unspecified; European; Hispanic or Latin American; South Asian	0.9505	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435254	EUR	African unspecified; East Asian; European; Hispanic or Latin American; not reported; South Asian	0.9247	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435365	EUR	European; Hispanic or Latin American	0.7489	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435366	EUR	European; Hispanic or Latin American	0.7481	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435367	EUR	European; Hispanic or Latin American	0.7459	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435368	EUR	European; Hispanic or Latin American	0.7457	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435369	EUR	European; Hispanic or Latin American	0.7454	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435370	EUR	European; Hispanic or Latin American	0.7454	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435371	EUR	European; Hispanic or Latin American	0.7453	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435372	EUR	European; Hispanic or Latin American	0.7454	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435373	EUR	European; Hispanic or Latin American	0.7454	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435374	EUR	European; Hispanic or Latin American	0.7454	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435375	EUR	European; Hispanic or Latin American	0.7454	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90435376	EUR	European; Hispanic or Latin American	0.7454	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90446792	EUR	East Asian; European	0.9379	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90446794	EUR	East Asian; European	0.9406	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90454186	EUR	East Asian; European	0.7983	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90454540	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American	0.9905	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90454541	EUR	African American or Afro-Caribbean; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9911	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90454542	EUR	East Asian; European; Hispanic or Latin American	0.9862	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90454543	EUR	East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Hispanic or Latin American	0.9825	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90455657	EUR	African unspecified; East Asian; European; Hispanic or Latin American	0.8030	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90461907	EUR	African unspecified; Asian unspecified; European; Hispanic or Latin American	0.7571	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90461957	EUR	African unspecified; Central Asian; East Asian; European; South Asian	0.8038	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482704	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482705	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482706	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482707	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482708	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482709	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482710	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482711	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482712	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90482713	EUR	East Asian; European	0.8779	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90502757	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; not reported; Native American; Other admixed ancestry	0.8326	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90503108	EUR	African unspecified; Asian unspecified; European; Hispanic or Latin American; Other admixed ancestry	0.6856	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90503482	EUR	African American or Afro-Caribbean; European	0.8945	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90566440	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Native American; Other; South Asian	0.8729	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90566441	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Native American; Other; South Asian	0.8729	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90566442	EUR	African unspecified; East Asian; European; Greater Middle Eastern (Middle Eastern, North African or Persian); Native American; Other; South Asian	0.8729	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570696	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.7992	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570698	EUR	African American or Afro-Caribbean; Asian unspecified; European; Hispanic or Latin American	0.6754	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570700	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.7194	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570702	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.7992	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570704	EUR	African American or Afro-Caribbean; Asian unspecified; European; Hispanic or Latin American	0.6754	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570706	EUR	European; Hispanic or Latin American	0.8494	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570708	EUR	African American or Afro-Caribbean; European; Hispanic or Latin American	0.7992	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570710	EUR	African American or Afro-Caribbean; Asian unspecified; European; Hispanic or Latin American	0.6754	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90570712	EUR	European; Hispanic or Latin American	0.8494	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90573175	EUR	European; South Asian	0.9908	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90573176	EUR	African unspecified; East Asian; European; not reported; South Asian	0.8772	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90573177	EUR	African unspecified; East Asian; European; not reported; South Asian	0.9378	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90624167	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8346	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90624168	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8346	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90624169	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8346	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90624170	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8346	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90624171	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8346	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90624172	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8346	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90624411	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8561	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90652487	EUR	African American or Afro-Caribbean; East Asian; European	0.8012	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90654627	EUR	African unspecified; East Asian; European; Hispanic or Latin American	0.8171	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90654628	EUR	East Asian; European	0.5798	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90654629	EUR	East Asian; European	0.5764	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90726395	EUR	African unspecified; East Asian; European	0.8722	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90726609	EUR	African unspecified; European	0.9161	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90809395	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8472	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90809396	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8472	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90809397	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8472	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90809413	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8074	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90809414	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8074	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90809415	EUR	African American or Afro-Caribbean; African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.8074	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90824165	EUR	African American or Afro-Caribbean; African unspecified; European; Hispanic or Latin American	0.5889	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90833020	EUR	African American or Afro-Caribbean; East Asian; European; Hispanic or Latin American; Oceanian	0.5897	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90835923	EUR	East Asian; European	0.9686	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90838684	EUR	African unspecified; Asian unspecified; European; not reported; Native American; Oceanian	0.8432	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90860793	EUR	African unspecified; East Asian; European; Hispanic or Latin American; South Asian	0.7409	GWAS Catalog study metadata: samples	2026-12-29
+OGS-00011	GCST90860858	EUR	African American or Afro-Caribbean; European; South East Asian; Sub-Saharan African	0.8092	GWAS Catalog study metadata: samples	2026-12-29

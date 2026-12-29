@@ -1,0 +1,162 @@
+store_id	analysis_id	replaces	analysis_label	read_from	read_on
+OGS-00011	ieu-a-100	Hip circumference	Hip circumference (males, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-101	Hip circumference	Hip circumference (females, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1010	Years of schooling	Years of schooling (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1011	Years of schooling	Years of schooling (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1018	Subjective well being	Subjective well being (excluding ALSPAC, TEDS and 23andMe)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-102	Waist circumference	Waist circumference (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1029	Internalizing problems	Internalizing problems (preschool children)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-103	Waist circumference	Waist circumference (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1032	Height	Height (females, age 10)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1033	Height	Height (males, age 12)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1034	Height	Height (females age 10, males age 12)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1035	Difference in height between childhood and adulthood	Difference in height between childhood and adulthood (females, childhood at age 8)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1036	Difference in height between childhood and adulthood	Difference in height between childhood and adulthood (males, childhood at age 8)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1037	Difference in height between childhood and adulthood	Difference in height between childhood and adulthood (childhood at age 8)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1038	Difference in height between adolescence and adulthood	Difference in height between adolescence and adulthood (females, adolescence at age 14)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1039	Difference in height between adolescence and adulthood	Difference in height between adolescence and adulthood (males, adolescence at age 14)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-104	Waist circumference	Waist circumference (males, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1042	Nucleus accumbens volume	Nucleus accumbens volume (adjusted for intracranial volume)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1043	Amygdala volume	Amygdala volume (adjusted for intracranial volume)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1044	Caudate volume	Caudate volume (adjusted for intracranial volume)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1045	Hippocampus volume	Hippocampus volume (adjusted for intracranial volume)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1046	Pallidum volume	Pallidum volume (adjusted for intracranial volume)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1047	Putamen volume	Putamen volume (adjusted for intracranial volume)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1048	Thalamus volume	Thalamus volume (adjusted for intracranial volume)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-105	Waist circumference	Waist circumference (females, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-106	Weight	Weight (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-107	Weight	Weight (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1071	Sitting height ratio	Sitting height ratio (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1072	Sitting height ratio	Sitting height ratio (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1075	Selenium	Selenium (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-108	Waist-to-hip ratio	Waist-to-hip ratio (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-109	Waist-to-hip ratio	Waist-to-hip ratio (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-110	Waist-to-hip ratio	Waist-to-hip ratio (males, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1100	Urinary albumin-to-creatinine ratio	Urinary albumin-to-creatinine ratio (people with diabetes)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1101	Urinary albumin-to-creatinine ratio	Urinary albumin-to-creatinine ratio (people without diabetes)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-111	Waist-to-hip ratio	Waist-to-hip ratio (females, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1127	ER+ Breast cancer (Combined Oncoarray; iCOGS; GWAS meta analysis)	ER+ Breast cancer (Combined Oncoarray; iCOGS; GWAS meta analysis, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1129	Breast cancer (Oncoarray)	Breast cancer (Oncoarray, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1130	Breast cancer (iCOGS)	Breast cancer (iCOGS, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1131	Breast cancer (GWAS)	Breast cancer (GWAS, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1132	ER+ Breast cancer (Oncoarray)	ER+ Breast cancer (Oncoarray, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1133	ER+ Breast cancer (iCOGS)	ER+ Breast cancer (iCOGS, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1134	ER+ Breast cancer (GWAS)	ER+ Breast cancer (GWAS, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1135	ER- Breast cancer (Oncoarray)	ER- Breast cancer (Oncoarray, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1136	ER- Breast cancer (iCOGS)	ER- Breast cancer (iCOGS, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1137	ER- Breast cancer (GWAS)	ER- Breast cancer (GWAS, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1163	ER- Breast cancer (Survival)	ER- Breast cancer (Survival, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1164	ER+ Breast cancer (Survival)	ER+ Breast cancer (Survival, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1165	Breast cancer (Survival)	Breast cancer (Survival, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1166	ER- Breast cancer (iCOGS)	ER- Breast cancer (iCOGS, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-1167	ER+ Breast cancer (iCOGS)	ER+ Breast cancer (iCOGS, females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-53	Hip circumference	Hip circumference (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-55	Hip circumference	Hip circumference (adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-57	Hip circumference	Hip circumference (females, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-59	Hip circumference	Hip circumference (males, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-63	Waist circumference	Waist circumference (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-65	Waist circumference	Waist circumference (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-67	Waist circumference	Waist circumference (adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-69	Waist circumference	Waist circumference (females, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-71	Waist circumference	Waist circumference (males, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-75	Waist-to-hip ratio	Waist-to-hip ratio (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-77	Waist-to-hip ratio	Waist-to-hip ratio (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-780	HDL cholesterol	HDL cholesterol (Metabochip)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-781	LDL cholesterol	LDL cholesterol (Metabochip)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-782	Total cholesterol	Total cholesterol (Metabochip)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-783	Triglycerides	Triglycerides (Metabochip)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-785	Body mass index	Body mass index (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-786	Urate	Urate (interaction with BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-787	Urate	Urate (males, interaction with BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-788	Urate	Urate (females, interaction with BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-789	Urate	Urate (lean)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-79	Waist-to-hip ratio	Waist-to-hip ratio (adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-790	Urate	Urate (males, lean)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-791	Urate	Urate (females, lean)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-792	Urate	Urate (obese)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-793	Urate	Urate (males, obese)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-794	Urate	Urate (females, obese)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-795	Urate	Urate (overweight)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-796	Urate	Urate (males, overweight)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-797	Urate	Urate (females, overweight)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-81	Waist-to-hip ratio	Waist-to-hip ratio (females, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-83	Waist-to-hip ratio	Waist-to-hip ratio (males, adjusted for BMI)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-94	Body mass index	Body mass index (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-95	Body mass index	Body mass index (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-96	Height	Height (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-97	Height	Height (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-974	Body mass index	Body mass index (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-98	Hip circumference	Hip circumference (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-985	Lung cancer	Lung cancer (ever smokers)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-986	Lung cancer	Lung cancer (never smokers)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-99	Hip circumference	Hip circumference (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-a-996	Eczema	Eczema (excluding 23andMe)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-102	Major depression	Major depression (UK Biobank and PGC, excluding 23andMe)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4763	C-reactive protein	C-reactive protein (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4764	C-reactive protein	C-reactive protein (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4810	Breast cancer	Breast cancer (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4813	Height	Height (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4814	Height	Height (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4815	Body mass index	Body mass index (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4816	Body mass index	Body mass index (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4817	Systolic blood pressure	Systolic blood pressure (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4818	Systolic blood pressure	Systolic blood pressure (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4819	Age at first birth	Age at first birth (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4820	Age at first birth	Age at first birth (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4821	Age at menarche	Age at menarche (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4822	Age at menarche	Age at menarche (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4823	Age at menopause	Age at menopause (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4824	Age at menopause	Age at menopause (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4825	Cigarettes smoked per day	Cigarettes smoked per day (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4826	Cigarettes smoked per day	Cigarettes smoked per day (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4827	Number of children ever born measurement	Number of children ever born measurement (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4828	Number of children ever born measurement	Number of children ever born measurement (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4829	Waist-hip ratio	Waist-hip ratio (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4830	Waist-hip ratio	Waist-hip ratio (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4831	Estimated glomerular filtration rate	Estimated glomerular filtration rate (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4832	Estimated glomerular filtration rate	Estimated glomerular filtration rate (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4833	Alcohol consumption	Alcohol consumption (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4834	Alcohol consumption	Alcohol consumption (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4835	Years of schooling	Years of schooling (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4836	Years of schooling	Years of schooling (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4837	Cognitive function	Cognitive function (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4838	Cognitive function	Cognitive function (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4839	Depressive symptoms	Depressive symptoms (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4840	Depressive symptoms	Depressive symptoms (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4841	HbA1c	HbA1c (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4842	HbA1c	HbA1c (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4843	HDL cholesterol	HDL cholesterol (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4844	HDL cholesterol	HDL cholesterol (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4845	LDL cholesterol	LDL cholesterol (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4846	LDL cholesterol	LDL cholesterol (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4847	Neuroticism	Neuroticism (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4848	Neuroticism	Neuroticism (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4849	Triglycerides	Triglycerides (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4850	Triglycerides	Triglycerides (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4851	Wellbeing	Wellbeing (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4852	Wellbeing	Wellbeing (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4853	Forced expiratory volume in 1-second	Forced expiratory volume in 1-second (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4854	Forced expiratory volume in 1-second	Forced expiratory volume in 1-second (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4855	FEV1/FVC	FEV1/FVC (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4856	FEV1/FVC	FEV1/FVC (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4859	Physical activity	Physical activity (sibling estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4860	Physical activity	Physical activity (population estimate)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4861	Chronotype	Chronotype (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4862	Chronotype	Chronotype (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4864	Total Testosterone	Total Testosterone (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4865	Total Testosterone	Total Testosterone (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4868	Bioavailable Testosterone	Bioavailable Testosterone (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4869	Bioavailable Testosterone	Bioavailable Testosterone (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4870	Sex hormone binding globulin (SHBG)	Sex hormone binding globulin (SHBG) (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4871	Sex hormone binding globulin (SHBG)	Sex hormone binding globulin (SHBG) (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4872	Oestradiol	Oestradiol (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4873	Oestradiol	Oestradiol (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4954	Lung cancer	Lung cancer (adjusted for chip)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4955	Lung cancer	Lung cancer (unadjusted for chip)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4964	Pan cancer	Pan cancer (excludes non-melanoma skin cancer)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-4966	Pan cancer	Pan cancer (includes non-melanoma skin cancer)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-5089	LDL cholesterol	LDL cholesterol (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-5106	Age at menarche	Age at menarche (excluding 23andMe)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-5120	Left ventricular ejection fraction	Left ventricular ejection fraction (females)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-5121	Left ventricular ejection fraction	Left ventricular ejection fraction (males)	legacy OpenGWAS metadata: sex and note	2026-12-29
+OGS-00011	ieu-b-5136	Age at menarche	Age at menarche (excluding 23andMe)	legacy OpenGWAS metadata: sex and note	2026-12-29
