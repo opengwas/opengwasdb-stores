@@ -1,6 +1,7 @@
 store_id: OGS-00013
 layout: dense
 completion_state: reference_completed
+release_revision: 2
 build:
   command: build-dense-vcf
   options:
@@ -12,9 +13,12 @@ build:
 complete:
   command: complete-dense
   options:
-    ld-panel: /data/opengwasdb/reference/hgdp1kgp-v2-cpra-afr-ld-00c20e1c/panel
-    ld-panel-id: OGL-00008
+    ld-panel: /data/opengwasdb/reference/OGL-00013/panel
+    ld-panel-id: OGL-00013
     ancestry: AFR
+    # 500 keeps nearly all the uncapped accuracy: r2 0.871 against 0.878 on this Store's own held-out
+    # associations, 0.687 on the panel before it (#665).
+    max-components: 500
     n-workers: 32
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
@@ -24,7 +28,7 @@ post:
   rho: true
   clumps: true
   ld_stores:
-    AFR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR-k10-genotype-0.3.0-c09582c3/hgdp1kgp-v2-AFR-k10.store
+    AFR: /data/opengwasdb/ld-stores/OGL-00002/hgdp1kgp-v2-AFR-k10.store
 indexed_subsets:
 - name: hm3
   resource_id: hapmap3-hg38
