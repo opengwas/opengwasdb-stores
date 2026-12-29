@@ -19,7 +19,7 @@ Generated master list of Store Releases in this registry.
 | `OGS-00012` | mvp-phs002453-eur | false | dense | reference_completed | validated | 0.4.0 | 1,669 | 0 | 25,835,069 | - | true | passed |
 | `OGS-00013` | mvp-phs002453-afr | false | dense | reference_completed | validated | 0.4.0 | 1,368 | 0 | 37,507,531 | - | true | passed |
 | `OGS-00014` | mvp-phs002453-amr | false | dense | reference_completed | validated | 0.4.0 | 1,053 | 0 | 27,668,927 | - | true | passed |
-| `OGS-00015` | mvp-phs002453-eas | false | dense | reference_completed | validated | 0.4.0 | 241 | 0 | 10,137,666 | - | true | passed |
+| `OGS-00015` | mvp-phs002453-eas | false | dense | reference_completed | validated | 0.4.0 | 241 | 0 | 10,076,985 | - | true | passed |
 | `OGS-00016` | mvp-phs002453-meta-observed-only | false | dense | observed_only | validated | 0.4.0 | 1,691 | 0 | 26,537,156 | - | true | passed |
 | `OGS-00017` | r13-full | false | dense | reference_completed | validated | 0.4.0 | 2,754 | 0 | 29,559,386 | - | true | passed |
 | `OGS-00022` | eur-hybrid-pilot-10-completed | true | hybrid | reference_completed | withdrawn | - | 9 | 1 | - | - | - | passed |
