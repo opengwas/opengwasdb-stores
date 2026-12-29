@@ -223,7 +223,7 @@ def same_but_build_workers(recorded: object, planned: list[str]) -> bool:
         return False
     if recorded == planned:
         return True
-    if recorded[1:2] != planned[1:2] or not set(planned[1:2]) & set(BUILD_COMMANDS):
+    if not set(planned[1:2]) & set(BUILD_COMMANDS):
         return False
     return _without_workers(recorded) == _without_workers(planned)
 

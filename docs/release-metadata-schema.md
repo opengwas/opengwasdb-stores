@@ -1033,7 +1033,7 @@ run stopped earlier leaves the bundle describing the release that serves.
 
 ## Increment Bundles
 
-A validated Reference-Completed Hybrid that completes its own Store may change
+A validated Reference-Completed Hybrid, or Dense Store of format 0.4.0, that completes its own Store may change
 its membership under the same Store id, as a new Store Release, through an
 **Increment Bundle** ([ADR 0045](adr/0045-increment-bundles-add-and-remove-analyses-under-one-store-id.md)).
 Each one is a directory `increments/<nnnn>/`, numbered from `0001` with no gaps:
@@ -1124,7 +1124,7 @@ candidate's `release.yaml` names the kept copy of its receipt.
 | `reason` | Yes | Why the increment is made. |
 | `created_at` | Yes | When it was emitted. |
 | `generator` | When it adds rows | `commands` that produced it, in order, and the generator's `version`. |
-| `source_snapshot` | When it adds rows | The frozen Source Inventory and resolution receipt its rows came from, as in `release.yaml`. A Shared Hybrid's increment from several Source Collections records instead `shared_policy_digest`, the digest of the policy every collection shares (`candidate_workflow.shared_policy_digest` of the bundle's own config), and `sources`, one entry per collection it takes rows from: `source_collection_id`, `inventory_snapshot_id`, `inventory_tsv_sha256`, `preflight_report`, `resolver_receipt`, `resolver_receipt_sha256`, `resolver` (`argv`, `settings_digest`, `settings_formula`), `collection_policy_digest` (its own tables and defaults, `candidate_workflow.collection_policy`), `redistribution` (`terms`, `url`, `read_on`, `status`) and `rows`. `bundle-check` refuses a missing or extra key, a repeated collection, a count `sidecars/source_collections.tsv` does not match, in a public Store terms that are not `permitted`, a `read_on` after the increment's `created_at`, a Shared Hybrid's increment that adds rows without `sources`, and `sources` in a bundle whose `release.yaml` declares no `shared_hybrid` (ADR 0046 §2, §6). |
+| `source_snapshot` | When it adds rows | The frozen Source Inventory and resolution receipt its rows came from, as in `release.yaml`. A Shared Hybrid's increment from several Source Collections records instead `shared_policy_digest`, the digest of the policy every collection shares (`candidate_workflow.shared_policy_digest` of the bundle's own config), and `sources`, one entry per collection it takes rows from: `source_collection_id`, `inventory_snapshot_id`, `inventory_tsv_sha256`, `preflight_report`, `resolver_receipt`, `resolver_receipt_sha256`, `resolver` (`argv`, `settings_digest`, `settings_formula`), `collection_policy_digest` (its own tables and defaults, `candidate_workflow.collection_policy`), `redistribution` (`terms`, `url`, `read_on`, `status`) and `rows`. `bundle-check` refuses a missing or extra key, a repeated collection, a count `sidecars/source_collections.tsv` does not match, in a public Store terms that are not `permitted`, a `read_on` after the increment's `created_at`, a Shared Hybrid's increment that adds rows without `sources`, and `sources` in a bundle whose `release.yaml` declares no `shared_hybrid` (ADR 0046 §2, §6). OGS-00009 is the one exception: it lists `sources`, without `shared_policy_digest`, and takes rows only from the data sets the owner named (ADR 0046, 29 December amendment). |
 | `resolver` | When generate-candidate wrote it | `argv`, `settings_digest`, `opengwasdb_version` and `opengwasdb_git_hash`, from the verified receipt's `resolver` block, with `settings_formula: 2` when the receipt's digest holds the settings only (ADR 0045, 27 December amendment). `build_review` is present when the build differs from the bundle receipt's: the review's `recorded` date and `sha256` in `docs/data/reviewed-resolvers.json` (over the review without its `confirmed` mark), and the `from` and `to` builds (`opengwasdb_version`, `opengwasdb_resolver_sha256`). `preflight_report` and `resolver_receipt` name kept copies under the Resolution Area's `evidence/<sha256><suffix>`, so a later resolve cannot change what the Increment recorded. An increment from several Source Collections records only `opengwasdb_version` and `opengwasdb_git_hash`, which every collection's receipt must share; each source's own `argv` and `settings_digest` are in its `source_snapshot.sources` entry. |
 | `selection` | When it adds rows | The roster its rows are reconciled to: `path`, `sha256` and `n`. |
 | `require_added` | No | Ids the increment must admit; ruling 6 names GCST90132314 for OGS-00011's first. |
@@ -1135,7 +1135,7 @@ candidate's `release.yaml` names the kept copy of its receipt.
 | `acceptance` | From `accepted` on | The owner's: `accepted_by`, `accepted_at`, `reviewed_analysis_ids` (exactly the increment's row ids and drop ids) and `content_sha256`. |
 | `accepted_warnings` | No | Each `{message, accepted_by, accepted_at}`: a validation warning the owner accepted by its exact text, after a refused publication. |
 | `corrections` | No; refused for now | A same-ID correction, each exactly `{analysis_id, outcome, reason}`, with `outcome` `imputation_corrected` or `study_count_n_excluded` (ADR 0045, 17 December amendment). The key's presence, with any value, fails `bundle-check` and the fold. Only `ogstores.correction.rehearse` reads it, in memory (#626). The third outcome, `effect_scale_corrected`, is never declared here: it is its own release (ADR 0046 §10), published by `publish-correction` from a table kept under the bundle's `corrections/`. |
-| `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. When its fold changed the bundle's generated not-imputed declaration, `not_imputed: {sha256_before, removed, sha256_after}` too: the binding it replaced, the named Analyses its drops took out, and the binding it left (`null` once the last name went). The register record's `increments` entry carries the same; see [Not-imputed table](spec/store-release-workflow.md#not-imputed-table) (#618). |
+| `published` | Exactly when `published` | Written by the route: `release_id`, `source_release_id`, `increment_release_id` (null for a drop-only splice), `source_fingerprint`, `published_at`, `archive`, and the `manifest_sha256` and `exclusions_sha256` of the `work/` files it wrote. When its fold changed the bundle's generated not-imputed declaration, `not_imputed: {sha256_before, removed, sha256_after}` too: the binding it replaced, the named Analyses its drops took out, and the binding it left (`null` once the last name went). The register record's `increments` entry carries the same; see [Not-imputed table](spec/store-release-workflow.md#not-imputed-table) (#618). For a Dense Store it also carries what the splice did on the Store's fixed Variant Axis (opengwasdb ADR 0125). An add gives `increment_rows` (each added Analysis's `rows_read` and `off_axis`, the rows whose variant has no row there), `release_note`, which sums them, and `eaf_baselines_filled`. A drop gives `n_rows_without_observation`, the variants no kept Analysis observed, and `n_empty_rows`, those that hold nothing at all. The Validation Record's and register record's `increments` entries carry the same. |
 
 ### An Increment's own `sidecars/not_imputed.json` and `sidecars/source_lifts.tsv`
 
@@ -1143,7 +1143,8 @@ candidate's `release.yaml` names the kept copy of its receipt.
 `release_policy.not_imputed` gives for the Analyses it builds, with their reasons. `bundle-check`
 refuses a name it does not build. Its plan passes the file to the completion as
 `--not-imputed`, in place of the parent's, and the fold adds the names to the bundle's table,
-adding `build.yaml`'s `not_imputed` binding where the bundle had none. The publication's
+adding `build.yaml`'s `not_imputed` binding where the bundle had none. A Dense bundle's Increment
+may carry none, because `complete-dense` takes no such table. The publication's
 not-imputed evidence then also carries `added`, and `sha256_before` is `null` where there was
 no table.
 
@@ -1210,6 +1211,12 @@ is written by hand to this table and attested by the owner (#619).
 | `variant_reference_sha256`, `reference_panel_sha256` | the owner's attested digests, with explicit null for an input absent from the Build |
 | `ld_panel_digest` | published Completion provenance checked against the recorded panel and ancestry |
 
+**A Dense Store's record** also omits `source_assembly`, `variant_reference_sha256` and
+`reference_panel_sha256`, and is refused with any of them: its Increment is placed on the Store's own
+Variant Axis, whatever its sources' assembly (opengwasdb ADR 0125 §5). `dbsnp_inputs` is then the one
+fact the release itself may not record. Each subset's `overflow_only` is `refuse`: a Dense Store has no
+Overflow.
+
 The 0.4.0 record omits `rsid_conflict_policy`. It keeps the Registry's
 `indexed_subsets`, owner and evidence fields. Pass `--reference-evidence`
 to identify the frozen build evidence or explicit owner attestation for
@@ -1222,7 +1229,7 @@ covers the attestation bytes, and the record must be a regular file.
 
 `bundle.check` (and so `pixi run bundle-check` and the emit) holds every
 increment to ADR 0045 §4: the declaration's keys, numbering and status; at most
-one open increment, on a validated Reference-Completed Hybrid; with the previous
+one open increment, on a validated Reference-Completed Hybrid or 0.4.0 Dense bundle; with the previous
 bundle given, a legal transition for each increment and none removed; at least
 one row in its `analyses.tsv`, in the bundle's columns, passing the bundle's
 Analysis and Quality Check rules, with strictly read `exclude_from_build` flags

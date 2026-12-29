@@ -461,6 +461,7 @@ class TestDenseIncrementPlan(unittest.TestCase):
         for phase in ("build", "complete"):
             recipe[phase]["options"].update({"byte-genome": str(self.genome), "dbsnp": str(self.dbsnp)})
         recipe["build"]["options"].update({"variant-reference": str(self.root / "axis.txt"), "n-workers": 16})
+        recipe["build"]["variant_reference"] = {"output": str(self.root / "axis.txt")}  # extracted before the build
         recipe["complete"]["options"]["ld-panel"] = str(self.panel)
         recipe["post"].update({"clumps": True, "ld_stores": {"EUR": str(self.ld["ordinary"])},
                                "ld_stores_y": {"EUR": str(self.ld["y"])}, "ld_stores_mt": {"EUR": str(self.ld["mt"])}})
