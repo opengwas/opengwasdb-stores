@@ -1009,7 +1009,18 @@ RESCALE_TABLE_COLUMNS: tuple[str, ...] = (
 #: (engine `effect_rescale.SOURCE_UNIT`, `UNIT_TABLE_COLUMNS`).
 SOURCE_UNIT: str = "source_unit"
 RESCALE_UNIT_TABLE_COLUMNS: tuple[str, ...] = (*RESCALE_TABLE_COLUMNS, SOURCE_UNIT)
-_RESCALE_BASES: frozenset[str] = frozenset({"undo_sd", "linear_0_1", "label_only", "divide_sd"})
+#: The column a table with a `correct_sd` row adds after those: why the Analysis's stored N, not its recorded
+#: total, is the study's (engine `effect_rescale.STORED_N_EVIDENCE`); and after it, optionally, the one N a
+#: reviewer typed for an Analysis whose per-variant N the release keeps none of (engine `TYPED_N`).
+STORED_N_EVIDENCE: str = "stored_n_evidence"
+TYPED_N: str = "n"
+#: Every header the engine reads (engine `effect_rescale._TABLE_HEADERS`).
+RESCALE_TABLE_HEADERS: tuple[tuple[str, ...], ...] = (
+    RESCALE_TABLE_COLUMNS, RESCALE_UNIT_TABLE_COLUMNS,
+    (*RESCALE_TABLE_COLUMNS, STORED_N_EVIDENCE), (*RESCALE_UNIT_TABLE_COLUMNS, STORED_N_EVIDENCE),
+    (*RESCALE_TABLE_COLUMNS, STORED_N_EVIDENCE, TYPED_N), (*RESCALE_UNIT_TABLE_COLUMNS, STORED_N_EVIDENCE, TYPED_N),
+)
+_RESCALE_BASES: frozenset[str] = frozenset({"undo_sd", "linear_0_1", "label_only", "divide_sd", "correct_sd"})
 _RESCALE_LINE_KEYS: frozenset[str] = frozenset({
     "analysis_id", "basis", "factor", "from", "to", "source", "reason", "opengwasdb_version", "at",
 })
@@ -1019,11 +1030,36 @@ IMPLIED_SD: str = "implied_sd"
 _IMPLIED_KEYS: frozenset[str] = frozenset({"sd", "dispersion", "cells"})
 #: The fewest cells the engine takes an implied SD from (engine `effect_rescale.MIN_IMPLIED_CELLS`).
 MIN_IMPLIED_CELLS: int = 100
+#: On a `correct_sd` line: the same cells measured at the Analysis's recorded `sample_size`, and every usable cell
+#: of the same windows, of any frequency, at its own N (engine `IMPLIED_AT_KEY`, `IMPLIED_ALL_KEY`). Its
+#: `implied_sd` carries the stored N it used (`n`: least, median, most) and the frequency floor (`maf_min`).
+IMPLIED_AT: str = "implied_sd_at_sample_size"
+IMPLIED_ALL: str = "implied_sd_all_frequencies"
+_STORED_N_KEYS: frozenset[str] = frozenset({"min", "median", "max"})
+_CORRECT_SD_KEYS: frozenset[str] = frozenset({IMPLIED_SD, IMPLIED_AT, IMPLIED_ALL, STORED_N_EVIDENCE})
+#: The SD a `correct_sd` Analysis was divided by: one a build estimated from its source's frequencies, the only
+#: kind the engine corrects so (engine `effect_rescale._no_stored_n`).
+CORRECT_SD_METHOD: str = "estimated_from_source_maf"
+#: On a `correct_sd` line of an Analysis whose frequencies are a panel's (engine ADR 0122 decision 28): the panel
+#: the release was completed on (`ld_panel_id`, `ancestry`), and `implied_sd` in each minor allele frequency band
+#: with the limit each band's SD was held to (engine `PANEL_KEY`, `BANDS_KEY`, `FREQUENCY_BANDS`). Its SD was one a
+#: build estimated from those frequencies (`PANEL_SD_METHOD`), and stays so.
+FREQUENCY_PANEL: str = "frequency_panel"
+IMPLIED_BY_FREQUENCY: str = "implied_sd_by_frequency"
+_PANEL_KEYS: frozenset[str] = frozenset({"ld_panel_id", "ancestry"})
+_BAND_KEYS: frozenset[str] = frozenset({"maf_min", "maf_max", "sd", "dispersion", "cells", "n"})
+FREQUENCY_BANDS: tuple[tuple[float, float], ...] = ((0.1, 0.2), (0.2, 0.3), (0.3, 0.4), (0.4, 0.5))
+PANEL_SD_METHOD: str = "estimated_from_reference_maf"
+#: The scale columns a `correct_sd` line changes: the SD, and its dispersion (engine `_corrected_columns`).
+_CORRECTED_COLUMNS: frozenset[str] = frozenset({"original_sd", "original_sd_dispersion"})
+_WHOLE = re.compile(r"[1-9][0-9]*")
 #: The keys a line holds beyond `_RESCALE_LINE_KEYS`, by basis: the three shapes the engine writes, a bare line,
 #: a `linear_0_1` line whose guard read the cells, and a `divide_sd` line (engine `effect_rescale._EXTRA_KEYS`).
 _EXTRA_LINE_KEYS: Mapping[str, frozenset[frozenset[str]]] = {
     "linear_0_1": frozenset({frozenset(), frozenset({IMPLIED_SD})}),
     "divide_sd": frozenset({frozenset({IMPLIED_SD, SOURCE_UNIT})}),
+    "correct_sd": frozenset(_CORRECT_SD_KEYS | typed | panel for typed in (frozenset(), frozenset({TYPED_N}))
+                            for panel in (frozenset(), frozenset({FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY}))),
 }
 #: A `source_unit` that says the trait was standardised already (engine `effect_rescale._SAYS_STANDARDISED`).
 _SAYS_STANDARDISED = re.compile(
@@ -1180,13 +1216,14 @@ def rescale_table(table: File) -> dict[str, dict[str, str]]:
     except UnicodeDecodeError as exc:
         raise CorrectionReviewRefused(f"the table {table.path} is not UTF-8: {exc}") from exc
     reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
-    if tuple(reader.fieldnames or ()) not in (RESCALE_TABLE_COLUMNS, RESCALE_UNIT_TABLE_COLUMNS):
+    if tuple(reader.fieldnames or ()) not in RESCALE_TABLE_HEADERS:
         raise CorrectionReviewRefused(
             f"the table {table.path} has columns {reader.fieldnames}, not {list(RESCALE_TABLE_COLUMNS)}, then "
-            f"optionally {SOURCE_UNIT}")
+            f"optionally {SOURCE_UNIT}, then optionally {STORED_N_EVIDENCE} and after it {TYPED_N}")
     rows: dict[str, dict[str, str]] = {}
     for row in reader:
-        values = {SOURCE_UNIT: "", **{key: (value or "").strip() for key, value in row.items()}}
+        values = {SOURCE_UNIT: "", STORED_N_EVIDENCE: "", TYPED_N: "",
+                  **{key: (value or "").strip() for key, value in row.items()}}
         if not values["analysis_id"] or values["analysis_id"] in rows:
             raise CorrectionReviewRefused(f"the table {table.path} has a blank id or names {values['analysis_id']!r} twice")
         rows[values["analysis_id"]] = values
@@ -1214,8 +1251,8 @@ class RescaleReview:
         order = {aid: i for i, aid in enumerate(self.map)}
         return [{"analysis_id": aid, "basis": line["basis"], "factor": float(line["factor"]),
                  "from": dict(line["from"]), "to": dict(line["to"]),
-                 **{key: (dict(line[key]) if key == IMPLIED_SD else line[key])
-                    for key in (IMPLIED_SD, SOURCE_UNIT) if key in line}}
+                 **{key: (dict(line[key]) if isinstance(line[key], Mapping) else line[key])
+                    for key in _MEASURED_KEYS if key in line}}
                 for aid, line in sorted(self.lines.items(), key=lambda item: order[item[0]])]
 
     def divided(self) -> list[str]:
@@ -1223,30 +1260,28 @@ class RescaleReview:
         return [item["analysis_id"] for item in self.summary() if item["basis"] == "divide_sd"]
 
 
+#: Every key a line may hold beyond `_RESCALE_LINE_KEYS`, in the order a review's summary keeps them.
+_MEASURED_KEYS: tuple[str, ...] = (IMPLIED_SD, IMPLIED_AT, IMPLIED_ALL, SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N,
+                                   FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY)
+
+
 def _rescale_line_problems(line: Any) -> list[str]:
     """Why `line` is not one `rescale-effects` writes; empty when it is (engine `effect_rescale._is_line`).
 
-    Three shapes and no other: a bare line; a `linear_0_1` line whose guard read the cells, with
-    `implied_sd`; a `divide_sd` line, with `implied_sd` and the `source_unit` its table stated.
+    Four shapes and no other: a bare line; a `linear_0_1` line whose guard read the cells, with
+    `implied_sd`; a `divide_sd` line, with `implied_sd` and the `source_unit` its table stated; a
+    `correct_sd` line, whose `implied_sd` carries the stored N it used and its frequency floor, with
+    the same cells at the recorded `sample_size`, every frequency's cells, the `stored_n_evidence`
+    its table stated, the `n` it typed where it typed one, and, where its frequencies are a panel's,
+    the panel and `implied_sd` by frequency band.
     """
     if not isinstance(line, Mapping) or not _RESCALE_LINE_KEYS <= set(line):
         return [f"{line!r:.160} is not a line {RESCALE_COMMAND} writes, with at least {sorted(_RESCALE_LINE_KEYS)}"]
     extra = frozenset(line) - _RESCALE_LINE_KEYS
     allowed = _EXTRA_LINE_KEYS.get(str(line["basis"]), frozenset({frozenset()}))
     if extra not in allowed:
-        unknown = sorted(extra - {IMPLIED_SD, SOURCE_UNIT})
-        if unknown:
-            return [f"{line!r:.160} is not a line {RESCALE_COMMAND} writes: it adds {unknown}"]
-        if line["basis"] == "divide_sd":
-            return [f"divide_sd needs implied_sd and source_unit, and the line holds {sorted(extra) or 'neither'}"]
-        if SOURCE_UNIT in extra:
-            return [f"source_unit is stated for divide_sd only, not {line['basis']!r}"]
-        return [f"implied_sd is stated for linear_0_1 and divide_sd only, not {line['basis']!r}"]
-    problems: list[str] = []
-    if IMPLIED_SD in extra:
-        problems += _implied_problems(line[IMPLIED_SD])
-    if SOURCE_UNIT in extra:
-        problems += _unit_problems(line[SOURCE_UNIT])
+        return [_shape_problem(line, extra)]
+    problems = _extra_problems(line, extra)
     factor = line["factor"]
     if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not 0 < factor < float("inf"):
         problems.append(f"its factor {factor!r} is not a positive finite number")
@@ -1262,23 +1297,185 @@ def _rescale_line_problems(line: Any) -> list[str]:
             problems.append(f"its {key} is {line[key]!r}, not a non-empty string")
     if line["basis"] == "divide_sd" and not problems:
         problems += _divided_problems(line)
+    if line["basis"] == "correct_sd" and not problems:
+        problems += _corrected_problems(line)
     return problems
 
 
-def _implied_problems(implied: Any) -> list[str]:
-    """Why `implied` is not the engine's `implied_sd`: `sd` finite and positive, `dispersion` finite and not
-    negative, `cells` a whole number of at least `MIN_IMPLIED_CELLS` (engine `effect_rescale._is_implied`)."""
-    if not isinstance(implied, Mapping) or set(implied) != _IMPLIED_KEYS:
-        return [f"implied_sd is not {{{', '.join(sorted(_IMPLIED_KEYS))}}}: {implied!r:.120}"]
+def _shape_problem(line: Mapping[str, Any], extra: frozenset[str]) -> str:
+    """Why a line's keys beyond the bare line's are not its basis's."""
+    basis = line["basis"]
+    unknown = sorted(extra - set(_MEASURED_KEYS))
+    if unknown:
+        return f"{line!r:.160} is not a line {RESCALE_COMMAND} writes: it adds {unknown}"
+    if basis == "divide_sd":
+        return f"divide_sd needs implied_sd and source_unit, and the line holds {sorted(extra) or 'neither'}"
+    if basis == "correct_sd":
+        return (f"correct_sd needs {sorted(_CORRECT_SD_KEYS)}, {TYPED_N} where its table typed one, and "
+                f"{FREQUENCY_PANEL} with {IMPLIED_BY_FREQUENCY} together where its frequencies are a panel's, and the "
+                f"line holds {sorted(extra) or 'none of them'}")
+    only_correcting = {IMPLIED_AT, IMPLIED_ALL, STORED_N_EVIDENCE, TYPED_N, FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY}
+    if extra & only_correcting:
+        return f"{sorted(extra & only_correcting)} are stated for correct_sd only, not {basis!r}"
+    if SOURCE_UNIT in extra:
+        return f"source_unit is stated for divide_sd only, not {basis!r}"
+    return f"implied_sd is stated for linear_0_1, divide_sd and correct_sd only, not {basis!r}"
+
+
+def _extra_problems(line: Mapping[str, Any], extra: frozenset[str]) -> list[str]:
+    """Why what a line holds beyond the bare line's is not what the engine writes there."""
+    correcting = line["basis"] == "correct_sd"
+    problems: list[str] = []
+    if IMPLIED_SD in extra:
+        problems += _implied_problems(line[IMPLIED_SD], with_n=correcting, floored=correcting)
+    if IMPLIED_AT in extra:
+        problems += _implied_problems(line[IMPLIED_AT], key=IMPLIED_AT)
+    if IMPLIED_ALL in extra:
+        problems += _implied_problems(line[IMPLIED_ALL], key=IMPLIED_ALL, with_n=True)
+    if SOURCE_UNIT in extra:
+        problems += _unit_problems(line[SOURCE_UNIT])
+    if STORED_N_EVIDENCE in extra:
+        evidence = line[STORED_N_EVIDENCE]
+        if not isinstance(evidence, str) or not evidence.strip():
+            problems.append(f"{STORED_N_EVIDENCE} is {evidence!r:.80}, not the evidence its table stated")
+    if TYPED_N in extra and not (isinstance(line[TYPED_N], str) and _WHOLE.fullmatch(line[TYPED_N])):
+        problems.append(f"its {TYPED_N} {line[TYPED_N]!r:.40} is not a whole number of people as the table typed it")
+    if FREQUENCY_PANEL in extra:
+        problems += _panel_problems(line[FREQUENCY_PANEL], line.get(STORED_N_EVIDENCE))
+    if IMPLIED_BY_FREQUENCY in extra:
+        problems += _bands_problems(line[IMPLIED_BY_FREQUENCY])
+    if correcting and not problems:
+        problems += _agreement_problems(line)
+    return problems
+
+
+def _agreement_problems(line: Mapping[str, Any]) -> list[str]:
+    """Where a `correct_sd` line's measurements are not of one sample (engine `effect_rescale._measurements_agree`):
+    every frequency's cells at least the floored ones, and, where it typed an N, both measured by it alone."""
+    implied, every = line[IMPLIED_SD], line[IMPLIED_ALL]
+    found: list[str] = []
+    if every["cells"] < implied["cells"]:
+        found.append(f"{IMPLIED_ALL} has {every['cells']} cells, fewer than the {implied['cells']} above its floor")
+    if TYPED_N in line:
+        typed = int(line[TYPED_N])
+        alone = {"min": typed, "median": float(typed), "max": typed}
+        if implied["n"] != alone or every["n"] != alone:
+            found.append(f"its {TYPED_N} {typed} is not the one N its measurements used: {implied['n']}, {every['n']}")
+    if IMPLIED_BY_FREQUENCY in line:
+        found += _flat_problems(line[IMPLIED_BY_FREQUENCY], implied)
+    return found
+
+
+def _panel_problems(panel: Any, evidence: Any) -> list[str]:
+    """Why `panel` is not the one a `correct_sd` line names: its `ld_panel_id` and `ancestry`, each a string,
+    both named by the evidence its table stated (engine `effect_rescale._no_panel`)."""
+    if not isinstance(panel, Mapping) or set(panel) != _PANEL_KEYS or not all(
+            isinstance(panel[key], str) and panel[key] for key in _PANEL_KEYS):
+        return [f"{FREQUENCY_PANEL} is not {{ancestry, ld_panel_id}}, each a string: {panel!r:.120}"]
+    text = evidence if isinstance(evidence, str) else ""
+    unnamed = [what for what in (panel["ld_panel_id"], panel["ancestry"])
+               if not re.search(rf"(?<!\w){re.escape(what)}(?!\w)", text, re.IGNORECASE)]
+    return [f"its {STORED_N_EVIDENCE} does not name {' and '.join(unnamed)}, the panel whose frequencies it was "
+            "measured from"] if unnamed else []
+
+
+def _bands_problems(bands: Any) -> list[str]:
+    """Why `bands` is not `implied_sd` by frequency band: one measurement at each cell's own N in each of the
+    `FREQUENCY_BANDS`, in order, and `within`, the limit they were held to (engine `effect_rescale._is_bands`)."""
+    if not isinstance(bands, Mapping) or set(bands) != {"bands", "within"}:
+        return [f"{IMPLIED_BY_FREQUENCY} is not {{bands, within}}: {bands!r:.120}"]
+    within, measured = bands["within"], bands["bands"]
+    found = [] if type(within) is float and 0 < within < 1 else [
+        f"{IMPLIED_BY_FREQUENCY}.within {within!r} is not a limit between 0 and 1"]
+    if not isinstance(measured, list) or len(measured) != len(FREQUENCY_BANDS):
+        return [*found, f"{IMPLIED_BY_FREQUENCY}.bands is not one measurement in each of {list(FREQUENCY_BANDS)}"]
+    for band, edges in zip(measured, FREQUENCY_BANDS, strict=True):
+        key = f"{IMPLIED_BY_FREQUENCY} {edges[0]}-{edges[1]}"
+        if not isinstance(band, Mapping) or set(band) != _BAND_KEYS or (band["maf_min"], band["maf_max"]) != edges:
+            found.append(f"{key} is not {{{', '.join(sorted(_BAND_KEYS))}}} between {edges}: {band!r:.120}")
+        else:
+            found += _implied_problems({k: band[k] for k in _BAND_KEYS - {"maf_min", "maf_max"}}, key=key,
+                                       with_n=True)
+    return found
+
+
+def _flat_problems(bands: Mapping[str, Any], implied: Mapping[str, Any]) -> list[str]:
+    """Where a panel line's bands do not divide `implied_sd`'s cells, or a band's SD is past the limit recorded
+    (engine `effect_rescale._flat`)."""
+    found = []
+    cells = sum(band["cells"] for band in bands["bands"])
+    if cells != implied["cells"]:
+        found.append(f"{IMPLIED_BY_FREQUENCY} holds {cells} cells, not the {implied['cells']} of {IMPLIED_SD}")
+    found += [f"{IMPLIED_BY_FREQUENCY}'s SD {band['sd']!r} between {band['maf_min']} and {band['maf_max']} is not "
+              f"within {bands['within']:.0%} of {implied['sd']!r}" for band in bands["bands"]
+              if not abs(band["sd"] / implied["sd"] - 1.0) <= bands["within"]]
+    return found
+
+
+def _corrected_problems(line: Mapping[str, Any]) -> list[str]:
+    """Where a `correct_sd` line's columns are not those of a build that estimated the SD at each variant's own N:
+    an SD a build estimated from the source's frequencies before (`CORRECT_SD_METHOD`), and after it that SD times
+    the implied one as `analyses.tsv` holds it (six significant figures), the factor exactly the old over the new,
+    the dispersion the old SD times the measurement's, and every other scale column as it was."""
+    before, after, implied, aid = line["from"], line["to"], line[IMPLIED_SD], line["analysis_id"]
+    found = [f"{aid}: correct_sd changes only {sorted(_CORRECTED_COLUMNS)}, and its {column} goes from "
+             f"{before[column]!r} to {after[column]!r}"
+             for column in EFFECT_SCALE_COLUMNS if column not in _CORRECTED_COLUMNS and before[column] != after[column]]
+    method = PANEL_SD_METHOD if FREQUENCY_PANEL in line else CORRECT_SD_METHOD
+    if before["original_sd_method"] != method or before["stored_effect_scale"] != "sd":
+        whose = "a panel's" if FREQUENCY_PANEL in line else "the source's"
+        found.append(f"{aid}: correct_sd corrects an SD estimated from {whose} frequencies ({method!r}) of an 'sd' "
+                     f"Analysis, not a {before['stored_effect_scale']!r} one with {before['original_sd_method']!r}")
+    try:
+        divided_by = float(before["original_sd"])
+    except ValueError:
+        divided_by = math.nan
+    if found or not (math.isfinite(divided_by) and divided_by > 0):
+        return found or [f"{aid}: correct_sd's original_sd {before['original_sd']!r} is no SD it was divided by"]
+    sd_text, dispersion_text = f"{divided_by * implied['sd']:.6g}", f"{divided_by * implied['dispersion']:.6g}"
+    if after["original_sd"] != sd_text:
+        found.append(f"{aid}: correct_sd records original_sd {sd_text!r}, {before['original_sd']} times the implied "
+                     f"SD {implied['sd']!r}, not {after['original_sd']!r}")
+    elif not math.isclose(line["factor"], divided_by / float(sd_text), rel_tol=1e-12):
+        found.append(f"{aid}: correct_sd's factor {line['factor']!r} is not {before['original_sd']} over {sd_text}")
+    if after["original_sd_dispersion"] != dispersion_text:
+        found.append(f"{aid}: correct_sd records original_sd_dispersion {dispersion_text!r}, not "
+                     f"{after['original_sd_dispersion']!r}")
+    return found
+
+
+def _implied_problems(implied: Any, *, key: str = IMPLIED_SD, with_n: bool = False, floored: bool = False
+                      ) -> list[str]:
+    """Why `implied` is not the engine's measurement at `key`: `sd` finite and positive, `dispersion` finite and
+    not negative, `cells` a whole number of at least `MIN_IMPLIED_CELLS` (engine `effect_rescale._is_implied`);
+    `with_n`, the stored N it used, whole least and most and a median between (`_is_stored_n`); `floored`, the
+    least minor allele frequency its cells kept to, above 0 and at most 0.5 (`_is_implied_at_own_n`)."""
+    keys = _IMPLIED_KEYS | ({"n"} if with_n else set()) | ({"maf_min"} if floored else set())
+    if not isinstance(implied, Mapping) or set(implied) != keys:
+        return [f"{key} is not {{{', '.join(sorted(keys))}}}: {implied!r:.120}"]
     found: list[str] = []
     sd, dispersion, cells = implied["sd"], implied["dispersion"], implied["cells"]
     if type(sd) is not float or not 0 < sd < math.inf:
-        found.append(f"implied_sd.sd {sd!r} is not a finite positive number")
+        found.append(f"{key}.sd {sd!r} is not a finite positive number")
     if type(dispersion) is not float or not 0 <= dispersion < math.inf:
-        found.append(f"implied_sd.dispersion {dispersion!r} is not a finite number of at least 0")
+        found.append(f"{key}.dispersion {dispersion!r} is not a finite number of at least 0")
     if type(cells) is not int or cells < MIN_IMPLIED_CELLS:
-        found.append(f"implied_sd.cells {cells!r} is not a whole number of at least {MIN_IMPLIED_CELLS}")
+        found.append(f"{key}.cells {cells!r} is not a whole number of at least {MIN_IMPLIED_CELLS}")
+    if with_n:
+        found += _stored_n_problems(implied["n"], key)
+    if floored and not (type(implied["maf_min"]) is float and 0 < implied["maf_min"] <= 0.5):
+        found.append(f"{key}.maf_min {implied['maf_min']!r} is not a minor allele frequency above 0 and at most 0.5")
     return found
+
+
+def _stored_n_problems(n: Any, key: str) -> list[str]:
+    """Why `n` is not the stored N a measurement used: whole least and most, a median between them."""
+    if not isinstance(n, Mapping) or set(n) != _STORED_N_KEYS:
+        return [f"{key}.n is not {{max, median, min}}: {n!r:.80}"]
+    least, median, most = n["min"], n["median"], n["max"]
+    if type(least) is not int or type(most) is not int or type(median) is not float or not 1 <= least <= median <= most:
+        return [f"{key}.n {dict(n)} is not whole least and most N with a median between them"]
+    return []
 
 
 def _unit_problems(unit: Any) -> list[str]:
@@ -1347,7 +1544,8 @@ def rescale_lines(candidate: Mapping[str, Any], parent: Mapping[str, Any]) -> li
 
 def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str, Mapping[str, str]]) -> list[str]:
     """Where the engine's new lines and the accepted table disagree: the ids, and each line's basis, target
-    scale, counts, source and reason. A blank count in the table is the one the release already held."""
+    scale, counts, source and reason, the `source_unit` and `stored_n_evidence` it stated and the `n` it typed.
+    A blank count in the table is the one the release already held."""
     named = Counter(str(line["analysis_id"]) for line in lines)
     found = [f"the engine's record names {aid} {n} times in one run" for aid, n in sorted(named.items()) if n > 1]
     extra, absent = sorted(set(named) - set(table)), sorted(set(table) - set(named))
@@ -1368,6 +1566,8 @@ def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str
             "source": (line["source"], row["source"]),
             "reason": (line["reason"], row["reason"]),
             SOURCE_UNIT: (line.get(SOURCE_UNIT, ""), row.get(SOURCE_UNIT, "")),
+            STORED_N_EVIDENCE: (line.get(STORED_N_EVIDENCE, ""), row.get(STORED_N_EVIDENCE, "")),
+            TYPED_N: (line.get(TYPED_N, ""), row.get(TYPED_N, "")),
         }
         found += [f"{aid}: the engine's record has {field} {recorded!r}, the accepted table {accepted!r}"
                   for field, (recorded, accepted) in expected.items() if recorded != accepted]
@@ -1448,6 +1648,7 @@ def review_rescale(acceptance: RescaleAcceptance, table: File, *, live: Path, st
         raise CorrectionReviewRefused("; ".join(found))
     lines = rescale_lines(candidate, parent)
     found += rescale_record_errors(lines, accepted)
+    found += _panel_release_errors(lines, candidate)
     unheld = sorted(set(accepted) - set(ids))
     if unheld:
         found.append(f"the accepted table names {unheld[:10]}, which the live Store does not hold")
@@ -1462,6 +1663,17 @@ def review_rescale(acceptance: RescaleAcceptance, table: File, *, live: Path, st
     return RescaleReview(candidate=candidate, identity=acceptance.candidate.identity(), map=ids,
                          infos={"parent": parent, "candidate": candidate},
                          lines={str(line["analysis_id"]): line for line in lines})
+
+
+def _panel_release_errors(lines: Sequence[Mapping[str, Any]], candidate: Mapping[str, Any]) -> list[str]:
+    """Each panel a `correct_sd` line names is the one the release records it was completed on
+    (`provenance.completion`'s `ld_panel_id` and `ancestry`): the panel whose frequencies a build gives a study
+    that reported none (engine ADR 0122 decision 28)."""
+    completion = (candidate.get("provenance") or {}).get("completion") or {}
+    recorded = {key: completion.get(key) for key in sorted(_PANEL_KEYS)}
+    return [f"{line['analysis_id']}: its {FREQUENCY_PANEL} {dict(line[FREQUENCY_PANEL])} is not the panel the "
+            f"release was completed on, {recorded}" for line in lines
+            if FREQUENCY_PANEL in line and dict(line[FREQUENCY_PANEL]) != recorded]
 
 
 def divided_erratum_errors(erratum: str, divided: Sequence[str]) -> list[str]:
@@ -2163,5 +2375,7 @@ __all__ = [
     "inventory", "inventory_errors", "read_back", "rescale_lines", "rescale_record_errors", "rescale_row_errors",
     "rescale_table", "rescale_writes", "rescaled_bundle_text", "rescaled_columns", "review_rescale",
     "DIVIDE_SD_METHOD", "DIVIDE_SD_WORDS", "IMPLIED_SD", "SOURCE_UNIT", "divided_erratum_errors",
+    "CORRECT_SD_METHOD", "FREQUENCY_BANDS", "FREQUENCY_PANEL", "IMPLIED_ALL", "IMPLIED_AT", "IMPLIED_BY_FREQUENCY",
+    "PANEL_SD_METHOD", "RESCALE_TABLE_HEADERS", "STORED_N_EVIDENCE", "TYPED_N",
     "RESIDUAL_READ_BACK_RTOL", "read_back_rtol",
 ]

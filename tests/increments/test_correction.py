@@ -1865,6 +1865,43 @@ DIVIDE_ROW = {"analysis_id": "A1", "basis": "divide_sd", "stored_effect_scale": 
               "source": "UK Biobank Showcase", "reason": "ordered codes labelled SD", "source_unit": UNIT}
 DIVIDE_ERRATUM = ("A1 held ordered category codes labelled SD units; it is now per SD, estimated from the study's SEs, "
                   "of the trait in its own coding.")
+#: A1 as OGS-00011's 112 were (engine ADR 0122, decisions 21-27): its SD estimated at a `sample_size` its file's
+#: per-variant N contradict. `correct_sd` measured 0.4 at each cell's own N, above a 10% frequency floor, so its SD
+#: becomes 2.5 x 0.4 = 1 and its factor 2.5; the line records the same cells at the recorded N, every frequency's
+#: cells, the table's evidence and, where the table typed one N, that N.
+EVIDENCE = "n is 4,169 on most rows, against a recorded total of 4,180; the SEs give 1.00 at the file's n"
+STORED_N = {"min": 1842, "median": 4169.0, "max": 4180}
+CORRECT_AFTER = {**A1_BEFORE, "original_sd": "1", "original_sd_dispersion": "0.00125"}
+CORRECT_LINE = {"analysis_id": "A1", "basis": "correct_sd", "factor": 2.5, "from": dict(A1_BEFORE),
+                "to": dict(CORRECT_AFTER), "source": "opengwasdb-stores#647", "reason": "SD estimated at the wrong N",
+                "opengwasdb_version": "0.48.0", "at": "2026-12-28T12:00:00+00:00",
+                "implied_sd": {**IMPLIED, "n": dict(STORED_N), "maf_min": 0.1},
+                "implied_sd_at_sample_size": {"sd": 0.39, "dispersion": 0.0006, "cells": 20000},
+                "implied_sd_all_frequencies": {"sd": 0.41, "dispersion": 0.0007, "cells": 36323, "n": dict(STORED_N)},
+                "stored_n_evidence": EVIDENCE}
+CORRECT_ROW = {"analysis_id": "A1", "basis": "correct_sd", "stored_effect_scale": "sd", "n_cases": "", "n_controls": "",
+               "source": "opengwasdb-stores#647", "reason": "SD estimated at the wrong N", "stored_n_evidence": EVIDENCE}
+#: The same measured at one N the table typed (decision 26): every cell at 5,000.
+TYPED = {"min": 5000, "median": 5000.0, "max": 5000}
+TYPED_LINE = {**CORRECT_LINE, "implied_sd": {**CORRECT_LINE["implied_sd"], "n": dict(TYPED)},
+              "implied_sd_all_frequencies": {**CORRECT_LINE["implied_sd_all_frequencies"], "n": dict(TYPED)},
+              "n": "5000"}
+TYPED_ROW = {**CORRECT_ROW, "n": "5000"}
+#: The same where A1's frequencies are the EUR completion panel's, its SD estimated from them (decision 28): the line
+#: names the panel and holds implied_sd in four frequency bands, each within 2% of it, together its 20,000 cells.
+PANEL = {"ld_panel_id": "OGL-00007", "ancestry": "EUR"}
+PANEL_EVIDENCE = EVIDENCE + "; its frequencies are OGL-00007's, the EUR panel, as A1 is EUR"
+PANEL_BEFORE = {**A1_BEFORE, "original_sd_method": "estimated_from_reference_maf"}
+BANDS = {"bands": [{"maf_min": low, "maf_max": high, "sd": sd, "dispersion": 0.0005, "cells": cells,
+                    "n": dict(STORED_N)}
+                   for (low, high), sd, cells in zip(((0.1, 0.2), (0.2, 0.3), (0.3, 0.4), (0.4, 0.5)),
+                                                     (0.402, 0.399, 0.4, 0.398), (8000, 5000, 4000, 3000))],
+         "within": 0.02}
+PANEL_LINE = {**CORRECT_LINE, "from": dict(PANEL_BEFORE), "to": {**CORRECT_AFTER, "original_sd_method":
+                                                                 "estimated_from_reference_maf"},
+              "stored_n_evidence": PANEL_EVIDENCE, "frequency_panel": dict(PANEL),
+              "implied_sd_by_frequency": BANDS}
+PANEL_ROW = {**CORRECT_ROW, "stored_n_evidence": PANEL_EVIDENCE}
 
 
 #: Where the fixture Store keeps each copy of its SEs, as the engine lays a Hybrid out: the Dense plane, the
@@ -2072,8 +2109,10 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
               parent_subset: list[tuple[int, int, float, float, float]] = PARENT_SUBSET,
               parent_state: str = "reference_completed", candidate_state: str = "reference_completed",
               after_copy: Any = None, drop: tuple[str, ...] = (),
-              provenance: dict[str, Any] | None = None, accept: dict[str, Any] | None = None) -> None:
-        """Write both releases, the bundle's table and the acceptance; each keyword breaks one thing."""
+              provenance: dict[str, Any] | None = None, accept: dict[str, Any] | None = None,
+              shared: dict[str, Any] | None = None) -> None:
+        """Write both releases, the bundle's table and the acceptance; each keyword breaks one thing, but `shared`,
+        provenance both releases hold."""
         import hashlib
         import json
         parent_lineage = [{"tool": "opengwasdb complete-hybrid", "source_release_id": "OGS-00091",
@@ -2081,7 +2120,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         parent_rows = [store_row("A1", 0, **{k: v for k, v in self.A1_FROM.items() if k != "original_sd_dispersion"}),
                        store_row("A2", 1, **A2_STORE)]
         self.write_store(self.live, PARENT_ID, parent_rows, STORE_COLUMNS, parent_cells,
-                         {"lineage": parent_lineage, "n_variants": 2}, overflow=parent_overflow,
+                         {"lineage": parent_lineage, "n_variants": 2, **(shared or {})}, overflow=parent_overflow,
                          top_hits=parent_top_hits, dense_top_hits=parent_top_hits, subset=parent_subset,
                          state=parent_state, overflow_counts=overflow_counts)
         # The engine copies the live release, then stamps the copy with the live release's fingerprint.
@@ -2101,7 +2140,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                          "tool": "opengwasdb rescale-effects", "opengwasdb_version": "0.44.0",
                          "opengwasdb_git_hash": "e" * 40, "at": "2026-12-27T12:00:00+00:00", **(entry or {})}
         candidate_provenance: dict[str, Any] = {"lineage": [*parent_lineage, *extra_entries, rescale_entry],
-                                                "n_variants": 2, **(provenance or {})}
+                                                "n_variants": 2, **(shared or {}), **(provenance or {})}
         if record == "engine":
             candidate_provenance["effect_rescale"] = {"command": "opengwasdb rescale-effects", "analyses": recorded}
         elif record is not None:
@@ -2116,7 +2155,9 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
              "n_controls": "700", "source": "paper", "reason": REASON}]
         self.table = self.root / "corrections" / "effect-scale-20261227.tsv"
         self.table.parent.mkdir(exist_ok=True)
-        header = UNIT_TABLE_HEADER if any("source_unit" in r for r in table) else RESCALE_TABLE_HEADER
+        # The engine's header for the columns the rows use: source_unit, then stored_n_evidence, then n.
+        header = (*RESCALE_TABLE_HEADER,
+                  *(c for c in ("source_unit", "stored_n_evidence", "n") if any(c in r for r in table)))
         self.table.write_text(store_table(table, header), encoding="utf-8")
         document = {
             "schema": RESCALE_SCHEMA, "store_id": STORE_ID, "reason": "OGS-00091's mislabelled effect scales (#643)",
@@ -2406,6 +2447,40 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                           a1["original_sd_method"]), ("sd", UNIT, "0.4", "estimated_from_source_maf"))
         self.assertIn("per SD, estimated from the study's SEs", record["correction"]["erratum"])
 
+    def correct(self, *, line: dict[str, Any] | None = None, row: dict[str, str] | None = None,
+                completion: dict[str, str] | None = None) -> None:
+        """A1's SD estimated at the wrong N, corrected at each cell's own (`correct_sd`); each keyword breaks one.
+        A panel line's release records the panel it was completed on (`completion`, PANEL by default)."""
+        line = line if line is not None else CORRECT_LINE
+        if self.A1_FROM != line["from"]:  # the bundle's row too, which setUp writes
+            self.A1_FROM = dict(line["from"])
+            self.setUp()
+        panel = completion if completion is not None else PANEL
+        self.build(line=line, table_rows=[row if row is not None else CORRECT_ROW],
+                   candidate_rows=[store_row("A1", 0, **line["to"]), store_row("A2", 1, **A2_STORE)],
+                   shared={"completion": panel} if "frequency_panel" in line else None)
+
+    def test_a_correct_sd_correction_is_published_with_what_it_measured_and_the_evidence_it_was_given(self) -> None:
+        for line, row in ((CORRECT_LINE, CORRECT_ROW), (TYPED_LINE, TYPED_ROW), (PANEL_LINE, PANEL_ROW)):
+            with self.subTest(typed=row.get("n", ""), panel="frequency_panel" in line):
+                self.setUp()
+                self.correct(line=line, row=row)
+                record = self.assert_published() if self.publish() else None
+                rescaled = record["correction"]["rescaled"]
+                self.assertEqual([(a["analysis_id"], a["basis"], a["factor"]) for a in rescaled],
+                                 [("A1", "correct_sd", 2.5)])
+                kept = {key: rescaled[0].get(key) for key in ("implied_sd", "implied_sd_at_sample_size",
+                                                              "implied_sd_all_frequencies", "stored_n_evidence", "n",
+                                                              "frequency_panel", "implied_sd_by_frequency")}
+                self.assertEqual(kept, {key: line.get(key) for key in kept}, "the record keeps every measurement")
+                a1 = self.bundle_rows()["A1"]
+                self.assertEqual((a1["stored_effect_scale"], a1["original_sd"], a1["original_sd_method"]),
+                                 ("sd", "1", line["from"]["original_sd_method"]))
+        # A panel line names the panel the release was completed on, and no other.
+        self.setUp()
+        self.correct(line=PANEL_LINE, row=PANEL_ROW, completion={"ld_panel_id": "OGL-00013", "ancestry": "AFR"})
+        self.refused("is not the panel the release was completed on")
+
     def test_a_linear_0_1_line_with_the_implied_sd_its_guard_read_is_accepted(self) -> None:
         from ogstores import correction_review
         line = {**DIVIDE_LINE, "basis": "linear_0_1", "factor": 70.5, "to": dict(A1_AFTER)}
@@ -2435,6 +2510,49 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                                                 for unit in ("SD units", "sd", "standard deviations", "z-score",
                                                              "rank-normalised", "inverse normal", "standardised score")],
             "source_unit is": [{**DIVIDE_LINE, "source_unit": unit} for unit in ("", None, 3)],
+            # correct_sd (engine ADR 0122, decisions 21-27): every measurement, its N and floor, and the evidence.
+            "correct_sd needs": [{k: v for k, v in CORRECT_LINE.items() if k != key}
+                                 for key in ("implied_sd_at_sample_size", "implied_sd_all_frequencies",
+                                             "stored_n_evidence")],
+            "are stated for correct_sd only": [{**bare, "basis": "undo_sd", "stored_n_evidence": EVIDENCE},
+                                               {**bare, "basis": "undo_sd", "n": "5000"}],
+            "implied_sd is not": [{**CORRECT_LINE, "implied_sd": dict(IMPLIED)},
+                                  {**CORRECT_LINE, "implied_sd": {**IMPLIED, "n": dict(STORED_N)}}],
+            "implied_sd.n": [{**CORRECT_LINE, "implied_sd": {**CORRECT_LINE["implied_sd"], "n": bad}}
+                             for bad in ({"min": 1842, "median": 4169, "max": 4180},
+                                         {"min": 4180, "median": 4169.0, "max": 1842}, {"min": 0, "median": 1.0, "max": 1},
+                                         {"median": 4169.0}, 4169)],
+            "implied_sd.maf_min": [{**CORRECT_LINE, "implied_sd": {**CORRECT_LINE["implied_sd"], "maf_min": bad}}
+                                   for bad in (0.0, 0.6, 1, "0.1", None)],
+            "implied_sd_at_sample_size": [{**CORRECT_LINE, "implied_sd_at_sample_size": bad}
+                                          for bad in ({**IMPLIED, "cells": 99}, {**IMPLIED, "n": dict(STORED_N)})],
+            "implied_sd_all_frequencies": [{**CORRECT_LINE, "implied_sd_all_frequencies": bad}
+                                           for bad in (dict(IMPLIED), {**IMPLIED, "cells": 19999, "n": dict(STORED_N)})],
+            "stored_n_evidence is": [{**CORRECT_LINE, "stored_n_evidence": bad} for bad in ("", " ", None, 3)],
+            "is not a whole number of people": [{**TYPED_LINE, "n": bad} for bad in ("5,000", "05000", "0", 5000)],
+            "is not the one N its measurements used": [
+                {**TYPED_LINE, "n": "4999"}, {**CORRECT_LINE, "n": "5000"},
+                {**TYPED_LINE, "implied_sd_all_frequencies": CORRECT_LINE["implied_sd_all_frequencies"]}],
+            # A panel's frequencies (decision 28): the panel and the bands together, each band flat within the limit.
+            "together where its frequencies are a panel's": [
+                {k: v for k, v in PANEL_LINE.items() if k != key} for key in ("frequency_panel",
+                                                                             "implied_sd_by_frequency")],
+            "frequency_panel is not": [{**PANEL_LINE, "frequency_panel": bad}
+                                       for bad in ({"ld_panel_id": "OGL-00007"}, {**PANEL, "ancestry": ""}, "OGL-00007")],
+            "does not name EUR": [{**PANEL_LINE, "stored_n_evidence": EVIDENCE + "; OGL-00007's frequencies"}],
+            "implied_sd_by_frequency is not": [{**PANEL_LINE, "implied_sd_by_frequency": BANDS["bands"]}],
+            "implied_sd_by_frequency.bands is not": [
+                {**PANEL_LINE, "implied_sd_by_frequency": {**BANDS, "bands": BANDS["bands"][1:]}}],
+            "implied_sd_by_frequency.within": [{**PANEL_LINE, "implied_sd_by_frequency": {**BANDS, "within": bad}}
+                                               for bad in (0.0, 1.0, "0.02", 2)],
+            "implied_sd_by_frequency 0.1-0.2": [
+                {**PANEL_LINE, "implied_sd_by_frequency": {**BANDS, "bands": [band, *BANDS["bands"][1:]]}}
+                for band in ({**BANDS["bands"][0], "maf_min": 0.05}, {**BANDS["bands"][0], "cells": 99},
+                             {k: v for k, v in BANDS["bands"][0].items() if k != "n"})],
+            "holds 20001 cells": [{**PANEL_LINE, "implied_sd_by_frequency": {**BANDS, "bands": [
+                {**BANDS["bands"][0], "cells": 8001}, *BANDS["bands"][1:]]}}],
+            "is not within 2% of": [{**PANEL_LINE, "implied_sd_by_frequency": {**BANDS, "bands": [
+                {**BANDS["bands"][0], "sd": 0.41}, *BANDS["bands"][1:]]}}],
         }
         for reason, lines in cases.items():
             for line in lines:
@@ -2454,10 +2572,31 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             "original_sd": {"to": {**DIVIDE_AFTER, "original_sd": "0.41"}},
             "factor": {"factor": 2.4},
         }
+        # A correct_sd line's columns are a build's at each variant's own N: only the SD and its dispersion move.
+        corrected = {
+            "correct_sd changes only": {"to": {**CORRECT_AFTER, "sample_size_kind": "case_control"}},
+            "correct_sd corrects an SD estimated from the source's frequencies": {
+                "from": {**A1_BEFORE, "original_sd_method": "source_provided"},
+                "to": {**CORRECT_AFTER, "original_sd_method": "source_provided"}},
+            "records original_sd '1'": {"to": {**CORRECT_AFTER, "original_sd": "1.1"}},
+            "correct_sd's factor": {"factor": 2.6},
+            "original_sd_dispersion": {"to": {**CORRECT_AFTER, "original_sd_dispersion": "0.0005"}},
+            "no SD it was divided by": {"from": {**A1_BEFORE, "original_sd": "n/a"}},
+        }
+        cases |= {field: {**change, "_line": CORRECT_LINE} for field, change in corrected.items()}
+        # A panel line's SD was estimated from the panel's frequencies, and its tier stands; and only a panel line's.
+        cases |= {
+            "corrects an SD estimated from a panel's frequencies": {"_line": PANEL_LINE, "from": dict(A1_BEFORE),
+                                                                    "to": dict(CORRECT_AFTER)},
+            "corrects an SD estimated from the source's frequencies ('estimated_from_source_maf')": {
+                "_line": CORRECT_LINE, "from": dict(PANEL_BEFORE), "to": PANEL_LINE["to"]},
+            "its original_sd_method goes from": {"_line": PANEL_LINE, "to": dict(CORRECT_AFTER)},
+        }
         for field, change in cases.items():
             with self.subTest(field=field):
+                base = change.pop("_line", DIVIDE_LINE)
                 candidate = {"provenance": {"effect_rescale": {"command": "opengwasdb rescale-effects",
-                                                               "analyses": [{**DIVIDE_LINE, **change}]}}}
+                                                               "analyses": [{**base, **change}]}}}
                 with self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
                     correction_review.rescale_lines(candidate, {"provenance": {}})
                 self.assertIn(field, str(caught.exception))
@@ -2465,6 +2604,15 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
     def test_a_divide_sd_table_and_record_that_disagree_on_the_unit_are_refused(self) -> None:
         self.divide(row={**DIVIDE_ROW, "source_unit": "days per week"})
         self.refused("source_unit")
+        # As a correct_sd table and record must agree on the evidence it states and the N it types.
+        for row, line, field in ((CORRECT_ROW | {"stored_n_evidence": "n is 4,180"}, CORRECT_LINE, "stored_n_evidence"),
+                                 (TYPED_ROW | {"n": "10000"}, TYPED_LINE, "the engine's record has n '5000'"),
+                                 (CORRECT_ROW, TYPED_LINE, "the engine's record has n '5000'"),
+                                 (TYPED_ROW, CORRECT_LINE, "the accepted table '5000'")):
+            with self.subTest(field=field):
+                self.setUp()
+                self.correct(line=line, row=row)
+                self.refused(field)
 
     def test_a_divide_sd_erratum_that_does_not_say_per_sd_estimated_from_the_studys_ses_is_refused(self) -> None:
         for erratum in ("A1 is now in SD units.", "A1 is now per SD, estimated from the study's SEs: the trait's own SD.",
