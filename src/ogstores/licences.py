@@ -19,6 +19,10 @@ The tables live in ``resources/annotations/licences/`` (`DIRECTORY`):
   ``blanket_license``), which the Analysis Catalog replaces from the table.
 - ``<source_collection_id>.tsv``: one row per study, keyed by the source's id
   (`STUDY_COLUMNS`). Its ``commercial_use`` and ``share_adaptations`` are its licence's.
+- ``author-deposits.tsv`` (`DEPOSITS_FILE`, optional): the same columns, for a study
+  whose authors deposited the same data elsewhere under a licence they state. Its row
+  takes the place of the study's row in its collection's table, which stays as read:
+  a refresh of that table never touches it.
 
 Generation writes ``license`` from the table, and refuses a study with no row
 (``source_collection.licences``). The Analysis Catalog shows, for every row,
@@ -37,13 +41,16 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 #: Where the tables are, under the repository root (the registry's parent).
 DIRECTORY: Path = Path("resources") / "annotations" / "licences"
 TERMS_FILE: str = "terms.tsv"
 COLLECTIONS_FILE: str = "collections.tsv"
+#: Studies whose authors deposited the same data under a stated licence. A row here is the study's
+#: licence, in place of its collection's row, which must exist.
+DEPOSITS_FILE: str = "author-deposits.tsv"
 
 #: What a licence says of a use: it allows it, it forbids it, or it does not settle it.
 VALUES: tuple[str, ...] = ("yes", "no", "unclear")
@@ -205,6 +212,8 @@ class Tables:
     files: tuple[Path, ...]
     #: The directory they were read from.
     root: Path = Path(".")
+    #: The collection's own row of each study `DEPOSITS_FILE` replaces in ``studies``.
+    replaced: Mapping[str, StudyLicence] = field(default_factory=dict)
 
     def study(self, study_id: str) -> StudyLicence | None:
         found = self.studies.get(study_id)
@@ -213,8 +222,10 @@ class Tables:
     def resolve(self, cell: str | None, study_id: str | None) -> Resolved:
         """The licence an Analysis Catalog row shows, its commercial use, and where both came from.
 
-        A cell that is its collection's blanket text gives way to the study's row. A cell that is
-        already the row's licence is the Store's own, with the row's commercial use. Any other
+        A cell that is its collection's blanket text gives way to the study's row, and so does a
+        cell holding the licence its collection's table gives a study whose authors' deposit
+        states another (`DEPOSITS_FILE`): it was written before the deposit was read. A cell that
+        is already the row's licence is the Store's own, with the row's commercial use. Any other
         cell is shown as it is, with no commercial use: the table does not describe it.
         """
         text = (cell or "").strip() or None
@@ -222,10 +233,11 @@ class Tables:
         if found is None:
             return Resolved(text, None, FROM_STORE if text else None)
         collection, row = found
-        if text is None or text == self.blankets.get(collection):
-            return Resolved(row.licence, row.commercial_use, FROM_TABLE)
         if text == row.licence:
             return Resolved(text, row.commercial_use, FROM_STORE)
+        replaced = self.replaced.get(row.analysis_id)
+        if text is None or text == self.blankets.get(collection) or (replaced and text == replaced.licence):
+            return Resolved(row.licence, row.commercial_use, FROM_TABLE)
         return Resolved(text, None, FROM_STORE)
 
 
@@ -259,11 +271,19 @@ def load(directory_path: Path | str) -> Tables:
             if study_id in studies:
                 raise LicenceTableError(f"{study_id} is in both {studies[study_id][0]}'s table and {collection}'s")
             studies[study_id] = (collection, row)
-    listed = {f"{c}.tsv" for c in blankets} | {TERMS_FILE, COLLECTIONS_FILE}
+    replaced: dict[str, StudyLicence] = {}
+    if (root / DEPOSITS_FILE).exists():
+        files.append(root / DEPOSITS_FILE)
+        for study_id, row in read_study_table(root / DEPOSITS_FILE, terms).items():
+            if study_id not in studies:
+                raise LicenceTableError(f"{root / DEPOSITS_FILE}: {study_id} has no row in any collection's table")
+            collection, replaced[study_id] = studies[study_id]
+            studies[study_id] = (collection, row)
+    listed = {f"{c}.tsv" for c in blankets} | {TERMS_FILE, COLLECTIONS_FILE, DEPOSITS_FILE}
     stray = sorted(p.name for p in root.glob("*.tsv") if p.name not in listed)
     if stray:
         raise LicenceTableError(f"{root}: {stray} not named in {COLLECTIONS_FILE}")
-    return Tables(terms, studies, blankets, tuple(files), root)
+    return Tables(terms, studies, blankets, tuple(files), root, replaced)
 
 
 def committed_licences(table: Path | str) -> dict[str, set[str]]:
@@ -312,10 +332,11 @@ def replacement_refusal(tables: Tables, study_id: str, old: str, new: str) -> st
     collection, row = found
     table = tables.root / f"{collection}.tsv"
     if new != row.licence:
-        return f"{table} gives {study_id} {row.licence!r}"
+        given_by = tables.root / DEPOSITS_FILE if study_id in tables.replaced else table
+        return f"{given_by} gives {study_id} {row.licence!r}"
     if old and old == tables.blankets.get(collection):
         return None
-    if old in committed_licences(table).get(study_id, set()):
+    if any(old in committed_licences(path).get(study_id, set()) for path in (table, tables.root / DEPOSITS_FILE)):
         return None
     return (f"{old!r} is neither {collection}'s blanket text {tables.blankets.get(collection)!r} nor a licence a "
             f"committed revision of {table} gave {study_id}")
@@ -327,21 +348,26 @@ def replacement_may_change(tables: Tables, study_id: str, old: str, new: str) ->
 
 
 def licence_for(table: Path | str, study_id: str) -> StudyLicence | None:
-    """``study_id``'s row of one collection's table (its terms beside it), or ``None``."""
+    """``study_id``'s licence by one collection's table (its terms beside it), or ``None`` where that
+    has no row for it. A row in the `DEPOSITS_FILE` beside the table takes its place."""
     path = Path(table)
     return _study_table(path.resolve()).get(study_id)
 
 
-_CACHE: dict[Path, tuple[float, dict[str, StudyLicence]]] = {}
+_CACHE: dict[Path, tuple[tuple[int, int], dict[str, StudyLicence]]] = {}
 
 
 def _study_table(path: Path) -> dict[str, StudyLicence]:
-    stamp = path.stat().st_mtime_ns if path.exists() else -1
+    deposits = path.parent / DEPOSITS_FILE
+    stamp = tuple(p.stat().st_mtime_ns if p.exists() else -1 for p in (path, deposits))
     held = _CACHE.get(path)
     if held is None or held[0] != stamp:
-        rows = read_study_table(path, read_terms(path.parent / TERMS_FILE))
+        terms = read_terms(path.parent / TERMS_FILE)
+        rows = read_study_table(path, terms)
         if not rows:
             raise LicenceTableError(f"{path}: it lists no study")
+        if deposits.exists():
+            rows.update({s: row for s, row in read_study_table(deposits, terms).items() if s in rows})
         held = (stamp, rows)
         _CACHE[path] = held
     return held[1]

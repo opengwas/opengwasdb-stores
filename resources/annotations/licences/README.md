@@ -14,6 +14,7 @@ most.
 |---|---|---|
 | `terms.tsv` | licence identifier | `licence`, `name`, `url`, `commercial_use`, `share_adaptations`, `read_from`, `read_on`, `quote` |
 | `collections.tsv` | Source Collection with a table | `source_collection_id`, `blanket_license` (the text its release configs wrote before the table), `note` |
+| `author-deposits.tsv` | study whose authors deposited the same data under a licence they state | as the row below; `read_from` is the deposit's DOI |
 | `<source_collection_id>.tsv` | study, by the source's id | `analysis_id`, `licence`, `licence_url`, `read_from`, `read_on`, `commercial_use`, `share_adaptations`, `evidence_sha256`, `note` |
 
 `commercial_use` and `share_adaptations` are `yes`, `no` or `unclear`, and a
@@ -35,6 +36,8 @@ it was one.
 | `CC0-1.0` | yes | yes | The Catalog's `terms_of_license`. FAQ: "released under the Creative Commons CC0 1.0 Public Domain Dedication, unless otherwise specified". |
 | `EMBL-EBI-Terms-of-Use` | unclear | unclear | Files submitted before March 2021. The terms defer to the data owner: "no additional restrictions on the use or redistribution of the data ... other than those provided by the original data owners". The owners' terms are not recorded. |
 | `CORECT-academic` | no | yes, non-commercially (§2(a)(1): "Share Adapted Material for NonCommercial purposes only") | The README: "Use will be subject to the ACADEMIC LICENSE. These data may not be used by for-profit entities." A modified CC BY-NC 4.0. |
+| `CC-BY-4.0` | yes | yes | The authors' deposit. Users must credit the authors (§3(a)). |
+| `CC-BY-NC-SA-4.0` | no | yes, non-commercially and under the same licence (§3(b)) | The authors' deposit. |
 | `CC-BY-NC-ND-4.0` | no | no | The README: "LICENSE:CC-BY-NC-ND 4.0". Adaptations may be made privately, never shared (§2(a)(1)(B)). |
 | `not-stated` | unclear | unclear | The Catalog points to the README, which names no licence. |
 | `not-listed` | unclear | unclear | The Catalog answers HTTP 404: the study is no longer listed. |
@@ -43,26 +46,58 @@ it was one.
 
 `terms.tsv` quotes each in full, with where and when it was read.
 
+## Authors' deposits
+
+Some authors put the same summary statistics in a repository (Zenodo, Figshare,
+Mendeley Data, Edinburgh DataShare, Apollo) under a licence they state, while
+the GWAS Catalog's copy falls under terms that defer to them.
+`author-deposits.tsv` holds that licence, and **its row takes the place of the
+study's row in its collection's table**. The collection's table stays as it was
+read, so a refresh never overwrites a deposit's licence. A study needs a row in
+both.
+
+A row is added only when:
+
+1. **The deposit is the same data.** Effects and SEs of up to 60,000 variants
+   are compared with the study's file, and with each other file of the deposit
+   that could be it. The `note` gives the file and how many agree.
+2. **The licence is the dataset's.** A paper's own CC BY licence does not cover
+   its data.
+3. **Nothing in the deposit contradicts it.** Its description, README and
+   licence files are read. Extra requests of its users go in the `note`.
+
+168 studies from 12 papers were checked on 28 and 29 December 2026: 161
+`CC-BY-4.0`, 4 `CC0-1.0` and 3 `CC-BY-NC-SA-4.0`. Two more were left out:
+
+- **ieu-a-1012** (plasma cortisol, https://doi.org/10.7488/ds/2113): the page
+  says CC BY 4.0, but the README in the deposit allows non-commercial research
+  only and no redistribution without registration.
+- **GCST90006934** (type 2 diabetes, https://doi.org/10.5061/dryad.qnk98sfcg):
+  the page says CC0, but the file could not be downloaded by script to compare.
+
+The 35 Sinnott-Armstrong studies agree at about 95.5%, not 99% or more: in the
+one looked at (GCST90019493), 92% of the variants missing from the Catalog's
+copy are indels.
+
 ## How they were made
 
-- **`gwas-catalog-ssf.tsv`**: 4,962 studies: the 3,910 GWAS Catalog studies
-  published in OGS-00011 or planned for it, first read on 27 December 2026,
-  and the 1,052 other ready studies of its inventory
+- **`gwas-catalog-ssf.tsv`**: 9,977 studies, all read on 28 December 2026: the
+  3,910 GWAS Catalog studies published in OGS-00011 or planned for it, the
+  1,052 other ready studies of its inventory
   (`gwas-catalog-ssf-eur-hybrid-2026-12-04`), so that a full generation finds
-  every study it takes. All were read again by the refresh below on 28
-  December, when a record was first checked to be its study's own; no licence
-  of the 3,910 changed. The 10 studies whose terms point to a README were
-  reviewed by hand. Counts: 3,464 `CC0-1.0`, 1,465 `EMBL-EBI-Terms-of-Use`, 7
-  `CORECT-academic`, 2 `CC-BY-NC-ND-4.0`, 1 `not-stated` (GCST90255677) and
-  23 `not-listed` (Venkatesh et al. 2025, GCST90483463 to 483502 with gaps).
+  every study it takes, and the 5,015 studies of the other Stores. The 10
+  studies whose terms point to a README were reviewed by hand. Counts: 3,919
+  `CC0-1.0`, 6,025 `EMBL-EBI-Terms-of-Use` (all 4,443 of Chen et al. 2023 among
+  them), 7 `CORECT-academic`, 2 `CC-BY-NC-ND-4.0`, 1 `not-stated`
+  (GCST90255677) and 23 `not-listed` (Venkatesh et al. 2025, GCST90483463 to
+  483502 with gaps).
 - **`opengwas-ieu-ab.tsv`**: the 393 legacy studies on the splice list that are
   not out (`/data/opengwasdb/work/legacy-migration/splice-list.tsv`), each on
   the owner's permission.
 
-The API answers and the README texts are the evidence, outside git:
-`/data/opengwasdb/work/orchestrate/opengwasdb-stores-643/licences/evidence-2026-12-28/`
-(the 27 December answers, which predate the checks, are beside it in
-`evidence-2026-12-27/`).
+The evidence is outside git, in `/data/opengwasdb/work/licences/`: the API
+answers and README texts in `evidence-2026-12-28/`, and the deposits' records,
+READMEs and comparisons in `author-deposits-2026-12-28/`.
 
 ## Refreshing the GWAS Catalog's table
 
@@ -116,20 +151,21 @@ line or a TSV with an `analysis_id` column, alone or among others;
   pixi run licences-left-out OGS-00011          # each Analysis, with its licence and reason
   ```
 
-  Only `yes` stays. On 28 December 2026 OGS-00011 keeps 2,357 of its 3,317
-  Analyses and leaves out 7 (`no`) and 953 (`unclear`: 930 under the EMBL-EBI
-  Terms of Use and the 23 no longer listed). A Store whose collection has no
-  table leaves everything out as `not_recorded`.
+  Only `yes` stays. On 29 December 2026 OGS-00011 keeps 2,749 of its 4,192
+  Analyses and leaves out 12 (`no`) and 1,431 (`unclear`). A Store whose
+  collection has no table leaves everything out as `not_recorded`.
 
 ## Published rows
 
-OGS-00011's published `analyses.tsv`, in the bundle and in the Store, still
-says `EBI GWAS Catalog terms of use` on every row. The Catalog, and so the Data
-API, shows the study's licence instead. No supported route rewrites one column
+OGS-00011's published `analyses.tsv`, in the bundle and in the Store, says
+`EBI GWAS Catalog terms of use` on the rows published before December 2026. The
+rows its splice added carry the licence their collection's table gave on 28
+December, which for 113 of them an author's deposit has since replaced. The
+Catalog, and so the Data API, shows the study's licence in both cases instead.
+No supported route rewrites one column
 of a published release: a rescale may change only the effect-scale columns
 (`correction_review.EFFECT_SCALE_COLUMNS`, checked by the engine and the
 registry), and the splice keeps each kept row as it is. The cells are corrected
 when the release's rows are next written from the table (a rebuild, or a
 metadata-only correction once #626's route can publish one); until then the
-splice's Release Erratum should say that the Catalog's licence is the one that
-holds.
+Catalog's licence is the one that holds.
