@@ -21,7 +21,7 @@ from ld_registry.index import IdCollision, resource_rows, resources_root_of
 from ld_registry.panels import PanelError
 from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
-from ogstores import licences, paths
+from ogstores import descriptions, licences, paths
 
 from analysis_catalog import database, publish, report, summary
 from analysis_catalog.errors import CatalogError
@@ -167,19 +167,26 @@ def _write_version(
         tables = licences.load(licences.directory_of_registry(registry))
     except licences.LicenceTableError as exc:
         raise CatalogError(f"cannot read the licence tables: {exc}") from exc
-    decisions = database.write_database(
-        path,
-        (
-            decide(
-                release_bundle.load(store_id, registry_root=registry),
-                registry,
-                store_snapshots[store_id],
-                tables,
-            )
-            for store_id in store_ids
-        ),
-        version=version, built_at=built_at, registry_commit=registry_commit, ld_rows=ld_rows,
-    )
+    # Reviewed labels and ancestry mixtures (#696, #698). A row that no longer fits its Analysis refuses the
+    # build, so the version being served stays.
+    try:
+        described = descriptions.load(descriptions.directory_of_registry(registry))
+        decisions = database.write_database(
+            path,
+            (
+                decide(
+                    release_bundle.load(store_id, registry_root=registry),
+                    registry,
+                    store_snapshots[store_id],
+                    tables,
+                    described,
+                )
+                for store_id in store_ids
+            ),
+            version=version, built_at=built_at, registry_commit=registry_commit, ld_rows=ld_rows,
+        )
+    except descriptions.DescriptionTableError as exc:
+        raise CatalogError(f"the description tables do not fit the registry: {exc}") from exc
     change = None
     if previous is not None:
         connection = sqlite3.connect(path)
@@ -219,7 +226,7 @@ def registered_store_ids(registry: Path) -> list[str]:
 def registry_commit(registry: Path) -> str | None:
     """The commit the registry is at, or None when it is not in a git repository.
 
-    Refuses when the registry, or the licence tables beside it (#647), have
+    Refuses when the registry, or the licence (#647) or description (#696, #698) tables beside it, have
     uncommitted changes: the recorded commit would then not describe what was read.
     """
     def git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -229,9 +236,10 @@ def registry_commit(registry: Path) -> str | None:
         return None
     read = ["."]
     top = git("rev-parse", "--show-toplevel").stdout.strip()
-    tables = licences.directory_of_registry(registry).resolve()
-    if top and tables.is_relative_to(Path(top).resolve()):
-        read.append(str(tables))
+    for module in (licences, descriptions):
+        tables = module.directory_of_registry(registry).resolve()
+        if top and tables.is_relative_to(Path(top).resolve()):
+            read.append(str(tables))
     dirty = git("status", "--porcelain", "--untracked-files=all", "--", *read)
     if dirty.returncode != 0:
         raise CatalogError(f"cannot read the git status of {registry}: {dirty.stderr.strip()}")

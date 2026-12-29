@@ -35,7 +35,8 @@ from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY, RULES
-from ogstores import licences, paths, register, run
+from ogstores import bundle as release_bundle
+from ogstores import descriptions, licences, paths, register, run
 
 SPEC = paths.REPO_ROOT / "docs" / "spec" / "analysis-catalog.md"
 ADR = paths.REPO_ROOT / "docs" / "adr" / "0039-analysis-catalog.md"
@@ -1685,6 +1686,105 @@ class LicenceTest(TempDirCase):
             self.build()
 
 
+class DescriptionTest(TempDirCase):
+    """Reviewed labels and ancestry mixtures, shown before a Store carries them (#696, #698)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.folder = descriptions.directory(self.tmp)
+        self.folder.mkdir(parents=True)
+        self.write(descriptions.LABELS_FILE, descriptions.LABELS_COLUMNS,
+                   ["OGS-00001", "A1", "Waist", "Waist (females)", "fixture", "2026-12-29"])
+        self.write(descriptions.ANCESTRY_FILE, descriptions.ANCESTRY_COLUMNS,
+                   ["OGS-00001", "A2", "EUR", "East Asian; European", "0.75", "fixture", "2026-12-29"],
+                   ["OGS-00001", "A3", "EUR", "Other", "", "fixture", "2026-12-29"])
+
+    def write(self, name: str, columns: tuple[str, ...], *rows: list[str]) -> None:
+        (self.folder / name).write_text("".join("\t".join(r) + "\n" for r in [list(columns), *rows]), encoding="utf-8")
+
+    def bundle(self, label: str = "Waist", **a2: str) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row("A1", analysis_label=label, source_label="Waist"),
+            analysis_row("A2", analysis_label="Waist", **a2),
+            analysis_row("A3"),
+        ])
+
+    def test_each_row_shows_its_reviewed_label_and_mixture_and_where_the_label_came_from(self) -> None:
+        self.bundle()
+        # Another Store's Analysis of the same id is not described.
+        write_bundle(self.registry, "OGS-00002", rows=[analysis_row("A1", analysis_label="Waist")])
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT id, analysis_label, label_source, source_label, ancestry_groups, "
+                             "assigned_ancestry_share FROM listed_analyses ORDER BY id"),
+            [
+                ("OGS-00001:A1", "Waist (females)", "description_table", "Waist", None, None),
+                ("OGS-00001:A2", "Waist", "analyses.tsv", None, "East Asian; European", 0.75),
+                ("OGS-00001:A3", None, None, None, "Other", None),
+                ("OGS-00002:A1", "Waist", "analyses.tsv", None, None, None),
+            ],
+        )
+
+    def test_a_reviewed_label_replaces_a_source_label_standing_in_for_none(self) -> None:
+        self.bundle(label="")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_label, label_source, label_from_source FROM analyses WHERE analysis_id = 'A1'"),
+            [("Waist (females)", "description_table", 0)])
+
+    def test_a_label_the_bundle_already_carries_is_the_bundles(self) -> None:
+        self.bundle(label="Waist (females)")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_label, label_source FROM analyses WHERE analysis_id = 'A1'"),
+            [("Waist (females)", "analyses.tsv")])
+
+    def test_a_row_that_no_longer_fits_refuses_the_build_and_keeps_the_served_version(self) -> None:
+        self.bundle()
+        served = self.build().version
+        for fault, change in (
+            ("A1's label is 'Hip', not 'Waist'", lambda: self.bundle(label="Hip")),
+            ("A2's Assigned Ancestry is 'EAS', not 'EUR'", lambda: self.bundle(assigned_ancestry="EAS")),
+            ("A1 is not in the Store", lambda: write_bundle(self.registry, "OGS-00001", rows=[
+                analysis_row("A2"), analysis_row("A3")])),
+        ):
+            with self.subTest(fault):
+                shutil.rmtree(self.registry / "OGS-00001")
+                change()
+                with self.assertRaisesRegex(CatalogError, fault):
+                    self.build()
+                self.assertEqual((self.root / "catalog" / "current").resolve().name, served)
+
+    def test_a_share_that_is_not_a_mixture_is_refused(self) -> None:
+        self.bundle()
+        for cell in ("0", "0.0", "1", "nan", "half"):
+            with self.subTest(cell):
+                self.write(descriptions.ANCESTRY_FILE, descriptions.ANCESTRY_COLUMNS,
+                           ["OGS-00001", "A2", "EUR", "European; Other", cell, "fixture", "2026-12-29"])
+                with self.assertRaisesRegex(CatalogError, "blank means not known"):
+                    self.build()
+
+    def test_a_change_to_a_description_table_gives_a_new_version(self) -> None:
+        self.bundle()
+        first = self.build().version
+        (self.folder / descriptions.LABELS_FILE).unlink()
+        self.assertNotEqual(self.build().version, first)
+        self.assertEqual(query(self.root, "SELECT analysis_label FROM analyses WHERE analysis_id = 'A1'"), [("Waist",)])
+
+    def test_the_committed_tables_fit_the_committed_bundles(self) -> None:
+        """A correction that changes a described Analysis fails here, not when the Catalog is next built."""
+        from opengwasdb.model import analyses as opengwasdb_analyses
+
+        committed = descriptions.load(descriptions.directory(paths.REPO_ROOT))
+        self.assertEqual((len(committed.labels), len(committed.ancestry)), (161, 338))
+        for store_id in {store for store, _ in [*committed.labels, *committed.ancestry]}:
+            table = opengwasdb_analyses.read_analyses(paths.REPO_ROOT / "stores" / store_id / "analyses.tsv")
+            admitted, _ = release_bundle.partition_membership(table)
+            committed.check(store_id, {
+                r["analysis_id"]: (r.get("analysis_label") or r.get("source_label"), r.get("assigned_ancestry"))
+                for r in admitted})
+
+
 class ToleratedLegacyIdTest(TempDirCase):
     """`check()` tolerates ':' in the analysis_id of two legacy releases (#319); the catalog does not."""
 
@@ -1944,6 +2044,17 @@ class RegistryCommitTest(TempDirCase):
         with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes"):
             self.build()
         self.assertFalse((self.root / "catalog").exists())
+
+    def test_uncommitted_changes_in_the_description_tables_refuse_the_build(self) -> None:
+        write_bundle(self.registry, "OGS-00001")
+        self.git("init", "-q")
+        self.git("add", "stores", "resources")
+        self.git("commit", "-q", "-m", "registry")
+        folder = descriptions.directory_of_registry(self.registry)
+        folder.mkdir(parents=True)
+        (folder / descriptions.LABELS_FILE).write_text("\t".join(descriptions.LABELS_COLUMNS) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*descriptions"):
+            self.build()
 
     def test_uncommitted_changes_in_the_licence_tables_refuse_the_build(self) -> None:
         """The Catalog is built from the licence tables too, so the commit must describe them (#647)."""

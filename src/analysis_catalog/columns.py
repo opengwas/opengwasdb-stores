@@ -119,6 +119,14 @@ DERIVED_COLUMNS: dict[str, str] = {
     # NULL where no table describes the licence shown.
     "license_commercial_use": "TEXT CHECK (license_commercial_use IN ('yes', 'no', 'unclear'))",
     "license_source": "TEXT CHECK (license_source IN ('analyses.tsv', 'licence_table'))",
+    # Where `analysis_label` came from: the bundle, or the reviewed label that replaces it until a
+    # correction carries it (`ogstores.descriptions`, #698). NULL with no label.
+    "label_source": "TEXT CHECK (label_source IN ('analyses.tsv', 'description_table'))",
+    # The ancestry groups of a study its source does not record as of the Assigned Ancestry alone, and the
+    # share of its participants recorded as that ancestry, both from the reviewed table (#696). NULL groups:
+    # no mixture is recorded, which does not say there is none. NULL share beside groups: not known.
+    "ancestry_groups": "TEXT",
+    "assigned_ancestry_share": "REAL CHECK (assigned_ancestry_share > 0 AND assigned_ancestry_share < 1)",
 }
 
 ANALYSIS_COLUMNS: dict[str, str] = {

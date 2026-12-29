@@ -31,7 +31,7 @@ from ld_registry.index import resources_root_of
 from ld_registry.panels import declaration_files
 from ld_registry.record import LD_ROOT
 from ogstores import bundle as release_bundle
-from ogstores import licences, paths
+from ogstores import descriptions, licences, paths
 
 from analysis_catalog import BUILDER_VERSION, summary
 from analysis_catalog.errors import CatalogError
@@ -146,7 +146,8 @@ def compute_version(
     every `ld_panel` declaration the panel rows come from; the installed
     opengwasdb, whose reader parses the manifest; the pinned bytes of each
     built Store's metadata snapshots when supplied (#616); every file of the
-    licence tables beside the registry (`ogstores.licences`, #647); and the
+    licence tables beside the registry (`ogstores.licences`, #647) and of the
+    description tables (`ogstores.descriptions`, #696, #698); and the
     summary template, which shapes `summary.html`. They are not
     hashed themselves, so no manifest row is read to know the version. The build
     time and the registry commit are left out.
@@ -170,6 +171,8 @@ def compute_version(
         _feed_file(digest, f"ld_panel/{declaration.parent.name}", declaration)
     # Each row's licence and commercial use where its cell is the blanket text (#647).
     _feed_tree(digest, "licences", licences.directory_of_registry(registry))
+    # Reviewed labels and ancestry mixtures (#696, #698).
+    _feed_tree(digest, "descriptions", descriptions.directory_of_registry(registry))
     for store_id in ids:
         _feed_tree(digest, store_id, registry / store_id)
         if store_snapshots is not None:
