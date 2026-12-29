@@ -23,7 +23,7 @@
 #     resources/generators/gwas-catalog-eur-hybrid/acquisition-retirements.tsv
 #     retires the candidates the release no longer lists.
 # The connector files, the pass lineage and the candidate table are kept,
-# read-only, in /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-28/.
+# read-only, in /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-29/.
 # Its candidate table, connectors/2026-12-04/store-candidates-analyses.tsv,
 #   sha256 95917443e45b3eac4f2bce7090a98339fe70b7d268cfc7c690c99a6799948ed6,
 # is the 2026-11-19 release curated by ebi-studies.r at 6c8ec3a9 (#557, PR
@@ -325,12 +325,13 @@ source_collection:
     # re-frozen with #557's 89 re-pooled candidates. The 2026-11-20 snapshot
     # is the set before them. The 2026-10-24 snapshot (#347) is the one
     # OGS-00011's published Store was built from; its inventory TSV is
-    # byte-identical to the 2026-09-22 one.
-    snapshot_id: gwas-catalog-ssf-eur-hybrid-2026-12-28
+    # byte-identical to the 2026-09-22 one. The 2026-12-29 snapshot differs from
+    # 2026-12-28 in 12 se_from_p copies only, remade by repair version 7 (#643).
+    snapshot_id: gwas-catalog-ssf-eur-hybrid-2026-12-29
     directory: resources/inventories
   connectors:
-    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-28/gwas-catalog-ssf.source-metadata.tsv
-    acquisition_manifest: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-28/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
+    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-29/gwas-catalog-ssf.source-metadata.tsv
+    acquisition_manifest: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-29/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
   # ADR 0046 §6. Only `permitted` enters a public Store. The owner ruled these
   # terms permitted on 27 December 2026 (the url below).
   redistribution:
