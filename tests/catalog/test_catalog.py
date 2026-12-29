@@ -30,13 +30,14 @@ from typing import Any
 import yaml
 
 from analysis_catalog import build as catalog_build
+from analysis_catalog import descriptions
 from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY, RULES
 from ogstores import bundle as release_bundle
-from ogstores import descriptions, licences, paths, register, run
+from ogstores import licences, paths, register, run
 
 SPEC = paths.REPO_ROOT / "docs" / "spec" / "analysis-catalog.md"
 ADR = paths.REPO_ROOT / "docs" / "adr" / "0039-analysis-catalog.md"

@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import Any
 
 from ogstores import bundle as release_bundle
-from ogstores import descriptions as reviewed
 from ogstores import licences
 
+from analysis_catalog import descriptions as reviewed
 from analysis_catalog.columns import (
     ANALYSIS_COLUMNS, MANIFEST_COLUMNS, PHYSICAL_MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS,
 )

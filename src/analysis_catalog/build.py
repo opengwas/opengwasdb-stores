@@ -21,9 +21,9 @@ from ld_registry.index import IdCollision, resource_rows, resources_root_of
 from ld_registry.panels import PanelError
 from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
-from ogstores import descriptions, licences, paths
+from ogstores import licences, paths
 
-from analysis_catalog import database, publish, report, summary
+from analysis_catalog import database, descriptions, publish, report, summary
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import Decision, decide
 from analysis_catalog.store_snapshot import StoreSnapshot, read_store_snapshots

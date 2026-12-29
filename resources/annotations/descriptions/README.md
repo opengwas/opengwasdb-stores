@@ -1,7 +1,7 @@
 # Description Tables
 
 What a published Analysis should say of itself and its Store does not yet. The Analysis Catalog reads both
-tables (`ogstores.descriptions`), so a description can be put right without a Store build; the next correction
+tables (`analysis_catalog.descriptions`), so a description can be put right without a Store build; the next correction
 of the Store should carry it, and its row here can then go.
 
 - `labels.tsv` (#698): 161 legacy studies (`ieu-a`, `ieu-b`) whose label left out the sex, an adjustment or who

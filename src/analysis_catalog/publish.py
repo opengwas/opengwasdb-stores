@@ -31,9 +31,9 @@ from ld_registry.index import resources_root_of
 from ld_registry.panels import declaration_files
 from ld_registry.record import LD_ROOT
 from ogstores import bundle as release_bundle
-from ogstores import descriptions, licences, paths
+from ogstores import licences, paths
 
-from analysis_catalog import BUILDER_VERSION, summary
+from analysis_catalog import BUILDER_VERSION, descriptions, summary
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY
 from analysis_catalog.store_snapshot import StoreSnapshot
@@ -147,7 +147,7 @@ def compute_version(
     opengwasdb, whose reader parses the manifest; the pinned bytes of each
     built Store's metadata snapshots when supplied (#616); every file of the
     licence tables beside the registry (`ogstores.licences`, #647) and of the
-    description tables (`ogstores.descriptions`, #696, #698); and the
+    description tables (`analysis_catalog.descriptions`, #696, #698); and the
     summary template, which shapes `summary.html`. They are not
     hashed themselves, so no manifest row is read to know the version. The build
     time and the registry commit are left out.

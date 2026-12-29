@@ -288,7 +288,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `analysis_label` falls back to `source_label`, and `label_from_source` is `1`
   on a row where it did (the manifest had no `analysis_label`), `0` otherwise.
   Two optional Description Tables beside the registry
-  (`<registry>/../resources/annotations/descriptions/`, `ogstores.descriptions`),
+  (`<registry>/../resources/annotations/descriptions/`, `analysis_catalog.descriptions`),
   keyed by `store_id` and `analysis_id`, then say what the bundle does not yet.
   `labels.tsv` (#698) replaces a published label that leaves out the sex, an
   adjustment or who was studied; `label_source` is `description_table` on such a
