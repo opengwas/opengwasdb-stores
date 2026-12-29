@@ -925,6 +925,78 @@ class SourceRepair(unittest.TestCase):
                 self.assertEqual([s.se for s in statistics[:2]], [0.02, 0.02])
                 self.assertTrue(statistics[2].se_from_p_value and statistics[2].se > 0)
 
+    def test_se_from_p_takes_the_smallest_normal_double_for_a_beta_of_zero(self) -> None:
+        # A source that rounds a beta to 0 may write it as +-2.2250738585072014e-308 (DBL_MIN). Its
+        # |beta| / z(P) is about 1e-308, 0 in the Store's dtype, so the reported SE stays, as for an
+        # exact 0 (#643). Nor is an SE blanked whose derived SE is not positive as a float32.
+        tiny = "2.2250738585072014e-308"
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      odds_ratio="", standard_error="0.02", ci_lower="-0.04", ci_upper="0.04",
+                      effect_allele_frequency="0.5", rsid="rs1", n="200", z_score="", HetPVal="1")
+        rows_in = [dict(common, beta=tiny, p_value="0.5"), dict(common, beta=f"-{tiny}", p_value="0.5"),
+                   dict(common, beta=tiny, p_value="1"), dict(common, beta=f"-{tiny}", p_value="1"),
+                   dict(common, beta="1e-300", p_value="0.5"), dict(common, beta="0.3", p_value="1e-6")]
+        for repair in ("se_from_p", "se_from_p_single_cohort"):
+            with self.subTest(repair=repair):
+                source = self.write_source(rows_in, f"{repair}-dbl-min.h.tsv.gz")
+                record, rows = self.repair(source, repair)
+                self.assertEqual([row["standard_error"] for row in rows], ["0.02"] * 5 + [""])
+                self.assertEqual([row["ci_lower"] for row in rows], ["-0.04"] * 5 + [""])
+                self.assertEqual([row["beta"] for row in rows], [r["beta"] for r in rows_in])
+                self.assertEqual((record["se_blanked"], record["se_retained_beta_zero"], record["se_retained_p_one"],
+                                  record["se_retained_no_derived_se"]), (1, 2, 2, 1))
+                statistics = self.engine_statistics(self.dir / f"out-{repair}" / "A1.h.tsv.gz")
+                self.assertEqual([s.se for s in statistics[:5]], [0.02] * 5)
+
+    def test_an_earlier_se_from_p_copy_stands_only_if_this_version_writes_the_same_text(self) -> None:
+        # Version 7 keeps the SE of a beta of +-DBL_MIN, and of one whose derived SE is 0 as a float32 (#643). A version 5 or 6 copy of a file with no
+        # number that small stands unread; one whose file has such a number stands only if this version
+        # writes the same text, however it was compressed, and keeps the version that made it; a copy that
+        # blanked such a row is refused.
+        tiny = "2.2250738585072014e-308"
+        common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
+                      odds_ratio="", standard_error="0.02", ci_lower="", ci_upper="",
+                      effect_allele_frequency="0.5", rsid="rs1", n="200", z_score="", HetPVal="1")
+        cases = (("plain", [dict(common, beta="0.3", p_value="1e-6")], False, 0),
+                 ("tiny-p", [dict(common, beta="0.3", p_value="1e-310")], True, 0),
+                 ("dbl-min-p-one", [dict(common, beta=tiny, p_value="1")], True, 0),
+                 ("dbl-min-blanked", [dict(common, beta=tiny, p_value="0.5")], True, 2),
+                 ("float32-zero-blanked", [dict(common, beta="1e-60", p_value="0.5")], True, 2))
+        for name, rows_in, remade, expected in cases:
+            for version in ("5", "6"):
+                with self.subTest(name=name, version=version):
+                    source = self.write_source(rows_in, f"{name}.h.tsv.gz")
+                    out = self.dir / f"earlier-{name}-{version}"
+                    table = self.write_review([("A1", source, "se_from_p", "", "", "PMID 1", "reviewed")])
+                    self.assertEqual(self.invoke(table, out), (0, ""))
+                    path, copy = out / "A1.repair.json", out / "A1.h.tsv.gz"
+                    record = json.loads(path.read_text())
+                    with gzip.open(copy, "rt", newline="") as handle:
+                        text = handle.read()
+                    if name.endswith("-blanked"):  # as version 6 wrote it: the SE blanked
+                        text = text.replace("\t0.02\t", "\t\t")
+                    with gzip.open(copy, "wt", newline="", compresslevel=1) as handle:  # compressed otherwise
+                        handle.write(text)
+                    record.update(output_sha256=sha256(copy), output_bytes=copy.stat().st_size)
+                    path.write_text(json.dumps({**record, "repair_tool_version": version}))
+                    calls = []
+                    real = source_repair.stream
+
+                    def counted(*args, **kwargs):
+                        calls.append(args[0])
+                        return real(*args, **kwargs)
+
+                    with unittest.mock.patch.object(source_repair, "stream", side_effect=counted):
+                        code, error = self.invoke(table, out)
+                    self.assertEqual(code, expected, error)
+                    self.assertEqual(len(calls), int(remade))
+                    if expected == 0:
+                        self.assertEqual(json.loads(path.read_text())["repair_tool_version"], version)
+                    else:
+                        self.assertIn("repair_tool_version", error)
+                    self.assertEqual(sorted(p.name for p in out.iterdir() if not p.name.startswith(".")),
+                                     ["A1.h.tsv.gz", "A1.repair.json"])
+
     def test_per_genotype_sd_with_a_missing_frequency_blanks_the_odds_ratio_too(self) -> None:
         common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
                       beta="0.25", odds_ratio="1.2840254166877414", standard_error="0.05",
