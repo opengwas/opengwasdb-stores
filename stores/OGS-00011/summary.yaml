@@ -1,11 +1,11 @@
-n_manifest: 4962
-n_admitted: 3317
-n_excluded: 1645
-n_analyses: 3317
-first_author: mixed (689)
-publication_pmid: mixed (790)
+n_manifest: 5347
+n_admitted: 4192
+n_excluded: 1155
+n_analyses: 4192
+first_author: NA
+publication_pmid: NA
 tissue: NA
 context: NA
 assigned_ancestry: NA
 sample_size: 15-2733380
-source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/
+source_url: mixed (5347)
