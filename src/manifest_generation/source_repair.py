@@ -35,9 +35,11 @@ import argparse
 import contextlib
 import csv
 import fcntl
+import gzip
 import hashlib
 import json
 import math
+import re
 import multiprocessing
 import os
 import multiprocessing.connection
@@ -54,14 +56,14 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from multiprocessing.connection import Connection
 from pathlib import Path
-from typing import BinaryIO, Iterator, Sequence
+from typing import BinaryIO, Callable, Iterator, Sequence
 
 import numpy as np
 from scipy.special import ndtri
 
 from ogstores.bundle import COUNTED_REPAIRS
 
-REPAIR_TOOL_VERSION = "6"
+REPAIR_TOOL_VERSION = "7"
 REPAIRS = {
     "se_from_p": "rounded_se",
     "se_from_p_single_cohort": "single_cohort_firth_p_with_wald_se",
@@ -81,18 +83,36 @@ REPAIRS = {
 #: Repairs that turn an effect round, for the allele the row states (#640, #652). They change
 #: a beta's or z-score's sign, or invert an odds ratio, and nothing else; the SE and P stand.
 REVERSALS = ("reverse_effects", "reverse_common_allele", "reverse_swapped_z")
+SE_FROM_P = ("se_from_p", "se_from_p_single_cohort")
 #: The earlier tool versions whose copies a repeat run takes as this version's, by repair (#643).
 #: Version 6 added ``z_to_beta`` and ``or_to_log_or`` and changed no other repair's rows, so a
 #: version 5 copy of the eleven others stands; a reversal's rows are the same at every version
-#: (#653). Every other check of the receipt still applies, and its recorded version is kept.
+#: (#653). Version 7 changed only ``se_from_p``'s rows, and only those with a beta within
+#: `NEAR_ZERO_EFFECT` of 0 or a derived SE that is 0 as a float32: an earlier copy of it stands only
+#: if this version makes the same bytes (`version_stands`). Every other check of the receipt still
+#: applies, and its recorded version is kept.
 EARLIER_VERSIONS: dict[str, tuple[str, ...]] = {
-    repair: ("5",) for repair in REPAIRS if repair not in ("z_to_beta", "or_to_log_or")
+    repair: ("5", "6") if repair not in ("z_to_beta", "or_to_log_or") else ("6",) for repair in REPAIRS
 }
+#: The smallest normal double. A source that rounds a beta to 0 may write it as +-this (DBL_MIN, the
+#: sentinel `candidate_workflow.read_effect_placeholder_exclusions` describes): ``se_from_p`` takes
+#: it for 0, because its |beta| / z(P), about 1e-308, is 0 in the Store's dtype (#643).
+NEAR_ZERO_EFFECT = float(np.finfo(np.float64).tiny)
+#: A number written with an exponent of -308 or less: any |x| <= `NEAR_ZERO_EFFECT` in E notation.
+_TINY_NUMBER = re.compile(rb"[eE]-0*(?:30[89]|3[1-9][0-9]|[4-9][0-9]{2}|[0-9]{4,})")
 
 
-def version_stands(repair: str, version: object) -> bool:
-    """Whether a copy that `version` of this tool made by `repair` is this version's copy."""
-    return version == REPAIR_TOOL_VERSION or repair in REVERSALS or version in EARLIER_VERSIONS.get(repair, ())
+def version_stands(repair: str, version: object, same_bytes: Callable[[], bool] | None = None) -> bool:
+    """Whether a copy that `version` of this tool made by `repair` is this version's copy.
+
+    An earlier ``se_from_p`` copy stands only if ``same_bytes()`` says this version
+    makes it byte for byte (`_earlier_copy_unchanged`).
+    """
+    if version == REPAIR_TOOL_VERSION or repair in REVERSALS:
+        return True
+    if version not in EARLIER_VERSIONS.get(repair, ()):
+        return False
+    return repair not in SE_FROM_P or (same_bytes is not None and same_bytes())
 
 
 #: ``beta_in_odds_ratio`` renames the column. The GWAS Catalog's harmonisation took the values for
@@ -630,9 +650,13 @@ def _se_from_p(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int])
     usable_p = targets & (p > 0) & (p < 1)
     invalid = targets & ~p_zero & ~p_one & ~missing & ~usable_p
     no_effect = usable_p & ~np.isfinite(effect)
-    beta_zero = usable_p & (effect == 0)
-    derivable = usable_p & np.isfinite(effect) & (effect != 0)
-    blanked = derivable & _p_derives_se(effect, p)
+    # A beta of +-DBL_MIN is a source's 0 (`NEAR_ZERO_EFFECT`), and an SE the Store would hold as 0
+    # is no SE: in both the reported one stays (#643).
+    beta_zero = usable_p & np.isfinite(effect) & (np.abs(effect) <= NEAR_ZERO_EFFECT)
+    derivable = usable_p & np.isfinite(effect) & ~beta_zero
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        derived = (np.abs(effect) / -ndtri(np.where(derivable, p, 0.5) / 2.0)).astype(np.float32)
+    blanked = derivable & _p_derives_se(effect, p) & np.isfinite(derived) & (derived > 0)
     for name in ("standard_error", "ci_lower", "ci_upper"):
         edits.blank(plan.at(name), blanked)
     counts.update(
@@ -1196,9 +1220,42 @@ def _identity(review: ReviewedRepair) -> dict[str, object]:
     }
 
 
-def _refuse_other(review: ReviewedRepair, record_path: Path, record: dict, expected: dict[str, object]) -> None:
+def _holds_tiny_number(path: Path) -> bool:
+    """Whether the gzip file at ``path`` writes any number with an exponent of -308 or less."""
+    tail = b""
+    with gzip.open(path, "rb") as text:
+        while block := text.read(READ_BYTES):
+            if _TINY_NUMBER.search(tail + block):
+                return True
+            tail = block[-16:]
+    return False
+
+
+def _earlier_copy_unchanged(review: ReviewedRepair, output: Path, record: dict, work: Path,
+                            pool: Executor | None, in_flight: int, cancelled: threading.Event | None) -> bool:
+    """Whether this version makes an earlier ``se_from_p`` copy byte for byte.
+
+    Only a beta within `NEAR_ZERO_EFFECT` of 0, or an SE that is 0 as a float32, is
+    treated otherwise, and either needs a number written with an exponent of -308 or
+    less. A copy with none stands unread again; one with any is made again in ``work``
+    and compared by its sha256, and the trial copy is removed.
+    """
+    if not _holds_tiny_number(output):
+        return True
+    trial = work / f".{review.analysis_id}.version-check.h.tsv.gz"
+    try:
+        streamed = stream(review.source_file, trial, review.repair, math.nan, pool, in_flight, cancelled)
+    except RepairError as error:
+        raise RepairError(f"{review.analysis_id}: {error}") from None
+    finally:
+        trial.unlink(missing_ok=True)
+    return streamed.output_sha256 == record.get("output_sha256")
+
+
+def _refuse_other(review: ReviewedRepair, record_path: Path, record: dict, expected: dict[str, object],
+                  same_bytes: Callable[[], bool] | None = None) -> None:
     recorded = dict(record)
-    if version_stands(review.repair, recorded.get("repair_tool_version")):
+    if version_stands(review.repair, recorded.get("repair_tool_version"), same_bytes):
         recorded["repair_tool_version"] = REPAIR_TOOL_VERSION
     if isinstance(recorded.get("source_file"), str):
         recorded["source_file"] = str(Path(recorded["source_file"]).resolve())
@@ -1253,8 +1310,9 @@ def stage(
     if not source.is_file():
         raise RepairError(f"{review.analysis_id}: source not found: {source}")
     if record_path.exists():
-        _refuse_other(review, record_path, json.loads(record_path.read_text(encoding="utf-8")),
-                      {**_identity(review), "source_sha256": _sha256(source)})
+        recorded = json.loads(record_path.read_text(encoding="utf-8"))
+        _refuse_other(review, record_path, recorded, {**_identity(review), "source_sha256": _sha256(source)},
+                      lambda: _earlier_copy_unchanged(review, output, recorded, work, pool, in_flight, cancelled))
         completed = _completed_record(record_path, output)
         assert completed is not None
         return completed, None
@@ -1331,7 +1389,8 @@ def publish(review: ReviewedRepair, out_dir: Path, work: Path, record: dict,
         fcntl.flock(lock, fcntl.LOCK_EX)
         completed = _completed_record(record_path, output)
         if completed is not None:
-            _refuse_other(review, record_path, completed, {**_identity(review), "source_sha256": record["source_sha256"]})
+            _refuse_other(review, record_path, completed, {**_identity(review), "source_sha256": record["source_sha256"]},
+                          lambda: completed.get("output_sha256") == record.get("output_sha256"))
             return completed, False
         _stop_if(cancelled, review.analysis_id)
         with _uninterrupted():
