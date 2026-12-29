@@ -686,6 +686,18 @@ def _publishing_register(b: Bundle, root: Path) -> dict[str, Any] | None:
     return latest
 
 
+def live_increments(b: Bundle, artifact_root: Path | str) -> list[dict[str, Any]]:
+    """The published release's own increments, oldest first: its register record's `increments` (ADR 0045 §5).
+
+    A forced rebuild writes a record without the list, so the increments published before it, which
+    the rebuild folded in, are not among them.
+    """
+    entries = (_publishing_register(b, Path(artifact_root)) or {}).get("increments") or []
+    if not isinstance(entries, list) or not all(isinstance(e, dict) and type(e.get("increment")) is int for e in entries):
+        raise ValueError(f"{b.store_id}: the published release's register record lists malformed increments")
+    return entries
+
+
 def _recorded_work_files(
     b: Bundle, root: Path, manifest_p: Path, sidecar_p: Path, *, register: dict[str, Any] | None = None,
 ) -> list[str]:
@@ -963,9 +975,10 @@ def increment_changes(
             continue
         keep = {k: v for k, v in before.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
         now = {k: v for k, v in after.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
-        if increment_module.EAF_SOURCE_COLUMN not in keep and not now.get(increment_module.EAF_SOURCE_COLUMN):
-            # The increment brings `eaf_source`: a kept row is blank there, the study's own, as before.
-            now.pop(increment_module.EAF_SOURCE_COLUMN, None)
+        for column in increment_module.FIRST_USE_COLUMNS - keep.keys():
+            # The increment brings the column (`eaf_source`, or the first drop's reason): a kept row is blank there.
+            if not now.get(column):
+                now.pop(column, None)
         if keep != now:
             changes.append(f"{store_id}: increment {name}: kept analysis {analysis_id!r} changed")
     expected_excluded = (old_excluded - readmitted) | dropped | refused
@@ -1267,6 +1280,7 @@ __all__ = [
     "INCREMENT_POINTER",
     "bundle_changes",
     "increment_changes",
+    "live_increments",
     "membership_changes",
     "observed_data_changes",
     "published_store_changes",

@@ -145,13 +145,17 @@ VALID_STEP_NAMES: frozenset[str] = frozenset({
     "unknown",
 })
 _INCREMENT_NAME = re.compile(r"increment-([0-9]{4})-(build|complete|observed-view-check|splice|splice-plan)")
-_INCREMENT_COMMANDS = {
-    "build": "build-hybrid",
-    "complete": "complete-hybrid",
-    "observed-view-check": OBSERVED_VIEW_CHECK_COMMAND,
-    "splice": "splice-release",
-    "splice-plan": "splice-release",
+#: The engine commands an Increment's step may run: a build and a completion have one for each layout
+#: whose Store the engine splices (opengwasdb ADR 0112, ADR 0125).
+INCREMENT_COMMANDS: Mapping[str, tuple[str, ...]] = {
+    "build": ("build-hybrid", "build-dense-vcf"),
+    "complete": ("complete-hybrid", "complete-dense"),
+    "observed-view-check": (OBSERVED_VIEW_CHECK_COMMAND,),
+    "splice": ("splice-release",),
+    "splice-plan": ("splice-release",),
 }
+#: The Increment build that keeps a checkpoint. A Dense build keeps none, so an interrupted one starts again.
+_CHECKPOINTED_BUILD: str = "build-hybrid"
 
 UNAVAILABLE: str = engine.UNAVAILABLE
 is_exact_commit_hash = engine.is_exact_commit_hash
@@ -356,7 +360,7 @@ def _increment_output_paths(
             and step.argv[positions[0]:positions[0] + 2] == [flag, str(value)]
         )
 
-    if step.argv[:2] != ["opengwasdb", _INCREMENT_COMMANDS[phase]]:
+    if step.argv[:1] != ["opengwasdb"] or step.argv[1] not in INCREMENT_COMMANDS[phase]:
         raise ValueError(f"{step.name}: invalid Increment command")
     if any(arg.partition("=")[0] in {"--overwrite", "--resume", "--prove-only"} for arg in step.argv[4:]):
         raise ValueError(f"{step.name}: Increment cannot overwrite, resume or run a separate proof")
@@ -409,18 +413,24 @@ def increment_resume_argv(step: Step, destination: Path) -> list[str]:
     `build-hybrid --resume` restates the planned argv, and the engine refuses
     any parameter or input that differs from the ones its checkpoint records;
     `complete-hybrid-resume <checkpoint>` takes them all from the checkpoint,
-    with only `--n-workers` passed on, as an ordinary completion's resume.
+    with only `--n-workers` passed on, as an ordinary completion's resume;
+    `complete-dense-resume` is the same. `build-dense-vcf` keeps no checkpoint.
     """
     command = step.argv[1]
-    if command == _INCREMENT_COMMANDS["build"]:
+    if command == _CHECKPOINTED_BUILD:
         return [*step.argv, "--resume"]
-    if command == _INCREMENT_COMMANDS["complete"]:
+    if command in INCREMENT_COMMANDS["complete"]:
         resume = [step.argv[0], RESUMES[command], str(paths.checkpoint_beside(destination))]
         for i, token in enumerate(step.argv):
             if token.split("=", 1)[0] in _RESUME_PASSES_ON:
                 resume.extend([token] if "=" in token else step.argv[i:i + 2])
         return resume
-    raise ValueError(f"{step.name}: only an Increment's build or completion resumes")
+    raise ValueError(f"{step.name}: {command} keeps no checkpoint to resume; it starts again")
+
+
+def increment_resumes(step: Step) -> bool:
+    """Whether an interrupted run of an Increment's `step` leaves a checkpoint its engine resumes."""
+    return step.argv[1] in (_CHECKPOINTED_BUILD, *INCREMENT_COMMANDS["complete"])
 
 
 def get_opengwasdb_executable(cmd: str = "opengwasdb", env: Mapping[str, str] | None = None) -> str:

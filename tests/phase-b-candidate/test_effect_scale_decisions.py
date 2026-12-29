@@ -1227,47 +1227,18 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertEqual(sum(d.repair == "per_genotype_sd_standardised" for d in decided.values()), 40)
         self.assertEqual(sum(d.repair == "per_genotype_sd_lmor" for d in decided.values()), 6)
 
-    def test_the_tables_stand_when_the_splice_drops_replaces_and_rescales_published_rows(self) -> None:
-        """Nothing the tables derive from moves with the rows this splice changes (#643): a real
-        drop-only Increment of the 87 removals, folded, then the decided rows as the rescale and a
-        replacement write them (the decided scale and counts, a new copy's checksum)."""
-        from manifest_generation.emit import IncrementCandidate, emit_increment
-        from ogstores import increment
-
-        before = derive_effect_scale_decisions.cross_check(REPO_ROOT)
-        decided = read_effect_scale_decisions(REPO_ROOT / self.ROOT / "effect-scale-decisions.tsv")
+    def test_the_tables_stand_on_the_published_splice(self) -> None:
+        """Nothing the tables derive from moved with the rows the splice changed (#643, #647).
+        Increment 0001 is published and folded: each of the 87 removals is excluded under its
+        `removed_in_increment_0001` reason, the decided rows are as the rescale and the
+        replacements wrote them, and the tables still check against that bundle."""
         excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
-        with tempfile.TemporaryDirectory() as tmp:
-            probe = Path(tmp)
-            registry = probe / "stores"
-            # The published bundle only: the splice's own Increment stays open until it is published.
-            shutil.copytree(REPO_ROOT / "stores/OGS-00011", registry / "OGS-00011",
-                            ignore=shutil.ignore_patterns("increments"))
-            (probe / derive_effect_scale_decisions.GENERATOR).parent.mkdir(parents=True)
-            (probe / derive_effect_scale_decisions.GENERATOR).symlink_to(
-                REPO_ROOT / derive_effect_scale_decisions.GENERATOR, target_is_directory=True)
-            candidate = IncrementCandidate(
-                store_id="OGS-00011", reason="#643: the owner's removals", commands=("drop-only probe",),
-                drops=tuple({"analysis_id": a, "reason": "#643 owner's removal", "defect": True} for a in sorted(excluded)),
-                erratum={"issue": "https://github.com/opengwas/opengwasdb-stores/issues/643", "text": "removals"})
-            loaded = bundle.load("OGS-00011", registry_root=registry)
-            folded = increment.fold(loaded, int(emit_increment(candidate, registry).name))
-            rows = list(csv.DictReader(io.StringIO(folded["analyses.tsv"]), delimiter="\t"))
-            self.assertEqual({r["analysis_id"] for r in rows if r["analysis_id"] in excluded
-                              and r["exclude_from_build"] == "true"}, set(excluded))
-            for row in rows:
-                decision = decided.get(row["analysis_id"])
-                if decision is not None:
-                    row.update(stored_effect_scale=decision.scale, checksum=hashlib.sha256(row["checksum"].encode()).hexdigest())
-                    if decision.n_cases:
-                        row.update(n_cases=decision.n_cases, n_controls=decision.n_controls)
-            with (registry / "OGS-00011/analyses.tsv").open("w", newline="", encoding="utf-8") as handle:
-                writer = csv.DictWriter(handle, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n",
-                                        quoting=csv.QUOTE_NONE, quotechar=None, escapechar="\\")
-                writer.writeheader()
-                writer.writerows(rows)
-            self.assertEqual(derive_effect_scale_decisions.main(["--repo-root", str(probe), "--check"]), 0)
-            self.assertEqual(derive_effect_scale_decisions.cross_check(probe), before)
+        rows = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
+        for analysis_id in excluded:
+            self.assertEqual(rows[analysis_id]["exclude_from_build"], "true", analysis_id)
+            self.assertTrue(rows[analysis_id]["inclusion_reason"].startswith(
+                "excluded: removed_in_increment_0001: reviewed_exclusion: "), analysis_id)
+        self.assertEqual(derive_effect_scale_decisions.main(["--repo-root", str(REPO_ROOT), "--check"]), 0)
 
     def test_every_decided_published_analysis_is_in_exactly_one_table(self) -> None:
         """Both ways (#643): each published Analysis the issue or effect-scale-review decides is in

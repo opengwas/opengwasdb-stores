@@ -2,6 +2,9 @@
 
 ## Status
 
+**Two exceptions to §1 were decided by the owner on 29 December 2026**: see
+[the amendment below](#amendment-29-december-2026-two-exceptions-to-1).
+
 **Accepted** by the owner, Gibran Hemani (`explodecomputer`), on 27 December 2026
 ([#646](https://github.com/opengwas/opengwasdb-stores/pull/646)). On 25 December they had agreed to
 relax the one-source rule so that legacy OpenGWAS datasets can join the per-ancestry Hybrids.
@@ -350,3 +353,39 @@ because two rows would then share an `analysis_id`.
 - Consortium releases can join by the same route, each as its own Source Collection, once §6
   permits them.
 - Some legacy datasets may not be admissible until permission is found or obtained.
+
+## Amendment, 29 December 2026: two exceptions to §1
+
+**The owner's decisions** *(owner)*, made by Gibran Hemani (`explodecomputer`) on 29 December 2026 and
+recorded on #647 ([first](https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8187834289),
+[second](https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8189557167),
+[approval](https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8190333018)):
+
+1. **OGS-00009 takes several UK Biobank sources.** Beside ukb-b it takes, in one Dense splice: 674
+   datasets from ukb-d, 124 from ukb-a, 107 from Mbatchou 2021 (PMID 34017140) and 249 metabolites from
+   Zoodsma 2025 (PMID 41044249), of which only the N = 434,646 European analysis.
+2. **Biobank Japan joins OGS-00032.** The 220 East Asian studies of Sakaue 2021 (PMID 34594039), and
+   the 40 legacy bbj-a datasets the approved mapping table gives it, join the East Asian Hybrid,
+   though a large set from one biobank otherwise gets its own Store.
+
+Every other Store keeps §1.
+
+**How it is applied** *(this amendment)*:
+
+- **OGS-00009 is not a Shared Hybrid**, and declares no `shared_hybrid`. Its exception is a constant,
+  `increment.SEVERAL_SOURCE_STORES`, not something a bundle can declare. It names the five data
+  sets, and `bundle-check` refuses an Increment row that is in none of them. ukb-b, ukb-d and ukb-a are
+  known by their id prefix. The two studies are known by PMID, and Zoodsma's by its sample size too, so its
+  N = 450,015 set is refused.
+- Which 107 of Mbatchou's 161 datasets, and which of ukb-d's, is the owner's per-dataset table. The
+  acceptance of the Increment binds those ids. This check doesn't.
+- An Increment that admits rows to OGS-00009 names each row's Source Collection and lists each
+  collection with its redistribution terms, as a Shared Hybrid's does (§2, §6). It gives no
+  `shared_policy_digest`, because OGS-00009 pins no shared policy.
+- **OGS-00032 needs no new check.** No code tests whether a source is one biobank: §1's last paragraph is a
+  rule for reviewers, and this amendment records the exception to it. The Store must still be declared a
+  Shared Hybrid before it takes a second Source Collection.
+
+**Proposed, not decided:** OGS-00009 was made by its own generator and has no resolution receipt, so
+nothing compares the new rows' admission policy with its own (§2). The Increment's review should say
+which gates its rows passed.

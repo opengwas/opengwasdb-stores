@@ -31,6 +31,18 @@ DBSNP_PINS = {
 }
 
 
+def dense_attestation(release_id: str = "parent", fingerprint: dict | None = None) -> dict:
+    """What a Dense Store's `source-record.json` states: no source assembly, Variant Reference or panel."""
+    record = {
+        "format_version": "0.4.0", "store_id": STORE_ID, "release_id": release_id,
+        "source_fingerprint": fingerprint or FINGERPRINT, "cpra_normal_form": FORM,
+        "dbsnp": {"build": "157", "reference": "GRCh38.p14", "table": TABLE,
+                  "vcf_sha256": "c" * 64, "merged_sha256": "d" * 64},
+        "dbsnp_inputs": DBSNP_PINS, "ld_panel_digest": SHA, "indexed_subsets": {},
+    }
+    return {**record, "attested_by": "Owner Name", "evidence": dict.fromkeys(record, "fixture receipt")}
+
+
 class TestCpraSourceRecord(AttestationTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -414,6 +426,80 @@ class TestCorrectedSourceRecord(TestCpraSourceRecord):
                 code, error = self.invoke(self.cpra_args())
                 self.assertEqual(code, 1)
                 self.assertIn(expected, error)
+
+
+class TestDenseSourceRecord(AttestationTestCase):
+    """A Dense Store's attestation: the dbSNP files its build read, and no pin its fixed axis stands for (ADR 0125 §5)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        recipe = yaml.safe_load((self.root / "build.yaml").read_text())
+        recipe["layout"] = "dense"
+        recipe["build"]["command"], recipe["complete"]["command"] = "build-dense-vcf", "complete-dense"
+        del recipe["indexed_subsets"][0]["options"]
+        (self.root / "build.yaml").write_text(yaml.safe_dump(recipe))
+        # OGS-00009's rows are GRCh37 GWAS-VCFs; a later Increment may add GRCh38 ones.
+        materialised = paths.build_manifest_path(STORE_ID, root=self.artifacts)
+        materialised.write_text(materialised.read_text().replace("GRCh38", "GRCh37"))
+        references = ["--byte-genome", GENOME, "--dbsnp", DBSNP]
+        self.write_record("build", ["opengwasdb", "build-dense-vcf", "work/analyses.tsv", "store.partial",
+                                    "--source-assembly", "hg19", *references])
+        self.write_record("complete", ["opengwasdb", "complete-dense", "observed", "store.partial", *references,
+                                       "--ld-panel", LD, "--ancestry", "EUR"])
+        self.write_record("completion-indexed-subset-hm3", [
+            "opengwasdb", "build-indexed-subset", "store", "hm3", "--variant-list", "/data/hm3.txt"])
+        validation = yaml.safe_load((self.root / "validation.yaml").read_text())
+        validation["observed"] = {"format_version": "0.4.0", "release_id": "completed"}
+        (self.root / "validation.yaml").write_text(yaml.safe_dump(validation))
+        self.info = {
+            "store_id": STORE_ID, "release_id": "completed", "format_version": "0.4.0", "primary_layout": "dense",
+            "completion_state": "reference_completed", "reference_assembly": "GRCh38", "cpra_normal_form": FORM,
+            "fingerprint": FINGERPRINT,
+            "provenance": {
+                "reference_sequence": {**SEQUENCE, "path": GENOME, "sha256": "e" * 64},
+                "dbsnp": {"build": "157", "reference": "GRCh38.p14", "table": TABLE,
+                          "vcf": {"sha256": "c" * 64}, "merged": {"sha256": "d" * 64}},
+                "completion": {"ld_panel_digest": SHA, "ld_panel_path": LD, "ancestry": "EUR"},
+            },
+        }
+
+    def attest(self, *extra: str) -> tuple[int, str]:
+        args = ["--attested-by", "Fixture Owner", "--reference-evidence", "the build's frozen receipt", *extra]
+        for name, digest in DBSNP_PINS.items():
+            args.extend(("--dbsnp-input-sha256", f"{name}={digest}"))
+        with patch("ogstores.source_record.run_engine_json", return_value=self.info, create=True):
+            return self.run_writer(*args)
+
+    def test_it_attests_the_dbsnp_files_and_leaves_out_what_the_axis_pins(self) -> None:
+        code, error = self.attest()
+        self.assertEqual(code, 0, error)
+        recorded = self.written()
+        self.assertEqual(set(recorded), set(dense_attestation()))
+        self.assertEqual(recorded["dbsnp_inputs"], DBSNP_PINS)
+        self.assertIn("the build's frozen receipt", recorded["evidence"]["dbsnp_inputs"])
+        self.assertEqual(recorded["indexed_subsets"], {
+            "hm3": {"variant_list_path": "/data/hm3.txt", "overflow_only": "refuse"}})
+        directory = self.root / "increments" / "0001"
+        accept(directory)
+        self.assertEqual(increment.check(self.load()), [])
+        (directory / increment.SOURCE_RECORD_FILE).write_text(json.dumps({**recorded, "source_assembly": "GRCh38"}))
+        accept(directory)
+        self.assertTrue(any("does not take 'source_assembly' for a Dense Store" in e
+                            for e in increment.check(self.load())))
+
+    def test_it_refuses_a_pin_the_axis_replaces_another_layout_and_a_contradicted_record(self) -> None:
+        def refused(expected: str, *extra: str) -> None:
+            code, error = self.attest(*extra)
+            self.assertEqual(code, 1)
+            self.assertIn(expected, error)
+            self.assertFalse((self.root / "increments/0001" / increment.SOURCE_RECORD_FILE).exists())
+
+        refused("pinned by the Store's own Variant Axis", "--variant-reference-sha256", SHA)
+        with patch.dict(self.info, {"primary_layout": "hybrid"}):
+            refused("0.4.0 Dense release")
+        with patch.dict(self.info["provenance"], {"build_inputs": {"dbsnp_inputs": {**DBSNP_PINS,
+                                                                                   "dbsnp/snv_key.npy": "f" * 64}}}):
+            refused("attested dbsnp_inputs disagrees")
 
 
 if __name__ == "__main__":

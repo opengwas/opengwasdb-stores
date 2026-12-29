@@ -287,6 +287,24 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `listed_analyses` row whole, carries both columns with no change of its own.
   `analysis_label` falls back to `source_label`, and `label_from_source` is `1`
   on a row where it did (the manifest had no `analysis_label`), `0` otherwise.
+  Two optional Description Tables beside the registry
+  (`<registry>/../resources/annotations/descriptions/`, `analysis_catalog.descriptions`),
+  keyed by `store_id` and `analysis_id`, then say what the bundle does not yet.
+  `labels.tsv` (#698) replaces a published label that leaves out the sex, an
+  adjustment or who was studied; `label_source` is `description_table` on such a
+  row, `analyses.tsv` on any other with a label, and `label_from_source` is `0`
+  on it. `source_label` keeps the source's text. `ancestry.tsv` (#696) gives
+  `ancestry_groups`, the groups the source records for a study that is not of its
+  Assigned Ancestry alone, and `assigned_ancestry_share`, the share of its
+  participants recorded as that ancestry (`NULL` where the source does not say;
+  people whose ancestry was not reported count in the total). `NULL`
+  `ancestry_groups` means that no mixture is recorded, not that there is none.
+  A row that no longer fits refuses the whole build, so the served version stays:
+  its Analysis is not in the Store, its label is neither the one it replaces nor
+  the new one, or its Assigned Ancestry has changed. A label the bundle already
+  carries is no error: its `label_source` is `analyses.tsv`, and the row can go.
+  The tables are version inputs, and uncommitted changes to them refuse the
+  build, as for the Licence Tables.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.

@@ -102,7 +102,7 @@ def _check_recorded_steps(
         # and only where the record's own plan is this one.
         resumed = (
             run.increment_resume_argv(step, step.outputs[0])
-            if step.argv[1] in ("build-hybrid", "complete-hybrid") and step.outputs else None
+            if run.increment_resumes(step) and step.outputs else None
         )
         planned = record.get("planned_argv")
         # Only an Increment build's `--n-workers` may differ from the plan: a run gives it (opengwasdb-stores-643).
@@ -163,13 +163,13 @@ def _check_splice(
     for info in (old, new):
         if (
             info.get("store_id") != b.store_id
-            or info.get("primary_layout") != "hybrid"
+            or info.get("primary_layout") != b.layout
             or info.get("completion_state") != "reference_completed"
             or info.get("association_coverage") != b.association_coverage
             or not isinstance(info.get("release_id"), str) or not info["release_id"]
             or type(info.get("n_analyses")) is not int or info["n_analyses"] < 1
         ):
-            raise IncrementPublicationRefused(f"the parent and staged releases must be completed Hybrids for {b.store_id}")
+            raise IncrementPublicationRefused(f"the parent and staged releases must be completed {b.layout} releases for {b.store_id}")
     _check_recorded_steps(b, change, root, str(old.get("format_version")), records, splice)
     registered_parent = (b.validation or {}).get("observed") or {}
     if any(
@@ -211,6 +211,11 @@ def _check_splice(
         _verify_cpra(change, old, new, last)
     if errors := amendment.increment_changes(b, change.number, root, splice_report=report):
         raise IncrementPublicationRefused("\n".join(errors))
+    if b.layout == "dense" and report["added"]:
+        try:
+            increment.increment_rows(report, last)
+        except increment.IncrementError as exc:
+            raise IncrementPublicationRefused(str(exc)) from exc
     if missing := set(change.document.get("require_added", [])) - set(report["added"]):
         raise IncrementPublicationRefused(f"splice did not add required Analyses {sorted(missing)}")
     status, warnings, errors = register.validate_verdict({**splice, "stdout": json.dumps(report.get("validate"))})
@@ -345,6 +350,25 @@ def _erratum(change: increment.Increment) -> Any:
     return erratum
 
 
+def _axis_facts(b: bundle.Bundle, report: dict, last: dict) -> dict[str, Any]:
+    """What a Dense splice did on the Store's fixed Variant Axis; nothing for a Hybrid (opengwasdb ADR 0125).
+
+    For an add, each Analysis's rows with no place there (`increment.increment_rows`), the release
+    note that sums them, and how many EAF Baselines the add filled. For a drop, the rows it left with
+    no observed cell, and how many of those hold nothing at all.
+    """
+    if b.layout != "dense":
+        return {}
+    facts: dict[str, Any] = {}
+    if report["added"]:
+        rows = increment.increment_rows(report, last)
+        facts = {"release_note": increment.axis_note(rows), increment.INCREMENT_ROWS_KEY: rows,
+                 "eaf_baselines_filled": report.get("eaf_baselines_filled")}
+    if report["dropped"]:
+        facts |= {key: report["post_steps"].get(key) for key in ("n_rows_without_observation", "n_empty_rows")}
+    return facts
+
+
 def _receipt(
     b: bundle.Bundle, change: increment.Increment, root: Path, staged: Path, new: dict, report: dict,
     prior: dict, records: dict, work: dict, status: str, warnings: list[str],
@@ -395,6 +419,7 @@ def _receipt(
     declared = increment.not_imputed_change(b, change.number)
     if declared is not None:
         published[increment.NOT_IMPUTED_EVIDENCE_KEY] = declared
+    published |= _axis_facts(b, report, new["provenance"]["lineage"][-1])
     entry = {
         **published,
         "increment": change.number,

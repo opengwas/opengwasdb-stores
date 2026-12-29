@@ -1,4 +1,4 @@
-"""Read-only command planning for the Registry's Hybrid increment route (ADR 0045)."""
+"""Read-only command planning for the Registry's increment route, for a Hybrid or a Dense Store (ADR 0045)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from ogstores import amendment, bundle, increment, paths, plan
+from ogstores import amendment, bundle, increment, paths, plan, run
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,11 @@ def plan_increment(
         raise ValueError(f"build workers must be a positive whole number, not {build_workers!r}")
     if source_format not in {"0.3.0", "0.3.1", "0.4.0"}:
         raise ValueError(f"Store format {source_format} requires a compatible engine splice route")
+    if release.layout == "dense" and source_format != increment.CPRA_SOURCE_RECORD_VERSION:
+        raise ValueError(
+            f"{release.store_id} is a Dense Store of format {source_format}; the engine splices a Dense release of "
+            f"format {increment.CPRA_SOURCE_RECORD_VERSION} only (opengwasdb ADR 0125 §2)"
+        )
     root = Path(artifact_root).resolve()
     # The parent's not-imputed table is held to its binding before anything else (#618).
     try:
@@ -135,7 +140,9 @@ def plan_increment(
 
     if build_workers is not None and steps:
         steps[0] = replace(steps[0], argv=with_build_workers(steps[0].argv, build_workers))
-    steps.append(_splice_step(release, change, stem, parent, staged, completed, source_record, refs))
+    records = _admission_records(release, root) if release.layout == "dense" and (
+        change.drop_ids or change.replaced_ids) else []
+    steps.append(_splice_step(release, change, stem, parent, staged, completed, source_record, refs, records))
     for step in steps:
         destinations.extend(step.outputs)
     for path in destinations:
@@ -149,14 +156,40 @@ def plan_increment(
 
 #: The engine's worker count: how a step runs, not what it computes.
 WORKERS_FLAG = f"--{plan.WORKERS_FLAG}"
-#: The Increment command whose worker count a run may give (opengwasdb-stores-643).
-BUILD_COMMAND = "build-hybrid"
+#: The Increment commands whose worker count a run may give (opengwasdb-stores-643).
+BUILD_COMMANDS = run.INCREMENT_COMMANDS["build"]
+#: What a build's `--admission-record` directory holds its summary as (opengwasdb ADR 0072).
+ADMISSION_SUMMARY = "admission.json"
+
+
+def _admission_records(release: bundle.Bundle, root: Path) -> list[Path]:
+    """The Admission Records of the builds that made the published Dense Store, oldest first.
+
+    A Dense release holds only its Admission totals, so the splice takes each Analysis's counts from
+    them when one leaves (opengwasdb ADR 0125 §5): the Store's own build's, beside it, then each
+    published Increment's that added Analyses, kept in its `work/increments/<nnnn>/`. Refused by name
+    where one is missing: the engine would refuse the counts, but could not say whose were lost.
+    """
+    records = [(f"{release.store_id}'s own build", paths.admission_record_path(release.store_id, root))]
+    records += [
+        (f"Increment {increment.directory_name(entry['increment'])}'s build",
+         paths.work_dir(release.store_id, root) / "increments" / increment.directory_name(entry["increment"]) / "admission")
+        for entry in amendment.live_increments(release, root) if entry.get("added") != []
+    ]
+    missing = [f"{whose}: {path}" for whose, path in records if not (path / ADMISSION_SUMMARY).is_file()]
+    if missing:
+        raise ValueError(
+            f"{release.store_id}: an Analysis leaves a Dense Store only with the Admission Record of every build that "
+            f"made it (opengwasdb ADR 0125 §5), and there is none for " + "; ".join(missing)
+        )
+    return [path for _, path in records]
 
 
 def with_build_workers(argv: list[str], workers: int) -> list[str]:
     """A build's argv with `workers` as its one `--n-workers`, where the published build's stood, or appended."""
-    if argv[1:2] != [BUILD_COMMAND]:
-        raise ValueError(f"only an Increment's {BUILD_COMMAND} takes a worker count for the run, not {argv[1:2]}")
+    if not set(argv[1:2]) & set(BUILD_COMMANDS):
+        raise ValueError(f"only an Increment's build ({', '.join(BUILD_COMMANDS)}) takes a worker count for the run, "
+                         f"not {argv[1:2]}")
     kept = _without_workers(argv)
     at = next((i for i, token in enumerate(argv) if token.partition("=")[0] == WORKERS_FLAG), None)
     if at is None:
@@ -166,14 +199,19 @@ def with_build_workers(argv: list[str], workers: int) -> list[str]:
 
 
 def _without_workers(argv: list[str]) -> list[str]:
+    return _without_option(argv, WORKERS_FLAG)
+
+
+def _without_option(argv: list[str], flag: str) -> list[str]:
+    """`argv` without `flag` and its value, in either spelling (`--flag VALUE`, `--flag=VALUE`)."""
     kept: list[str] = []
     skip = False
     for token in argv:
         if skip:
             skip = False
-        elif token == WORKERS_FLAG:
+        elif token == flag:
             skip = True
-        elif not token.startswith(WORKERS_FLAG + "="):
+        elif not token.startswith(flag + "="):
             kept.append(token)
     return kept
 
@@ -185,7 +223,7 @@ def same_but_build_workers(recorded: object, planned: list[str]) -> bool:
         return False
     if recorded == planned:
         return True
-    if recorded[1:2] != [BUILD_COMMAND] or planned[1:2] != [BUILD_COMMAND]:
+    if not set(planned[1:2]) & set(BUILD_COMMANDS):
         return False
     return _without_workers(recorded) == _without_workers(planned)
 
@@ -223,9 +261,17 @@ def _increment_steps(
         build_manifest if path == paths.build_manifest_path(release.store_id, root) else path
         for path in build.inputs
     ]
-    axis_input = _required_path_option(build_argv, "--variant-reference")
-    panel_inputs = plan.path_options(build_argv, "--reference-panel")
-    for path in (axis_input, *panel_inputs):
+    if release.layout == "dense":
+        # Its axis is the parent's own, which `--increment-of` gives (opengwasdb ADR 0125 §2), so a
+        # Variant Reference the parent's build took is not given again: the engine refuses both.
+        own_axis = plan.path_options(build_argv, "--variant-reference")
+        build_argv = _without_option(build_argv, "--variant-reference")
+        build_inputs = [path for path in build_inputs if path not in own_axis]
+        axis_inputs = []
+    else:
+        axis_inputs = [_required_path_option(build_argv, "--variant-reference"),
+                       *plan.path_options(build_argv, "--reference-panel")]
+    for path in axis_inputs:
         if path not in build_inputs:
             build_inputs.append(path)
 
@@ -280,7 +326,7 @@ def _required_path_option(argv: list[str], flag: str) -> Path:
 
 def _splice_step(
     release: bundle.Bundle, change: increment.Increment, stem: str, parent: Path, staged: Path,
-    completed: Path | None, source_record: Path, refs: IncrementReferences,
+    completed: Path | None, source_record: Path, refs: IncrementReferences, admission_records: list[Path],
 ) -> plan.Step:
     attestation = json.loads(source_record.read_text(encoding="utf-8"))
     if bool(refs.build) != (attestation.get("format_version") == increment.CPRA_SOURCE_RECORD_VERSION):
@@ -303,6 +349,9 @@ def _splice_step(
         if "," in analysis_id:
             raise ValueError(f"splice --drop cannot represent analysis_id {analysis_id!r}")
         argv.extend(("--drop", analysis_id))
+    for record in admission_records:
+        argv.extend(("--admission-record", str(record)))
+        inputs.append(record)
     for name, subset in sorted(attestation["indexed_subsets"].items()):
         if not bundle.is_valid_indexed_subset_name(name):
             raise ValueError(f"invalid Indexed Variant Subset name {name!r} in {source_record}")

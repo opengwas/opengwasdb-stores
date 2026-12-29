@@ -204,6 +204,9 @@ def _publish(
     with _release_lock(store_id, root):
         _clean_increment_stores(store_id, number, root)
     print(f"publish-increment: published {store_id} Increment {increment.directory_name(number)}")
+    note = (increment.get(bundle.load(store_id, registry_root=registry), number).document.get("published") or {}).get("release_note")
+    if note:
+        print(f"publish-increment: {note}")
 
 
 def _held(values: list[str]) -> dict[str, str]:
@@ -241,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--build-workers", type=_workers, metavar="N",
-        help="run the Increment's build-hybrid at --n-workers N for this run, in place of the published build's; "
+        help="run the Increment's build at --n-workers N for this run, in place of the published build's; "
              "every other argument stays the published build's, and the Step Record keeps the count used",
     )
     parser.add_argument("--artifact-root", type=Path, default=os.environ.get(paths.ARTIFACT_ROOT_ENV_VAR))
