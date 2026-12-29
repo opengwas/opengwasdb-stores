@@ -1,6 +1,7 @@
 store_id: OGS-00014
 layout: dense
 completion_state: reference_completed
+release_revision: 2
 build:
   command: build-dense-vcf
   options:
@@ -12,9 +13,12 @@ build:
 complete:
   command: complete-dense
   options:
-    ld-panel: /data/opengwasdb/reference/hgdp1kgp-v2-cpra-amr-ld-d31c36b5/panel
-    ld-panel-id: OGL-00011
+    ld-panel: /data/opengwasdb/reference/OGL-00015/panel
+    ld-panel-id: OGL-00015
     ancestry: AMR
+    # No AMR block keeps more than 320 components, so 500 caps none. r2 0.834 on this Store's own
+    # held-out associations, 0.756 on the panel before it (#665).
+    max-components: 500
     n-workers: 32
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
@@ -24,12 +28,12 @@ post:
   rho: true
   clumps: true
   ld_stores:
-    AMR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-AMR-k10-genotype-0.3.0-423676f0/hgdp1kgp-v2-AMR-k10.store
-    EUR: /data/opengwasdb/ld-stores/panukb-EUR-X-k15-cpra-ld-0.3.0-9a85199a/panukb-EUR-X-k15-cpra.store
+    AMR: /data/opengwasdb/ld-stores/OGL-00003/hgdp1kgp-v2-AMR-k10.store
+    EUR: /data/opengwasdb/ld-stores/OGL-00006/panukb-EUR-X-k15-cpra.store
   ld_stores_y:
-    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+    EUR: /data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store
   ld_stores_mt:
-    EUR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EUR-k10-genotype-0.3.0-21021c04/hgdp1kgp-v2-EUR-k10.store
+    EUR: /data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store
   unassigned_ancestry: EUR
 indexed_subsets:
 - name: hm3

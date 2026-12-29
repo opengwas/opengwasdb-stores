@@ -2533,11 +2533,14 @@ class TestPlanPriorityCompletions(unittest.TestCase):
 
     def test_the_committed_recipes_complete_on_their_ancestrys_cpra_panel(self) -> None:
         """The committed priority recipes complete on the CPRA panels (#601, #606; owner, 7 Dec 2026), and the EAS
-        and AFR Hybrids on the Pan-UKB ones at 500 components a block (#628; owner, 25 Dec 2026)."""
+        and AFR Hybrids (#628; owner, 25 Dec 2026) and the three MVP Dense Stores (#665; owner, 29 Dec 2026)
+        on the Pan-UKB ones at 500 components a block."""
         reference = "/data/opengwasdb/reference"
         afr, eas, sas = (f"{reference}/hgdp1kgp-v2-cpra-{name}/panel" for name in ("afr-ld-00c20e1c", "eas-ld-9b18a84e", "sas-ld-4a26006f"))
         expected = {
-            "OGS-00013": ("AFR", afr, "OGL-00008", None),
+            "OGS-00013": ("AFR", f"{reference}/OGL-00013/panel", "OGL-00013", 500),
+            "OGS-00014": ("AMR", f"{reference}/OGL-00015/panel", "OGL-00015", 500),
+            "OGS-00015": ("EAS", f"{reference}/OGL-00014/panel", "OGL-00014", 500),
             "OGS-00024": ("AFR", afr, "OGL-00008", None),
             "OGS-00025": ("EAS", eas, "OGL-00009", None),
             "OGS-00026": ("SAS", sas, "OGL-00010", None),
