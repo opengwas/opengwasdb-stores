@@ -29,7 +29,7 @@ associations on every query path. Store Release Build can already replace a
 published Store safely: the forced-run transaction of #195 stages the new Store,
 sets the old one aside, swaps them, and archives the old records.
 
-**Amendment proposed, 29 December 2026** (below, awaiting the owner). A published completed release may be completed again from its own observed associations, without a rebuild from source.
+**Amended 29 December 2026** (below, accepted by the owner). A published completed release may be completed again from its own observed associations, without a rebuild from source.
 
 ## Decision
 
@@ -378,7 +378,7 @@ lineage is the registry's to prevent (#528).
 
 ## Amendment (stores#665): a completed release is completed again from its own observed associations
 
-**Status: proposed, 29 December 2026. Not in force until the owner accepts it.**
+**Status: accepted by the owner, 29 December 2026.**
 
 A better LD panel, or another completion option, changes only the imputed
 associations of a release. Under Decision 3 the Observed-Only Store was deleted
