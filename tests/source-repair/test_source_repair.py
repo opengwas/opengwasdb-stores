@@ -948,10 +948,11 @@ class SourceRepair(unittest.TestCase):
                 statistics = self.engine_statistics(self.dir / f"out-{repair}" / "A1.h.tsv.gz")
                 self.assertEqual([s.se for s in statistics[:5]], [0.02] * 5)
 
-    def test_an_earlier_se_from_p_copy_stands_only_if_this_version_makes_the_same_bytes(self) -> None:
+    def test_an_earlier_se_from_p_copy_stands_only_if_this_version_writes_the_same_text(self) -> None:
         # Version 7 keeps the SE of a beta of +-DBL_MIN (#643). A version 5 or 6 copy of a file with no
         # number that small stands unread; one whose file has such a number stands only if this version
-        # makes the same bytes, and keeps the version that made it; a copy that blanked such a row is refused.
+        # writes the same text, however it was compressed, and keeps the version that made it; a copy that
+        # blanked such a row is refused.
         tiny = "2.2250738585072014e-308"
         common = dict(chromosome="1", base_pair_location="10", effect_allele="A", other_allele="G",
                       odds_ratio="", standard_error="0.02", ci_lower="", ci_upper="",
@@ -969,12 +970,13 @@ class SourceRepair(unittest.TestCase):
                     self.assertEqual(self.invoke(table, out), (0, ""))
                     path, copy = out / "A1.repair.json", out / "A1.h.tsv.gz"
                     record = json.loads(path.read_text())
+                    with gzip.open(copy, "rt", newline="") as handle:
+                        text = handle.read()
                     if name == "dbl-min-blanked":  # as version 6 wrote it: the SE blanked
-                        with gzip.open(copy, "rt", newline="") as handle:
-                            text = handle.read()
-                        with gzip.open(copy, "wt", newline="") as handle:
-                            handle.write(text.replace("\t0.02\t", "\t\t"))
-                        record.update(output_sha256=sha256(copy), output_bytes=copy.stat().st_size)
+                        text = text.replace("\t0.02\t", "\t\t")
+                    with gzip.open(copy, "wt", newline="", compresslevel=1) as handle:  # compressed otherwise
+                        handle.write(text)
+                    record.update(output_sha256=sha256(copy), output_bytes=copy.stat().st_size)
                     path.write_text(json.dumps({**record, "repair_tool_version": version}))
                     calls = []
                     real = source_repair.stream

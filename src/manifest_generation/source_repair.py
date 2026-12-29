@@ -89,7 +89,7 @@ SE_FROM_P = ("se_from_p", "se_from_p_single_cohort")
 #: version 5 copy of the eleven others stands; a reversal's rows are the same at every version
 #: (#653). Version 7 changed only ``se_from_p``'s rows, and only those with a beta within
 #: `NEAR_ZERO_EFFECT` of 0 or a derived SE that is 0 as a float32: an earlier copy of it stands only
-#: if this version makes the same bytes (`version_stands`). Every other check of the receipt still
+#: if this version writes the same text (`version_stands`); its compression may differ. Every other check of the receipt still
 #: applies, and its recorded version is kept.
 EARLIER_VERSIONS: dict[str, tuple[str, ...]] = {
     repair: ("5", "6") if repair not in ("z_to_beta", "or_to_log_or") else ("6",) for repair in REPAIRS
@@ -102,17 +102,17 @@ NEAR_ZERO_EFFECT = float(np.finfo(np.float64).tiny)
 _TINY_NUMBER = re.compile(rb"[eE]-0*(?:30[89]|3[1-9][0-9]|[4-9][0-9]{2}|[0-9]{4,})")
 
 
-def version_stands(repair: str, version: object, same_bytes: Callable[[], bool] | None = None) -> bool:
+def version_stands(repair: str, version: object, same_text: Callable[[], bool] | None = None) -> bool:
     """Whether a copy that `version` of this tool made by `repair` is this version's copy.
 
-    An earlier ``se_from_p`` copy stands only if ``same_bytes()`` says this version
-    makes it byte for byte (`_earlier_copy_unchanged`).
+    An earlier ``se_from_p`` copy stands only if ``same_text()`` says this version
+    writes the same text (`_earlier_copy_unchanged`).
     """
     if version == REPAIR_TOOL_VERSION or repair in REVERSALS:
         return True
     if version not in EARLIER_VERSIONS.get(repair, ()):
         return False
-    return repair not in SE_FROM_P or (same_bytes is not None and same_bytes())
+    return repair not in SE_FROM_P or (same_text is not None and same_text())
 
 
 #: ``beta_in_odds_ratio`` renames the column. The GWAS Catalog's harmonisation took the values for
@@ -1231,31 +1231,41 @@ def _holds_tiny_number(path: Path) -> bool:
     return False
 
 
-def _earlier_copy_unchanged(review: ReviewedRepair, output: Path, record: dict, work: Path,
+def _text_sha256(path: Path) -> str:
+    """The sha256 of the text a gzip file holds, whatever its members and compression."""
+    digest = hashlib.sha256()
+    with gzip.open(path, "rb") as text:
+        while block := text.read(READ_BYTES):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _earlier_copy_unchanged(review: ReviewedRepair, output: Path, work: Path,
                             pool: Executor | None, in_flight: int, cancelled: threading.Event | None) -> bool:
-    """Whether this version makes an earlier ``se_from_p`` copy byte for byte.
+    """Whether this version writes the text of an earlier ``se_from_p`` copy.
 
     Only a beta within `NEAR_ZERO_EFFECT` of 0, or an SE that is 0 as a float32, is
     treated otherwise, and either needs a number written with an exponent of -308 or
     less. A copy with none stands unread again; one with any is made again in ``work``
-    and compared by its sha256, and the trial copy is removed.
+    and its text compared (an earlier version compressed it otherwise), and the trial
+    copy is removed.
     """
     if not _holds_tiny_number(output):
         return True
     trial = work / f".{review.analysis_id}.version-check.h.tsv.gz"
     try:
-        streamed = stream(review.source_file, trial, review.repair, math.nan, pool, in_flight, cancelled)
+        stream(review.source_file, trial, review.repair, math.nan, pool, in_flight, cancelled)
+        return _text_sha256(trial) == _text_sha256(output)
     except RepairError as error:
         raise RepairError(f"{review.analysis_id}: {error}") from None
     finally:
         trial.unlink(missing_ok=True)
-    return streamed.output_sha256 == record.get("output_sha256")
 
 
 def _refuse_other(review: ReviewedRepair, record_path: Path, record: dict, expected: dict[str, object],
-                  same_bytes: Callable[[], bool] | None = None) -> None:
+                  same_text: Callable[[], bool] | None = None) -> None:
     recorded = dict(record)
-    if version_stands(review.repair, recorded.get("repair_tool_version"), same_bytes):
+    if version_stands(review.repair, recorded.get("repair_tool_version"), same_text):
         recorded["repair_tool_version"] = REPAIR_TOOL_VERSION
     if isinstance(recorded.get("source_file"), str):
         recorded["source_file"] = str(Path(recorded["source_file"]).resolve())
@@ -1312,7 +1322,7 @@ def stage(
     if record_path.exists():
         recorded = json.loads(record_path.read_text(encoding="utf-8"))
         _refuse_other(review, record_path, recorded, {**_identity(review), "source_sha256": _sha256(source)},
-                      lambda: _earlier_copy_unchanged(review, output, recorded, work, pool, in_flight, cancelled))
+                      lambda: _earlier_copy_unchanged(review, output, work, pool, in_flight, cancelled))
         completed = _completed_record(record_path, output)
         assert completed is not None
         return completed, None
@@ -1390,7 +1400,7 @@ def publish(review: ReviewedRepair, out_dir: Path, work: Path, record: dict,
         completed = _completed_record(record_path, output)
         if completed is not None:
             _refuse_other(review, record_path, completed, {**_identity(review), "source_sha256": record["source_sha256"]},
-                          lambda: completed.get("output_sha256") == record.get("output_sha256"))
+                          lambda: _text_sha256(output) == _text_sha256(work / output.name))
             return completed, False
         _stop_if(cancelled, review.analysis_id)
         with _uninterrupted():
