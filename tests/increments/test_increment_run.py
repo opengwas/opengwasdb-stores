@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from ogstores import paths, run
@@ -43,3 +44,31 @@ class TestIncrementRun(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "hard links"):
             run.execute_step(self.step, self.store_id, artifact_root=self.root)
         self.assertEqual(target.read_text(encoding="utf-8"), "protected")
+
+    def test_a_dense_increment_runs_its_layouts_commands_and_no_other(self) -> None:
+        """An interrupted Dense build starts again: `build-dense-vcf` keeps no checkpoint to resume."""
+        stores = paths.store_dir(self.store_id, self.root) / "increments" / "0001"
+        work = paths.work_dir(self.store_id, self.root) / "increments" / "0001"
+        observed, completed = stores / "observed.opengwasdb", stores / "completed.opengwasdb"
+        build = Step("increment-0001-build", [
+            "opengwasdb", "build-dense-vcf", str(work / "analyses.tsv"), str(observed), "--increment-of",
+            str(self.published), "--admission-record", str(work / "admission"),
+        ], [], [observed, work / "admission"])
+        complete = Step("increment-0001-complete", [
+            "opengwasdb", "complete-dense", str(observed), str(completed), "--increment-of", str(self.published),
+            "--n-workers", "8"], [], [completed])
+        for step, phase in ((build, "build"), (complete, "complete")):
+            self.assertEqual(run._increment_output_paths(step, self.store_id, self.root, "0001", phase), step.outputs)
+        with self.assertRaisesRegex(ValueError, "invalid Increment command"):
+            run._increment_output_paths(replace(build, argv=["opengwasdb", "complete-dense", *build.argv[2:]]),
+                                        self.store_id, self.root, "0001", "build")
+        self.assertFalse(run.increment_resumes(build))
+        with self.assertRaisesRegex(ValueError, "build-dense-vcf keeps no checkpoint to resume"):
+            run.increment_resume_argv(build, observed)
+        self.assertTrue(run.increment_resumes(complete))
+        self.assertEqual(run.increment_resume_argv(complete, completed), [
+            "opengwasdb", "complete-dense-resume", str(stores / ".completed.opengwasdb.checkpoint"), "--n-workers", "8"])
+
+
+if __name__ == "__main__":  # the suite runs this file as a script
+    unittest.main()

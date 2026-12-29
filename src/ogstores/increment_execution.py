@@ -82,7 +82,7 @@ def _require_active_format(store_id: str, format_version: object) -> None:
 def _validate_source(b: bundle.Bundle, source: dict[str, Any]) -> None:
     expected = {
         "store_id": b.store_id,
-        "primary_layout": "hybrid",
+        "primary_layout": b.layout,
         "completion_state": "reference_completed",
         "association_coverage": b.association_coverage,
     }
@@ -314,7 +314,8 @@ def decide_attempt(
     - a checkpoint: resumed with the engine's own command
       (`run.increment_resume_argv`), which refuses an input or parameter
       that changed since the checkpoint was written;
-    - nothing: a fresh start.
+    - nothing: a fresh start. A Dense build keeps no checkpoint, so one
+      that was interrupted always starts again.
 
     One whose start record is missing, unreadable or another plan's,
     engine's or accepted content's refuses, naming why and the way to start
@@ -632,6 +633,16 @@ def _require_built_as_declared(change: increment.Increment, staged: Path) -> Non
         raise IncrementExecutionRefused("\n".join(errors))
 
 
+def _check_axis_rows(source: dict[str, Any], candidate: dict[str, Any], report: dict[str, Any]) -> None:
+    """A Dense add's lineage counts each added Analysis's rows with no place on the fixed axis."""
+    if source.get("primary_layout") != "dense" or not report["added"]:
+        return
+    try:
+        increment.increment_rows(report, candidate["provenance"]["lineage"][-1])
+    except increment.IncrementError as exc:
+        raise IncrementExecutionRefused(str(exc)) from exc
+
+
 def _check_lineage(
     source: dict[str, Any], candidate: dict[str, Any], parent: Path, staged: Path, report: dict[str, Any],
     cpra_record: dict[str, Any] | None,
@@ -659,6 +670,7 @@ def _check_lineage(
     for key in ("source_release_id", "source_fingerprint", "increment_release_id"):
         if key not in report or key not in lineage[-1] or lineage[-1][key] != report[key]:
             raise IncrementExecutionRefused(f"splice report disagrees with staged lineage {key}")
+    _check_axis_rows(source, candidate, report)
     if cpra_record is not None:
         # Compare the exact bytes recorded by the engine that consumed them.
         # Names and counts alone cannot establish the accepted dbSNP identity.
@@ -827,7 +839,9 @@ def _refuse_completion_inputs(complete: list[str], parent: Path, source: dict[st
     faults = []
     if ancestry != recorded.get("ancestry"):
         faults.append(f"--ancestry {ancestry} is not the parent's completion ancestry {recorded.get('ancestry')}")
-    dense = _info(parent / "dense", executable).get("provenance", {}).get("completion") or {}
+    # A Dense Store is its own grid; a Hybrid's Dense Component records the settings.
+    dense = recorded if source.get("primary_layout") == "dense" else (
+        _info(parent / "dense", executable).get("provenance", {}).get("completion") or {})
     for flag, key in _COMPLETION_SETTINGS.items():
         given = _option(complete, flag)
         if given is not None and float(given) != dense.get(key):
@@ -851,7 +865,7 @@ def refuse_before_staging(plan: IncrementPlan, parent: Path, source: dict[str, A
     published Store, the bundle and the plan already show (#647): the engine's own drop plan,
     and the completion's inputs against the parent's."""
     _refuse_drop_plan(plan, executable)
-    complete = next((step for step in plan.steps if step.argv[1] == "complete-hybrid"), None)
+    complete = next((step for step in plan.steps if step.argv[1] in run.INCREMENT_COMMANDS["complete"]), None)
     if complete is not None and source.get("format_version") == CPRA_FORMAT:
         _refuse_completion_inputs(complete.argv, parent, source, executable)
 

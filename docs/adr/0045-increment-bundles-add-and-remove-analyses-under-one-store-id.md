@@ -2,6 +2,10 @@
 
 ## Status
 
+**Extended to Dense Stores on 29 December 2026** (see
+[the amendment below](#amendment-29-december-2026-a-dense-store-takes-an-increment)). Where this ADR
+says a Hybrid, a Reference-Completed Dense Store of format 0.4.0 now takes an Increment too.
+
 Accepted. Issue [#546](https://github.com/opengwas/opengwasdb-stores/issues/546) implements the
 Increment Bundle, its contract in `bundle-check`, the emit's increment mode, the source-record
 attestation and the amendment check. [#560](https://github.com/opengwas/opengwasdb-stores/issues/560)
@@ -142,7 +146,8 @@ Two kinds of change qualify:
 - a change to the release config's selection policy: thresholds, Quality Checks, the Store
   Composition Rule;
 - any membership change to a Dense, Ragged or Observed-Only Hybrid bundle, which the engine
-  does not splice.
+  does not splice. *Amended 29 December 2026:* a Reference-Completed Dense bundle of format 0.4.0
+  is spliced. An Observed-Only or 0.3-series Dense one still is not.
 
 `--config force=1` keeps its meaning. It rebuilds a release from its bundle as the bundle
 stands, folded increments included, and the lineage starts again from that rebuild.
@@ -906,3 +911,43 @@ The decision keeps the Store id and the exact settings, and moves the engine onl
 table changes were resolved with the pinned engine (0.45.0, `f78ef45b`). Every resolved field
 was then compared with the published rows and records. That result goes to the owner. It is not
 recorded here, and no review is written until the owner has accepted it.
+
+## Amendment, 29 December 2026: a Dense Store takes an Increment
+
+**The owner's decisions** *(owner)*, made by Gibran Hemani (`explodecomputer`) on 29 December 2026 and
+recorded on [#647](https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8187834289):
+
+- ukb-d joins OGS-00009 by a Dense splice, and this ADR is extended to Dense Stores;
+- a new Analysis's variant that has a row in the Store is kept, whether an Analysis observed it or the
+  LD panel added it. One that has none is dropped, and counted.
+
+The engine's half is opengwasdb ADR 0125, accepted the same day. *(this amendment)* The rest is how the
+registry carries it out:
+
+- **Scope.** A Reference-Completed Dense bundle that completes its own Store, whose Validation Record
+  says format 0.4.0. An Observed-Only or 0.3-series Dense bundle is refused, as ADR 0125 §10 refuses
+  its splice.
+- **The steps are the Dense ones**: `build-dense-vcf --increment-of`, `complete-dense --increment-of`,
+  the Observed-View Check and `splice-release`. The build is given no Variant Reference, because its axis
+  is the Store's own. `build-dense-vcf` keeps no checkpoint, so an interrupted build starts again. An
+  interrupted completion resumes.
+- **The attestation.** It states the dbSNP files the Store's build read, which no Dense release built
+  before engine 0.51.0 recorded, with `attested_by` and `evidence`, beside what identifies the release. It takes no
+  `source_assembly`, `variant_reference_sha256` or `reference_panel_sha256`: the Store's axis stands in
+  their place (ADR 0125 §5), and an Increment may come from GRCh37 or GRCh38 files.
+- **Admission Records are kept, and a drop needs all of them.** A Dense release holds only its
+  Admission totals. So a drop or a replacement gives the splice the record of every build that made
+  the release, oldest first: `<id>/store.opengwasdb.admission`, then
+  `<id>/work/increments/<nnnn>/admission` for each Increment in the live lineage that added Analyses. One
+  that is missing refuses the plan by name. An add needs none. These directories are evidence for as
+  long as the release is served, so they are not cleaned up with the Increment's private Stores.
+- **What the axis lost is published.** The Increment's `published` block, the Validation Record's
+  `increments` entry and the register record hold `increment_rows`: for each added Analysis, the rows
+  its source gave and those with no place on the axis. `release_note` sums them, and
+  `publish-increment` prints it. A splice whose lineage doesn't count every added Analysis is refused.
+  The entry also holds `eaf_baselines_filled` for an add and, for a drop, how many variants it left with
+  no observed cell.
+- **Exclusion columns.** `analyses.tsv` in OGS-00012 to OGS-00016 has no `exclude_from_build` or
+  `inclusion_reason`. The first drop's fold adds both, blank for every other row.
+- **Not carried:** an Increment's own `sidecars/not_imputed.json`. `complete-dense` takes no such table,
+  so the contract refuses one on a Dense bundle.

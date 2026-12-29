@@ -39,6 +39,11 @@ dbsnp/FILE=SHA256 for each consumed file as part of the owner's attestation.
 The LD panel digest comes from completed source provenance. The writer checks
 the source through the engine's info command (ADR 0023).
 
+For a Dense Store (opengwasdb ADR 0125) the attestation is what its release never recorded, the
+dbSNP files its build read, beside what identifies that release. It takes no
+--variant-reference-sha256, --reference-panel-sha256 or source assembly: an
+Increment for it is placed on the Store's own Variant Axis, whatever its sources' assembly.
+
 A Store corrected in place (ADR 0045, amendment of 17 Dec 2026) keeps no
 `records/complete.json` and no `completion-indexed-subset-<name>.json`: a
 correction's completion phase is its `correction` step. Its completion register
@@ -169,14 +174,16 @@ def _where(path: Path, root: Path, store_id: str) -> str:
     return f"records/{path.name}" if path.parent == paths.records_dir(store_id, root=root) else str(path)
 
 
-def published_subset_input_sha256(store_path: Path, name: str) -> str:
+def published_subset_input_sha256(store_path: Path, name: str, *, layout: str | None = "hybrid") -> str:
     """The sha256 of the variant list the published Store's Indexed Variant Subset `name` was built from.
 
     Read from the subset group's own recorded attributes
-    (`dense/data.zarr/indexed_subsets/<name>/zarr.json`, `input_sha256`), the
-    value the engine's `overview.html` shows, so no engine module is imported.
+    (`dense/data.zarr/indexed_subsets/<name>/zarr.json`, `input_sha256`; a
+    Dense Store's own `data.zarr`), the value the engine's `overview.html`
+    shows, so no engine module is imported.
     """
-    group = Path(store_path) / "dense" / "data.zarr" / "indexed_subsets" / name / "zarr.json"
+    grid = Path(store_path) if layout == "dense" else Path(store_path) / "dense"
+    group = grid / "data.zarr" / "indexed_subsets" / name / "zarr.json"
     try:
         value = dict(json.loads(group.read_text(encoding="utf-8"))["attributes"]).get("input_sha256")
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -222,6 +229,11 @@ def _effective_assembly(store_id: str, root: Path, default: str | None, *, canon
     return next(iter(assemblies))
 
 
+#: The overflow-only policy a Dense Store's subset is rebuilt under: it has no Overflow, so no build
+#: of it took one, and `refuse` is the engine's own default.
+DENSE_SUBSET_POLICY: str = "refuse"
+
+
 def _indexed_subsets(b: bundle_module.Bundle, root: Path) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
     prefix = COMPLETION_SUBSET_PREFIX if b.completes_own_store else BUILD_SUBSET_PREFIX
     declared = [d for d in b.build.get(bundle_module.INDEXED_SUBSETS_KEY) or [] if isinstance(d, dict)]
@@ -240,11 +252,12 @@ def _indexed_subsets(b: bundle_module.Bundle, root: Path) -> tuple[dict[str, dic
                 f"{b.store_id}: no step record with an argv at {paths.record_path(b.store_id, step, root=root)}")
         record, path = found
         variant_list = _flag(record["argv"], "--variant-list")
-        policy = _flag(record["argv"], "--overflow-only")
+        policy = DENSE_SUBSET_POLICY if b.layout == "dense" else _flag(record["argv"], "--overflow-only")
         if not variant_list or not policy:
             raise SourceRecordError(f"{b.store_id}: {path.name} names no --variant-list or --overflow-only")
         subsets[name] = {"variant_list_path": variant_list, "overflow_only": policy}
-        evidence[name] = f"{_where(path, root, b.store_id)} argv --variant-list, --overflow-only"
+        evidence[name] = f"{_where(path, root, b.store_id)} argv --variant-list" + (
+            "; a Dense Store has no Overflow" if b.layout == "dense" else ", --overflow-only")
     return subsets, evidence
 
 
@@ -259,11 +272,13 @@ def _corrected_subset(
             f"{b.store_id}: no {step}.json in {', '.join(map(str, searched))}, and records/correction.json's "
             f"post_steps do not name {step}, so nothing shows the subset was rebuilt from build.yaml")
     options = entry.get("options") if isinstance(entry.get("options"), Mapping) else {}
-    variant_list, policy, checksum = entry.get("variant_list"), options.get("overflow-only"), entry.get("checksum")
+    variant_list, checksum = entry.get("variant_list"), entry.get("checksum")
+    policy = DENSE_SUBSET_POLICY if b.layout == "dense" else options.get("overflow-only")
     if not variant_list or not policy or not checksum:
         raise SourceRecordError(f"{b.store_id}: build.yaml's indexed subset {name!r} gives no variant_list, "
                                 "options.overflow-only or checksum")
-    built_from = published_subset_input_sha256(paths.store_path(b.store_id, root=root), str(name))
+    built_from = published_subset_input_sha256(
+        paths.store_path(b.store_id, root=root), str(name), layout=b.layout)
     if built_from != checksum:
         raise SourceRecordError(
             f"{b.store_id}: the published Indexed Variant Subset {name!r} was built from a variant list of sha256 "
@@ -271,8 +286,9 @@ def _corrected_subset(
     return {"variant_list_path": str(variant_list), "overflow_only": str(policy)}, (
         f"build.yaml indexed_subsets {name} variant_list and options.overflow-only, the declaration "
         f"records/correction.json's post step {step} ran from; the published subset's input_sha256 is "
-        f"build.yaml's checksum {checksum}. No {step}.json is kept in {', '.join(map(str, searched))}, so the "
-        "overflow-only value is recorded nowhere but build.yaml"
+        f"build.yaml's checksum {checksum}. No {step}.json is kept in {', '.join(map(str, searched))}" + (
+            "; a Dense Store has no Overflow" if b.layout == "dense"
+            else ", so the overflow-only value is recorded nowhere but build.yaml")
     )
 
 
@@ -454,10 +470,10 @@ def _published_cpra_source(b: bundle_module.Bundle, root: Path, observed: Any) -
         raise SourceRecordError(str(exc)) from exc
     version = increment.CPRA_SOURCE_RECORD_VERSION
     if (
-        info.get("format_version") != version or info.get("primary_layout") != "hybrid"
+        info.get("format_version") != version or info.get("primary_layout") != b.layout
         or info.get("completion_state") != "reference_completed" or info.get("reference_assembly") != "GRCh38"
     ):
-        raise SourceRecordError(f"{b.store_id}: the CPRA attestation needs a Reference-Completed GRCh38 {version} Hybrid")
+        raise SourceRecordError(f"{b.store_id}: the CPRA attestation needs a Reference-Completed GRCh38 {version} {str(b.layout).capitalize()} release")
     if (
         info.get("store_id") != b.store_id or not isinstance(observed, Mapping)
         or observed.get("format_version") != version or not info.get("release_id")
@@ -488,6 +504,11 @@ def _cpra_reference_records(
     return dbsnp
 
 
+def _commands(b: bundle_module.Bundle) -> tuple[str, str]:
+    """The engine commands that build and complete a Store of the bundle's layout."""
+    return ("build-dense-vcf", "complete-dense") if b.layout == "dense" else ("build-hybrid", "complete-hybrid")
+
+
 def _corrected_completion(
     b: bundle_module.Bundle, root: Path, info: Mapping[str, Any], provenance: Mapping[str, Any],
     correction: Mapping[str, Any], searched: Sequence[Path],
@@ -510,7 +531,7 @@ def _corrected_completion(
         raise SourceRecordError(
             f"{b.store_id}: no complete.json or completion-validate.json in {', '.join(map(str, searched))}, so "
             "nothing records the references the completed release was read with")
-    complete = ["opengwasdb", "complete-hybrid", "--ld-panel", panel, "--ancestry", ancestry]
+    complete = ["opengwasdb", _commands(b)[1], "--ld-panel", panel, "--ancestry", ancestry]
     kept = ", ".join(map(str, searched))
     return complete, list(validated[0]["argv"]), f"completion-validate argv ({validated[1]})", (
         f"no complete.json is kept in {kept} (a correction keeps none); the published Completion provenance "
@@ -604,8 +625,18 @@ def _check_recorded_physical_pins(provenance: Mapping[str, Any], record: Mapping
         return
     pins = _record_object(pins, "source provenance.build_inputs")
     for key in ("variant_reference_sha256", "reference_panel_sha256", "dbsnp_inputs"):
-        if key in pins and pins[key] != record[key]:
+        if key in pins and key in record and pins[key] != record[key]:
             raise SourceRecordError(f"the attested {key} disagrees with the published Build provenance")
+
+
+def _published_assembly(
+    b: bundle_module.Bundle, root: Path, argv: Sequence[str], info: Mapping[str, Any],
+) -> str:
+    """The one assembly of a Hybrid's published rows, which must be the release's own."""
+    assembly = _effective_assembly(b.store_id, root, _unique_flag(argv, "--source-assembly"), canonical=True)
+    if assembly != info["reference_assembly"]:
+        raise SourceRecordError(f"the effective source assembly {assembly} differs from the published reference assembly")
+    return assembly
 
 
 def _build_cpra_record(
@@ -618,7 +649,12 @@ def _build_cpra_record(
         raise SourceRecordError("\n".join(errors))
     if not reference_evidence or not reference_evidence.strip():
         raise SourceRecordError("--reference-evidence must identify the evidence for the owner's attested Build pins")
-    argv = _finished_argv(build, "build-hybrid")
+    if b.layout == "dense" and (variant_reference_sha256 is not None or reference_panel_sha256 is not None):
+        raise SourceRecordError(
+            f"{b.store_id}: a Dense Store's Increment is pinned by the Store's own Variant Axis, so its attestation "
+            "takes no --variant-reference-sha256 or --reference-panel-sha256 (opengwasdb ADR 0125 §5)")
+    build_command, complete_command = _commands(b)
+    argv = _finished_argv(build, build_command)
     correction, searched = correction_records(b.store_id, root)
     found = _nearest_record(b.store_id, "complete", searched)
     if found is None and correction is None:
@@ -626,17 +662,13 @@ def _build_cpra_record(
     info = _published_cpra_source(b, root, observed)
     provenance = _record_object(info.get("provenance"), "published source provenance")
     if found is not None:
-        complete = _finished_argv(found[0], "complete-hybrid")
+        complete = _finished_argv(found[0], complete_command)
         reference_argv, reference_where = complete, f"Completion argv ({_where(found[1], root, b.store_id)})"
         panel_evidence = f"matched to the Completion Step Record {_where(found[1], root, b.store_id)}"
     else:
         complete, reference_argv, reference_where, panel_evidence = _corrected_completion(
             b, root, info, provenance, correction, searched)
     dbsnp = _cpra_reference_records(provenance, info, argv, reference_argv)
-    default_assembly = _unique_flag(argv, "--source-assembly")
-    assembly = _effective_assembly(b.store_id, root, default_assembly, canonical=True)
-    if assembly != info["reference_assembly"]:
-        raise SourceRecordError(f"the effective source assembly {assembly} differs from the published reference assembly")
     subsets, subset_evidence = _indexed_subsets(b, root)
     attestation = f"owner attestation, {reference_evidence.strip()}"
     source_evidence = "opengwasdb info --format json --fingerprint of the published source"
@@ -647,9 +679,6 @@ def _build_cpra_record(
         "source_fingerprint": info.get("fingerprint"),
         "cpra_normal_form": info.get("cpra_normal_form"),
         "dbsnp": cpra_naming_identity(provenance),
-        "source_assembly": assembly,
-        "variant_reference_sha256": _reference_digest(argv, "--variant-reference", variant_reference_sha256),
-        "reference_panel_sha256": _reference_digest(argv, "--reference-panel", reference_panel_sha256),
         "dbsnp_inputs": _attested_inputs(dbsnp_input_sha256),
         "ld_panel_digest": _cpra_panel_digest(provenance, complete, ld_panel_digest),
         "indexed_subsets": subsets,
@@ -657,16 +686,24 @@ def _build_cpra_record(
         "evidence": {
             **dict.fromkeys(("format_version", "store_id", "release_id", "source_fingerprint", "cpra_normal_form",
                              "dbsnp"), source_evidence),
-            "source_assembly": "effective assembly of every admitted work/analyses.tsv row against source_genome_build",
-            "variant_reference_sha256": f"{attestation}; Build argv --variant-reference {_flag(argv, '--variant-reference')!r}",
-            "reference_panel_sha256": f"{attestation}; Build argv --reference-panel {_flag(argv, '--reference-panel')!r}",
             "dbsnp_inputs": f"{attestation}; Build and {reference_where} --dbsnp {dbsnp!r}",
             "ld_panel_digest": f"{source_evidence}; {panel_evidence}",
             "indexed_subsets": subset_evidence,
         },
     }
+    if b.layout != "dense":  # a Dense Increment is placed on the Store's own axis, whatever its sources' assembly
+        record |= {
+            "source_assembly": _published_assembly(b, root, argv, info),
+            "variant_reference_sha256": _reference_digest(argv, "--variant-reference", variant_reference_sha256),
+            "reference_panel_sha256": _reference_digest(argv, "--reference-panel", reference_panel_sha256),
+        }
+        record["evidence"] |= {
+            "source_assembly": "effective assembly of every admitted work/analyses.tsv row against source_genome_build",
+            "variant_reference_sha256": f"{attestation}; Build argv --variant-reference {_flag(argv, '--variant-reference')!r}",
+            "reference_panel_sha256": f"{attestation}; Build argv --reference-panel {_flag(argv, '--reference-panel')!r}",
+        }
     _check_recorded_physical_pins(provenance, record)
-    errors = increment.cpra_source_record_errors(record, f"{b.store_id}: {increment.SOURCE_RECORD_FILE}")
+    errors = increment.cpra_source_record_errors(record, f"{b.store_id}: {increment.SOURCE_RECORD_FILE}", b.layout)
     if errors:
         raise SourceRecordError("\n".join(errors))
     return record

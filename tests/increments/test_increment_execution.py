@@ -21,6 +21,8 @@ from test_increments import (
     ERRATUM, FAULT, STORE_ID, accept, edit_increment, materialise_work, repaired, row, tsv, write_hybrid_bundle,
     write_increment, write_texts,
 )
+from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SEQUENCE, SHA, TABLE, dense_attestation
+from test_increments import dense_validation
 from ogstores import increment
 
 
@@ -38,9 +40,9 @@ if command == "info":
 if command == "ld-panel-digest":
     print((source / "digest").read_text())
     sys.exit(0)
-if command in {"build-hybrid", "complete-hybrid"}:
+if command in {"build-hybrid", "complete-hybrid", "build-dense-vcf", "complete-dense"}:
     Path(args[1]).mkdir()
-    if command == "build-hybrid":
+    if command.startswith("build-"):
         Path(args[args.index("--admission-record") + 1]).mkdir()
     sys.exit(0)
 if command == "check-observed-view":
@@ -69,11 +71,17 @@ adds = ["N1"] if "--add" in args else []
 remaining = 1 + len(adds)
 lineage = {"source_release_id": parent["release_id"], "source_fingerprint": parent["fingerprint"],
            "increment_release_id": "fixture-increment" if adds else None}
+if parent["primary_layout"] == "dense" and adds:
+    lineage["increment_rows"] = [{"analysis_id": "N1", "rows_read": 1000, "off_axis": 25}]
+    if (source.parent / "no-axis-rows").exists():
+        del lineage["increment_rows"]
+if parent["format_version"] == "0.4.0":
+    lineage["cpra_reference_inputs"] = json.loads((source.parent / "consumed").read_text())
 target.mkdir()
 if adds and (source.parent / "store-analyses.tsv").exists():
     (target / "analyses.tsv").write_text((source.parent / "store-analyses.tsv").read_text())
 (target / "manifest.json").write_text(json.dumps({
-    **parent, "release_id": "candidate", "n_analyses": remaining, "provenance": {"lineage": [lineage]},
+    **parent, "release_id": "candidate", "n_analyses": remaining, "provenance": {**parent.get("provenance", {}), "lineage": [lineage]},
 }))
 warning_path = source.parent / "warning"
 warnings = [warning_path.read_text()] if warning_path.exists() else []
@@ -144,6 +152,10 @@ class IncrementFixture(unittest.TestCase):
     """A validated Hybrid Release Bundle with one accepted Increment, staged by a fixture engine."""
 
     engine_script = ENGINE
+    layout = "hybrid"
+
+    def configure_bundle(self) -> None:
+        """What a subclass's bundle declares besides, before its Store is published."""
 
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -160,7 +172,8 @@ class IncrementFixture(unittest.TestCase):
             paths.SERVING_REGISTRY_ROOT_ENV: str(serving_registry),
         }))
 
-        self.bundle_root = write_hybrid_bundle(self.registry)
+        self.bundle_root = write_hybrid_bundle(self.registry, layout=self.layout)
+        self.configure_bundle()
         materialise_work(self.bundle_root, self.artifacts)
         self.change = write_increment(self.bundle_root, rows=[], drops=[
             {"analysis_id": "A2", "reason": "fixture", "defect": False},
@@ -456,6 +469,77 @@ class TestIncrementExecution(IncrementFixture):
             self.stage()
         self.assertFalse(paths.record_path(STORE_ID, "increment-0001-splice-plan", self.artifacts).exists())
         self.assertFalse(paths.partial_store_path(STORE_ID, self.artifacts).exists())
+
+
+class TestDenseIncrementExecution(IncrementFixture):
+    """A Dense Store's Increment, staged as a Hybrid's is (opengwasdb ADR 0125)."""
+
+    layout = "dense"
+
+    def configure_bundle(self) -> None:
+        dense_validation(self.bundle_root)
+        self.panel = self.artifacts.parent / "panel"
+        self.panel.mkdir()
+        (self.panel / "digest").write_text(SHA)
+        recipe = yaml.safe_load((self.bundle_root / "build.yaml").read_text(encoding="utf-8"))
+        for phase in ("build", "complete"):
+            recipe[phase]["options"].update({"byte-genome": "/data/genome", "dbsnp": "/data/dbsnp"})
+        recipe["complete"]["options"].update({"ld-panel": str(self.panel), "max-components": 200})
+        (self.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(patch("ogstores.runtime.REQUIRED_FORMAT_VERSION", "0.4.0"))
+        self.fingerprint = {**FINGERPRINT}
+        self.parent_facts = {
+            "store_id": STORE_ID, "format_version": "0.4.0", "primary_layout": "dense",
+            "completion_state": "reference_completed", "association_coverage": "gwas", "release_id": "parent",
+            "n_analyses": 2, "fingerprint": self.fingerprint, "cpra_normal_form": FORM, "provenance": {
+                "reference_sequence": {**SEQUENCE, "sha256": "e" * 64},
+                "dbsnp": {"build": "157", "reference": "GRCh38.p14", "table": TABLE,
+                          "vcf": {"sha256": "c" * 64}, "merged": {"sha256": "d" * 64}},
+                "completion": {"ld_panel_digest": SHA, "ancestry": "EUR", "max_components": 200},
+            },
+        }
+        self.parent_manifest.write_text(json.dumps(self.parent_facts), encoding="utf-8")
+        (self.parent.parent / "consumed").write_text(json.dumps({"byte_genome": "e" * 64, **DBSNP_PINS}))
+        admission = paths.admission_record_path(STORE_ID, self.artifacts)
+        admission.mkdir()
+        (admission / "admission.json").write_text("{}")
+        self.accept_change()
+
+    def accept_change(self, **change: object) -> None:
+        from shutil import rmtree
+
+        rmtree(self.change)
+        self.change = write_increment(self.bundle_root, **{"drops": [
+            {"analysis_id": "A2", "reason": "fixture", "defect": False}], **change})
+        (self.change / increment.SOURCE_RECORD_FILE).write_text(json.dumps(dense_attestation(fingerprint=self.fingerprint)))
+        accept(self.change)
+
+    def test_an_add_and_a_drop_run_each_step_and_keep_the_builds_record(self) -> None:
+        receipt = self.stage()
+        self.assertEqual([entry.argv[1] for entry in receipt.records],
+                         ["build-dense-vcf", "complete-dense", "check-observed-view", "splice-release"])
+        self.assertEqual(receipt.report["added"], ["N1"])
+        planned = json.loads((self.parent.parent / "drop-plan-argv").read_text())
+        self.assertIn("--admission-record", planned)  # the drops are planned with it, before anything is built
+        self.assertTrue((paths.work_dir(STORE_ID, self.artifacts) / "increments/0001/admission").is_dir())
+
+    def test_an_add_that_does_not_say_what_the_axis_lost_is_refused(self) -> None:
+        (self.parent.parent / "no-axis-rows").touch()
+        with self.assertRaisesRegex(IncrementExecutionRefused, "`increment_rows` does not count"):
+            self.stage()
+        self.assertFalse(paths.publication_marker(STORE_ID, self.artifacts).exists())
+
+    def test_the_grids_own_completion_settings_are_held_to_and_a_hybrid_parent_is_not_its_store(self) -> None:
+        self.parent_facts["provenance"]["completion"]["max_components"] = 500
+        self.parent_manifest.write_text(json.dumps(self.parent_facts), encoding="utf-8")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "--max-components 200 is not the parent's"):
+            self.stage()
+        self.parent_manifest.write_text(json.dumps({**self.parent_facts, "primary_layout": "hybrid"}), encoding="utf-8")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "reports primary_layout='hybrid', expected 'dense'"):
+            self.stage()
 
 
 class TestIncrementResume(IncrementFixture):
