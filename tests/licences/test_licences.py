@@ -66,12 +66,13 @@ class CommittedTablesTest(unittest.TestCase):
         cls.tables = licences.load(COMMITTED)
 
     def counts(self, collection: str) -> Counter:
-        return Counter((row.licence, row.commercial_use) for owner, row in self.tables.studies.values()
-                       if owner == collection)
+        """The collection's own table, before any author's deposit takes a row's place."""
+        rows = licences.read_study_table(COMMITTED / f"{collection}.tsv", self.tables.terms)
+        return Counter((row.licence, row.commercial_use) for row in rows.values())
 
     def test_the_gwas_catalog_table_is_the_read_of_28_december(self) -> None:
         self.assertEqual(self.counts("gwas-catalog-ssf"), Counter({
-            ("CC0-1.0", "yes"): 3464, ("EMBL-EBI-Terms-of-Use", "unclear"): 1465,
+            ("CC0-1.0", "yes"): 3919, ("EMBL-EBI-Terms-of-Use", "unclear"): 6025,
             ("CORECT-academic", "no"): 7, ("CC-BY-NC-ND-4.0", "no"): 2, ("not-stated", "unclear"): 1,
             ("not-listed", "unclear"): 23,
         }))
@@ -81,6 +82,20 @@ class CommittedTablesTest(unittest.TestCase):
         permission = self.tables.terms["OpenGWAS-owner-permission"]
         self.assertIn("issuecomment-8130376157", permission.url)
         self.assertIn("may be redistributed", permission.quote)
+
+    def test_the_author_deposits_are_the_168_checked_and_each_names_its_deposit(self) -> None:
+        deposits = licences.read_study_table(COMMITTED / licences.DEPOSITS_FILE, self.tables.terms)
+        self.assertEqual(Counter(row.licence for row in deposits.values()),
+                         Counter({"CC-BY-4.0": 161, "CC0-1.0": 4, "CC-BY-NC-SA-4.0": 3}))
+        for study, row in deposits.items():
+            self.assertTrue(row.read_from.startswith("https://doi.org/10."), study)
+            self.assertIn("Same data as", row.note, study)
+            self.assertEqual(self.tables.study(study), row)
+        self.assertEqual(self.tables.replaced.keys(), deposits.keys())
+        # Its page and its README disagree, and the other could not be compared: neither is settled.
+        for study in ("ieu-a-1012", "GCST90006934"):
+            self.assertNotIn(study, deposits)
+            self.assertEqual(self.tables.study(study).commercial_use, "unclear")
 
     def test_each_release_config_names_its_table_and_every_study_it_can_take_has_a_row(self) -> None:
         """A full generation takes every ready study, so each needs a row (#647)."""
@@ -162,6 +177,38 @@ class TableContractTest(unittest.TestCase):
         self.assertEqual(tables.resolve("Bespoke terms", "GCST2"), licences.Resolved("Bespoke terms", None, "analyses.tsv"))
         self.assertEqual(tables.resolve(BLANKET, "GCST9"), licences.Resolved(BLANKET, None, "analyses.tsv"))
         self.assertEqual(tables.resolve(None, "GCST9"), licences.Resolved(None, None, None))
+
+    def test_an_authors_deposit_takes_the_place_of_the_collections_row(self) -> None:
+        folder = write_tables(self.tmp, [
+            study_row("GCST1", "EMBL-EBI-Terms-of-Use", "unclear", "unclear"),
+            study_row("GCST2", "EMBL-EBI-Terms-of-Use", "unclear", "unclear"),
+        ])
+        table = folder / "gwas-catalog-ssf.tsv"
+        self.assertEqual(licences.licence_for(table, "GCST1").licence, "EMBL-EBI-Terms-of-Use")
+        licences.write_study_table(folder / licences.DEPOSITS_FILE, [study_row("GCST1", "CC-BY-4.0", "yes", "yes")])
+        tables = licences.load(folder)
+        self.assertIn(folder / licences.DEPOSITS_FILE, tables.files)
+        self.assertEqual(licences.licence_for(table, "GCST1").licence, "CC-BY-4.0")
+        self.assertEqual(licences.licence_for(table, "GCST2").licence, "EMBL-EBI-Terms-of-Use")
+        shown = licences.Resolved("CC-BY-4.0", "yes", "licence_table")
+        self.assertEqual(tables.resolve(BLANKET, "GCST1"), shown)
+        # A row published with the collection's licence, before the deposit was read.
+        self.assertEqual(tables.resolve("EMBL-EBI-Terms-of-Use", "GCST1"), shown)
+        self.assertEqual(tables.resolve("CC-BY-4.0", "GCST1"), licences.Resolved("CC-BY-4.0", "yes", "analyses.tsv"))
+        self.assertEqual(tables.resolve("Bespoke terms", "GCST1"),
+                         licences.Resolved("Bespoke terms", None, "analyses.tsv"))
+        self.assertEqual(tables.resolve("EMBL-EBI-Terms-of-Use", "GCST2"),
+                         licences.Resolved("EMBL-EBI-Terms-of-Use", "unclear", "analyses.tsv"))
+        self.assertIsNone(licences.replacement_refusal(tables, "GCST1", BLANKET, "CC-BY-4.0"))
+        self.assertIn(licences.DEPOSITS_FILE,
+                      licences.replacement_refusal(tables, "GCST1", BLANKET, "EMBL-EBI-Terms-of-Use"))
+
+    def test_a_deposit_for_a_study_no_collection_has_is_refused(self) -> None:
+        folder = write_tables(self.tmp, [study_row("GCST1", "CC0-1.0", "yes", "yes")])
+        licences.write_study_table(folder / licences.DEPOSITS_FILE, [study_row("GCST9", "CC-BY-4.0", "yes", "yes")])
+        with self.assertRaisesRegex(licences.LicenceTableError, "GCST9 has no row in any collection's table"):
+            licences.load(folder)
+        self.assertIsNone(licences.licence_for(folder / "gwas-catalog-ssf.tsv", "GCST9"))
 
     def test_no_directory_or_an_empty_table_is_an_error_naming_it(self) -> None:
         """No tables must never read as no licence (#647): the rehearsal's emit read a staging folder's."""
@@ -333,7 +380,7 @@ class RefreshTest(unittest.TestCase):
         The 27 December answers were read before a record was checked to be its study's own,
         so they were read again: a refresh trusts no answer it cannot check.
         """
-        evidence = Path("/data/opengwasdb/work/orchestrate/opengwasdb-stores-643/licences/evidence-2026-12-28")
+        evidence = Path("/data/opengwasdb/work/licences/evidence-2026-12-28")
         if not evidence.is_dir():
             self.skipTest(f"{evidence} is on the build host only")
         table = self.tmp / "copy" / "gwas-catalog-ssf.tsv"
