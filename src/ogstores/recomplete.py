@@ -1,0 +1,498 @@
+"""Complete a published release again from its own observed associations (ADR 0037, amendment for stores#665).
+
+A completed Store holds every observed association its Observed-Only source held,
+so completing it against another LD panel, or with other options, needs no
+rebuild from the study files.
+
+    pixi run recomplete OGS-00014             run it, or resume an interrupted run
+    pixi run recomplete OGS-00014 --dry-run   show the steps; write nothing
+    pixi run recomplete OGS-00014 --start-afresh   discard an earlier attempt first
+
+The recipe's `complete` and `post` blocks say what the new completion is, and it
+must declare a `release_revision` no release has served. One call, under the
+release's run lock:
+
+1. refuses, before writing anything, a release this route cannot stand for
+   (`_prepare`): one whose recipe no longer describes the observed data it
+   holds, one changed since its completion by an Increment, a correction or a
+   rewrite, or one whose new `release_id` has been served;
+2. works under a private Artifact Root inside the release's `work/`
+   (`paths.recompletion_root`), so the live Store serves throughout. There
+   `opengwasdb extract-observed` writes the live Store's observed associations
+   as the Observed-Only release a build would have published, `check-observed-view`
+   proves one is the other's, and the recipe's planned completion phase runs on
+   it exactly as `plan` gives it for that root, its Observed-View Check last;
+3. registers it as `register` does a completion phase (records against plan,
+   identity, producer evidence), then publishes through
+   `staged_publication.publish`. The replaced Store is archived with its
+   records, never deleted.
+
+A failed or stopped run leaves the private root, and the same command continues
+from its last finished step, or from the completion's checkpoint. It continues
+only the same work: the plan, the engine and the live release are recorded when
+it starts (`STATE`), and another of any is refused.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ogstores import (
+    amendment,
+    bundle,
+    engine,
+    paths,
+    register,
+    release_identity,
+    resources,
+    run,
+    runtime,
+    staged_publication,
+)
+from ogstores.plan import (
+    BUILD_PHASE,
+    COMPLETION_PHASE,
+    OBSERVED_VIEW_CHECK_COMMAND,
+    OBSERVED_VIEW_CHECK_N_RANDOM,
+    OBSERVED_VIEW_CHECK_SEED,
+    OBSERVED_VIEW_CHECK_STEP,
+    OBSERVED_VIEW_VERDICT_FILENAME,
+    REGISTER_STEPS,
+    Step,
+    declared_worker_count,
+    plan,
+)
+from ogstores.store_info import store_info
+
+BLOCK: str = amendment.RECOMPLETION_BLOCK
+#: The layouts `opengwasdb extract-observed` reads (opengwasdb ADR 0126).
+LAYOUTS: frozenset[str] = frozenset({"dense", "hybrid"})
+#: What the attempt under the private root was started from.
+STATE: str = "recompletion.json"
+#: Changes to a completed release that its build and completion records do not describe. Completing
+#: one again would have to carry their history forward, which no ruling yet covers.
+UNSUPPORTED_BLOCKS: tuple[str, ...] = ("increments", "correction", "rewrite")
+BOUNDARIES: tuple[str, str] = ("recompletion-snapshot-taken", "recompletion-staged")
+
+
+class RecompletionRefused(register.RegisterError):
+    """The release is not completed again; the published release is as it was."""
+
+
+@dataclass(frozen=True)
+class _Work:
+    """One release's re-completion, checked before anything is written."""
+
+    bundle: bundle.Bundle
+    root: Path
+    #: The live release, as `opengwasdb info` reports it.
+    live: Mapping[str, Any]
+    build_release_id: str
+    #: `extract-observed`, its check, then the planned completion phase, all under `private`.
+    steps: list[Step]
+    engine: engine.EngineIdentity
+
+    @property
+    def store_id(self) -> str:
+        return self.bundle.store_id
+
+    @property
+    def private(self) -> Path:
+        return paths.recompletion_root(self.store_id, root=self.root)
+
+    @property
+    def completion(self) -> list[Step]:
+        return self.steps[2:]
+
+    @property
+    def observed_release_id(self) -> str:
+        return release_identity.phase_release_id(self.bundle, BUILD_PHASE)
+
+    def state(self) -> dict[str, Any]:
+        return {
+            "source_release_id": self.live["release_id"],
+            "source_fingerprint": self.live["fingerprint"],
+            "opengwasdb_rev": self.engine.commit,
+            "steps": [[step.name, list(step.argv)] for step in self.steps],
+        }
+
+    def record(self, name: str) -> dict[str, Any] | None:
+        return run.read_record(paths.record_path(self.store_id, name, root=self.private))
+
+    def done(self, step: Step) -> bool:
+        return release_identity.record_succeeded(self.record(step.name)) is True
+
+
+def _extraction_steps(b: bundle.Bundle, live: Path, private: Path) -> list[Step]:
+    """`extract-observed` from the live Store into the private root, and the check that proves it.
+
+    Both name the private Store by its canonical path, so `run.execute_step` runs them on its
+    staged one: it takes its place only once checked, as a build's does once validated.
+    """
+    store_p = paths.store_path(b.store_id, root=private)
+    pins = bundle.declared_reference_pins(b, "complete")
+    argv = ["opengwasdb", "extract-observed", str(live), str(store_p),
+            "--release-id", release_identity.phase_release_id(b, BUILD_PHASE)]
+    for flag in bundle.CPRA_REFERENCE_FLAGS:
+        argv.extend([f"--{flag}", str(pins[flag])])
+    workers = declared_worker_count(b, "complete", "build")
+    if workers is not None:
+        argv.extend(["--n-workers", str(workers)])
+    return [
+        Step(name=run.EXTRACT_OBSERVED_STEP, argv=argv, phase=COMPLETION_PHASE,
+             inputs=[live, *(Path(pins[flag]) for flag in bundle.CPRA_REFERENCE_FLAGS)], outputs=[store_p]),
+        Step(name=run.EXTRACTION_CHECK_STEP, phase=COMPLETION_PHASE, inputs=[store_p, live], outputs=[],
+             argv=["opengwasdb", OBSERVED_VIEW_CHECK_COMMAND, str(store_p), str(live),
+                   "--seed", str(OBSERVED_VIEW_CHECK_SEED), "--n-random", str(OBSERVED_VIEW_CHECK_N_RANDOM),
+                   "--output", str(paths.work_dir(b.store_id, root=private) / "extraction-check.json")]),
+    ]
+
+
+def _refuse_unsupported(b: bundle.Bundle, root: Path) -> Mapping[str, Any]:
+    """The completion register record of a release this route can complete again, or a refusal."""
+    store_id = b.store_id
+    if not b.completes_own_store or b.layout not in LAYOUTS:
+        raise RecompletionRefused(
+            f"{store_id} is not a {' or '.join(sorted(LAYOUTS))} release that completes its own Store (ADR 0037); "
+            "a Ragged release is rebuilt from source")
+    record_p = paths.record_path(store_id, REGISTER_STEPS[COMPLETION_PHASE], root=root)
+    try:
+        registered = run.read_record(record_p)
+    except ValueError as exc:
+        raise RecompletionRefused(str(exc)) from exc
+    if release_identity.record_succeeded(registered) is not True or registered is None:
+        raise RecompletionRefused(
+            f"{store_id} has published no completion ({record_p}), so there is none to do again: "
+            f"`pixi run release {store_id}` completes it")
+    changed = [key for key in UNSUPPORTED_BLOCKS if registered.get(key)]
+    if changed:
+        raise RecompletionRefused(
+            f"{store_id} was changed after its completion ({', '.join(changed)} in {record_p}). Completing it again "
+            "would drop that history from its records, so this route does not")
+    return registered
+
+
+def _live(b: bundle.Bundle, root: Path) -> Mapping[str, Any]:
+    """`opengwasdb info` of the live Store, held to the release the registry published."""
+    store_p = paths.store_path(b.store_id, root=root)
+    try:
+        info = store_info(store_p, fingerprint=True)
+    except (OSError, ValueError) as exc:
+        raise RecompletionRefused(f"`opengwasdb info` cannot read the live Store {store_p}: {exc}") from exc
+    expected = {
+        "store_id": b.store_id,
+        "release_id": bundle.registered_release_id(b),
+        "completion_state": "reference_completed",
+        "format_version": runtime.REQUIRED_FORMAT_VERSION,
+    }
+    differs = [f"{key} {info.get(key)!r}, not {value!r}" for key, value in expected.items() if info.get(key) != value]
+    if release_identity.identity_of(info) is None:
+        differs.append("no fingerprint")
+    if differs:
+        raise RecompletionRefused(f"the live Store {store_p} reports {'; '.join(differs)}")
+    return info
+
+
+def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | None) -> _Work:
+    """Every check made before anything is written (module docstring, step 1)."""
+    store_id = b.store_id
+    if paths.serving_paths_configured():
+        raise RecompletionRefused("this route works beside the serving Store, not in a staged deployment")
+    bundle.refuse_unbuildable([b])
+    private = paths.recompletion_root(store_id, root=root)
+    staged_publication.refuse_leftovers(
+        store_id, root, RecompletionRefused, action="completing it again",
+        # Where a run killed as it published had taken the completed Store from.
+        staged=paths.partial_store_path(store_id, root=private) if private.exists() else None)
+    _refuse_unsupported(b, root)
+    observed_id = release_identity.phase_release_id(b, BUILD_PHASE)
+    try:
+        changes = amendment.observed_data_changes(b, root, observed_id)
+        built_as = amendment.recorded_build_release_id(b, root)
+    except ValueError as exc:
+        raise RecompletionRefused(str(exc)) from exc
+    if changes or built_as is None:
+        listed = "\n".join(f"  {change}" for change in changes) or "  its build record names no one --release-id"
+        raise RecompletionRefused(
+            f"{store_id}'s recipe no longer describes the observed data its release holds, which this route keeps:\n"
+            f"{listed}\nA change to the observed data is a rebuild (`pixi run release {store_id} --config force=1`)")
+    live = _live(b, root)
+    planned = release_identity.bind_evidence(plan(b, artifact_root=private))
+    completion = [step for step in planned if step.phase == COMPLETION_PHASE]
+    ran = engine.identify()
+    try:
+        release_identity.require_unclaimed(b, root, release_identity.phase_release_id(b, COMPLETION_PHASE), live=live)
+        runtime.verify_runtime_for_commands([run.EXTRACT_OBSERVED_STEP], lock=lock)
+        for step in completion:
+            # Asked now: a gated completion would otherwise be refused only once the extraction had run.
+            if step.name == "complete" and step.evidence_rule is not None:
+                release_identity.require_reviewed_producer(
+                    step.evidence_rule, ran.commit, use=f"complete {store_id} again with {step.argv[1]}")
+        runtime.verify_runtime_for_releases(
+            [(root, store_id, "completion-validate")], registry_root=registry_root, lock=lock)
+        resources.verify_indexed_subsets_for_releases([(str(root), store_id)], registry_root=registry_root)
+        if bundle.declares_not_imputed(b):
+            resources.verify_not_imputed(b)
+    except (release_identity.ReleaseIdentityError, runtime.RuntimeGuardError, resources.IndexedSubsetRuntimeError,
+            resources.ReferenceResourceError) as exc:
+        raise RecompletionRefused(str(exc)) from exc
+    return _Work(
+        bundle=b, root=root, live=live, build_release_id=built_as, engine=ran,
+        steps=[*_extraction_steps(b, paths.store_path(store_id, root=root), private), *completion],
+    )
+
+
+def _open_attempt(w: _Work, *, start_afresh: bool) -> None:
+    """Record what this attempt starts from, or hold an earlier one to it."""
+    if start_afresh and w.private.exists():
+        shutil.rmtree(w.private)
+    state_p = w.private / STATE
+    if w.private.exists():
+        started = run.read_record(state_p)
+        if started != w.state():
+            differs = [key for key, value in w.state().items() if (started or {}).get(key) != value]
+            raise RecompletionRefused(
+                f"{w.private} holds an attempt started from another {', '.join(differs)}. "
+                "One attempt is one plan, engine and source release: `--start-afresh` discards it")
+        return
+    w.private.mkdir(parents=True)
+    run.write_record_atomically(w.state(), state_p)
+
+
+def _extract(w: _Work) -> None:
+    """The live Store's observed view, proved and put in place as the private root's published Store."""
+    store_p = paths.store_path(w.store_id, root=w.private)
+    if store_p.is_dir():
+        return
+    partial = paths.partial_store_path(w.store_id, root=w.private)
+    extract, check = w.steps[:2]
+    if not w.done(extract):
+        # Nothing but this step has written here, so what a stopped one left is removed whole.
+        shutil.rmtree(paths.store_dir(w.store_id, root=w.private), ignore_errors=True)
+        paths.work_dir(w.store_id, root=w.private).mkdir(parents=True)
+        run.execute_step(extract, w.store_id, artifact_root=w.private)
+    run.execute_step(check, w.store_id, artifact_root=w.private)
+    register.require_passing_observed_view_check(
+        w.store_id, w.record(check.name), paths.record_path(w.store_id, check.name, root=w.private))
+    partial.rename(store_p)
+    run.fsync_dir(store_p.parent)
+
+
+def _complete(w: _Work, registry_root: Path, lock: Path | None) -> None:
+    """The recipe's completion phase on the extracted Store, from its first unfinished step."""
+    checkpoint = paths.completion_checkpoint_path(w.store_id, root=w.private)
+    remaining = list(w.completion)
+    while remaining and w.done(remaining[0]):
+        remaining.pop(0)
+    if not remaining:
+        return
+    try:
+        # Now that its Observed-Only parent exists, the whole phase is asked for, as `release` asks.
+        runtime.verify_runtime_for_releases(
+            [(w.private, w.store_id, step.name) for step in remaining], registry_root=registry_root, lock=lock)
+    except runtime.RuntimeGuardError as exc:
+        raise RecompletionRefused(str(exc)) from exc
+    for step in remaining:
+        resources.stage_not_imputed_for_step(w.bundle, w.private, step.inputs)
+        run.execute_step(
+            step, w.store_id, artifact_root=w.private,
+            # A staged Store with no checkpoint is an unrecorded one: a gated completion judges it
+            # (`run._retry_after_engine_exit`), and any other is made again.
+            resume=step.name == "complete" and (checkpoint.exists() or step.evidence_rule is not None),
+        )
+
+
+def _records(w: _Work) -> dict[str, dict[str, Any]]:
+    """Each step's successful record, held to its plan as `register_release` holds them."""
+    records: dict[str, dict[str, Any]] = {}
+    for step in w.steps:
+        record = w.record(step.name)
+        if record is None or release_identity.record_succeeded(record) is not True:
+            raise RecompletionRefused(f"step {step.name!r} has no successful record under {w.private}")
+        register.check_argv_drift(step, record, w.store_id, artifact_root=w.private)
+        records[step.name] = record
+    register.require_passing_observed_view_check(
+        w.store_id, records.get(OBSERVED_VIEW_CHECK_STEP),
+        paths.record_path(w.store_id, OBSERVED_VIEW_CHECK_STEP, root=w.private))
+    return records
+
+
+def _earlier_records(w: _Work) -> dict[str, dict[str, Any]]:
+    """The published build phase's records: the build whose observed data the new release holds."""
+    registered = run.read_record(paths.record_path(w.store_id, REGISTER_STEPS[BUILD_PHASE], root=w.root)) or {}
+    names = [Path(str(item)).stem for item in registered.get("inputs") or []]
+    found = {name: run.read_record(paths.record_path(w.store_id, name, root=w.root)) for name in names}
+    return {name: record for name, record in found.items() if record is not None}
+
+
+def _assemble(
+    w: _Work, records: Mapping[str, dict[str, Any]], identity: Mapping[str, Any], stamp: str, snapshot: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The new Validation Record and `publication.json`, from `register`'s builders."""
+    completion = {step.name: records[step.name] for step in w.completion}
+    status, warnings, _errors = register.validate_verdict(completion.get(register.phase_validate_step(w.completion)))
+    extraction = {step.name: records[step.name] for step in w.steps[:2]}
+    observed = register.harvest_observed_measurements(
+        w.completion, completion, w.bundle,
+        is_resumed=records["complete"]["argv"][1] in release_identity.RESUMED_COMPLETIONS.values(),
+        manifest_path=paths.build_manifest_path(w.store_id, root=w.root),
+        earlier_records={**_earlier_records(w), **extraction},
+        store_dir=paths.partial_store_path(w.store_id, root=w.root),
+    )
+    observed["release_id"] = identity["release_id"]
+    validation, marker = staged_publication.republication(
+        b=w.bundle, root=w.root, phase=COMPLETION_PHASE, stamp=stamp, snapshot=snapshot, now=run.utc_timestamp(),
+        status=status, warnings=warnings,
+        validator=register.recorded_engine(completion[register.phase_validate_step(w.completion)]),
+        wrote_store=register.phase_engine(w.completion, completion),
+        engines=register.engines_of(records.items()), observed=observed,
+        inputs=[str(paths.record_path(w.store_id, step.name, root=w.root)) for step in w.steps],
+        blocks={BLOCK: {
+            "source_release_id": w.live["release_id"],
+            "observed_release_id": w.observed_release_id,
+            "build_release_id": w.build_release_id,
+        }},
+    )
+    marker["identity"] = dict(identity)
+    return validation, marker
+
+
+def _publish(w: _Work) -> dict[str, Any]:
+    """Put the finished Store and its records in place of the live release, archiving it."""
+    records = _records(w)
+    staged = paths.partial_store_path(w.store_id, root=w.private)
+    partial = paths.partial_store_path(w.store_id, root=w.root)
+    # Read under the private root, where the evidence's inputs are; a rename then changes no byte.
+    identity = register.verify_publishable(w.bundle, COMPLETION_PHASE, w.completion, records, w.root, staged)
+    stamp = register.unused_archive_stamp(w.store_id, w.root)
+    published: dict[str, Any] = {}
+
+    def stage() -> None:
+        staged.rename(partial)
+        run.fsync_dir(partial.parent)
+
+    def unstage() -> None:
+        if partial.exists() and not staged.exists():
+            partial.rename(staged)
+            run.fsync_dir(staged.parent)
+
+    def work(snapshot: Path) -> Mapping[str, Any]:
+        for name, record in records.items():
+            run.write_record_atomically(record, paths.record_path(w.store_id, name, root=w.root))
+        published["validation"], marker = _assemble(w, records, identity, stamp, snapshot)
+        return marker
+
+    def refuse(exc: register.RegisterError, notes: str) -> RecompletionRefused:
+        return RecompletionRefused(
+            f"Refused to publish {w.store_id}'s new completion: {exc}\nThe published Store, records/ and "
+            f"validation.yaml are as they were, and the completed Store is kept under {w.private}.{notes}")
+
+    records_dir = paths.records_dir(w.store_id, root=w.root)
+    staged_publication.publish(staged_publication.Staging(
+        store_id=w.store_id, root=w.root, stamp=stamp, stage=stage, unstage=unstage, work=work, refuse=refuse,
+        # The replaced completion's records, which the archive keeps: a step no longer planned leaves none here.
+        clear=tuple(p for p in (records_dir / "complete.json", *records_dir.glob("completion-*.json"))
+                    if p.name != f"{REGISTER_STEPS[COMPLETION_PHASE]}.json"),
+        boundaries=BOUNDARIES,
+    ))
+    return published["validation"]
+
+
+def _already_published(b: bundle.Bundle, root: Path) -> bool:
+    """Whether the recipe's completed release is the one this route published last."""
+    registered = run.read_record(paths.record_path(b.store_id, REGISTER_STEPS[COMPLETION_PHASE], root=root)) or {}
+    block = registered.get(BLOCK)
+    return isinstance(block, Mapping) and (
+        bundle.registered_release_id(b) == release_identity.phase_release_id(b, COMPLETION_PHASE)
+        and block.get("observed_release_id") == release_identity.phase_release_id(b, BUILD_PHASE)
+    )
+
+
+def recomplete(
+    store_id: str, *, registry_root: Path | str | None = None, artifact_root: Path | str | None = None,
+    lock: Path | None = None, dry_run: bool = False, start_afresh: bool = False,
+) -> dict[str, Any] | None:
+    """Complete `store_id`'s published release again and publish it; the caller holds its run lock.
+
+    Returns the Validation Record written, or None for a dry run or when the
+    recipe's release is already published. Raises `RecompletionRefused`, or
+    the failed step's error, with the published release as it was.
+    """
+    paths.require_valid_store_id(store_id)
+    root = Path(artifact_root) if artifact_root is not None else paths.artifact_root()
+    b = bundle.load(store_id, registry_root=registry_root)
+    registry = b.root.parent
+    private = paths.recompletion_root(store_id, root=root)
+    if register.load_publication_marker(store_id, root) is not None:
+        raise RecompletionRefused(
+            f"{paths.publication_marker(store_id, root=root)} is a pending publication: "
+            f"{register.awaiting_operator(store_id)}")
+    if _already_published(b, root):
+        if not dry_run:
+            shutil.rmtree(private, ignore_errors=True)
+        print(f"recomplete: {store_id}'s published release is already the one its recipe plans; nothing to do")
+        return None
+    w = _prepare(b, root, registry, lock)
+    if dry_run:
+        for step in w.steps:
+            print(f"  {step.name}{' (done)' if w.done(step) else ''}: {' '.join(step.argv)}")
+        print(f"  {REGISTER_STEPS[COMPLETION_PHASE]}: publish it in place of {w.live['release_id']}, archived under "
+              f"{paths.replaced_dir(store_id, '<UTC>', root=root)}")
+        return None
+    _open_attempt(w, start_afresh=start_afresh)
+    _extract(w)
+    _complete(w, registry, lock)
+    verdict_p = paths.work_dir(store_id, root=w.private) / OBSERVED_VIEW_VERDICT_FILENAME
+    validation = _publish(w)
+    if verdict_p.is_file():
+        verdict_p.replace(paths.work_dir(store_id, root=root) / OBSERVED_VIEW_VERDICT_FILENAME)
+    # The published Store holds everything the extracted one did (its Observed-View Check).
+    shutil.rmtree(private)
+    return validation
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="recomplete", description="Complete a published release again from its own observed associations.")
+    parser.add_argument("store_id", help="the registered Store, e.g. OGS-00014")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="check the release and show the steps; write nothing")
+    mode.add_argument("--start-afresh", action="store_true", help="discard an earlier unfinished attempt")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    from ogstores import release
+
+    args = parse_args(argv)
+    root = paths.artifact_root()
+    locks = release.ReleaseLocks(root)
+    try:
+        locks.acquire(args.store_id)
+        record = recomplete(args.store_id, artifact_root=root, dry_run=args.dry_run, start_afresh=args.start_afresh)
+    except (register.RegisterError, release.ReleaseInProgressError, run.StepExecutionError, ValueError,
+            bundle.NotBuildableError) as exc:
+        print(f"recomplete: {exc}", file=sys.stderr)
+        return 1
+    except staged_publication.Interrupted as exc:
+        # A recipe with a `release_revision` is a corrected rebuild, whose publication its operator finishes.
+        pending = exc.state == staged_publication.PENDING
+        print(f"recomplete: {register.awaiting_operator(exc.store_id) if pending else exc.describe()}", file=sys.stderr)
+        return 130
+    finally:
+        locks.release_all()
+    if record is not None:
+        print(f"recomplete: published {record['observed']['release_id']}, replacing "
+              f"{record[BLOCK]['source_release_id']}, archived at {record['replaced']['archive']}; "
+              f"validation {record['status']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

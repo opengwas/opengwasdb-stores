@@ -264,6 +264,17 @@ or replacement under `/data/opengwasdb/reference` needs an owner choice of
 resources, timing, backups and receipts; updating this code authorizes no data
 operation. See the [gnomAD recipe](../resources/reference-resources/gnomad-v4-common-hg38/README.md).
 
+### Completing a published release again
+
+To move a published Dense or Hybrid release to another LD panel, or change another `complete` option, edit the recipe's `complete` block, declare the next `release_revision`, and merge that. Then, from an up-to-date checkout:
+
+```bash
+pixi run recomplete OGS-00014 --dry-run   # checks the release and shows the steps; writes nothing
+pixi run recomplete OGS-00014             # runs them, or resumes an interrupted run
+```
+
+Nothing is read from the study files: the observed associations come from the live Store, which serves until the new release replaces it. The old release is kept under `replaced/<UTC>/`. A plain `pixi run release` would build from source instead. See the [workflow specification](../docs/spec/store-release-workflow.md), Safety.
+
 ### Temporary files
 
 Steps write temporary files to `<artifact root>/<store id>/tmp`, and the Snakemake run itself to `<artifact root>/.tmp`, never `/tmp`: `/tmp` is on a small root filesystem and a large build's spill fills it (#312). The release sets `TMPDIR`, `TMP` and `TEMP`; there is nothing to configure. A step killed mid-run (a signal, or `ENOSPC`) leaves its spill there until it is removed by hand (#316).

@@ -536,6 +536,14 @@ def release_lock_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -
     return Path(root) / RELEASE_LOCKS_DIRNAME / f"{store_id}.lock"
 
 
+def recompletion_root(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
+    """The private Artifact Root a published release is completed again under (`ogstores.recomplete`).
+
+    It is inside the release's own directory, so its Store is published by a rename.
+    """
+    return work_dir(store_id, root=root) / "recompletion"
+
+
 def backup_store_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
     """Where a replaced Store waits between swap and archive: `<root>/<store_id>/store.opengwasdb.backup`."""
     return store_dir(store_id, root=root) / "store.opengwasdb.backup"
