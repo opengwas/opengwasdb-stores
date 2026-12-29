@@ -105,10 +105,13 @@ STAGE1_PRIORITY: tuple[str, ...] = tuple(sorted(path.name.split(".")[0] for path
 
 
 def load_030(store_id: str) -> Bundle:
-    """The committed bundle with its frozen 0.3.0 Reference-Completed Build Recipe (`RECIPES_030`)."""
+    """The committed bundle with its frozen 0.3.0 Reference-Completed Build Recipe (`RECIPES_030`).
+
+    A 0.3.0 recipe predates #618 and binds no `not_imputed` table, so the bundle it stands in for
+    carries none, whatever the committed bundle now carries."""
     committed = load(store_id)
     build = yaml.safe_load((RECIPES_030 / f"{store_id}.build.yaml").read_text(encoding="utf-8"))
-    return replace(committed, build=build)
+    return replace(committed, build=build, not_imputed_path=None)
 
 
 def without_indexed_subsets(build: dict) -> dict:
@@ -2192,8 +2195,11 @@ class TestPlanCPRAReferences(unittest.TestCase):
     def bundle(self) -> Bundle:
         baseline = load("OGS-00011")
         pins = {"byte-genome": self.GENOME, "dbsnp": self.DBSNP}
+        # A recipe of the fixture's own, with no `not_imputed` binding, so the bundle carries no
+        # table either: the published bundle's sidecars/not_imputed.json is #618's case, not this.
         return replace(
             baseline,
+            not_imputed_path=None,
             build={
                 "store_id": baseline.store_id,
                 "layout": "hybrid",
