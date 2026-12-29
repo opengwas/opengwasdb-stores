@@ -36,7 +36,7 @@ import yaml
 from manifest_generation import check_bundles
 from manifest_generation import emit as emitter
 from manifest_generation import generate_candidate
-from ogstores import amendment, bundle, increment, manifest, paths, source_record
+from ogstores import amendment, bundle, increment, manifest, paths, plan, source_record
 
 STORE_ID = "OGS-00091"
 COLUMNS = (
@@ -65,6 +65,14 @@ def row(analysis_id: str, *, excluded: str = "", seed: str = "a") -> dict[str, s
         "inclusion_reason": f"excluded: {excluded}: fixture" if excluded else "",
         "exclude_from_build": "true" if excluded else "",
     }
+
+
+def dense_validation(root: Path, release_id: str = "parent") -> None:
+    """The Dense bundle at `root` published a 0.4.0 release, the one format its Increments are built on."""
+    (root / "validation.yaml").write_text(yaml.safe_dump({
+        "status": "passed", "checks": {"store": "passed"},
+        "observed": {"format_version": "0.4.0", "release_id": release_id},
+    }), encoding="utf-8")
 
 
 def tsv(header: tuple[str, ...] | list[str], rows: list[dict[str, str]]) -> str:
@@ -333,10 +341,77 @@ class TestTheContract(IncrementTestCase):
         (root / "increments" / "first").mkdir(parents=True)
         self.assert_refused("not a four-digit increment directory")
 
-    def test_only_a_reference_completed_hybrid_takes_an_increment(self) -> None:
+    def test_only_a_reference_completed_hybrid_or_dense_store_takes_an_increment(self) -> None:
+        for layout, state in (("ragged", "reference_completed"), ("dense", "observed_only"),
+                              ("hybrid", "observed_only")):
+            with self.subTest(layout=layout, state=state):
+                shutil.rmtree(self.registry / STORE_ID, ignore_errors=True)
+                root = write_hybrid_bundle(self.registry, layout=layout)
+                recipe = yaml.safe_load((root / "build.yaml").read_text())
+                (root / "build.yaml").write_text(yaml.safe_dump({**recipe, "completion_state": state}))
+                write_increment(root)
+                self.assert_refused("only a Reference-Completed Hybrid or Dense release")
+
+    def test_a_dense_store_takes_an_increment_only_at_format_0_4_0(self) -> None:
         root = write_hybrid_bundle(self.registry, layout="dense")
         write_increment(root)
-        self.assert_refused("a Reference-Completed Hybrid")
+        for observed in (None, {"format_version": "0.3.0"}):
+            with self.subTest(observed=observed):
+                (root / "validation.yaml").write_text(yaml.safe_dump({
+                    "status": "passed", "checks": {"store": "passed"}, "observed": observed}))
+                self.assert_refused("a Dense Store takes an increment only at format 0.4.0")
+        dense_validation(root)
+        self.assertEqual(self.errors(), [])
+
+    def test_a_dense_increment_carries_no_not_imputed_table(self) -> None:
+        """`complete-dense` takes no such table, so an Analysis named in one would be imputed after all."""
+        root = write_hybrid_bundle(self.registry, layout="dense")
+        dense_validation(root)
+        directory = write_increment(root)
+        (directory / "sidecars" / increment.NOT_IMPUTED_NAME).write_bytes(bundle.render_not_imputed({"N1": "sparse"}))
+        self.assert_refused("a Dense completion takes no such table")
+
+    def several_sources(self, rows: list[dict[str, str]], *, store_id: str = "OGS-00009",
+                        declared: bool = True) -> list[str]:
+        """The contract's errors for an Increment of the excepted Dense Store that admits `rows`."""
+        columns = (*COLUMNS, "publication_pmid")
+        shutil.rmtree(self.registry, ignore_errors=True)
+        root = write_hybrid_bundle(self.registry, store_id=store_id, layout="dense", columns=columns)
+        dense_validation(root)
+        source = {
+            **{key: "fixture" for key in increment.SOURCE_KEYS}, "source_collection_id": "legacy",
+            "inventory_tsv_sha256": "a" * 64, "resolver_receipt_sha256": "a" * 64,
+            "resolver": {"settings_digest": "a" * 64}, "collection_policy_digest": "a" * 64, "rows": len(rows),
+            "redistribution": {"terms": "t", "url": "u", "read_on": "2026-11-01", "status": "permitted"},
+        }
+        snapshot = {"sources": [source]} if declared else {"inventory_snapshot_id": "fixture-snapshot-v2"}
+        directory = write_increment(root, rows=rows, columns=columns, source_snapshot=snapshot)
+        if declared:
+            (directory / "sidecars" / increment.SOURCE_COLLECTIONS_SIDECAR).write_text(tsv(
+                increment.SOURCE_COLLECTIONS_COLUMNS,
+                [{"analysis_id": r["analysis_id"], "source_collection_id": "legacy"} for r in rows]))
+        return bundle.check(bundle.load(store_id, registry_root=self.registry), registry_root=self.registry)
+
+    def test_ogs_00009_takes_the_data_sets_the_owner_named_and_no_other(self) -> None:
+        """The owner's exception of 29 December 2026 to the one-source rule (ADR 0046's amendment)."""
+        mbatchou, zoodsma = {"publication_pmid": "34017140"}, {"publication_pmid": "41044249"}
+        named = [row("ukb-d-50_irnt"), row("ukb-a-35"), {**row("GCST90013791"), **mbatchou},
+                 {**row("GCST90449363"), **zoodsma, "sample_size": "434646"}]
+        self.assertEqual(self.several_sources(named), [])
+        for other in (
+            row("ukb-e-50_AFR"), row("ieu-a-2"), {**row("GCST90013800"), "publication_pmid": "33959723"},
+            # The Zoodsma set the Catalog labels European, whose N adds the African and mixed samples.
+            {**row("GCST90449900"), **zoodsma, "sample_size": "450015"},
+        ):
+            with self.subTest(other["analysis_id"]):
+                found = self.several_sources([*named, other])
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(f"1 rows are in no data set the owner admitted to OGS-00009 (['{other['analysis_id']}'])",
+                              found[0])
+        self.assertTrue(any("names each Source Collection and its redistribution terms" in e
+                            for e in self.several_sources(named, declared=False)))
+        # The exception is this Store's: another keeps the one-source rule.
+        self.assertTrue(any("is not a shared Hybrid" in e for e in self.several_sources(named, store_id="OGS-00017")))
 
     def test_an_increment_needs_a_validated_bundle(self) -> None:
         root = write_hybrid_bundle(self.registry, status="accepted")
@@ -1712,6 +1787,37 @@ class TestTheRouteChecksReplacementsApartFromDrops(IncrementTestCase):
         accept(write_mixed_increment(root, columns=(*COLUMNS, "eaf_source"), rows=[
             row("N1"), repaired("A1"), {**repaired("X1"), "eaf_source": "reference_panel"}]))
         self.assertEqual(amendment.increment_changes(self.load(), 1, self.artifacts), [])
+
+    def test_a_bundle_that_has_excluded_nothing_takes_its_first_add_and_its_first_drop(self) -> None:
+        """The MVP Stores' `analyses.tsv` has no exclusion columns: an add folds without them, a drop brings them."""
+        columns = tuple(c for c in COLUMNS if c not in increment.EXCLUSION_COLUMNS)
+        root = write_hybrid_bundle(self.registry, rows=[row("A1"), row("A2")], columns=columns)
+        shutil.rmtree(root / "sidecars")
+        materialise_work(root, self.artifacts)
+        for name in ("build", "complete"):
+            planned = next(s for s in plan.plan(self.load(), self.artifacts) if s.name == name)
+            path = paths.record_path(STORE_ID, name, root=self.artifacts)
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(json.dumps({"step": name, "success": True, "planned_argv": planned.argv}))
+        path.with_name("completion-register.json").write_text(json.dumps({
+            "step": "completion-register", "success": True, "inputs": [str(path)]}))
+
+        def step(number: int, **change: Any) -> list[dict[str, str]]:
+            directory = write_increment(root, number, columns=columns, **change)
+            shutil.rmtree(directory / "sidecars", ignore_errors=True)
+            accept(directory)
+            self.assertEqual(amendment.increment_changes(self.load(), number, self.artifacts), [])
+            publish(root, number, self.artifacts)
+            self.assertEqual(self.errors(), [])
+            self.assertEqual(amendment.membership_changes(self.load(), self.artifacts), [])
+            return read_rows(root / "analyses.tsv")
+
+        self.assertEqual(tuple(step(1, rows=[row("N1")])[0]), columns)
+        rows = step(2, rows=[row("N2")], drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}])
+        self.assertEqual(tuple(rows[0]), (*columns, *increment.EXCLUSION_COLUMNS))
+        self.assertEqual({r["analysis_id"]: (r["exclude_from_build"], r["inclusion_reason"]) for r in rows}, {
+            "A1": ("", ""), "A2": ("true", "excluded: removed_in_increment_0002: fixture"), "N1": ("", ""), "N2": ("", ""),
+        })
 
     def test_an_ordinary_report_without_replaced_is_read_as_before(self) -> None:
         root = write_hybrid_bundle(self.registry)

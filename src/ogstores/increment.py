@@ -1,4 +1,4 @@
-"""Increment Bundles: Analyses join and leave a published Hybrid under its Store id (ADR 0045).
+"""Increment Bundles: Analyses join and leave a published Store under its Store id (ADR 0045).
 
 An increment is declared in its own directory inside the Release Bundle,
 ``stores/<id>/increments/<nnnn>/``. It holds ``increment.yaml`` (the
@@ -107,6 +107,11 @@ LICENSE_COLUMN: str = "license"
 #: Analysis admitted because a panel's frequencies now stand in for its missing EAF); a
 #: replacement keeps it, since a repaired source does not change where its EAF comes from.
 EAF_SOURCE_COLUMN: str = "eaf_source"
+#: The two columns that mark a row excluded. A bundle that has excluded nothing may have neither.
+EXCLUSION_COLUMNS: tuple[str, ...] = ("exclude_from_build", "inclusion_reason")
+#: The columns a fold may bring to a bundle without them, blank for every row that does not use them:
+#: `eaf_source` with the first increment that sets it, the exclusion columns with the first drop.
+FIRST_USE_COLUMNS: frozenset[str] = frozenset({EAF_SOURCE_COLUMN, *EXCLUSION_COLUMNS})
 #: What a blank `eaf_source` means, and what a bundle without the column holds (opengwasdb ADR 0123).
 EAF_SOURCE_DEFAULT: str = "study"
 #: What a source's repair, and its resolution, may change: the file and its checksums, the
@@ -163,6 +168,16 @@ CPRA_SOURCE_RECORD_KEYS: tuple[str, ...] = (
     "source_assembly", "variant_reference_sha256", "reference_panel_sha256", "dbsnp_inputs",
     "ld_panel_digest", "indexed_subsets", "attested_by", "evidence",
 )
+#: The keys a Dense Store's attestation does not take. Its Increment is pinned by the Store's own
+#: Variant Axis, on which each row is placed whatever its source's assembly (opengwasdb ADR 0125 §2, §5).
+DENSE_UNATTESTED_KEYS: frozenset[str] = frozenset({
+    "source_assembly", "variant_reference_sha256", "reference_panel_sha256",
+})
+#: The layouts whose published Store the engine splices (opengwasdb ADR 0112, ADR 0125).
+SPLICED_LAYOUTS: tuple[str, ...] = ("hybrid", "dense")
+#: The provenance block, and the splice's lineage key, that count each added Analysis's rows with no
+#: place on a Dense Store's fixed Variant Axis (opengwasdb ADR 0125 §2).
+INCREMENT_ROWS_KEY: str = "increment_rows"
 #: The derived dbSNP table version the engine reads (opengwasdb#541: version 1 withheld a disputed
 #: CPRA, so the engine refuses it).
 CPRA_DBSNP_TABLE_VERSION = 2
@@ -195,6 +210,39 @@ SOURCE_KEYS: tuple[str, ...] = (
 #: Only `permitted` enters a public Store.
 REDISTRIBUTION_STATUSES: tuple[str, ...] = ("permitted", "refused", "unknown")
 REDISTRIBUTION_KEYS: tuple[str, ...] = ("terms", "url", "read_on", "status")
+
+@dataclass(frozen=True)
+class DataSet:
+    """One data set an exception to the one-source rule admits, by what its rows say of themselves.
+
+    A row is the data set's when its ``analysis_id`` starts with `prefix`, or, for a published
+    study, when it has each of the `columns` given.
+    """
+
+    name: str
+    prefix: str | None = None
+    columns: tuple[tuple[str, str], ...] = ()
+
+    def holds(self, row: Mapping[str, str]) -> bool:
+        if self.prefix is not None:
+            return (row.get("analysis_id") or "").startswith(self.prefix)
+        return bool(self.columns) and all((row.get(column) or "").strip() == value for column, value in self.columns)
+
+
+#: The Stores that are not shared Hybrids and still take Analyses from several sources, with the
+#: data sets the owner named for each (ADR 0046, amendment of 29 December 2026). It is code, not a
+#: declaration a bundle can make: a Store or a data set joins it only by the owner's decision.
+SEVERAL_SOURCE_STORES: Mapping[str, tuple[DataSet, ...]] = {
+    "OGS-00009": (
+        DataSet("ukb-b", prefix="ukb-b-"),
+        DataSet("ukb-d", prefix="ukb-d-"),
+        DataSet("ukb-a", prefix="ukb-a-"),
+        DataSet("Mbatchou 2021 (PMID 34017140)", columns=(("publication_pmid", "34017140"),)),
+        DataSet("Zoodsma 2025, N = 434,646 (PMID 41044249)",
+                columns=(("publication_pmid", "41044249"), ("sample_size", "434646"))),
+    ),
+}
+
 #: Sidecars an increment keeps to itself: inventory-scoped, not per-Analysis evidence, so never folded.
 INCREMENT_LOCAL_SIDECARS: frozenset[str] = frozenset({
     "source_readiness.tsv", SOURCE_COLLECTIONS_SIDECAR,
@@ -347,11 +395,18 @@ def eligibility_errors(b: Bundle, *, opening: bool = True) -> list[str]:
     a validated Release Status applies to a bundle opening an increment.
     """
     errors: list[str] = []
-    if not (b.layout == "hybrid" and b.completes_own_store):
+    if not (b.layout in SPLICED_LAYOUTS and b.completes_own_store):
         errors.append(
-            "only a Reference-Completed Hybrid that completes its own Store takes an increment (ADR 0045 §1); "
-            f"this bundle is {b.layout!r} {b.completion_state!r}"
+            "only a Reference-Completed Hybrid or Dense release that completes its own Store takes an increment "
+            f"(ADR 0045 §1); this bundle is {b.layout!r} {b.completion_state!r}"
             + (f" derived from {b.derived_from}" if b.derived_from else "")
+        )
+    observed = (b.validation or {}).get("observed")
+    published = observed.get("format_version") if isinstance(observed, Mapping) else None
+    if opening and b.layout == "dense" and published != CPRA_SOURCE_RECORD_VERSION:
+        errors.append(
+            f"a Dense Store takes an increment only at format {CPRA_SOURCE_RECORD_VERSION}, whose CPRAs its "
+            f"Increment is built on (opengwasdb ADR 0125 §2); its Validation Record says {published!r}"
         )
     if opening and b.status != "validated":
         errors.append(f"an increment applies to a validated bundle; its Release Status is {b.status!r}")
@@ -1185,9 +1240,21 @@ def _dbsnp_input_errors(value: object, where: str) -> list[str]:
     ]
 
 
-def cpra_source_record_errors(record: Mapping[str, Any], where: str) -> list[str]:
+def cpra_source_record_keys(layout: str | None) -> tuple[str, ...]:
+    """The keys a 0.4.0 attestation of a Store of `layout` states."""
+    unattested = DENSE_UNATTESTED_KEYS if layout == "dense" else frozenset()
+    return tuple(key for key in CPRA_SOURCE_RECORD_KEYS if key not in unattested)
+
+
+def cpra_source_record_errors(record: Mapping[str, Any], where: str, layout: str | None = "hybrid") -> list[str]:
     """Validate the 0.4.0 source identity, consumed pins and Registry subset metadata."""
-    errors = [f"{where} is missing {key!r}" for key in CPRA_SOURCE_RECORD_KEYS if key not in record]
+    keys = cpra_source_record_keys(layout)
+    errors = [f"{where} is missing {key!r}" for key in keys if key not in record]
+    errors += [
+        f"{where} does not take {key!r} for a Dense Store: its Increment is pinned by the Store's own Variant Axis "
+        "(opengwasdb ADR 0125 §5)"
+        for key in CPRA_SOURCE_RECORD_KEYS if key not in keys and key in record
+    ]
     if "rsid_conflict_policy" in record:
         errors.append(f"{where} 0.4.0 does not take 'rsid_conflict_policy'; it records dbSNP identity")
     if record.get("format_version") != CPRA_SOURCE_RECORD_VERSION:
@@ -1195,7 +1262,7 @@ def cpra_source_record_errors(record: Mapping[str, Any], where: str) -> list[str
     for key in ("store_id", "release_id", "attested_by"):
         if key in record and not _nonblank(record[key]):
             errors.append(f"{where} {key!r} must be a non-empty string")
-    if record.get("source_assembly") != "GRCh38":
+    if "source_assembly" in keys and record.get("source_assembly") != "GRCh38":
         errors.append(f"{where} 'source_assembly' must match the GRCh38 reference assembly")
     if not _is_fingerprint(record.get("source_fingerprint")):
         errors.append(f"{where} 'source_fingerprint' must be the complete engine fingerprint")
@@ -1206,10 +1273,12 @@ def cpra_source_record_errors(record: Mapping[str, Any], where: str) -> list[str
         errors.append(f"{where} 'dbsnp' must give the source naming identity on the same sequence")
     errors.extend(_dbsnp_input_errors(record.get("dbsnp_inputs"), where))
     for key in ("variant_reference_sha256", "reference_panel_sha256", "ld_panel_digest"):
+        if key not in keys:
+            continue
         value = record.get(key)
         if (value is not None or key == "ld_panel_digest") and not _is_sha256(value):
             errors.append(f"{where} {key!r} must be a sha256" + ("" if key == "ld_panel_digest" else " or null"))
-    attested = tuple(key for key in CPRA_SOURCE_RECORD_KEYS if key not in ("attested_by", "evidence"))
+    attested = tuple(key for key in keys if key not in ("attested_by", "evidence"))
     errors.extend(_subset_and_evidence_errors(record, where, attested))
     return errors
 
@@ -1248,7 +1317,7 @@ def _check_source_record(b: Bundle, inc: Increment) -> list[str]:
             record = json.loads(text, object_pairs_hook=_unique_json_object)
         except ValueError as exc:
             return [f"{label} cannot be read: {exc}"]
-        errors = cpra_source_record_errors(record, label)
+        errors = cpra_source_record_errors(record, label, b.layout)
         if record.get("store_id") != b.store_id:
             errors.append(f"{label} store_id disagrees with the Release Bundle")
         if inc.status == "accepted" and (
@@ -1405,9 +1474,27 @@ def _source_entry_errors(label: str, entry: Any, public: bool, made_on: str | No
     return errors
 
 
+def _outside_the_exception(where: str, store_id: str, inc: Increment, data_sets: Sequence[DataSet]) -> list[str]:
+    """The rows of `inc` that are in none of the data sets the owner's exception names for the Store."""
+    try:
+        _, rows = inc.rows()
+    except IncrementError:
+        return []  # `_check_rows` reports it
+    outside = [r.get("analysis_id", "") for r in rows if not any(data_set.holds(r) for data_set in data_sets)]
+    if not outside:
+        return []
+    return [
+        f"{where}: {len(outside)} rows are in no data set the owner admitted to {store_id} ({outside[:10]}); it takes "
+        f"{'; '.join(data_set.name for data_set in data_sets)}, and nothing else (ADR 0046, amendment of "
+        "29 December 2026)"
+    ]
+
+
 def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     """A shared Hybrid's Increment names each row's Source Collection, and lists each with its terms.
 
+    So does an Increment of a Store the owner excepted from the one-source rule
+    (`SEVERAL_SOURCE_STORES`), and each of its rows is one of the data sets named there.
     `source_snapshot.sources` lists the collections, each with its snapshot, receipt,
     digests and redistribution terms (ADR 0046 §2, §6); `sidecars/source_collections.tsv`
     names each row's. Refused: a row with no collection, or two; a row naming one the
@@ -1420,6 +1507,8 @@ def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     sidecar = inc.root / SIDECARS_DIRNAME / SOURCE_COLLECTIONS_SIDECAR
     sources = snapshot.get("sources") if isinstance(snapshot, Mapping) else None
     shared = bundle_module.shared_hybrid_ancestry(b)
+    excepted = SEVERAL_SOURCE_STORES.get(b.store_id)
+    outside = _outside_the_exception(where, b.store_id, inc, excepted) if excepted else []
     if sources is None:
         if sidecar.exists():
             return [f"{where}: carries {SIDECARS_DIRNAME}/{SOURCE_COLLECTIONS_SIDECAR} but `source_snapshot` lists no `sources`"]
@@ -1429,8 +1518,15 @@ def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
                 "Increment admitting rows names each Source Collection and its redistribution terms in "
                 "`source_snapshot.sources` (ADR 0046 §2, §6)"
             ]
+        if excepted and ids:
+            return [
+                *outside,
+                f"{where}: {b.store_id} takes Analyses from several sources by the owner's exception, so an Increment "
+                "admitting rows names each Source Collection and its redistribution terms in "
+                "`source_snapshot.sources` (ADR 0046, amendment of 29 December 2026)"
+            ]
         return []
-    if not shared:
+    if not shared and not excepted:
         return [
             f"{where}: lists `source_snapshot.sources`, but {b.store_id} is not a shared Hybrid: release.yaml "
             f"declares no {bundle_module.SHARED_HYBRID_KEY}, so an Increment takes Analyses only from its one "
@@ -1438,8 +1534,8 @@ def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
         ]
     if not isinstance(sources, list) or not sources:
         return [f"{where}: `source_snapshot.sources` must list each Source Collection the increment takes rows from"]
-    errors: list[str] = []
-    if not _is_sha256(snapshot.get("shared_policy_digest")):
+    errors: list[str] = list(outside)
+    if shared and not _is_sha256(snapshot.get("shared_policy_digest")):
         errors.append(f"{where}: `source_snapshot.shared_policy_digest` is not a sha256 (ADR 0046 §2)")
     public = b.release.get("access_posture", "public") == "public"
     declared: dict[str, int] = {}
@@ -1589,7 +1685,7 @@ def own_not_imputed(inc: Increment) -> dict[str, str]:
         raise IncrementError(f"increment {directory_name(inc.number)}: {SIDECARS_DIRNAME}/{NOT_IMPUTED_NAME}: {exc}") from exc
 
 
-def _check_own_not_imputed(inc: Increment) -> list[str]:
+def _check_own_not_imputed(b: Bundle, inc: Increment) -> list[str]:
     """``sidecars/not_imputed.json`` names only Analyses the Increment builds, each with a reason."""
     try:
         named = own_not_imputed(inc)
@@ -1598,6 +1694,11 @@ def _check_own_not_imputed(inc: Increment) -> list[str]:
         return [str(exc)]
     if not named:
         return []
+    if b.layout == "dense":
+        return [
+            f"increment {directory_name(inc.number)}: carries {SIDECARS_DIRNAME}/{NOT_IMPUTED_NAME}, and a Dense "
+            "completion takes no such table: it would impute the Analyses named there"
+        ]
     unbuilt = bundle_module.not_imputed_unbuilt(named, rows)
     if unbuilt:
         return [
@@ -1644,13 +1745,12 @@ def header_fits(header: Sequence[str], bundle_header: Sequence[str], *, open_: b
     """Whether an increment's `analyses.tsv` header folds into a bundle with `bundle_header`.
 
     The bundle's own, exactly; or the bundle's with `eaf_source` added last (`adds_eaf_source`).
-    A closed increment may also predate the column: the bundle's without `eaf_source`.
+    A closed increment may also predate a column a later fold brought (`FIRST_USE_COLUMNS`).
     """
     if list(header) == list(bundle_header) or adds_eaf_source(header, bundle_header):
         return True
-    return not open_ and EAF_SOURCE_COLUMN not in header and list(header) == [
-        c for c in bundle_header if c != EAF_SOURCE_COLUMN
-    ]
+    older = FIRST_USE_COLUMNS - set(header)
+    return not open_ and list(header) == [c for c in bundle_header if c not in older]
 
 
 def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered: set[str],
@@ -1832,8 +1932,9 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
         found = bundle_rows.get(analysis_id) or []
         # `rescaled`: the effect-scale corrections published after this increment (`rescaled_since`).
         expected = _as_folded(r, rescaled or {})
-        if found and EAF_SOURCE_COLUMN in found[0] and EAF_SOURCE_COLUMN not in expected:
-            expected[EAF_SOURCE_COLUMN] = ""  # folded before the column's first use, so blank
+        for column in FIRST_USE_COLUMNS - expected.keys():
+            if found and column in found[0]:
+                expected[column] = ""  # folded before the column's first use, so blank
         if analysis_id in later_drops:
             expected["exclude_from_build"] = "true"
             expected.pop("inclusion_reason", None)
@@ -1967,7 +2068,7 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
                                          registry=bundle_module.registry_of(b, registry_root))
         errors += _check_sidecars(b, inc, ids)
         errors += _check_sources(b, inc, ids)
-        errors += _check_own_not_imputed(inc)
+        errors += _check_own_not_imputed(b, inc)
         errors += _check_tied_sidecars(b, inc, ids, [a for a in ids if a not in added])
         errors += _check_acceptance(inc, ids)
         errors += _check_source_record(b, inc)
@@ -2037,6 +2138,44 @@ def _safe_ids(inc: Increment) -> list[str]:
         return [r.get("analysis_id", "") for r in inc.rows()[1]]
     except IncrementError:
         return []
+
+
+# ---------------------------------------------------------------------------
+# What a Dense Store's splice says of the rows its fixed axis could not take
+
+
+def increment_rows(report: Mapping[str, Any], lineage: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Each added Analysis's rows read, and dropped for having no row on the Store's axis, from a Dense splice.
+
+    The staged Store's `lineage` entry publishes them for good, so it is what is read, and the
+    splice's `report` must say the same. Refused unless it counts each Analysis the splice added,
+    once and in its order: a trait's lost variants are never left out of the record.
+    """
+    rows = lineage.get(INCREMENT_ROWS_KEY)
+    added = report.get("added")
+    if not isinstance(rows, list) or not all(
+        isinstance(r, Mapping) and type(r.get("rows_read")) is int and type(r.get("off_axis")) is int
+        and 0 <= r["off_axis"] <= r["rows_read"] for r in rows
+    ) or [r.get("analysis_id") for r in rows] != added:
+        raise IncrementError(
+            f"the staged Store's lineage `{INCREMENT_ROWS_KEY}` does not count, for each Analysis the splice added, "
+            "the rows its source gave and those with no row on the Store's Variant Axis (opengwasdb ADR 0125 §2)"
+        )
+    if report.get(INCREMENT_ROWS_KEY) != rows:
+        raise IncrementError(f"the splice report's `{INCREMENT_ROWS_KEY}` are not the staged Store's")
+    return [{key: r[key] for key in ("analysis_id", "rows_read", "off_axis")} for r in rows]
+
+
+def axis_note(rows: Sequence[Mapping[str, Any]]) -> str:
+    """The release note on what the added Analyses lost to the Store's fixed Variant Axis (`increment_rows`)."""
+    read, lost = (sum(r[key] for r in rows) for key in ("rows_read", "off_axis"))
+    worst = max(rows, key=lambda r: r["off_axis"] / max(r["rows_read"], 1))
+    return (
+        f"{len(rows):,} Analyses joined on the Store's own Variant Axis, which does not change. A source row whose "
+        f"variant has no row there was dropped: {lost:,} of {read:,} source rows ({lost / max(read, 1):.2%}). "
+        f"{worst['analysis_id']} lost the largest share, {worst['off_axis']:,} of {worst['rows_read']:,} "
+        f"({worst['off_axis'] / max(worst['rows_read'], 1):.2%}). `{INCREMENT_ROWS_KEY}` counts each Analysis's."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2257,9 +2396,16 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
         # The column's first use: every row the bundle already holds is the study's own, blank.
         lines = [f"{lines[0]}\t{EAF_SOURCE_COLUMN}", *(f"{line}\t" for line in lines[1:])]
         header = [*header, EAF_SOURCE_COLUMN]
-    for column in ("analysis_id", "exclude_from_build", "inclusion_reason"):
-        if column not in header:
-            raise IncrementError(f"{b.analyses_path} has no {column!r} column, so it cannot fold")
+    if "analysis_id" not in header:
+        raise IncrementError(f"{b.analyses_path} has no 'analysis_id' column, so it cannot fold")
+    unexcluded = [c for c in EXCLUSION_COLUMNS if c not in header] if inc.drops else []
+    if unexcluded:
+        # The bundle's first exclusion: every other row, the increment's included, is blank there.
+        header = [*header, *unexcluded]
+        lines, added = (
+            [f"{table[0]}\t" + "\t".join(unexcluded), *(line + "\t" * len(unexcluded) for line in table[1:])]
+            if table else table for table in (lines, added)
+        )
     id_at = header.index("analysis_id")
     rows_by_id = {line.split("\t")[id_at]: i for i, line in enumerate(lines[1:], 1)}
     admitted = {
@@ -2416,7 +2562,9 @@ __all__ = [
     "PUBLISHED_KEYS",
     "SOURCE_RECORD_FILE",
     "SOURCE_RECORD_KEYS",
+    "SEVERAL_SOURCE_STORES",
     "STATUSES",
+    "axis_note",
     "check",
     "content_sha256",
     "correction_placements",
@@ -2426,6 +2574,7 @@ __all__ = [
     "fold",
     "fold_removals",
     "get",
+    "increment_rows",
     "load",
     "not_imputed_change",
     "not_imputed_evidence_errors",

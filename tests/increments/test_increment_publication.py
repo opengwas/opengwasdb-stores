@@ -23,7 +23,7 @@ from ogstores import amendment, bundle, engine, increment, increment_plan, index
 from ogstores.increment_publication import IncrementPublicationRefused, publish_increment
 from ogstores.publish_increment import main as publish_increment_main
 from ogstores.release import ReleaseInProgressError, ReleaseLocks
-from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE
+from test_cpra_source_record import DBSNP_PINS, FORM, SEQUENCE, SHA, TABLE, dense_attestation
 from test_increments import (
     CHANGE, ERRATUM, FAULT, STORE_ID, accept, carry_not_imputed, edit_increment, materialise_work, read_rows, row,
     write_hybrid_bundle, write_increment, write_mixed_increment,
@@ -124,9 +124,10 @@ class TestIncrementPublication(unittest.TestCase):
                     {"planned_argv": step.argv, "success": True}, paths.record_path(STORE_ID, step.name, self.root),
                 )
 
-    def declare_references(self, *, cpra: bool = False) -> None:
+    def declare_references(self, *, cpra: bool = False, variant_reference: bool = True) -> None:
         recipe = yaml.safe_load((self.bundle_root / "build.yaml").read_text(encoding="utf-8"))
-        recipe["build"]["options"]["variant-reference"] = "/data/variants.tsv"
+        if variant_reference:
+            recipe["build"]["options"]["variant-reference"] = "/data/variants.tsv"
         if cpra:
             for phase in ("build", "complete"):
                 recipe[phase]["options"].update({"byte-genome": "/data/byte-genome", "dbsnp": "/data/dbsnp"})
@@ -758,7 +759,7 @@ class TestIncrementPublication(unittest.TestCase):
         with self.assertRaisesRegex(IncrementPublicationRefused, "published parent.*changed after"):
             self.publish()
 
-    def configure_cpra(self) -> None:
+    def configure_cpra(self, attestation: dict | None = None) -> None:
         from ogstores.source_record import cpra_naming_identity
 
         provenance = {
@@ -769,7 +770,10 @@ class TestIncrementPublication(unittest.TestCase):
             },
             "completion": {"ld_panel_digest": SHA},
         }
-        self.declare_references(cpra=True)
+        if attestation is None:
+            self.declare_references(cpra=True)
+        else:
+            self.declare_references(cpra=True, variant_reference=False)
         lineage = self.candidate_info["provenance"]["lineage"]
         lineage[-1]["cpra_reference_inputs"] = {"byte_genome": "e" * 64, **DBSNP_PINS}
         self.parent_info.update(format_version="0.4.0", cpra_normal_form=FORM, provenance=provenance)
@@ -781,7 +785,7 @@ class TestIncrementPublication(unittest.TestCase):
         val = yaml.safe_load(self.validation.read_text(encoding="utf-8"))
         val["observed"] = {"release_id": "parent", "format_version": "0.4.0"}
         self.validation.write_text(yaml.safe_dump(val), encoding="utf-8")
-        attestation = {
+        attestation = attestation or {
             "format_version": "0.4.0", "store_id": STORE_ID, "release_id": "parent",
             "source_fingerprint": self.fingerprint, "cpra_normal_form": FORM,
             "dbsnp": cpra_naming_identity(provenance), "source_assembly": "GRCh38",
@@ -809,6 +813,72 @@ class TestIncrementPublication(unittest.TestCase):
         self.assertIsNone(self.recover())
         self.assertEqual(self.info(["", "", str(self.parent)])["release_id"], "parent")
 
+    #: What a Dense splice of N1 and N2 says each lost for having no row on the Store's axis.
+    AXIS_ROWS = [{"analysis_id": "N1", "rows_read": 1000, "off_axis": 25},
+                 {"analysis_id": "N2", "rows_read": 3000, "off_axis": 3}]
+
+    def use_dense_fixture(self) -> None:
+        """A Dense Store with an accepted Increment that adds N1 and N2 and drops A2, staged."""
+        recipe_p = self.bundle_root / "build.yaml"
+        recipe = yaml.safe_load(recipe_p.read_text(encoding="utf-8"))
+        recipe["layout"] = "dense"
+        recipe["build"]["command"], recipe["complete"]["command"] = "build-dense-vcf", "complete-dense"
+        recipe_p.write_text(yaml.safe_dump(recipe), encoding="utf-8")
+        shutil.rmtree(self.change)
+        self.change = write_increment(self.bundle_root, rows=[row("N1"), row("N2")], drops=[
+            {"analysis_id": "A2", "reason": "fixture", "defect": False}])
+        admission = paths.admission_record_path(STORE_ID, self.root)
+        admission.mkdir()
+        (admission / "admission.json").write_text("{}", encoding="utf-8")
+        added = {"added": ["N1", "N2"], "increment_release_id": "private", "increment_rows": self.AXIS_ROWS}
+        self.candidate_info["provenance"]["lineage"][-1].update(added)
+        for info in (self.parent_info, self.candidate_info):
+            info["primary_layout"] = "dense"
+        self.candidate_info["n_analyses"] = 3
+        self.report.update(added, n_analyses_after=3, eaf_baselines_filled=7)
+        self.report["post_steps"].update(n_rows_without_observation=12, n_empty_rows=5)
+        self.configure_cpra(attestation=dense_attestation(fingerprint=self.fingerprint))
+
+    def test_a_dense_publication_says_what_each_added_analysis_lost_to_the_fixed_axis(self) -> None:
+        """opengwasdb ADR 0125 §2: a variant with no row on the Store's axis is dropped, and never silently."""
+        self.use_dense_fixture()
+        self.publish()
+        entry = run.read_record(self.register)["increments"][0]
+        self.assertEqual(entry["increment_rows"], self.AXIS_ROWS)
+        self.assertEqual((entry["eaf_baselines_filled"], entry["n_rows_without_observation"], entry["n_empty_rows"]),
+                         (7, 12, 5))
+        for said in ("28 of 4,000 source rows (0.70%)", "N1 lost the largest share, 25 of 1,000 (2.50%)"):
+            self.assertIn(said, entry["release_note"])
+        recorded = yaml.safe_load(self.validation.read_text(encoding="utf-8"))["increments"][0]
+        published = yaml.safe_load((self.change / increment.INCREMENT_FILE).read_text(encoding="utf-8"))["published"]
+        for block in (recorded, published):
+            self.assertEqual((block["increment_rows"], block["release_note"]), (self.AXIS_ROWS, entry["release_note"]))
+
+    def test_a_dense_splice_that_does_not_count_an_added_analysis_is_refused(self) -> None:
+        self.use_dense_fixture()
+        first, second = self.AXIS_ROWS
+        for name, lineage, report in (
+            ("none counted", None, None), ("one uncounted", [first], [first]),
+            ("more lost than read", [{**first, "off_axis": 1001}, second], [{**first, "off_axis": 1001}, second]),
+            ("the report disagrees", self.AXIS_ROWS, [{**first, "off_axis": 0}, second]),
+        ):
+            with self.subTest(name):
+                self.candidate_info["provenance"]["lineage"][-1]["increment_rows"] = lineage
+                self.report["increment_rows"] = report
+                (self.candidate / "manifest.json").write_text(json.dumps(self.candidate_info), encoding="utf-8")
+                self.write_step()
+                self.assert_refused_untouched("increment_rows")
+
+    def test_the_parent_and_the_staged_release_have_the_bundles_layout(self) -> None:
+        self.use_dense_fixture()
+        for path, info in ((self.parent, self.parent_info), (self.candidate, self.candidate_info)):
+            with self.subTest(path.name):
+                stamp = (path / "manifest.json").stat()
+                (path / "manifest.json").write_text(json.dumps({**info, "primary_layout": "hybrid"}), encoding="utf-8")
+                with self.assertRaisesRegex(IncrementPublicationRefused, "must be completed dense releases"):
+                    self.publish()
+                (path / "manifest.json").write_text(json.dumps(info), encoding="utf-8")
+                os.utime(path / "manifest.json", (stamp.st_atime, stamp.st_mtime))
 
 
 class TestSuccessiveIncrementsAfterANamedDrop(unittest.TestCase):
