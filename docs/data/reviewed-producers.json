@@ -3,6 +3,19 @@
   "reviews": [
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
+      "engine_commit": "cf66262221ea124a8f8cc5e44c97da68782ed39a",
+      "reviewed": "Awaiting the owner's confirmation. opengwas/opengwasdb v0.52.2 (cf66262221ea124a8f8cc5e44c97da68782ed39a, merged by opengwas/opengwasdb#628) descends from v0.47.0 (d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.47.0 are South Asian panels from Pan-UKB LD (#618), `rescale-effects` at each variant's own N (#619), a bounded exit for forked workers (#621), `extract-observed` (#622, ADR 0126), and the splice of a Dense release with the Increment it takes (#625, #626, #627, #628, ADR 0125).",
+      "evidence": [
+        "Checked by comparing the code, not by a new independent review of the completion code: every file opengwasdb/completion/ and opengwasdb/model/ held at v0.47.0 is byte-identical at v0.52.2. completion/ gains three files: extract_observed.py and extract_dense.py, which only `extract-observed` runs, and increment.py, moved out of layouts/hybrid/complete.py, which holds an Increment to its SOURCE's inputs. layouts/hybrid/splice_reference_n.py is now splice/reference_n.py, with the same bytes.",
+        "layouts/dense/complete.py and layouts/hybrid/complete.py do change: they hold an Increment to its SOURCE's inputs, and refuse a panel that would add a variant to a Dense Increment's fixed axis. A completion of a release that is not an Increment takes neither path.",
+        "opengwas/opengwasdb-stores#693 reports a completion of OGS-00015 again from its own observed view under v0.50.0, with the same panel and options: matched by variant, all 2,428,426,619 cells of Z, SE, EAF and r2_pred are identical to the live Store's. That is the report of that pull request's author. It was not repeated for this review, or run under v0.52.2.",
+        "Not yet confirmed by the owner: this receipt was prepared for https://github.com/opengwas/opengwasdb-stores/issues/647 and awaits the owner's confirmation.",
+        "opengwas/opengwasdb v0.52.2 passed its CI (https://github.com/opengwas/opengwasdb/pull/628)."
+      ],
+      "recorded": "2026-12-29"
+    },
+    {
+      "rule": "opengwasdb.completion.reference-n.largest-stored-n",
       "engine_commit": "d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe",
       "reviewed": "opengwas/opengwasdb v0.47.0 (d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe, merged by opengwas/opengwasdb#616) descends from v0.45.0 (f78ef45b5f32b0701c596bbcf5c823a2dcf6efe1), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.45.0 are a test for an interrupt as a pool settles (#614, v0.45.1), a build or splice that refuses an Analysis with no admitted association and a validation rule that holds a release to the same (#615, v0.46.0), and `rescale-effects` for an Analysis declared standardised that no build divided, including residual SE planes (#616, v0.47.0).",
       "evidence": [
