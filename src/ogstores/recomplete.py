@@ -37,8 +37,10 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -78,6 +80,9 @@ STATE: str = "recompletion.json"
 #: Changes to a completed release that its build and completion records do not describe. Completing
 #: one again would have to carry their history forward, which no ruling yet covers.
 UNSUPPORTED_BLOCKS: tuple[str, ...] = ("increments", "correction", "rewrite")
+#: The completed Store as an in-place step received it, kept beside it until the step succeeds.
+RECEIVED_PREFIX: str = ".received-by-"
+COPYING_SUFFIX: str = ".copying"
 BOUNDARIES: tuple[str, str] = ("recompletion-snapshot-taken", "recompletion-staged")
 
 
@@ -298,14 +303,54 @@ def _complete(w: _Work, registry_root: Path, lock: Path | None) -> None:
             [(w.private, w.store_id, step.name) for step in remaining], registry_root=registry_root, lock=lock)
     except runtime.RuntimeGuardError as exc:
         raise RecompletionRefused(str(exc)) from exc
+    _restore_received(w)
     for step in remaining:
         resources.stage_not_imputed_for_step(w.bundle, w.private, step.inputs)
-        run.execute_step(
-            step, w.store_id, artifact_root=w.private,
-            # A staged Store with no checkpoint is an unrecorded one: a gated completion judges it
-            # (`run._retry_after_engine_exit`), and any other is made again.
-            resume=step.name == "complete" and (checkpoint.exists() or step.evidence_rule is not None),
-        )
+        with _received(w, step):
+            run.execute_step(
+                step, w.store_id, artifact_root=w.private,
+                # A staged Store with no checkpoint is an unrecorded one: a gated completion judges it
+                # (`run._retry_after_engine_exit`), and any other is made again.
+                resume=step.name == "complete" and (checkpoint.exists() or step.evidence_rule is not None),
+            )
+
+
+def _received_path(w: _Work, step: Step) -> Path:
+    return paths.store_dir(w.store_id, root=w.private) / f"{RECEIVED_PREFIX}{step.name}"
+
+
+@contextmanager
+def _received(w: _Work, step: Step) -> Iterator[None]:
+    """Keep the completed Store as a step that writes it in place received it, until that step succeeds.
+
+    A step stopped part-way leaves bytes no record describes, and a Dense completion has no
+    evidence that would refuse them. The copy shares its blocks where the filesystem can.
+    """
+    if step.name in ("complete", OBSERVED_VIEW_CHECK_STEP, register.phase_validate_step(w.completion)):
+        yield
+        return
+    staged, kept = paths.partial_store_path(w.store_id, root=w.private), _received_path(w, step)
+    copying = kept.with_name(f"{kept.name}{COPYING_SUFFIX}")
+    try:
+        subprocess.run(["cp", "-a", "--reflink=auto", str(staged), str(copying)],
+                       check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as exc:
+        raise RecompletionRefused(f"{staged} could not be copied before {step.name}: {exc.stderr.strip()}") from exc
+    copying.rename(kept)
+    yield
+    shutil.rmtree(kept)
+
+
+def _restore_received(w: _Work) -> None:
+    """Put the Store back as an unfinished in-place step received it, and drop every other copy."""
+    staged = paths.partial_store_path(w.store_id, root=w.private)
+    unfinished = {_received_path(w, step) for step in w.completion if not w.done(step)}
+    for kept in sorted(paths.store_dir(w.store_id, root=w.private).glob(f"{RECEIVED_PREFIX}*")):
+        if kept in unfinished:
+            shutil.rmtree(staged, ignore_errors=True)
+            kept.rename(staged)
+        else:
+            shutil.rmtree(kept)
 
 
 def _records(w: _Work) -> dict[str, dict[str, Any]]:
@@ -365,6 +410,10 @@ def _assemble(
 
 def _publish(w: _Work) -> dict[str, Any]:
     """Put the finished Store and its records in place of the live release, archiving it."""
+    from ogstores import release  # it imports the modules this one does, and `main` its locks
+
+    route = release.Invocation(config={
+        "registry_root": str(w.bundle.root.parent.absolute()), "artifact_root": str(w.root.absolute())})
     records = _records(w)
     staged = paths.partial_store_path(w.store_id, root=w.private)
     partial = paths.partial_store_path(w.store_id, root=w.root)
@@ -400,17 +449,30 @@ def _publish(w: _Work) -> dict[str, Any]:
         clear=tuple(p for p in (records_dir / "complete.json", *records_dir.glob("completion-*.json"))
                     if p.name != f"{REGISTER_STEPS[COMPLETION_PHASE]}.json"),
         boundaries=BOUNDARIES,
+        finish=lambda: release.finish_publication(route, w.store_id, w.root, by=register.BY_OWN_RUN),
     ))
     return published["validation"]
 
 
 def _already_published(b: bundle.Bundle, root: Path) -> bool:
-    """Whether the recipe's completed release is the one this route published last."""
+    """Whether the recipe's completed release is the one this route published last.
+
+    By its ids and its completion's plan: a recipe changed since under the same
+    `release_revision` is not published, and its id is refused as already served.
+    """
+    private, live = (str(paths.store_dir(b.store_id, root=r)) for r in (
+        paths.recompletion_root(b.store_id, root=root), root))
+    planned = [
+        step for step in release_identity.bind_evidence(plan(b, artifact_root=root)) if step.phase == COMPLETION_PHASE]
+    recorded = {step.name: run.read_record(paths.record_path(b.store_id, step.name, root=root)) for step in planned}
     registered = run.read_record(paths.record_path(b.store_id, REGISTER_STEPS[COMPLETION_PHASE], root=root)) or {}
     block = registered.get(BLOCK)
     return isinstance(block, Mapping) and (
         bundle.registered_release_id(b) == release_identity.phase_release_id(b, COMPLETION_PHASE)
         and block.get("observed_release_id") == release_identity.phase_release_id(b, BUILD_PHASE)
+        # Its steps ran on the private Store; one added since (`post_additions`) ran on the live one.
+        and all([str(token).replace(private, live) for token in (recorded[step.name] or {}).get("planned_argv") or []]
+                == list(step.argv) for step in planned)
     )
 
 
@@ -474,6 +536,7 @@ def main(argv: list[str] | None = None) -> int:
     root = paths.artifact_root()
     locks = release.ReleaseLocks(root)
     try:
+        paths.require_valid_store_id(args.store_id)  # it names the lock file
         locks.acquire(args.store_id)
         record = recomplete(args.store_id, artifact_root=root, dry_run=args.dry_run, start_afresh=args.start_afresh)
     except (register.RegisterError, release.ReleaseInProgressError, run.StepExecutionError, ValueError,

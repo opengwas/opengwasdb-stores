@@ -2257,6 +2257,19 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.assertEqual(post_additions.uncovered_post_steps(self.load(), self.artifacts), [])
         self.assertIsNone(post_additions.assess(self.load(), self.artifacts))
 
+    def test_a_release_completed_again_keeps_the_ids_that_explain_its_build_record(self) -> None:
+        """Without them the build record's `--release-id` reads as another build, and every later run is refused."""
+        import json
+        self.build()
+        block = {"source_release_id": "a", "observed_release_id": "b", "build_release_id": "c"}
+        validation = self.root / "validation.yaml"
+        validation.write_text(yaml.safe_dump(
+            {**yaml.safe_load(validation.read_text(encoding="utf-8")), amendment.RECOMPLETION_BLOCK: block}),
+            encoding="utf-8")
+        self.publish()
+        register = json.loads((self.records / "completion-register.json").read_text())
+        self.assertEqual([r.get(amendment.RECOMPLETION_BLOCK) for r in (self.assert_published(), register)], [block, block])
+
     def test_its_record_measures_the_release_s_own_axis_and_what_it_holds(self) -> None:
         """Not the engine's `provenance.n_variants`, which a completed release carries from before completion (#643).
 

@@ -576,12 +576,12 @@ def publication_outputs(marker: dict, store_id: str, root: Path) -> list[Path]:
     leaves (#195). For an addition of post steps in place, every record its
     register lists too (ADR 0044): a step now follows an added one, so its
     recorded inputs changed, and Snakemake's `input` trigger would reschedule
-    it.
+    it. For a release completed again too, whose recipe may name other references.
     """
     register_step = register.publication_register_step(marker)
     outputs = [paths.record_path(store_id, register_step, root=root)]
     record = marker.get("register_record") or {}
-    if post_additions.BLOCK in record:
+    if post_additions.BLOCK in record or amendment.RECOMPLETION_BLOCK in record:
         outputs += [Path(str(p)) for p in record.get("inputs") or []]
     return outputs
 

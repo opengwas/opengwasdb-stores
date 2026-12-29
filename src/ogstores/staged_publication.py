@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
-from ogstores import bundle, engine, paths, register, run
+from ogstores import amendment, bundle, engine, paths, register, run
 from ogstores.plan import REGISTER_STEPS
 
 #: What an interrupted publication left: nothing (`ROLLED_BACK`), a marker the
@@ -279,7 +279,8 @@ def republication(
     The record is `register`'s shape (`build_validation_record`): this run's
     verdict, the replaced record's `acceptance`, and the archive the old
     release goes to, then the `carried` blocks of the replaced records that
-    are not already set, then the mode's `blocks`, in both records.
+    are not already set, then the mode's `blocks`, in both records. A
+    `recompletion` block always stays, as the build record it explains does.
 
     `status` is `validate`'s verdict, which stays `checks.store`. Where the
     engine that wrote the Store is not the one that resolved its Analyses, the
@@ -327,6 +328,8 @@ def republication(
         for key, value in (carried or {}).items():
             if key not in record and key not in blocks:
                 record[key] = value
+        if amendment.RECOMPLETION_BLOCK in previous:
+            record.setdefault(amendment.RECOMPLETION_BLOCK, previous[amendment.RECOMPLETION_BLOCK])
         record.update(blocks)
     marker = register.build_publication_marker(
         store_id=store_id,

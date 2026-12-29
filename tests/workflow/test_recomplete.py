@@ -51,6 +51,7 @@ from ogstores import (
     paths,
     recomplete,
     register,
+    release,
     release_identity,
     run,
 )
@@ -128,6 +129,7 @@ class RecompleteCase(unittest.TestCase):
         self.private = paths.recompletion_root(STORE_ID, root=self.artifacts)
         self.records = paths.records_dir(STORE_ID, root=self.artifacts)
         self.panels = {name: identity.write_tree(self.td / name, identity.PANEL) for name in ("old-panel", "new-panel")}
+        self.ld_stores = {name: identity.write_tree(self.td / name, {"ld": b"1"}) for name in ("old-ld", "new-ld")}
         self.references = {
             "byte-genome": str(identity.write_tree(self.td / "refs", {"grch38.bytes": b"ACGT"}) / "grch38.bytes"),
             "dbsnp": str(identity.write_tree(self.td / "refs" / "dbsnp", {"table": b"rs1"}))}
@@ -148,20 +150,24 @@ class RecompleteCase(unittest.TestCase):
         fake.write_text(f"#!{sys.executable}\n{EXTRA_COMMANDS}\n{identity.FAKE_ENGINE}", encoding="utf-8")
         fake.chmod(0o755)
         self.log = self.td / "calls.jsonl"
-        env = {"PATH": f"{prefix / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.log),
+        (self.td / "snakemake").mkdir()
+        env = {release.SNAKEMAKE_DIRECTORY_ENV: str(self.td / "snakemake"),
+               "PATH": f"{prefix / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.log),
                "PYTHONNOUSERSITE": "1"}
         patcher = mock.patch.dict(os.environ, env)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def recipe(self, panel: str, *, revision: int | None, **build_options: str) -> bundle.Bundle:
+    def recipe(self, panel: str, *, revision: int | None, ld_store: str | None = None,
+               **build_options: str) -> bundle.Bundle:
         return identity.write_bundle(
             self.td, completes=True, layout=self.LAYOUT, revision=revision,
             build_options={**self.references, **build_options},
-            complete_options={"ld-panel": str(self.panels[panel]), "ancestry": "EUR", **self.references})
+            complete_options={"ld-panel": str(self.panels[panel]), "ancestry": "EUR", **self.references},
+            post={"clumps": True, "ld_stores": {"EUR": str(self.ld_stores[ld_store])}} if ld_store else None)
 
-    def _published(self) -> None:
-        b = self.recipe("old-panel", revision=None)
+    def _published(self, ld_store: str | None = None) -> None:
+        b = self.recipe("old-panel", revision=None, ld_store=ld_store)
         manifest_p = paths.build_manifest_path(STORE_ID, root=self.artifacts)
         manifest_p.parent.mkdir(parents=True, exist_ok=True)
         manifest.materialise_build_manifest(b.root / "analyses.tsv", manifest_p,
@@ -261,16 +267,41 @@ class DenseTest(RecompleteCase):
         self.assertNotEqual(amendment.published_store_changes(changed, self.artifacts), [])
         self.assertNotEqual(amendment.published_store_changes(self.recipe("new-panel", revision=3), self.artifacts), [])
 
-    def test_snakemake_schedules_no_store_writing_step_afterwards(self) -> None:
-        self.go()
-        (self.td / "snakemake").mkdir()
-        dry = subprocess.run(
-            [sys.executable, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), "--dry-run",
-             "--rerun-triggers", "mtime", "--config", f"registry_root={self.registry}",
-             f"artifact_root={self.artifacts}", "--", STORE_ID],
+    def snakemake(self, *options: str) -> str:
+        """A Snakemake run of the release in the checkout's own working directory, with its default triggers."""
+        ran = subprocess.run(
+            [sys.executable, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), *options,
+             "--config", f"registry_root={self.registry}", f"artifact_root={self.artifacts}", "--", STORE_ID],
             cwd=self.td / "snakemake", capture_output=True, text=True, timeout=600)
-        self.assertEqual(dry.returncode, 0, dry.stderr[-2000:])
-        self.assertIn("Nothing to be done", dry.stdout + dry.stderr)
+        return ran.stdout + ran.stderr
+
+    def test_snakemake_schedules_nothing_afterwards_though_it_ran_the_first_completion(self) -> None:
+        """Its metadata holds the replaced Clumps' LD Store as an input, which its `input` trigger compares."""
+        self._published(ld_store="old-ld")
+        aside = self.live.rename(self.td / "aside")  # a published release's jobs are refused, `--touch` too
+        self.snakemake("--cores", "1", "--touch", "--forceall")
+        aside.rename(self.live)
+        self.assertIn("Nothing to be done", self.snakemake("--dry-run"))
+        self.recipe("new-panel", revision=2, ld_store="new-ld")
+        self.assertNotIn("Nothing to be done", self.snakemake("--dry-run"))
+
+        self.go()
+
+        self.assertIn("Nothing to be done", self.snakemake("--dry-run"))
+
+    def test_a_recipe_changed_again_under_the_same_revision_is_refused(self) -> None:
+        """Never "nothing to do": the published release is not the one the recipe now plans."""
+        self.go()
+        (self.live / "info.json").write_text(json.dumps(  # what the fake Hybrid completion leaves out
+            {**self.info(self.live), "format_version": "0.4.0", "completion_state": "reference_completed"}))
+        self.b = self.recipe("old-panel", revision=2)
+        calls = self.calls()
+
+        for options in ({}, {"dry_run": True}):
+            with self.assertRaisesRegex(recomplete.RecompletionRefused, "release_revision: 3"):
+                self.go(**options)
+
+        self.assertEqual(self.calls(), calls)
 
     def test_the_live_store_serves_until_the_swap_and_a_stopped_completion_resumes(self) -> None:
         before = self.published()
@@ -295,6 +326,29 @@ class DenseTest(RecompleteCase):
 
         self.assertEqual(self.calls().count(f"complete-{self.LAYOUT}"), 1)
         self.assertEqual(self.calls().count("regenerate-overview"), 1)
+
+    def test_a_step_stopped_while_writing_the_store_starts_again_from_the_store_it_received(self) -> None:
+        """Clumps, Rho and the subsets write the completed Store in place, so half of one must not be built on."""
+        real, stopped = run.execute_step, []
+
+        def stop(step: Any, *args: Any, **kwargs: Any) -> Any:
+            if "overview" in step.name and not stopped:
+                stopped.append(step.name)
+                with open(paths.partial_store_path(STORE_ID, root=self.private) / "data.bin", "a") as handle:
+                    handle.write("|half")
+                raise KeyboardInterrupt
+            return real(step, *args, **kwargs)
+
+        with mock.patch.object(run, "execute_step", side_effect=stop):
+            with self.assertRaises(KeyboardInterrupt):
+                self.go()
+        self.assertEqual(len(stopped), 1)
+
+        self.go()
+
+        self.assertEqual((self.live / "data.bin").read_text(), "observed|completed|overview")
+        self.assertEqual(self.calls().count(f"complete-{self.LAYOUT}"), 1, "the completion is not done again")
+        self.assertFalse(self.private.exists())
 
     def test_a_failed_extraction_is_done_again_whole(self) -> None:
         with self.assertRaises(run.StepExecutionError):
