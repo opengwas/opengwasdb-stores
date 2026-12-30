@@ -232,15 +232,34 @@ notes: |-
   Root is switched to the 0.4.0 Store Releases now, and on the release coordinator's ruling on #602
   to record the opt-out in the recipe rather than change the audit.
 
-  Known limits of this completion (opengwas/opengwasdb#602, 28 Dec 2026). `r2_pred` is overstated
-  below about 0.9. This Release was completed on the HGDP+1kGP AFR panel OGL-00008, whose LD comes
-  from about 608 people, and the score reads too high on panels this small. For AFR GWAS Catalog
-  Analyses completed on the same panel, on contiguous holdouts, it predicts 0.64 and achieves 0.26
-  in the 0.5 to 0.7 band, 0.76 and 0.48 in 0.7 to 0.8, and 0.86 and 0.74 in 0.8 to 0.9. This Store's
-  own Analyses have not been measured. An imputed association's `effective_n`, SE and Z are derived
-  from `r2_pred`, so where it is overstated `effective_n` is too large, the SE too small and Z too
-  far from 0. Observed associations are not affected. Re-completing it on the Pan-UKB AFR panel
-  OGL-00013 is opengwas/opengwasdb-stores#665.
+  Release Erratum: completed again on a Pan-UKB panel (#665, 2026-12-30). The release served since
+  9 Dec 2026, OGS-00013-completed, was completed on the HGDP+1kGP AFR panel OGL-00008 (608
+  people). On the owner's decision of 29 Dec 2026 (#665) the Store was completed again on
+  OGL-00013 (/data/opengwasdb/reference/OGL-00013/panel, ancestry AFR): Pan-UKB AFR LD (about
+  6,600 people) for the autosomes, joined with the X, Y and MT of OGL-00008, at `max-components:
+  500`, which bounds 281 of its 1,580 autosomal blocks. It was not rebuilt from its sources:
+  `recomplete` (ADR 0037, amended 29 Dec 2026) extracted the observed associations of
+  OGS-00013-completed as OGS-00013-r2 and completed those. It was published as
+  OGS-00013-r2-completed on 30 Dec 2026 at 08:44 UTC by engine 0.52.2 (cf662622). Membership is
+  unchanged: 1,368 Analyses, all of them imputed. The extraction was checked against the replaced
+  Store (1,380 bands, 1,887,069,816 cells) and the completed Store against the extraction (1,384
+  bands, 1,892,541,816 cells), with no mismatch. The variant axis is 37,398,180 (was 37,507,531),
+  because the Pan-UKB panel holds fewer indels; 2,312,996,015 associations are imputed (was
+  2,400,339,457). The median over Analyses of their median per-block Pearson r, from the
+  completion's own holdouts, is 0.936 (was 0.905). The 5e-8 Top-Hit tier holds 2,491,119
+  associations (was 2,449,806); its Clumps are of observed associations and are unchanged (63,507
+  loci). OGS-00013-completed is archived under replaced/20261230T084359Z and stays readable by
+  pin.
+
+  Known limits of this completion (opengwas/opengwasdb#602, opengwas/opengwasdb-stores#665, 30 Dec
+  2026). `r2_pred` is overstated below about 0.9. Measured on 16 of this Store's own Analyses at
+  40 LD blocks, on contiguous holdouts, it predicts 0.63 and achieves 0.50 in the 0.5 to 0.7 band,
+  0.76 and 0.65 in 0.7 to 0.8, 0.86 and 0.79 in 0.8 to 0.9, and 0.93 and 0.91 in 0.9 to 0.95. An
+  imputed association's `effective_n`, SE and Z are derived from `r2_pred`, so where it is
+  overstated `effective_n` is too large, the SE too small and Z too far from 0. Observed
+  associations are not affected. On the same holdouts, r² of imputed against observed associations
+  is 0.871 (0.687 on OGL-00008), and 0.839 (0.597) for variants at 1 to 5% MAF; rarer imputed
+  associations have not been measured.
 accepted_at: '2026-10-14T08:39:12Z'
 source_snapshot:
   metadata_root: /data/opengwasdb/work/epic232/220/metadata-refresh-parent-baf141c-20261013T123913Z
