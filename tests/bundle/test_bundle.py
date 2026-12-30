@@ -391,10 +391,11 @@ class TestBundleContract(unittest.TestCase):
         # fit-200 EUR completion (11 Dec). OGS-00016 stays Observed-Only (owner,
         # 7 Dec): its Rho, Clumps and hm3 were added in place at 0.36.1 (9 Dec).
         # #665 rebuilt OGS-00015 and completed it on the Pan-UKB EAS panel
-        # (OGL-00014) at 0.47.0 (29 Dec).
+        # (OGL-00014) at 0.47.0 (29 Dec), and completed OGS-00014 again on the
+        # Pan-UKB AMR panel (OGL-00015) at 0.52.2 (30 Dec), without a rebuild.
         "OGS-00012": "0.39.0",
         "OGS-00013": "0.36.0",
-        "OGS-00014": "0.36.1",
+        "OGS-00014": "0.52.2",
         "OGS-00015": "0.47.0",
         "OGS-00016": "0.36.1",
     }
