@@ -5,7 +5,7 @@ Not published yet. This line is replaced by the release and its date when it is.
 ## What was wrong
 A build divides a study's effects by the trait's standard deviation (SD), which it estimates from the study's standard errors (SEs). That estimate assumes an ordinary effect of one allele. For an interaction, the SE also depends on how common the exposure is, so the estimate is not the trait's SD and the stored effects were in no usual unit. Some other studies were stored on the wrong scale, such as a yes or no trait stored per SD. The Store also did not say which effects are interactions or come from MTAG.
 
-The correction multiplies beta and SE by one factor in 130 studies. The factors run from 0.0117 to 5.46. The other 67 change only in their labels. Z-scores and P-values do not change.
+The release was built again from the source files with each study on its corrected scale, together with a repair of A/T and C/G variants that is described separately. The scale correction alone multiplies beta and SE by one factor in each of 130 studies. The factors run from 0.0117 to 5.46. The other 67 change only in their labels. Z-scores and P-values do not change for it.
 
 ## What changes
 
@@ -30,10 +30,10 @@ The new labels are `effect_type`, `effect_exposure`, `effect_exposure_unit`, `ef
 - The lipid SDs pool the two European cohorts that report HDL and triglycerides on the log scale, and the 12 whose LDL SD is at least 30 mg/dL; smaller LDL SDs in the paper's table were left out as implausible.
 
 ## What to do with old results
-Anything computed from the beta or SE of the 130 rescaled studies should be recomputed. An old effect can be converted: new effect = old effect × factor, and the same for SE. Each factor is in the Store's `manifest.json` (`provenance.effect_rescale`) and in the Validation Record. An interaction's effect is the change in the allele's effect with the exposure, not the allele's effect on the trait.
+Anything computed from the beta or SE of the 130 rescaled studies should be recomputed. An old effect can be converted: new effect = old effect × factor, and the same for SE. The factors are listed below. At a variant that the A/T and C/G repair changed, take the new release's value instead of converting. An interaction's effect is the change in the allele's effect with the exposure, not the allele's effect on the trait.
 
-## What does not change
-Z-scores, P-values, allele frequencies, sample sizes, the variants held and which are Top Hits. No study is removed.
+## What the scale correction does not change
+Z-scores, P-values, allele frequencies, sample sizes, the variants held and which are Top Hits. No study is removed. The A/T and C/G repair changes some of these at the variants it covers.
 
 ## Still to be corrected
 - GCST005327 (neuroticism): per SD of genotype, not per allele.
@@ -50,3 +50,140 @@ Z-scores, P-values, allele frequencies, sample sizes, the variants held and whic
 - **Yes or no traits, ordered categories and survival:** GCST007406, GCST90012105, GCST90104341, GCST90104343, GCST90104345, GCST90503075, GCST90503076, GCST90566695, ieu-a-1163, ieu-a-1164, ieu-a-1165, ieu-b-4859, ieu-b-4860
 - **Diseases analysed with MTAG, stored as log odds:** GCST90449054, GCST90449063, GCST90668014, GCST90668015, GCST90449053, GCST90449055, GCST90449058, GCST90449060, GCST90449062, GCST90668013, GCST90668016
 - **Other MTAG studies:** GCST90134592, GCST90134593, GCST90134594, GCST90134595, GCST90137411, GCST90137412, GCST90179146, GCST90179147, GCST90179148, GCST90179149, GCST90179150, GCST90179151, GCST90267362, GCST90267364, GCST90308719, GCST90319473, GCST90319474, GCST90319475, GCST90319476, GCST90319477, GCST90319478, GCST90319479, GCST90319480, GCST90319482, GCST90319483, GCST90319484, GCST90319485, GCST90319486, GCST90449057, GCST90449061, GCST90566700, GCST90566703, GCST90566706, GCST90570047, GCST90570048, GCST90651071, GCST90651072, GCST90651073, GCST90728570, GCST90824080, GCST90824081, GCST90824082, GCST90824083, GCST90319481, GCST90449056, GCST009722, GCST90012115
+
+## Factors
+
+A study not listed here changed only in its labels.
+
+| Study | New effect = old effect × |
+|---|---:|
+| GCST007406 | 1.88902 |
+| GCST90012105 | 0.272815 |
+| GCST90014239 | 1.99336 |
+| GCST90014240 | 1.93916 |
+| GCST90014241 | 1.94588 |
+| GCST90014242 | 1.93377 |
+| GCST90020165 | 0.144751 |
+| GCST90020167 | 0.868739 |
+| GCST90104341 | 2.25641 |
+| GCST90104343 | 2.27404 |
+| GCST90104345 | 2.413 |
+| GCST90255779 | 0.822395 |
+| GCST90255780 | 0.876364 |
+| GCST90255788 | 0.875815 |
+| GCST90255789 | 0.784661 |
+| GCST90255790 | 0.784645 |
+| GCST90255791 | 0.822243 |
+| GCST90255792 | 0.847089 |
+| GCST90255793 | 0.651986 |
+| GCST90255794 | 0.815556 |
+| GCST90255795 | 0.82469 |
+| GCST90255796 | 0.786493 |
+| GCST90255797 | 0.786406 |
+| GCST90255798 | 0.824122 |
+| GCST90255799 | 0.849953 |
+| GCST90255800 | 0.653569 |
+| GCST90255801 | 0.815127 |
+| GCST90274734 | 2.30961 |
+| GCST90274735 | 1.98818 |
+| GCST90274736 | 1.88995 |
+| GCST90274737 | 2.02538 |
+| GCST90274738 | 2.13119 |
+| GCST90274739 | 2.44667 |
+| GCST90274740 | 1.51098 |
+| GCST90274741 | 1.88078 |
+| GCST90274742 | 1.82235 |
+| GCST90274743 | 1.07547 |
+| GCST90274744 | 2.00935 |
+| GCST90274745 | 2.09538 |
+| GCST90274746 | 1.64947 |
+| GCST90274747 | 1.69375 |
+| GCST90274748 | 2.35276 |
+| GCST90274749 | 3.7545 |
+| GCST90274750 | 1.55075 |
+| GCST90274751 | 1.37295 |
+| GCST90274752 | 2.31973 |
+| GCST90296637 | 0.777009 |
+| GCST90296638 | 0.776137 |
+| GCST90296640 | 0.70446 |
+| GCST90296641 | 0.70469 |
+| GCST90296643 | 0.741122 |
+| GCST90296644 | 0.74179 |
+| GCST90296646 | 0.70664 |
+| GCST90296647 | 0.706872 |
+| GCST90296649 | 0.750879 |
+| GCST90296650 | 0.748167 |
+| GCST90296652 | 0.724036 |
+| GCST90296653 | 0.724369 |
+| GCST90296655 | 0.76529 |
+| GCST90296656 | 0.765496 |
+| GCST90296658 | 0.599633 |
+| GCST90296659 | 0.599792 |
+| GCST90335174 | 1.99332 |
+| GCST90335175 | 1.9886 |
+| GCST90335176 | 2.00365 |
+| GCST90399837 | 0.973743 |
+| GCST90399838 | 0.946448 |
+| GCST90432181 | 1.99626 |
+| GCST90501670 | 2.09696 |
+| GCST90501671 | 2.08077 |
+| GCST90501672 | 2.09906 |
+| GCST90503075 | 2.12762 |
+| GCST90503076 | 1.98057 |
+| GCST90565570 | 1.98008 |
+| GCST90565571 | 2.03915 |
+| GCST90565572 | 2.10866 |
+| GCST90565573 | 2.08991 |
+| GCST90565574 | 1.99108 |
+| GCST90565575 | 1.99375 |
+| GCST90565576 | 2.07708 |
+| GCST90565577 | 2.05709 |
+| GCST90565578 | 2.05649 |
+| GCST90565579 | 2.12055 |
+| GCST90565580 | 2.10224 |
+| GCST90565581 | 2.0698 |
+| GCST90565582 | 2.08993 |
+| GCST90565583 | 2.00005 |
+| GCST90566440 | 2.5395 |
+| GCST90566441 | 1.3222 |
+| GCST90566442 | 0.568068 |
+| GCST90566695 | 0.436173 |
+| GCST90570666 | 3.21987 |
+| GCST90570668 | 2.41112 |
+| GCST90570670 | 3.45174 |
+| GCST90570672 | 5.31164 |
+| GCST90570674 | 3.80509 |
+| GCST90570676 | 4.20013 |
+| GCST90570678 | 4.8436 |
+| GCST90570680 | 3.2226 |
+| GCST90570682 | 4.61973 |
+| GCST90570696 | 3.52868 |
+| GCST90570698 | 3.72129 |
+| GCST90570700 | 3.78164 |
+| GCST90570702 | 5.45871 |
+| GCST90570704 | 4.85119 |
+| GCST90570706 | 4.3455 |
+| GCST90570708 | 5.39631 |
+| GCST90570710 | 5.2818 |
+| GCST90570712 | 4.56982 |
+| GCST90624167 | 1.57974 |
+| GCST90624168 | 1.55774 |
+| GCST90624169 | 1.51543 |
+| GCST90624170 | 1.49151 |
+| GCST90624171 | 1.56301 |
+| GCST90624172 | 1.53159 |
+| GCST90652549 | 0.0117368 |
+| GCST90809389 | 2.72814 |
+| GCST90809390 | 2.74562 |
+| GCST90809391 | 2.87462 |
+| GCST90809395 | 3.16959 |
+| GCST90809396 | 3.13822 |
+| GCST90809397 | 3.3346 |
+| GCST90809413 | 1.35102 |
+| GCST90809414 | 1.32409 |
+| GCST90809415 | 1.37399 |
+| GCST90809425 | 0.9331 |
+| GCST90809426 | 0.949029 |
+| GCST90809427 | 0.963897 |
+| ieu-b-4859 | 0.451137 |
+| ieu-b-4860 | 0.449612 |

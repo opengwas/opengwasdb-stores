@@ -117,6 +117,8 @@ FIRST_USE_ROW_COLUMNS: Mapping[str, str] = {
     "source_reader_capability": "", "source_assembly": "", "source_url": "", "downloaded_file": "",
     "info_score_threshold": "NaN", "imputation_score_column": "", "imputation_score_kind": "",
     "imputation_score_provenance": "", "maf_threshold": "NaN", "p_value_test": "", EAF_SOURCE_COLUMN: "",
+    # What an effect means beyond its scale (ADR 0047), blank where nothing is said.
+    "effect_unit": "", "effect_type": "", "effect_exposure": "", "effect_exposure_unit": "", "effect_derivation": "",
 }
 #: Every column a fold may bring to a bundle without it: those, and the exclusion columns with the
 #: first drop, blank for every other row.
@@ -2002,10 +2004,9 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
             continue
         found = bundle_rows.get(analysis_id) or []
         # `rescaled`: what later corrections and source repairs changed (`changed_since`).
-        expected = _as_folded(r, rescaled or {})
-        for column in FIRST_USE_COLUMNS - expected.keys():
-            if found and column in found[0]:
-                expected[column] = FIRST_USE_ROW_COLUMNS.get(column, "")  # folded before its first use
+        # Columns the bundle took after this increment, at the default its rows were given.
+        later = FIRST_USE_COLUMNS - r.keys() & (found[0].keys() if found else set())
+        expected = _as_folded({**r, **{c: FIRST_USE_ROW_COLUMNS.get(c, "") for c in later}}, rescaled or {})
         if analysis_id in later_drops:
             expected["exclude_from_build"] = "true"
             expected.pop("inclusion_reason", None)

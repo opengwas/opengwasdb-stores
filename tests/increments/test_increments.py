@@ -2196,6 +2196,22 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
         path.write_text("\n".join(x.replace("\t1000\t", "\t1001\t") if "\tN1\t" in x else x for x in lines))
         self.assert_refused("increment 0001 row 'N1' is not folded into analyses.tsv as declared")
 
+    def test_a_published_increments_row_is_blank_under_effect_labels_the_bundle_took_since(self) -> None:
+        accept(write_increment(self.root, 1, rows=[{**row("N1"), **self.COUNTS}], columns=self.COLUMNS))
+        publish(self.root, 1, self.artifacts)
+        path = self.root / "analyses.tsv"
+        header, *rows = path.read_text(encoding="utf-8").splitlines()
+
+        def label(named: str) -> None:
+            cells = [f"{x}\t{'mtag' if f'{chr(9)}{named}{chr(9)}' in x else ''}" for x in rows]
+            self.assertEqual(sum(x.endswith("\tmtag") for x in cells), 1)
+            path.write_text("\n".join([f"{header}\teffect_derivation", *cells, ""]), encoding="utf-8")
+
+        label("A1")
+        self.assertEqual(self.errors(), [])
+        label("N1")  # nothing published says N1 comes from MTAG
+        self.assert_refused("increment 0001 row 'N1' is not folded into analyses.tsv as declared")
+
     def test_the_emit_carries_the_record_into_a_bundle_that_has_none(self) -> None:
         texts = table_texts([repaired("A1", **self.COUNTS)], columns=self.COLUMNS)
         sidecars = {k.removeprefix("sidecars/"): v for k, v in texts.items() if k.startswith("sidecars/")}
