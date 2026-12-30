@@ -273,6 +273,7 @@ def republication(
     blocks: Mapping[str, Any],
     carried_validation: Mapping[str, Any] | None = None,
     carried_register: Mapping[str, Any] | None = None,
+    resolves: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The new Validation Record and `publication.json` of a Store republished over its predecessor.
 
@@ -286,14 +287,18 @@ def republication(
     engine that wrote the Store is not the one that resolved its Analyses, the
     record gains `register`'s resolver-mismatch warning and a passing verdict
     becomes `passed_with_warnings`: the one place the rule is applied for the
-    staged routes, as `register_release` applies it for a run.
+    staged routes, as `register_release` applies it for a run. A route whose
+    producer resolves nothing (`resolves=False`: an effect-scale correction)
+    is exempt, and the replaced record's own warning is what it carries.
     """
     store_id = b.store_id
     archive = paths.replaced_dir(store_id, stamp, root=root)
     previous = b.validation if isinstance(b.validation, Mapping) else {}
     acceptance = register.acceptance_evidence(previous)
     checks_store = status
-    mismatch = register.resolver_mismatch(acceptance, wrote_store)
+    # A producer that resolves nothing (an effect-scale correction, ``resolves=False``) gets no warning to
+    # regenerate the candidate under its engine: that advice is the build's, whose own warning is carried.
+    mismatch = register.resolver_mismatch(acceptance, wrote_store) if resolves else None
     if mismatch is not None:
         warnings = [*warnings, mismatch]
         if status == "passed":

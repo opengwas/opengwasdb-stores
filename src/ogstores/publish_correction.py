@@ -591,6 +591,7 @@ def _assemble(p: _Publication, validate_record: Mapping[str, Any], status: str, 
         status=status, warnings=list(warnings), validator=validator, wrote_store=wrote,
         engines=engines, observed=_observed(p, status, elapsed),
         inputs=inputs, blocks={"correction": block, **blocks},
+        resolves=not isinstance(p.review, correction_review.RescaleReview),
     )
     # Recovery publishes the staged release only while it is these bytes, and only on its operator's word.
     marker["identity"] = {**p.review.identity, release_identity.CORRECTION: True}
@@ -610,8 +611,9 @@ RESCALE_VALIDATION: str = (
 
 def _carried_verdict(p: _Publication) -> tuple[str, list[str], list[str]]:
     """An effect-scale correction runs no `validate` (RESCALE_VALIDATION): the replaced record's verdict and
-    warnings stand, the store verdict as `checks.store` recorded it. The resolver-mismatch warning is left
-    for `republication` to add again where it still applies."""
+    warnings stand, the store verdict as `checks.store` recorded it, the build's resolver-mismatch warning
+    among them. A rescale resolves nothing, so `republication` adds none of its own (`resolves=False`), and
+    none is taken away: one naming the rescale's own engine is the build's, built by the same engine."""
     previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
     checks = previous.get("checks") if isinstance(previous.get("checks"), Mapping) else {}
     status = str(checks.get("store") or previous.get("status") or "")
@@ -619,8 +621,7 @@ def _carried_verdict(p: _Publication) -> tuple[str, list[str], list[str]]:
         raise register.RegisterError(
             f"the replaced release's Validation Record has store verdict {status!r}: a rescale carries a passing "
             "verdict forward, and runs no validate of its own")
-    mismatch = register.resolver_mismatch(register.acceptance_evidence(previous), _producer_engine(p))
-    warnings = [str(w) for w in previous.get("warnings") or [] if str(w) != mismatch]
+    warnings = [str(w) for w in previous.get("warnings") or []]
     return status, warnings, list(warnings)
 
 
