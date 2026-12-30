@@ -1,12 +1,12 @@
 store_id: OGS-00032
 layout: hybrid
 completion_state: reference_completed
-release_revision: 2
+release_revision: 3
 build:
   command: build-hybrid
   options:
     variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EAS-variants.cpra.txt.gz
-    n-workers: 24
+    n-workers: 48
     checkpoint: true
     source-reader-capability: opengwasdb.gwas-ssf
     source-assembly: hg38
@@ -21,7 +21,7 @@ complete:
     # No EAS block keeps more than 441 at 0.9, so this bounds none; it is
     # stated so a later panel cannot run uncapped unseen (owner, 25 Dec 2026, #628).
     max-components: 500
-    n-workers: 24
+    n-workers: 48
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
