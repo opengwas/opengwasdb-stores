@@ -17,7 +17,7 @@ observed:
   format_version: 0.4.0
   n_analyses: 4192
   n_variants: 51253864
-  n_associations: null
+  n_associations: 43046383183
   association_coverage: gwas
   reference_assembly: GRCh38
   store_bytes: 244527429706
@@ -26,7 +26,8 @@ observed:
   has_clumps: true
   n_loci_5e8: 242842
   n_unclumped_5e8: 507107
-  n_top_hits: null
+  n_top_hits:
+    5e-8: 36137276
   build_elapsed_s: 178.745
   validate_status: passed_with_warnings
   completion_state: reference_completed
