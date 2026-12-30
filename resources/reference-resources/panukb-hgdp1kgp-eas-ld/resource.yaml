@@ -48,7 +48,7 @@ ld_ids:
 used_for: reference completion in the 0.4.0 rebuild (opengwasdb complete-dense, complete-hybrid, complete-ragged)
 licence: to confirm
 access_posture: public
-index_notes: Pan-UKB autosomes, HGDP+1kGP X, Y and MT (cpra_panel digest e9b43e1f); opengwasdb#516; OGS-00032's panel (stores#628)
+index_notes: Pan-UKB autosomes, HGDP+1kGP X, Y and MT (cpra_panel digest e9b43e1f); opengwasdb#516; OGS-00032's panel (stores#628) and OGS-00025's (stores#665)
 status: available
 notes: >-
   Generated on 25 December 2026 by scripts that opengwasdb#606 made into the commands above, and moved here on the same
