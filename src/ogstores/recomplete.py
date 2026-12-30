@@ -178,8 +178,12 @@ def _extraction_steps(b: bundle.Bundle, live: Path, private: Path) -> list[Step]
     ]
 
 
-def _refuse_unsupported(b: bundle.Bundle, root: Path) -> Mapping[str, Any]:
-    """The completion register record of a release this route can complete again, or a refusal."""
+def _refuse_unsupported(b: bundle.Bundle, root: Path, *, held_rebuild: bool = False) -> Mapping[str, Any]:
+    """The completion register record of a release this route can complete again, or a refusal.
+
+    A `held_rebuild` publishes nothing, so a changed release may be built again from its rows as they
+    stand; publishing it is still refused.
+    """
     store_id = b.store_id
     if not b.completes_own_store or b.layout not in LAYOUTS:
         raise RecompletionRefused(
@@ -195,7 +199,7 @@ def _refuse_unsupported(b: bundle.Bundle, root: Path) -> Mapping[str, Any]:
             f"{store_id} has published no completion ({record_p}), so there is none to do again: "
             f"`pixi run release {store_id}` completes it")
     changed = [key for key in UNSUPPORTED_BLOCKS if registered.get(key)]
-    if changed:
+    if changed and not held_rebuild:
         raise RecompletionRefused(
             f"{store_id} was changed after its completion ({', '.join(changed)} in {record_p}). Completing it again "
             "would drop that history from its records, so this route does not")
@@ -248,7 +252,8 @@ def _refuse_unstaged_inputs(b: bundle.Bundle) -> None:
             f"rebuild it with `pixi run release {b.store_id} --config force=1`")
 
 
-def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | None, from_source: bool) -> _Work:
+def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | None,
+             from_source: bool, hold: bool) -> _Work:
     """Every check made before anything is written (module docstring, step 1)."""
     store_id = b.store_id
     if paths.serving_paths_configured():
@@ -259,7 +264,7 @@ def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | Non
         store_id, root, RecompletionRefused, action="completing it again",
         # Where a run killed as it published had taken the completed Store from.
         staged=paths.partial_store_path(store_id, root=private) if private.exists() else None)
-    _refuse_unsupported(b, root)
+    _refuse_unsupported(b, root, held_rebuild=from_source and hold)
     observed_id = release_identity.phase_release_id(b, BUILD_PHASE)
     if from_source:
         _refuse_unstaged_inputs(b)
@@ -629,7 +634,7 @@ def recomplete(
             shutil.rmtree(private, ignore_errors=True)
         print(f"recomplete: {store_id}'s published release is already the one its recipe plans; nothing to do")
         return None
-    w = _prepare(b, root, registry, lock, from_source)
+    w = _prepare(b, root, registry, lock, from_source, hold)
     if dry_run:
         for step in w.steps:
             print(f"  {step.name}{' (done)' if w.done(step) else ''}: {' '.join(step.argv)}")

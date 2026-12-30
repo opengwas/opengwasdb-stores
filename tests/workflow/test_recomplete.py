@@ -580,6 +580,16 @@ class FromSourceTest(RecompleteCase):
 
         self.assertIn("Nothing to be done", self.snakemake("--dry-run"))
 
+    def test_a_release_changed_since_its_completion_is_rebuilt_only_to_be_held(self) -> None:
+        register_p = paths.record_path(STORE_ID, "completion-register", root=self.artifacts)
+        record = json.loads(register_p.read_text(encoding="utf-8"))
+        run.write_record_atomically({**record, "correction": {"x": 1}}, register_p)
+        self.assert_refused("correction")
+
+        self.assertIsNone(self.go(hold=True))
+
+        self.assert_refused("correction", written=True)
+
     def test_an_attempt_from_the_live_store_is_not_continued_from_source(self) -> None:
         with self.assertRaises(run.StepExecutionError):
             super().go(env={"FAKE_INTERRUPT": "complete-hybrid"})

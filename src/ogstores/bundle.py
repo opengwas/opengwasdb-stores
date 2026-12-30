@@ -2413,8 +2413,23 @@ def _check_source_lifts(bundle: Bundle) -> list[str]:
     header, body = read_sidecar_rows(path)
     rows_header, rows = read_sidecar_rows(bundle.analyses_path)
     id_at, checksum_at = rows_header.index("analysis_id"), rows_header.index("checksum")
-    return source_lifts_errors(SOURCE_LIFTS_SIDECAR, header, body,
-                               {r[id_at]: r[checksum_at] for r in rows}, "an analyses.tsv row")
+    checksums = {r[id_at]: r[checksum_at] for r in rows}
+    lifted = {cells[0]: dict(zip(header, cells)).get("sha256") for cells in body if cells}
+    # A lifted file repaired since: its row reads the repaired copy, whose original is the lifted file
+    # (`_check_source_repairs` holds the copy to the row).
+    checksums |= {name: original for name, original in _repaired_originals(bundle).items()
+                  if original == lifted.get(name)}
+    return source_lifts_errors(SOURCE_LIFTS_SIDECAR, header, body, checksums, "an analyses.tsv row")
+
+
+def _repaired_originals(bundle: Bundle) -> dict[str, str]:
+    """The checksum of the file each repaired source was made from, by Analysis."""
+    path = bundle.root / SOURCE_REPAIRS_SIDECAR
+    if not path.is_file():
+        return {}
+    header, body = read_sidecar_rows(path)
+    records = [dict(zip(header, cells)) for cells in body]
+    return {r["analysis_id"]: r["original_sha256"] for r in records if "analysis_id" in r and "original_sha256" in r}
 
 
 def _check_quality_checks(
