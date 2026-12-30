@@ -1,6 +1,6 @@
 - **OGS-00009's Increment is rendered from a reviewed table (#647, ADR 0046).**
   `manifest_generation.providers.ukb_b.increment` reads
-  `resources/generators/ukb-b/splice-0001/analyses.tsv`: 1,125 studies from the
+  `resources/generators/ukb-b/splice-0001/analyses.tsv`: 1,126 studies from the
   data sets the owner admitted (legacy ukb-a and ukb-d, Mbatchou 2021, Zoodsma
   2025), each with its file, counts, scale and frequency floor. Every prepared
   file is followed back by checksum to its source, a rescaled file must have

@@ -123,14 +123,14 @@ untouched: it is OGS-00009's accepted record, in the retired local format.
 
 ## The splice: four more data sets for OGS-00009 (#647)
 
-`splice-0001/analyses.tsv` is the reviewed table of the 1,125 studies the owner
+`splice-0001/analyses.tsv` is the reviewed table of the 1,126 studies the owner
 admitted to OGS-00009 (ADR 0046, amendment of 29 December 2026), one row a
-study: 123 legacy ukb-a and 649 ukb-d studies by the Neale Lab (four of them its v2
+study: 123 legacy ukb-a and 650 ukb-d studies by the Neale Lab (four of them its v2
 reruns), 104 from Mbatchou 2021 and 249 from Zoodsma 2025.
 
 - **Everything is on GRCh38.** The build drops a variant declared under two
   assemblies, so the GRCh37 files are lifted first (`gwas-vcf-to-ssf`).
-- **686 case-control studies were linear models on 0/1.** `repairs.tsv` is the
+- **687 case-control studies were linear models on 0/1.** `repairs.tsv` is the
   table `repair-source` reads to make their log-odds copies.
 - **A study with cases has a frequency floor** of 25 expected minor alleles in
   its smaller group (owner, 30 December 2026).
@@ -138,7 +138,7 @@ reruns), 104 from Mbatchou 2021 and 249 from Zoodsma 2025.
   file disagree, the count is read from the result file's own case dosages. The
   Mbatchou files report none, so theirs come from the paper's case-control
   ratios and the standard errors, and are approximate.
-- **27 repeats are left out**, in `repeats.tsv`: 24 ukb-d studies with exactly
+- **27 repeats are left out** (owner, 30 December 2026), in `repeats.tsv`: 24 ukb-d studies with exactly
   the results of another, and three second REGENIE runs of one trait.
 - **The Mbatchou files report no frequencies.** Theirs are ukb-b's, and ukb-d's
   where ukb-b has none, so their `eaf_source` is `reference_panel`.

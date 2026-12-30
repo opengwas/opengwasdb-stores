@@ -405,6 +405,7 @@ ukb-d-41218_1	/data/opengwasdb/raw/gwas-ssf/ukb-d-v2/ukb-d-41218_1.h.tsv.gz	line
 ukb-d-41219_2	/data/opengwasdb/raw/gwas-ssf/ukb-d-v2/ukb-d-41219_2.h.tsv.gz	linear_0_1	1740	2230	Neale phenotype table; equals the rerun's N	linear model on 0/1: implied SD over sqrt(k(1-k)) is 1.006 (#647)
 ukb-d-41219_3	/data/opengwasdb/raw/gwas-ssf/ukb-d-v2/ukb-d-41219_3.h.tsv.gz	linear_0_1	1254	2526	Neale phenotype table; equals the rerun's N	linear model on 0/1: implied SD over sqrt(k(1-k)) is 1.008 (#647)
 ukb-d-41219_7	/data/opengwasdb/raw/gwas-ssf/ukb-d-v2/ukb-d-41219_7.h.tsv.gz	linear_0_1	2202	1892	Neale phenotype table; equals the rerun's N	linear model on 0/1: implied SD over sqrt(k(1-k)) is 1.003 (#647)
+ukb-d-41220_7	/data/opengwasdb/raw/gwas-ssf/ukb-a-d/ukb-d-41220_7.h.tsv.gz	linear_0_1	819	641	Neale result file (case allele dosage)	linear model on 0/1: implied SD over sqrt(k(1-k)) is 1.011 (#647)
 ukb-d-41221_8	/data/opengwasdb/raw/gwas-ssf/ukb-a-d/ukb-d-41221_8.h.tsv.gz	linear_0_1	1158	6861	legacy metadata	linear model on 0/1: implied SD over sqrt(k(1-k)) is 1.005 (#647)
 ukb-d-41231_1	/data/opengwasdb/raw/gwas-ssf/ukb-a-d/ukb-d-41231_1.h.tsv.gz	linear_0_1	246807	114387	legacy metadata	linear model on 0/1: implied SD over sqrt(k(1-k)) is 0.961 (#647)
 ukb-d-100920_0	/data/opengwasdb/raw/gwas-ssf/ukb-a-d/ukb-d-100920_0.h.tsv.gz	linear_0_1	2529	48898	legacy metadata	linear model on 0/1: implied SD over sqrt(k(1-k)) is 1.003 (#647)
