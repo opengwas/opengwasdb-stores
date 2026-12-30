@@ -388,7 +388,8 @@ def _judge(record: Mapping[str, Any] | None, accepted: tuple[str, ...],
 
 
 def _observed(p: _Publication, status: str, validate_seconds: float) -> dict[str, Any]:
-    """The corrected release's `observed` block: measured anew, never carried from the replaced release.
+    """The corrected release's `observed` block: measured anew, never carried from the replaced release, but
+    for the counts a rescale cannot change (`_unchanged_by_a_rescale`).
 
     `n_variants` and what the release holds are measured on it (`release_facts`, #643): a completed
     release's `provenance.n_variants` is its count before completion, and nothing carries the post-step
@@ -412,7 +413,24 @@ def _observed(p: _Publication, status: str, validate_seconds: float) -> dict[str
         "completion_state": candidate.get("completion_state"),
         "release_id": candidate.get("release_id"),
     })
+    if isinstance(p.review, correction_review.RescaleReview):
+        observed.update(_unchanged_by_a_rescale(p))
     return observed
+
+
+def _unchanged_by_a_rescale(p: _Publication) -> dict[str, Any]:
+    """What the replaced record counted that a rescale cannot change: it adds no association and moves no Z,
+    so `n_associations` and the Top-Hit count stand (`opengwasdb rescale-effects`, ADR 0122). Nothing measures
+    them on the staged tree, and without this a rescale published them as null (OGS-00011's, #643). A count
+    the replaced record does not hold, or holds in another shape, stays null."""
+    previous = p.bundle.validation if isinstance(p.bundle.validation, Mapping) else {}
+    before = previous.get("observed") if isinstance(previous.get("observed"), Mapping) else {}
+    associations, top_hits = before.get("n_associations"), before.get("n_top_hits")
+    return {
+        "n_associations": associations if type(associations) is int and associations >= 0 else None,
+        "n_top_hits": dict(top_hits) if isinstance(top_hits, Mapping) and all(
+            type(count) is int and count >= 0 for count in top_hits.values()) else None,
+    }
 
 
 def work_staging(store_id: str, stamp: str, root: Path) -> Path:
@@ -607,10 +625,13 @@ def _carried_verdict(p: _Publication) -> tuple[str, list[str], list[str]]:
 
 
 def _producer_engine(p: _Publication) -> engine.EngineIdentity:
-    """The engine the candidate's last lineage entry names, as far as it names one."""
+    """The engine the candidate's last lineage entry names, as far as it names one: its version, and its
+    commit (`opengwasdb_git_hash`) where that is an exact one, not a dirty or unknown tree's (#643)."""
     last = ((p.review.candidate.get("provenance") or {}).get("lineage") or [{}])[-1]
+    commit = last.get("opengwasdb_git_hash")
     return engine.EngineIdentity(
-        executable="the producer recorded in the candidate's lineage", commit=run.UNAVAILABLE,
+        executable="the producer recorded in the candidate's lineage",
+        commit=str(commit) if engine.is_exact_commit_hash(commit) else run.UNAVAILABLE,
         version=str(last.get("opengwasdb_version") or run.UNAVAILABLE))
 
 
