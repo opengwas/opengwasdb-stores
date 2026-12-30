@@ -56,7 +56,7 @@ notes: >-
   `opengwasdb ld-panel-digest <location> --ancestry SAS --byte-genome GRCh38.primary.bytes`, recomputed equal here after the
   move. Its autosomal block layout is OGL-00010's, and it holds 90.5% of that panel's autosomal variants (97.2% of its SNPs,
   56.8% of its other variants). In 60 blocks drawn at random, r over shared variants correlates with OGL-00010's at a median of
-  0.953. On OGS-00026 (30 December 2026, stores#665) it completes better than OGL-00010: r² on contiguous held-out associations is 0.864 against 0.819. At the 0.9 of variance completion reads, 289 of the 1,267 autosomal blocks keep more than 500 components (1,119 at most); no cap has been chosen. The release's digest is the one the
+  0.953. On OGS-00026 (30 December 2026, stores#665) r² on contiguous held-out associations is 0.864 against 0.819 on OGL-00010, for imputed Z before its `r2_pred` shrinkage, over the variants both panels imputed. At the 0.9 of variance completion reads, 289 of the 1,267 autosomal blocks keep more than 500 components (1,119 at most); no cap has been chosen. The release's digest is the one the
   panel's manifest records: the release has no record here to hold it to. Licence: Pan-UKB's matrix is CC BY 4.0 (as
   OGL-00006's); HGDP+1kGP's is to confirm, so the composite's is to confirm. n_individuals is not declared: each block
   records its own n.
