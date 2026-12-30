@@ -185,9 +185,10 @@ notes: |
   unchanged: 971 Analyses, 1,283,165 observed variants, and all 6,391,106 observed associations have
   the same stored Z as in the release it replaced. The Observed-View Check passed. The variant axis
   is 3,519,939 (was 2,304,211); 1,721,418 associations are imputed (was 1,355,702). The median
-  per-block Pearson r of the completion's own holdouts is 0.985 (was 0.965). OGS-00026-completed is
-  archived under replaced/20261230T191831Z and OGS-00026-r2 under replaced/20261230T193830Z; both
-  stay readable by pin.
+  in-sample Pearson r per Analysis and LD block (`completion_quality`: fitted against the observed
+  associations the prediction was made from, so not an accuracy estimate) is 0.985 (was 0.965).
+  OGS-00026-completed is archived under replaced/20261230T191831Z and OGS-00026-r2 under
+  replaced/20261230T193830Z; both stay readable by pin.
 
   Known limits of this completion (opengwas/opengwasdb#602, opengwas/opengwasdb-stores#665, 30 Dec
   2026). `r2_pred` is overstated below about 0.9. Measured on 358 of its Analyses (499 regions)
@@ -195,5 +196,7 @@ notes: |
   the 0.5 to 0.7 band, 0.76 and 0.57 in 0.7 to 0.8, and 0.86 and 0.78 in 0.8 to 0.9; above 0.9 it is
   about right. An imputed association's `effective_n`, SE and Z are derived from `r2_pred`, so where
   it is overstated `effective_n` is too large, the SE too small and Z too far from 0. Observed
-  associations are not affected. On the same holdouts, r² of imputed against observed associations
-  is 0.864 (0.819 on OGL-00010).
+  associations are not affected. On the same holdouts, r² of imputed against hidden observed Z is
+  0.864 (0.819 on OGL-00010). That compares the imputed Z before its shrinkage (stored Z divided by
+  the square root of `r2_pred`), over the variants both panels imputed; it does not describe the
+  stored Z as served, nor variants only the new panel covers.
