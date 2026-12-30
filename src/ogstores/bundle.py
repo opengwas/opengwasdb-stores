@@ -2417,12 +2417,12 @@ def _check_source_lifts(bundle: Bundle) -> list[str]:
     lifted = {cells[0]: dict(zip(header, cells)).get("sha256") for cells in body if cells}
     # A lifted file repaired since: its row reads the repaired copy, whose original is the lifted file
     # (`_check_source_repairs` holds the copy to the row).
-    checksums |= {name: original for name, original in _repaired_originals(bundle).items()
+    checksums |= {name: original for name, original in repaired_originals(bundle).items()
                   if original == lifted.get(name)}
     return source_lifts_errors(SOURCE_LIFTS_SIDECAR, header, body, checksums, "an analyses.tsv row")
 
 
-def _repaired_originals(bundle: Bundle) -> dict[str, str]:
+def repaired_originals(bundle: Bundle) -> dict[str, str]:
     """The checksum of the file each repaired source was made from, by Analysis."""
     path = bundle.root / SOURCE_REPAIRS_SIDECAR
     if not path.is_file():
@@ -3086,6 +3086,7 @@ __all__ = [
     "lift_errors",
     "lift_row",
     "source_lifts_errors",
+    "repaired_originals",
     "source_repairs_errors",
     "NOT_IMPUTED_SIDECAR",
     "NOT_IMPUTED_KEY",

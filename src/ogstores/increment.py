@@ -1865,6 +1865,39 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
     return overlays
 
 
+#: The columns a repaired copy of a row's source changes: which file is read, and nothing it says of the study.
+REPAIRED_SOURCE_COLUMNS: tuple[str, ...] = ("source_file", "checksum", "size_bytes")
+
+
+def changed_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict[str, dict[str, str]]]:
+    """The columns the bundle changed after each increment was published, by id: scale columns and repaired sources.
+
+    :func:`rescaled_since`, and for a row whose own source was repaired later, the three
+    columns that name the repaired copy. ``sidecars/source_repairs.tsv`` proves the repair:
+    the original it records is the file the increment's row declared.
+    """
+    overlays = rescaled_since(b, increments)
+    originals = bundle_module.repaired_originals(b)
+    if not originals:
+        return overlays
+    try:
+        header, body = _read_table(b.analyses_path)
+    except (IncrementError, OSError):
+        return overlays  # the contract reports it
+    held = {r.get("analysis_id", ""): r for r in (dict(zip(header, cells)) for cells in body)}
+    for inc in (i for i in increments if i.number in overlays):
+        try:
+            rows = inc.rows()[1] if inc.adds_rows else []
+        except IncrementError:
+            continue  # the contract reports it
+        for row in rows:
+            analysis_id = row.get("analysis_id", "")
+            if analysis_id in held and row.get("checksum") and originals.get(analysis_id) == row["checksum"]:
+                overlays[inc.number].setdefault(analysis_id, {}).update(
+                    {c: held[analysis_id].get(c, "") for c in REPAIRED_SOURCE_COLUMNS})
+    return overlays
+
+
 def correction_placements(
     b: Bundle, increments: Sequence[Increment]
 ) -> tuple[list[Increment], list[tuple[Mapping[str, Any], int]]]:
@@ -1939,7 +1972,7 @@ def row_publications(published: Sequence[Increment]) -> dict[str, int]:
 
 
 def _as_folded(row: Mapping[str, str], rescaled: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
-    """An increment's row as the bundle holds it after the corrections published since: its scale columns theirs."""
+    """An increment's row as the bundle holds it after the changes made since (`changed_since`)."""
     expected = {k: v for k, v in row.items() if k != "analysis_index"}
     expected.update({k: v for k, v in rescaled.get(row.get("analysis_id", ""), {}).items() if k in expected})
     return expected
@@ -1968,7 +2001,7 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
         if analysis_id in superseded:
             continue
         found = bundle_rows.get(analysis_id) or []
-        # `rescaled`: the effect-scale corrections published after this increment (`rescaled_since`).
+        # `rescaled`: what later corrections and source repairs changed (`changed_since`).
         expected = _as_folded(r, rescaled or {})
         for column in FIRST_USE_COLUMNS - expected.keys():
             if found and column in found[0]:
@@ -2058,7 +2091,7 @@ def _contract(b: Bundle, *, corrections: Mapping[int, frozenset[str]] | None,
     registered = set(order)
     published_numbers = {inc.number for inc in increments if inc.status == "published"}
     try:
-        rescaled = rescaled_since(b, increments)
+        rescaled = changed_since(b, increments)
     except IncrementError as exc:
         errors.append(str(exc))
         rescaled = {}
@@ -2152,7 +2185,7 @@ def admitted_later(b: Bundle, increments: list[Increment], number: int,
         held.setdefault(dict(zip(header, values)).get("analysis_id", ""), []).append(dict(zip(header, values)))
     published = [inc for inc in increments if inc.status == "published"]
     try:
-        rescaled = rescaled_since(b, increments)
+        rescaled = changed_since(b, increments)
     except IncrementError:
         rescaled = {}  # the contract reports it; nothing is freed by a guess
     freed: set[str] = set()

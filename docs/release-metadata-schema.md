@@ -1629,6 +1629,11 @@ bundle that has none; a replaced Analysis's old row goes, so a replacement from
 an unrepaired source takes its Analysis out of the record. A repair published
 through an Increment therefore leaves the bundle as rebuildable as a fresh
 generation.
+A bundle's row may also be pointed at a repaired copy for a rebuild after an
+Increment published it. The Increment keeps the row it declared, and
+`increment.changed_since` reads `source_file`, `checksum` and `size_bytes` from the
+bundle for it, only when this sidecar's `original_sha256` is the checksum the
+Increment declared. `sidecars/source_lifts.tsv` is held to that original the same way.
 A forced rebuild of a release that `opengwasdb rescale-effects` corrected by
 `linear_0_1` goes ahead only when the corrected Analysis's row reads the copy
 this sidecar names (`ogstores.amendment`): its file holds the 0/1 effects

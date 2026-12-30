@@ -2157,6 +2157,45 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
             source_repairs("A2", seed="a"), encoding="utf-8")
         self.assertEqual(self.errors(), [])
 
+    def repair_in_the_bundle(self, analysis_id: str, record: str) -> None:
+        """Point the bundle's own row at its repaired copy, as a recipe for a rebuild does; no Increment says so."""
+        path = self.root / "analyses.tsv"
+        old, new = row(analysis_id), repaired(analysis_id)
+        text = path.read_text(encoding="utf-8")
+        for column in ("checksum", "source_file"):
+            self.assertEqual(text.count(old[column]), 1)
+            text = text.replace(old[column], new[column])
+        path.write_text(text, encoding="utf-8")
+        (self.root / "sidecars" / "source_repairs.tsv").write_text(record, encoding="utf-8")
+
+    def test_a_published_increments_row_repaired_since_is_still_folded_as_declared(self) -> None:
+        accept(write_increment(self.root, 1, rows=[{**row("N1"), **self.COUNTS}], columns=self.COLUMNS))
+        publish(self.root, 1, self.artifacts)
+        self.assertEqual(self.errors(), [])
+        lift = dict.fromkeys(bundle.SOURCE_LIFTS_COLUMNS, "")
+        lift |= {"analysis_id": "N1", "sha256": row("N1")["checksum"]}
+        lifts = self.root / "sidecars" / "source_lifts.tsv"
+        lifts.write_text("\t".join(lift) + "\n" + "\t".join(lift.values()) + "\n", encoding="utf-8")
+        moved = "names the lifted file"
+        self.assertNotIn(moved, " ".join(self.errors()))
+        self.repair_in_the_bundle("N1", source_repairs("N1"))
+        self.assertNotIn(moved, " ".join(self.errors()))
+        # A lift of some other file is not excused by the repair.
+        lifts.write_text(lifts.read_text().replace(row("N1")["checksum"], "0" * 64), encoding="utf-8")
+        self.assertIn(moved, " ".join(self.errors()))
+        lifts.unlink()
+        self.assertEqual(self.errors(), [])
+        # The record must name the file the Increment declared as its original, and excuses no other column.
+        other = source_repairs("N1").replace(row("N1")["checksum"], "0" * 64)
+        record = self.root / "sidecars" / "source_repairs.tsv"
+        record.write_text(other, encoding="utf-8")
+        self.assert_refused("increment 0001 row 'N1' is not folded into analyses.tsv as declared")
+        record.write_text(source_repairs("N1"), encoding="utf-8")
+        path = self.root / "analyses.tsv"
+        lines = path.read_text(encoding="utf-8").split("\n")
+        path.write_text("\n".join(x.replace("\t1000\t", "\t1001\t") if "\tN1\t" in x else x for x in lines))
+        self.assert_refused("increment 0001 row 'N1' is not folded into analyses.tsv as declared")
+
     def test_the_emit_carries_the_record_into_a_bundle_that_has_none(self) -> None:
         texts = table_texts([repaired("A1", **self.COUNTS)], columns=self.COLUMNS)
         sidecars = {k.removeprefix("sidecars/"): v for k, v in texts.items() if k.startswith("sidecars/")}
