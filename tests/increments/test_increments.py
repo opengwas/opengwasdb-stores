@@ -2038,7 +2038,7 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
     """A replacement from a repaired copy carries its `source_repairs.tsv` row into the bundle (#643).
 
     The bundle's record of the repaired copies its rows read is what lets a forced rebuild of a release
-    `rescale-effects` corrected by `linear_0_1` go ahead (`amendment._rescaled_releases`), so a repair
+    `rescale-effects` corrected by `linear_0_1` go ahead (`amendment.unapplied_corrections`), so a repair
     published through an Increment must leave it there, as a fresh generation would.
     """
 
@@ -2074,7 +2074,7 @@ class TestSourceRepairsThroughAnIncrement(IncrementTestCase):
              "to": {k: held[k] for k in ("stored_effect_scale", "original_effect_scale", "sample_size_kind")}}]}]
         (self.root / "validation.yaml").write_text(yaml.safe_dump(record), encoding="utf-8")
         try:
-            return amendment._rescaled_releases(self.load())
+            return amendment.unapplied_corrections(self.load())
         finally:  # the history is the question's, not the bundle's
             (self.root / "validation.yaml").write_text(before, encoding="utf-8")
 

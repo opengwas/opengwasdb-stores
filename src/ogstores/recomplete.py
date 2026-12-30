@@ -45,12 +45,13 @@ it starts (`STATE`), and another of any is refused.
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +91,12 @@ STATE: str = "recompletion.json"
 #: Changes to a completed release that its build and completion records do not describe. Completing
 #: one again would have to carry their history forward, which no ruling yet covers.
 UNSUPPORTED_BLOCKS: tuple[str, ...] = ("increments", "correction", "rewrite")
+#: Those a build from source holds already: its rows are the bundle's, with every published Increment
+#: folded in and every effect-scale correction applied (`amendment.unapplied_corrections` proves that).
+REBUILT_BLOCKS: tuple[str, ...] = ("increments", "correction")
+#: An effect-scale correction the recipe's rows apply for the first time, as the entry of
+#: `effect_scale_corrections` its publication adds, with `release_id` blank until then.
+BUILT_IN_CORRECTION: str = "corrections/built-in.json"
 #: The completed Store as an in-place step received it, kept beside it until the step succeeds.
 RECEIVED_PREFIX: str = ".received-by-"
 COPYING_SUFFIX: str = ".copying"
@@ -116,6 +123,8 @@ class _Work:
     n_completion: int
     #: The observed data is built again from the study files, not extracted from the live Store.
     from_source: bool = False
+    #: The new record's `effect_scale_corrections`: the replaced one's, and one built in now.
+    correction_history: tuple[Mapping[str, Any], ...] = ()
 
     @property
     def store_id(self) -> str:
@@ -178,12 +187,8 @@ def _extraction_steps(b: bundle.Bundle, live: Path, private: Path) -> list[Step]
     ]
 
 
-def _refuse_unsupported(b: bundle.Bundle, root: Path, *, held_rebuild: bool = False) -> Mapping[str, Any]:
-    """The completion register record of a release this route can complete again, or a refusal.
-
-    A `held_rebuild` publishes nothing, so a changed release may be built again from its rows as they
-    stand; publishing it is still refused.
-    """
+def _refuse_unsupported(b: bundle.Bundle, root: Path, *, from_source: bool) -> Mapping[str, Any]:
+    """The completion register record of a release this route can complete again, or a refusal."""
     store_id = b.store_id
     if not b.completes_own_store or b.layout not in LAYOUTS:
         raise RecompletionRefused(
@@ -198,8 +203,9 @@ def _refuse_unsupported(b: bundle.Bundle, root: Path, *, held_rebuild: bool = Fa
         raise RecompletionRefused(
             f"{store_id} has published no completion ({record_p}), so there is none to do again: "
             f"`pixi run release {store_id}` completes it")
-    changed = [key for key in UNSUPPORTED_BLOCKS if registered.get(key)]
-    if changed and not held_rebuild:
+    changed = [key for key in UNSUPPORTED_BLOCKS
+               if registered.get(key) and not (from_source and key in REBUILT_BLOCKS)]
+    if changed:
         raise RecompletionRefused(
             f"{store_id} was changed after its completion ({', '.join(changed)} in {record_p}). Completing it again "
             "would drop that history from its records, so this route does not")
@@ -252,8 +258,7 @@ def _refuse_unstaged_inputs(b: bundle.Bundle) -> None:
             f"rebuild it with `pixi run release {b.store_id} --config force=1`")
 
 
-def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | None,
-             from_source: bool, hold: bool) -> _Work:
+def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | None, from_source: bool) -> _Work:
     """Every check made before anything is written (module docstring, step 1)."""
     store_id = b.store_id
     if paths.serving_paths_configured():
@@ -264,12 +269,13 @@ def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | Non
         store_id, root, RecompletionRefused, action="completing it again",
         # Where a run killed as it published had taken the completed Store from.
         staged=paths.partial_store_path(store_id, root=private) if private.exists() else None)
-    _refuse_unsupported(b, root, held_rebuild=from_source and hold)
+    _refuse_unsupported(b, root, from_source=from_source)
     observed_id = release_identity.phase_release_id(b, BUILD_PHASE)
     if from_source:
         _refuse_unstaged_inputs(b)
     built_as = observed_id if from_source else _kept_observed_data(b, root)
     live = _live(b, root)
+    history = _correction_history(b, live, from_source=from_source)
     planned = release_identity.bind_evidence(plan(b, artifact_root=private))
     completion = [step for step in planned if step.phase == COMPLETION_PHASE]
     ran = engine.identify()
@@ -297,7 +303,7 @@ def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | Non
                  else _extraction_steps(b, paths.store_path(store_id, root=root), private))
     return _Work(
         bundle=b, root=root, live=live, build_release_id=built_as, engine=ran, from_source=from_source,
-        steps=[*observing, *completion], n_completion=len(completion),
+        steps=[*observing, *completion], n_completion=len(completion), correction_history=history,
     )
 
 
@@ -478,9 +484,60 @@ def _assemble(
             "build_release_id": w.build_release_id,
             **({amendment.REBUILT_FROM_SOURCE: True} if w.from_source else {}),
         }},
+        carried_validation=(
+            {bundle.EFFECT_SCALE_HISTORY: list(w.correction_history)} if w.correction_history else None),
     )
     marker["identity"] = dict(identity)
     return validation, marker
+
+
+def _built_in_correction(b: bundle.Bundle, live: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The bundle's `BUILT_IN_CORRECTION`, held to its table and to the live release; None without one."""
+    path = b.root / BUILT_IN_CORRECTION
+    if not path.is_file():
+        return None
+    try:
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        table = b.root / entry["table"]["path"]
+        ids = [item["analysis_id"] for item in entry["rescaled"] if item["basis"] and item["to"]]
+        wrong = [text for text, bad in (
+            ("rescales nothing, or one Analysis twice", not ids or len(set(ids)) != len(ids)),
+            (f"its table {table} is not the file it records", resources.sha256_file(table) != entry["table"]["sha256"]),
+            ("it names a release_id, which its publication gives it", bool(entry["release_id"])),
+            ("it has no erratum", not entry["erratum"]),
+        ) if bad]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RecompletionRefused(f"{path} is not an effect-scale correction's entry: {exc!r}") from exc
+    if wrong:
+        raise RecompletionRefused(f"{path}: {'; '.join(wrong)}")
+    recorded = (b.validation or {}).get(bundle.EFFECT_SCALE_HISTORY) or []
+    if any({**e, "release_id": ""} == entry for e in recorded):
+        return None  # an earlier publication added it
+    if entry.get("replaced_release_id") != live["release_id"]:
+        raise RecompletionRefused(
+            f"{path} corrects release {entry.get('replaced_release_id')!r}, not the live {live['release_id']!r}")
+    return entry
+
+
+def _correction_history(
+    b: bundle.Bundle, live: Mapping[str, Any], *, from_source: bool,
+) -> tuple[Mapping[str, Any], ...]:
+    """The `effect_scale_corrections` the new release carries, once the recipe's rows are held to apply each.
+
+    A build from source starts from the files the corrections corrected, so a row without its
+    correction would undo it (`amendment.unapplied_corrections`, which a forced release asks too).
+    """
+    history = list((b.validation or {}).get(bundle.EFFECT_SCALE_HISTORY) or [])
+    built_in = _built_in_correction(b, live)
+    if built_in is not None and not from_source:
+        raise RecompletionRefused(f"{b.root / BUILT_IN_CORRECTION} changes stored effects: it needs --from-source")
+    if built_in is not None:
+        history.append({**built_in, "release_id": release_identity.phase_release_id(b, COMPLETION_PHASE)})
+    if from_source:
+        corrected = replace(b, validation={**(b.validation or {}), bundle.EFFECT_SCALE_HISTORY: history})
+        if unapplied := amendment.unapplied_corrections(corrected):
+            raise RecompletionRefused("the build would undo effect-scale corrections:\n  " + "\n  ".join(unapplied))
+    return tuple(history)
 
 
 def _register_build(w: _Work, records: Mapping[str, dict[str, Any]]) -> None:
@@ -634,7 +691,7 @@ def recomplete(
             shutil.rmtree(private, ignore_errors=True)
         print(f"recomplete: {store_id}'s published release is already the one its recipe plans; nothing to do")
         return None
-    w = _prepare(b, root, registry, lock, from_source, hold)
+    w = _prepare(b, root, registry, lock, from_source)
     if dry_run:
         for step in w.steps:
             print(f"  {step.name}{' (done)' if w.done(step) else ''}: {' '.join(step.argv)}")
