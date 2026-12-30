@@ -396,7 +396,8 @@ def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
                     and isinstance(item.get("basis"), str)):
                 raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
                                  f"without an analysis_id and basis: {item!r:.120}")
-            latest[item["analysis_id"]] = item["basis"]
+            if item["basis"] != "sample_size_only":  # it corrects a recorded N, and says nothing of the scale
+                latest[item["analysis_id"]] = item["basis"]
     return {**{aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"},
             **notes}
 

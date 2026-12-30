@@ -1902,6 +1902,31 @@ PANEL_LINE = {**CORRECT_LINE, "from": dict(PANEL_BEFORE), "to": {**CORRECT_AFTER
               "stored_n_evidence": PANEL_EVIDENCE, "frequency_panel": dict(PANEL),
               "implied_sd_by_frequency": BANDS}
 PANEL_ROW = {**CORRECT_ROW, "stored_n_evidence": PANEL_EVIDENCE}
+#: A1 per SD at its source and divided by an SD a build estimated (engine ADR 0122, decisions 29-34): `undo_estimate`
+#: multiplies by that SD, 2.5, and records the study's own N, 900 for 1000, with its evidence.
+N_EVIDENCE = "all rows of its file give n 900; the recorded total of 1,000 is the study's"
+OWN_N = {**IMPLIED, "sd": 1.0, "n": {"min": 900, "median": 900.0, "max": 900}, "maf_min": 0.1}
+UNDO_AFTER = {**A1_BEFORE, "original_effect_scale": "sd", "original_sd": "", "original_sd_dispersion": "",
+              "original_sd_method": "declared_standardised"}
+UNDO_LINE = {"analysis_id": "A1", "basis": "undo_estimate", "factor": 2.5, "from": dict(A1_BEFORE),
+             "to": dict(UNDO_AFTER), "source": "opengwasdb-stores#643", "reason": "already per SD",
+             "opengwasdb_version": "0.53.0", "at": "2026-12-30T12:00:00+00:00", "implied_sd": dict(OWN_N),
+             "source_unit": "inverse normal transformed"}
+UNDO_ROW = {"analysis_id": "A1", "basis": "undo_estimate", "stored_effect_scale": "sd", "n_cases": "",
+            "n_controls": "", "source": "opengwasdb-stores#643", "reason": "already per SD", "sd_to_undo": "2.5",
+            "source_unit": "inverse normal transformed"}
+NEW_N = {"sample_size": "900", "completion_reference_n": "900"}
+OLD_N = {"sample_size": "1000", "completion_reference_n": "1000"}
+UNDO_N_LINE = {**UNDO_LINE, "from": {**A1_BEFORE, **OLD_N}, "to": {**UNDO_AFTER, **NEW_N},
+               "sample_size_evidence": N_EVIDENCE}
+UNDO_N_ROW = {**UNDO_ROW, "sample_size": "900", "sample_size_evidence": N_EVIDENCE}
+#: The same argued from its numbers, its undone cells implying an SD far from 1, and why.
+ARGUED = {"numeric_argument": "an SD of 2.5 fits no unit of the trait", "beyond_tolerance": "a trio model"}
+ARGUED_LINE = {**{k: v for k, v in UNDO_LINE.items() if k != "source_unit"}, **ARGUED,
+               "implied_sd": {**OWN_N, "sd": 1.4}}
+ARGUED_ROW = {**{k: v for k, v in UNDO_ROW.items() if k != "source_unit"}, **ARGUED}
+ONLY_N_LINE = {k: v for k, v in {**UNDO_N_LINE, "basis": "sample_size_only", "factor": 1.0,
+                                 "to": {**A1_BEFORE, **NEW_N}}.items() if k not in ("implied_sd", "source_unit")}
 
 
 #: Where the fixture Store keeps each copy of its SEs, as the engine lays a Hybrid out: the Dense plane, the
@@ -2110,16 +2135,18 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
               parent_state: str = "reference_completed", candidate_state: str = "reference_completed",
               after_copy: Any = None, drop: tuple[str, ...] = (),
               provenance: dict[str, Any] | None = None, accept: dict[str, Any] | None = None,
-              shared: dict[str, Any] | None = None) -> None:
+              shared: dict[str, Any] | None = None, parent_rows: list[dict[str, str]] | None = None,
+              parent_columns: tuple[str, ...] | None = None) -> None:
         """Write both releases, the bundle's table and the acceptance; each keyword breaks one thing, but `shared`,
         provenance both releases hold."""
         import hashlib
         import json
         parent_lineage = [{"tool": "opengwasdb complete-hybrid", "source_release_id": "OGS-00091",
                            "added": [], "dropped": [], "n_analyses_before": 2, "n_analyses_after": 2}]
-        parent_rows = [store_row("A1", 0, **{k: v for k, v in self.A1_FROM.items() if k != "original_sd_dispersion"}),
-                       store_row("A2", 1, **A2_STORE)]
-        self.write_store(self.live, PARENT_ID, parent_rows, STORE_COLUMNS, parent_cells,
+        parent_rows = parent_rows or [
+            store_row("A1", 0, **{k: v for k, v in self.A1_FROM.items() if k != "original_sd_dispersion"}),
+            store_row("A2", 1, **A2_STORE)]
+        self.write_store(self.live, PARENT_ID, parent_rows, parent_columns or STORE_COLUMNS, parent_cells,
                          {"lineage": parent_lineage, "n_variants": 2, **(shared or {})}, overflow=parent_overflow,
                          top_hits=parent_top_hits, dense_top_hits=parent_top_hits, subset=parent_subset,
                          state=parent_state, overflow_counts=overflow_counts)
@@ -2155,9 +2182,9 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
              "n_controls": "700", "source": "paper", "reason": REASON}]
         self.table = self.root / "corrections" / "effect-scale-20261227.tsv"
         self.table.parent.mkdir(exist_ok=True)
-        # The engine's header for the columns the rows use: source_unit, then stored_n_evidence, then n.
+        # The optional columns the rows use, in the order the engine lists them.
         header = (*RESCALE_TABLE_HEADER,
-                  *(c for c in ("source_unit", "stored_n_evidence", "n") if any(c in r for r in table)))
+                  *(c for c in correction_review.RESCALE_OPTIONAL_COLUMNS if any(c in r for r in table)))
         self.table.write_text(store_table(table, header), encoding="utf-8")
         document = {
             "schema": RESCALE_SCHEMA, "store_id": STORE_ID, "reason": "OGS-00091's mislabelled effect scales (#643)",
@@ -2541,6 +2568,140 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.correct(line=PANEL_LINE, row=PANEL_ROW, completion={"ld_panel_id": "OGL-00013", "ancestry": "AFR"})
         self.refused("is not the panel the release was completed on")
 
+    def undo(self, *, line: dict[str, Any] = UNDO_N_LINE, row: dict[str, str] = UNDO_N_ROW,
+             after: dict[str, str] | None = None, **build: Any) -> None:
+        """A1's estimated SD undone (`undo_estimate`), beside the N its line records; each keyword breaks one."""
+        columns = (*STORE_COLUMNS, "original_sd_dispersion", "completion_reference_n")
+        held = [{**store_row("A1", 0, **A1_BEFORE), **OLD_N}, {**store_row("A2", 1, **A2_STORE), **OLD_N}]
+        self.build(line=line, table_rows=[row], parent_rows=held, parent_columns=columns, candidate_columns=columns,
+                   candidate_rows=[after or {**held[0], **line["to"]}, held[1]], **build)
+
+    def test_an_estimated_sd_undone_is_published_with_the_n_it_corrects_and_its_evidence(self) -> None:
+        for line, row in ((UNDO_N_LINE, UNDO_N_ROW), (UNDO_LINE, UNDO_ROW), (ARGUED_LINE, ARGUED_ROW)):
+            with self.subTest(row=sorted(row)):
+                self.setUp()
+                before = self.bundle_rows()["A1"]
+                self.undo(line=line, row=row)
+                record = self.assert_published() if self.publish() else None
+                rescaled = record["correction"]["rescaled"]
+                self.assertEqual([(a["analysis_id"], a["basis"], a["factor"]) for a in rescaled],
+                                 [("A1", "undo_estimate", 2.5)])
+                stated = ("implied_sd", "source_unit", "numeric_argument", "beyond_tolerance", "sample_size_evidence")
+                self.assertEqual({k: rescaled[0].get(k) for k in stated}, {k: line.get(k) for k in stated})
+                a1 = self.bundle_rows()["A1"]
+                self.assertEqual((a1["stored_effect_scale"], a1["original_sd"], a1["original_sd_method"]),
+                                 ("sd", "", "declared_standardised"))
+                self.assertEqual(a1["sample_size"], "900" if line is UNDO_N_LINE else before["sample_size"])
+                self.assertEqual({k for k in a1 if a1[k] != before[k]} - {"sample_size"},
+                                 {"original_sd", "original_sd_method"}, "nothing else in the row moves")
+
+    def test_a_sample_size_the_record_does_not_correct_so_is_refused(self) -> None:
+        held = {**store_row("A1", 0, **A1_BEFORE), **UNDO_N_LINE["to"]}
+        self.undo(after={**held, "sample_size": "901"})
+        self.refused("sample_size is '901' in the candidate, not '900'")
+        self.setUp()
+        self.undo(line=UNDO_LINE, row=UNDO_ROW, after={**held, "sample_size": "900"})
+        self.refused("sample_size is '900' in the candidate, not '1000'")
+
+    def test_an_undone_line_and_its_table_that_disagree_are_refused(self) -> None:
+        from ogstores import correction_review
+        full = dict.fromkeys(correction_review.RESCALE_OPTIONAL_COLUMNS, "")
+        self.assertEqual(correction_review.rescale_record_errors([UNDO_N_LINE], {"A1": {**full, **UNDO_N_ROW}}), [])
+        kind = {**UNDO_N_LINE, "to": {**UNDO_N_LINE["to"], "sample_size_kind": "effective"}}
+        self.assertEqual(len(correction_review.rescale_record_errors([kind], {"A1": {**full, **UNDO_N_ROW}})), 1,
+                         "a kind the table does not state is not changed")
+        for line, change in ((UNDO_N_LINE, {"sd_to_undo": "2.4"}), (UNDO_N_LINE, {"sample_size": "901"}),
+                             (UNDO_N_LINE, {"sample_size": ""}), (UNDO_N_LINE, {"sample_size_evidence": "n is 900"}),
+                             (UNDO_N_LINE, {"sample_size_kind": "effective"}), (UNDO_N_LINE, {"follows": "2026"}),
+                             (UNDO_N_LINE, {"source_unit": "z"}), (UNDO_N_LINE, {"beyond_tolerance": "a trio model"}),
+                             (UNDO_N_LINE, {"numeric_argument": "2.5 fits none"}),
+                             (ONLY_N_LINE, {"basis": "sample_size_only", "source_unit": ""})):
+            with self.subTest(change=change):
+                found = correction_review.rescale_record_errors([line], {"A1": {**full, **UNDO_N_ROW, **change}})
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(next(iter(change)) if line is UNDO_N_LINE else "sd_to_undo", found[0])
+
+    def test_an_undone_or_n_only_line_not_as_the_engine_writes_it_is_refused(self) -> None:
+        from ogstores import correction_review
+
+        def lines(*new: dict[str, Any], held: tuple[dict[str, Any], ...] = ()) -> list[Any]:
+            def info(found: tuple[dict[str, Any], ...]) -> dict[str, Any]:
+                return {"provenance": {"effect_rescale": {"command": "opengwasdb rescale-effects",
+                                                          "analyses": list(found)}}}
+            return correction_review.rescale_lines(info((*held, *new)), info(held))
+
+        for good in (UNDO_LINE, UNDO_N_LINE, ARGUED_LINE, ONLY_N_LINE):
+            self.assertEqual(lines(good), [good])
+        cases = {
+            "undo_estimate needs": [{k: v for k, v in UNDO_LINE.items() if k != "implied_sd"},
+                                    {**UNDO_LINE, "numeric_argument": "2.5 fits none"},
+                                    {k: v for k, v in UNDO_LINE.items() if k != "source_unit"}],
+            "are stated for undo_estimate only": [{**ONLY_N_LINE, "beyond_tolerance": "a trio model"}],
+            "implied_sd is not": [{**UNDO_LINE, "implied_sd": dict(IMPLIED)}],
+            "not the text its table stated": [{**ARGUED_LINE, "numeric_argument": " "}, {**UNDO_LINE, "source_unit": 3}],
+            "is not the original_sd": [{**UNDO_LINE, "factor": 2.4},
+                                       {**UNDO_LINE, "from": {**A1_BEFORE, "original_sd": ""}}],
+            "undoes an SD a build estimated": [
+                {**UNDO_LINE, "from": {**A1_BEFORE, "original_sd_method": "source_provided"}},
+                {**UNDO_LINE, "from": {**A1_BEFORE, "stored_effect_scale": "log_or"}}],
+            "undo_estimate records original_sd": [{**UNDO_LINE, "to": {**UNDO_AFTER, "original_sd": "1"}}],
+            "undo_estimate keeps n_cases": [{**UNDO_LINE, "to": {**UNDO_AFTER, "n_cases": "5"}}],
+            "exactly where it states its sample_size_evidence": [
+                {**UNDO_LINE, "sample_size_evidence": N_EVIDENCE},
+                {k: v for k, v in UNDO_N_LINE.items() if k != "sample_size_evidence"}],
+            "hold different columns": [{**UNDO_N_LINE, "from": dict(A1_BEFORE)}],
+            "is not a whole number of people": [{**UNDO_N_LINE, "to": {**UNDO_N_LINE["to"], "sample_size": "9e2"}}],
+            "completion_reference_n '1000' is not": [
+                {**UNDO_N_LINE, "to": {**UNDO_N_LINE["to"], "completion_reference_n": "1000"}}],
+            "a sample_size_only correction has factor 1": [{**ONLY_N_LINE, "factor": 2.5}],
+            "sample_size_only keeps original_sd": [{**ONLY_N_LINE, "to": {**ONLY_N_LINE["to"], "original_sd": ""}}],
+            "sample_size_only records no sample_size": [
+                {**{k: v for k, v in ONLY_N_LINE.items() if k != "sample_size_evidence"},
+                 "from": dict(A1_BEFORE), "to": dict(A1_BEFORE)}],
+        }
+        for reason, broken in cases.items():
+            for line in broken:
+                with self.subTest(reason=reason), self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+                    lines(line)
+                self.assertIn(reason, str(caught.exception))
+        # A second rescale starts from what the first wrote and names it; a line that moves no cell names none.
+        second = {**UNDO_LINE, "factor": 1.0, "from": dict(CORRECT_AFTER), "at": "2026-12-31T12:00:00+00:00"}
+        follows = {**second, "follows": CORRECT_LINE["at"]}
+        self.assertEqual(lines(follows, held=(CORRECT_LINE,)), [follows])
+        only_n = {**ONLY_N_LINE, "from": {**CORRECT_AFTER, **OLD_N}, "to": {**CORRECT_AFTER, **NEW_N}}
+        self.assertEqual(lines(only_n, held=(CORRECT_LINE,)), [only_n])
+        for reason, line, held in (
+                ("its line follows None", second, (CORRECT_LINE,)),
+                ("its line follows '2026-12-01", {**follows, "follows": "2026-12-01T00:00:00+00:00"}, (CORRECT_LINE,)),
+                ("its line follows", follows, ()),
+                ("its line follows", {**only_n, "follows": CORRECT_LINE["at"]}, (CORRECT_LINE,)),
+                ("does not start from what the line before it wrote: ['original_sd', 'original_sd_dispersion']",
+                 {**UNDO_LINE, "follows": CORRECT_LINE["at"]}, (CORRECT_LINE,))):
+            with self.subTest(reason=reason), self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+                lines(line, held=held)
+            self.assertIn(reason, str(caught.exception))
+
+    def test_a_table_names_its_optional_columns_in_any_order_each_once(self) -> None:
+        import hashlib
+        path = self.scratch / "table.tsv"
+
+        def read(header: list[str], cells: list[str]) -> dict[str, dict[str, str]]:
+            path.write_text("\t".join(header) + "\n" + "\t".join(cells) + "\n", encoding="utf-8")
+            return correction_review.rescale_table(correction_review.File(path, hashlib.sha256(path.read_bytes()).hexdigest()))
+
+        names = list(reversed(UNDO_N_ROW))
+        rows = read(names, [UNDO_N_ROW[n] for n in names])
+        self.assertEqual({k: v for k, v in rows["A1"].items() if v}, {k: v for k, v in UNDO_N_ROW.items() if v})
+        for header, cells in (([n for n in names if n != "basis"], [UNDO_N_ROW[n] for n in names if n != "basis"]),
+                              ([*names, "note"], [*(UNDO_N_ROW[n] for n in names), "x"]),
+                              ([*names, "source_unit"], [*(UNDO_N_ROW[n] for n in names), "x"])):
+            with self.subTest(header=header), self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+                read(header, cells)
+            self.assertIn("each once", str(caught.exception))
+        with self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+            read(names, [*(UNDO_N_ROW[n] for n in names), "x"])
+        self.assertIn("more cells than columns", str(caught.exception))
+
     def test_a_linear_0_1_line_with_the_implied_sd_its_guard_read_is_accepted(self) -> None:
         from ogstores import correction_review
         line = {**DIVIDE_LINE, "basis": "linear_0_1", "factor": 70.5, "to": dict(A1_AFTER)}
@@ -2557,7 +2718,7 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
             "divide_sd needs implied_sd and source_unit": [
                 bare, {**bare, "implied_sd": dict(IMPLIED)}, {**bare, "source_unit": UNIT}],
             "implied_sd is stated for": [{**bare, "basis": "undo_sd", "implied_sd": dict(IMPLIED)}],
-            "source_unit is stated for divide_sd only": [{**linear, "implied_sd": dict(IMPLIED), "source_unit": UNIT}],
+            "source_unit is stated for divide_sd and undo_estimate only": [{**linear, "implied_sd": dict(IMPLIED), "source_unit": UNIT}],
             "implied_sd.sd": [{**DIVIDE_LINE, "implied_sd": {**IMPLIED, "sd": bad}}
                               for bad in (0.0, -0.4, float("inf"), float("nan"), True, "0.4")],
             "implied_sd.dispersion": [{**DIVIDE_LINE, "implied_sd": {**IMPLIED, "dispersion": bad}}

@@ -985,6 +985,14 @@ EFFECT_SCALE_COLUMNS: tuple[str, ...] = (
     "stored_effect_scale", "original_effect_scale", "original_sd", "original_sd_method",
     "original_sd_dispersion", "sample_size_kind", "n_cases", "n_controls",
 )
+#: The columns a line that records an Analysis's sample size sets beside them: the N, and in a Reference-Completed
+#: release the `completion_reference_n` that was the same N (engine `effect_rescale.N_COLUMNS`, `_SIDE_KEYS`).
+SAMPLE_SIZE: str = "sample_size"
+N_COLUMNS: tuple[str, ...] = (SAMPLE_SIZE, "completion_reference_n")
+_SIDE_KEYS: tuple[frozenset[str], ...] = (
+    frozenset(EFFECT_SCALE_COLUMNS), frozenset({*EFFECT_SCALE_COLUMNS, SAMPLE_SIZE}),
+    frozenset({*EFFECT_SCALE_COLUMNS, *N_COLUMNS}),
+)
 #: The rescale acceptance record's schema name.
 RESCALE_ACCEPTANCE_SCHEMA: str = "ogstores-effect-rescale-acceptance-v1"
 _RESCALE_KEYS: frozenset[str] = frozenset({
@@ -1005,22 +1013,30 @@ RESCALE_RECORD: str = "effect_rescale"
 RESCALE_TABLE_COLUMNS: tuple[str, ...] = (
     "analysis_id", "basis", "stored_effect_scale", "n_cases", "n_controls", "source", "reason",
 )
-#: The column a table with a `divide_sd` row adds after them: the unit its source measured the trait in
-#: (engine `effect_rescale.SOURCE_UNIT`, `UNIT_TABLE_COLUMNS`).
+#: The columns a table may add, each read on the rows whose basis or evidence needs it (engine
+#: `effect_rescale.OPTIONAL_COLUMNS`): the unit a `divide_sd` source measured the trait in, or an `undo_estimate`
+#: source's words that it was standardised; why a `correct_sd` Analysis's stored N, not its recorded total, is the
+#: study's, and the one N typed where the release keeps none per variant; the SD an `undo_estimate` row undoes, the
+#: argument from its numbers where the source has no words, and why its undone cells imply an SD far from 1; the
+#: sample size a row records, its evidence and kind; and the `at` of the line a second rescale follows.
 SOURCE_UNIT: str = "source_unit"
-RESCALE_UNIT_TABLE_COLUMNS: tuple[str, ...] = (*RESCALE_TABLE_COLUMNS, SOURCE_UNIT)
-#: The column a table with a `correct_sd` row adds after those: why the Analysis's stored N, not its recorded
-#: total, is the study's (engine `effect_rescale.STORED_N_EVIDENCE`); and after it, optionally, the one N a
-#: reviewer typed for an Analysis whose per-variant N the release keeps none of (engine `TYPED_N`).
 STORED_N_EVIDENCE: str = "stored_n_evidence"
 TYPED_N: str = "n"
-#: Every header the engine reads (engine `effect_rescale._TABLE_HEADERS`).
-RESCALE_TABLE_HEADERS: tuple[tuple[str, ...], ...] = (
-    RESCALE_TABLE_COLUMNS, RESCALE_UNIT_TABLE_COLUMNS,
-    (*RESCALE_TABLE_COLUMNS, STORED_N_EVIDENCE), (*RESCALE_UNIT_TABLE_COLUMNS, STORED_N_EVIDENCE),
-    (*RESCALE_TABLE_COLUMNS, STORED_N_EVIDENCE, TYPED_N), (*RESCALE_UNIT_TABLE_COLUMNS, STORED_N_EVIDENCE, TYPED_N),
+SD_TO_UNDO: str = "sd_to_undo"
+NUMERIC_ARGUMENT: str = "numeric_argument"
+BEYOND_TOLERANCE: str = "beyond_tolerance"
+SAMPLE_SIZE_EVIDENCE: str = "sample_size_evidence"
+SAMPLE_SIZE_KIND: str = "sample_size_kind"
+FOLLOWS: str = "follows"
+RESCALE_OPTIONAL_COLUMNS: tuple[str, ...] = (
+    SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N, SD_TO_UNDO, NUMERIC_ARGUMENT, BEYOND_TOLERANCE,
+    SAMPLE_SIZE, SAMPLE_SIZE_EVIDENCE, SAMPLE_SIZE_KIND, FOLLOWS,
 )
-_RESCALE_BASES: frozenset[str] = frozenset({"undo_sd", "linear_0_1", "label_only", "divide_sd", "correct_sd"})
+_RESCALE_BASES: frozenset[str] = frozenset({
+    "undo_sd", "linear_0_1", "label_only", "divide_sd", "correct_sd", "undo_estimate", "sample_size_only",
+})
+#: The bases that move no cell: their factor is 1, and their line never follows another (engine `_MOVES_NO_CELL`).
+_MOVES_NO_CELL: frozenset[str] = frozenset({"label_only", "sample_size_only"})
 _RESCALE_LINE_KEYS: frozenset[str] = frozenset({
     "analysis_id", "basis", "factor", "from", "to", "source", "reason", "opengwasdb_version", "at",
 })
@@ -1053,14 +1069,24 @@ PANEL_SD_METHOD: str = "estimated_from_reference_maf"
 #: The scale columns a `correct_sd` line changes: the SD, and its dispersion (engine `_corrected_columns`).
 _CORRECTED_COLUMNS: frozenset[str] = frozenset({"original_sd", "original_sd_dispersion"})
 _WHOLE = re.compile(r"[1-9][0-9]*")
-#: The keys a line holds beyond `_RESCALE_LINE_KEYS`, by basis: the three shapes the engine writes, a bare line,
-#: a `linear_0_1` line whose guard read the cells, and a `divide_sd` line (engine `effect_rescale._EXTRA_KEYS`).
+#: The keys a line holds beyond `_RESCALE_LINE_KEYS` and `_ANY_LINE_KEYS`, by basis; one not named here holds none
+#: (engine `effect_rescale._EXTRA_KEYS`).
 _EXTRA_LINE_KEYS: Mapping[str, frozenset[frozenset[str]]] = {
     "linear_0_1": frozenset({frozenset(), frozenset({IMPLIED_SD})}),
     "divide_sd": frozenset({frozenset({IMPLIED_SD, SOURCE_UNIT})}),
     "correct_sd": frozenset(_CORRECT_SD_KEYS | typed | panel for typed in (frozenset(), frozenset({TYPED_N}))
                             for panel in (frozenset(), frozenset({FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY}))),
+    "undo_estimate": frozenset(frozenset({IMPLIED_SD, said}) | beyond for said in (SOURCE_UNIT, NUMERIC_ARGUMENT)
+                               for beyond in (frozenset(), frozenset({BEYOND_TOLERANCE}))),
 }
+#: The keys any line may hold beside its basis's: the evidence for the sample size it records, and the line it
+#: follows (engine `effect_rescale._ANY_LINE_KEYS`).
+_ANY_LINE_KEYS: frozenset[str] = frozenset({SAMPLE_SIZE_EVIDENCE, FOLLOWS})
+#: The methods by which a build estimated the SD it divided by, which `undo_estimate` undoes (engine `_ESTIMATED`):
+#: never `source_provided`, a study's own SD. The method it leaves is a source's that was per SD already.
+ESTIMATED_SD_METHODS: frozenset[str] = frozenset({
+    CORRECT_SD_METHOD, PANEL_SD_METHOD, "estimated_from_beta_distribution"})
+DECLARED_STANDARDISED: str = "declared_standardised"
 #: A `source_unit` that says the trait was standardised already (engine `effect_rescale._SAYS_STANDARDISED`).
 _SAYS_STANDARDISED = re.compile(
     r"\bs\.?d\.?s?\b|standard[\s_-]*deviation|standardi[sz]|z[\s_-]*score|\brank|normali[sz]"
@@ -1216,13 +1242,18 @@ def rescale_table(table: File) -> dict[str, dict[str, str]]:
     except UnicodeDecodeError as exc:
         raise CorrectionReviewRefused(f"the table {table.path} is not UTF-8: {exc}") from exc
     reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
-    if tuple(reader.fieldnames or ()) not in RESCALE_TABLE_HEADERS:
+    header = Counter(reader.fieldnames or ())
+    if (not set(RESCALE_TABLE_COLUMNS) <= set(header) <= {*RESCALE_TABLE_COLUMNS, *RESCALE_OPTIONAL_COLUMNS}
+            or max(header.values()) > 1):
         raise CorrectionReviewRefused(
-            f"the table {table.path} has columns {reader.fieldnames}, not {list(RESCALE_TABLE_COLUMNS)}, then "
-            f"optionally {SOURCE_UNIT}, then optionally {STORED_N_EVIDENCE} and after it {TYPED_N}")
+            f"the table {table.path} has columns {reader.fieldnames}, not {list(RESCALE_TABLE_COLUMNS)} and any of "
+            f"{list(RESCALE_OPTIONAL_COLUMNS)}, each once")
     rows: dict[str, dict[str, str]] = {}
     for row in reader:
-        values = {SOURCE_UNIT: "", STORED_N_EVIDENCE: "", TYPED_N: "",
+        if None in row:
+            raise CorrectionReviewRefused(f"the table {table.path} has a row with more cells than columns: "
+                                          f"{row['analysis_id']!r}")
+        values = {**dict.fromkeys(RESCALE_OPTIONAL_COLUMNS, ""),
                   **{key: (value or "").strip() for key, value in row.items()}}
         if not values["analysis_id"] or values["analysis_id"] in rows:
             raise CorrectionReviewRefused(f"the table {table.path} has a blank id or names {values['analysis_id']!r} twice")
@@ -1262,24 +1293,28 @@ class RescaleReview:
 
 #: Every key a line may hold beyond `_RESCALE_LINE_KEYS`, in the order a review's summary keeps them.
 _MEASURED_KEYS: tuple[str, ...] = (IMPLIED_SD, IMPLIED_AT, IMPLIED_ALL, SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N,
-                                   FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY)
+                                   FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY, NUMERIC_ARGUMENT, BEYOND_TOLERANCE,
+                                   SAMPLE_SIZE_EVIDENCE, FOLLOWS)
 
 
 def _rescale_line_problems(line: Any) -> list[str]:
     """Why `line` is not one `rescale-effects` writes; empty when it is (engine `effect_rescale._is_line`).
 
-    Four shapes and no other: a bare line; a `linear_0_1` line whose guard read the cells, with
+    Its basis's shape and no other: a bare line; a `linear_0_1` line whose guard read the cells, with
     `implied_sd`; a `divide_sd` line, with `implied_sd` and the `source_unit` its table stated; a
     `correct_sd` line, whose `implied_sd` carries the stored N it used and its frequency floor, with
     the same cells at the recorded `sample_size`, every frequency's cells, the `stored_n_evidence`
     its table stated, the `n` it typed where it typed one, and, where its frequencies are a panel's,
-    the panel and `implied_sd` by frequency band.
+    the panel and `implied_sd` by frequency band; an `undo_estimate` line, whose `implied_sd` is
+    measured as a `correct_sd` line's is, with the source's words (`source_unit`) or the argument from
+    its numbers, and why that SD is far from 1 where it is. Any line may record a sample size, with
+    its evidence, and name the line it follows.
     """
     if not isinstance(line, Mapping) or not _RESCALE_LINE_KEYS <= set(line):
         return [f"{line!r:.160} is not a line {RESCALE_COMMAND} writes, with at least {sorted(_RESCALE_LINE_KEYS)}"]
     extra = frozenset(line) - _RESCALE_LINE_KEYS
     allowed = _EXTRA_LINE_KEYS.get(str(line["basis"]), frozenset({frozenset()}))
-    if extra not in allowed:
+    if extra - _ANY_LINE_KEYS not in allowed:
         return [_shape_problem(line, extra)]
     problems = _extra_problems(line, extra)
     factor = line["factor"]
@@ -1287,11 +1322,9 @@ def _rescale_line_problems(line: Any) -> list[str]:
         problems.append(f"its factor {factor!r} is not a positive finite number")
     if line["basis"] not in _RESCALE_BASES:
         problems.append(f"its basis {line['basis']!r} is none of {sorted(_RESCALE_BASES)}")
-    elif line["basis"] == "label_only" and factor != 1.0:
-        problems.append(f"a label_only correction has factor 1, not {factor!r}")
-    for side in ("from", "to"):
-        if not isinstance(line[side], Mapping) or set(line[side]) != set(EFFECT_SCALE_COLUMNS):
-            problems.append(f"its {side!r} is not the scale columns {list(EFFECT_SCALE_COLUMNS)}")
+    elif line["basis"] in _MOVES_NO_CELL and factor != 1.0:
+        problems.append(f"a {line['basis']} correction has factor 1, not {factor!r}")
+    problems += _side_problems(line)
     for key in ("analysis_id", "source", "reason", "opengwasdb_version", "at"):
         if not isinstance(line[key], str) or not line[key]:
             problems.append(f"its {key} is {line[key]!r}, not a non-empty string")
@@ -1299,12 +1332,41 @@ def _rescale_line_problems(line: Any) -> list[str]:
         problems += _divided_problems(line)
     if line["basis"] == "correct_sd" and not problems:
         problems += _corrected_problems(line)
+    if line["basis"] == "undo_estimate" and not problems:
+        problems += _undone_problems(line)
+    if line["basis"] == "sample_size_only" and not problems:
+        problems += _only_n_problems(line)
     return problems
+
+
+def _side_problems(line: Mapping[str, Any]) -> list[str]:
+    """Why a line's `from` and `to` are not the same columns, the scale columns and, on a line that records a
+    sample size, the N's; and why it states the evidence for an N it does not record, or none for one it does."""
+    found = []
+    for side in ("from", "to"):
+        if not isinstance(line[side], Mapping) or frozenset(line[side]) not in _SIDE_KEYS:
+            found.append(f"its {side!r} is not the scale columns {list(EFFECT_SCALE_COLUMNS)}, with {list(N_COLUMNS)} "
+                         "only where it records a sample size")
+    if found:
+        return found
+    before, after = line["from"], line["to"]
+    if set(before) != set(after):
+        return [f"its 'from' and 'to' hold different columns: {sorted(set(before) ^ set(after))}"]
+    if (SAMPLE_SIZE in after) != (SAMPLE_SIZE_EVIDENCE in line):
+        return [f"it records a {SAMPLE_SIZE} exactly where it states its {SAMPLE_SIZE_EVIDENCE}, and one is absent"]
+    if SAMPLE_SIZE not in after:
+        return []
+    if not _WHOLE.fullmatch(str(after[SAMPLE_SIZE])):
+        found.append(f"its {SAMPLE_SIZE} {after[SAMPLE_SIZE]!r} is not a whole number of people")
+    if N_COLUMNS[1] in after and after[N_COLUMNS[1]] != after[SAMPLE_SIZE]:
+        found.append(f"its {N_COLUMNS[1]} {after[N_COLUMNS[1]]!r} is not its {SAMPLE_SIZE} {after[SAMPLE_SIZE]!r}")
+    return found
 
 
 def _shape_problem(line: Mapping[str, Any], extra: frozenset[str]) -> str:
     """Why a line's keys beyond the bare line's are not its basis's."""
     basis = line["basis"]
+    extra = extra - _ANY_LINE_KEYS
     unknown = sorted(extra - set(_MEASURED_KEYS))
     if unknown:
         return f"{line!r:.160} is not a line {RESCALE_COMMAND} writes: it adds {unknown}"
@@ -1314,26 +1376,36 @@ def _shape_problem(line: Mapping[str, Any], extra: frozenset[str]) -> str:
         return (f"correct_sd needs {sorted(_CORRECT_SD_KEYS)}, {TYPED_N} where its table typed one, and "
                 f"{FREQUENCY_PANEL} with {IMPLIED_BY_FREQUENCY} together where its frequencies are a panel's, and the "
                 f"line holds {sorted(extra) or 'none of them'}")
+    if basis == "undo_estimate":
+        return (f"undo_estimate needs {IMPLIED_SD}, one of {SOURCE_UNIT} and {NUMERIC_ARGUMENT}, and {BEYOND_TOLERANCE} "
+                f"only where its table stated it, and the line holds {sorted(extra) or 'none of them'}")
+    only_undoing = {NUMERIC_ARGUMENT, BEYOND_TOLERANCE}
+    if extra & only_undoing:
+        return f"{sorted(extra & only_undoing)} are stated for undo_estimate only, not {basis!r}"
     only_correcting = {IMPLIED_AT, IMPLIED_ALL, STORED_N_EVIDENCE, TYPED_N, FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY}
     if extra & only_correcting:
         return f"{sorted(extra & only_correcting)} are stated for correct_sd only, not {basis!r}"
     if SOURCE_UNIT in extra:
-        return f"source_unit is stated for divide_sd only, not {basis!r}"
-    return f"implied_sd is stated for linear_0_1, divide_sd and correct_sd only, not {basis!r}"
+        return f"source_unit is stated for divide_sd and undo_estimate only, not {basis!r}"
+    return f"implied_sd is stated for linear_0_1, divide_sd, correct_sd and undo_estimate only, not {basis!r}"
 
 
 def _extra_problems(line: Mapping[str, Any], extra: frozenset[str]) -> list[str]:
     """Why what a line holds beyond the bare line's is not what the engine writes there."""
     correcting = line["basis"] == "correct_sd"
+    at_own_n = correcting or line["basis"] == "undo_estimate"
     problems: list[str] = []
     if IMPLIED_SD in extra:
-        problems += _implied_problems(line[IMPLIED_SD], with_n=correcting, floored=correcting)
+        problems += _implied_problems(line[IMPLIED_SD], with_n=at_own_n, floored=at_own_n)
     if IMPLIED_AT in extra:
         problems += _implied_problems(line[IMPLIED_AT], key=IMPLIED_AT)
     if IMPLIED_ALL in extra:
         problems += _implied_problems(line[IMPLIED_ALL], key=IMPLIED_ALL, with_n=True)
-    if SOURCE_UNIT in extra:
+    if SOURCE_UNIT in extra and line["basis"] == "divide_sd":
         problems += _unit_problems(line[SOURCE_UNIT])
+    problems += [f"its {key} is {line[key]!r:.80}, not the text its table stated"
+                 for key in (SOURCE_UNIT, NUMERIC_ARGUMENT, BEYOND_TOLERANCE, SAMPLE_SIZE_EVIDENCE, FOLLOWS)
+                 if key in extra and not (isinstance(line[key], str) and line[key].strip())]
     if STORED_N_EVIDENCE in extra:
         evidence = line[STORED_N_EVIDENCE]
         if not isinstance(evidence, str) or not evidence.strip():
@@ -1512,6 +1584,66 @@ def _divided_problems(line: Mapping[str, Any]) -> list[str]:
     return found
 
 
+def _undone_problems(line: Mapping[str, Any]) -> list[str]:
+    """Where an `undo_estimate` line's columns are not those of a source per SD: an SD a build estimated before
+    (`ESTIMATED_SD_METHODS`), which is exactly its factor, and after it SD units declared standardised, with no SD
+    divided by (engine `effect_rescale._undo_agrees`)."""
+    before, after, aid = line["from"], line["to"], line["analysis_id"]
+    found: list[str] = []
+    if before["stored_effect_scale"] != "sd" or before["original_sd_method"] not in ESTIMATED_SD_METHODS:
+        found.append(f"{aid}: undo_estimate undoes an SD a build estimated for an 'sd' Analysis, not "
+                     f"{before['original_sd_method']!r} of a {before['stored_effect_scale']!r} one")
+    try:
+        divided_by = float(before["original_sd"])
+    except ValueError:
+        divided_by = math.nan
+    if line["factor"] != divided_by:
+        found.append(f"{aid}: undo_estimate's factor {line['factor']!r} is not the original_sd "
+                     f"{before['original_sd']!r} it undoes")
+    wanted = {"stored_effect_scale": "sd", "original_effect_scale": "sd", "original_sd": "",
+              "original_sd_method": DECLARED_STANDARDISED, "original_sd_dispersion": ""}
+    found += [f"{aid}: undo_estimate records {column} {value!r}, not {after[column]!r}"
+              for column, value in wanted.items() if after[column] != value]
+    return found + _kept_problems(line, ("n_cases", "n_controls"))
+
+
+def _only_n_problems(line: Mapping[str, Any]) -> list[str]:
+    """Where a `sample_size_only` line records no sample size, or changes a scale column other than its kind."""
+    found = [] if SAMPLE_SIZE in line["to"] else [f"{line['analysis_id']}: sample_size_only records no {SAMPLE_SIZE}"]
+    return found + _kept_problems(line, [c for c in EFFECT_SCALE_COLUMNS if c != SAMPLE_SIZE_KIND])
+
+
+def _kept_problems(line: Mapping[str, Any], columns: Sequence[str]) -> list[str]:
+    """The `columns` a line changes that its basis keeps."""
+    return [f"{line['analysis_id']}: {line['basis']} keeps {column}, which goes from {line['from'][column]!r} to "
+            f"{line['to'][column]!r}" for column in columns if line["from"][column] != line["to"][column]]
+
+
+def _chain_problems(held: Sequence[Mapping[str, Any]], new: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Where a new line does not chain to what the release records of its Analysis (engine
+    `effect_rescale._chain_faults`): it starts from what the Analysis's last line wrote, on the columns both hold,
+    and a line that moves cells follows that line, by its `at`, exactly where an earlier line moved them."""
+    last: dict[str, Mapping[str, Any]] = {}
+    rescaled: set[str] = set()
+    found: list[str] = []
+    for i, line in enumerate([*held, *new]):
+        aid = str(line["analysis_id"])
+        before = last.get(aid)
+        wanted = before["at"] if before is not None and aid in rescaled and line["basis"] not in _MOVES_NO_CELL else None
+        if i >= len(held):
+            if line.get(FOLLOWS) != wanted:
+                found.append(f"{aid}: its line follows {line.get(FOLLOWS)!r}, not {wanted!r}, the line that last "
+                             "rescaled it")
+            drifted = [c for c in line["from"] if before is not None and c in before["to"]
+                       and line["from"][c] != before["to"][c]]
+            if drifted:
+                found.append(f"{aid}: its line does not start from what the line before it wrote: {drifted}")
+        last[aid] = line
+        if line["factor"] != 1.0:
+            rescaled.add(aid)
+    return found
+
+
 def rescale_lines(candidate: Mapping[str, Any], parent: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """The lines of the candidate's `provenance.effect_rescale` that its parent does not hold.
 
@@ -1537,15 +1669,21 @@ def rescale_lines(candidate: Mapping[str, Any], parent: Mapping[str, Any]) -> li
     new = lines[len(held):]
     problems = [f"provenance.{RESCALE_RECORD} line {len(held) + i}: {p}"
                 for i, line in enumerate(new) for p in _rescale_line_problems(line)]
+    problems = problems or _chain_problems(held, new)
     if problems:
         raise CorrectionReviewRefused("; ".join(problems[:10]))
     return new
 
 
+#: What a table's row states that its line carries as stated, by the one name both use.
+_STATED_KEYS: tuple[str, ...] = (SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N, NUMERIC_ARGUMENT, BEYOND_TOLERANCE,
+                                 SAMPLE_SIZE_EVIDENCE, FOLLOWS)
+
+
 def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str, Mapping[str, str]]) -> list[str]:
     """Where the engine's new lines and the accepted table disagree: the ids, and each line's basis, target
-    scale, counts, source and reason, the `source_unit` and `stored_n_evidence` it stated and the `n` it typed.
-    A blank count in the table is the one the release already held."""
+    scale, counts, source and reason, and everything it stated in an optional column. A blank count, sample size or
+    kind in the table is the one the release already held."""
     named = Counter(str(line["analysis_id"]) for line in lines)
     found = [f"the engine's record names {aid} {n} times in one run" for aid, n in sorted(named.items()) if n > 1]
     extra, absent = sorted(set(named) - set(table)), sorted(set(table) - set(named))
@@ -1565,10 +1703,17 @@ def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str
             "n_controls": (after["n_controls"], row["n_controls"] or line["from"]["n_controls"]),
             "source": (line["source"], row["source"]),
             "reason": (line["reason"], row["reason"]),
-            SOURCE_UNIT: (line.get(SOURCE_UNIT, ""), row.get(SOURCE_UNIT, "")),
-            STORED_N_EVIDENCE: (line.get(STORED_N_EVIDENCE, ""), row.get(STORED_N_EVIDENCE, "")),
-            TYPED_N: (line.get(TYPED_N, ""), row.get(TYPED_N, "")),
+            **{key: (line.get(key, ""), row.get(key, "")) for key in _STATED_KEYS},
+            SAMPLE_SIZE: (after.get(SAMPLE_SIZE, ""), row.get(SAMPLE_SIZE, "")),
         }
+        if line["basis"] == "undo_estimate":
+            expected[SD_TO_UNDO] = (line["from"]["original_sd"], row.get(SD_TO_UNDO, ""))
+        elif row.get(SD_TO_UNDO):
+            expected[SD_TO_UNDO] = ("", row[SD_TO_UNDO])
+        if row.get(SAMPLE_SIZE_KIND) or line["basis"] in ("undo_estimate", "sample_size_only"):
+            # Another basis may change the kind itself, as a log odds one makes it case_control.
+            expected[SAMPLE_SIZE_KIND] = (after[SAMPLE_SIZE_KIND],
+                                          row.get(SAMPLE_SIZE_KIND) or line["from"][SAMPLE_SIZE_KIND])
         found += [f"{aid}: the engine's record has {field} {recorded!r}, the accepted table {accepted!r}"
                   for field, (recorded, accepted) in expected.items() if recorded != accepted]
     return found
@@ -1704,7 +1849,8 @@ def rescale_row_errors(parent: PhysicalTable, candidate: PhysicalTable, review: 
 
     The header is the parent's, with any scale column it lacked appended in the engine's order, as
     the engine appends a column (engine `model.analyses.write_analysis_columns`). A rescaled row's
-    scale columns are its line's `to`, after a `from` that is the parent's; every other cell, and
+    scale columns, and its sample size where its line records one, are the line's `to`, after a
+    `from` that is the parent's; every other cell, and
     every cell of every other Analysis, is the parent's, and an appended column is blank there.
     """
     (parent_header, parent_rows), (header, rows) = parent, candidate
@@ -1721,7 +1867,7 @@ def rescale_row_errors(parent: PhysicalTable, candidate: PhysicalTable, review: 
         before, after, line = parent_rows[aid], rows[aid], review.lines.get(aid)
         for column in header:
             held = before.get(column, "") or ""
-            if line is not None and column in EFFECT_SCALE_COLUMNS:
+            if line is not None and column in line["from"]:
                 if held != line["from"][column]:
                     found.append(f"{aid}'s {column} is {held!r} in the parent, but the engine's record says it "
                                  f"was {line['from'][column]!r}")
@@ -1730,7 +1876,8 @@ def rescale_row_errors(parent: PhysicalTable, candidate: PhysicalTable, review: 
                 wanted = held
             if (after.get(column, "") or "") != wanted:
                 found.append(f"{aid}'s {column} is {after.get(column)!r} in the candidate, not {wanted!r}: an "
-                             f"effect-scale correction changes only the scale columns of the Analyses it names")
+                             f"effect-scale correction changes only the scale columns, and the sample size where it "
+                             "records one, of the Analyses it names")
     return found
 
 
@@ -2321,7 +2468,7 @@ def carried_exclusions(record: Mapping[str, Any] | None) -> tuple[UnrecordedExcl
 def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes]:
     """The bundle's `analyses.tsv` bytes as they are, and with each rescaled Analysis's scale columns corrected.
 
-    Only the scale columns the bundle carries change; its header never does (a column only the
+    Only the scale columns the bundle carries, and the sample size a line records, change; its header never does (a column only the
     engine writes, `original_sd_dispersion`, stays the Store's). Each cell must be the parent's
     value (`from`), and becomes the corrected one (`to`), or already be the corrected one: rows
     written before a run that stopped short of its marker, or by hand. Any other value means the
@@ -2333,7 +2480,7 @@ def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes
     endings = ["\r" if record.endswith("\r") else "" for record in records]
     records = [record[: len(record) - len(end)] for record, end in zip(records, endings)]
     header = records[0].split("\t")
-    at = {column: header.index(column) for column in EFFECT_SCALE_COLUMNS if column in header}
+    at = {column: header.index(column) for column in (*EFFECT_SCALE_COLUMNS, *N_COLUMNS) if column in header}
     if "analysis_id" not in header:
         raise CorrectionReviewRefused(f"{b.analyses_path} has no analysis_id column")
     at_id = header.index("analysis_id")
@@ -2349,7 +2496,7 @@ def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes
         if line is None or (at_excluded is not None and fields[at_excluded].strip().lower() in {"true", "1", "yes"}):
             continue
         seen.add(aid)
-        for column, index in at.items():
+        for column, index in ((c, i) for c, i in at.items() if c in line["from"]):
             held, was, now = fields[index], line["from"][column], line["to"][column]
             if held == now:
                 continue
@@ -2376,6 +2523,8 @@ __all__ = [
     "rescale_table", "rescale_writes", "rescaled_bundle_text", "rescaled_columns", "review_rescale",
     "DIVIDE_SD_METHOD", "DIVIDE_SD_WORDS", "IMPLIED_SD", "SOURCE_UNIT", "divided_erratum_errors",
     "CORRECT_SD_METHOD", "FREQUENCY_BANDS", "FREQUENCY_PANEL", "IMPLIED_ALL", "IMPLIED_AT", "IMPLIED_BY_FREQUENCY",
-    "PANEL_SD_METHOD", "RESCALE_TABLE_HEADERS", "STORED_N_EVIDENCE", "TYPED_N",
+    "PANEL_SD_METHOD", "RESCALE_OPTIONAL_COLUMNS", "STORED_N_EVIDENCE", "TYPED_N",
+    "ESTIMATED_SD_METHODS", "N_COLUMNS", "NUMERIC_ARGUMENT", "BEYOND_TOLERANCE", "FOLLOWS", "SAMPLE_SIZE",
+    "SAMPLE_SIZE_EVIDENCE", "SD_TO_UNDO",
     "RESIDUAL_READ_BACK_RTOL", "read_back_rtol",
 ]
