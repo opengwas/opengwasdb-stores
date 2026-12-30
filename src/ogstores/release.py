@@ -86,6 +86,7 @@ from ogstores import (
     runtime,
     staged_publication,
 )
+from ogstores.plan import BUILD_PHASE, REGISTER_STEPS
 from ogstores.plan import plan as plan_steps
 
 SNAKEFILE: Path = paths.REPO_ROOT / "workflow" / "Snakefile"
@@ -576,13 +577,18 @@ def publication_outputs(marker: dict, store_id: str, root: Path) -> list[Path]:
     leaves (#195). For an addition of post steps in place, every record its
     register lists too (ADR 0044): a step now follows an added one, so its
     recorded inputs changed, and Snakemake's `input` trigger would reschedule
-    it. For a release completed again too, whose recipe may name other references.
+    it. For a release completed again too, whose recipe may name other references,
+    with its build phase's when that was run again from source.
     """
     register_step = register.publication_register_step(marker)
     outputs = [paths.record_path(store_id, register_step, root=root)]
     record = marker.get("register_record") or {}
     if post_additions.BLOCK in record or amendment.RECOMPLETION_BLOCK in record:
         outputs += [Path(str(p)) for p in record.get("inputs") or []]
+    if (record.get(amendment.RECOMPLETION_BLOCK) or {}).get(amendment.REBUILT_FROM_SOURCE):
+        # Its build phase's records are new too, registered before the marker was written.
+        build_p = paths.record_path(store_id, REGISTER_STEPS[BUILD_PHASE], root=root)
+        outputs += [build_p, *(Path(str(p)) for p in (run.read_record(build_p) or {}).get("inputs") or [])]
     return outputs
 
 

@@ -433,3 +433,34 @@ the same r2: 0.906 without the tags and 0.907 with them scattered, 0.840 and
 **Not covered.** A Ragged release is rebuilt. A release changed after its
 completion, by an Increment (ADR 0045), a correction or a rewrite (ADR 0043),
 is refused, because its records hold a history this route would drop.
+
+## Amendment: the observed data may be built again from source in the same private root (opengwas/opengwasdb#367)
+
+**Status: proposed.** The owner approved rebuilding and publishing OGS-00032 and OGS-00033 on 30 December 2026;
+this route is how those rebuilds are made. The route itself has not been put to the owner.
+
+A repair to a source reader changes the observed associations, so the amendment
+for stores#665 cannot stand for it. A forced release can, but it publishes the
+Observed-Only Store before completing it, so readers lose every imputed
+association for as long as completion takes, and what is published is seen only
+afterwards.
+
+1. **`pixi run recomplete <id> --from-source`** runs the recipe's planned build
+   phase in the private root in place of the extraction. The rest is that
+   amendment's: the completion phase, the checks, the swap and the archive.
+   The live completed release serves until the swap.
+2. **`--hold` stops before publishing**, once every record and the new Store's
+   identity have been held to the plan, and prints where the Store is. It can
+   then be compared with the live one. The same command without `--hold`
+   publishes exactly that Store.
+3. **Both phases' records are replaced**, the build phase's register record
+   with them, and the replaced ones go to the archive. That register record
+   names no published Store: the Observed-Only one never was. The build
+   manifest and the Admission record move beside the published Store, and the
+   replaced Admission record goes to the archive too.
+4. **The `recompletion` block says `rebuilt_from_source: true`**, and its
+   `build_release_id` is its `observed_release_id`.
+5. **It refuses what the extraction route refuses**, a release changed since
+   its completion included, except a recipe that describes other observed
+   data. It also refuses a build that reads a carried Column Map or recorded
+   regions, which it does not stage.

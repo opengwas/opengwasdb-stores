@@ -109,6 +109,16 @@ if "--help" not in args and command in ("complete-dense", "complete-dense-resume
     sys.exit(0)
 if "--help" in args:
     sys.exit(0)
+if command == "build-hybrid":
+    dest, release = Path(args[1]), args[args.index("--release-id") + 1]
+    if os.environ.get("FAKE_FAIL") == command:
+        dest.mkdir()
+        sys.exit("fake engine: build failed")
+    assert Path(args[0]).is_file(), "the build reads its manifest"
+    store(dest, "OGS-00042", release, "observed", completion_state="observed_only")
+    store(dest / "dense", "OGS-00042-dense", release, "observed")
+    print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.4.0"}))
+    sys.exit(0)
 '''
 
 
@@ -204,6 +214,14 @@ class RecompleteCase(unittest.TestCase):
                 "validation": (self.b.root / "validation.yaml").read_bytes(),
                 "beside": sorted(p.name for p in store_dir.iterdir() if p.name not in ("work", "tmp"))}
 
+    def snakemake(self, *options: str) -> str:
+        """A Snakemake run of the release in the checkout's own working directory, with its default triggers."""
+        ran = subprocess.run(
+            [sys.executable, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), *options,
+             "--config", f"registry_root={self.registry}", f"artifact_root={self.artifacts}", "--", STORE_ID],
+            cwd=self.td / "snakemake", capture_output=True, text=True, timeout=600)
+        return ran.stdout + ran.stderr
+
     def info(self, store: Path) -> dict[str, Any]:
         return json.loads((store / "info.json").read_text(encoding="utf-8"))
 
@@ -266,14 +284,6 @@ class DenseTest(RecompleteCase):
         changed = self.recipe("new-panel", revision=2, **{"chunk-size": "7"})
         self.assertNotEqual(amendment.published_store_changes(changed, self.artifacts), [])
         self.assertNotEqual(amendment.published_store_changes(self.recipe("new-panel", revision=3), self.artifacts), [])
-
-    def snakemake(self, *options: str) -> str:
-        """A Snakemake run of the release in the checkout's own working directory, with its default triggers."""
-        ran = subprocess.run(
-            [sys.executable, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), *options,
-             "--config", f"registry_root={self.registry}", f"artifact_root={self.artifacts}", "--", STORE_ID],
-            cwd=self.td / "snakemake", capture_output=True, text=True, timeout=600)
-        return ran.stdout + ran.stderr
 
     def test_snakemake_schedules_nothing_afterwards_though_it_ran_the_first_completion(self) -> None:
         """Its metadata holds the replaced Clumps' LD Store as an input, which its `input` trigger compares."""
@@ -485,6 +495,95 @@ class RefusalTest(RecompleteCase):
     def test_a_leftover_snapshot(self) -> None:
         paths.partial_store_path(STORE_ID, root=self.artifacts).mkdir()
         self.assert_refused(".partial")
+
+
+class FromSourceTest(RecompleteCase):
+    """The observed data built again from the study files, in the private root (opengwas/opengwasdb#367)."""
+
+    LAYOUT = "hybrid"
+
+    def go(self, **options: Any) -> dict[str, Any] | None:
+        return super().go(from_source=True, **options)
+
+    def test_a_held_rebuild_is_published_by_the_same_command_with_new_records_for_both_phases(self) -> None:
+        self.b = self.recipe("new-panel", revision=2, **{"chunk-size": "7"})  # another build, which extraction refuses
+        old_admission = paths.admission_record_path(STORE_ID, root=self.artifacts)
+        identity.write_tree(old_admission, {"counts": b"old"})
+        before = self.published()
+
+        self.assertIsNone(self.go(hold=True))
+
+        self.assertEqual(self.published(), before)
+        self.assertIn("held at", self.out)
+        self.assertNotIn("extract-observed", self.calls())
+        self.assertEqual(self.calls()[0], "build-hybrid")
+        identity.write_tree(paths.admission_record_path(STORE_ID, root=self.private), {"counts": b"new"})
+        calls = self.calls()
+
+        validation = self.go()
+
+        assert validation is not None
+        self.assertEqual(self.calls(), calls, "the finished steps are not run again")
+        self.assertEqual(self.info(self.live)["release_id"], NEW)
+        self.assertIn(f"{STORE_ID}-r2", self.record("build")["planned_argv"])
+        self.assertIn("--chunk-size", self.record("build")["planned_argv"])
+        self.assertIsNone(self.record("register")["published_store"])
+        self.assertEqual(validation[recomplete.BLOCK], {
+            "source_release_id": OLD, "observed_release_id": f"{STORE_ID}-r2",
+            "build_release_id": f"{STORE_ID}-r2", amendment.REBUILT_FROM_SOURCE: True})
+        archive = Path(validation["replaced"]["archive"])
+        self.assertEqual((old_admission / "counts").read_bytes(), b"new")
+        self.assertEqual((archive / old_admission.name / "counts").read_bytes(), b"old")
+        self.assertIn(STORE_ID, json.loads((archive / "records" / "build.json").read_text())["planned_argv"])
+        self.assertFalse(self.private.exists())
+        # The recipe then has nothing left to do, and another build is still a change.
+        b = bundle.load(STORE_ID, registry_root=self.registry)
+        self.assertEqual(amendment.published_store_changes(b, self.artifacts), [])
+        self.assertIsNone(self.go())
+        self.assertIn("nothing to do", self.out)
+        self.assertNotEqual(
+            amendment.published_store_changes(self.recipe("new-panel", revision=2), self.artifacts), [])
+
+    def test_a_stopped_build_starts_again_and_a_stopped_completion_resumes(self) -> None:
+        before = self.published()
+        with self.assertRaises(run.StepExecutionError):
+            super().go(from_source=True, env={"FAKE_FAIL": "build-hybrid"})
+        with self.assertRaises(run.StepExecutionError):
+            super().go(from_source=True, env={"FAKE_INTERRUPT": "complete-hybrid"})
+        self.assertEqual(self.published(), before)
+
+        self.go()
+
+        self.assertEqual([c for c in self.calls() if c.startswith(("build", "complete"))],
+                         ["build-hybrid", "build-hybrid", "complete-hybrid", "complete-hybrid-resume"])
+
+    def test_a_run_killed_after_the_swap_leaves_the_build_files_to_the_next_call(self) -> None:
+        self.go(hold=True)
+        identity.write_tree(paths.admission_record_path(STORE_ID, root=self.private), {"counts": b"new"})
+        with mock.patch.object(recomplete, "_settle_build_files", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.go()
+        self.assertEqual(self.info(self.live)["release_id"], NEW)
+
+        self.assertIsNone(self.go())
+
+        self.assertEqual((paths.admission_record_path(STORE_ID, root=self.artifacts) / "counts").read_bytes(), b"new")
+        self.assertFalse(self.private.exists())
+
+    def test_snakemake_schedules_nothing_afterwards_though_it_ran_the_first_build(self) -> None:
+        aside = self.live.rename(self.td / "aside")
+        self.snakemake("--cores", "1", "--touch", "--forceall")
+        aside.rename(self.live)
+        self.assertIn("Nothing to be done", self.snakemake("--dry-run"))
+
+        self.go()
+
+        self.assertIn("Nothing to be done", self.snakemake("--dry-run"))
+
+    def test_an_attempt_from_the_live_store_is_not_continued_from_source(self) -> None:
+        with self.assertRaises(run.StepExecutionError):
+            super().go(env={"FAKE_INTERRUPT": "complete-hybrid"})
+        self.assert_refused("another steps", written=True)
 
 
 class HybridTest(DenseTest):

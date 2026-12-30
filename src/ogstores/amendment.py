@@ -480,6 +480,8 @@ def _not_imputed_addition(
 
 #: The completion register record's block for a release completed again (`ogstores.recomplete`).
 RECOMPLETION_BLOCK: str = "recompletion"
+#: Its key that says the observed data was built again from the study files, not extracted.
+REBUILT_FROM_SOURCE: str = "rebuilt_from_source"
 _RELEASE_ID_FLAG = "--release-id"
 
 
