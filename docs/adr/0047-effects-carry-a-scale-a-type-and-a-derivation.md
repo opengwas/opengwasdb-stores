@@ -7,8 +7,14 @@ agreed to three separate fields, to `log_or` without case counts, and to correct
 already per SD before the fields are built. They also ruled that no analysis leaves a study out by
 default: it needs to be clear, not dropped.
 
-Nothing here is implemented yet. The fields need changes to opengwasdb, the query library, the API
-and the R package, each with its own decision record where it changes a contract.
+The fields are implemented in opengwasdb (v0.54.0 to v0.56.0, its ADR 0128 and ADR 0122 decisions 35
+to 38), in ogquery v0.25.0 and in this registry. The API and the R package still need them. The owner
+accepted the table of studies to correct the same day. A check afterwards took out two studies that were
+already right (GCST90267292, GCST90267293) and added five that an earlier erratum lists as wrong
+(GCST007406, GCST90012105, GCST90104343, GCST90104345, GCST90566695). It is in each Store's bundle:
+`stores/OGS-00011/corrections/relabel-ogs-00011.tsv` (197) and
+`stores/OGS-00033/corrections/relabel-ogs-00033.tsv` (20). It supersedes the counts under "Studies
+affected". It is not published yet.
 
 Extends [ADR 0046](0046-shared-hybrids-take-analyses-from-several-source-collections.md) §10, on
 correcting a wrong effect scale in place. Issues:

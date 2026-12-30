@@ -542,6 +542,60 @@ class TestTheFold(IncrementTestCase):
         self.assertEqual(self.errors(), [])
 
 
+class TestColumnsAtTheirFirstUse(IncrementTestCase):
+    """OGS-00009's bundle predates the reader, assembly and floor columns its new rows need (#647)."""
+
+    BROUGHT = ("source_reader_capability", "source_assembly", "maf_threshold", "eaf_source")
+
+    def dense_bundle(self) -> Path:
+        old = {"source_genome_build": "GRCh37"}
+        root = write_hybrid_bundle(self.registry, layout="dense", rows=[{**row("A1"), **old}, {**row("A2"), **old}])
+        dense_validation(root)
+        build = yaml.safe_load((root / "build.yaml").read_text())
+        build["build"]["options"] = {"source-reader-capability": "opengwasdb.gwas-vcf", "source-assembly": "hg19"}
+        (root / "build.yaml").write_text(yaml.safe_dump(build))
+        return root
+
+    def ssf(self, analysis_id: str, **changes: str) -> dict[str, str]:
+        return {**row(analysis_id), "source_reader_capability": "opengwasdb.gwas-ssf", "source_assembly": "hg38",
+                "maf_threshold": "0.02", "eaf_source": "", **changes}
+
+    def test_the_fold_gives_older_rows_each_columns_default(self) -> None:
+        root = self.dense_bundle()
+        write_increment(root, rows=[self.ssf("N1")], columns=(*COLUMNS, *self.BROUGHT))
+        self.assertEqual(self.errors(), [])
+
+        lines = [line.split("\t") for line in increment.fold(self.load(), 1)["analyses.tsv"].splitlines()]
+
+        self.assertEqual(tuple(lines[0]), (*COLUMNS, *self.BROUGHT))
+        self.assertEqual([r[len(COLUMNS):] for r in lines[1:]],
+                         [["", "", "NaN", ""], ["", "", "NaN", ""], ["opengwasdb.gwas-ssf", "hg38", "0.02", ""]])
+
+    def test_a_published_increment_older_than_the_columns_still_matches_its_fold(self) -> None:
+        columns = (*COLUMNS, *self.BROUGHT)
+        before = write_hybrid_bundle(self.registry)
+        accept(write_increment(before, rows=[row("N0")]))
+        publish(before, 1, self.artifacts)
+        accept(write_increment(before, 2, rows=[self.ssf("N1")], columns=columns))
+        publish(before, 2, self.artifacts)
+        self.assertEqual(self.errors(), [])
+
+    def test_a_column_out_of_order_or_not_optional_is_refused(self) -> None:
+        for brought in (("maf_threshold", "source_assembly"), ("source_assembly", "tissue")):
+            with self.subTest(brought=brought):
+                shutil.rmtree(self.registry / STORE_ID, ignore_errors=True)
+                write_increment(self.dense_bundle(), rows=[self.ssf("N1")], columns=(*COLUMNS, *brought))
+                self.assert_refused("columns are not the bundle's columns")
+
+    def test_a_row_read_on_another_assembly_than_its_files_is_refused(self) -> None:
+        for changes in ({"source_assembly": ""}, {"source_genome_build": "GRCh37"}):
+            with self.subTest(changes=changes):
+                shutil.rmtree(self.registry / STORE_ID, ignore_errors=True)
+                write_increment(self.dense_bundle(), rows=[self.ssf("N1", **changes)],
+                                columns=(*COLUMNS, *self.BROUGHT))
+                self.assert_refused("its `source_assembly` must name its file's assembly")
+
+
 class TestTheFoldRebindsTheNotImputedTable(IncrementTestCase):
     """An accepted drop of a named Analysis leaves the active not-imputed table in the same fold (ADR 0045 §2, #618).
 
