@@ -146,7 +146,8 @@ def write_hybrid_bundle(registry: Path, *, store_id: str = STORE_ID, status: str
     }
     build: dict[str, Any] = {
         "store_id": store_id, "layout": layout, "completion_state": "reference_completed",
-        "build": {"command": "build-hybrid" if layout == "hybrid" else "build-dense-vcf", "options": {}},
+        "build": {"command": "build-hybrid" if layout == "hybrid" else "build-dense-vcf",
+                  "options": {"source-assembly": "hg38"}},
         "complete": {"command": "complete-hybrid" if layout == "hybrid" else "complete-dense",
                      "options": {"ld-panel": "/data/ld", "ancestry": "EUR"}},
         "post": {"top_hits": False, "rho": False, "overview": True, "validate": True},
@@ -547,12 +548,13 @@ class TestColumnsAtTheirFirstUse(IncrementTestCase):
 
     BROUGHT = ("source_reader_capability", "source_assembly", "maf_threshold", "eaf_source")
 
-    def dense_bundle(self) -> Path:
+    def dense_bundle(self, assembly: dict[str, str] | None = None) -> Path:
         old = {"source_genome_build": "GRCh37"}
         root = write_hybrid_bundle(self.registry, layout="dense", rows=[{**row("A1"), **old}, {**row("A2"), **old}])
         dense_validation(root)
         build = yaml.safe_load((root / "build.yaml").read_text())
-        build["build"]["options"] = {"source-reader-capability": "opengwasdb.gwas-vcf", "source-assembly": "hg19"}
+        build["build"]["options"] = {"source-reader-capability": "opengwasdb.gwas-vcf",
+                                     **({"source-assembly": "hg19"} if assembly is None else assembly)}
         (root / "build.yaml").write_text(yaml.safe_dump(build))
         return root
 
@@ -594,6 +596,42 @@ class TestColumnsAtTheirFirstUse(IncrementTestCase):
                 write_increment(self.dense_bundle(), rows=[self.ssf("N1", **changes)],
                                 columns=(*COLUMNS, *self.BROUGHT))
                 self.assert_refused("its `source_assembly` must name its file's assembly")
+
+    def test_the_assembly_is_the_one_the_build_takes_however_the_recipe_spells_it(self) -> None:
+        for recipe in ({"--source-assembly": "hg19"}, {}):  # the engine's own default is hg19
+            with self.subTest(recipe=recipe):
+                shutil.rmtree(self.registry / STORE_ID, ignore_errors=True)
+                write_increment(self.dense_bundle(recipe), rows=[self.ssf("N1", source_assembly="")],
+                                columns=(*COLUMNS, *self.BROUGHT))
+                self.assert_refused("would be read as hg19")
+
+    def test_a_column_maps_own_build_is_left_to_the_engine(self) -> None:
+        mapped = self.ssf("N1", source_assembly="", source_reader_capability="opengwasdb.column-map")
+        write_increment(self.dense_bundle({}), rows=[mapped], columns=(*COLUMNS, *self.BROUGHT))
+        self.assertFalse([e for e in self.errors() if "would be read as" in e])
+
+    def test_a_replacement_answers_for_a_floor_its_increment_brings(self) -> None:
+        columns = (*COLUMNS, "maf_threshold")
+        for floor, message in (("0.02", "changes whether its maf_threshold filter applies"), ("NaN", None)):
+            with self.subTest(floor=floor):
+                shutil.rmtree(self.registry / STORE_ID, ignore_errors=True)
+                root = write_hybrid_bundle(self.registry)
+                write_increment(root, rows=[repaired("A1", maf_threshold=floor)], columns=columns,
+                                replacements=[{**FAULT, "analysis_ids": ["A1"]}])
+                found = [e for e in self.errors() if "maf_threshold" in e]
+                self.assertEqual(bool(found), message is not None, found)
+                if message:
+                    self.assertIn(message, found[0])
+
+    def test_a_withdrawn_increment_may_have_brought_a_column_no_fold_did(self) -> None:
+        root = write_hybrid_bundle(self.registry)
+        write_increment(root, rows=[{**row("N1"), "eaf_source": ""}], columns=(*COLUMNS, "eaf_source"),
+                        status="withdrawn")
+        accept(write_increment(root, 2, rows=[{**row("N2"), "maf_threshold": "0.02"}],
+                               columns=(*COLUMNS, "maf_threshold")))
+        self.assertEqual(self.errors(), [])
+        publish(root, 2, self.artifacts)
+        self.assertEqual(self.errors(), [])
 
 
 class TestTheFoldRebindsTheNotImputedTable(IncrementTestCase):
