@@ -977,8 +977,8 @@ def increment_changes(
         keep = {k: v for k, v in before.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
         now = {k: v for k, v in after.items() if k != manifest.ANALYSIS_INDEX_COLUMN}
         for column in increment_module.FIRST_USE_COLUMNS - keep.keys():
-            # The increment brings the column (`eaf_source`, or the first drop's reason): a kept row is blank there.
-            if not now.get(column):
+            # The increment brings the column, at its first use: a kept row holds its default there.
+            if now.get(column, "") == increment_module.FIRST_USE_ROW_COLUMNS.get(column, ""):
                 now.pop(column, None)
         if keep != now:
             changes.append(f"{store_id}: increment {name}: kept analysis {analysis_id!r} changed")

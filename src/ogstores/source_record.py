@@ -85,10 +85,6 @@ from ogstores import increment, paths, register, run
 from ogstores.store_info import run_engine_json
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
-#: `source_genome_build` spellings, and the assembly each names.
-GENOME_BUILD_ASSEMBLIES: dict[str, str] = {
-    "grch38": "hg38", "hg38": "hg38", "grch37": "hg19", "hg19": "hg19",
-}
 COMPLETION_SUBSET_PREFIX: str = "completion-indexed-subset-"
 BUILD_SUBSET_PREFIX: str = "indexed-subset-"
 
@@ -214,8 +210,8 @@ def _effective_assembly(store_id: str, root: Path, default: str | None, *, canon
                 f"{store_id}: row {row.get('analysis_id')!r} has a blank source_genome_build, so its effective "
                 f"assembly {effective!r} cannot be confirmed"
             )
-        named = GENOME_BUILD_ASSEMBLIES.get(declared.lower())
-        effective_build = GENOME_BUILD_ASSEMBLIES.get(effective.lower()) if canonical else effective.lower()
+        named = increment.GENOME_BUILD_ASSEMBLIES.get(declared.lower())
+        effective_build = increment.GENOME_BUILD_ASSEMBLIES.get(effective.lower()) if canonical else effective.lower()
         if named is None or named != effective_build:
             raise SourceRecordError(
                 f"{store_id}: row {row.get('analysis_id')!r} has effective assembly {effective!r} but "

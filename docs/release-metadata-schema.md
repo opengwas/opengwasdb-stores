@@ -1218,6 +1218,20 @@ is written by hand to this table and attested by the owner (#619).
 | `variant_reference_sha256`, `reference_panel_sha256` | the owner's attested digests, with explicit null for an input absent from the Build |
 | `ld_panel_digest` | published Completion provenance checked against the recorded panel and ancestry |
 
+**Columns at their first use.** A bundle may predate an optional column that its
+new rows need. The increment then adds it after the bundle's own columns, in this
+order: `source_reader_capability`, `source_assembly`, `source_url`,
+`downloaded_file`, `info_score_threshold`, `imputation_score_column`,
+`imputation_score_kind`, `imputation_score_provenance`, `maf_threshold`,
+`p_value_test`, `eaf_source`. The fold gives every older row what the engine reads
+an absent column as: the literal `NaN` for the two filters, blank for the rest
+(`increment.FIRST_USE_ROW_COLUMNS`). So a bundle built from one kind of file, as
+OGS-00009 was from GRCh37 GWAS-VCF, takes rows in another format or on another
+assembly. `source_assembly` (`hg19` or `hg38`) is what the engine reads a row's
+positions on, else the Build Recipe's `source-assembly`. An admitted row of an open
+increment whose `source_genome_build` names another assembly than that is refused,
+because its positions would be lifted over wrongly.
+
 **A Dense Store's record** also omits `source_assembly`, `variant_reference_sha256` and
 `reference_panel_sha256`, and is refused with any of them: its Increment is placed on the Store's own
 Variant Axis, whatever its sources' assembly (opengwasdb ADR 0125 §5). `dbsnp_inputs` is then the one
@@ -1238,7 +1252,8 @@ covers the attestation bytes, and the record must be a regular file.
 increment to ADR 0045 §4: the declaration's keys, numbering and status; at most
 one open increment, on a validated Reference-Completed Hybrid or 0.4.0 Dense bundle; with the previous
 bundle given, a legal transition for each increment and none removed; at least
-one row in its `analyses.tsv`, in the bundle's columns, passing the bundle's
+one row in its `analyses.tsv`, in the bundle's columns (plus, last, any optional
+columns it is the first to use, below), passing the bundle's
 Analysis and Quality Check rules, with strictly read `exclude_from_build` flags
 and ids new to the bundle and every earlier increment, unless declared as a
 replacement or re-admission; its own `quality_checks.tsv` and `exclusions.tsv` where the
