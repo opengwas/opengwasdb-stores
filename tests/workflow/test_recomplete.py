@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -53,6 +54,7 @@ from ogstores import (
     register,
     release,
     release_identity,
+    resources,
     run,
 )
 from ogstores.plan import plan
@@ -108,6 +110,16 @@ if "--help" not in args and command in ("complete-dense", "complete-dense-resume
     print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.4.0"}))
     sys.exit(0)
 if "--help" in args:
+    sys.exit(0)
+if command == "build-hybrid":
+    dest, release = Path(args[1]), args[args.index("--release-id") + 1]
+    if os.environ.get("FAKE_FAIL") == command:
+        dest.mkdir()
+        sys.exit("fake engine: build failed")
+    assert Path(args[0]).is_file(), "the build reads its manifest"
+    store(dest, "OGS-00042", release, "observed", completion_state="observed_only")
+    store(dest / "dense", "OGS-00042-dense", release, "observed")
+    print(json.dumps({"n_variants": 10, "n_analyses": 1, "format_version": "0.4.0"}))
     sys.exit(0)
 '''
 
@@ -204,6 +216,14 @@ class RecompleteCase(unittest.TestCase):
                 "validation": (self.b.root / "validation.yaml").read_bytes(),
                 "beside": sorted(p.name for p in store_dir.iterdir() if p.name not in ("work", "tmp"))}
 
+    def snakemake(self, *options: str) -> str:
+        """A Snakemake run of the release in the checkout's own working directory, with its default triggers."""
+        ran = subprocess.run(
+            [sys.executable, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), *options,
+             "--config", f"registry_root={self.registry}", f"artifact_root={self.artifacts}", "--", STORE_ID],
+            cwd=self.td / "snakemake", capture_output=True, text=True, timeout=600)
+        return ran.stdout + ran.stderr
+
     def info(self, store: Path) -> dict[str, Any]:
         return json.loads((store / "info.json").read_text(encoding="utf-8"))
 
@@ -211,6 +231,14 @@ class RecompleteCase(unittest.TestCase):
         record = run.read_record(paths.record_path(STORE_ID, name, root=self.artifacts))
         assert record is not None
         return record
+
+    def kill_at(self, boundary: str, **options: bool) -> None:
+        """A run killed as SIGKILL would leave it, at `boundary` (`run.fault_boundary`)."""
+        code = (f"from ogstores.recomplete import recomplete; recomplete({STORE_ID!r}, "
+                f"registry_root={str(self.registry)!r}, artifact_root={str(self.artifacts)!r}, **{options!r})")
+        killed = subprocess.run([sys.executable, "-c", code], env={**os.environ, run.KILL_AT_ENV: boundary},
+                                capture_output=True, text=True, timeout=600)
+        self.assertEqual(killed.returncode, 137, killed.stderr[-2000:])
 
     def assert_refused(self, *phrases: str, written: bool = False, **options: Any) -> None:
         before = self.published()
@@ -266,14 +294,6 @@ class DenseTest(RecompleteCase):
         changed = self.recipe("new-panel", revision=2, **{"chunk-size": "7"})
         self.assertNotEqual(amendment.published_store_changes(changed, self.artifacts), [])
         self.assertNotEqual(amendment.published_store_changes(self.recipe("new-panel", revision=3), self.artifacts), [])
-
-    def snakemake(self, *options: str) -> str:
-        """A Snakemake run of the release in the checkout's own working directory, with its default triggers."""
-        ran = subprocess.run(
-            [sys.executable, "-m", "snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), *options,
-             "--config", f"registry_root={self.registry}", f"artifact_root={self.artifacts}", "--", STORE_ID],
-            cwd=self.td / "snakemake", capture_output=True, text=True, timeout=600)
-        return ran.stdout + ran.stderr
 
     def test_snakemake_schedules_nothing_afterwards_though_it_ran_the_first_completion(self) -> None:
         """Its metadata holds the replaced Clumps' LD Store as an input, which its `input` trigger compares."""
@@ -395,14 +415,6 @@ class DenseTest(RecompleteCase):
         self.assertEqual(self.calls(), calls, "the finished steps are not run again")
         self.assertEqual(self.info(self.live)["release_id"], NEW)
 
-    def kill_at(self, boundary: str) -> None:
-        """A run killed as SIGKILL would leave it, at `boundary` (`run.fault_boundary`)."""
-        code = (f"from ogstores.recomplete import recomplete; recomplete({STORE_ID!r}, "
-                f"registry_root={str(self.registry)!r}, artifact_root={str(self.artifacts)!r})")
-        killed = subprocess.run([sys.executable, "-c", code], env={**os.environ, run.KILL_AT_ENV: boundary},
-                                capture_output=True, text=True, timeout=600)
-        self.assertEqual(killed.returncode, 137, killed.stderr[-2000:])
-
     def test_a_run_killed_while_staging_names_its_remedy_and_then_finishes(self) -> None:
         self.kill_at(recomplete.BOUNDARIES[1])
         partial = paths.partial_store_path(STORE_ID, root=self.artifacts)
@@ -485,6 +497,233 @@ class RefusalTest(RecompleteCase):
     def test_a_leftover_snapshot(self) -> None:
         paths.partial_store_path(STORE_ID, root=self.artifacts).mkdir()
         self.assert_refused(".partial")
+
+
+class FromSourceTest(RecompleteCase):
+    """The observed data built again from the study files, in the private root (opengwas/opengwasdb#367)."""
+
+    LAYOUT = "hybrid"
+
+    def go(self, **options: Any) -> dict[str, Any] | None:
+        return super().go(from_source=True, **options)
+
+    def test_a_held_rebuild_is_published_by_the_same_command_with_new_records_for_both_phases(self) -> None:
+        self.b = self.recipe("new-panel", revision=2, **{"chunk-size": "7"})  # another build, which extraction refuses
+        old_admission = paths.admission_record_path(STORE_ID, root=self.artifacts)
+        identity.write_tree(old_admission, {"counts": b"old"})
+        before = self.published()
+
+        self.assertIsNone(self.go(hold=True))
+
+        self.assertEqual(self.published(), before)
+        self.assertIn("held at", self.out)
+        self.assertNotIn("extract-observed", self.calls())
+        self.assertEqual(self.calls()[0], "build-hybrid")
+        identity.write_tree(paths.admission_record_path(STORE_ID, root=self.private), {"counts": b"new"})
+        calls = self.calls()
+
+        validation = self.go()
+
+        assert validation is not None
+        self.assertEqual(self.calls(), calls, "the finished steps are not run again")
+        self.assertEqual(self.info(self.live)["release_id"], NEW)
+        self.assertIn(f"{STORE_ID}-r2", self.record("build")["planned_argv"])
+        self.assertIn("--chunk-size", self.record("build")["planned_argv"])
+        self.assertIsNone(self.record("register")["published_store"])
+        self.assertEqual(validation[recomplete.BLOCK], {
+            "source_release_id": OLD, "observed_release_id": f"{STORE_ID}-r2",
+            "build_release_id": f"{STORE_ID}-r2", amendment.REBUILT_FROM_SOURCE: True})
+        archive = Path(validation["replaced"]["archive"])
+        self.assertEqual((old_admission / "counts").read_bytes(), b"new")
+        self.assertEqual((archive / old_admission.name / "counts").read_bytes(), b"old")
+        self.assertIn(STORE_ID, json.loads((archive / "records" / "build.json").read_text())["planned_argv"])
+        self.assertFalse(self.private.exists())
+        # The recipe then has nothing left to do, and another build is still a change.
+        b = bundle.load(STORE_ID, registry_root=self.registry)
+        self.assertEqual(amendment.published_store_changes(b, self.artifacts), [])
+        self.assertIsNone(self.go())
+        self.assertIn("nothing to do", self.out)
+        self.assertNotEqual(
+            amendment.published_store_changes(self.recipe("new-panel", revision=2), self.artifacts), [])
+
+    def test_a_stopped_build_starts_again_and_a_stopped_completion_resumes(self) -> None:
+        before = self.published()
+        with self.assertRaises(run.StepExecutionError):
+            super().go(from_source=True, env={"FAKE_FAIL": "build-hybrid"})
+        with self.assertRaises(run.StepExecutionError):
+            super().go(from_source=True, env={"FAKE_INTERRUPT": "complete-hybrid"})
+        self.assertEqual(self.published(), before)
+
+        self.go()
+
+        self.assertEqual([c for c in self.calls() if c.startswith(("build", "complete"))],
+                         ["build-hybrid", "build-hybrid", "complete-hybrid", "complete-hybrid-resume"])
+
+    def test_the_operators_recovery_after_the_swap_puts_the_build_files_in_place(self) -> None:
+        live = paths.admission_record_path(STORE_ID, root=self.artifacts)
+        identity.write_tree(live, {"counts": b"old"})
+        self.go(hold=True)
+        identity.write_tree(paths.admission_record_path(STORE_ID, root=self.private), {"counts": b"new"})
+        manifest_p = paths.build_manifest_path(STORE_ID, root=self.artifacts)
+        manifest_p.write_text("the replaced release's\n", encoding="utf-8")
+        built = paths.build_manifest_path(STORE_ID, root=self.private).read_bytes()
+        self.kill_at("store-published", from_source=True)
+        with self.assertRaisesRegex(recomplete.RecompletionRefused, "--recover-publication"):
+            self.go()
+
+        route = release.Invocation(config={
+            "registry_root": str(self.registry), "artifact_root": str(self.artifacts)})
+        release.recover_publication(route, STORE_ID, self.artifacts)
+
+        self.assertEqual(self.info(self.live)["release_id"], NEW)
+        self.assertEqual((live / "counts").read_bytes(), b"new")
+        self.assertEqual(manifest_p.read_bytes(), built)
+        (archive,) = paths.replaced_dir(STORE_ID, "x", root=self.artifacts).parent.iterdir()
+        self.assertEqual((archive / live.name / "counts").read_bytes(), b"old")
+        self.assertIsNone(self.go())
+        self.assertFalse(self.private.exists())
+
+    def test_another_publication_leaves_a_held_rebuild_s_files_alone(self) -> None:
+        self.go()
+        live = paths.admission_record_path(STORE_ID, root=self.artifacts)
+        identity.write_tree(live, {"counts": b"r2"})
+        manifest_p = paths.build_manifest_path(STORE_ID, root=self.artifacts)
+        built = manifest_p.read_bytes()
+        info = {**self.info(self.live), "format_version": "0.4.0", "completion_state": "reference_completed"}
+        (self.live / "info.json").write_text(json.dumps(info))  # which the fake engine leaves out
+        self.b = self.recipe("new-panel", revision=3)
+        rows = self.b.root / "analyses.tsv"
+        rows.write_text(rows.read_text(encoding="utf-8").replace("/x/a1.vcf.gz", "/x/r3.vcf.gz"), encoding="utf-8")
+        self.go(hold=True)
+        fresh = identity.write_tree(paths.admission_record_path(STORE_ID, root=self.private), {"counts": b"r3"})
+        self.assertNotEqual(paths.build_manifest_path(STORE_ID, root=self.private).read_bytes(), built)
+
+        # As the finish of a Clumps addition to r2 asks, whose record carries r2's `recompletion` block.
+        release.settle_rebuilt_files(STORE_ID, self.artifacts, self.td / "archive", NEW)
+
+        self.assertEqual((live / "counts").read_bytes(), b"r2")
+        self.assertEqual(manifest_p.read_bytes(), built)
+        self.assertEqual((fresh / "counts").read_bytes(), b"r3")
+        self.go()
+        self.assertEqual((live / "counts").read_bytes(), b"r3")
+
+    def test_rows_changed_under_a_published_revision_or_with_none_are_refused(self) -> None:
+        self.b = self.recipe("new-panel", revision=None)
+        self.assert_refused("declares no `release_revision`")
+        self.b = self.recipe("new-panel", revision=2)
+        self.go()
+        rows = self.b.root / "analyses.tsv"
+        rows.write_text(rows.read_text(encoding="utf-8").replace("/x/a1.vcf.gz", "/x/other.vcf.gz"), encoding="utf-8")
+        self.assert_refused("has changed since", written=True)
+
+    def test_a_correction_after_a_rebuild_is_placed_by_the_increments_the_rebuild_holds(self) -> None:
+        published = [mock.Mock(status=status, number=n, document={"published": {"release_id": f"r-{n}"}}, adds_rows=False)
+                     for n, status in ((1, "published"), (2, "published"), (3, "open"))]
+        with mock.patch.object(recomplete.increment, "load", return_value=published):
+            validation = self.go()
+        assert validation is not None
+        self.assertEqual(validation[recomplete.BLOCK][amendment.REBUILT_RELEASES], {NEW: 2})
+        entry = {**self.corrected("sd", release_id="after", replaced=NEW)}
+        for kept, placed in ((validation, [2]), ({}, None)):
+            later = replace(self.b, validation={**kept, bundle.EFFECT_SCALE_HISTORY: [entry]})
+            if placed is None:
+                with self.assertRaisesRegex(recomplete.increment.IncrementError, "is unknown"):
+                    recomplete.increment.correction_placements(later, published)
+            else:
+                _, found = recomplete.increment.correction_placements(later, published)
+                self.assertEqual([count for _, count in found], placed)
+
+    def test_a_held_rebuild_of_other_rows_or_corrections_is_not_published(self) -> None:
+        self.go(hold=True)
+        rows = self.b.root / "analyses.tsv"
+        text = rows.read_text(encoding="utf-8")
+        self.assertEqual(text.count("/x/a1.vcf.gz"), 1)
+        rows.write_text(text.replace("/x/a1.vcf.gz", "/x/repaired.vcf.gz"), encoding="utf-8")
+        self.assert_refused("built from other rows", written=True)
+        rows.write_text(text, encoding="utf-8")
+        (self.b.root / "corrections").mkdir()
+        built_in = self.b.root / recomplete.BUILT_IN_CORRECTION
+        built_in.write_text(json.dumps(self.corrected("sd")), encoding="utf-8")
+        self.assert_refused("another effect_scale_corrections", written=True)
+        built_in.unlink()
+        self.assertIsNotNone(self.go())
+
+    def test_snakemake_schedules_nothing_afterwards_though_it_ran_the_first_build(self) -> None:
+        aside = self.live.rename(self.td / "aside")
+        self.snakemake("--cores", "1", "--touch", "--forceall")
+        aside.rename(self.live)
+        self.assertIn("Nothing to be done", self.snakemake("--dry-run"))
+
+        self.go()
+
+        self.assertIn("Nothing to be done", self.snakemake("--dry-run"))
+
+    def corrected(self, to: str, *, release_id: str = "", replaced: str = OLD) -> dict[str, Any]:
+        """An `effect_scale_corrections` entry that gave a1 the stored scale `to`, from the bundle's table."""
+        table = self.b.root / "corrections" / "table.tsv"
+        table.parent.mkdir(exist_ok=True)
+        table.write_text("analysis_id\nbasis\na1\tundo_sd\n", encoding="utf-8")
+        return {"release_id": release_id, "replaced_release_id": replaced, "erratum": "a1 is corrected.",
+                "table": {"path": "corrections/table.tsv", "sha256": resources.sha256_file(table)},
+                "rescaled": [{"analysis_id": "a1", "basis": "undo_sd", "factor": 2.0,
+                              "to": {"stored_effect_scale": to}}]}
+
+    def test_a_release_changed_since_its_completion_keeps_its_corrections_and_gains_the_one_built_in(self) -> None:
+        register_p = paths.record_path(STORE_ID, "completion-register", root=self.artifacts)
+        record = json.loads(register_p.read_text(encoding="utf-8"))
+        run.write_record_atomically({**record, "correction": {"x": 1}}, register_p)
+        earlier = self.corrected("sd", release_id=OLD, replaced="OGS-00042-before")
+        observed = {"release_id": OLD, "completion_state": "reference_completed"}
+        identity.registered(self.b, observed=observed, effect_scale_corrections=[
+            {**earlier, "rescaled": [{**earlier["rescaled"][0], "to": {"stored_effect_scale": "log_or"}}]}])
+        self.assert_refused("would undo effect-scale corrections", "a1's row has stored_effect_scale='sd'")
+        identity.registered(self.b, observed=observed, effect_scale_corrections=[earlier])
+        built_in = self.b.root / recomplete.BUILT_IN_CORRECTION
+        entry = self.corrected("sd")
+        for wrong, phrase in (
+            ({"replaced_release_id": "OGS-00042-other"}, "not the live"),
+            ({"table": {**entry["table"], "sha256": "0" * 64}}, "not the file it records"),
+            ({"release_id": NEW}, "names a release_id"),
+            ({"rescaled": []}, "rescales nothing"),
+            ({"rescaled": [{**entry["rescaled"][0], "to": {"stored_effect_scale": "log_or"}}]}, "would undo"),
+        ):
+            with self.subTest(phrase):
+                built_in.write_text(json.dumps({**entry, **wrong}), encoding="utf-8")
+                self.assert_refused(phrase)
+        built_in.write_text(json.dumps(entry), encoding="utf-8")
+
+        validation = self.go()
+
+        assert validation is not None
+        written = yaml.safe_load((self.b.root / "validation.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(written["effect_scale_corrections"], [earlier, {**entry, "release_id": NEW}])
+        self.assertNotIn("correction", self.record("completion-register"))
+        self.assertIsNone(self.go())
+        self.assertIn("nothing to do", self.out)
+        # The next release carries both, and does not add the built-in one again.
+        self.b = self.recipe("new-panel", revision=3)
+        info = {**self.info(self.live), "format_version": "0.4.0", "completion_state": "reference_completed"}
+        (self.live / "info.json").write_text(json.dumps(info))  # which the fake engine leaves out
+        validation = self.go()
+        assert validation is not None
+        self.assertEqual(len(validation["effect_scale_corrections"]), 2)
+
+    def test_a_built_in_correction_and_a_rewritten_release_are_refused(self) -> None:
+        built_in = self.b.root / recomplete.BUILT_IN_CORRECTION
+        entry = self.corrected("sd")
+        built_in.write_text(json.dumps(entry), encoding="utf-8")
+        with self.assertRaisesRegex(recomplete.RecompletionRefused, "needs --from-source"):
+            super().go()
+        built_in.unlink()
+        register_p = paths.record_path(STORE_ID, "completion-register", root=self.artifacts)
+        record = json.loads(register_p.read_text(encoding="utf-8"))
+        run.write_record_atomically({**record, "rewrite": {"x": 1}}, register_p)
+        self.assert_refused("rewrite")
+
+    def test_an_attempt_from_the_live_store_is_not_continued_from_source(self) -> None:
+        with self.assertRaises(run.StepExecutionError):
+            super().go(env={"FAKE_INTERRUPT": "complete-hybrid"})
+        self.assert_refused("another steps", written=True)
 
 
 class HybridTest(DenseTest):

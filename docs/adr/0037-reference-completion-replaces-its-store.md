@@ -433,3 +433,48 @@ the same r2: 0.906 without the tags and 0.907 with them scattered, 0.840 and
 **Not covered.** A Ragged release is rebuilt. A release changed after its
 completion, by an Increment (ADR 0045), a correction or a rewrite (ADR 0043),
 is refused, because its records hold a history this route would drop.
+
+## Amendment: the observed data may be built again from source in the same private root (opengwas/opengwasdb#367)
+
+**Status: accepted** by the owner on 30 December 2026
+(https://github.com/opengwas/opengwasdb/issues/367#issuecomment-8237043512).
+
+A repair to a source reader changes the observed associations, so the amendment
+for stores#665 cannot stand for it. A forced release can, but it publishes the
+Observed-Only Store before completing it, so readers lose every imputed
+association for as long as completion takes, and what is published is seen only
+afterwards.
+
+1. **`pixi run recomplete <id> --from-source`** runs the recipe's planned build
+   phase in the private root in place of the extraction. The rest is that
+   amendment's: the completion phase, the checks, the swap and the archive.
+   The live completed release serves until the swap.
+2. **`--hold` stops before publishing**, once every record and the new Store's
+   identity have been held to the plan, and prints where the Store is. It can
+   then be compared with the live one. The same command without `--hold`
+   publishes exactly that Store, and is refused if the rows or the recorded
+   corrections have changed since: the build read the old ones.
+3. **Both phases' records are replaced**, the build phase's register record
+   with them, and the replaced ones go to the archive. That register record
+   names no published Store: the Observed-Only one never was. The build
+   manifest and the Admission record move beside the published Store, and the
+   replaced Admission record goes to the archive too. Whatever finishes the
+   publication moves them, so `release --recover-publication` does after a
+   run killed at the swap. A publication of another release leaves a held
+   rebuild's files where they are.
+4. **The `recompletion` block says `rebuilt_from_source: true`**, and its
+   `build_release_id` is its `observed_release_id`.
+5. **A release changed since its completion can be rebuilt**, by an Increment
+   or an effect-scale correction. As for a forced release (ADR 0045 §1), its
+   rows have every published Increment folded in, and the new records start
+   without them. It is refused unless every recorded effect-scale correction
+   is in the rows, and the new Validation Record keeps
+   `effect_scale_corrections`. A correction the rows apply for the first time
+   is recorded in `corrections/built-in.json`, in that list's shape, and the
+   publication adds it. The block's `rebuilt_releases` says how many
+   Increments each rebuilt release holds, which places a later correction
+   among them. A rewritten release is still refused.
+6. **It refuses what else the extraction route refuses**, except a recipe that
+   describes other observed data. It also refuses a build that reads a carried Column Map or recorded
+   regions, which it does not stage, and a recipe with no `release_revision`,
+   or with rows changed since the revision it names was published.

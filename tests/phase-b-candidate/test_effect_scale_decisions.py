@@ -275,7 +275,7 @@ class EffectScaleDecisionTests(unittest.TestCase):
         self.assertEqual((row["n_cases"], row["n_controls"], row["sample_size"], row["sample_size_kind"]),
                          ("3000", "5000", "8000", "case_control"))
         # The bundle records the copy it reads, which is what lets a forced rebuild of a release that
-        # `rescale-effects` corrected by linear_0_1 through (amendment._rescaled_releases).
+        # `rescale-effects` corrected by linear_0_1 through (amendment.unapplied_corrections).
         root = decided.fixture.registry_root / STORE_ID
         repairs = _read_tsv(root / amendment.SOURCE_REPAIRS_SIDECAR)
         self.assertEqual([(r["analysis_id"], r["repair"], r["sha256"], json.loads(r["parameters"])) for r in repairs],
@@ -286,10 +286,10 @@ class EffectScaleDecisionTests(unittest.TestCase):
             {"analysis_id": "GCST90000004", "basis": "linear_0_1", "factor": 4.0,
              "to": {k: row[k] for k in SCALE_COLUMNS if k in row}}]}]
         (root / "validation.yaml").write_text(yaml.safe_dump(record))
-        self.assertEqual(amendment._rescaled_releases(bundle.load(STORE_ID, registry_root=decided.fixture.registry_root)), [])
+        self.assertEqual(amendment.unapplied_corrections(bundle.load(STORE_ID, registry_root=decided.fixture.registry_root)), [])
         (root / amendment.SOURCE_REPAIRS_SIDECAR).unlink()
         self.assertIn("names no linear_0_1 copy", " ".join(
-            amendment._rescaled_releases(bundle.load(STORE_ID, registry_root=decided.fixture.registry_root))))
+            amendment.unapplied_corrections(bundle.load(STORE_ID, registry_root=decided.fixture.registry_root))))
 
     def test_each_source_repair_keeps_the_decided_scale_and_its_tier(self) -> None:
         cases = (

@@ -1103,7 +1103,7 @@ def _marker_record(marker: Mapping[str, Any], key: str) -> Mapping[str, Any]:
     return record if isinstance(record, Mapping) else {}
 
 
-def _published_release_id(marker: Mapping[str, Any]) -> str:
+def published_release_id(marker: Mapping[str, Any]) -> str:
     """The `release_id` a marker's Validation Record publishes, or a refusal: no id, no publication."""
     observed = _marker_record(marker, "validation_yaml").get("observed")
     rid = observed.get("release_id") if isinstance(observed, Mapping) else None
@@ -1509,7 +1509,7 @@ def complete_publication(
         try:
             release_identity.require_unclaimed(
                 bundle.load(store_id, registry_root=staged_registry), resolved_root,
-                _published_release_id(marker), serving_only=True,
+                published_release_id(marker), serving_only=True,
             )
         except release_identity.ReleaseIdentityError as exc:
             raise stuck(str(exc)) from exc

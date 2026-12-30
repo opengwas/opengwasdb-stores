@@ -1877,6 +1877,14 @@ def rescaled_since(b: Bundle, increments: Sequence[Increment]) -> dict[int, dict
     return overlays
 
 
+def _rebuilt_releases(b: Bundle) -> dict[str, int]:
+    """How many increments were published before each release built again from source (ADR 0037, amended)."""
+    from ogstores import amendment
+
+    block = (b.validation if isinstance(b.validation, Mapping) else {}).get(amendment.RECOMPLETION_BLOCK)
+    return dict((block if isinstance(block, Mapping) else {}).get(amendment.REBUILT_RELEASES) or {})
+
+
 def correction_placements(
     b: Bundle, increments: Sequence[Increment]
 ) -> tuple[list[Increment], list[tuple[Mapping[str, Any], int]]]:
@@ -1887,7 +1895,8 @@ def correction_placements(
     before it, never to a row an increment published after it. Each correction is placed by
     the release it rescaled (`replaced_release_id`): one an increment published
     (`published.release_id`) or was spliced onto (`source_release_id`), or an earlier
-    correction's. Else by the release it published, where an increment was spliced onto
+    correction's, or one built again from source, whose Validation Record says how many
+    preceded it. Else by the release it published, where an increment was spliced onto
     that: a correction before the first increment rescaled the release Phase A built, which
     no increment names. Later corrections come last. With no increment published, every
     correction precedes none. A correction that cannot be placed while increments are
@@ -1912,6 +1921,8 @@ def correction_placements(
             if block.get("release_id"):
                 before[str(block["release_id"])] = count + 1
     placed: list[tuple[Mapping[str, Any], int]] = []
+    for release_id, count in _rebuilt_releases(b).items():
+        before.setdefault(release_id, count)
     for entry in history:
         rescaled_on, published_as = str(entry.get("replaced_release_id")), str(entry.get("release_id"))
         if rescaled_on not in before and published_as in before:
@@ -1919,7 +1930,7 @@ def correction_placements(
         if rescaled_on not in before:
             raise IncrementError(
                 f"the effect-scale correction {entry.get('release_id')!r} rescaled release {rescaled_on!r}, which "
-                "no published increment, the release they were spliced onto, or an earlier correction made, so "
+                "no published increment, the release they were spliced onto, a rebuild or an earlier correction made, so "
                 "which increments' rows it corrected is unknown"
             )
         count = before[rescaled_on]

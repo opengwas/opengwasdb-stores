@@ -480,6 +480,11 @@ def _not_imputed_addition(
 
 #: The completion register record's block for a release completed again (`ogstores.recomplete`).
 RECOMPLETION_BLOCK: str = "recompletion"
+#: Its key that says the observed data was built again from the study files, not extracted.
+REBUILT_FROM_SOURCE: str = "rebuilt_from_source"
+#: Its key that gives, for each release built again from source, how many Increments were published by then: all in
+#: its rows. No Increment names such a release, and a later correction is placed by it (`correction_placements`).
+REBUILT_RELEASES: str = "rebuilt_releases"
 _RELEASE_ID_FLAG = "--release-id"
 
 
@@ -1126,7 +1131,7 @@ def refuse_changed_bundles(
         if loaded.derived_from and parents:
             pending.append(loaded.derived_from)
         if store_id in forced_ids:
-            rescaled += _rescaled_releases(loaded)
+            rescaled += unapplied_corrections(loaded)
         if store_id in forced_ids or not bundle_module.is_buildable(loaded) or not loaded.completes_own_store:
             continue
         if store_id in held_ids:
@@ -1164,7 +1169,7 @@ SOURCE_REPAIRS_SIDECAR = bundle_module.SOURCE_REPAIRS_SIDECAR
 _REPAIRED_BASES = frozenset({"linear_0_1"})
 
 
-def _rescaled_releases(b: Bundle) -> list[str]:
+def unapplied_corrections(b: Bundle) -> list[str]:
     """Each accepted effect-scale correction the bundle's inputs do not apply, named for a refusal.
 
     A rebuild applies a correction when, for every Analysis it rescaled that the bundle still

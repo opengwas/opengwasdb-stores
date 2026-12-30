@@ -86,6 +86,7 @@ from ogstores import (
     runtime,
     staged_publication,
 )
+from ogstores.plan import BUILD_PHASE, REGISTER_STEPS
 from ogstores.plan import plan as plan_steps
 
 SNAKEFILE: Path = paths.REPO_ROOT / "workflow" / "Snakefile"
@@ -576,13 +577,18 @@ def publication_outputs(marker: dict, store_id: str, root: Path) -> list[Path]:
     leaves (#195). For an addition of post steps in place, every record its
     register lists too (ADR 0044): a step now follows an added one, so its
     recorded inputs changed, and Snakemake's `input` trigger would reschedule
-    it. For a release completed again too, whose recipe may name other references.
+    it. For a release completed again too, whose recipe may name other references,
+    with its build phase's when that was run again from source.
     """
     register_step = register.publication_register_step(marker)
     outputs = [paths.record_path(store_id, register_step, root=root)]
     record = marker.get("register_record") or {}
     if post_additions.BLOCK in record or amendment.RECOMPLETION_BLOCK in record:
         outputs += [Path(str(p)) for p in record.get("inputs") or []]
+    if (record.get(amendment.RECOMPLETION_BLOCK) or {}).get(amendment.REBUILT_FROM_SOURCE):
+        # Its build phase's records are new too, registered before the marker was written.
+        build_p = paths.record_path(store_id, REGISTER_STEPS[BUILD_PHASE], root=root)
+        outputs += [build_p, *(Path(str(p)) for p in (run.read_record(build_p) or {}).get("inputs") or [])]
     return outputs
 
 
@@ -604,10 +610,36 @@ def finish_publication(inv: Invocation, store_id: str, root: Path | str, *, by: 
     )
     if marker is None:
         return False
+    if (marker["register_record"].get(amendment.RECOMPLETION_BLOCK) or {}).get(amendment.REBUILT_FROM_SOURCE):
+        settle_rebuilt_files(store_id, Path(root), Path(marker["archive"]), register.published_release_id(marker))
     _cleanup_metadata(inv, publication_outputs(marker, store_id, Path(root)), root=Path(root))
     run.fault_boundary("metadata-cleaned")
     register.remove_publication_marker(store_id, root)
     return True
+
+
+def settle_rebuilt_files(store_id: str, root: Path, archive: Path, release_id: str) -> None:
+    """Move a build from source's manifest and Admission record beside the Store it published (ADR 0037).
+
+    The old Admission record goes to the archive. Each is moved only while it is still in the
+    private root, so a killed publication's next run moves what is left. The private root may
+    hold another rebuild instead, while a later addition or correction of the release this
+    route published last is finished: it is left alone.
+    """
+    from ogstores import recomplete  # which imports this module as it runs
+
+    private = paths.recompletion_root(store_id, root=root)
+    if (run.read_record(private / recomplete.STATE) or {}).get("release_id") != release_id:
+        return
+    fresh = paths.admission_record_path(store_id, root=private)
+    if fresh.exists():
+        live = paths.admission_record_path(store_id, root=root)
+        if live.exists():
+            live.rename(archive / live.name)
+        fresh.rename(live)
+    for of in (paths.build_manifest_path, paths.build_manifest_sidecar_path):
+        if of(store_id, root=private).exists():
+            of(store_id, root=private).replace(of(store_id, root=root))
 
 
 def correction_pending(store_id: str, root: Path | str) -> bool:

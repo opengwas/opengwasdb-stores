@@ -366,6 +366,7 @@ publish-rewrite = { cmd = "python3 -m ogstores.publish_rewrite" }
 # phase, and publication over the live Store, which serves until then. The recipe must declare a
 # new `release_revision`. An interrupted run is resumed by the same command.
 #   pixi run recomplete OGS-00014 [--dry-run | --start-afresh]
+# --from-source builds its observed associations again first; --hold stops before publishing.
 recomplete = { cmd = "python3 -m ogstores.recomplete" }
 # Publish a same-ID correction the owner accepted (#626; ADR 0045, amendment of 17 Dec 2026): the
 # candidate staged beside the published Store, held to the acceptance record by the engine's
