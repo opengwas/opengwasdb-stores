@@ -1,6 +1,6 @@
 # Release Erratum: OGS-00011, an estimated standard deviation undone for 367 studies (#643)
 
-Not published yet. This line is replaced by the release and its date when it is.
+Published on 30 December 2026 at 12:32 UTC as release OGS-00011-s-20261230T121759Z, replacing OGS-00011-s-20261229T223429Z (opengwasdb 0.53.0).
 
 ## What was wrong
 OGS-00011 stores the effects of continuous traits per standard deviation (SD) of the trait. These 367 studies had already published their effects per SD. The build did not know that: it estimated an SD for each from the study's standard errors (SEs), allele frequencies and sample size, and divided the effects by it. So each study's effect sizes (beta) and SEs are too small or too large by one factor. The Z-scores and P-values are right.
