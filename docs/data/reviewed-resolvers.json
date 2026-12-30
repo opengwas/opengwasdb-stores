@@ -94,6 +94,36 @@
         "at": "2026-12-29",
         "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8200399942"
       }
+    },
+    {
+      "builds": [
+        {
+          "opengwasdb_version": "0.14.1",
+          "opengwasdb_resolver_sha256": "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478",
+          "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"
+        },
+        {
+          "opengwasdb_version": "0.53.0",
+          "opengwasdb_resolver_sha256": "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae",
+          "opengwasdb_commit": "b9302b8bd67d2a5e336e5ac903ab4e3ba23e72a7"
+        }
+      ],
+      "reviewed": "opengwasdb 0.53.0 resolves as 0.52.2 does, so the comparison of 0.14.1 with 0.45.0 the owner accepted (the first review here) extends to 0.53.0, and Increments to OGS-00011 may be resolved by 0.53.0. It rests on the code comparison: no Analysis was resolved again under 0.53.0. This review names only the new pair, 0.14.1 and 0.53.0.",
+      "evidence": [
+        "opengwasdb/build/resolve_manifest.py has the same sha256 (0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae) at v0.52.2 (cf662622) and v0.53.0 (b9302b8b).",
+        "opengwasdb/build/, admission/, completion/ and model/ are byte-identical at the two versions. Five files under opengwasdb/ change: `__init__.py` (a comment), `cli/main.py`, `forked_exit.py` (a forked worker gets its own log streams), `splice/add.py` (which correction records a splice carries) and `store/effect_rescale.py`.",
+        "The owner's confirmation: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8220192320."
+      ],
+      "not_covered": [
+        "Everything the review of 0.14.1 against 0.45.0 does not cover.",
+        "Any other build, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
+      ],
+      "recorded": "2026-12-30",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-30",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8220192320"
+      }
     }
   ]
 }
