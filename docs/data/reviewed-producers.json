@@ -3,6 +3,23 @@
   "reviews": [
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
+      "engine_commit": "b9302b8bd67d2a5e336e5ac903ab4e3ba23e72a7",
+      "reviewed": "opengwas/opengwasdb v0.53.0 (b9302b8bd67d2a5e336e5ac903ab4e3ba23e72a7, merged by opengwas/opengwasdb#631) descends from v0.52.2 (cf66262221ea124a8f8cc5e44c97da68782ed39a), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The change since v0.52.2 is `rescale-effects` undoing a build's own SD estimate (#631, ADR 0122), with ogquery moved from 0.23 to 0.24.",
+      "evidence": [
+        "Checked by comparing the code, not by a new independent review of the completion code: opengwasdb/completion/, model/, build/, layouts/, ld/ and admission/ are byte-identical at v0.52.2 and v0.53.0. Five files under opengwasdb/ change: `__init__.py` (a comment), `cli/main.py`, `forked_exit.py` (a forked worker gets its own log streams), `splice/add.py` (which correction records a splice carries) and `store/effect_rescale.py`.",
+        "`rescale-effects` can now correct a recorded `sample_size`, and `completion_reference_n` with it, for an Analysis a reviewed table names. It runs only as a correction of a published release, never in a completion.",
+        "No completion was run under v0.53.0 for this review.",
+        "The owner's confirmation: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8220192320."
+      ],
+      "recorded": "2026-12-30",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-30",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8220192320"
+      }
+    },
+    {
+      "rule": "opengwasdb.completion.reference-n.largest-stored-n",
       "engine_commit": "cf66262221ea124a8f8cc5e44c97da68782ed39a",
       "reviewed": "Confirmed by the owner on 29 December 2026. opengwas/opengwasdb v0.52.2 (cf66262221ea124a8f8cc5e44c97da68782ed39a, merged by opengwas/opengwasdb#628) descends from v0.47.0 (d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N (a Dense or Hybrid Dense Component `n` grid column, or a Ragged `n` plane) has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.47.0 are South Asian panels from Pan-UKB LD (#618), `rescale-effects` at each variant's own N (#619), a bounded exit for forked workers (#621), `extract-observed` (#622, ADR 0126), and the splice of a Dense release with the Increment it takes (#625, #626, #627, #628, ADR 0125).",
       "evidence": [
