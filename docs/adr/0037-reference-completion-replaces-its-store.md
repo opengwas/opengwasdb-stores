@@ -452,12 +452,15 @@ afterwards.
 2. **`--hold` stops before publishing**, once every record and the new Store's
    identity have been held to the plan, and prints where the Store is. It can
    then be compared with the live one. The same command without `--hold`
-   publishes exactly that Store.
+   publishes exactly that Store, and is refused if the rows or the recorded
+   corrections have changed since: the build read the old ones.
 3. **Both phases' records are replaced**, the build phase's register record
    with them, and the replaced ones go to the archive. That register record
    names no published Store: the Observed-Only one never was. The build
    manifest and the Admission record move beside the published Store, and the
-   replaced Admission record goes to the archive too.
+   replaced Admission record goes to the archive too. Whatever finishes the
+   publication moves them, so `release --recover-publication` does after a
+   run killed at the swap.
 4. **The `recompletion` block says `rebuilt_from_source: true`**, and its
    `build_release_id` is its `observed_release_id`.
 5. **A release changed since its completion can be rebuilt**, by an Increment

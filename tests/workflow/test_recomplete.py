@@ -231,6 +231,14 @@ class RecompleteCase(unittest.TestCase):
         assert record is not None
         return record
 
+    def kill_at(self, boundary: str, **options: bool) -> None:
+        """A run killed as SIGKILL would leave it, at `boundary` (`run.fault_boundary`)."""
+        code = (f"from ogstores.recomplete import recomplete; recomplete({STORE_ID!r}, "
+                f"registry_root={str(self.registry)!r}, artifact_root={str(self.artifacts)!r}, **{options!r})")
+        killed = subprocess.run([sys.executable, "-c", code], env={**os.environ, run.KILL_AT_ENV: boundary},
+                                capture_output=True, text=True, timeout=600)
+        self.assertEqual(killed.returncode, 137, killed.stderr[-2000:])
+
     def assert_refused(self, *phrases: str, written: bool = False, **options: Any) -> None:
         before = self.published()
         with self.assertRaises(recomplete.RecompletionRefused) as raised:
@@ -406,14 +414,6 @@ class DenseTest(RecompleteCase):
         self.assertEqual(self.calls(), calls, "the finished steps are not run again")
         self.assertEqual(self.info(self.live)["release_id"], NEW)
 
-    def kill_at(self, boundary: str) -> None:
-        """A run killed as SIGKILL would leave it, at `boundary` (`run.fault_boundary`)."""
-        code = (f"from ogstores.recomplete import recomplete; recomplete({STORE_ID!r}, "
-                f"registry_root={str(self.registry)!r}, artifact_root={str(self.artifacts)!r})")
-        killed = subprocess.run([sys.executable, "-c", code], env={**os.environ, run.KILL_AT_ENV: boundary},
-                                capture_output=True, text=True, timeout=600)
-        self.assertEqual(killed.returncode, 137, killed.stderr[-2000:])
-
     def test_a_run_killed_while_staging_names_its_remedy_and_then_finishes(self) -> None:
         self.kill_at(recomplete.BOUNDARIES[1])
         partial = paths.partial_store_path(STORE_ID, root=self.artifacts)
@@ -558,18 +558,44 @@ class FromSourceTest(RecompleteCase):
         self.assertEqual([c for c in self.calls() if c.startswith(("build", "complete"))],
                          ["build-hybrid", "build-hybrid", "complete-hybrid", "complete-hybrid-resume"])
 
-    def test_a_run_killed_after_the_swap_leaves_the_build_files_to_the_next_call(self) -> None:
+    def test_the_operators_recovery_after_the_swap_puts_the_build_files_in_place(self) -> None:
+        live = paths.admission_record_path(STORE_ID, root=self.artifacts)
+        identity.write_tree(live, {"counts": b"old"})
         self.go(hold=True)
         identity.write_tree(paths.admission_record_path(STORE_ID, root=self.private), {"counts": b"new"})
-        with mock.patch.object(recomplete, "_settle_build_files", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.go()
+        manifest_p = paths.build_manifest_path(STORE_ID, root=self.artifacts)
+        manifest_p.write_text("the replaced release's\n", encoding="utf-8")
+        built = paths.build_manifest_path(STORE_ID, root=self.private).read_bytes()
+        self.kill_at("store-published", from_source=True)
+        with self.assertRaisesRegex(recomplete.RecompletionRefused, "--recover-publication"):
+            self.go()
+
+        route = release.Invocation(config={
+            "registry_root": str(self.registry), "artifact_root": str(self.artifacts)})
+        release.recover_publication(route, STORE_ID, self.artifacts)
+
         self.assertEqual(self.info(self.live)["release_id"], NEW)
-
+        self.assertEqual((live / "counts").read_bytes(), b"new")
+        self.assertEqual(manifest_p.read_bytes(), built)
+        (archive,) = paths.replaced_dir(STORE_ID, "x", root=self.artifacts).parent.iterdir()
+        self.assertEqual((archive / live.name / "counts").read_bytes(), b"old")
         self.assertIsNone(self.go())
-
-        self.assertEqual((paths.admission_record_path(STORE_ID, root=self.artifacts) / "counts").read_bytes(), b"new")
         self.assertFalse(self.private.exists())
+
+    def test_a_held_rebuild_of_other_rows_or_corrections_is_not_published(self) -> None:
+        self.go(hold=True)
+        rows = self.b.root / "analyses.tsv"
+        text = rows.read_text(encoding="utf-8")
+        self.assertEqual(text.count("/x/a1.vcf.gz"), 1)
+        rows.write_text(text.replace("/x/a1.vcf.gz", "/x/repaired.vcf.gz"), encoding="utf-8")
+        self.assert_refused("built from other rows", written=True)
+        rows.write_text(text, encoding="utf-8")
+        (self.b.root / "corrections").mkdir()
+        built_in = self.b.root / recomplete.BUILT_IN_CORRECTION
+        built_in.write_text(json.dumps(self.corrected("sd")), encoding="utf-8")
+        self.assert_refused("another effect_scale_corrections", written=True)
+        built_in.unlink()
+        self.assertIsNotNone(self.go())
 
     def test_snakemake_schedules_nothing_afterwards_though_it_ran_the_first_build(self) -> None:
         aside = self.live.rename(self.td / "aside")

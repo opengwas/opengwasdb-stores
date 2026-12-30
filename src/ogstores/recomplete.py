@@ -153,6 +153,7 @@ class _Work:
             "source_fingerprint": self.live["fingerprint"],
             "opengwasdb_rev": self.engine.commit,
             "steps": [[step.name, list(step.argv)] for step in self.steps],
+            **({bundle.EFFECT_SCALE_HISTORY: list(self.correction_history)} if self.correction_history else {}),
         }
 
     def record(self, name: str) -> dict[str, Any] | None:
@@ -319,9 +320,20 @@ def _open_attempt(w: _Work, *, start_afresh: bool) -> None:
             raise RecompletionRefused(
                 f"{w.private} holds an attempt started from another {', '.join(differs)}. "
                 "One attempt is one plan, engine and source release: `--start-afresh` discards it")
+        _refuse_changed_rows(w)
         return
     w.private.mkdir(parents=True)
     run.write_record_atomically(w.state(), state_p)
+
+
+def _refuse_changed_rows(w: _Work) -> None:
+    """Refuse an attempt whose build read other rows than the bundle gives now: no argument names them."""
+    built = paths.build_manifest_path(w.store_id, root=w.private)
+    if w.from_source and built.exists() and not manifest.build_manifest_is_current(
+            w.bundle.analyses_path, built, paths.build_manifest_sidecar_path(w.store_id, root=w.private)):
+        raise RecompletionRefused(
+            f"{w.private} was built from other rows than {w.bundle.analyses_path} now gives: "
+            "`--start-afresh` discards it")
 
 
 def _build(w: _Work) -> None:
@@ -552,24 +564,6 @@ def _register_build(w: _Work, records: Mapping[str, dict[str, Any]]) -> None:
         published_store=None, replaced_archive=None), path)
 
 
-def _settle_build_files(store_id: str, root: Path, archive: Path) -> None:
-    """Move the rebuild's build manifest and Admission record beside the published Store, the old record archived.
-
-    Run once the publication is finished, and again by a later call when a killed run left any:
-    each is moved only while it is still in the private root.
-    """
-    private = paths.recompletion_root(store_id, root=root)
-    fresh = paths.admission_record_path(store_id, root=private)
-    if fresh.exists():
-        live = paths.admission_record_path(store_id, root=root)
-        if live.exists():
-            live.rename(archive / live.name)
-        fresh.rename(live)
-    for of in (paths.build_manifest_path, paths.build_manifest_sidecar_path):
-        if of(store_id, root=private).exists():
-            of(store_id, root=private).replace(of(store_id, root=root))
-
-
 def _registered_steps(w: _Work) -> set[str]:
     """The published build phase's records, which a rebuild replaces."""
     registered = run.read_record(paths.record_path(w.store_id, REGISTER_STEPS[BUILD_PHASE], root=w.root)) or {}
@@ -674,6 +668,8 @@ def recomplete(
     held attempt, or when the recipe's release is already published. Raises `RecompletionRefused`, or
     the failed step's error, with the published release as it was.
     """
+    from ogstores import release  # as in `_publish`
+
     paths.require_valid_store_id(store_id)
     root = Path(artifact_root) if artifact_root is not None else paths.artifact_root()
     b = bundle.load(store_id, registry_root=registry_root)
@@ -687,7 +683,8 @@ def recomplete(
     if published is not None:
         if not dry_run:
             if from_source:
-                _settle_build_files(store_id, root, Path(str(published["replaced_archive"])))
+                # Done already by whichever call finished the publication, unless it was not `release`'s.
+                release.settle_rebuilt_files(store_id, root, Path(str(published["replaced_archive"])))
             shutil.rmtree(private, ignore_errors=True)
         print(f"recomplete: {store_id}'s published release is already the one its recipe plans; nothing to do")
         return None
@@ -709,8 +706,6 @@ def recomplete(
               "The same command without --hold publishes it")
         return None
     validation = _publish(w)
-    if from_source:
-        _settle_build_files(store_id, root, Path(validation["replaced"]["archive"]))
     if verdict_p.is_file():
         verdict_p.replace(paths.work_dir(store_id, root=root) / OBSERVED_VIEW_VERDICT_FILENAME)
     # The published Store holds everything the Observed-Only one did (its Observed-View Check).
