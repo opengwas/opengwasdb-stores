@@ -436,8 +436,8 @@ is refused, because its records hold a history this route would drop.
 
 ## Amendment: the observed data may be built again from source in the same private root (opengwas/opengwasdb#367)
 
-**Status: proposed.** The owner approved rebuilding and publishing OGS-00032 and OGS-00033 on 30 December 2026;
-this route is how those rebuilds are made. The route itself has not been put to the owner.
+**Status: accepted** by the owner on 30 December 2026
+(https://github.com/opengwas/opengwasdb/issues/367#issuecomment-8237043512).
 
 A repair to a source reader changes the observed associations, so the amendment
 for stores#665 cannot stand for it. A forced release can, but it publishes the
