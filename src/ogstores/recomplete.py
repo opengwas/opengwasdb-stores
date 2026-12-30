@@ -59,6 +59,7 @@ from ogstores import (
     amendment,
     bundle,
     engine,
+    increment,
     manifest,
     paths,
     register,
@@ -154,6 +155,8 @@ class _Work:
             "opengwasdb_rev": self.engine.commit,
             "steps": [[step.name, list(step.argv)] for step in self.steps],
             **({bundle.EFFECT_SCALE_HISTORY: list(self.correction_history)} if self.correction_history else {}),
+            **({"release_id": release_identity.phase_release_id(self.bundle, COMPLETION_PHASE)}
+               if self.from_source else {}),
         }
 
     def record(self, name: str) -> dict[str, Any] | None:
@@ -253,9 +256,10 @@ def _kept_observed_data(b: bundle.Bundle, root: Path) -> str:
 
 def _refuse_unstaged_inputs(b: bundle.Bundle) -> None:
     """Refuse a build whose recipe needs a file this route does not stage: a carried Column Map or recorded regions."""
-    if bundle.column_map_binding(b.build) is not None or b.sparse_regions_path is not None:
+    column_map = bundle.column_map_binding(b.build)
+    if (column_map is not None and column_map.file is not None) or b.sparse_regions_path is not None:
         raise RecompletionRefused(
-            f"{b.store_id}'s build reads a Column Map or recorded regions, which this route does not stage: "
+            f"{b.store_id}'s build reads a carried Column Map or recorded regions, which this route does not stage: "
             f"rebuild it with `pixi run release {b.store_id} --config force=1`")
 
 
@@ -274,6 +278,10 @@ def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | Non
     observed_id = release_identity.phase_release_id(b, BUILD_PHASE)
     if from_source:
         _refuse_unstaged_inputs(b)
+        if release_identity.revision(b) is None:
+            raise RecompletionRefused(
+                f"{store_id}'s build.yaml declares no `{release_identity.REVISION_KEY}`: a rebuild of a served release "
+                "takes the next one, and only its operator then finishes an interrupted publication")
     built_as = observed_id if from_source else _kept_observed_data(b, root)
     live = _live(b, root)
     history = _correction_history(b, live, from_source=from_source)
@@ -466,6 +474,14 @@ def _earlier_records(w: _Work) -> dict[str, dict[str, Any]]:
     return {name: record for name, record in found.items() if record is not None}
 
 
+def _rebuilt_releases(w: _Work, release_id: str) -> dict[str, dict[str, int]]:
+    """The replaced record's `REBUILT_RELEASES`, with this release where it is built from source."""
+    earlier = ((w.bundle.validation or {}).get(BLOCK) or {}).get(amendment.REBUILT_RELEASES) or {}
+    published = [inc for inc in increment.load(w.bundle) if inc.status == "published"]
+    found = {**earlier, **({release_id: len(published)} if w.from_source and published else {})}
+    return {amendment.REBUILT_RELEASES: found} if found else {}
+
+
 def _assemble(
     w: _Work, records: Mapping[str, dict[str, Any]], identity: Mapping[str, Any], stamp: str, snapshot: Path,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -495,6 +511,7 @@ def _assemble(
             "observed_release_id": w.observed_release_id,
             "build_release_id": w.build_release_id,
             **({amendment.REBUILT_FROM_SOURCE: True} if w.from_source else {}),
+            **_rebuilt_releases(w, str(identity["release_id"])),
         }},
         carried_validation=(
             {bundle.EFFECT_SCALE_HISTORY: list(w.correction_history)} if w.correction_history else None),
@@ -684,7 +701,14 @@ def recomplete(
         if not dry_run:
             if from_source:
                 # Done already by whichever call finished the publication, unless it was not `release`'s.
-                release.settle_rebuilt_files(store_id, root, Path(str(published["replaced_archive"])))
+                release.settle_rebuilt_files(
+                    store_id, root, Path(str(published["replaced_archive"])), str(bundle.registered_release_id(b)))
+                if not manifest.build_manifest_is_current(
+                        b.analyses_path, paths.build_manifest_path(store_id, root=root),
+                        paths.build_manifest_sidecar_path(store_id, root=root)):
+                    raise RecompletionRefused(
+                        f"{b.analyses_path} has changed since {bundle.registered_release_id(b)} was built from it: "
+                        f"another rebuild declares the next `{release_identity.REVISION_KEY}`")
             shutil.rmtree(private, ignore_errors=True)
         print(f"recomplete: {store_id}'s published release is already the one its recipe plans; nothing to do")
         return None

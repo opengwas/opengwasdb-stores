@@ -611,20 +611,26 @@ def finish_publication(inv: Invocation, store_id: str, root: Path | str, *, by: 
     if marker is None:
         return False
     if (marker["register_record"].get(amendment.RECOMPLETION_BLOCK) or {}).get(amendment.REBUILT_FROM_SOURCE):
-        settle_rebuilt_files(store_id, Path(root), Path(marker["archive"]))
+        settle_rebuilt_files(store_id, Path(root), Path(marker["archive"]), register.published_release_id(marker))
     _cleanup_metadata(inv, publication_outputs(marker, store_id, Path(root)), root=Path(root))
     run.fault_boundary("metadata-cleaned")
     register.remove_publication_marker(store_id, root)
     return True
 
 
-def settle_rebuilt_files(store_id: str, root: Path, archive: Path) -> None:
+def settle_rebuilt_files(store_id: str, root: Path, archive: Path, release_id: str) -> None:
     """Move a build from source's manifest and Admission record beside the Store it published (ADR 0037).
 
     The old Admission record goes to the archive. Each is moved only while it is still in the
-    private root, so a killed publication's next run moves what is left.
+    private root, so a killed publication's next run moves what is left. The private root may
+    hold another rebuild instead, while a later addition or correction of the release this
+    route published last is finished: it is left alone.
     """
+    from ogstores import recomplete  # which imports this module as it runs
+
     private = paths.recompletion_root(store_id, root=root)
+    if (run.read_record(private / recomplete.STATE) or {}).get("release_id") != release_id:
+        return
     fresh = paths.admission_record_path(store_id, root=private)
     if fresh.exists():
         live = paths.admission_record_path(store_id, root=root)

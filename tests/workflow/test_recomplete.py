@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -581,6 +582,56 @@ class FromSourceTest(RecompleteCase):
         self.assertEqual((archive / live.name / "counts").read_bytes(), b"old")
         self.assertIsNone(self.go())
         self.assertFalse(self.private.exists())
+
+    def test_another_publication_leaves_a_held_rebuild_s_files_alone(self) -> None:
+        self.go()
+        live = paths.admission_record_path(STORE_ID, root=self.artifacts)
+        identity.write_tree(live, {"counts": b"r2"})
+        manifest_p = paths.build_manifest_path(STORE_ID, root=self.artifacts)
+        built = manifest_p.read_bytes()
+        info = {**self.info(self.live), "format_version": "0.4.0", "completion_state": "reference_completed"}
+        (self.live / "info.json").write_text(json.dumps(info))  # which the fake engine leaves out
+        self.b = self.recipe("new-panel", revision=3)
+        rows = self.b.root / "analyses.tsv"
+        rows.write_text(rows.read_text(encoding="utf-8").replace("/x/a1.vcf.gz", "/x/r3.vcf.gz"), encoding="utf-8")
+        self.go(hold=True)
+        fresh = identity.write_tree(paths.admission_record_path(STORE_ID, root=self.private), {"counts": b"r3"})
+        self.assertNotEqual(paths.build_manifest_path(STORE_ID, root=self.private).read_bytes(), built)
+
+        # As the finish of a Clumps addition to r2 asks, whose record carries r2's `recompletion` block.
+        release.settle_rebuilt_files(STORE_ID, self.artifacts, self.td / "archive", NEW)
+
+        self.assertEqual((live / "counts").read_bytes(), b"r2")
+        self.assertEqual(manifest_p.read_bytes(), built)
+        self.assertEqual((fresh / "counts").read_bytes(), b"r3")
+        self.go()
+        self.assertEqual((live / "counts").read_bytes(), b"r3")
+
+    def test_rows_changed_under_a_published_revision_or_with_none_are_refused(self) -> None:
+        self.b = self.recipe("new-panel", revision=None)
+        self.assert_refused("declares no `release_revision`")
+        self.b = self.recipe("new-panel", revision=2)
+        self.go()
+        rows = self.b.root / "analyses.tsv"
+        rows.write_text(rows.read_text(encoding="utf-8").replace("/x/a1.vcf.gz", "/x/other.vcf.gz"), encoding="utf-8")
+        self.assert_refused("has changed since", written=True)
+
+    def test_a_correction_after_a_rebuild_is_placed_by_the_increments_the_rebuild_holds(self) -> None:
+        published = [mock.Mock(status=status, number=n, document={"published": {"release_id": f"r-{n}"}}, adds_rows=False)
+                     for n, status in ((1, "published"), (2, "published"), (3, "open"))]
+        with mock.patch.object(recomplete.increment, "load", return_value=published):
+            validation = self.go()
+        assert validation is not None
+        self.assertEqual(validation[recomplete.BLOCK][amendment.REBUILT_RELEASES], {NEW: 2})
+        entry = {**self.corrected("sd", release_id="after", replaced=NEW)}
+        for kept, placed in ((validation, [2]), ({}, None)):
+            later = replace(self.b, validation={**kept, bundle.EFFECT_SCALE_HISTORY: [entry]})
+            if placed is None:
+                with self.assertRaisesRegex(recomplete.increment.IncrementError, "is unknown"):
+                    recomplete.increment.correction_placements(later, published)
+            else:
+                _, found = recomplete.increment.correction_placements(later, published)
+                self.assertEqual([count for _, count in found], placed)
 
     def test_a_held_rebuild_of_other_rows_or_corrections_is_not_published(self) -> None:
         self.go(hold=True)

@@ -482,6 +482,9 @@ def _not_imputed_addition(
 RECOMPLETION_BLOCK: str = "recompletion"
 #: Its key that says the observed data was built again from the study files, not extracted.
 REBUILT_FROM_SOURCE: str = "rebuilt_from_source"
+#: Its key that gives, for each release built again from source, how many Increments were published by then: all in
+#: its rows. No Increment names such a release, and a later correction is placed by it (`correction_placements`).
+REBUILT_RELEASES: str = "rebuilt_releases"
 _RELEASE_ID_FLAG = "--release-id"
 
 
