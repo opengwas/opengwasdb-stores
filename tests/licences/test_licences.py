@@ -70,9 +70,9 @@ class CommittedTablesTest(unittest.TestCase):
         rows = licences.read_study_table(COMMITTED / f"{collection}.tsv", self.tables.terms)
         return Counter((row.licence, row.commercial_use) for row in rows.values())
 
-    def test_the_gwas_catalog_table_is_the_read_of_28_december(self) -> None:
+    def test_the_gwas_catalog_table_is_the_reads_of_28_and_30_december(self) -> None:
         self.assertEqual(self.counts("gwas-catalog-ssf"), Counter({
-            ("CC0-1.0", "yes"): 3919, ("EMBL-EBI-Terms-of-Use", "unclear"): 6025,
+            ("CC0-1.0", "yes"): 4168, ("EMBL-EBI-Terms-of-Use", "unclear"): 6132,
             ("CORECT-academic", "no"): 7, ("CC-BY-NC-ND-4.0", "no"): 2, ("not-stated", "unclear"): 1,
             ("not-listed", "unclear"): 23,
         }))
@@ -375,24 +375,30 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual([c.change for c in found], ["vanished"])
 
     def test_the_committed_evidence_reproduces_the_committed_table(self) -> None:
-        """A refresh over the 28 December answers changes nothing (the evidence is outside git).
+        """A refresh over the answers of 28 December, and of 30 December for the 356 studies OGS-00009
+        was to take, changes nothing (the evidence is outside git).
 
         The 27 December answers were read before a record was checked to be its study's own,
         so they were read again: a refresh trusts no answer it cannot check.
         """
-        evidence = Path("/data/opengwasdb/work/licences/evidence-2026-12-28")
-        if not evidence.is_dir():
-            self.skipTest(f"{evidence} is on the build host only")
-        table = self.tmp / "copy" / "gwas-catalog-ssf.tsv"
-        shutil.copytree(COMMITTED, table.parent)
-        work = self.tmp / "evidence"
-        shutil.copytree(evidence, work)
-        (work / "changes.tsv").unlink(missing_ok=True)
-        offline = refresh_module.Polite(lambda url: (_ for _ in ()).throw(AssertionError(url)), 0, tries=1)
-        found, complete = refresh_module.refresh(table, work, api=offline, files=offline, today="2026-12-28")
-        self.assertTrue(complete)
-        self.assertEqual(found, [])
-        self.assertEqual(table.read_bytes(), (COMMITTED / "gwas-catalog-ssf.tsv").read_bytes())
+        header, *rows = (COMMITTED / "gwas-catalog-ssf.tsv").read_text(encoding="utf-8").splitlines(keepends=True)
+        for day in ("2026-12-28", "2026-12-30"):
+            evidence = Path(f"/data/opengwasdb/work/licences/evidence-{day}")
+            if not evidence.is_dir():
+                self.skipTest(f"{evidence} is on the build host only")
+            with self.subTest(day):
+                table = self.tmp / day / "gwas-catalog-ssf.tsv"
+                shutil.copytree(COMMITTED, table.parent)
+                read = "".join([header, *(row for row in rows if row.split("\t")[4] == day)])
+                table.write_text(read, encoding="utf-8")
+                work = self.tmp / f"evidence-{day}"
+                shutil.copytree(evidence, work)
+                (work / "changes.tsv").unlink(missing_ok=True)
+                offline = refresh_module.Polite(lambda url: (_ for _ in ()).throw(AssertionError(url)), 0, tries=1)
+                found, complete = refresh_module.refresh(table, work, api=offline, files=offline, today=day)
+                self.assertTrue(complete)
+                self.assertEqual(found, [])
+                self.assertEqual(table.read_text(encoding="utf-8"), read)
 
 
 class LeftOutTest(unittest.TestCase):

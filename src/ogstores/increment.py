@@ -125,6 +125,8 @@ FIRST_USE_COLUMNS: frozenset[str] = frozenset({*FIRST_USE_ROW_COLUMNS, *EXCLUSIO
 GENOME_BUILD_ASSEMBLIES: Mapping[str, str] = {
     "grch38": "hg38", "hg38": "hg38", "grch37": "hg19", "hg19": "hg19",
 }
+#: What `build-dense-vcf` and `build-hybrid` take where neither the row nor the recipe names one.
+ENGINE_DEFAULT_ASSEMBLY: str = "hg19"
 #: What a blank `eaf_source` means, and what a bundle without the column holds (opengwasdb ADR 0123).
 EAF_SOURCE_DEFAULT: str = "study"
 #: What a source's repair, and its resolution, may change: the file and its checksums, the
@@ -1042,7 +1044,8 @@ def _check_superseding(b: Bundle, inc: Increment, header: list[str], rows: list[
                 continue
             if kind == "replacement":
                 # A bundle without `eaf_source` holds the study's own; a replacement keeps that too.
-                columns = header if EAF_SOURCE_COLUMN in header else [*header, EAF_SOURCE_COLUMN]
+                # A column the increment brings (`first_use_columns`) is compared against its default.
+                columns = list(dict.fromkeys((*header, *new, EAF_SOURCE_COLUMN)))
                 if tables is None and held[0].get(LICENSE_COLUMN, "") != new.get(LICENSE_COLUMN, ""):
                     # The registry's tables: a staged bundle's parent is emit's staging folder (#647).
                     directory = licences.directory_of_registry(registry or bundle_module.registry_of(b))
@@ -1763,26 +1766,35 @@ def header_fits(header: Sequence[str], bundle_header: Sequence[str], *, open_: b
     """Whether an increment's `analyses.tsv` header folds into a bundle with `bundle_header`.
 
     The bundle's own, exactly; or the bundle's with columns at their first use
-    (`first_use_columns`). A closed increment may also predate a column a later
-    fold brought (`FIRST_USE_COLUMNS`).
+    (`first_use_columns`). A closed increment may also predate a column a later fold brought
+    (`FIRST_USE_COLUMNS`), and a withdrawn one may have brought a column no fold ever did, so
+    those are left out of a closed one's comparison; `_check_folded` holds a published one's
+    cells to the bundle.
     """
     if first_use_columns(header, bundle_header) is not None:
         return True
-    older = FIRST_USE_COLUMNS - set(header)
-    return not open_ and list(header) == [c for c in bundle_header if c not in older]
+    own, bundles = ([c for c in columns if c not in FIRST_USE_COLUMNS] for columns in (header, bundle_header))
+    return not open_ and own == bundles
 
 
 def _assembly_errors(where: str, build: Mapping[str, Any], row: Mapping[str, str]) -> str | None:
     """Why the build would read `row` on another assembly than its file's; `None` when it would not.
 
-    The engine takes the row's `source_assembly`, else the Build Recipe's, and never reads
+    The engine takes the row's `source_assembly`, else the Build Recipe's, else hg19, and never reads
     `source_genome_build`: a GRCh38 file under an hg19 default would be lifted over twice.
     """
-    options = (build.get("build") or {}).get("options") or {}
-    effective = (row.get("source_assembly") or "").strip() or str(options.get("source-assembly") or "")
+    options: dict[str, Any] = {}
+    for key, value in ((build.get("build") or {}).get("options") or {}).items():
+        name, inline, text = bundle_module.normalize_option_key(key).partition("=")  # `flag=value: true` is one token
+        options[name] = text if inline else value
+    named = (row.get("source_assembly") or "").strip() or str(options.get("source-assembly") or "")
+    reader = (row.get("source_reader_capability") or "").strip() or options.get("source-reader-capability")
+    if not named and reader == bundle_module.COLUMN_MAP_CAPABILITY:
+        return None  # with no assembly from either, the engine takes its Column Map's own build
+    effective = named or (ENGINE_DEFAULT_ASSEMBLY if build.get("layout") in ("dense", "hybrid") else "")
     declared = (row.get("source_genome_build") or "").strip()
-    read, named = (GENOME_BUILD_ASSEMBLIES.get(v.lower()) for v in (effective, declared))
-    if not effective or not declared or (read is not None and read == named):
+    read, held = (GENOME_BUILD_ASSEMBLIES.get(v.lower()) for v in (effective, declared))
+    if not effective or not declared or (read is not None and read == held):
         return None
     return (f"{where}: row {row.get('analysis_id')!r} is {declared} but would be read as {effective}; "
             "its `source_assembly` must name its file's assembly")

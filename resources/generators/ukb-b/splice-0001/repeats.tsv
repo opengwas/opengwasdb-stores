@@ -1,0 +1,28 @@
+analysis_id	trait	same_as	same_as_trait	how
+GCST90013870	Body mass index (UKB data field 21001)	GCST90013974	Body mass index (UKB data field 21001)	second REGENIE run of the same trait and people (r of Z 0.996 to 0.9995)
+GCST90013871	Direct low density lipoprotein levels (UKB data field 30780)	GCST90014009	Direct low density lipoprotein levels (UKB data field 30780)	second REGENIE run of the same trait and people (r of Z 0.996 to 0.9995)
+GCST90013872	Total bilirubin levels (UKB data field 30840)	GCST90014012	Total bilirubin levels (UKB data field 30840)	second REGENIE run of the same trait and people (r of Z 0.996 to 0.9995)
+ukb-d-ASTHMA_CHILD	Childhood asthma (age<16)	ukb-d-J10_ASTHMA	Asthma	identical results
+ukb-d-ASTHMA_PNEUMONIA	Asthma-related pneumonia	ukb-d-PNEUMONIA	Pneumonias (Asthma/COPD co-morbidities)	identical results
+ukb-d-C3_DIGESTIVE_ORGANS	Malignant neoplasm of digestive organs	ukb-d-C_DIGESTIVE_ORGANS	Cancer of digestive organs	identical results
+ukb-d-C3_FEMALE_GENITAL	malignant neoplasm of female genital organs	ukb-d-C_FEMALE_GENITAL	Cancer of female genital	identical results
+ukb-d-C3_MALE_GENITAL	malignant neoplasm of male genital organs	ukb-d-C_MALE_GENITAL	Cancer of male genital	identical results
+ukb-d-C3_RESPIRATORY_INTRATHORACIC	Malignant neoplasm of respiratory system and intrathoracic organs	ukb-d-C_RESPIRATORY_INTRATHORACIC	Cancer of respiratory intrathoracic	identical results
+ukb-d-C3_SKIN	Malignant neoplasm of skin	ukb-d-C_SKIN	Cancer of skin	identical results
+ukb-d-C3_URINARY_TRACT	Malignant neoplasm of urinary organs	ukb-d-C_URINARY_TRACT	Cancer of urinary tract	identical results
+ukb-d-COPD_EXCL	COPD differential diagnosis	ukb-d-ILD_DIFF_DG	ILD differential diagnosis	identical results
+ukb-d-D3_ANAEMIA_IRONDEF	Iron deficiency anaemia	ukb-d-D50	Diagnoses - main ICD10: D50 Iron deficiency anaemia	identical results
+ukb-d-D3_OTHERANAEMIA	Other anaemias	ukb-d-D64	Diagnoses - main ICD10: D64 Other anaemias	identical results
+ukb-d-H7_LACRIMALSYSTEM	Disorders of lacrimal system	ukb-d-H04	Diagnoses - main ICD10: H04 Disorders of lachrymal system	identical results
+ukb-d-I9_CHD_NOREV	Major coronary heart disease event excluding revascularizations	ukb-d-I9_CHD	Major coronary heart disease event	identical results
+ukb-d-I9_HEARTFAIL	Heart failure,strict	ukb-d-HEARTFAIL	Heart failure	identical results
+ukb-d-I9_HEARTFAIL_NS	Heart failure, not strict	ukb-d-HEARTFAIL	Heart failure	identical results
+ukb-d-I9_MI_STRICT	Myocardial infarction, strict	ukb-d-I9_MI	Myocardial infarction	identical results
+ukb-d-IBD_ENDOMETRIOSIS	Endometriosis, IBD co-morbidity	ukb-d-N80	Diagnoses - main ICD10: N80 Endometriosis	identical results
+ukb-d-KRA_PSY_MOOD	Mood disorders	ukb-d-F5_MOOD	Mood [affective] disorders	identical results
+ukb-d-L12_ATROPHICSKIN	Atrophic disorders of skin	ukb-d-L90	Diagnoses - main ICD10: L90 Atrophic disorders of skin	identical results
+ukb-d-L12_NONIONRADISKIN	Skin changes due to chronic exposure to nonionizing radiation	ukb-d-L57	Diagnoses - main ICD10: L57 Skin changes due to chronic exposure to nonionising radiation	identical results
+ukb-d-L12_OTHERDISSKINANDSUBCUTIS	Other disorders of skin and subcutaneous tissue, not elsewhere classified	ukb-d-L98	Diagnoses - main ICD10: L98 Other disorders of skin and subcutaneous tissue, not elsewhere classified	identical results
+ukb-d-M13_SOFTTISSUEOTH	Other soft tissue disorders, not elsewhere classified	ukb-d-M79	Diagnoses - main ICD10: M79 Other soft tissue disorders, not elsewhere classified	identical results
+ukb-d-PULMONARYDG	Other pulmonary diagnosis	ukb-d-X_RESPIRATORY	Diseases of the respiratory system	identical results
+ukb-d-RHEU_ARTHRITIS_OTH	Other arthritis (FG)	ukb-d-M13	Diagnoses - main ICD10: M13 Other arthritis	identical results
