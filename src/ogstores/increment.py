@@ -109,9 +109,22 @@ LICENSE_COLUMN: str = "license"
 EAF_SOURCE_COLUMN: str = "eaf_source"
 #: The two columns that mark a row excluded. A bundle that has excluded nothing may have neither.
 EXCLUSION_COLUMNS: tuple[str, ...] = ("exclude_from_build", "inclusion_reason")
-#: The columns a fold may bring to a bundle without them, blank for every row that does not use them:
-#: `eaf_source` with the first increment that sets it, the exclusion columns with the first drop.
-FIRST_USE_COLUMNS: frozenset[str] = frozenset({EAF_SOURCE_COLUMN, *EXCLUSION_COLUMNS})
+#: The optional columns an increment's rows may bring to a bundle that predates them, in the order
+#: they are added after its own, each with what a row that does not use it holds: how the engine
+#: reads an absent column. A filter's is the literal `NaN`, since the engine refuses a blank one.
+#: They let a bundle built from one kind of file take rows read another way (OGS-00009, #647).
+FIRST_USE_ROW_COLUMNS: Mapping[str, str] = {
+    "source_reader_capability": "", "source_assembly": "", "source_url": "", "downloaded_file": "",
+    "info_score_threshold": "NaN", "imputation_score_column": "", "imputation_score_kind": "",
+    "imputation_score_provenance": "", "maf_threshold": "NaN", "p_value_test": "", EAF_SOURCE_COLUMN: "",
+}
+#: Every column a fold may bring to a bundle without it: those, and the exclusion columns with the
+#: first drop, blank for every other row.
+FIRST_USE_COLUMNS: frozenset[str] = frozenset({*FIRST_USE_ROW_COLUMNS, *EXCLUSION_COLUMNS})
+#: `source_genome_build` spellings, and the assembly each names.
+GENOME_BUILD_ASSEMBLIES: Mapping[str, str] = {
+    "grch38": "hg38", "hg38": "hg38", "grch37": "hg19", "hg19": "hg19",
+}
 #: What a blank `eaf_source` means, and what a bundle without the column holds (opengwasdb ADR 0123).
 EAF_SOURCE_DEFAULT: str = "study"
 #: What a source's repair, and its resolution, may change: the file and its checksums, the
@@ -849,7 +862,7 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
     inputs = {column for columns in REPLACEMENT_BUILD_INPUTS.values() for column in columns}
     changed = [
         column for column in header
-        if before.get(column, "") != after.get(column, "") and not (
+        if before.get(column, FIRST_USE_ROW_COLUMNS.get(column, "")) != after.get(column, "") and not (
             column == EAF_SOURCE_COLUMN
             and (before.get(column) or EAF_SOURCE_DEFAULT) == (after.get(column) or EAF_SOURCE_DEFAULT)
         )
@@ -1731,26 +1744,48 @@ def _check_tied_sidecars(b: Bundle, inc: Increment, ids: list[str], refused: lis
     return errors
 
 
-def adds_eaf_source(header: Sequence[str], bundle_header: Sequence[str]) -> bool:
-    """Whether an increment's `header` is the bundle's with `eaf_source` added last: its first use.
+def first_use_columns(header: Sequence[str], bundle_header: Sequence[str]) -> tuple[str, ...] | None:
+    """The columns an increment's `header` adds after the bundle's own; `None` when it does not fit.
 
-    A bundle older than the column holds no `eaf_source` (opengwasdb ADR 0123: an absent
-    column is the study's own frequencies), so the first increment that sets it brings the
-    column, and the fold adds it to the bundle, blank for every older row.
+    A bundle older than an optional column holds none, so the first increment whose rows
+    need it brings it, last and in `FIRST_USE_ROW_COLUMNS`' order, and the fold adds it to
+    the bundle with every older row at that column's default.
     """
-    return EAF_SOURCE_COLUMN not in bundle_header and list(header) == [*bundle_header, EAF_SOURCE_COLUMN]
+    own = len(bundle_header)
+    added = tuple(header[own:])
+    fits = list(header[:own]) == list(bundle_header) and added == tuple(
+        c for c in FIRST_USE_ROW_COLUMNS if c in added and c not in bundle_header
+    )
+    return added if fits else None
 
 
 def header_fits(header: Sequence[str], bundle_header: Sequence[str], *, open_: bool) -> bool:
     """Whether an increment's `analyses.tsv` header folds into a bundle with `bundle_header`.
 
-    The bundle's own, exactly; or the bundle's with `eaf_source` added last (`adds_eaf_source`).
-    A closed increment may also predate a column a later fold brought (`FIRST_USE_COLUMNS`).
+    The bundle's own, exactly; or the bundle's with columns at their first use
+    (`first_use_columns`). A closed increment may also predate a column a later
+    fold brought (`FIRST_USE_COLUMNS`).
     """
-    if list(header) == list(bundle_header) or adds_eaf_source(header, bundle_header):
+    if first_use_columns(header, bundle_header) is not None:
         return True
     older = FIRST_USE_COLUMNS - set(header)
     return not open_ and list(header) == [c for c in bundle_header if c not in older]
+
+
+def _assembly_errors(where: str, build: Mapping[str, Any], row: Mapping[str, str]) -> str | None:
+    """Why the build would read `row` on another assembly than its file's; `None` when it would not.
+
+    The engine takes the row's `source_assembly`, else the Build Recipe's, and never reads
+    `source_genome_build`: a GRCh38 file under an hg19 default would be lifted over twice.
+    """
+    options = (build.get("build") or {}).get("options") or {}
+    effective = (row.get("source_assembly") or "").strip() or str(options.get("source-assembly") or "")
+    declared = (row.get("source_genome_build") or "").strip()
+    read, named = (GENOME_BUILD_ASSEMBLIES.get(v.lower()) for v in (effective, declared))
+    if not effective or not declared or (read is not None and read == named):
+        return None
+    return (f"{where}: row {row.get('analysis_id')!r} is {declared} but would be read as {effective}; "
+            "its `source_assembly` must name its file's assembly")
 
 
 def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered: set[str],
@@ -1780,6 +1815,9 @@ def _check_rows(b: Bundle, inc: Increment, bundle_header: list[str], registered:
     for i, r in enumerate(rows):
         if _excluded(r, i) and not (r.get("inclusion_reason") or "").strip():
             errors.append(f"{where}: refused row {r.get('analysis_id')!r} has no inclusion_reason")
+        misread = _assembly_errors(where, b.build, r) if inc.is_open and not _excluded(r, i) else None
+        if misread:
+            errors.append(misread)
     sub = inc.as_bundle(b)
     row_errors, _ = bundle_module._check_analyses(sub, bundle_module._analyses_reader(sub))
     errors += [f"{where}: {e}" for e in row_errors]
@@ -1934,7 +1972,7 @@ def _check_folded(b: Bundle, inc: Increment, bundle_rows: dict[str, list[dict[st
         expected = _as_folded(r, rescaled or {})
         for column in FIRST_USE_COLUMNS - expected.keys():
             if found and column in found[0]:
-                expected[column] = ""  # folded before the column's first use, so blank
+                expected[column] = FIRST_USE_ROW_COLUMNS.get(column, "")  # folded before its first use
         if analysis_id in later_drops:
             expected["exclude_from_build"] = "true"
             expected.pop("inclusion_reason", None)
@@ -2392,10 +2430,12 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
     lines = _lines(b.analyses_path)
     header = lines[0].split("\t")
     added = _lines(inc.analyses_path) if inc.adds_rows else []
-    if added and adds_eaf_source(added[0].split("\t"), header):
-        # The column's first use: every row the bundle already holds is the study's own, blank.
-        lines = [f"{lines[0]}\t{EAF_SOURCE_COLUMN}", *(f"{line}\t" for line in lines[1:])]
-        header = [*header, EAF_SOURCE_COLUMN]
+    brought = first_use_columns(added[0].split("\t"), header) if added else None
+    if brought:
+        # The columns' first use: every row the bundle already holds takes each one's default.
+        defaults = "\t".join(FIRST_USE_ROW_COLUMNS[c] for c in brought)
+        lines = ["\t".join([lines[0], *brought]), *(f"{line}\t{defaults}" for line in lines[1:])]
+        header = [*header, *brought]
     if "analysis_id" not in header:
         raise IncrementError(f"{b.analyses_path} has no 'analysis_id' column, so it cannot fold")
     unexcluded = [c for c in EXCLUSION_COLUMNS if c not in header] if inc.drops else []

@@ -79,6 +79,7 @@ from ogstores.bundle import (
     not_imputed_unbuilt,
     render_not_imputed,
 )
+from ogstores.increment import FIRST_USE_ROW_COLUMNS
 from manifest_generation import resolution_agreement as agreement
 from manifest_generation import REPO_ROOT, panel_frequency, quality_checks
 from manifest_generation.completion import (
@@ -4671,13 +4672,13 @@ def increment_analyses_columns(
     """An Increment's ``analyses.tsv`` header: its parent's, exactly (ADR 0045 §2, #618).
 
     An optional column the parent has and these rows leave blank is kept, blank;
-    one these rows need and the parent lacks is refused, never dropped. The one
-    exception is `eaf_source`, which a parent older than it gains last, blank for
-    its own rows (opengwasdb ADR 0123; ``ogstores.increment.adds_eaf_source``).
+    one these rows need and the parent lacks is refused, never dropped, unless it
+    is one a parent older than it gains last, its own rows at that column's
+    default (``ogstores.increment.first_use_columns``).
     """
     missing = [column for column in analyses_columns(outcomes, rows) if column not in parent]
-    if missing == [EAF_SOURCE_COLUMN]:
-        return (*parent, EAF_SOURCE_COLUMN)
+    if set(missing) <= FIRST_USE_ROW_COLUMNS.keys():
+        return (*parent, *(column for column in FIRST_USE_ROW_COLUMNS if column in missing))
     if missing:
         raise CandidateError(
             f"the Increment's Analyses need analyses.tsv column(s) {missing}, which the parent bundle's "
