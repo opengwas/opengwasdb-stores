@@ -1,17 +1,19 @@
 status: passed
-validated_at: '2026-12-10T10:34:44.298821Z'
+validated_at: '2026-12-30T01:56:24.071604Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@9ec724dd63bc03f8fae0897b9aa4e65b066a292b
+  version: opengwasdb@cf66262221ea124a8f8cc5e44c97da68782ed39a
 build_environment:
-  opengwasdb_version: 0.36.1
-  opengwasdb_commit: 9ec724dd63bc03f8fae0897b9aa4e65b066a292b
+  opengwasdb_version: 0.52.2
+  opengwasdb_commit: cf66262221ea124a8f8cc5e44c97da68782ed39a
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: 9ec724dd63bc03f8fae0897b9aa4e65b066a292b
-    opengwasdb_version: 0.36.1
+  - opengwasdb_commit: cf66262221ea124a8f8cc5e44c97da68782ed39a
+    opengwasdb_version: 0.52.2
     steps:
+    - extract-observed
+    - extraction-check
     - complete
     - completion-rho
     - completion-clump
@@ -22,20 +24,21 @@ build_environment:
 observed:
   format_version: 0.4.0
   n_analyses: 1053
-  n_variants: 27668927
+  n_variants: 27631980
   n_associations: null
   association_coverage: gwas
   reference_assembly: null
-  store_bytes: 70891219944
+  store_bytes: 70931004924
   has_hm3: true
   has_rho: true
   n_top_hits: null
   has_clumps: true
   n_loci_5e8: 9538
   n_unclumped_5e8: 198686
-  build_elapsed_s: 132168.199
+  build_elapsed_s: 128208.419
   validate_status: passed
   completion_state: reference_completed
+  release_id: OGS-00014-r2-completed
 checks:
   store: passed
 warnings: []
@@ -57,5 +60,9 @@ acceptance:
   reference_overlap: null
   store_composition: null
 replaced:
-  archive: /data/opengwasdb/stores-0.4.0/OGS-00014/replaced/20261210T103444Z
-  replaced_at: '2026-12-10T10:34:44.298821Z'
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00014/replaced/20261230T015621Z
+  replaced_at: '2026-12-30T01:56:24.071604Z'
+recompletion:
+  source_release_id: OGS-00014-completed
+  observed_release_id: OGS-00014-r2
+  build_release_id: OGS-00014
