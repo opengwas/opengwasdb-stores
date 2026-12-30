@@ -2468,6 +2468,8 @@ class OutcomeTypeTest(unittest.TestCase):
                 {"analysis_id": "D1", "basis": "divide_sd", "factor": 2.5, "source_unit": "cups per day",
                  "to": {"stored_effect_scale": "sd", "original_sd_method": "estimated_from_source_maf"}},
                 {"analysis_id": "L1", "basis": "linear_0_1", "factor": 70.5}]},
+            # A corrected sample size says nothing of the scale: D1's note stands (#643).
+            {"release_id": "R4", "rescaled": [{"analysis_id": "D1", "basis": "sample_size_only", "factor": 1.0}]},
         ]
         validation.write_text(yaml.safe_dump(record), encoding="utf-8")
         build_catalog(registry, cls.root)
