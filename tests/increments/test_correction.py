@@ -1915,6 +1915,16 @@ UNDO_LINE = {"analysis_id": "A1", "basis": "undo_estimate", "factor": 2.5, "from
 UNDO_ROW = {"analysis_id": "A1", "basis": "undo_estimate", "stored_effect_scale": "sd", "n_cases": "",
             "n_controls": "", "source": "opengwasdb-stores#643", "reason": "already per SD", "sd_to_undo": "2.5",
             "source_unit": "inverse normal transformed"}
+#: A1 an interaction, divided by an SD a build estimated, put per its trait's published SD or, where its study
+#: standardised the trait, per that (engine ADR 0122, decisions 35-38): `known_sd` reads no cell.
+KNOWN = {"trait_sd": "12.5", "trait_sd_evidence": "SD of 12.5 mmHg in table S2"}
+KNOWN_AFTER = {**A1_BEFORE, "original_sd": "12.5", "original_sd_dispersion": "", "original_sd_method": "source_provided"}
+KNOWN_LINE = {**{k: v for k, v in UNDO_LINE.items() if k not in ("implied_sd", "source_unit")}, "basis": "known_sd",
+              "factor": 2.5 / 12.5, "to": dict(KNOWN_AFTER), **KNOWN}
+KNOWN_ROW = {**{k: v for k, v in UNDO_ROW.items() if k not in ("sd_to_undo", "source_unit")}, "basis": "known_sd", **KNOWN}
+RANKED = {"trait_sd": "1", "trait_sd_evidence": "residuals rank-transformed to normality"}
+RANKED_LINE = {**KNOWN_LINE, "factor": 2.5, "to": dict(UNDO_AFTER), **RANKED}
+RANKED_ROW = {**KNOWN_ROW, **RANKED}
 NEW_N = {"sample_size": "900", "completion_reference_n": "900"}
 OLD_N = {"sample_size": "1000", "completion_reference_n": "1000"}
 UNDO_N_LINE = {**UNDO_LINE, "from": {**A1_BEFORE, **OLD_N}, "to": {**UNDO_AFTER, **NEW_N},
@@ -2594,10 +2604,10 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
         self.refused("is not the panel the release was completed on")
 
     def undo(self, *, line: dict[str, Any] = UNDO_N_LINE, row: dict[str, str] = UNDO_N_ROW,
-             after: dict[str, str] | None = None, **build: Any) -> None:
+             after: dict[str, str] | None = None, before: dict[str, str] = A1_BEFORE, **build: Any) -> None:
         """A1's estimated SD undone (`undo_estimate`), beside the N its line records; each keyword breaks one."""
         columns = (*STORE_COLUMNS, "original_sd_dispersion", "completion_reference_n")
-        held = [{**store_row("A1", 0, **A1_BEFORE), **OLD_N}, {**store_row("A2", 1, **A2_STORE), **OLD_N}]
+        held = [{**store_row("A1", 0, **before), **OLD_N}, {**store_row("A2", 1, **A2_STORE), **OLD_N}]
         self.build(line=line, table_rows=[row], parent_rows=held, parent_columns=columns, candidate_columns=columns,
                    candidate_rows=[after or {**held[0], **line["to"]}, held[1]], **build)
 
@@ -2619,6 +2629,61 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                 self.assertEqual(a1["sample_size"], "900" if line is UNDO_N_LINE else before["sample_size"])
                 self.assertEqual({k for k in a1 if a1[k] != before[k]} - {"sample_size"},
                                  {"original_sd", "original_sd_method"}, "nothing else in the row moves")
+
+    def test_a_known_trait_sd_is_published_with_its_evidence(self) -> None:
+        # The fixture's cells move by 2.5: an SD of 2.5 undone, or a trait of SD 0.4 no build divided.
+        raw = {**A1_BEFORE, "original_sd": "", "original_sd_dispersion": "", "original_sd_method": "declared_standardised"}
+        said = {"trait_sd": "0.4", "trait_sd_evidence": "SD of ln HDL-C 0.4 in table S2"}
+        raw_line = {**KNOWN_LINE, **said, "factor": 2.5, "from": raw, "to": {**KNOWN_AFTER, "original_sd": "0.4"}}
+        for line, row, sd, method in ((raw_line, {**KNOWN_ROW, **said}, "0.4", "source_provided"),
+                                      (RANKED_LINE, RANKED_ROW, "", "declared_standardised")):
+            with self.subTest(trait_sd=row["trait_sd"]):
+                self.setUp()
+                self.undo(line=line, row=row, before=line["from"])
+                path = self.root / "analyses.tsv"
+                header, *rows = [r.split("\t") for r in path.read_text(encoding="utf-8").rstrip("\n").split("\n")]
+                for held in rows:
+                    if held[header.index("analysis_id")] == "A1":
+                        for column in ("original_sd", "original_sd_method"):
+                            held[header.index(column)] = line["from"][column]
+                path.write_text("\n".join("\t".join(r) for r in (header, *rows)) + "\n", encoding="utf-8")
+                record = self.assert_published() if self.publish() else None
+                stated = record["correction"]["rescaled"][0]
+                self.assertEqual({k: stated.get(k) for k in KNOWN}, {k: line[k] for k in KNOWN})
+                a1 = self.bundle_rows()["A1"]
+                self.assertEqual((a1["stored_effect_scale"], a1["original_sd"], a1["original_sd_method"]),
+                                 ("sd", sd, method))
+
+    def test_a_known_sd_line_not_as_the_engine_writes_it_is_refused(self) -> None:
+        from ogstores import correction_review
+        problems = correction_review._rescale_line_problems
+        never_divided = {**A1_BEFORE, "original_sd": "", "original_sd_method": "declared_standardised"}
+        for good in (KNOWN_LINE, RANKED_LINE, {**KNOWN_LINE, "factor": 1 / 12.5, "from": never_divided}):
+            self.assertEqual(problems(good), [])
+        cases = {
+            "known_sd needs": [{k: v for k, v in KNOWN_LINE.items() if k != "trait_sd_evidence"},
+                               {**KNOWN_LINE, "implied_sd": dict(OWN_N)}],
+            "are stated for known_sd only": [{**ONLY_N_LINE, **KNOWN}],
+            "not the text its table stated": [{**KNOWN_LINE, "trait_sd": 12.5}, {**RANKED_LINE, "trait_sd_evidence": " "}],
+            "is no SD": [{**KNOWN_LINE, "trait_sd": bad} for bad in ("0", "12.50", "-1", "1e1")],
+            "does not state its trait_sd": [{**KNOWN_LINE, "trait_sd_evidence": "an SD of 112.5 or 12.55"}],
+            "whose source gave no SD": [
+                {**KNOWN_LINE, "from": {**A1_BEFORE, "original_sd_method": "source_provided"}},
+                {**KNOWN_LINE, "from": {**A1_BEFORE, "stored_effect_scale": "log_or"}}],
+            "known_sd's factor": [{**KNOWN_LINE, "factor": 2.5}],
+            "known_sd records original_sd ": [{**KNOWN_LINE, "to": {**KNOWN_AFTER, "original_sd": "12"}}],
+            "known_sd records original_sd_method": [{**RANKED_LINE, "to": {**UNDO_AFTER, "original_sd_method":
+                                                                           "source_provided"}}],
+            "known_sd keeps n_cases": [{**KNOWN_LINE, "to": {**KNOWN_AFTER, "n_cases": "5"}}],
+        }
+        for reason, broken in cases.items():
+            for line in broken:
+                with self.subTest(reason=reason):
+                    self.assertIn(reason, "; ".join(problems(line)))
+        full = dict.fromkeys(correction_review.RESCALE_OPTIONAL_COLUMNS, "")
+        for change in ({}, {"trait_sd": "12"}, {"trait_sd_evidence": "table S3"}):
+            found = correction_review.rescale_record_errors([KNOWN_LINE], {"A1": {**full, **KNOWN_ROW, **change}})
+            self.assertEqual(len(found), len(change), found)
 
     def test_a_sample_size_the_record_does_not_correct_so_is_refused(self) -> None:
         held = {**store_row("A1", 0, **A1_BEFORE), **UNDO_N_LINE["to"]}

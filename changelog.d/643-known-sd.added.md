@@ -1,0 +1,1 @@
+A correction may put an Analysis on the SD Units of a trait whose SD is published, or whose study standardised it, with the engine's `known_sd` (#643): the reviewed table states `trait_sd` and `trait_sd_evidence`, and the publication check holds the engine's record to both. Interactions, whose own cells are no evidence of their trait's SD, are the case for it.
