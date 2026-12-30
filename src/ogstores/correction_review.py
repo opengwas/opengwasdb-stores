@@ -1028,8 +1028,8 @@ RESCALE_TABLE_COLUMNS: tuple[str, ...] = (
 #: source's words that it was standardised; why a `correct_sd` Analysis's stored N, not its recorded total, is the
 #: study's, and the one N typed where the release keeps none per variant; the SD an `undo_estimate` row undoes, the
 #: argument from its numbers where the source has no words, and why its undone cells imply an SD far from 1; the
-#: sample size a row records, its evidence and kind; the `at` of the line a second rescale follows; and the effect
-#: labels a row sets.
+#: sample size a row records, its evidence and kind; the `at` of the line a second rescale follows; the SD of a
+#: `known_sd` row's trait, 1 where its study standardised it, and where that is stated; and the effect labels a row sets.
 SOURCE_UNIT: str = "source_unit"
 STORED_N_EVIDENCE: str = "stored_n_evidence"
 TYPED_N: str = "n"
@@ -1039,12 +1039,16 @@ BEYOND_TOLERANCE: str = "beyond_tolerance"
 SAMPLE_SIZE_EVIDENCE: str = "sample_size_evidence"
 SAMPLE_SIZE_KIND: str = "sample_size_kind"
 FOLLOWS: str = "follows"
+TRAIT_SD: str = "trait_sd"
+TRAIT_SD_EVIDENCE: str = "trait_sd_evidence"
 RESCALE_OPTIONAL_COLUMNS: tuple[str, ...] = (
     SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N, SD_TO_UNDO, NUMERIC_ARGUMENT, BEYOND_TOLERANCE,
-    SAMPLE_SIZE, SAMPLE_SIZE_EVIDENCE, SAMPLE_SIZE_KIND, FOLLOWS, *EFFECT_LABEL_COLUMNS,
+    SAMPLE_SIZE, SAMPLE_SIZE_EVIDENCE, SAMPLE_SIZE_KIND, FOLLOWS, TRAIT_SD, TRAIT_SD_EVIDENCE,
+    *EFFECT_LABEL_COLUMNS,
 )
 _RESCALE_BASES: frozenset[str] = frozenset({
-    "undo_sd", "linear_0_1", "label_only", "divide_sd", "correct_sd", "undo_estimate", "sample_size_only", "labels_only",
+    "undo_sd", "linear_0_1", "label_only", "divide_sd", "correct_sd", "undo_estimate", "known_sd", "sample_size_only",
+    "labels_only",
 })
 #: The bases that move no cell: their factor is 1, and their line never follows another (engine `_MOVES_NO_CELL`).
 _MOVES_NO_CELL: frozenset[str] = frozenset({"label_only", "sample_size_only", "labels_only"})
@@ -1091,7 +1095,12 @@ _EXTRA_LINE_KEYS: Mapping[str, frozenset[frozenset[str]]] = {
                             for panel in (frozenset(), frozenset({FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY}))),
     "undo_estimate": frozenset(frozenset({IMPLIED_SD, said}) | beyond for said in (SOURCE_UNIT, NUMERIC_ARGUMENT)
                                for beyond in (frozenset(), frozenset({BEYOND_TOLERANCE}))),
+    "known_sd": frozenset({frozenset({TRAIT_SD, TRAIT_SD_EVIDENCE})}),
 }
+#: A trait's SD as a `known_sd` row writes it, a plain positive decimal, and the one that says its study standardised
+#: it (engine `known_sd.faults`, `known_sd.STANDARDISED`).
+_SD_DECIMAL = re.compile(r"(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?")
+STANDARDISED_SD: str = "1"
 #: The keys any line may hold beside its basis's: the evidence for the sample size it records, and the line it
 #: follows (engine `effect_rescale._ANY_LINE_KEYS`).
 _ANY_LINE_KEYS: frozenset[str] = frozenset({SAMPLE_SIZE_EVIDENCE, FOLLOWS})
@@ -1307,7 +1316,7 @@ class RescaleReview:
 #: Every key a line may hold beyond `_RESCALE_LINE_KEYS`, in the order a review's summary keeps them.
 _MEASURED_KEYS: tuple[str, ...] = (IMPLIED_SD, IMPLIED_AT, IMPLIED_ALL, SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N,
                                    FREQUENCY_PANEL, IMPLIED_BY_FREQUENCY, NUMERIC_ARGUMENT, BEYOND_TOLERANCE,
-                                   SAMPLE_SIZE_EVIDENCE, FOLLOWS)
+                                   TRAIT_SD, TRAIT_SD_EVIDENCE, SAMPLE_SIZE_EVIDENCE, FOLLOWS)
 
 
 def _rescale_line_problems(line: Any) -> list[str]:
@@ -1320,7 +1329,8 @@ def _rescale_line_problems(line: Any) -> list[str]:
     its table stated, the `n` it typed where it typed one, and, where its frequencies are a panel's,
     the panel and `implied_sd` by frequency band; an `undo_estimate` line, whose `implied_sd` is
     measured as a `correct_sd` line's is, with the source's words (`source_unit`) or the argument from
-    its numbers, and why that SD is far from 1 where it is. Any line may record a sample size, with
+    its numbers, and why that SD is far from 1 where it is; a `known_sd` line, which read no cell, with
+    the trait's SD and its evidence. Any line may record a sample size, with
     its evidence, and name the line it follows.
     """
     if not isinstance(line, Mapping) or not _RESCALE_LINE_KEYS <= set(line):
@@ -1347,6 +1357,8 @@ def _rescale_line_problems(line: Any) -> list[str]:
         problems += _corrected_problems(line)
     if line["basis"] == "undo_estimate" and not problems:
         problems += _undone_problems(line)
+    if line["basis"] == "known_sd" and not problems:
+        problems += _known_sd_problems(line)
     if line["basis"] in _KEEPS_SCALE and not problems:
         problems += _kept_scale_problems(line)
     return problems or _label_problems(line)
@@ -1393,6 +1405,10 @@ def _shape_problem(line: Mapping[str, Any], extra: frozenset[str]) -> str:
     if basis == "undo_estimate":
         return (f"undo_estimate needs {IMPLIED_SD}, one of {SOURCE_UNIT} and {NUMERIC_ARGUMENT}, and {BEYOND_TOLERANCE} "
                 f"only where its table stated it, and the line holds {sorted(extra) or 'none of them'}")
+    if basis == "known_sd":
+        return f"known_sd needs {TRAIT_SD} and {TRAIT_SD_EVIDENCE}, and the line holds {sorted(extra) or 'neither'}"
+    if extra & {TRAIT_SD, TRAIT_SD_EVIDENCE}:
+        return f"{sorted(extra & {TRAIT_SD, TRAIT_SD_EVIDENCE})} are stated for known_sd only, not {basis!r}"
     only_undoing = {NUMERIC_ARGUMENT, BEYOND_TOLERANCE}
     if extra & only_undoing:
         return f"{sorted(extra & only_undoing)} are stated for undo_estimate only, not {basis!r}"
@@ -1418,7 +1434,8 @@ def _extra_problems(line: Mapping[str, Any], extra: frozenset[str]) -> list[str]
     if SOURCE_UNIT in extra and line["basis"] == "divide_sd":
         problems += _unit_problems(line[SOURCE_UNIT])
     problems += [f"its {key} is {line[key]!r:.80}, not the text its table stated"
-                 for key in (SOURCE_UNIT, NUMERIC_ARGUMENT, BEYOND_TOLERANCE, SAMPLE_SIZE_EVIDENCE, FOLLOWS)
+                 for key in (SOURCE_UNIT, NUMERIC_ARGUMENT, BEYOND_TOLERANCE, TRAIT_SD, TRAIT_SD_EVIDENCE,
+                             SAMPLE_SIZE_EVIDENCE, FOLLOWS)
                  if key in extra and not (isinstance(line[key], str) and line[key].strip())]
     if STORED_N_EVIDENCE in extra:
         evidence = line[STORED_N_EVIDENCE]
@@ -1621,6 +1638,37 @@ def _undone_problems(line: Mapping[str, Any]) -> list[str]:
     return found + _kept_problems(line, ("n_cases", "n_controls"))
 
 
+def _known_sd_problems(line: Mapping[str, Any]) -> list[str]:
+    """Where a `known_sd` line is not one of an `sd` Analysis put per its trait's stated SD: that SD in its evidence,
+    a factor of the SD a build divided by, or 1, over it, and the columns of a source that gave it, or, for a trait
+    its study standardised, of a source per SD (engine `known_sd.known_sd_line_agrees`)."""
+    before, after, aid = line["from"], line["to"], line["analysis_id"]
+    sd, evidence = line[TRAIT_SD], line[TRAIT_SD_EVIDENCE]
+    if not _SD_DECIMAL.fullmatch(sd) or float(sd) <= 0:
+        return [f"{aid}: its {TRAIT_SD} {sd!r} is no SD: a plain positive decimal, {STANDARDISED_SD} for a trait its "
+                "study standardised"]
+    if sd != STANDARDISED_SD and not re.search(rf"(?<![\d.]){re.escape(sd)}(?!\.?\d)", evidence):
+        return [f"{aid}: its {TRAIT_SD_EVIDENCE} does not state its {TRAIT_SD} {sd}"]
+    if before["stored_effect_scale"] != "sd" or before["original_sd_method"] == "source_provided":
+        return [f"{aid}: known_sd corrects an 'sd' Analysis whose source gave no SD, not a "
+                f"{before['stored_effect_scale']!r} one whose original_sd_method is {before['original_sd_method']!r}"]
+    try:
+        divided_by = float(before["original_sd"] or 1)
+    except ValueError:
+        divided_by = math.nan
+    found: list[str] = []
+    if not math.isclose(line["factor"], divided_by / float(sd), rel_tol=1e-12):
+        found.append(f"{aid}: known_sd's factor {line['factor']!r} is not the original_sd "
+                     f"{before['original_sd']!r} it undoes over its {TRAIT_SD} {sd}")
+    standardised = sd == STANDARDISED_SD
+    wanted = {"stored_effect_scale": "sd", "original_sd": "" if standardised else sd, "original_sd_dispersion": "",
+              "original_sd_method": DECLARED_STANDARDISED if standardised else "source_provided",
+              "original_effect_scale": "sd" if standardised else before["original_effect_scale"]}
+    found += [f"{aid}: known_sd records {column} {value!r}, not {after[column]!r}"
+              for column, value in wanted.items() if after[column] != value]
+    return found + _kept_problems(line, ("n_cases", "n_controls"))
+
+
 def _label_problems(line: Mapping[str, Any]) -> list[str]:
     """Where a line's effect labels are not ones a run writes (engine `effect_relabel.line_labels_agree`): text, there
     on a `labels_only` line and one that enters `source_units`, and never on a `sample_size_only` one. Which words
@@ -1711,7 +1759,7 @@ def rescale_lines(candidate: Mapping[str, Any], parent: Mapping[str, Any]) -> li
 
 #: What a table's row states that its line carries as stated, by the one name both use.
 _STATED_KEYS: tuple[str, ...] = (SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N, NUMERIC_ARGUMENT, BEYOND_TOLERANCE,
-                                 SAMPLE_SIZE_EVIDENCE, FOLLOWS)
+                                 TRAIT_SD, TRAIT_SD_EVIDENCE, SAMPLE_SIZE_EVIDENCE, FOLLOWS)
 
 
 def _accepted_count(row: Mapping[str, str], count: str, before: Mapping[str, str]) -> str:
@@ -1763,7 +1811,7 @@ def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str
             expected[SD_TO_UNDO] = (line["from"]["original_sd"], row.get(SD_TO_UNDO, ""))
         elif row.get(SD_TO_UNDO):
             expected[SD_TO_UNDO] = ("", row[SD_TO_UNDO])
-        if row.get(SAMPLE_SIZE_KIND) or line["basis"] in ("undo_estimate", *_KEEPS_SCALE):
+        if row.get(SAMPLE_SIZE_KIND) or line["basis"] in ("undo_estimate", "known_sd", *_KEEPS_SCALE):
             # Another basis may change the kind itself, as a log odds one makes it case_control.
             expected[SAMPLE_SIZE_KIND] = (after[SAMPLE_SIZE_KIND],
                                           row.get(SAMPLE_SIZE_KIND) or line["from"][SAMPLE_SIZE_KIND])
