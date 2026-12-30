@@ -82,3 +82,16 @@ names changed content: the new releases are `OGS-0003x-r2` and
 `OGS-0003x-r2-completed`, and the served `-completed` releases are archived
 under `replaced/`, where a pinned read still resolves them. Their Analyses do
 not change. Like the exceptions above, this one sets no precedent.
+
+**Amended 30 December 2026 (issue #665): OGS-00024, OGS-00025 and OGS-00026 keep
+their Store ids across a completion-panel change, a one-off exception.** On the
+owner's ruling of 30 December 2026, recorded on #665 (Gibran Hemani, "Yes to all", to
+rebuilding each Store from source and replacing the live version), the three
+Chen 2023 Ragged Stores are rebuilt Observed-Only and completed on OGL-00013,
+OGL-00014 and OGL-00016 in place of OGL-00008, OGL-00009 and OGL-00010. That is
+a material Build Recipe change, which the rule above would give new Store ids.
+All three recipes declare `release_revision: 2` (#627), so no served
+`release_id` names changed content: the new releases are `OGS-0002x-r2` and
+`OGS-0002x-r2-completed`, and the served `-completed` releases are archived
+under `replaced/`, where a pinned read still resolves them. Their Analyses do
+not change. Like the exceptions above, this one sets no precedent.

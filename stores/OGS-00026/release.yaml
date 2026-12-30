@@ -172,13 +172,28 @@ notes: |
   Membership is unchanged: analyses.tsv and the sidecars are byte-identical to the serving 0.3.0
   bundle's, and admit the Analyses the serving Store holds.
 
-  Known limits of this completion (opengwas/opengwasdb#602, 28 Dec 2026). `r2_pred` is overstated
-  below about 0.8. This Release was completed on the HGDP+1kGP SAS panel OGL-00010, whose LD comes
-  from 672 people, and the score reads too high on panels this small. For 16 blood traits of the
-  Genes & Health study (PMID 39414775) imputed on the same panel, on contiguous holdouts in 40
-  random LD blocks, it predicts 0.62 and achieves 0.23 in the 0.5 to 0.7 band and 0.76 and 0.51 in
-  0.7 to 0.8; in 0.8 to 0.9 it is about right (0.86 and 0.85). This Store's own Analyses have not
-  been measured. An imputed association's `effective_n`, SE and Z are derived from `r2_pred`, so
-  where it is overstated `effective_n` is too large, the SE too small and Z too far from 0. Observed
-  associations are not affected. Re-completing it on the Pan-UKB SAS panel OGL-00016 is
-  opengwas/opengwasdb-stores#665.
+  Release Erratum: rebuilt and completed on a Pan-UKB panel (#665, 2026-12-30). The release served
+  since 9 Dec 2026, OGS-00026-completed, was completed on the HGDP+1kGP SAS panel OGL-00010 (672
+  people). On the owner's decision of 30 Dec 2026 (#665) the Store was rebuilt Observed-Only from
+  its sources, as OGS-00026-r2, and completed on OGL-00016
+  (/data/opengwasdb/reference/OGL-00016/panel, ancestry SAS): Pan-UKB LD (8,876 people of the
+  Central and South Asian group) for the autosomes, joined with the X, Y and MT of OGL-00010. No
+  component cap was set, because `complete-ragged` takes none. The rebuild was needed only because
+  `complete-ragged` reads an Observed-Only Store, and the earlier one was not kept (ADR 0037). It
+  was published as OGS-00026-r2-completed on 30 Dec 2026 at 19:38 UTC by engine 0.53.0 (b9302b8b).
+  It keeps its Store id across the panel change (ADR 0004, amended 30 Dec 2026). Membership is
+  unchanged: 971 Analyses, 1,283,165 observed variants, and all 6,391,106 observed associations have
+  the same stored Z as in the release it replaced. The Observed-View Check passed. The variant axis
+  is 3,519,939 (was 2,304,211); 1,721,418 associations are imputed (was 1,355,702). The median
+  per-block Pearson r of the completion's own holdouts is 0.985 (was 0.965). OGS-00026-completed is
+  archived under replaced/20261230T191831Z and OGS-00026-r2 under replaced/20261230T193830Z; both
+  stay readable by pin.
+
+  Known limits of this completion (opengwas/opengwasdb#602, opengwas/opengwasdb-stores#665, 30 Dec
+  2026). `r2_pred` is overstated below about 0.9. Measured on 358 of its Analyses (499 regions)
+  inside their significant regions, on contiguous holdouts, it predicts 0.61 and achieves 0.35 in
+  the 0.5 to 0.7 band, 0.76 and 0.57 in 0.7 to 0.8, and 0.86 and 0.78 in 0.8 to 0.9; above 0.9 it is
+  about right. An imputed association's `effective_n`, SE and Z are derived from `r2_pred`, so where
+  it is overstated `effective_n` is too large, the SE too small and Z too far from 0. Observed
+  associations are not affected. On the same holdouts, r² of imputed against observed associations
+  is 0.864 (0.819 on OGL-00010).

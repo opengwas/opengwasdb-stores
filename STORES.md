@@ -24,9 +24,9 @@ Generated master list of Store Releases in this registry.
 | `OGS-00017` | r13-full | false | dense | reference_completed | validated | 0.4.0 | 2,754 | 0 | 29,559,386 | - | true | passed |
 | `OGS-00022` | eur-hybrid-pilot-10-completed | true | hybrid | reference_completed | withdrawn | - | 9 | 1 | - | - | - | passed |
 | `OGS-00023` | eur-hybrid-quant-pilot-10-completed | true | hybrid | reference_completed | withdrawn | - | 10 | 0 | - | - | - | passed |
-| `OGS-00024` | 2023-chen-full-african | false | ragged | reference_completed | validated | 0.4.0 | 1,034 | 0 | 10,346,303 | 44,614,888 | true | passed_with_warnings |
-| `OGS-00025` | 2023-chen-full-east-asian | false | ragged | reference_completed | validated | 0.4.0 | 1,038 | 0 | 1,934,267 | 8,108,901 | true | passed_with_warnings |
-| `OGS-00026` | 2023-chen-full-south-asian | false | ragged | reference_completed | validated | 0.4.0 | 971 | 0 | 2,304,211 | 7,767,659 | true | passed_with_warnings |
+| `OGS-00024` | 2023-chen-full-african | false | ragged | reference_completed | validated | 0.4.0 | 1,034 | 0 | 16,364,989 | 53,346,230 | true | passed_with_warnings |
+| `OGS-00025` | 2023-chen-full-east-asian | false | ragged | reference_completed | validated | 0.4.0 | 1,038 | 0 | 2,271,083 | 8,279,521 | true | passed_with_warnings |
+| `OGS-00026` | 2023-chen-full-south-asian | false | ragged | reference_completed | validated | 0.4.0 | 971 | 0 | 3,519,939 | 8,116,774 | true | passed_with_warnings |
 | `OGS-00027` | eqtlgen-full | false | ragged | observed_only | validated | 0.4.0 | 19,250 | 0 | 8,924,994 | 127,040,133 | true | passed |
 | `OGS-00032` | eas-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 369 | 340 | 17,922,929 | - | true | passed_with_warnings |
 | `OGS-00033` | afr-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 193 | 165 | 34,513,249 | - | true | passed_with_warnings |
