@@ -598,7 +598,7 @@ class TestColumnsAtTheirFirstUse(IncrementTestCase):
                 self.assert_refused("its `source_assembly` must name its file's assembly")
 
     def test_the_assembly_is_the_one_the_build_takes_however_the_recipe_spells_it(self) -> None:
-        for recipe in ({"--source-assembly": "hg19"}, {}):  # the engine's own default is hg19
+        for recipe in ({"--source-assembly": "hg19"}, {"source-assembly=hg19": True}, {}):  # the engine's own default is hg19
             with self.subTest(recipe=recipe):
                 shutil.rmtree(self.registry / STORE_ID, ignore_errors=True)
                 write_increment(self.dense_bundle(recipe), rows=[self.ssf("N1", source_assembly="")],
@@ -609,6 +609,9 @@ class TestColumnsAtTheirFirstUse(IncrementTestCase):
         mapped = self.ssf("N1", source_assembly="", source_reader_capability="opengwasdb.column-map")
         write_increment(self.dense_bundle({}), rows=[mapped], columns=(*COLUMNS, *self.BROUGHT))
         self.assertFalse([e for e in self.errors() if "would be read as" in e])
+        shutil.rmtree(self.registry / STORE_ID)  # but the recipe's assembly comes before the map's
+        write_increment(self.dense_bundle(), rows=[mapped], columns=(*COLUMNS, *self.BROUGHT))
+        self.assert_refused("would be read as hg19")
 
     def test_a_replacement_answers_for_a_floor_its_increment_brings(self) -> None:
         columns = (*COLUMNS, "maf_threshold")

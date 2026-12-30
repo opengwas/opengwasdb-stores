@@ -142,6 +142,11 @@ reruns), 104 from Mbatchou 2021 and 249 from Zoodsma 2025.
   the results of another, and three second REGENIE runs of one trait.
 - **The Mbatchou files report no frequencies.** Theirs are ukb-b's, and ukb-d's
   where ukb-b has none, so their `eaf_source` is `reference_panel`.
+  Borrowed frequencies cannot show an effect allele turned round, so
+  `direction-checks.tsv` holds each file's comparison with a published ukb-b
+  study, or a legacy ukb-d one, of the same trait (83) or a related one (20);
+  basophil count has neither. A study with no check of the file read is refused.
+- **Licences** are those of `resources/annotations/licences/gwas-catalog-ssf.tsv`.
 
 ```sh
 pixi run repair-source resources/generators/ukb-b/splice-0001/repairs.tsv --out-dir <dir>

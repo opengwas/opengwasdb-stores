@@ -258,12 +258,23 @@ class PlainSsfToGrch38(unittest.TestCase):
         self.convert([self.row(10, "rs1", p="350.5")], SSF.replace("p_value", "neg_log_10_p_value"), ending="\r\n")
         self.assertEqual((self.rows["rs1"]["p_value"], self.rows["rs1"]["n"]), ("3.16228e-351", "500"))
 
+    def test_a_capital_n_column_is_the_rows_sample_size(self) -> None:
+        self.convert([self.row(10, "rs1")], SSF.removesuffix(" n") + " N")
+        self.assertEqual(self.rows["rs1"]["n"], "500")
+
+    def test_a_file_converted_before_is_held_to_the_limit_asked_for_now(self) -> None:
+        rows = [self.row(10, "rs1"), self.row(20, "rs2", turned=True)]
+        self.convert(rows)
+        with self.assertRaisesRegex(converter.ConversionError, "effect allele is the GRCh37 reference on 1 of 2"):
+            self.convert(rows, max_lost=0.01)
+
     def test_a_table_it_cannot_read_faithfully_is_refused(self) -> None:
         good = self.row(10, "rs1")
         for rows, columns, message in (
             ([good], SSF.replace(" n", " hm_code"), "harmonised"),
             ([good], SSF.replace("standard_error", "se"), "no column standard_error"),
             ([good], SSF.replace("p_value", "p"), "no p-value column"),
+            ([good], SSF.replace("rsid", "N"), "two sample-size columns"),
             ([good[:-1]], "", "expected 10 columns"),
             ([(*good[:3], "<DEL>", *good[4:])], "", "not sequences"),
         ):

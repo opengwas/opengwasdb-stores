@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from manifest_generation import REPO_ROOT
+from manifest_generation.p_value_tests import DIRECTION_CHECK_COLUMNS, read_direction_checks
 from manifest_generation.providers.ukb_b import increment as splice
 from ogstores import increment as registry_increment
 
@@ -53,6 +54,10 @@ class Render(unittest.TestCase):
         patch = mock.patch.object(splice, "SETTINGS", settings)
         patch.start()
         self.addCleanup(patch.stop)
+        granted = mock.patch.object(splice.licences, "licence_for",
+                                    side_effect=lambda _table, study: mock.Mock(licence="CC0-1.0"))
+        granted.start()
+        self.addCleanup(granted.stop)
         (self.root / "stores" / "OGS-00009").mkdir(parents=True)
         with (REPO_ROOT / "stores/OGS-00009/analyses.tsv").open() as handle:
             self.header = handle.readline()
@@ -89,6 +94,7 @@ class Render(unittest.TestCase):
             "prepared_file": str(prepared), "stored_effect_scale": "log_or" if cases else "sd",
             "sample_size": str(cases + controls or 100), "n_cases": str(cases or ""), "n_controls": str(controls or ""),
             "maf_threshold": "0.125" if cases else "", "eaf_source": "study",
+            "license": "CC0-1.0" if catalog else "UK Biobank terms of access",
         }
 
     def render(self, **options):
@@ -159,6 +165,30 @@ class Render(unittest.TestCase):
                 self.answers = {"GCST1": answer}
                 self.refused(message)
 
+    def borrow(self, outcome: str = "passed", sha256: str = "") -> None:
+        """GCST1's frequencies are another study's, as the engine then answers, with one direction check."""
+        self.rows[2]["eaf_source"] = "reference_panel"
+        self.answers = {"GCST1": {"assigned_ancestry": "EUR", "dominant_superpop": None, "eaf_orientation": "unverified"}}
+        read = hashlib.sha256(Path(self.rows[2]["prepared_file"]).read_bytes()).hexdigest()
+        (self.root / "direction-checks.tsv").write_text("\t".join(DIRECTION_CHECK_COLUMNS) + "\n" + "\t".join(
+            ("GCST1", sha256 or read, "ukb-b-1", "900", "0.9" if outcome == "passed" else "-0.9", outcome, "", "test", "same trait")) + "\n")
+
+    def test_borrowed_frequencies_are_admitted_on_a_direction_check_of_the_file_read(self) -> None:
+        self.borrow()
+        rows = {row["analysis_id"]: row for row in _read(self.render().analyses_tsv)}
+        self.assertEqual(rows["GCST1"]["ancestry_assignment_method"], "source_trusted_no_af")
+
+    def test_borrowed_frequencies_with_no_such_check_or_a_failed_one_are_refused(self) -> None:
+        for options, message in (({"sha256": "0" * 64}, "no direction check names the file"),
+                                 ({"outcome": "failed"}, "run against ukb-b-1")):
+            with self.subTest(message):
+                self.borrow(**options)
+                self.refused(message)
+
+    def test_a_licence_its_collections_table_does_not_give_is_refused(self) -> None:
+        self.rows[2]["license"] = "EBI GWAS Catalog terms of use"
+        self.refused("GCST1: its licence is")
+
     def test_a_mostly_european_study_keeps_its_sources_label(self) -> None:
         self.answers = {"GCST1": {"assigned_ancestry": None}}
         rows = {row["analysis_id"]: row for row in _read(self.render().analyses_tsv)}
@@ -183,6 +213,14 @@ class ReviewedTable(unittest.TestCase):
     def test_no_row_is_in_the_store_already(self) -> None:
         held = {r["analysis_id"] for r in _read((REPO_ROOT / "stores/OGS-00009/analyses.tsv").read_text())}
         self.assertEqual(held & {r["analysis_id"] for r in self.rows}, set())
+
+    def test_each_row_has_the_licence_its_collections_table_gives_it(self) -> None:
+        self.assertEqual([why for row in self.rows if (why := splice.licence_problem(row))], [])
+
+    def test_each_study_with_borrowed_frequencies_has_a_direction_check_that_agrees(self) -> None:
+        checks = read_direction_checks(SPLICE / "direction-checks.tsv")
+        self.assertEqual(set(checks), {r["analysis_id"] for r in self.rows if r["eaf_source"] == "reference_panel"})
+        self.assertNotIn("failed", {check.outcome for check in checks.values()})
 
     def test_the_repairs_are_the_rescaled_rows_with_the_same_counts(self) -> None:
         repairs = {r["analysis_id"]: (r["n_cases"], r["n_controls"]) for r in _read((SPLICE / "repairs.tsv").read_text())}

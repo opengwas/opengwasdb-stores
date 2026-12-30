@@ -18,7 +18,11 @@ Before a row is written:
 - a file whose effects were rescaled was rescaled with the case fraction of the row's own counts;
 - the resolver reads it on GRCh38 (``opengwasdb resolve-analyses``), and a file whose frequencies
   run against its alleles, whose effects disagree with its p-values, or whose ancestry is not
-  European stops the render. A study is never left out silently.
+  European stops the render. A study is never left out silently;
+- a study whose file reports no frequencies borrows another's, which cannot test its own direction
+  or ancestry (ADR 0046 §8). ``direction-checks.tsv`` beside the table must hold a comparison of
+  the file it is read from, and its ancestry is its publication's;
+- its licence is the one its collection's licence table gives it.
 
 Every row is on GRCh38, because the build drops a variant declared under two assemblies.
 """
@@ -37,6 +41,7 @@ from typing import Any, Mapping, Sequence
 
 from ogstores import bundle as bundle_module
 from ogstores import increment as increment_module
+from ogstores import licences
 
 from manifest_generation import REPO_ROOT, file_lineage
 from manifest_generation import resolution_agreement as agreement
@@ -44,6 +49,7 @@ from manifest_generation.acquisition_manifest import lifted_lineage
 from manifest_generation.emit import IncrementCandidate
 from manifest_generation.file_lineage import ChainError, HashCache
 from manifest_generation.generate_candidate import write_rendered_increment
+from manifest_generation.p_value_tests import DirectionCheck, read_direction_checks
 from manifest_generation.resolution_area import ResolutionArea
 from manifest_generation.source_inventory import sha256_file
 
@@ -72,6 +78,8 @@ TERMS: Mapping[str, Mapping[str, str]] = {
         "read_on": "2026-12-27", "status": "permitted",
     },
 }
+#: Files hashed between saves of the hash cache.
+HASH_BATCH = 256
 #: The columns the Store's table gains, in order after the ones it has.
 ADDED_COLUMNS: tuple[str, ...] = (
     "source_reader_capability", "source_assembly", "source_url", "downloaded_file", "info_score_threshold",
@@ -183,17 +191,37 @@ def analyses_row(row: Mapping[str, str], sha256: str, size: int, method: str) ->
     }
 
 
-def judge(analysis_id: str, record: Mapping[str, Any]) -> tuple[str, str | None]:
+def licence_problem(row: Mapping[str, str]) -> str | None:
+    """Why a row's licence is not the one its collection's licence table gives it, or None."""
+    table = licences.directory(REPO_ROOT) / f"{row['source_collection_id']}.tsv"
+    if not table.is_file():
+        return None  # the legacy UK Biobank copies share the published Analyses' one licence
+    found = licences.licence_for(table, row["analysis_id"])
+    if found is None or found.licence != row["license"]:
+        return f"{row['analysis_id']}: its licence is {row['license']!r}, and {table.name} gives " \
+               f"{found.licence if found else 'none'}"
+    return None
+
+
+def judge(row: Mapping[str, str], record: Mapping[str, Any], sha256: str,
+          check: DirectionCheck | None) -> tuple[str, str | None]:
     """How a study's ancestry was assigned, and why the study cannot go in, or None."""
+    analysis_id = row["analysis_id"]
     if record.get("error"):
         return "", f"{analysis_id}: the resolver failed: {record['error']}"
     ancestry = record["ancestry"]
     effects = record["diagnostics"].get("effect_consistency") or {}
+    if effects.get("refused"):
+        return "", f"{analysis_id}: its effects disagree with its p-values ({effects.get('refused_by')})"
+    if row["eaf_source"] == "reference_panel":
+        if check is None or check.source_sha256 != sha256:
+            return "", f"{analysis_id}: its frequencies are borrowed, and no direction check names the file it reads"
+        if check.outcome == "failed":
+            return "", f"{analysis_id}: its effects run against {check.compared_with}'s ({check.reason})"
+        return "source_trusted_no_af", None
     if ancestry["eaf_orientation"] != "passed":
         return "", (f"{analysis_id}: its frequencies are not those of its effect alleles "
                     f"({ancestry['eaf_orientation']}, r = {ancestry['eaf_orientation_r']})")
-    if effects.get("refused"):
-        return "", f"{analysis_id}: its effects disagree with its p-values ({effects.get('refused_by')})"
     if ancestry["assigned_ancestry"] == "EUR":
         return "af_assigned", None
     if ancestry["dominant_superpop"] == "EUR":
@@ -253,6 +281,9 @@ def render(table: Path, *, out: Path, work_dir: Path, resolver: Path, reason: st
         header = handle.readline().rstrip("\n").split("\t")
     columns = [*header, *(column for column in ADDED_COLUMNS if column not in header)]
 
+    _refuse([why for row in rows if (why := licence_problem(row))], "studies with another licence than their table's")
+    direction_table = table.parent / "direction-checks.tsv"
+    directions = read_direction_checks(direction_table if direction_table.is_file() else None)
     walked, sidecars, problems = {}, {}, []
     for row in rows:
         try:
@@ -262,9 +293,12 @@ def render(table: Path, *, out: Path, work_dir: Path, resolver: Path, reason: st
             problems.append(f"{row['analysis_id']}: {exc}")
     _refuse(problems, "studies whose file cannot be followed to its reviewed source")
     claims = {a: file_lineage.claims(steps) for a, steps in walked.items()}
-    cache = HashCache(hash_cache)
-    hashes = cache.hash_all([location for claimed in claims.values() for location in claimed], workers)
-    cache.save()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    cache, hashes = HashCache(hash_cache or work_dir / "hashes.tsv"), {}
+    locations = list(dict.fromkeys(location for claimed in claims.values() for location in claimed))
+    for start in range(0, len(locations), HASH_BATCH):  # about 1 TB in all, so a run cut short keeps what it hashed
+        hashes |= cache.hash_all(locations[start:start + HASH_BATCH], workers)
+        cache.save()
     for analysis_id, claimed in claims.items():
         try:
             file_lineage.check_claims(claimed, hashes)
@@ -280,7 +314,8 @@ def render(table: Path, *, out: Path, work_dir: Path, resolver: Path, reason: st
             "source_fallback")} for i, row in enumerate(own)]
         records, entry = resolve(collection, manifest, resolver=resolver, work_dir=work_dir, workers=workers,
                                  area_root=area_root)
-        verdicts = {a: judge(a, record) for a, record in records.items()}
+        verdicts = {cells["analysis_id"]: judge(cells, records[cells["analysis_id"]], cells["checksum"],
+                                                directions.get(cells["analysis_id"])) for cells in manifest}
         problems += [why for _method, why in verdicts.values() if why]
         for cells in manifest:
             built[cells["analysis_id"]] = {**cells, "ancestry_assignment_method": verdicts[cells["analysis_id"]][0]}
@@ -290,7 +325,7 @@ def render(table: Path, *, out: Path, work_dir: Path, resolver: Path, reason: st
         inventory = work_dir / collection / "reviewed.tsv"
         inventory.write_text(reviewed, encoding="utf-8")
         digest = sha256_file(inventory)
-        policy, policy_sha = keep("policy.json", {"settings": list(SETTINGS), "gates": judge.__doc__,
+        policy, policy_sha = keep("policy.json", {"settings": list(SETTINGS), "gates": judge.__doc__, "direction_checks_sha256": sha256_file(direction_table) if directions else None,
                                                   "reviewed_table_sha256": sha256_file(table)})
         sources.append({
             "source_collection_id": collection, "inventory_snapshot_id": f"{STORE_ID.lower()}-splice-{digest[:12]}",
@@ -326,7 +361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--reason", required=True)
     parser.add_argument("--only", nargs="+", default=[], metavar="ID", help="these studies only, for a trial")
     parser.add_argument("--workers", type=int, default=32)
-    parser.add_argument("--hash-cache", type=Path)
+    parser.add_argument("--hash-cache", type=Path, help="default: hashes.tsv in --work-dir")
     parser.add_argument("--registry-root", type=Path, default=REPO_ROOT / "stores")
     parser.add_argument("--resolution-root", type=Path, default=Path("/data/opengwasdb/work/resolution"))
     args = parser.parse_args(argv)

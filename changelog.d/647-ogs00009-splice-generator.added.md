@@ -6,5 +6,6 @@
   file is followed back by checksum to its source, a rescaled file must have
   used the row's own case counts, and the resolver must find its frequencies on
   the right allele, its effects in agreement with its p-values and its ancestry
-  European. A study that fails stops the render. 356 GWAS Catalog licence rows
+  European. A study with borrowed frequencies needs a reviewed direction check
+  of its file instead (`direction-checks.tsv`). A study that fails stops the render. 356 GWAS Catalog licence rows
   are added. Nothing is built or published by this.

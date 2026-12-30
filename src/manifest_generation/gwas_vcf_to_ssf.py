@@ -63,7 +63,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 #: Raised when the output changes for the same input: a record of another
 #: version is not resumed from.
@@ -140,6 +140,8 @@ NR == 1 { width = NF
   for (i = 1; i in need; i++) if (!(need[i] in at)) die("no column " need[i])
   p = at["p_value"]; lp = at["neg_log_10_p_value"]; id = at["rsid"] ? at["rsid"] : at["rs_id"]
   if (!p && !lp) die("no p-value column")
+  if (at["n"] && at["N"]) die("two sample-size columns, n and N")
+  size = at["n"] ? at["n"] : at["N"]
   next }
 { n++
   if (NF != width) die("expected " width " columns, got " NF)
@@ -156,7 +158,7 @@ NR == 1 { width = NF
     text = ref; ref = alt; alt = text; beta = negated(beta); eaf = complemented(eaf); turned++ }
   text = lp ? cell(lp) : cell(p); if (!lp && text != ".") text = "p" text
   print chrom, pos, name "|" beta "|" cell(at["standard_error"]) "|" text "|" \
-    eaf "|" cell(at["n"]) "|" cell(at["info"]) "|.", ref, alt, ".", ".", "." }
+    eaf "|" cell(size) "|" cell(at["info"]) "|.", ref, alt, ".", ".", "." }
 END { if (!failed) { print n + 0, turned + 0 > count; close(count); close(lost) } }
 """
 
@@ -365,6 +367,17 @@ def _stages(vcf: Path, work: Path, references: References, tools: Tools, sort_me
     ]
 
 
+def _hold_to(max_lost: float, read: int, turned: int, lost: int = 0, reasons: Mapping[str, int] | None = None) -> None:
+    """Refuse a file with more rows turned round or lost than `max_lost` allows, converted now or before."""
+    if turned > max_lost * read:
+        raise ConversionError(f"the effect allele is the GRCh37 reference on {turned} of {read} rows, over the "
+                              f"{max_lost:.2%} allowed: its `other_allele` is not the reference, so nothing says "
+                              "which allele an indel's is")
+    if lost > max_lost * read:
+        raise ConversionError(f"{lost} of {read} rows have no GRCh38 identity ({reasons}), over the {max_lost:.2%} "
+                              "allowed; is the file on GRCh37?")
+
+
 def convert(
     vcf: Path, out_dir: Path, references: References, tools: Tools, *,
     max_lost: float = MAX_LOST_FRACTION, sort_memory: str = "1G",
@@ -380,6 +393,8 @@ def convert(
     if record_path.exists() and table.exists() and lost_table.exists():
         record = json.loads(record_path.read_text())
         if all(record.get(key) == value for key, value in identity.items()):
+            _hold_to(max_lost, record["rows_read"], record.get("rows_with_effect_on_reference", 0),
+                     record["rows_lost"], record["lost_by_reason"])
             return {**record, "skipped": True}
     record_path.unlink(missing_ok=True)
 
@@ -390,10 +405,7 @@ def convert(
         _run_pipeline(stages, work / table.name, environment, work)
 
         read, turned = (*map(int, (work / "read").read_text().split()), 0)[:2]
-        if turned > max_lost * read:
-            raise ConversionError(f"the effect allele is the GRCh37 reference on {turned} of {read} rows, over the "
-                                  f"{max_lost:.2%} allowed: its `other_allele` is not the reference, so nothing says "
-                                  "which allele an indel's is")
+        _hold_to(max_lost, read, turned)
         written, with_eaf, with_n, with_info, with_cases, swapped, flipped = map(
             int, (work / "written").read_text().split("\t"))
         lost = _lost_rows(work)
@@ -402,11 +414,7 @@ def convert(
             raise ConversionError("the file holds no variants")
         if read != written + len(lost):
             raise ConversionError(f"read {read} rows but wrote {written} and lost {len(lost)}")
-        if len(lost) > max_lost * read:
-            raise ConversionError(
-                f"{len(lost)} of {read} rows have no GRCh38 identity ({reasons}), "
-                f"over the {max_lost:.2%} allowed; is the file on GRCh37?"
-            )
+        _hold_to(max_lost, read, turned, len(lost), reasons)
         with gzip.open(work / lost_table.name, "wt", encoding="utf-8", compresslevel=6) as handle:
             handle.write("chromosome\tposition\tref\talt\trsid\treason\n")
             handle.writelines("\t".join(row) + "\n" for row in lost)

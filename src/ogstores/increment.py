@@ -1783,14 +1783,15 @@ def _assembly_errors(where: str, build: Mapping[str, Any], row: Mapping[str, str
     The engine takes the row's `source_assembly`, else the Build Recipe's, else hg19, and never reads
     `source_genome_build`: a GRCh38 file under an hg19 default would be lifted over twice.
     """
-    options = {bundle_module.normalize_option_key(key): value
-               for key, value in ((build.get("build") or {}).get("options") or {}).items()}
-    named = (row.get("source_assembly") or "").strip()
+    options: dict[str, Any] = {}
+    for key, value in ((build.get("build") or {}).get("options") or {}).items():
+        name, inline, text = bundle_module.normalize_option_key(key).partition("=")  # `flag=value: true` is one token
+        options[name] = text if inline else value
+    named = (row.get("source_assembly") or "").strip() or str(options.get("source-assembly") or "")
     reader = (row.get("source_reader_capability") or "").strip() or options.get("source-reader-capability")
     if not named and reader == bundle_module.COLUMN_MAP_CAPABILITY:
-        return None  # the engine takes its Column Map's own build
-    default = ENGINE_DEFAULT_ASSEMBLY if build.get("layout") in ("dense", "hybrid") else ""
-    effective = named or str(options.get("source-assembly") or default)
+        return None  # with no assembly from either, the engine takes its Column Map's own build
+    effective = named or (ENGINE_DEFAULT_ASSEMBLY if build.get("layout") in ("dense", "hybrid") else "")
     declared = (row.get("source_genome_build") or "").strip()
     read, held = (GENOME_BUILD_ASSEMBLIES.get(v.lower()) for v in (effective, declared))
     if not effective or not declared or (read is not None and read == held):
