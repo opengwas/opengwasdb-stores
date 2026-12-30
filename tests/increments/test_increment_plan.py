@@ -35,6 +35,7 @@ class TestIncrementPlan(unittest.TestCase):
         self.panel = self.root / "reference-panel"
         self.ld = {key: self.root / key for key in ("ordinary", "y", "mt")}
         self.recipe["build"]["options"] = {
+            "source-assembly": "hg38",
             "variant-reference": str(self.variant_reference),
             "on-rsid-conflict": "drop",
         }
