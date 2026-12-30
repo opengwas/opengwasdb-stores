@@ -3,6 +3,24 @@
   "reviews": [
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
+      "engine_commit": "92a2913993c7217552eac2125bc391fc1afd80da",
+      "reviewed": "opengwas/opengwasdb v0.57.0 (92a2913993c7217552eac2125bc391fc1afd80da, merged by opengwas/opengwasdb#632) descends from v0.53.0 (b9302b8bd67d2a5e336e5ac903ab4e3ba23e72a7), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.53.0 are the effect labels of `analyses.tsv` (ADR 0128), corrections that divide by a known SD, and a GWAS-SSF reader that settles the strand of A/T and C/G SNVs (#632, ADR 0127).",
+      "evidence": [
+        "Checked by comparing the code, not by a new independent review of the completion code: opengwasdb/completion/, build/, splice/, ld/ and admission/ are byte-identical at v0.53.0 and v0.57.0. Under layouts/ only build_manifest.py changes (it admits a row whose effects stay in their source's units), and under model/ analyses.py, enums.py and the new effect_labels.py (the label columns).",
+        "The reader changes which observed associations a build holds, not how one is completed.",
+        "OGS-00032 was built and completed privately at 2b58f390, a commit of #632's branch before its last reader step: `validate` reported no errors, and every observed Dense and Overflow association outside A/T and C/G SNVs in turned stretches that both Stores hold is as published. Its imputed associations were not compared.",
+        "opengwas/opengwasdb v0.57.0 passed its CI (https://github.com/opengwas/opengwasdb/pull/632).",
+        "The owner's confirmation, given for rebuilding OGS-00011, OGS-00032 and OGS-00033: https://github.com/opengwas/opengwasdb/issues/367#issuecomment-8231748452."
+      ],
+      "recorded": "2026-12-30",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-30",
+        "where": "https://github.com/opengwas/opengwasdb/issues/367#issuecomment-8231748452"
+      }
+    },
+    {
+      "rule": "opengwasdb.completion.reference-n.largest-stored-n",
       "engine_commit": "b9302b8bd67d2a5e336e5ac903ab4e3ba23e72a7",
       "reviewed": "opengwas/opengwasdb v0.53.0 (b9302b8bd67d2a5e336e5ac903ab4e3ba23e72a7, merged by opengwas/opengwasdb#631) descends from v0.52.2 (cf66262221ea124a8f8cc5e44c97da68782ed39a), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The change since v0.52.2 is `rescale-effects` undoing a build's own SD estimate (#631, ADR 0122), with ogquery moved from 0.23 to 0.24.",
       "evidence": [
