@@ -72,7 +72,16 @@ def _read(path: Path) -> list[dict[str, str]]:
         return [dict(zip(names, line.rstrip("\n").split("\t"))) for line in handle]
 
 
+def _ssf(path: Path, rows: list[tuple], columns: str = "", ending: str = "\n") -> Path:
+    """A plain GRCh37 GWAS-SSF table, `other_allele` first of the two so a row reads REF, ALT."""
+    names = (columns or SSF).split()
+    text = ending.join(["\t".join(names), *("\t".join(map(str, row)) for row in rows)]) + ending
+    path.write_bytes(subprocess.run([TOOLS.bgzip, "-c"], input=text.encode(), capture_output=True, check=True).stdout)
+    return path
+
+
 FULL = "ES:SE:LP:AF:SS:ID"
+SSF = "chromosome base_pair_location other_allele effect_allele beta standard_error effect_allele_frequency p_value rsid n"
 
 
 @unittest.skipUnless(TOOLS, "no bcftools liftover plugin")
@@ -176,6 +185,91 @@ class GwasVcfToSsf(unittest.TestCase):
         cut = self.tmp / "cut.vcf.gz"
         cut.write_bytes(whole.read_bytes()[:-60])
         self.refused(cut, "bgzip")
+
+
+@unittest.skipUnless(TOOLS, "no bcftools liftover plugin")
+class PlainSsfToGrch38(unittest.TestCase):
+    """The authors' own GRCh37 GWAS-SSF, whose `other_allele` is the reference on all but a few rows."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory(prefix="gwas-ssf-to-grch38-")
+        self.addCleanup(directory.cleanup)
+        self.tmp = Path(directory.name)
+        self.out = self.tmp / "out"
+        self.out.mkdir()
+        self.source, self.target, self.references = _genome(self.tmp)
+
+    def row(self, index: int, name: str, *, turned: bool = False, p: str = "0.01") -> tuple:
+        ref, alt = self.source[index], _other(self.source[index], self.target[index + 50])
+        alleles = (alt, ref) if turned else (ref, alt)
+        return ("1", index + 1, *alleles, "0.5", "0.1", "0.0300", p, name, "500")
+
+    def convert(self, rows: list[tuple], columns: str = "", *, max_lost: float = 1.0, ending: str = "\n") -> dict:
+        path = _ssf(self.tmp / "study.tsv.gz", rows, columns, ending)
+        self.record = converter.convert(path, self.out, self.references, TOOLS, max_lost=max_lost)
+        self.rows = {row["rsid"]: row for row in _read(self.out / "study.h.tsv.gz")}
+        return self.record
+
+    def test_a_row_keeps_its_effect_and_the_p_value_as_written(self) -> None:
+        record = self.convert([self.row(10, "rs1", p="1.234567890123e-400"), self.row(20, "rs2", p="NA")])
+        row = self.rows["rs1"]
+        self.assertEqual((row["base_pair_location"], row["other_allele"], row["beta"], row["p_value"], row["n"]),
+                         ("61", self.source[10], "0.5", "1.234567890123e-400", "500"))
+        self.assertEqual(self.rows["rs2"]["p_value"], "NA")
+        self.assertEqual((record["rows_written"], record["rows_with_effect_on_reference"]), (2, 0))
+
+    def test_an_effect_on_the_reference_is_turned_round(self) -> None:
+        record = self.convert([self.row(10, "rs1"), self.row(20, "rs2", turned=True)])
+        kept, turned = self.rows["rs1"], self.rows["rs2"]
+        self.assertEqual((kept["beta"], kept["effect_allele_frequency"]), ("0.5", "0.0300"))
+        self.assertEqual(turned["other_allele"], self.source[20])
+        self.assertEqual((turned["beta"], turned["effect_allele_frequency"]), ("-0.5", "0.9700"))
+        self.assertEqual(record["rows_with_effect_on_reference"], 1)
+
+    def test_turned_here_and_swapped_by_the_lift_is_the_effect_as_written(self) -> None:
+        other, effect = self.target[SWAPPED + 50], self.source[SWAPPED]
+        self.convert([("1", SWAPPED + 1, other, effect, "0.5", "0.1", "0.0300", "0.01", "rs1", "500")])
+        row = self.rows["rs1"]
+        self.assertEqual((row["other_allele"], row["effect_allele"], row["beta"], row["effect_allele_frequency"]),
+                         (other, effect, "0.5", "0.0300"))
+
+    def test_an_indel_and_a_reverse_strand_block_lift(self) -> None:
+        self.convert([
+            ("1", 801, "GATC", "G", "0.3", "0.1", "0.1", "0.01", "deletion", "500"), self.row(600, "reversed")])
+        deletion = self.rows["deletion"]
+        self.assertEqual((deletion["other_allele"], deletion["effect_allele"], deletion["base_pair_location"]),
+                         ("GATC", "G", "851"))
+        self.assertEqual((self.rows["reversed"]["other_allele"], self.rows["reversed"]["beta"]),
+                         (self.source[600].translate(COMPLEMENT), "0.5"))
+
+    def test_a_row_on_neither_reference_is_lost_with_its_reason(self) -> None:
+        wrong = _other(self.source[30])
+        record = self.convert([self.row(10, "rs1"), (
+            "1", 31, wrong, _other(self.source[30], wrong), "0.5", "0.1", "0.1", "0.01", "rs2", "500")])
+        self.assertEqual(record["lost_by_reason"], {converter.NEITHER_SOURCE_REFERENCE: 1})
+        self.assertEqual(record["rows_read"], record["rows_written"] + record["rows_lost"])
+
+    def test_a_file_whose_other_allele_is_not_the_reference_is_refused(self) -> None:
+        with self.assertRaisesRegex(converter.ConversionError, "effect allele is the GRCh37 reference on 1 of 2"):
+            self.convert([self.row(10, "rs1"), self.row(20, "rs2", turned=True)], max_lost=0.01)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_a_log_p_column_and_windows_line_ends_are_read(self) -> None:
+        self.convert([self.row(10, "rs1", p="350.5")], SSF.replace("p_value", "neg_log_10_p_value"), ending="\r\n")
+        self.assertEqual((self.rows["rs1"]["p_value"], self.rows["rs1"]["n"]), ("3.16228e-351", "500"))
+
+    def test_a_table_it_cannot_read_faithfully_is_refused(self) -> None:
+        good = self.row(10, "rs1")
+        for rows, columns, message in (
+            ([good], SSF.replace(" n", " hm_code"), "harmonised"),
+            ([good], SSF.replace("standard_error", "se"), "no column standard_error"),
+            ([good], SSF.replace("p_value", "p"), "no p-value column"),
+            ([good[:-1]], "", "expected 10 columns"),
+            ([(*good[:3], "<DEL>", *good[4:])], "", "not sequences"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(converter.ConversionError, message):
+                self.convert(rows, columns)
+            self.assertEqual(list(self.out.iterdir()), [])
 
 
 if __name__ == "__main__":

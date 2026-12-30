@@ -1,4 +1,4 @@
-"""Convert GRCh37 GWAS-VCF files to GRCh38 GWAS-SSF with bcftools.
+"""Convert GRCh37 GWAS-VCF and plain GWAS-SSF files to GRCh38 GWAS-SSF with bcftools.
 
 The legacy OpenGWAS batches (ieu-a, ieu-b) are GWAS-VCF on GRCh37. An Analysis
 joins a GRCh38 Store Release only from a GRCh38 source, and every other source
@@ -26,6 +26,12 @@ may take as the reference. `p_value` is 10^-LP, and 0 where LP is `inf` or 999,
 the source's spellings of a reported p of 0. `n`, `info`, `n_cases` appear only
 where a row of the file has one. `grch37_variant` is the source row's identity.
 
+An authors' own GWAS-SSF file (`.tsv.gz`, no `hm_code`) is read too, where its `other_allele` is the
+GRCh37 reference, as REGENIE's and Neale's are: nothing in such a file says so, and the engine drops
+the indels of a file that does not. Each row is held to the reference sequence. The few whose effect
+allele is the reference are turned round, and a file with more of them than `--max-lost` is refused.
+Its p-values are kept as written, or taken from `neg_log_10_p_value`.
+
 Nothing is filtered: a missing statistic is written `NA`. A row is lost only
 where it has no GRCh38 identity, and every one is listed with its reason in
 `<id>.lost.tsv.gz`. Rows read must equal rows written plus rows lost, or the
@@ -34,7 +40,7 @@ file is refused; so is one that loses more than `--max-lost` of its rows.
 Usage:
     python3 -m manifest_generation.gwas_vcf_to_ssf --out-dir DIR [--jobs N] \\
         --grch37 GRCh37.primary.fa --grch38 GRCh38.primary.fa.gz \\
-        --chain hg19ToHg38.over.chain.gz  FILE.vcf.gz [FILE.vcf.gz ...]
+        --chain hg19ToHg38.over.chain.gz  FILE.{vcf,tsv}.gz [FILE ...]
 
 Writes `<id>.h.tsv.gz`, `<id>.lost.tsv.gz` and, last, `<id>.conversion.json`. A
 file whose record names the same input, references and converter is skipped, so
@@ -63,11 +69,24 @@ from typing import Any, Sequence
 #: version is not resumed from.
 CONVERTER_VERSION = 1
 MAX_LOST_FRACTION = 0.01
+#: What is read: GWAS-VCF, and plain GWAS-SSF whose `other_allele` is the GRCh37 reference.
+SUFFIXES = (".vcf.gz", ".tsv.gz")
 
 #: Lost-row reasons that are this module's; the rest are the plugin's own.
 NOT_LIFTED_CONTIG = "contig_not_lifted"
 NEITHER_REFERENCE = "neither_allele_is_grch38_reference"
+NEITHER_SOURCE_REFERENCE = "neither_allele_is_grch37_reference"
 OFF_PRIMARY = "lifted_off_primary_contig"
+
+#: An effect and a frequency for the other allele, to the digits they were written with.
+TURN = r"""
+function negated(x) { if (x == "NA" || x == "." || x + 0 == 0) return x
+  if (substr(x, 1, 1) == "-") return substr(x, 2)
+  return "-" (substr(x, 1, 1) == "+" ? substr(x, 2) : x) }
+function complemented(x,   dot) { if (x == "NA" || x == ".") return x
+  if (x !~ /^[0-9]*[.]?[0-9]*$/) return sprintf("%.10g", 1 - x)
+  dot = index(x, "."); return sprintf("%." (dot ? length(x) - dot : 0) "f", 1 - x) }
+"""
 
 PACK = r"""
 BEGIN { FS = OFS = "\t"
@@ -95,17 +114,58 @@ function cell(tag) { return (tag in at) && at[tag] <= nv ? v[at[tag]] : "." }
 END { if (!failed) { print n + 0 > count; close(count); close(lost) } }
 """
 
-UNPACK = r"""
+#: The same sites-only VCF from a plain GWAS-SSF table whose `other_allele` is the GRCh37 reference.
+#: Each row is held to the sequence, one contig in memory at a time: the few whose effect allele is
+#: the reference are turned round, and a row neither of whose alleles is it is lost.
+PACK_SSF = TURN + r"""
+BEGIN { FS = OFS = "\t"
+  print "##fileformat=VCFv4.2"
+  while ((getline line < fai) > 0) {
+    split(line, c, "\t"); name = c[1]; sub(/^chr/, "", name); known[name] = 1
+    first[name] = c[3]; bytes[name] = int(c[2] / c[4]) * c[5] + c[2] % c[4]
+    print "##contig=<ID=" name ",length=" c[2] ">" }
+  print "#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO" }
+function die(message) { print "record " n ": " message > "/dev/stderr"; failed = 1; exit 3 }
+function load(name,   command) { sequence = ""
+  command = "tail -c +" (first[name] + 1) " \"$GRCH37\" | head -c " bytes[name] " | tr -d \"\\n\" | tr a-z A-Z"
+  command | getline sequence; close(command); loaded = name
+  if (sequence == "") die("no sequence for " name) }
+function cell(i,   x) { if (!i) return "."; x = $i
+  return x == "" || x == "NA" || x == "NaN" || x == "nan" || x == "#NA" ? "." : x }
+{ sub(/\r$/, "") }
+NR == 1 { width = NF
+  for (i = 1; i <= NF; i++) at[$i] = i
+  if ("hm_code" in at) die("a harmonised file is on GRCh38 already")
+  split("chromosome base_pair_location effect_allele other_allele beta standard_error", need, " ")
+  for (i = 1; i in need; i++) if (!(need[i] in at)) die("no column " need[i])
+  p = at["p_value"]; lp = at["neg_log_10_p_value"]; id = at["rsid"] ? at["rsid"] : at["rs_id"]
+  if (!p && !lp) die("no p-value column")
+  next }
+{ n++
+  if (NF != width) die("expected " width " columns, got " NF)
+  chrom = $at["chromosome"]; sub(/^chr/, "", chrom)
+  if (chrom == "23") chrom = "X"; else if (chrom == "24") chrom = "Y"
+  pos = $at["base_pair_location"]; ref = toupper($at["other_allele"]); alt = toupper($at["effect_allele"])
+  if (ref !~ /^[ACGTN]+$/ || alt !~ /^[ACGTN]+$/) die("alleles " ref " and " alt " are not sequences")
+  name = cell(id); if (index(name, "|")) die("the rsid holds the field separator")
+  if (!(chrom in known)) { print chrom, pos, ref, alt, name, reason > lost; next }
+  if (chrom != loaded) load(chrom)
+  beta = cell(at["beta"]); eaf = cell(at["effect_allele_frequency"])
+  if (substr(sequence, pos, length(ref)) != ref) {
+    if (substr(sequence, pos, length(alt)) != alt) { print chrom, pos, ref, alt, name, neither > lost; next }
+    text = ref; ref = alt; alt = text; beta = negated(beta); eaf = complemented(eaf); turned++ }
+  text = lp ? cell(lp) : cell(p); if (!lp && text != ".") text = "p" text
+  print chrom, pos, name "|" beta "|" cell(at["standard_error"]) "|" text "|" \
+    eaf "|" cell(at["n"]) "|" cell(at["info"]) "|.", ref, alt, ".", ".", "." }
+END { if (!failed) { print n + 0, turned + 0 > count; close(count); close(lost) } }
+"""
+
+UNPACK = TURN + r"""
 BEGIN { FS = OFS = "\t"
   for (i = 1; i <= 22; i++) rank[i] = i; rank["X"] = 23; rank["Y"] = 24 }
 function na(x) { return x == "." || x == "" ? "NA" : x }
-function negated(x) { if (x == "NA" || x + 0 == 0) return x
-  if (substr(x, 1, 1) == "-") return substr(x, 2)
-  return "-" (substr(x, 1, 1) == "+" ? substr(x, 2) : x) }
-function complemented(x,   dot) { if (x == "NA") return x
-  if (x !~ /^[0-9]*[.]?[0-9]*$/) return sprintf("%.10g", 1 - x)
-  dot = index(x, "."); return sprintf("%." (dot ? length(x) - dot : 0) "f", 1 - x) }
-function p_value(lp,   e) { if (tolower(lp) == "inf" || lp + 0 >= 999) return "0"
+function p_value(lp,   e) { if (substr(lp, 1, 1) == "p") return substr(lp, 2)  # a plain table's own
+  if (tolower(lp) == "inf" || lp + 0 >= 999) return "0"
   if (lp !~ /^[+-]?[0-9.]*[0-9][0-9.]*([eE][+-]?[0-9]+)?$/) return "NA"
   if (lp + 0 < 300) return sprintf("%.6g", 10 ^ -lp)
   e = int(lp) + 1; return sprintf("%.6ge-%d", 10 ^ (e - lp), e) }
@@ -273,10 +333,11 @@ def _lost_rows(work: Path) -> list[tuple[str, ...]]:
     return rows
 
 
-def analysis_id(vcf: Path) -> str:
-    if not vcf.name.endswith(".vcf.gz"):
-        raise ConversionError(f"{vcf}: expected a .vcf.gz file")
-    return vcf.name.removesuffix(".vcf.gz")
+def analysis_id(source: Path) -> str:
+    for suffix in SUFFIXES:
+        if source.name.endswith(suffix):
+            return source.name.removesuffix(suffix)
+    raise ConversionError(f"{source}: expected a {' or '.join(SUFFIXES)} file")
 
 
 def _stages(vcf: Path, work: Path, references: References, tools: Tools, sort_memory: str
@@ -287,8 +348,9 @@ def _stages(vcf: Path, work: Path, references: References, tools: Tools, sort_me
 
     return [
         ("bgzip -d", [tools.bgzip, "-dc", "-@", "2", str(vcf)]),
-        ("gawk pack", awk(PACK, fai=f"{references.grch37}.fai", lost=work / "pack.lost",
-                          count=work / "read", reason=NOT_LIFTED_CONTIG)),
+        ("gawk pack", awk(PACK if vcf.name.endswith(".vcf.gz") else PACK_SSF, fai=f"{references.grch37}.fai",
+                          lost=work / "pack.lost", count=work / "read", reason=NOT_LIFTED_CONTIG,
+                          neither=NEITHER_SOURCE_REFERENCE)),
         ("bcftools +liftover", [
             tools.bcftools, "+liftover", "--no-version", "-Ou", "-", "--",
             "-s", str(references.grch37), "-f", str(references.grch38), "-c", str(references.chain),
@@ -324,9 +386,14 @@ def convert(
     with tempfile.TemporaryDirectory(prefix=f".{name}.", dir=out_dir) as directory:
         work = Path(directory)
         stages = _stages(vcf, work, references, tools, sort_memory)
-        _run_pipeline(stages, work / table.name, _environment(tools.bcftools), work)
+        environment = {**_environment(tools.bcftools), "GRCH37": str(references.grch37)}
+        _run_pipeline(stages, work / table.name, environment, work)
 
-        read = int((work / "read").read_text())
+        read, turned = (*map(int, (work / "read").read_text().split()), 0)[:2]
+        if turned > max_lost * read:
+            raise ConversionError(f"the effect allele is the GRCh37 reference on {turned} of {read} rows, over the "
+                                  f"{max_lost:.2%} allowed: its `other_allele` is not the reference, so nothing says "
+                                  "which allele an indel's is")
         written, with_eaf, with_n, with_info, with_cases, swapped, flipped = map(
             int, (work / "written").read_text().split("\t"))
         lost = _lost_rows(work)
@@ -351,6 +418,7 @@ def convert(
             "lost_by_reason": reasons, "alleles_swapped": swapped, "strand_flipped": flipped,
             "rows_with_frequency": with_eaf, "rows_with_n": with_n,
             "rows_with_info": with_info, "rows_with_n_cases": with_cases,
+            **({} if vcf.name.endswith(".vcf.gz") else {"rows_with_effect_on_reference": turned}),
         }
         (work / record_path.name).write_text(json.dumps(record, indent=2) + "\n")
         # The record last: a table without one is redone, never trusted.
@@ -360,7 +428,7 @@ def convert(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Convert GRCh37 GWAS-VCF files to GRCh38 GWAS-SSF.")
+    parser = argparse.ArgumentParser(description="Convert GRCh37 GWAS-VCF or GWAS-SSF files to GRCh38 GWAS-SSF.")
     parser.add_argument("vcf", nargs="+", type=Path)
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--grch37", required=True, type=Path, help="indexed FASTA, contigs 1-22, X, Y")
