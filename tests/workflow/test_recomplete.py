@@ -53,6 +53,7 @@ from ogstores import (
     register,
     release,
     release_identity,
+    resources,
     run,
 )
 from ogstores.plan import plan
@@ -579,6 +580,68 @@ class FromSourceTest(RecompleteCase):
         self.go()
 
         self.assertIn("Nothing to be done", self.snakemake("--dry-run"))
+
+    def corrected(self, to: str, *, release_id: str = "", replaced: str = OLD) -> dict[str, Any]:
+        """An `effect_scale_corrections` entry that gave a1 the stored scale `to`, from the bundle's table."""
+        table = self.b.root / "corrections" / "table.tsv"
+        table.parent.mkdir(exist_ok=True)
+        table.write_text("analysis_id\nbasis\na1\tundo_sd\n", encoding="utf-8")
+        return {"release_id": release_id, "replaced_release_id": replaced, "erratum": "a1 is corrected.",
+                "table": {"path": "corrections/table.tsv", "sha256": resources.sha256_file(table)},
+                "rescaled": [{"analysis_id": "a1", "basis": "undo_sd", "factor": 2.0,
+                              "to": {"stored_effect_scale": to}}]}
+
+    def test_a_release_changed_since_its_completion_keeps_its_corrections_and_gains_the_one_built_in(self) -> None:
+        register_p = paths.record_path(STORE_ID, "completion-register", root=self.artifacts)
+        record = json.loads(register_p.read_text(encoding="utf-8"))
+        run.write_record_atomically({**record, "correction": {"x": 1}}, register_p)
+        earlier = self.corrected("sd", release_id=OLD, replaced="OGS-00042-before")
+        observed = {"release_id": OLD, "completion_state": "reference_completed"}
+        identity.registered(self.b, observed=observed, effect_scale_corrections=[
+            {**earlier, "rescaled": [{**earlier["rescaled"][0], "to": {"stored_effect_scale": "log_or"}}]}])
+        self.assert_refused("would undo effect-scale corrections", "a1's row has stored_effect_scale='sd'")
+        identity.registered(self.b, observed=observed, effect_scale_corrections=[earlier])
+        built_in = self.b.root / recomplete.BUILT_IN_CORRECTION
+        entry = self.corrected("sd")
+        for wrong, phrase in (
+            ({"replaced_release_id": "OGS-00042-other"}, "not the live"),
+            ({"table": {**entry["table"], "sha256": "0" * 64}}, "not the file it records"),
+            ({"release_id": NEW}, "names a release_id"),
+            ({"rescaled": []}, "rescales nothing"),
+            ({"rescaled": [{**entry["rescaled"][0], "to": {"stored_effect_scale": "log_or"}}]}, "would undo"),
+        ):
+            with self.subTest(phrase):
+                built_in.write_text(json.dumps({**entry, **wrong}), encoding="utf-8")
+                self.assert_refused(phrase)
+        built_in.write_text(json.dumps(entry), encoding="utf-8")
+
+        validation = self.go()
+
+        assert validation is not None
+        written = yaml.safe_load((self.b.root / "validation.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(written["effect_scale_corrections"], [earlier, {**entry, "release_id": NEW}])
+        self.assertNotIn("correction", self.record("completion-register"))
+        self.assertIsNone(self.go())
+        self.assertIn("nothing to do", self.out)
+        # The next release carries both, and does not add the built-in one again.
+        self.b = self.recipe("new-panel", revision=3)
+        info = {**self.info(self.live), "format_version": "0.4.0", "completion_state": "reference_completed"}
+        (self.live / "info.json").write_text(json.dumps(info))  # which the fake engine leaves out
+        validation = self.go()
+        assert validation is not None
+        self.assertEqual(len(validation["effect_scale_corrections"]), 2)
+
+    def test_a_built_in_correction_and_a_rewritten_release_are_refused(self) -> None:
+        built_in = self.b.root / recomplete.BUILT_IN_CORRECTION
+        entry = self.corrected("sd")
+        built_in.write_text(json.dumps(entry), encoding="utf-8")
+        with self.assertRaisesRegex(recomplete.RecompletionRefused, "needs --from-source"):
+            super().go()
+        built_in.unlink()
+        register_p = paths.record_path(STORE_ID, "completion-register", root=self.artifacts)
+        record = json.loads(register_p.read_text(encoding="utf-8"))
+        run.write_record_atomically({**record, "rewrite": {"x": 1}}, register_p)
+        self.assert_refused("rewrite")
 
     def test_an_attempt_from_the_live_store_is_not_continued_from_source(self) -> None:
         with self.assertRaises(run.StepExecutionError):

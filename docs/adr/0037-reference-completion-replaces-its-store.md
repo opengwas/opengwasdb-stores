@@ -460,7 +460,14 @@ afterwards.
    replaced Admission record goes to the archive too.
 4. **The `recompletion` block says `rebuilt_from_source: true`**, and its
    `build_release_id` is its `observed_release_id`.
-5. **It refuses what the extraction route refuses**, a release changed since
-   its completion included, except a recipe that describes other observed
-   data. It also refuses a build that reads a carried Column Map or recorded
+5. **A release changed since its completion can be rebuilt**, by an Increment
+   or an effect-scale correction. As for a forced release (ADR 0045 §1), its
+   rows have every published Increment folded in, and the new records start
+   without them. It is refused unless every recorded effect-scale correction
+   is in the rows, and the new Validation Record keeps
+   `effect_scale_corrections`. A correction the rows apply for the first time
+   is recorded in `corrections/built-in.json`, in that list's shape, and the
+   publication adds it. A rewritten release is still refused.
+6. **It refuses what else the extraction route refuses**, except a recipe that
+   describes other observed data. It also refuses a build that reads a carried Column Map or recorded
    regions, which it does not stage.
