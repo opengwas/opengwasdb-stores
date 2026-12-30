@@ -1,16 +1,20 @@
 store_id: OGS-00025
 layout: ragged
 completion_state: reference_completed
+release_revision: 2
 build:
   command: build-ragged-ssf
   options:
+    n-workers: 16
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 complete:
   command: complete-ragged
   options:
-    ld-panel: /data/opengwasdb/reference/hgdp1kgp-v2-cpra-eas-ld-9b18a84e/panel
-    ld-panel-id: OGL-00009
+    # Uncapped: complete-ragged takes no component cap. r2 0.853 on this Store's own
+    # held-out associations, 0.831 on the panel before it (#665).
+    ld-panel: /data/opengwasdb/reference/OGL-00014/panel
+    ld-panel-id: OGL-00014
     ancestry: EAS
     n-workers: 32
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
@@ -20,4 +24,4 @@ post:
   overview: false
   clumps: true
   ld_stores:
-    EAS: /data/opengwasdb/ld-stores/hgdp1kgp-v2-EAS-k10-genotype-0.3.0-fd1d793f/hgdp1kgp-v2-EAS-k10.store
+    EAS: /data/opengwasdb/ld-stores/OGL-00004/hgdp1kgp-v2-EAS-k10.store

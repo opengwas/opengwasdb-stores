@@ -2538,18 +2538,17 @@ class TestPlanPriorityCompletions(unittest.TestCase):
                 )
 
     def test_the_committed_recipes_complete_on_their_ancestrys_cpra_panel(self) -> None:
-        """The committed priority recipes complete on the CPRA panels (#601, #606; owner, 7 Dec 2026), and the EAS
-        and AFR Hybrids (#628; owner, 25 Dec 2026) and the three MVP Dense Stores (#665; owner, 29 Dec 2026)
-        on the Pan-UKB ones at 500 components a block."""
+        """The committed priority recipes complete on the Pan-UKB CPRA panels: the EAS and AFR Hybrids (#628; owner,
+        25 Dec 2026) and the three MVP Dense Stores (#665; owner, 29 Dec 2026) at 500 components a block, and the
+        three Chen Ragged Stores uncapped, since complete-ragged takes no cap (#665; owner, 30 Dec 2026)."""
         reference = "/data/opengwasdb/reference"
-        afr, eas, sas = (f"{reference}/hgdp1kgp-v2-cpra-{name}/panel" for name in ("afr-ld-00c20e1c", "eas-ld-9b18a84e", "sas-ld-4a26006f"))
         expected = {
             "OGS-00013": ("AFR", f"{reference}/OGL-00013/panel", "OGL-00013", 500),
             "OGS-00014": ("AMR", f"{reference}/OGL-00015/panel", "OGL-00015", 500),
             "OGS-00015": ("EAS", f"{reference}/OGL-00014/panel", "OGL-00014", 500),
-            "OGS-00024": ("AFR", afr, "OGL-00008", None),
-            "OGS-00025": ("EAS", eas, "OGL-00009", None),
-            "OGS-00026": ("SAS", sas, "OGL-00010", None),
+            "OGS-00024": ("AFR", f"{reference}/OGL-00013/panel", "OGL-00013", None),
+            "OGS-00025": ("EAS", f"{reference}/OGL-00014/panel", "OGL-00014", None),
+            "OGS-00026": ("SAS", f"{reference}/OGL-00016/panel", "OGL-00016", None),
             "OGS-00032": ("EAS", f"{reference}/OGL-00014/panel", "OGL-00014", 500),
             "OGS-00033": ("AFR", f"{reference}/OGL-00013/panel", "OGL-00013", 500),
         }
@@ -2562,9 +2561,8 @@ class TestPlanPriorityCompletions(unittest.TestCase):
                 self.assertEqual(
                     (options["ancestry"], options["ld-panel"], options["ld-panel-id"], options.get("max-components")), completion
                 )
-                if completion[3] is not None:
-                    # Each rebuilds a served release, so takes fresh identities (#627, #628).
-                    self.assertEqual(committed.build["release_revision"], 2)
+                # Each rebuilds a served release, so takes fresh identities (#627, #628).
+                self.assertEqual(committed.build["release_revision"], 2)
                 record_check()
                 self.assertEqual({s.phase for s in plan(committed)}, {"build", "completion"})
 
