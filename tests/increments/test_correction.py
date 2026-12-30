@@ -1928,6 +1928,31 @@ ARGUED_ROW = {**{k: v for k, v in UNDO_ROW.items() if k != "source_unit"}, **ARG
 ONLY_N_LINE = {k: v for k, v in {**UNDO_N_LINE, "basis": "sample_size_only", "factor": 1.0,
                                  "to": {**A1_BEFORE, **NEW_N}}.items() if k not in ("implied_sd", "source_unit")}
 
+#: What an effect means beside its scale (ADR 0047): a line that sets one label holds all five on both sides.
+LABELS = ("effect_unit", "effect_type", "effect_exposure", "effect_exposure_unit", "effect_derivation")
+NO_LABELS = dict.fromkeys(LABELS, "")
+BY_SMOKING = {**NO_LABELS, "effect_type": "interaction", "effect_exposure": "current smoking",
+              "effect_exposure_unit": "yes or no"}
+#: A1's labels alone set (`labels_only`): no cell and no scale column moves.
+LABELS_LINE = {"analysis_id": "A1", "basis": "labels_only", "factor": 1.0, "from": {**A1_BEFORE, **NO_LABELS},
+               "to": {**A1_BEFORE, **BY_SMOKING}, "source": "paper", "reason": "an interaction, not a main effect",
+               "opengwasdb_version": "0.54.0", "at": "2026-12-30T12:00:00+00:00"}
+LABELS_ROW = {"analysis_id": "A1", "basis": "labels_only", "stored_effect_scale": "sd", "n_cases": "",
+              "n_controls": "", "source": "paper", "reason": "an interaction, not a main effect",
+              **{k: v for k, v in BY_SMOKING.items() if v}}
+#: A1's SD undone to the source's own unit, which its label names.
+MMHG = {**NO_LABELS, "effect_unit": "mmHg"}
+UNITS_AFTER = {**A1_BEFORE, "stored_effect_scale": "source_units", "original_effect_scale": "mmHg", "original_sd": "",
+               "original_sd_method": "unavailable"}
+UNITS_LINE = {**LABELS_LINE, "basis": "undo_sd", "factor": 2.5, "to": {**UNITS_AFTER, **MMHG}}
+UNITS_ROW = {**{k: v for k, v in LABELS_ROW.items() if k not in LABELS}, "basis": "undo_sd",
+             "stored_effect_scale": "source_units", "effect_unit": "mmHg"}
+#: A1 on the log odds scale, its case counts not known: `unknown` in the table, blank in the record.
+UNCOUNTED_AFTER = {**A1_AFTER, "sample_size_kind": "total", "n_cases": "", "n_controls": ""}
+UNCOUNTED_LINE = {**LABELS_LINE, "basis": "undo_sd", "factor": 2.5, "from": dict(A1_BEFORE), "to": UNCOUNTED_AFTER}
+UNCOUNTED_ROW = {**{k: v for k, v in UNITS_ROW.items() if k != "effect_unit"}, "stored_effect_scale": "log_or",
+                 "n_cases": "unknown", "n_controls": "unknown"}
+
 
 #: Where the fixture Store keeps each copy of its SEs, as the engine lays a Hybrid out: the Dense plane, the
 #: Overflow by variant, one Top-Hit tier and one Indexed Variant Subset. The fixture engine answers from them.
@@ -2681,6 +2706,94 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                 lines(line, held=held)
             self.assertIn(reason, str(caught.exception))
 
+    def label(self, line: dict[str, Any], row: dict[str, str], *, after: dict[str, str] | None = None,
+              columns: tuple[str, ...] = LABELS, **build: Any) -> None:
+        """A1's effect labels set beside its line's scale, on a Store that had none; each keyword breaks one."""
+        held = (*STORE_COLUMNS, "original_sd_dispersion")
+        rows = [{**store_row("A1", 0, **A1_BEFORE), **line["to"], **(after or {})}, store_row("A2", 1, **A2_STORE)]
+        self.build(line=line, table_rows=[row], parent_columns=held, candidate_columns=(*held, *columns),
+                   candidate_rows=rows, **build)
+
+    def test_effect_labels_are_published_and_leave_the_bundle_s_header_as_it_was(self) -> None:
+        before = self.bundle_rows()["A1"]
+        still = {"cells": PARENT_CELLS, "overflow": PARENT_OVERFLOW, "top_hits": PARENT_TOP_HITS,
+                 "subset": PARENT_SUBSET}
+        # Beside a rescale too. One to `source_units` waits for a pinned engine whose bundle check knows the scale.
+        logged = {**LABELS_LINE, "basis": "undo_sd", "factor": 2.5, "to": {**A1_AFTER, **BY_SMOKING}}
+        logged_row = {**LABELS_ROW, "basis": "undo_sd", "stored_effect_scale": "log_or", "n_cases": "300",
+                      "n_controls": "700"}
+        for line, row, build in ((LABELS_LINE, LABELS_ROW, still), (logged, logged_row, {})):
+            with self.subTest(basis=line["basis"]):
+                self.setUp()
+                self.label(line, row, **build)
+                self.publish()
+                rescaled = self.assert_published()["correction"]["rescaled"][0]
+                self.assertEqual({k: rescaled["to"][k] for k in LABELS}, {k: line["to"][k] for k in LABELS})
+                after = self.bundle_rows()["A1"]
+                self.assertEqual(list(after), list(before), "the labels stay the Store's and the record's")
+                self.assertEqual(after["stored_effect_scale"], line["to"]["stored_effect_scale"])
+
+    def test_labels_the_record_does_not_set_so_are_refused(self) -> None:
+        self.label(UNITS_LINE, UNITS_ROW, after={"effect_unit": "cm"})
+        self.refused("A1's effect_unit is 'cm' in the candidate, not 'mmHg'")
+        self.setUp()
+        self.label(UNITS_LINE, UNITS_ROW, columns=tuple(reversed(LABELS)))
+        self.refused("header is not its parent's")
+        self.setUp()
+        self.label(UNCOUNTED_LINE, UNCOUNTED_ROW)
+        self.refused("header is not its parent's")
+
+    def test_a_labelling_line_and_its_table_that_disagree_are_refused(self) -> None:
+        full = dict.fromkeys(correction_review.RESCALE_OPTIONAL_COLUMNS, "")
+
+        def errors(line: dict[str, Any], row: dict[str, str]) -> list[str]:
+            return correction_review.rescale_record_errors([line], {"A1": {**full, **row}})
+
+        for line, row in ((LABELS_LINE, LABELS_ROW), (UNITS_LINE, UNITS_ROW), (UNCOUNTED_LINE, UNCOUNTED_ROW)):
+            self.assertEqual(errors(line, row), [])
+        # A blank label is the one the release held, and one nobody stated is not written.
+        held = {**LABELS_LINE, "from": {**A1_BEFORE, **MMHG}, "to": {**A1_BEFORE, **BY_SMOKING, **{"effect_unit": "mmHg"}}}
+        self.assertEqual(errors(held, LABELS_ROW), [])
+        blank = {**UNCOUNTED_LINE, "from": {**A1_BEFORE, **NO_LABELS}, "to": {**UNCOUNTED_AFTER, **NO_LABELS}}
+        for line, row, field in (
+                (LABELS_LINE, {**LABELS_ROW, "effect_type": "main"}, "effect_type"),
+                (LABELS_LINE, {**LABELS_ROW, "effect_unit": "mmHg"}, "effect_unit"),
+                (LABELS_LINE, {**LABELS_ROW, **NO_LABELS}, "effect_type"),
+                (UNITS_LINE, {**UNITS_ROW, "effect_unit": ""}, "effect_unit"),
+                (blank, UNCOUNTED_ROW, "effect labels"),
+                (UNCOUNTED_LINE, {**UNCOUNTED_ROW, "effect_unit": "mmHg"}, "effect_unit"),
+                (UNCOUNTED_LINE, {**UNCOUNTED_ROW, "n_controls": "700"}, "n_controls"),
+                (UNITS_LINE, {**UNITS_ROW, "n_cases": "unknown", "n_controls": "unknown"}, "n_cases")):
+            with self.subTest(field=field, row=row):
+                self.assertTrue(any(f"has {field} " in e for e in errors(line, row)), errors(line, row))
+
+    def test_a_labelling_line_not_as_the_engine_writes_it_is_refused(self) -> None:
+        def lines(line: dict[str, Any]) -> list[Any]:
+            record = {"effect_rescale": {"command": "opengwasdb rescale-effects", "analyses": [line]}}
+            return correction_review.rescale_lines({"provenance": record}, {"provenance": {}})
+
+        with_n = {**LABELS_LINE, "from": {**LABELS_LINE["from"], **OLD_N}, "to": {**LABELS_LINE["to"], **NEW_N},
+                  "sample_size_evidence": N_EVIDENCE}
+        for good in (LABELS_LINE, UNITS_LINE, UNCOUNTED_LINE, with_n):
+            self.assertEqual(lines(good), [good])
+        short = [{k: v for k, v in LABELS_LINE[side].items() if k != "effect_derivation"} for side in ("from", "to")]
+        cases = {
+            "a labels_only correction has factor 1": {**LABELS_LINE, "factor": 2.5},
+            "labels_only keeps original_sd": {**LABELS_LINE, "to": {**LABELS_LINE["to"], "original_sd": ""}},
+            "labels_only sets effect labels": {**LABELS_LINE, "from": dict(A1_BEFORE), "to": dict(A1_BEFORE)},
+            "a line that gives source_units sets effect labels": {
+                **UNITS_LINE, "from": dict(A1_BEFORE), "to": dict(UNITS_AFTER)},
+            "its effect_unit names none": {**UNITS_LINE, "to": {**UNITS_AFTER, **NO_LABELS}},
+            "sample_size_only sets no effect label": {**with_n, "basis": "sample_size_only"},
+            "its effect_type is None, not text": {**LABELS_LINE, "to": {**LABELS_LINE["to"], "effect_type": None}},
+            "is not the scale columns": {**LABELS_LINE, "from": short[0], "to": short[1]},
+            "hold different columns": {**LABELS_LINE, "from": dict(A1_BEFORE)},
+        }
+        for reason, line in cases.items():
+            with self.subTest(reason=reason), self.assertRaises(correction_review.CorrectionReviewRefused) as caught:
+                lines(line)
+            self.assertIn(reason, str(caught.exception))
+
     def test_a_table_names_its_optional_columns_in_any_order_each_once(self) -> None:
         import hashlib
         path = self.scratch / "table.tsv"
@@ -3368,6 +3481,19 @@ class TestARebuildOfGCST90029005(unittest.TestCase):
         self.assertIn("case_fraction 0.413838, not 0.372246", self.refusal() or "")
         self.record_repair("linear_0_1", self.REPAIRED, case_fraction=None)
         self.assertIn("records no parameters", self.refusal() or "")
+
+    def test_a_label_a_correction_set_is_not_lost_by_a_rebuild(self) -> None:
+        self.set_checksum(self.REPAIRED)
+        self.record_repair("linear_0_1", self.REPAIRED)
+        path = self.root / "validation.yaml"
+        record = yaml.safe_load(path.read_text(encoding="utf-8"))
+        to = record[correction_review.EFFECT_SCALE_HISTORY][0]["rescaled"][0]["to"]
+        for labels, refusal in ((NO_LABELS, None), (BY_SMOKING, "row has no effect_exposure (corrected: 'current smoking')")):
+            with self.subTest(labels=labels):
+                to.update(labels)
+                path.write_text(yaml.safe_dump(record), encoding="utf-8")
+                found = self.refusal()
+                self.assertIsNone(found) if refusal is None else self.assertIn(refusal, found or "")
 
     def test_an_analysis_the_bundle_no_longer_builds_needs_nothing(self) -> None:
         text = (self.root / "analyses.tsv").read_text(encoding="utf-8")

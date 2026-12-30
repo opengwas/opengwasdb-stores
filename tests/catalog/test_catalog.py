@@ -2493,6 +2493,8 @@ class OutcomeTypeTest(unittest.TestCase):
                 {"analysis_id": "L1", "basis": "linear_0_1", "factor": 70.5}]},
             # A corrected sample size says nothing of the scale: D1's note stands (#643).
             {"release_id": "R4", "rescaled": [{"analysis_id": "D1", "basis": "sample_size_only", "factor": 1.0}]},
+            # Nor does saying what its effect is (ADR 0047).
+            {"release_id": "R5", "rescaled": [{"analysis_id": "D1", "basis": "labels_only", "factor": 1.0}]},
         ]
         validation.write_text(yaml.safe_dump(record), encoding="utf-8")
         build_catalog(registry, cls.root)

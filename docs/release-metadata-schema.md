@@ -1031,7 +1031,10 @@ where both tables hold it. The reviewed table the engine read is kept at
 stored_effect_scale n_cases n_controls source reason`, and the acceptance
 binds it by sha256. `sidecars/sd_estimation.tsv` is left as the build
 recorded it: it says how each SD was estimated, and no reader takes a scale
-from it. The rows are written only after the corrected Store is in place
+from it. The effect labels a correction sets (`effect_unit`, `effect_type`,
+`effect_exposure`, `effect_exposure_unit`, `effect_derivation`, ADR 0047) are
+the Store's and the Validation Record's: a correction adds no column to the
+bundle, and a rebuild is refused until the bundle carries each one set. The rows are written only after the corrected Store is in place
 (`register.complete_publication`, from the marker's `correction_work`), so a
 run stopped earlier leaves the bundle describing the release that serves.
 

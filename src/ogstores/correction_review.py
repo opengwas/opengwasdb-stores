@@ -989,10 +989,20 @@ EFFECT_SCALE_COLUMNS: tuple[str, ...] = (
 #: release the `completion_reference_n` that was the same N (engine `effect_rescale.N_COLUMNS`, `_SIDE_KEYS`).
 SAMPLE_SIZE: str = "sample_size"
 N_COLUMNS: tuple[str, ...] = (SAMPLE_SIZE, "completion_reference_n")
-_SIDE_KEYS: tuple[frozenset[str], ...] = (
-    frozenset(EFFECT_SCALE_COLUMNS), frozenset({*EFFECT_SCALE_COLUMNS, SAMPLE_SIZE}),
-    frozenset({*EFFECT_SCALE_COLUMNS, *N_COLUMNS}),
+#: What an effect means beside its scale (ADR 0047): its unit, whether it is a main effect or another kind, the
+#: exposure an interaction or stratum is by with its unit, and how it was derived. A line that sets one holds all
+#: five on both sides, in the order the engine appends the columns (engine `model.effect_labels.EFFECT_LABEL_COLUMNS`).
+EFFECT_LABEL_COLUMNS: tuple[str, ...] = (
+    "effect_unit", "effect_type", "effect_exposure", "effect_exposure_unit", "effect_derivation",
 )
+_SIDE_KEYS: frozenset[frozenset[str]] = frozenset(
+    frozenset({*EFFECT_SCALE_COLUMNS, *n, *labels})
+    for n in ((), (SAMPLE_SIZE,), N_COLUMNS) for labels in ((), EFFECT_LABEL_COLUMNS))
+#: The scale of an effect left in its source's own unit, which `effect_unit` names, and the ratio scales, whose
+#: case counts a table may say are not known: `unknown` in both cells (engine `effect_relabel.UNKNOWN_COUNT`).
+SOURCE_UNITS: str = "source_units"
+_LOG_SCALES: frozenset[str] = frozenset({"log_or", "log_hazard"})
+UNKNOWN_COUNT: str = "unknown"
 #: The rescale acceptance record's schema name.
 RESCALE_ACCEPTANCE_SCHEMA: str = "ogstores-effect-rescale-acceptance-v1"
 _RESCALE_KEYS: frozenset[str] = frozenset({
@@ -1018,7 +1028,8 @@ RESCALE_TABLE_COLUMNS: tuple[str, ...] = (
 #: source's words that it was standardised; why a `correct_sd` Analysis's stored N, not its recorded total, is the
 #: study's, and the one N typed where the release keeps none per variant; the SD an `undo_estimate` row undoes, the
 #: argument from its numbers where the source has no words, and why its undone cells imply an SD far from 1; the
-#: sample size a row records, its evidence and kind; and the `at` of the line a second rescale follows.
+#: sample size a row records, its evidence and kind; the `at` of the line a second rescale follows; and the effect
+#: labels a row sets.
 SOURCE_UNIT: str = "source_unit"
 STORED_N_EVIDENCE: str = "stored_n_evidence"
 TYPED_N: str = "n"
@@ -1030,13 +1041,15 @@ SAMPLE_SIZE_KIND: str = "sample_size_kind"
 FOLLOWS: str = "follows"
 RESCALE_OPTIONAL_COLUMNS: tuple[str, ...] = (
     SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N, SD_TO_UNDO, NUMERIC_ARGUMENT, BEYOND_TOLERANCE,
-    SAMPLE_SIZE, SAMPLE_SIZE_EVIDENCE, SAMPLE_SIZE_KIND, FOLLOWS,
+    SAMPLE_SIZE, SAMPLE_SIZE_EVIDENCE, SAMPLE_SIZE_KIND, FOLLOWS, *EFFECT_LABEL_COLUMNS,
 )
 _RESCALE_BASES: frozenset[str] = frozenset({
-    "undo_sd", "linear_0_1", "label_only", "divide_sd", "correct_sd", "undo_estimate", "sample_size_only",
+    "undo_sd", "linear_0_1", "label_only", "divide_sd", "correct_sd", "undo_estimate", "sample_size_only", "labels_only",
 })
 #: The bases that move no cell: their factor is 1, and their line never follows another (engine `_MOVES_NO_CELL`).
-_MOVES_NO_CELL: frozenset[str] = frozenset({"label_only", "sample_size_only"})
+_MOVES_NO_CELL: frozenset[str] = frozenset({"label_only", "sample_size_only", "labels_only"})
+#: Of those, the ones that keep every scale column but the N's kind (engine `_KEEPS_SCALE`).
+_KEEPS_SCALE: frozenset[str] = frozenset({"sample_size_only", "labels_only"})
 _RESCALE_LINE_KEYS: frozenset[str] = frozenset({
     "analysis_id", "basis", "factor", "from", "to", "source", "reason", "opengwasdb_version", "at",
 })
@@ -1334,19 +1347,20 @@ def _rescale_line_problems(line: Any) -> list[str]:
         problems += _corrected_problems(line)
     if line["basis"] == "undo_estimate" and not problems:
         problems += _undone_problems(line)
-    if line["basis"] == "sample_size_only" and not problems:
-        problems += _only_n_problems(line)
-    return problems
+    if line["basis"] in _KEEPS_SCALE and not problems:
+        problems += _kept_scale_problems(line)
+    return problems or _label_problems(line)
 
 
 def _side_problems(line: Mapping[str, Any]) -> list[str]:
     """Why a line's `from` and `to` are not the same columns, the scale columns and, on a line that records a
-    sample size, the N's; and why it states the evidence for an N it does not record, or none for one it does."""
+    sample size, the N's, and on one that sets a label, all five; and why it states the evidence for an N it does not record, or none for one it does."""
     found = []
     for side in ("from", "to"):
         if not isinstance(line[side], Mapping) or frozenset(line[side]) not in _SIDE_KEYS:
             found.append(f"its {side!r} is not the scale columns {list(EFFECT_SCALE_COLUMNS)}, with {list(N_COLUMNS)} "
-                         "only where it records a sample size")
+                         f"only where it records a sample size and all of {list(EFFECT_LABEL_COLUMNS)} only where it "
+                         "sets one")
     if found:
         return found
     before, after = line["from"], line["to"]
@@ -1607,9 +1621,29 @@ def _undone_problems(line: Mapping[str, Any]) -> list[str]:
     return found + _kept_problems(line, ("n_cases", "n_controls"))
 
 
-def _only_n_problems(line: Mapping[str, Any]) -> list[str]:
-    """Where a `sample_size_only` line records no sample size, or changes a scale column other than its kind."""
-    found = [] if SAMPLE_SIZE in line["to"] else [f"{line['analysis_id']}: sample_size_only records no {SAMPLE_SIZE}"]
+def _label_problems(line: Mapping[str, Any]) -> list[str]:
+    """Where a line's effect labels are not ones a run writes (engine `effect_relabel.line_labels_agree`): text, there
+    on a `labels_only` line and one that enters `source_units`, and never on a `sample_size_only` one. Which words
+    each may hold is the engine's to judge: it holds the row it writes, and `validate` the release, to a build's rules."""
+    aid, basis, before, after = line["analysis_id"], line["basis"], line["from"], line["to"]
+    entered = after["stored_effect_scale"] == SOURCE_UNITS != before["stored_effect_scale"]
+    if EFFECT_LABEL_COLUMNS[0] not in after:
+        return [f"{aid}: {basis if basis == 'labels_only' else 'a line that gives ' + SOURCE_UNITS} sets effect "
+                "labels, and the line holds none"] if basis == "labels_only" or entered else []
+    if basis == "sample_size_only":
+        return [f"{aid}: sample_size_only sets no effect label, and the line holds them"]
+    found = [f"{aid}: its {column} is {side[column]!r}, not text" for side in (before, after)
+             for column in EFFECT_LABEL_COLUMNS if not isinstance(side[column], str)]
+    if after["stored_effect_scale"] == SOURCE_UNITS and not after["effect_unit"]:
+        found.append(f"{aid}: its effects are in {SOURCE_UNITS} and its effect_unit names none")
+    return found
+
+
+def _kept_scale_problems(line: Mapping[str, Any]) -> list[str]:
+    """Where a line whose basis keeps the scale (`_KEEPS_SCALE`) changes a scale column other than the N's kind, or a
+    `sample_size_only` one records no sample size."""
+    found = [f"{line['analysis_id']}: sample_size_only records no {SAMPLE_SIZE}"] if (
+        line["basis"] == "sample_size_only" and SAMPLE_SIZE not in line["to"]) else []
     return found + _kept_problems(line, [c for c in EFFECT_SCALE_COLUMNS if c != SAMPLE_SIZE_KIND])
 
 
@@ -1680,10 +1714,29 @@ _STATED_KEYS: tuple[str, ...] = (SOURCE_UNIT, STORED_N_EVIDENCE, TYPED_N, NUMERI
                                  SAMPLE_SIZE_EVIDENCE, FOLLOWS)
 
 
+def _accepted_count(row: Mapping[str, str], count: str, before: Mapping[str, str]) -> str:
+    """The case count the accepted table gives: blank where both its cells say it is not known on a ratio scale, and
+    otherwise as typed, so a lone `unknown` is one no line records."""
+    unknown = row["n_cases"] == row["n_controls"] == UNKNOWN_COUNT and row["stored_effect_scale"] in _LOG_SCALES
+    return "" if unknown else row[count] or before[count]
+
+
+def _accepted_labels(line: Mapping[str, Any], row: Mapping[str, str]) -> dict[str, tuple[str, str]]:
+    """Each effect label as the line records it and as the accepted table gives it: none on either side where neither
+    sets one."""
+    before, after = line["from"], line["to"]
+    stated = any(row.get(column) for column in EFFECT_LABEL_COLUMNS)
+    if not stated and EFFECT_LABEL_COLUMNS[0] in after:
+        return {column: (after[column], "") for column in EFFECT_LABEL_COLUMNS if after[column]} or {
+            "effect labels": ("blank ones", "")}
+    return {column: (after.get(column, ""), row.get(column) or before.get(column, ""))
+            for column in EFFECT_LABEL_COLUMNS} if stated else {}
+
+
 def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str, Mapping[str, str]]) -> list[str]:
     """Where the engine's new lines and the accepted table disagree: the ids, and each line's basis, target
-    scale, counts, source and reason, and everything it stated in an optional column. A blank count, sample size or
-    kind in the table is the one the release already held."""
+    scale, counts, source and reason, and everything it stated in an optional column. A blank count, sample size,
+    kind or label in the table is the one the release already held, and `unknown` counts are recorded blank."""
     named = Counter(str(line["analysis_id"]) for line in lines)
     found = [f"the engine's record names {aid} {n} times in one run" for aid, n in sorted(named.items()) if n > 1]
     extra, absent = sorted(set(named) - set(table)), sorted(set(table) - set(named))
@@ -1699,8 +1752,8 @@ def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str
         expected = {
             "basis": (line["basis"], row["basis"]),
             "stored_effect_scale": (after["stored_effect_scale"], row["stored_effect_scale"]),
-            "n_cases": (after["n_cases"], row["n_cases"] or line["from"]["n_cases"]),
-            "n_controls": (after["n_controls"], row["n_controls"] or line["from"]["n_controls"]),
+            **{count: (after[count], _accepted_count(row, count, line["from"])) for count in ("n_cases", "n_controls")},
+            **_accepted_labels(line, row),
             "source": (line["source"], row["source"]),
             "reason": (line["reason"], row["reason"]),
             **{key: (line.get(key, ""), row.get(key, "")) for key in _STATED_KEYS},
@@ -1710,7 +1763,7 @@ def rescale_record_errors(lines: Sequence[Mapping[str, Any]], table: Mapping[str
             expected[SD_TO_UNDO] = (line["from"]["original_sd"], row.get(SD_TO_UNDO, ""))
         elif row.get(SD_TO_UNDO):
             expected[SD_TO_UNDO] = ("", row[SD_TO_UNDO])
-        if row.get(SAMPLE_SIZE_KIND) or line["basis"] in ("undo_estimate", "sample_size_only"):
+        if row.get(SAMPLE_SIZE_KIND) or line["basis"] in ("undo_estimate", *_KEEPS_SCALE):
             # Another basis may change the kind itself, as a log odds one makes it case_control.
             expected[SAMPLE_SIZE_KIND] = (after[SAMPLE_SIZE_KIND],
                                           row.get(SAMPLE_SIZE_KIND) or line["from"][SAMPLE_SIZE_KIND])
@@ -1847,18 +1900,21 @@ PhysicalTable = tuple[Sequence[str], Mapping[str, Mapping[str, str]]]
 def rescale_row_errors(parent: PhysicalTable, candidate: PhysicalTable, review: RescaleReview) -> list[str]:
     """Where the rescaled release's `analyses.tsv` differs from its parent's other than as the engine's record says.
 
-    The header is the parent's, with any scale column it lacked appended in the engine's order, as
-    the engine appends a column (engine `model.analyses.write_analysis_columns`). A rescaled row's
-    scale columns, and its sample size where its line records one, are the line's `to`, after a
+    The header is the parent's, with any scale column it lacked appended in the engine's order, and
+    after them any effect label column where a line sets one, as the engine appends a column (engine
+    `model.analyses.write_analysis_columns`). A rescaled row's scale columns, and its sample size
+    and effect labels where its line records them, are the line's `to`, after a
     `from` that is the parent's; every other cell, and
     every cell of every other Analysis, is the parent's, and an appended column is blank there.
     """
     (parent_header, parent_rows), (header, rows) = parent, candidate
-    expected_header = [*parent_header, *(c for c in EFFECT_SCALE_COLUMNS if c not in parent_header)]
+    labelled = any(EFFECT_LABEL_COLUMNS[0] in line["to"] for line in review.lines.values())
+    written = (*EFFECT_SCALE_COLUMNS, *(EFFECT_LABEL_COLUMNS if labelled else ()))
+    expected_header = [*parent_header, *(c for c in written if c not in parent_header)]
     if list(header) != expected_header:
         extra = [c for c in header if c not in expected_header]
-        return [f"the candidate's analyses.tsv header is not its parent's with only the scale columns the engine "
-                f"writes appended: it adds {extra or 'them in another order'} and lacks "
+        return [f"the candidate's analyses.tsv header is not its parent's with only the scale and effect label "
+                f"columns the engine writes appended: it adds {extra or 'them in another order'} and lacks "
                 f"{[c for c in expected_header if c not in header]}"]
     if sorted(rows) != sorted(review.map) or sorted(parent_rows) != sorted(review.map):
         return ["the analyses.tsv of the candidate or its parent does not hold the Analyses its Analysis map names"]
@@ -1876,8 +1932,8 @@ def rescale_row_errors(parent: PhysicalTable, candidate: PhysicalTable, review: 
                 wanted = held
             if (after.get(column, "") or "") != wanted:
                 found.append(f"{aid}'s {column} is {after.get(column)!r} in the candidate, not {wanted!r}: an "
-                             f"effect-scale correction changes only the scale columns, and the sample size where it "
-                             "records one, of the Analyses it names")
+                             f"effect-scale correction changes only the scale columns, and the sample size and "
+                             "effect labels where it records them, of the Analyses it names")
     return found
 
 
@@ -2468,8 +2524,9 @@ def carried_exclusions(record: Mapping[str, Any] | None) -> tuple[UnrecordedExcl
 def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes]:
     """The bundle's `analyses.tsv` bytes as they are, and with each rescaled Analysis's scale columns corrected.
 
-    Only the scale columns the bundle carries, and the sample size a line records, change; its header never does (a column only the
-    engine writes, `original_sd_dispersion`, stays the Store's). Each cell must be the parent's
+    Only the scale columns the bundle carries, and the sample size and effect labels a line records,
+    change; its header never does (a column only the engine writes, `original_sd_dispersion`, or that
+    the bundle does not carry, the effect labels, stays the Store's and the Validation Record's). Each cell must be the parent's
     value (`from`), and becomes the corrected one (`to`), or already be the corrected one: rows
     written before a run that stopped short of its marker, or by hand. Any other value means the
     bundle does not describe the parent, and refuses. Every other byte is kept, each line's own
@@ -2480,7 +2537,8 @@ def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes
     endings = ["\r" if record.endswith("\r") else "" for record in records]
     records = [record[: len(record) - len(end)] for record, end in zip(records, endings)]
     header = records[0].split("\t")
-    at = {column: header.index(column) for column in (*EFFECT_SCALE_COLUMNS, *N_COLUMNS) if column in header}
+    at = {column: header.index(column) for column in (*EFFECT_SCALE_COLUMNS, *N_COLUMNS, *EFFECT_LABEL_COLUMNS)
+          if column in header}
     if "analysis_id" not in header:
         raise CorrectionReviewRefused(f"{b.analyses_path} has no analysis_id column")
     at_id = header.index("analysis_id")
@@ -2525,6 +2583,6 @@ __all__ = [
     "CORRECT_SD_METHOD", "FREQUENCY_BANDS", "FREQUENCY_PANEL", "IMPLIED_ALL", "IMPLIED_AT", "IMPLIED_BY_FREQUENCY",
     "PANEL_SD_METHOD", "RESCALE_OPTIONAL_COLUMNS", "STORED_N_EVIDENCE", "TYPED_N",
     "ESTIMATED_SD_METHODS", "N_COLUMNS", "NUMERIC_ARGUMENT", "BEYOND_TOLERANCE", "FOLLOWS", "SAMPLE_SIZE",
-    "SAMPLE_SIZE_EVIDENCE", "SD_TO_UNDO",
+    "SAMPLE_SIZE_EVIDENCE", "SD_TO_UNDO", "EFFECT_LABEL_COLUMNS", "SOURCE_UNITS", "UNKNOWN_COUNT",
     "RESIDUAL_READ_BACK_RTOL", "read_back_rtol",
 ]
