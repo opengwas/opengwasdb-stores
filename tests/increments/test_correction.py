@@ -2324,6 +2324,66 @@ class TestAnEffectScaleCorrection(unittest.TestCase):
                          {"n_variants": 3, "has_hm3": True, "has_rho": False, "has_clumps": False,
                           "n_loci_5e8": None, "n_unclumped_5e8": None})
 
+    def test_its_record_carries_the_counts_a_rescale_cannot_change_and_names_the_engine_that_wrote_it(
+        self,
+    ) -> None:
+        """A rescale adds no association and moves no Z, so the replaced record's `n_associations` and Top-Hit
+        count stand (OGS-00011's went null at its first rescale, #643); and the engine that wrote it is the one
+        its lineage entry names, commit and all, which the master list publishes (`stores.tsv`)."""
+        validation = self.root / "validation.yaml"
+        validation.write_text(yaml.safe_dump({**yaml.safe_load(validation.read_text(encoding="utf-8")),
+                                              "observed": {"release_id": PARENT_ID, "n_associations": 6,
+                                                           "n_top_hits": {"5e-8": 1}}}), encoding="utf-8")
+        self.build()
+        record = self.assert_published() if self.publish() else {}
+        self.assertEqual((record["observed"]["n_associations"], record["observed"]["n_top_hits"]),
+                         (6, {"5e-8": 1}))
+        self.assertEqual((record["build_environment"]["opengwasdb_commit"],
+                          record["build_environment"]["opengwasdb_version"]), ("e" * 40, "0.44.0"))
+        from ogstores import index
+        row = index.render_stores_row(self.load(), artifact_root=self.artifacts)
+        self.assertEqual((row["opengwasdb_rev"], row["n_associations"]), ("e" * 40, "6"))
+
+    def _publish_over_a_resolver_warning(self, built_with: str) -> tuple[str, dict[str, Any]]:
+        """The replaced record a build left: its Analyses resolved by 0.14.1, the Store built by `built_with`'s
+        commit (as 0.44.0), and the build's resolver-mismatch warning. Publishes a rescale over it."""
+        from ogstores import engine, register
+        resolver = {"opengwasdb_commit": "1" * 40, "opengwasdb_version": "0.14.1"}
+        warning = register.resolver_mismatch(
+            {"resolver_engine": resolver},
+            engine.EngineIdentity(executable="/fake/bin/opengwasdb", commit=built_with, version="0.44.0"))
+        assert warning is not None, "fixture: the build's warning"
+        validation = self.root / "validation.yaml"
+        validation.write_text(yaml.safe_dump({
+            **yaml.safe_load(validation.read_text(encoding="utf-8")), "status": "passed_with_warnings",
+            "checks": {"store": "passed_with_warnings"}, "warnings": [warning],
+            "validator": {"name": register.VALIDATOR_NAME, "version": "opengwasdb@" + "d" * 40},
+            "acceptance": {"resolver_engine": resolver}}), encoding="utf-8")
+        self.build()
+        return warning, (self.assert_published() if self.publish() else {})
+
+    def test_a_rescale_adds_no_resolver_warning_of_its_own_and_keeps_the_builds(self) -> None:
+        """A rescale resolves nothing, so a warning to regenerate the candidate under its engine is wrong advice;
+        the build's warning, about the engine that built the cells, stands (#643)."""
+        warning, record = self._publish_over_a_resolver_warning("d" * 40)
+        self.assertEqual(record["build_environment"]["opengwasdb_commit"], "e" * 40, "fixture: a provable engine")
+        self.assertEqual(record["warnings"], [warning])
+        self.assertEqual((record["status"], record["checks"]["store"]),
+                         ("passed_with_warnings", "passed_with_warnings"))
+
+    def test_a_build_warning_naming_the_rescales_own_engine_still_stands(self) -> None:
+        """Built and rescaled by one engine, the build's warning reads as the rescale's would: it is kept."""
+        warning, record = self._publish_over_a_resolver_warning("e" * 40)
+        self.assertEqual(record["warnings"], [warning])
+
+    def test_a_lineage_entry_with_no_exact_commit_names_none_and_an_unrecorded_count_stays_null(self) -> None:
+        """A dirty or unknown engine is not a commit, and a count the replaced record never held is not made up."""
+        self.build(entry={"opengwasdb_git_hash": "e" * 40 + "-dirty"})
+        record = self.assert_published() if self.publish() else {}
+        self.assertEqual(record["build_environment"]["opengwasdb_commit"], "unavailable")
+        self.assertIsNone(record["observed"]["n_associations"])
+        self.assertIsNone(record["observed"]["n_top_hits"])
+
     def test_the_bundle_rows_change_only_in_the_scale_columns(self) -> None:
         self.build()
         before = self.bundle_rows()
