@@ -296,6 +296,10 @@ Analysis's frequencies are the study's own or some or all the LD panel's
 whose SE was derived from P (opengwasdb ADR 0124). Users need both to judge an
 Analysis; the effect-consistency scan counts stay in the Store.
 
+The five effect labels come by it too (ADR 0047): `effect_unit`, `effect_type`,
+`effect_exposure`, `effect_exposure_unit` and `effect_derivation`. The API returns
+every catalogue column, so it serves them with no change of its own.
+
 Absent tables, columns, rows and cells remain `NULL`; in particular an
 Observed-Only Store has no completion floor, and older Stores may have no
 clump counts. A path that now holds another physical `release_id` supplies no

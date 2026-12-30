@@ -351,7 +351,8 @@ def outcome_type(stored_effect_scale: str | None, sample_size_kind: str | None) 
     SD units. Continuous for `sd` with any other sample size kind: a `total`
     sample size or a `variant_level` one, because standardised units do not
     depend on the sample size's granularity (#362). None for every other pair,
-    including a blank, rather than a guess.
+    including a blank, rather than a guess: `source_units` too, which may be a
+    yes/no trait analysed as 0/1 (ADR 0047).
     """
     if sample_size_kind == "case_control" or stored_effect_scale == "log_or":
         return "binary"

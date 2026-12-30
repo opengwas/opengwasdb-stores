@@ -352,6 +352,29 @@ class BuiltAnalysisColumnsTest(TempDirCase):
         columns = [r[1] for r in query(self.root, "PRAGMA table_info(analyses)")]
         self.assertNotIn("effect_consistency_n_hits_z", columns)
 
+    def test_the_effect_labels_are_read_and_leave_no_analysis_out(self) -> None:
+        """Users need what an effect means beside its scale, and every Analysis is listed whatever it
+        is (ADR 0047). A blank is not known."""
+        labels = ("effect_unit", "effect_type", "effect_exposure", "effect_exposure_unit", "effect_derivation")
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "effect_unit": "mmHg", "effect_type": "interaction",
+             "effect_exposure": "current smoking", "effect_exposure_unit": "yes or no", "effect_derivation": ""},
+            {"analysis_id": "A2", "effect_derivation": "mtag"},
+            {"analysis_id": "A3"},
+        ], columns=labels)
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, f"SELECT listed, stored_effect_scale, {', '.join(labels)} FROM analyses ORDER BY analysis_id"),
+            [(1, "sd", "mmHg", "interaction", "current smoking", "yes or no", None),
+             (1, "sd", None, None, None, None, "mtag"), (1, "sd", None, None, None, None, None)],
+        )
+        # Not `continuous`: source units may be a yes/no trait analysed as 0/1.
+        self.assertIsNone(catalog_policy.outcome_type("source_units", "total"))
+
     def test_a_store_built_before_them_leaves_them_null(self) -> None:
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
         write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "observed_maf_floor": "0.01"}],
