@@ -351,7 +351,8 @@ def outcome_type(stored_effect_scale: str | None, sample_size_kind: str | None) 
     SD units. Continuous for `sd` with any other sample size kind: a `total`
     sample size or a `variant_level` one, because standardised units do not
     depend on the sample size's granularity (#362). None for every other pair,
-    including a blank, rather than a guess.
+    including a blank, rather than a guess: `source_units` too, which may be a
+    yes/no trait analysed as 0/1 (ADR 0047).
     """
     if sample_size_kind == "case_control" or stored_effect_scale == "log_or":
         return "binary"
@@ -396,7 +397,8 @@ def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
                     and isinstance(item.get("basis"), str)):
                 raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
                                  f"without an analysis_id and basis: {item!r:.120}")
-            if item["basis"] != "sample_size_only":  # it corrects a recorded N, and says nothing of the scale
+            # Neither moves the scale: one corrects a recorded N, the other says what the effect is.
+            if item["basis"] not in ("sample_size_only", "labels_only"):
                 latest[item["analysis_id"]] = item["basis"]
     return {**{aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"},
             **notes}

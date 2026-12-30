@@ -100,6 +100,7 @@ from pathlib import Path
 from typing import Any
 
 from ogstores import bundle as bundle_module
+from ogstores import correction_review
 from ogstores import increment as increment_module
 from ogstores import manifest, paths, resources, run
 from ogstores.bundle import Bundle
@@ -1225,6 +1226,10 @@ def _unapplied(analysis_id: str, row: Mapping[str, str], to: Mapping[str, str], 
     differ = sorted(k for k, v in to.items() if k in row and row[k] != v)
     if differ:
         return f"{analysis_id}'s row has " + ", ".join(f"{k}={row[k]!r} (corrected: {to[k]!r})" for k in differ)
+    # A bundle may lack the label columns, which a correction never adds: a rebuild would drop what it set.
+    lost = sorted(k for k in correction_review.EFFECT_LABEL_COLUMNS if to.get(k) and k not in row)
+    if lost:
+        return f"{analysis_id}'s row has no " + ", ".join(f"{k} (corrected: {to[k]!r})" for k in lost)
     for basis in sorted(set(bases) & _REPAIRED_BASES):
         rescaled = f"{analysis_id} was rescaled by {basis} (x{_factor(bases[basis])})"
         if repair is None or repair.get("repair") != basis:

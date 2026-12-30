@@ -91,6 +91,14 @@ STORE_ANALYSIS_COLUMNS: dict[str, str] = {
     # from P (opengwasdb ADRs 0123, 0124; #643). The effect-consistency scan counts stay in the Store.
     "eaf_source": "TEXT",
     "se_from_p_value": "REAL",
+    # What the effect means beyond its scale (ADR 0047, opengwasdb ADR 0128): the unit of one in
+    # `source_units`, whether it is additive or an interaction and with which exposure, and how it was
+    # derived. NULL is not known, never `additive` or `direct`. No Analysis is left out for them.
+    "effect_unit": "TEXT",
+    "effect_type": "TEXT",
+    "effect_exposure": "TEXT",
+    "effect_exposure_unit": "TEXT",
+    "effect_derivation": "TEXT",
 }
 
 # Release Manifest columns the built release decides, so its own analyses.tsv

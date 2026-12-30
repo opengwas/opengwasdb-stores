@@ -222,7 +222,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   A column a bundle lacks, and an empty cell, are `NULL`, never `0` or `''`.
   `sample_size`, `n_cases`, `n_controls` and `trait_bp` are `INTEGER`;
   `original_sd`, `maf_threshold` and `info_score_threshold` are `REAL`.
-  Seven further columns come from the built Store Release's own
+  Twelve further columns come from the built Store Release's own
   `<store-root>/<store_id>/store.opengwasdb/analyses.tsv`, read once per Store
   Release and joined to the admitted Release Manifest rows by `analysis_id`
   (#616). `completion_observed_maf_floor` (`REAL`) is the smallest MAF among an
@@ -240,7 +240,12 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   0123). `se_from_p_value` (`REAL`) is the fraction of the rows its
   effect-consistency scan read with a P value whose SE the build derived from
   that P (opengwasdb ADR 0124); the scan's own counts stay in the Store (#643).
-  Stores built before either leave it NULL. An Observed-Only Store has no completion
+  `effect_unit`, `effect_type`, `effect_exposure`, `effect_exposure_unit` and
+  `effect_derivation` (all `TEXT`) are what the effect means beyond its scale (ADR 0047,
+  opengwasdb ADR 0128). NULL is not known, never `additive` or `direct`, and no listing or
+  count leaves an Analysis out for them. `outcome_type` is NULL for `source_units`, which may
+  be a yes/no trait analysed as 0/1.
+  Stores built before any of these leave it NULL. An Observed-Only Store has no completion
   measurements, and older Stores may lack `observed_maf_floor` or either clump
   count column. A missing Store table, column, row or empty cell is `NULL`,
   never `0`, `''`, or a value substituted from the Release Manifest. When the
