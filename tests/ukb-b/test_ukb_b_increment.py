@@ -222,6 +222,20 @@ class ReviewedTable(unittest.TestCase):
         self.assertEqual(set(checks), {r["analysis_id"] for r in self.rows if r["eaf_source"] == "reference_panel"})
         self.assertNotIn("failed", {check.outcome for check in checks.values()})
 
+    def test_each_study_declared_per_sd_has_a_scale_check_that_accepts_its_file(self) -> None:
+        checks = {r["analysis_id"]: r for r in _read((SPLICE / "scale-checks.tsv").read_text())}
+        declared = {r["analysis_id"] for r in self.rows
+                    if r["stored_effect_scale"] == "sd" and r["original_sd_method"] == "declared_standardised"}
+        self.assertEqual(set(checks), declared)
+        for check in checks.values():
+            fits = 0.9 < float(check["implied_sd"]) < 1.1
+            self.assertEqual((check["outcome"], bool(check["reason"])), ("fits", False) if fits else ("accepted", True))
+
+    def test_a_study_with_borrowed_frequencies_and_no_floor_reads_the_copy_without_gaps(self) -> None:
+        for r in self.rows:
+            if r["eaf_source"] == "reference_panel" and not r["maf_threshold"]:
+                self.assertIn("/ukb-b-d-frequency-only/", r["prepared_file"])
+
     def test_the_repairs_are_the_rescaled_rows_with_the_same_counts(self) -> None:
         repairs = {r["analysis_id"]: (r["n_cases"], r["n_controls"]) for r in _read((SPLICE / "repairs.tsv").read_text())}
         self.assertEqual(repairs, {r["analysis_id"]: (r["n_cases"], r["n_controls"]) for r in self.rows

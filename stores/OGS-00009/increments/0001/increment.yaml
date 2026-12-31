@@ -2,15 +2,17 @@ increment: 1
 store_id: OGS-00009
 status: candidate
 reason: Add the UK Biobank studies of legacy ukb-a and ukb-d, Mbatchou 2021 and Zoodsma 2025 (#647)
-created_at: '2026-12-31T02:33:21Z'
+created_at: '2026-12-31T03:12:23Z'
 generator:
   version: sha256:9e6ffe711c14558eab3ecda49687f1c0aafb14203c2e5e8fe7de6ad12858151a
   commands:
   - python3 -m manifest_generation.providers.ukb_b.increment --table resources/generators/ukb-b/splice-0001/analyses.tsv
     --work-dir /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work --out /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/rendered
-    --resolver <opengwasdb 0.57.1> --workers 80 --reason "Add the UK Biobank studies of legacy ukb-a and
-    ukb-d, Mbatchou 2021 and Zoodsma 2025 (#647)" && python3 -m manifest_generation.emit OGS-00009 --increment
-    --from /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/rendered --selection /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work/roster.tsv
+    --resolver /data/opengwasdb/work/legacy-migration/env-0571/.pixi/envs/default/bin/opengwasdb --hash-cache
+    /data/opengwasdb/work/legacy-migration/ogs00009-increment/full/work/hashes.tsv --reason 'Add the UK
+    Biobank studies of legacy ukb-a and ukb-d, Mbatchou 2021 and Zoodsma 2025 (#647)' --workers 80 &&
+    python3 -m manifest_generation.emit OGS-00009 --increment --from /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/rendered
+    --selection /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work/roster.tsv
 source_snapshot:
   sources:
   - source_collection_id: opengwas-gwas-vcf
@@ -48,7 +50,7 @@ source_snapshot:
       settings_formula: 2
     resolver_receipt: /data/opengwasdb/work/resolution/opengwas-gwas-vcf/evidence/25a78f592521402787eda8ffbbbc09a336c3e9cc3c33c559aeb76e775b0a79b8.json
     resolver_receipt_sha256: 25a78f592521402787eda8ffbbbc09a336c3e9cc3c33c559aeb76e775b0a79b8
-    collection_policy_digest: 30cb85da9a1584b17842aef8b7a83a1e39a93897ac7f8b66af94c73b941edf74
+    collection_policy_digest: cfe8cd6eb96c8160abbb707608e99a4ae037500288146ed1b075a779150cff84
     redistribution:
       terms: Legacy OpenGWAS copies of the Neale Lab's public UK Biobank results. The owner ruled redistribution
         permitted on 27 December 2026.
@@ -57,9 +59,9 @@ source_snapshot:
       status: permitted
     rows: 773
   - source_collection_id: gwas-catalog-ssf
-    inventory_snapshot_id: ogs-00009-splice-876e7522caee
-    inventory_tsv_sha256: 876e7522caee1ebe34a861e1e3834ebd9361833a1bc94d6568304d2fea5c89da
-    preflight_report: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/0021782f3413f89f8ae73c1ae783c22395fc8004ad8cab94c67ff9e045565749.json
+    inventory_snapshot_id: ogs-00009-splice-c28a4420ddcf
+    inventory_tsv_sha256: c28a4420ddcf59927f733d45a17c91c91806e650b694bb5ab945e0396ac3f3d6
+    preflight_report: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/93d0551427ef21a7c6a88f1694f8860e3550311044a7621d6ae616d6a543d1b4.json
     resolver:
       argv:
       - /data/opengwasdb/work/legacy-migration/env-0571/.pixi/envs/default/bin/opengwasdb
@@ -89,9 +91,9 @@ source_snapshot:
       - --resume
       settings_digest: 9dd0cea83a35cc4dd68872177996a405de1db0b339921d7b073884244f8fdb67
       settings_formula: 2
-    resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/464ec266b389e66a8986a88e609dc907953f0235446b3fc5e3956df53841cb1e.json
-    resolver_receipt_sha256: 464ec266b389e66a8986a88e609dc907953f0235446b3fc5e3956df53841cb1e
-    collection_policy_digest: 30cb85da9a1584b17842aef8b7a83a1e39a93897ac7f8b66af94c73b941edf74
+    resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/24ff874fc7b00d6cd9f09159d05670580be52873668c857404e016230b0f0286.json
+    resolver_receipt_sha256: 24ff874fc7b00d6cd9f09159d05670580be52873668c857404e016230b0f0286
+    collection_policy_digest: cfe8cd6eb96c8160abbb707608e99a4ae037500288146ed1b075a779150cff84
     redistribution:
       terms: 'NHGRI-EBI GWAS Catalog summary statistics: CC0 1.0 (Zoodsma 2025), or, submitted before
         March 2021, the EMBL-EBI Terms of Use (Mbatchou 2021). The owner ruled these terms permitted on

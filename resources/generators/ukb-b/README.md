@@ -144,8 +144,14 @@ reruns), 104 from Mbatchou 2021 and 249 from Zoodsma 2025.
   where ukb-b has none, so their `eaf_source` is `reference_panel`.
   Borrowed frequencies cannot show an effect allele turned round, so
   `direction-checks.tsv` holds each file's comparison with a published ukb-b
-  study, or a legacy ukb-d one, of the same trait (85) or a related one (18);
-  basophil count has neither. A study with no check of the file read is refused.
+  study, or a legacy ukb-d one, of the same trait (86) or a related one (18). A
+  study with no check of the file read is refused. A row with neither frequency
+  is dropped (ADR 0046 §8): by the floor in the 54 case-control studies, and from
+  the prepared file in the 50 quantitative ones, which have no floor.
+- **383 studies are declared per SD**, and `scale-checks.tsv` holds the SD each
+  file's own standard errors imply. It is 0.60 to 1.00. The low ones are traits that
+  sex or age explains (testosterone 0.60 in Neale's file and 0.61 in Mbatchou's):
+  covariates shrink the standard errors, not the unit of the effect.
 - **Licences** are those of `resources/annotations/licences/gwas-catalog-ssf.tsv`.
 
 ```sh

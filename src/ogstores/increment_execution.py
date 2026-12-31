@@ -548,8 +548,11 @@ def _sha256_of(path: Path) -> str | OSError:
 
 
 def _hashed_sources(change: increment.Increment) -> list[tuple[str, dict[str, str]]]:
-    """The rows whose source staging hashes before the build, each with what it is: every replacement's."""
-    return [("replacement", row) for row, _ in _declared_replacements(change)]
+    """The rows whose source staging hashes before the build, each with what it is: every one it builds."""
+    replaced = {row["analysis_id"] for row, _ in _declared_replacements(change)}
+    _, rows = change.rows()
+    return [("replacement" if row.get("analysis_id") in replaced else "addition", row)
+            for index, row in enumerate(rows) if not increment._excluded(row, index)]
 
 
 def _require_declared_sources(change: increment.Increment) -> None:

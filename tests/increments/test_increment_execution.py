@@ -22,7 +22,7 @@ from test_increments import (
     write_increment, write_texts,
 )
 from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SEQUENCE, SHA, TABLE, dense_attestation
-from test_increments import dense_validation
+from test_increments import dense_validation, fixture_sources
 from ogstores import increment
 
 
@@ -204,6 +204,7 @@ class IncrementFixture(unittest.TestCase):
         self.enterContext(patch("ogstores.runtime.REQUIRED_FORMAT_VERSION", "0.3.0"))
         self.enterContext(patch("ogstores.run.get_opengwasdb_revision", return_value="f" * 40))
         self.enterContext(patch("ogstores.run.get_opengwasdb_version", return_value="fixture"))
+        self.enterContext(fixture_sources())
 
     def configure_addition(self) -> None:
         from shutil import rmtree
@@ -423,6 +424,21 @@ class TestIncrementExecution(IncrementFixture):
         self.configure_replacement(b"the original bytes\n", b"the repaired bytes\n")
         with self.assertRaisesRegex(IncrementExecutionRefused, "the replacement of 'A1' declares its "
                                     "source .* as sha256 .*, but it hashes to"):
+            self.stage()
+        self.assertFalse(paths.record_path(STORE_ID, "increment-0001-build", self.artifacts).exists())
+
+    def test_an_addition_is_built_only_from_the_source_it_declares(self) -> None:
+        from shutil import rmtree
+
+        self.configure_addition()
+        rmtree(self.change)
+        source = self.artifacts.parent / "N1.tsv"
+        source.write_bytes(b"aN1")  # the bytes `row` declares
+        self.change = write_increment(self.bundle_root, rows=[{**row("N1"), "source_file": str(source)}])
+        accept(self.change)
+        source.write_bytes(b"a file made again at the same path\n")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "the addition of 'N1' declares its source .* as "
+                                    "sha256 .*, but it hashes to"):
             self.stage()
         self.assertFalse(paths.record_path(STORE_ID, "increment-0001-build", self.artifacts).exists())
 
