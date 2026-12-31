@@ -185,6 +185,16 @@ class Render(unittest.TestCase):
                 self.borrow(**options)
                 self.refused(message)
 
+    def test_a_study_declared_per_sd_needs_a_scale_check_of_the_file_read(self) -> None:
+        self.rows[1]["original_sd_method"] = "declared_standardised"
+        self.refused("no scale check names the file")
+        sha = hashlib.sha256(Path(self.rows[1]["prepared_file"]).read_bytes()).hexdigest()
+        header = "analysis_id\tsource_sha256\timplied_sd\toutcome\treason\n"
+        self.file("scale-checks.tsv", f"{header}ukb-a-2\t{sha}\t0.6\tfits\t\n")
+        self.refused("implies an SD of 0.6")
+        self.file("scale-checks.tsv", f"{header}ukb-a-2\t{sha}\t0.6\taccepted\tcovariates\n")
+        self.render()
+
     def test_a_licence_its_collections_table_does_not_give_is_refused(self) -> None:
         self.rows[2]["license"] = "EBI GWAS Catalog terms of use"
         self.refused("GCST1: its licence is")
@@ -221,6 +231,20 @@ class ReviewedTable(unittest.TestCase):
         checks = read_direction_checks(SPLICE / "direction-checks.tsv")
         self.assertEqual(set(checks), {r["analysis_id"] for r in self.rows if r["eaf_source"] == "reference_panel"})
         self.assertNotIn("failed", {check.outcome for check in checks.values()})
+
+    def test_each_study_declared_per_sd_has_a_scale_check_that_accepts_its_file(self) -> None:
+        checks = {r["analysis_id"]: r for r in _read((SPLICE / "scale-checks.tsv").read_text())}
+        declared = {r["analysis_id"] for r in self.rows
+                    if r["stored_effect_scale"] == "sd" and r["original_sd_method"] == "declared_standardised"}
+        self.assertEqual(set(checks), declared)
+        for check in checks.values():
+            fits = 0.9 < float(check["implied_sd"]) < 1.1
+            self.assertEqual((check["outcome"], bool(check["reason"])), ("fits", False) if fits else ("accepted", True))
+
+    def test_a_study_with_borrowed_frequencies_and_no_floor_reads_the_copy_without_gaps(self) -> None:
+        for r in self.rows:
+            if r["eaf_source"] == "reference_panel" and not r["maf_threshold"]:
+                self.assertIn("/ukb-b-d-frequency-only/", r["prepared_file"])
 
     def test_the_repairs_are_the_rescaled_rows_with_the_same_counts(self) -> None:
         repairs = {r["analysis_id"]: (r["n_cases"], r["n_controls"]) for r in _read((SPLICE / "repairs.tsv").read_text())}

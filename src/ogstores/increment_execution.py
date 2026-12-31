@@ -539,17 +539,20 @@ def _declared_replacements(change: increment.Increment) -> list[tuple[dict[str, 
     ]
 
 
-def _sha256_of(path: Path) -> str | OSError:
+def _digest_of(path: Path, algorithm: str) -> str | OSError:
     try:
         with path.open("rb") as handle:
-            return hashlib.file_digest(handle, "sha256").hexdigest()
+            return hashlib.file_digest(handle, algorithm).hexdigest()
     except OSError as exc:
         return exc
 
 
 def _hashed_sources(change: increment.Increment) -> list[tuple[str, dict[str, str]]]:
-    """The rows whose source staging hashes before the build, each with what it is: every replacement's."""
-    return [("replacement", row) for row, _ in _declared_replacements(change)]
+    """The rows whose source staging hashes before the build, each with what it is: every one it builds."""
+    replaced = {row["analysis_id"] for row, _ in _declared_replacements(change)}
+    _, rows = change.rows()
+    return [("replacement" if row.get("analysis_id") in replaced else "addition", row)
+            for index, row in enumerate(rows) if not increment._excluded(row, index)]
 
 
 def _require_declared_sources(change: increment.Increment) -> None:
@@ -561,24 +564,20 @@ def _require_declared_sources(change: increment.Increment) -> None:
     before any step runs, on as many threads as there are files or CPUs this
     process may use (hashing releases the GIL).
     """
-    rows = _hashed_sources(change)
-    errors = [
-        f"the {kind} of {row.get('analysis_id')!r} declares a {row.get('checksum_algorithm')!r} checksum, "
-        "and only sha256 is checked"
-        for kind, row in rows if (row.get("checksum_algorithm") or "sha256") != "sha256"
-    ]
-    rows = [(kind, row) for kind, row in rows if (row.get("checksum_algorithm") or "sha256") == "sha256"]
+    rows = _hashed_sources(change)  # `bundle.check` has held each algorithm and checksum to its vocabulary
+    algorithms = [row.get("checksum_algorithm") or "sha256" for _, row in rows]
+    errors: list[str] = []
     digests: list[str | OSError] = []
     if rows:
         with ThreadPoolExecutor(max_workers=min(len(rows), len(os.sched_getaffinity(0)))) as pool:
-            digests = list(pool.map(_sha256_of, [Path(row.get("source_file", "")) for _, row in rows]))
-    for (kind, row), digest in zip(rows, digests):
+            digests = list(pool.map(_digest_of, [Path(row.get("source_file", "")) for _, row in rows], algorithms))
+    for (kind, row), algorithm, digest in zip(rows, algorithms, digests):
         analysis_id, path = row.get("analysis_id", ""), row.get("source_file", "")
         if isinstance(digest, OSError):
             errors.append(f"the {kind} of {analysis_id!r} declares its source {path}, which cannot be read: {digest}")
-        elif digest != row.get("checksum"):
+        elif digest != (row.get("checksum") or "").lower():
             errors.append(
-                f"the {kind} of {analysis_id!r} declares its source {path} as sha256 {row.get('checksum')}, but it "
+                f"the {kind} of {analysis_id!r} declares its source {path} as {algorithm} {row.get('checksum')}, but it "
                 f"hashes to {digest}: the Increment would not be built from the accepted input"
             )
     if errors:

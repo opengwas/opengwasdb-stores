@@ -1,0 +1,384 @@
+analysis_id	source_sha256	implied_sd	outcome	reason
+ukb-a-237	092d759b8d276f3ca9caddc379aa40fcca1dcf9e41c0cdaee6d3144fc37bb34a	0.9874	fits	
+ukb-a-238	39fe3c537b725776484a6c8fc8a55ab722a0d1100cbd0ff5bd6853bcdebcac10	0.9908	fits	
+ukb-a-333	bc8c0bc18febf45a149fae285207a90306f0786286621c1b021f04d72d5ece6b	0.9324	fits	
+ukb-a-334	f9069ceaa44ffacde22ca0acb90a04c6abe6983f9aa77399c1709a8dda57e81b	0.9876	fits	
+ukb-a-335	2d6f3272fc86b4c29887d0291ae3db566e84615e40cb3e0dabe1f4b078b316e2	0.9575	fits	
+ukb-a-510	3e0e10a33deb07634c71d59438949076bf6a06a77fe84061060d5936fdf13b5d	0.9934	fits	
+ukb-d-3160_irnt	b5088183a492b9c83bbcc5cf9df5d33dab4802403ba4ed30db8d0984dce711f2	0.8987	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-4012_irnt	81a4365df1f464adb226652857052e1d8ad81d906f5ab2e37dce688c86602d69	0.8860	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-4056_irnt	604de404acdbcdfd0b6c0f05a150d441b805f1d8e759b60556e4553a3d8db170	0.7348	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-4700_irnt	85b2a7b6ba05a9915f88e508fc872fb5ac13145acb980942e7db195e292ffa8e	0.7223	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-12336_irnt	6546afab1a6041631cc682957e6ef40d542589688315fc2d0d2f6ca6ce605596	0.9944	fits	
+ukb-d-12338_irnt	5cec623159b9ce17ae57ad58a1f7119fe9311bf684ad58fcc516974fa33af3f6	0.9931	fits	
+ukb-d-12340_irnt	f6350ac246d4fe286e02f20479678447f8618d5e00fc139ce9952198fa3118c6	0.9287	fits	
+ukb-d-20420_irnt	c5ad5730313e778ef19dc8e1042e7e2a901d4a84f4beaf437dd0de86509c7503	1.0018	fits	
+ukb-d-20433_irnt	bf54ac2438de1b815a822d6516aa1066b33f7a754efec3bdab322277085ef1e2	0.9736	fits	
+ukb-d-20434_irnt	9be3998b0ef3bdeb6d57f98629327fa16bbec8e70a515818e2cc93b3bba1bd17	0.9468	fits	
+ukb-d-20455_irnt	7b6415433189a1e000430b5e1e919fecacfa05b45f22293ca02e171d16ed5c79	0.9870	fits	
+ukb-d-22503_irnt	8c35fb90817232a3ceb0eea2d7095e66d4930646de73b361ffdaaec974650527	1.0026	fits	
+ukb-d-22605_irnt	d070a52977d6f4bd40feeedcd73e82e7763115b7fcdeb349de80cb3810b4e2f7	0.9244	fits	
+ukb-d-22641_irnt	413a72c4947d783c518cd256b287e5b55a52c320c5c41f9ceea0dba249bd4540	1.0026	fits	
+ukb-d-22643_irnt	28b36061bc4011195724c42e9a84975525603d5a109202dfdd324e7fa1040bd7	1.0004	fits	
+ukb-d-22644_irnt	0181ee8294c3b393ede2628b04e18a1719516e2d7a1c1f018ae8045b1a0f5b9c	1.0015	fits	
+ukb-d-22702_irnt	c126226f14dcb31a8fc71a765eebad3c0552517ffe626b9e3eb77228b52fc540	0.9376	fits	
+ukb-d-22704_irnt	077625d076143c24bb76d2c388d17154d6ebfce71f4c33846370e08d9ab93914	0.8593	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-24012_irnt	b69ff66a59a546e9010c6e8a63d6b3be6bbbe28888df217af630cbc70d85b6af	1.0010	fits	
+ukb-d-30000_irnt	b5a04961adcc0afd652f0093279cf6d96505923619097101c90bf2bc30e2d9f1	0.9986	fits	
+ukb-d-30010_irnt	ffb0ed0e1c86bdf8c30e9067ecaaa33b89fcd6bbdb6015cc49ced0d0297caa76	0.8553	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-30020_irnt	98a1f487ac18f291746357ddb775b33976eabe3118bfde779b0418565cb1036e	0.7939	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-30030_irnt	714b2a3ce8b2dfe9b52dd4ec3922da0efc4a76f8e250122c65eb6d4e9336f0d0	0.8161	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-30040_irnt	506d64e31f4d45bd4863c2b5b38619e189c4b7db31960b731b51d44839b8330b	0.9938	fits	
+ukb-d-30050_irnt	7e21a8a4d26f8f6a2db04c88168237e0df09bb96098822467e6c51b44243f1a1	0.9915	fits	
+ukb-d-30060_irnt	aee65cc5b599b5880abdf5dce68c2eef79dfa182d05a02260d59185f692578d4	0.9932	fits	
+ukb-d-30070_irnt	c5b6a969f8832fd6a14decd435574fe60f7419a78430592ff4e526c7638d44b7	0.9957	fits	
+ukb-d-30080_irnt	0e92e12adeeec3c0fb00a675bb836de751164a76f645a51ffd220f317285e946	0.9695	fits	
+ukb-d-30090_irnt	11a7715824816c40476a8e870b9bfafd91781ddb5b979e5b9aef3a32e4d0d473	0.9532	fits	
+ukb-d-30100_irnt	c0c98271071b659bb71dd88a95e182f336ad3fd214b598e42799fab43b0385d8	1.0016	fits	
+ukb-d-30110_irnt	306bf316301cd67e847d70562354f3e7d7c65ad0c21853bd7b01d4afd408835f	0.9914	fits	
+ukb-d-30120_irnt	6cdd91d095ddd1d5794e008cb48227b47f5f586727ef5c4e47f6f032ed998a9e	0.9955	fits	
+ukb-d-30130_irnt	c53d2760ab1c6c643b62f4809bb29e0546ffcde16b1fcd91c66356cad3a3eb1a	0.9701	fits	
+ukb-d-30140_irnt	bf458637467fc2b06006d39a1b39e16e72b2b65bbe4eee62b134aa37138d0493	0.9963	fits	
+ukb-d-30180_irnt	b0bb5ef4a01c0ebfc939fe731d213c748cff6ea569fdd4b15e9f295434896a89	0.9855	fits	
+ukb-d-30190_irnt	099d340289aec1ab4c61bf60befe252f325ec79f2cb9c22bc7dba9fe7f97e611	0.9685	fits	
+ukb-d-30200_irnt	549508ebe0391c9e12404a21ec876b7a1420893801452ba04e29548ec6a1a32e	0.9961	fits	
+ukb-d-30210_irnt	91fb5aced9a625ba72fa1e3fe4a9cc792b879c6f09d45c52b683e48793c8feca	0.9974	fits	
+ukb-d-30220_irnt	c11cc93f052c2cdefde628239be7cd48eb3f5048d3f82b7e619e9a4d9faad024	1.0021	fits	
+ukb-d-30240_irnt	3967dea148af5595ee6dfacd5788b0f19574c729a382c08c5631250c84ca6827	1.0008	fits	
+ukb-d-30250_irnt	e455d0e8a0aab3cda61cf9d4e5ebaf2b8644e164dc9b33a9ed4cd9753d131ac9	0.9880	fits	
+ukb-d-30260_irnt	1c974eae490b5a342d1be99294d775a66ce503e6d3769287eb40663c0a968541	0.9959	fits	
+ukb-d-30270_irnt	f086ba53af2200a3fee0bb0c4585c3933faed69dba22b1fb8998f796051c0a01	0.9968	fits	
+ukb-d-30280_irnt	1f1ee7e0c9b335470e63cc6f97ca5f5bb20b9fb3f364b4381d45914335e0a446	0.9997	fits	
+ukb-d-30290_irnt	d100e6bcbd3b77de34d9015e0cf46fcbac8f763dd573a04325c0d3a630c4067e	1.0008	fits	
+ukb-d-30300_irnt	fcb213d58e7056a9c161ed1b2ef6274b7dc2d1e9334279b9b352bdd6eb6c780b	0.9935	fits	
+ukb-d-30500_irnt	02d70b91d947d15af0816b3e6785b2e541f7c04a10e8ab18f0967c595f07b2e6	0.9982	fits	
+ukb-d-30600_irnt	ad043e61cccb352df86c3ef93ab7c165b862a902a30824c868fdb82a5b8ed29f	0.9796	fits	
+ukb-d-30610_irnt	7f2f7f9f631301e8406d37635d60b4bd6a227da38b0968400a2b874979dfe231	0.9678	fits	
+ukb-d-30620_irnt	82565e34984e968a909524ea42bdf6f0a009758e400aaa75e0b3b50c5aeca003	0.9290	fits	
+ukb-d-30630_irnt	26aa7094bae1f40ce611250d2a098d87514c5a6d20e4eeb77c57afacbc317c93	0.9187	fits	
+ukb-d-30640_irnt	3f2784edee3ea736bb8af776e704a78b135c33e0de5e712dc0a507bd98457bfe	0.9845	fits	
+ukb-d-30650_irnt	f4c7e1e28ad2ea827d45334fc851eea84ba2b2933e36d42add1ae230d8aecfd2	0.9494	fits	
+ukb-d-30660_irnt	632e412ce9f7bbe564aae6cf242b99eb510dc015fb941f0ea3ce23d7232793fa	0.9592	fits	
+ukb-d-30670_irnt	22af56990c4380a9ec610a8fff5cfd58993685096bc7431000b980c38e5a0353	0.9541	fits	
+ukb-d-30680_irnt	46242d885afbdfef1af0ed7dc6475fcdc05276bd90c8d72126df2a26e029ad6d	0.9868	fits	
+ukb-d-30690_irnt	e3f482477b3e5d8966b44dd607e54ab6556641a96243190d8a7d2fea1a121906	0.9637	fits	
+ukb-d-30700_irnt	f175c1bc9eebbc4b9af738afad2d6db00175b7e3febaabddcf13d447327687b6	0.8058	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-30710_irnt	1557136cc7fc70ccb3081f051ba32c387476d6edd14efe6e49238f1023ef6703	0.9927	fits	
+ukb-d-30720_irnt	8a53278633c44a00413f1f419964042db307802505ecb5e4d55e3234f8df2041	0.9055	fits	
+ukb-d-30730_irnt	169f92f867fe88dee6644c4fa9f28cf54caf40c18a055b4f1c61d97e2a0d0c59	0.9231	fits	
+ukb-d-30740_irnt	0fcf1fb6258e5e224c6c9dead38f8c3f4f1f4a274d9754f77cd44224b4dfe3e7	0.9887	fits	
+ukb-d-30750_irnt	43b5d55e102eb42cb79d43abc823f5c8fee936f95528fbc0f100ca1c264ad911	0.9561	fits	
+ukb-d-30760_irnt	f83f2755c79c5f4d3af77a5444258e4a433e96957a4d01b448353e4b120ef1b5	0.9059	fits	
+ukb-d-30770_irnt	4d37811e7cea5aa476d6cd6f7a173580690455e1a37b6ee422c7d4e1fdbec9c1	0.9635	fits	
+ukb-d-30780_irnt	e2257006e3ce2027ede731aaf5b54cc75c9546dc1e1a8c62b4a4c9dcbcfb5847	0.9783	fits	
+ukb-d-30790_irnt	92d276c7b92a1765022803d763ddf4d5a2e7af2c490de9617123d31251a76b3f	1.0009	fits	
+ukb-d-30800_irnt	e6623e833b71adcbb92f81e71fa1af40e20869d16acecfb635f1f1d37dea2259	0.8299	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-30810_irnt	ff1b43b9489960ef02798f92e2e039fa128e91cd31f108bc39d84a97a8dbe156	0.9676	fits	
+ukb-d-30820_irnt	a0cfd63eef7d1f7942b89e84b0de3b8852d51e4266b491b5134ea3a688cc123f	0.9996	fits	
+ukb-d-30830_irnt	a0c33ce4bf4c72016dd7822ca913927400770b0d27aa133715a9a71d002a4fab	0.8978	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-30840_irnt	e854c86124530f0b0c72ba9e319751ed3f77fa474f5553025c351434b1ba3dd1	0.9543	fits	
+ukb-d-30850_irnt	b6b5ac3dc3040dbb63c056db9f1a86b9d5794a1d39f34aaca54455a03105bb5f	0.6043	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-30860_irnt	1c5356245a196f48b5727e7a5da3cbd40c7f1e79e7931c0cabe5dfd19db8afc2	0.9993	fits	
+ukb-d-30870_irnt	117f2e204aca315bd2f22f394c0aa7e582f2ff7dddd15ff952b6736c43415832	0.9644	fits	
+ukb-d-30880_irnt	883f43ba6d74a00433a013df118e814eb4a7f73f0aa13337c31a9efd00d49e7d	0.8449	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+ukb-d-30890_irnt	b4ae39760eecb7773d5b7ae7917bcc5b86e4c800c391e43576b44b17fc73fb24	0.9962	fits	
+ukb-d-30897_irnt	3c76a7b57889bd5d4cafb15230057d99ba857653508759a9de5fcf14325ad2f5	0.9943	fits	
+GCST90497049	773bd9b78639b2b3a745c5e9fc2053b4b1a9dd57dc79fc170bedfce2f80c5b9c	0.9959	fits	
+GCST90497065	a2445abfd2c76b2b929e435ad2abf7d0347909fa2feb065efe0a547f764dd5ab	0.9844	fits	
+GCST90497074	d3b108a8776027e264ba548d46c84945ea7057b8239f398ef3716f9a5eb0fb87	0.9826	fits	
+GCST90497095	619a58ce84297982dbf0944f9aa32da7305a95bacc6b5d07616ed0ae277989b4	0.9503	fits	
+GCST90497109	bb0339461b96656a020e605651fafdfcf65aceab602a73cc39bb99b4e01fdfcd	0.9637	fits	
+GCST90497120	805c5e76cb74ee668abf9deaa055079b0efe32974fb5078f860d0e7614444509	0.8556	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497142	fbe8a7cfc9d7c6548e15983f04b3dc4a4d8bb5daf9f20e861d673051fe7ba447	0.9784	fits	
+GCST90497154	7bf3fd359f6ce7e20840cec322e0a12f8ebe63e97c123fb7ec3bb2c7b46bf741	0.9644	fits	
+GCST90497174	d99bd97da002f5c07a2120be14c5be6e4756a6f3bb1959edea374ace4d926cf9	0.9736	fits	
+GCST90497190	b7999dd6bcc2ecbb9ff302ce5eb2c0df173fa700fb811187867ef3042b73e47c	0.9058	fits	
+GCST90497203	2f98f646e30699f2e8cdb76c404624401a73eb381ec7cc824d9ab97d3ef8d8c3	0.9396	fits	
+GCST90497220	54255187c02e093f43a69e4275c895aac33d9fdd8d2b8c3f681fc3af3272ae98	0.9694	fits	
+GCST90497226	336e94711f6c5258e93410fd63659d8a9b86370f01185911227e43cbba469a33	0.8112	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497248	1948699a38ca8986a0bc6ca0f82a303bac9990b61de2c07421d434d22d375d23	0.9280	fits	
+GCST90497265	c196d03ba0a9a4c4208336867ebcf3cc085dbd24fd2efe676c73062662211c3b	0.9028	fits	
+GCST90497278	0be339346ddd118c93da1f8e827f56ec3d50970aa636dcbe09369bf2c940346c	0.9592	fits	
+GCST90497295	8cafe275805fc11d197060bada6c85fe66c703c120926f48d244e59a92bbb219	0.9675	fits	
+GCST90497308	ed744542ea53e7659b1d826ed39d5675f2b603ac4aacdbe62af843abb5b8a756	0.8464	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497330	69231c3846f12dbc7653fc754ca16aa1d9930cf831ae72068aad5de2661f80a4	0.9439	fits	
+GCST90497348	d46ab09f3138577a0022e761284ad0788abcd9b1a7df205bbcfcb35bb476f631	0.8235	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497356	c0a807674b2c17fa39751e83708a007d23bd7f462962888373eaa035617ddbe3	0.8273	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497376	648958e91ac923c6df75a09f36dbfdee019c3c568bc587d9b173bcdf153e7c15	0.8175	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497392	6bb6498d0ffb2b7edec6c7bc64c91ee45c950650d436621163499c424b432afa	0.8321	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497408	ef1e47c85957acdd9192cc2fb59dfcf370a8aa920e53f953b7aa9937c9026d66	0.8833	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497422	4fe1da3af4c51abf3c387e75e61185466c9f0a8a3b714e9ceb6fe7c4987d8879	0.8408	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497440	061d4ab8d0a0b5edafd4f4b690ef51dae8767c52b513725c22d5242698788543	0.8082	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497461	684c4475bb9e054cbadc9d135c82f421c9008fe4d3eca7005f390d3b1a2c76cd	0.9186	fits	
+GCST90497483	d9043138ecfbb379b68b9e7e6444f3ba7b8a2117a4ad3b4b77d3fc3f6b3f4d82	0.9761	fits	
+GCST90497496	00bf3105a1ee91ad1b1c8f69f5cbf651e3fff71cc851eb2b72f7e5efa21a5009	0.9060	fits	
+GCST90497512	b228a59f99e8c329cf7e0e2f1e73a4cbdbc11dc349e03a24d96776b87e8f12a4	0.9435	fits	
+GCST90497524	dfdabbdd2d65dd5d22d6b4084cd19dee64a9bf3b2be154d2ff7c80487c04cd13	0.9145	fits	
+GCST90497540	2ebfa9b61d9b41f21a85193c7389fce7eace44faeeffaf13e1eae843dd3e5c11	0.9431	fits	
+GCST90497560	df88964647ec742e64dc40320fe37ccd31020b52e1e8bccaff352f3d95991720	0.9548	fits	
+GCST90497573	a00070345eac5b9ad1f87558385470508ad80637ac6f1f452150f5f2b92c13ce	0.9461	fits	
+GCST90497590	f1c2d2042fa1236d194bcd62ce444cdc4eff9d0d22438fb7435d8d2c722aed0b	0.9461	fits	
+GCST90497605	7b94b5b45c29a48c5a0c45a67a6adfe2ac62c1b78a47cf7ea7dfde2316d060db	0.9659	fits	
+GCST90497636	dac2a1ea72712784a2cbd4c5fb51d2351c11b3908d78497e91e99c3b14bf6b28	0.9626	fits	
+GCST90497645	6de54ac8b60b681ca8d1c1b7c3e9878e74513e5e2c12cb6664d80fcd7ac28093	0.9452	fits	
+GCST90497660	d7b55ed6a96315e492a99f621fbd02051ea26d8cf9881f59c38c4de45e921b8d	0.8947	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497674	8e76397ede390f5086c7ae780d6253d2ab9044f57530fc5e6790b02f0d6bc402	0.9279	fits	
+GCST90497691	727d55567ea8da48232d3a8b8434367221ecd5f1e6bf44bdf607c07b73dff4eb	0.9660	fits	
+GCST90497715	70708cb27c4e81951bc96a9528e2990d9f3032b5907a0508ab11800e7f4eb037	0.8729	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497722	c6d57b60ec1c807fbfb7b8a9e3784526cc75cd1652d00cc9b518ca290e119feb	0.8029	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497744	418e3995b8d7961bfc294a2b496e04ad1a0dc5d6ab88060bd0dfc2916cd7e9c2	0.8896	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497765	521c66530814521dcec9e08cd1901d011f4a4f85d93b26e22ddd4757d5958955	0.8065	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497782	37325b2369b1261aa06f25a292b82365ebdb369ed13461d5194b2766e31418eb	0.8808	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497799	9a74b8ecb0f395cf831806263bb289d47b9f35e01c94ef9ad1abfc040207b3af	0.8015	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497819	d6506177c423ef50ab0f6b74ea156114cffb973fd37d70ed18bc5c8c096a694e	0.8005	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497831	e523afbc388779242696bd4ad9179dc5c860a12da199ddc7beebbf0e5c4c5462	0.7964	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497854	20b0790ec354c98e1a20ac5e9f0ac2bbbe0c33eb37a14a0a50832490ef77efc0	0.9195	fits	
+GCST90497860	7a93000daf7a92fbfdf5a8c9514fa0c280b626eb307910d27e66d9f477690362	0.8033	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497883	45190a3e90591ac2fc701150612e5d961020070a69f8405b0346df687f85b567	0.8733	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497903	3f54315d9ad8de3068883d68f1a9d0e94a2af6c52bbed371938f1f876d57849f	0.8809	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497918	428a9dcf090700d506de1d5a2a8bafe1cab8f4053d5f997f4c411ad3c0c176ce	0.9218	fits	
+GCST90497937	70f66d0a0e06d7c10c46fbf4796f4bbed7ae9c00e32c9d14f3bdf8c852a41a20	0.9647	fits	
+GCST90497942	87aa9cee4b91ba3442ace2a7d57142ba76ff36f9a3cb37b10e303722432fd054	0.9720	fits	
+GCST90497961	9c347987a7524659589f9591751d5f80cadd547fe567f242df15ada4993b31ac	0.9675	fits	
+GCST90497978	c180d8b0266b44e90e6d3a17bed327a66da38395008424209ec4e7dc85c5c248	0.8854	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90497997	2292cb1245ac3d96eac433ff2c45486e383a58ae1ee07ef0e786eb46e53331b2	0.9558	fits	
+GCST90498019	d3a616ad7590afba6143f86475a1deae40038bcddce56e1b3c8eaf430d77ebf5	0.9667	fits	
+GCST90498026	368e72d01be869224a12d3676e989ee6e65e663c5645939846541c9638624fc0	0.9748	fits	
+GCST90498055	a0158ed738d824587353da44e19a1b1b01a578b6cf73fb0cd676c35937cba417	0.9514	fits	
+GCST90498065	41f6fdebab096dd4372c04f5bd8cc9bf2327c927c369d31a97b5126eebba22f6	0.9682	fits	
+GCST90498089	3d6896dfe57b892f1ce87945721b11f8059682fdd5287b9c85924151b8304172	0.9102	fits	
+GCST90498103	b6238559ed71365da35a3323d68143a92867a0d0028ace26eb18c3b44b4e19cd	0.9397	fits	
+GCST90498118	cc1c819711c55fe0649d80f743cab31ed0233ba483083af8dc48402416258034	0.9385	fits	
+GCST90498138	a8732bb9ce50d11f730c815afa06fde650a4e4ca66cd694c9b017ba94f150c08	0.9534	fits	
+GCST90498147	d49155798b09f196b42eacafae32c86337588392a03b7b070098c9a48847ba6d	0.9174	fits	
+GCST90498163	de6c7105b2b950ebd7bfa3842adca6d636091ef9ea51161f2e7bc853cf0f0141	0.9662	fits	
+GCST90498173	265d0df68605dd4a94c01d3cae27250b5ff77e006477782d22b4836fd6689ca7	0.9586	fits	
+GCST90498194	fd61668a392564aa5f917b600fbba5e4c786606010bfff77e2c801ab087570b5	0.9385	fits	
+GCST90498206	4a2b1ba39d35b3148671d13db08465ead006176d6e867bc78bbc150a64689e23	0.9360	fits	
+GCST90498220	e01c10e4cabc1ff36435417b7fc5bc23113cb19590c7afa07e404bd3fa0e6e56	0.9349	fits	
+GCST90498239	047ff5afaa19f1a3b597ab4ed5209337e3aec2f71f8684cc9e88c8a405bf07c6	0.9194	fits	
+GCST90498256	c9de4212739d14e791a744ad3f13e13f0260874212cc1df74a5eb92254ff9afe	0.9317	fits	
+GCST90498276	ab091e472ac88f152af9e940424bee14252b564208144a7f154470757d63ffbe	0.9588	fits	
+GCST90498285	224e6337e7604c64a577470514bc51f4119a3a7ba0b6bf54512df8928a85e661	0.9292	fits	
+GCST90498310	7065f15a98082dac69722c70c18bfa8898a078255db482ce896866e69dd04588	0.9209	fits	
+GCST90498326	7c52b111813073e89a95951d55bd6bd6b466e6c059f80d5537024480a6fb329f	0.9554	fits	
+GCST90498335	7e683726793fedf621df3b252d80a261c355845fcedb7be1f9e6a5a240ea6865	0.9790	fits	
+GCST90498358	ab0356d6db4006fcce955e123fef2088afb670ab0d7892d35feb419a2fb618bc	0.9720	fits	
+GCST90498364	a77f8fd94ad949343cb3409e6493d37b2b16fa195f27f15b515e7c7cf573a86a	0.9750	fits	
+GCST90498391	29ceb5cf41ae76adc1d9dd89bdfd80cf6d93fa56481ba663b050276fc946e52c	0.9615	fits	
+GCST90498409	3b4769f62ae76c47cab134aab2039630618f9cf4fb5e3ce9fb698925f34c69de	0.9734	fits	
+GCST90498422	74027da0dd47151fbe8942e7d2742e2370546ce01de18cd2c6347ba56815aa1e	0.9785	fits	
+GCST90498435	66b557e1a7b39fb84e8d259fe883c9805474794a0117e4de17d03a105a348506	0.9726	fits	
+GCST90498449	b3e1aefa400049b40b769a7ce42b97b6f42613e346755e4bc634a11b43658167	0.9455	fits	
+GCST90498464	503ca69bfff68399db9ba1f5d3c737223ca0195864873318fcb48bd251553acd	0.9418	fits	
+GCST90498485	db7376936785a894100ab0a3a9dafeb6c9289e68ea5c3fbc598c7f9fb44c1dde	0.9408	fits	
+GCST90498507	1a18ac8ef5f259bc83224aa31d8a56bc7253d607c5f5d2b8ba26231b15a4f31d	0.8883	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498520	47b25ba401d260228b1b2e5e393e45298458df6a0eca047ba574b37b81b7ad0d	0.8620	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498537	4618522bad7df0b9bd2ece4addfc51ab10514b7283529e1ef6e7110a9c5275f1	0.9117	fits	
+GCST90498553	36d095ef51df0ffdce51f9c35fa583519829b0752335ee9090202616bf55bccf	0.8674	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498568	10eb10d5dadca8553c0c1a4f3594e7d1febbc2848df8ffc6b96cccf57a7e219b	0.8196	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498589	2e3ee02392dad8e2119224b5e40da6c49658f027d880e78c9e1994fcb46b1843	0.8467	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498601	27a839ef5daea8c4a9e48315409cbe809f1018e3afc9994cc873ea8548e3460e	0.8730	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498623	5809124b65e1eca05d3369309f722c09f6d5a248c1bdf7a4929e8deeeedbeb6e	0.8625	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498630	f0954e0e4b1376063ff18ec7c92ff00a4ee29e4a0a70e900e59aba28e4f9a88a	0.8905	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498652	35910b127bbaa77c19df848acfd4e604936ba233e4b374cbf1ec589f32c2d0b1	0.8824	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498662	dd13619395087578e3bca1d17851723eba62bd67dd19564b4d01fe3eacf8a8e7	0.8940	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498687	ae3e92ab9835c4c19c1e8b051e093a5e4f7198aafb0ce9e33eef65d2ed8224f0	0.9228	fits	
+GCST90498704	1d582484a349ecf4294e115b617a514240413732725fef6c1815fd866e0d1621	0.9743	fits	
+GCST90498727	596b1e785c94eab245b3698e1ce08b0b1b8226f4b2ffb467eff19f9a167cefb2	0.9799	fits	
+GCST90498743	b535629f121dd50415cec0abfcac74ca476476ad64d5cbf39ae4a11d6cc061e7	0.9653	fits	
+GCST90498759	051ad3e58f08ad8cc031f78f7026b3e01d73c1fce50406e07f065495f1072f16	0.9813	fits	
+GCST90498772	c296a10c2e8222948b8219cf5ccd18fadab84751b662a796ab2a65abbfc9309e	0.8882	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498790	61bd0ffa29178728474c2d58543da2faf26b8d303d2ac631757a88f82eca6577	0.9696	fits	
+GCST90498802	e632a7b065a4159187f54c6230c62f55a1e12815b73153618718241c1f96c13a	0.9794	fits	
+GCST90498822	639da99da990ab350ff3c29e4e38c8b910ba2450311f194fa50f80d44db7d9b9	0.9846	fits	
+GCST90498842	1a2a4c17a4b6cfaea4580eac9c9408c3448fbada914fc3b1c36f1c954895e27f	0.9677	fits	
+GCST90498857	feb9c37770530c3a8a30869426e71db2b4b897c34465da51be4a78a85135dcc8	0.9767	fits	
+GCST90498877	3c770e58aba95c8fb5ead136857ebedcb630fae24a81e79a5ebb85033193146d	0.9187	fits	
+GCST90498888	47d072324d713edb1cce188638e3a84835240fc22d3fe4c14f2bbd4b85099f6a	0.9403	fits	
+GCST90498906	c9a063b94c64d782ed76fa3fdf28c5065969d10fbf349b73c9403ecef2badf3e	0.8923	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498922	7ccf0d452304c2f999381cda39bbd219b94350605218bf92745d24161de44ae1	0.9779	fits	
+GCST90498940	ee39a9c9a9d732a065309e6f3ce0d780d5568dcdd73e4520a71a812212a013e1	0.8864	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90498952	3613123c092e873918cd41d61867d816f8069ba3b7f3e80b92ad2bcf7ed46832	0.9693	fits	
+GCST90498970	c566cd71e19ac4047de3558bd02609c4bd550cfbdf3c26532b30352fb7d8ab2c	0.9120	fits	
+GCST90498981	6aa7fda3dbfa8802b4b5a476305e80ea85cc405bf14046455f8ee4d3208fdc2c	0.9828	fits	
+GCST90499002	be8a243cc933ad85cfcdca1512f224a2d2806b9504ea0ca8966ab854f49076aa	0.9742	fits	
+GCST90499018	e8a824756fc5a5f7c4f1039c711cd166627adfd21edd78b49282bfc97d13e64f	0.9801	fits	
+GCST90499030	1b14e600f2daa5141b0c72a97af8be86b476d5f1489d10284d5729ff765202ef	0.9228	fits	
+GCST90499049	b4c25c150f76116b65bef2c7dc212e98adec201ecddf3129ced5f2e59dc3c47a	0.9809	fits	
+GCST90499054	9ad660678dd1c5df0d1c95ce92d273054856e83d71271df62af33d18e789daf2	0.8986	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90499077	dee2622afd70cd4b180d40d77775199eb284aa55f166910d0825e087ccc1c3e7	0.9393	fits	
+GCST90499095	3d237e7f9c5ea7db9000843370772a196c895ebafd3a78b8b9f946c5c3c6074b	0.9021	fits	
+GCST90499102	7975bbc3127bc5264f2fbc7b10d0a3a70d7ebfd3b80e93ae4f8046d65622e211	0.9554	fits	
+GCST90499128	107c1e465e5bea1a1c67417c2f33c8c06db528193f2c643ff650b969dd549b86	0.9742	fits	
+GCST90499136	591a9f5b12b0d88e54b6152bd67d9a3b7a5b875a980c8049ec595fc6945e43df	0.8980	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90499157	21c8ac91f0f4d199b63836432fdb53dbda1c8a23247658496a5e5ef8b126c348	0.9011	fits	
+GCST90499178	c5446ea0cca1ad6afac3bbc0e3398abbdc41ad252ad99a0413220513f1fa2be4	0.9176	fits	
+GCST90499196	eecae4daebc40de07b43e02f2e16fc122558bf83e9c3251091f03c363086caef	0.8988	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90499213	4fe711f54f7c8cf1707f153b7818497611a14dc27858abe9b4acb6545b2c23ec	0.9512	fits	
+GCST90499217	564ec968c7a5ab24551ad86e1db2ef4c644b738bef46da475a838798e66665ed	0.9815	fits	
+GCST90499236	821d0cf2c579c6f0ca62b0ab7389b5903a386db0d7c18d4201d6c907e4ee7a7d	0.8981	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90499261	d0e1cb77b213bb7f0439865d0141515fd41bb769493f6f30b095d9ce7dfea884	0.9091	fits	
+GCST90499279	cf04bbea37e4261f5c7f8a24e0a14687503d50c114027f596bd5d79dd44870e1	0.9234	fits	
+GCST90499295	e811a4962a3248f3154ce8434e5540e3c044c52527a362c681acb0c1d7143264	0.9094	fits	
+GCST90499312	ebb722cf1c891ddd41fce79ca166b931f4747d07d3671426b3e77b8a41808fe2	0.9448	fits	
+GCST90499326	70e20243f8ff87383fc0380dea8f1cc268b10222f5bca99b3659bc4f5979b029	0.9760	fits	
+GCST90499341	6bc6e3ad8942ff4f9a3d918063e841c2a79cf2c848b3572922cfc5080ba40972	0.9755	fits	
+GCST90499349	77a9bbfdde8d61f2b19759e1865d1c59f011c232490566deb3458d45449846c6	0.9239	fits	
+GCST90499365	716e7435a11a90246f8a0139c32136230199b12d9ea6df48057c7b4e77634575	0.9591	fits	
+GCST90499388	4e17ac5742b12dc132d94be04430b40e4b725eef695c20d3ae6470288fd8d4a0	0.9165	fits	
+GCST90499400	81b7b3c47c14ce466ba9493a7505f81ee64a3067458f972c27239a6c0b417484	0.9594	fits	
+GCST90499418	40739135c3a724cac888b8d02c44b0c7e1048fe25285de6c995dfc7dc4dd038a	0.8965	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90499434	e6a2f6fbb8fd5c1f3190a1dde0c842e69d92c383eadb2c16e56670d8ea34da21	0.9405	fits	
+GCST90499457	78c89ecc7b7c1e6fb54ab0377450ee04d1cf32badfc7685b9289c30a783b38ba	0.9567	fits	
+GCST90499475	a950666317c51fc42b9c59a5498bba579c09265c54c34fb2cb2fa0a95369086a	0.9618	fits	
+GCST90499489	0f35f35467a434140444a76e4581f2d4bcef48e4f177c986bfb51757c671ed56	0.9225	fits	
+GCST90499507	6956c15c6d8f6f8e3a13f32ee3f852c5c4c739a08ee56dfc0e1cf95501f0d230	0.9497	fits	
+GCST90499511	c3c180b834db34e3a172a334c74dc4e52fd011750692b89c001947ce98c5e2b8	0.8845	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90499531	0538e3eddefd8fee24641fac8f58fa96a005eeff24e2aebac20cdd4a4f746924	0.9064	fits	
+GCST90499546	da9aba0e59bcb8cf52fa8bb2a7fc5ac07e0a9ed797334c3716c29d8d46b11220	0.9720	fits	
+GCST90499566	2a2a7179db848bbfc0cf98ff4ec391fc26d4567129d4b108b28002b4ae61dc22	0.9776	fits	
+GCST90499576	19ef152f37322cca85b5b6447a52191aca092957afab02a0c72914a05e402a35	0.9593	fits	
+GCST90499592	3803b2a5265593a40bdcb1ec083e42d631480a3026364d39ce9e68fb1b76b1e6	0.9801	fits	
+GCST90499614	3e95cc67eae3cc0d4b15d6ed03dd761305eef283dd030bfdfd2989e80b577091	0.8996	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90499626	af0f8819cf136c53a25efabeb59d5df3f50fdab02da085ae78f80eb416797884	0.9636	fits	
+GCST90499655	79f24cd3466fbeda129392703419a60a47bf0ed6d769898ca1dad3a9f035cd32	0.9768	fits	
+GCST90499663	6f5fb9461728695ba07c357c301eb33842aad830ff6b661421663dc6b395bc4c	0.9820	fits	
+GCST90499676	aeed2261b864eb7807e584d9b3b5ab60d7033429434c75179b50a84813e788d5	0.9550	fits	
+GCST90499705	3d9cf662e48b75bf6b0a4d2d5df3cfd653e5eea9debd961facda0778422f3ca2	0.9700	fits	
+GCST90499708	6b0df868a308c6226bee667c1291d783c2fe5da731ad4d90b43f745448e97798	0.8991	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90499724	ea77f61067813cc3762c195e72141605ca3304200c8d529b0a58c8276a215bd0	0.9367	fits	
+GCST90499741	08b0af4cace2d0d5804b091c951400fde45a1ffc74c489318f039efc23e1a0ef	0.9258	fits	
+GCST90499761	918433360bd97a17dd0f30af9baa2f64952a7350152469d07e7bcb933c984047	0.9809	fits	
+GCST90499785	61b73c36854d81fed3a45d7d0c73706eb232ee2752b7b10dfb2815e050c34cec	0.9428	fits	
+GCST90499791	7f51011a3d2120cb13cade9d2abd2d6808e46176424de923cf2af58c9ba0a4f8	0.9788	fits	
+GCST90499810	30db749ebab55182166923a411481c7356ddf6e90824fafaba63daa621b53044	0.9006	fits	
+GCST90499830	3ad29da66273b9a5d922f4c5f7af69bc43bd9434fe86f9c63f4cef0360f3958c	0.9817	fits	
+GCST90499853	034d6c0c2431080c78f2f00715161ebc1a9ffcd06b3074f52f6a39f7f48b9ab5	0.9655	fits	
+GCST90499869	09a3c2e7ec7f9e177d075f087a9184e1ea409da3dbdbe5aa7c1393132e081436	0.9608	fits	
+GCST90499880	27d4b13bdee01aded8a5669aeef62293f1dbb8e156eb95d7c1e049bf3ace7fc3	0.9017	fits	
+GCST90499900	96fd6b44c87be8fa57178dbc511d8ae45810b68735e49d3b94ecf805f8854770	0.9790	fits	
+GCST90499919	68d7190ccc002a97c14f46c820f10e6e0ec6224e7234956677176a6b1f739c56	0.9185	fits	
+GCST90499935	0a8f077c22cb68e15c59cb723282cbb96ae3a68ba82c34212ceb4764506726ff	0.9184	fits	
+GCST90499945	d37439b6855dbe7ae248d99481590ff58f3de5698d3ff9f37f2f5948ebc17727	0.9672	fits	
+GCST90499965	3cc3d7774b992243be15d7cf76384da7f837a5da6df896499747f7c2c9ad8a6f	0.9647	fits	
+GCST90499980	e316e7a7772cd99a73a091ace0932341f6f75763512d88fc990b86584a2de820	0.9085	fits	
+GCST90499984	e347dd894d30fa400d391381d0139375bd8a1ae9b2179e961c5374f2b6a1824d	0.8773	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500004	8a0929bf6dfd5ebe517d8a49f0b3e0cd3f34324d690002d0fa13f5ef95e1b16f	0.9439	fits	
+GCST90500025	558af8aceae95a44e09962480793db9f28ce8538f4bc122bc920b8c3164b2447	0.9486	fits	
+GCST90500033	d1673e472b1fcbabc58893caa9fa6a452116eb7c1a5e5f4d9bce000e979f4d53	0.9434	fits	
+GCST90500054	aed2609606a2e7559bf2e5561c0a7487a89de7b98bf93e6f2a0e1ee8fd35dec0	0.9622	fits	
+GCST90500064	556306137ffc670318a895472282dee4ccc958ebf03036f84763d1ae55b06646	0.9603	fits	
+GCST90500089	c1939afb4d374e9291219de75ac616956354ef3db9506636a55177b6443bc05a	0.9657	fits	
+GCST90500109	4dc4894198ad0371ac700473e7eac7b15155a123c4878bbaf72c7af9900846de	0.8927	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500120	eeec9ac5c47f4dfbf5d161765b2ea7198d85bb18673d26e6887c91fcf8877c7f	0.9274	fits	
+GCST90500131	941ae13fedd3cd190a1dbff09f9fd0c68d3d595b07dfb22bbfc0e7a7cd5ff05a	0.9307	fits	
+GCST90500144	f35a7a9202a1e9ce799eafa588cb8b217743d6dccb1a28cde04d574a71986280	0.9592	fits	
+GCST90500164	42966f4ee67282c2ba2a7c372583051e7ca75cf127d2b35f85bf6b6a98c0056a	0.8945	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500187	eefb1c05ed839bbb7c67d67887cd3eba5389b098129ebd4c197fca31919bbeec	0.9430	fits	
+GCST90500197	b9cc11185f1a392ec41d2c31f4c710b9686cf021c9339c096305021ebc1e7b47	0.9811	fits	
+GCST90500202	0d290d9f71b47c8a68208effb2bb719f9af46b53bad99670cae70f8f78b6501d	0.9819	fits	
+GCST90500220	a25eff63ae1d308019b645f3e3a03c02ae99ab98dcda1cb0b1f276a1b14489fd	0.9748	fits	
+GCST90500231	a2623cef4b2b716a3d575cb266b63c9b65e1f7d28fa14cc90d72615c296958f6	0.9571	fits	
+GCST90500249	e1f720e90f75ce7ee17cec1e67287488cfc1731553ea4b060376a3844c29c1b4	0.9745	fits	
+GCST90500265	9a677d65387abc099be55331fc9acb18ff483098ebb365447c164b8ef0a54bbd	0.9675	fits	
+GCST90500275	de6fb601eddfae9e5ec13527ff9f7ca10a9f878fe9c67174148cceae6857937b	0.8766	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500299	d81bd25b7aeeee0558e0a8147a84b0dbfae3367592b261c407502b8440399ddc	0.9271	fits	
+GCST90500315	054c4f14619179d3d771c8b87494bf0fda9e2d6768e9d19107531469adc4def4	0.8899	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500326	ac664269290bcb5cfb3ed4a35720a2610cf59352a18b3fe4265c804d62af33da	0.8421	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500343	f1d242c36590d956992f179c579a0e97bb685f642c0eb70865a4e14a0f39eaa2	0.9544	fits	
+GCST90500363	06cbb6542f58fd66a93ec0f1c8d0e288de59baa1ddc3ce7cc7ae108f647ae6b4	0.8332	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500376	1af6df17b6b2c1024cff4d0ef3b3ff25499023360437a471f4171bf88e97204f	0.8115	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500396	ed132b803e7e5b735524e63df6737efe8d9448d6e27eab99f1913fdcabd47b2b	0.8791	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500409	62390f96506c593d1d38685f981df187588ddd69a3c1ef71f5ae783f257da1ea	0.8371	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500438	634c9333e15f62499a3a31e2079b2fde0bdbd789f1b4726e08c4cc60efcfb7c5	0.8452	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500456	faefa688caec18507282745fd53b4b6c210d3f4114b055072cbeea3734d3c347	0.8496	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500470	b18af115166e05abf4dcb85bdbd2c87edae5a1fdbe8b4b2859f17d8571482d0d	0.8336	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500487	f081db195d6b3abbcdc5fd965230c69a39bc31235301071d8baa922a0526340d	0.8688	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500495	2583a1a6f2a9ad48873d2d204cdcf7907f03cb2ac9ef7a4aace4fe0913cbe2ff	0.9287	fits	
+GCST90500521	5d720a08e7f46f0af3527da40b3c0565321ab5dc18c3bdb081b848e58a9382e3	0.9075	fits	
+GCST90500536	72bb54a97b2cb3bd6319c138b24669edd76a93708c82593a9c83d1c9fcf3e1b8	0.9537	fits	
+GCST90500548	75cd4375ae977ff6a54848b462d4dbb2e906983c474a9e6b9111e115302130b4	0.9065	fits	
+GCST90500559	6aacc7834480281ecca6caaf5bbd2b2d010a7386b98e5f76dd2aedb2f48ba3b9	0.9639	fits	
+GCST90500583	bd8a45dda04b29bb9a20071cceefc03042a96a7edac6df6c505c58748259a57f	0.9307	fits	
+GCST90500592	1ee09c0d0554f4f7295d3a02b60c27778a1bbd055328e7b6f1f8cd9c1947dcf9	0.9417	fits	
+GCST90500616	da0fe6775225d31f15a64f9cbd6e6607b86de622c4cd39dc825fa67f0b4753c9	0.9291	fits	
+GCST90500623	747f6825b18f12aa0c1c1ba087305989258ef18350d276b4d3b6403f43b33818	0.9273	fits	
+GCST90500641	45a6ca8fc77a4a380028aa6488edae9e60d2dfc53154512cbc307c3c0235fa41	0.9754	fits	
+GCST90500662	1ad423d202e2008f87cd540f0b8decc5c4917bf720e57dd7a0889624c2a62517	0.9358	fits	
+GCST90500670	e918e64a52b62956fd215a4627285089ae955619f448116d5027e7f6a243f1d3	0.9275	fits	
+GCST90500688	4f4d5949753e95d8c3e31cc9610aee09eb95be01cb8f3ea080accc1b82464c35	0.9178	fits	
+GCST90500713	0078015361b8347eb06db95d02d5c6f4b211d14fd34db59b63a6dc190d1c90c6	0.8899	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500722	f7d032db67edda663de0610dba2ebeea084f9d6f6aa0a809881d2137c6da4de5	0.9505	fits	
+GCST90500743	df89ef8dc27d5f4889c8b2e4bdce46d5c61dd3edb4eed0f7e29dc98d5712b0fc	0.8826	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500763	e2a77dd27e78d3256471db5bf7dc1da3112d36cade57196bbab087c5add82873	0.9455	fits	
+GCST90500783	249bbd53c607dcc844280493e335df4a22d45e5cc71764c43915a5ee01a95881	0.9610	fits	
+GCST90500794	bd908b59775bd410fa9996ff4f5eb738526c656a0433e09fd61845410bbeafe0	0.9601	fits	
+GCST90500815	1c7ee8289218577797f9c09b8058ae24c698075101244477fd8a620697b682c9	0.9571	fits	
+GCST90500827	653340aee6fa0c4d18363504e835f63e04706a473934a1f12aa1c224bce6c272	0.9615	fits	
+GCST90500844	f3cfc13b031c1297db1fb10d90bb8e6196ecabc2934c5be29dc710ac42319d2a	0.9278	fits	
+GCST90500861	d0c24cc6a60fec7df5c6f347218ac3067152ff301c135474376d9447cfcd592b	0.9575	fits	
+GCST90500880	ee81d3b86b1b29af912c1b9d6da0d608800db185a0cadb2f99d69cc903f7f79d	0.8935	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90500894	2a8727932603fd0af74c7e9071b72fdcc8267b0cfc7a536f2d1a28884831e1c8	0.9190	fits	
+GCST90500908	07518eab333a74e11f3e55cb71784cd491ad5983cc6474352beab649dd6e2ed5	0.9581	fits	
+GCST90500925	8e16eee03e3c714414c983c5512a0f87ed07f2597b0c7ae39a1e2768b07fad85	0.9290	fits	
+GCST90500944	28e2a96cb2302097957c2d588e0f6912206389dd4da696e5dd91bc183a4caaa6	0.9657	fits	
+GCST90500962	00a9a01c02992f34b8ecd6e84d5e2f4fa6db2178c4adade5c7404535bcf2ef51	0.9329	fits	
+GCST90500976	a2f2fd5998b01cebabbd8978d24ad3f9c913b80723df1089b9b768ef90e2184e	0.9547	fits	
+GCST90500989	878e6dc6a72b220e4edf27b49807cf9ea645c64c9e50e770ee3579b56feefef4	0.9253	fits	
+GCST90500997	1a12c51f2aff8827bf1eaa62bce9833b3e3159cb2a6ee7960010e8bd6bcacf39	0.9299	fits	
+GCST90501016	3f4c3c3287df0498e7444be5b768f8ed09cb34b69c9790bd9e63ff4f33eeb81a	0.9261	fits	
+GCST90501043	01666307e02ed863e68f1bac469bc7daab0bef2efa8d670434d33028a9ff3e9f	0.9530	fits	
+GCST90501056	82956bd1bab2d797bf82ff8223e57aa96b6bcebdfc119a5aea6535129fd830cc	0.9219	fits	
+GCST90501069	bddd9e784b141d87bc9c5e4fed2405b2e077433ed9eeeb336c4942abe00c3f27	0.9622	fits	
+GCST90501086	f086402f447f5a1ccd09fe37c037a564df44d6630806500bb0bd0e6dadc68ed5	0.9339	fits	
+GCST90013973	39ce0af437a6149b6bfeb3f9ec211bd38cb8e7526ae12d1a455b9475d0ec44f3	0.9935	fits	
+GCST90013974	564822830636cccd8c463a71f524138056bb1e2e464a3ef8675f44fc1fe76514	0.9377	fits	
+GCST90013975	baa4fc8d02cfd0934ca9921b35dd594f50405f391614c957fb91e99038b7293f	0.7143	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013976	e5f1debd3cd9dafa78e2e4e0681941b8bc365954d88a89c3a4e75f205a0ae9ff	0.9546	fits	
+GCST90013977	d1e6974bd9d1e9c566eb637c7edb3288bf3efbf9cd50daf853231785066f63e8	0.8017	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013978	f8ef0bf6de46c63f533d8560437b3618a1319781b976da75591559f609ee8b20	0.7627	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013979	c97ac2ea336c0da90633d83d0ddd60b1ab67fad973183ff615b6971ef2db5ed2	0.9113	fits	
+GCST90013980	739377144628efe618ad99436cf85e7045c86f4f24b0d40ab8432cf2d48b99c6	0.8857	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013981	ec70ca70e3c857512a28f0e3784ca42e069f31fedfd69503b02b5fd3b2ea1fdd	0.8590	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013982	00730c82d2dfe20f325e4fa48201f54bebecb03635a297b53544d20be4806299	0.9487	fits	
+GCST90013983	8bd102aaca3223c403a0528baa38f3e4c7e1396e48e4452f30383517ea331321	0.9052	fits	
+GCST90013984	c67a10e18d5dc34e511918ec3fb47f67ce2663045b0cdec3e4556db44bdcd176	0.9584	fits	
+GCST90013985	3cfb76b82363d61d12a48ddcfa372093c1d0a43d0f5bb2715e909c0d366306a2	0.9352	fits	
+GCST90013986	eaff2e5b9b862a481c475ea041c650ca5e5aa56fb2095be0c2275927914ac6f2	0.9033	fits	
+GCST90013987	d4ec267e2cdc5fe74dc0cdd16816dd01752636729d93eefb904dd4a2c706e6d0	0.9325	fits	
+GCST90013988	43cec526e9afb440c024f02557f4e2a58cfbb9ed2013febbeafdc95a0736a761	0.9883	fits	
+GCST90013989	8aa3238c67e2bc0ca983027b0fa17060eb702f8fb365745da02281dd328cc4c9	0.9567	fits	
+GCST90013990	fcde4aa6a649c7ca9b04dd7fe74f2dedb459c6fbccc064b3fd666b7120a56566	0.9511	fits	
+GCST90013991	cda80b6be46d8498616f828c1fbf8b368539ccea9927f5a49b137402e15ec0f7	0.8933	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013992	8d44143237d8a4e4a0370d936dfe2cfa88e07b679ac703aaf73e5530848eba10	0.9058	fits	
+GCST90013993	4e46b43387c8fcffd5244758ac7191ad8756eb4f16e264d1deb7ffa1fa7faea7	0.8574	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013994	2808eef2e1f07f51cc97baccc1a1f1eb00910c3d17cd42daabdc7695685ba336	0.9240	fits	
+GCST90013995	63d5c9182f014ade6e165f47672b5858f7c268754e66543cfe71b9fb4a8c3672	0.7978	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013996	e96298c86b1cbc905a64a13ca58b48cc4f0e6904fd0865b2f3d961292f72443b	0.9171	fits	
+GCST90013997	e91e5092aaf9bc2420ec7f82894d7372304a89f6237fd23d31265f868ba11d6f	0.8659	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90013998	90236ff412f8a764366d838e044e8d440d71680bbb6dfa93694708f787cfff27	0.9335	fits	
+GCST90013999	d21e70f65ba38dbe7fc5f6bec028846fe8fa1b401c4961664f2358d28a6e9742	0.9610	fits	
+GCST90014000	359a1802881fdf822d11f9aae72148c3bcc2c7669d91e377526dda7b648f648a	0.9259	fits	
+GCST90014001	930f410380952ef524588ebbe641a821084c296131eb8392c3907f3dc86ca5ce	0.7660	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014002	9c0137b16fefad60f0ff124a3ace073810eb432d414fee7452926a1c60efcc43	0.9471	fits	
+GCST90014003	1b0d651b39f880b935a62e9efd22c19e6ea63cccc2a5662d53a408f336c4564e	0.8336	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014004	88a1d0e13ee1dea77cc8699bddf883c8d8d7badcc3844fb4762da26426430c6b	0.8655	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014005	5dd096d62f0baf9a4d8ff039b3155019c4afb9515a8764457fed5883f08313d5	0.9737	fits	
+GCST90014006	6e733553424bc3aacf818bfb2c9bccd012b0bddc1beb175be6208c817588d9bb	0.8932	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014007	0c6a7dcff015385203ffff495cf5e27d12a28e58945aaa0cb2c487e351cf7888	0.8290	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014008	764ca4b8d545979b45a0b9763a695b135201d85cfd6d3bbbd855fabbbef9d5cc	0.9044	fits	
+GCST90014009	c5b669f0211ee6332e1b86ab8e1438beaf4151fffa916dd4e0c822afb9b80d83	0.9374	fits	
+GCST90014010	191e230bd49f8e600c0b38982bfa3dccb3ac6a8d6abd17334cf9ccb1d3bb0c7f	0.9471	fits	
+GCST90014011	9bd6916d67e7b54f2e48c8e44e7c3ab03e27091ef75fd98eb21789bc3ffa5944	0.8358	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014012	4ea7a407a1dce6fbb4c945edab4379e5bfa12c4fd48f69158ab6cb6df1af8304	0.8084	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014013	395e9ccc10030ce2499d3541b82461e5d2971d239ebc1c56048af721512ac5de	0.6108	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014014	6d54ba7290f2e188c4f58a289e0b4594bbc53b1ee109346d089ccc1cb345ebb9	0.9090	fits	
+GCST90014015	6c26ec966ef237f8aa0daab8840ce1602e4ae1dce7fb95acd3a9a2b1d9b4646a	0.7884	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014016	a430632d61d81977ef5a8dd0a1c78c3433dbc9378e5d67e8063e89bdeba0c505	0.9731	fits	
+GCST90014017	038bf87fbef5e6c4c202d572043bc435eb5db990923355c3d915f7af5db965ed	0.9590	fits	
+GCST90014018	5d13a3557a6b2cae2382712384c60e46c15513a17e2a6f607916ae05a9347228	0.9051	fits	
+GCST90014019	f4e9abcd2e73a87c05fadf448540b22c8891cf7354dec43d68d0fda6f93c988b	0.6730	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014020	a3921aff2511b864715468f4486f1c0a56f89834f45742a415566120fc452b2d	0.8422	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait
+GCST90014021	de3ba1211d96e6998dcfce8fce1d408d358b85af58f848feca1a93ce7ec547b5	0.9524	fits	
+GCST90014022	13a8adcceb1d2a949f146a32727dad3c8c82dd2d54ff1d607efc3b20b823e806	0.8847	accepted	the model's covariates (sex, age, ancestry components) explain part of the trait, so its standard errors give the residual SD, below 1; the effects are per SD of the trait

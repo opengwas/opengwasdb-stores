@@ -67,6 +67,20 @@ def row(analysis_id: str, *, excluded: str = "", seed: str = "a") -> dict[str, s
     }
 
 
+def fixture_sources():
+    """Every source `row` names reads as the bytes its checksum is of; any other path is hashed as it is."""
+    from unittest.mock import patch
+
+    from ogstores import increment_execution
+
+    real = increment_execution._digest_of
+
+    def digest(path: Path, algorithm: str) -> str | OSError:
+        return row(path.stem)["checksum"] if path.parent == Path("/data/source") else real(path, algorithm)
+
+    return patch.object(increment_execution, "_digest_of", digest)
+
+
 def dense_validation(root: Path, release_id: str = "parent") -> None:
     """The Dense bundle at `root` published a 0.4.0 release, the one format its Increments are built on."""
     (root / "validation.yaml").write_text(yaml.safe_dump({
